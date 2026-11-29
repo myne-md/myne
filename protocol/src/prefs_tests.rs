@@ -7239,10 +7239,12 @@ fn emit_home_cards_prefs_vectors() {
                 kind: "markdown".to_string(),
                 span: 2,
                 // Deliberately out of order: the writer sorts.
+                // Decomposed on purpose: the codec folds every string to NFC, so
+                // the bytes below pin the composed form of the same value.
                 options: alloc::vec![
                     HomeCardOption {
                         key: "markdown".to_string(),
-                        value: "Be water.".to_string(),
+                        value: "Be cafe\u{301}.".to_string(),
                     },
                     HomeCardOption {
                         key: "align".to_string(),
@@ -7257,8 +7259,8 @@ fn emit_home_cards_prefs_vectors() {
     let canonical = canonical_json_encode(&prefs);
     assert_eq!(
         canonical.as_slice(),
-        br#"{"home_cards":[{"id":"recent","kind":"recent-notes"},{"id":"quote","kind":"markdown","options":{"align":"center","markdown":"Be water."},"span":2}],"home_open_on_start":true,"screen_capture_protection":true}"#.as_slice(),
-        "home_cards writes id < kind < options < span, sorts option keys, and precedes home_open_on_start",
+        "{\"home_cards\":[{\"id\":\"recent\",\"kind\":\"recent-notes\"},{\"id\":\"quote\",\"kind\":\"markdown\",\"options\":{\"align\":\"center\",\"markdown\":\"Be caf\u{e9}.\"},\"span\":2}],\"home_open_on_start\":true,\"screen_capture_protection\":true}".as_bytes(),
+        "home_cards writes id < kind < options < span, folds to NFC, sorts option keys, and precedes home_open_on_start",
     );
     let blob = encode_prefs_blob_raw(&prefs_key_a, &account_hash_a, &prefs, &nonce)
         .expect("encode home_cards");
