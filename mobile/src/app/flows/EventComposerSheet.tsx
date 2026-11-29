@@ -225,6 +225,34 @@ export function EventComposerSheet({
           </div>
         )}
 
+        {!allDay && (
+          // Same affordance as the desktop form's Now button: "an event starting
+          // now" is the common case, and the native picker is a wheel to spin.
+          // Kept off the two-field row so neither time field loses width on a
+          // phone (that was the hang-off-the-edge bug).
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <Button
+              variant="ghost"
+              data-testid="calendar.composer.now"
+              onClick={() => {
+                const d = new Date();
+                const hh = String(d.getHours()).padStart(2, "0");
+                const mm = String(d.getMinutes()).padStart(2, "0");
+                setStart(`${hh}:${mm}`);
+                // The end keeps the event an hour long, rolled into the next day
+                // rather than wrapped: 23:41 + 1h is 00:41 tomorrow, which the
+                // create path already handles.
+                const later = new Date(d.getTime() + 60 * 60 * 1000);
+                setEnd(
+                  `${String(later.getHours()).padStart(2, "0")}:${String(later.getMinutes()).padStart(2, "0")}`,
+                );
+              }}
+            >
+              {t("calendar.form.now")}
+            </Button>
+          </div>
+        )}
+
         {(startInvalid || endInvalid) && (
           <p role="alert" style={{ margin: "var(--space-0)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.composer.invalid">
             {t("calendar.composer.badTime")}
