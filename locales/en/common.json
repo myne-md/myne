@@ -5910,6 +5910,7 @@
     },
     "form": {
       "title": "New event",
+      "newEvent": "New event",
       "eventTitle": "Event title",
       "starts": "Starts",
       "startDate": "Start date",
