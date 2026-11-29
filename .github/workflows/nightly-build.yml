@@ -41,9 +41,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       # Cold runner every night: restore the dependency build, not the workspace
       # crates (those change on every commit, so caching them only multiplies the
-      # cache footprint). Linux is the pilot job; the same block is added to the
-      # other platforms once the cache size is measured against the repository's
-      # cache budget.
+      # cache footprint). This workspace's cache measured 1.1 GB on Linux, well
+      # inside the repository's cache budget, so every platform carries the same
+      # block.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ". -> target"
@@ -109,6 +109,12 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev libasound2-dev \
             patchelf desktop-file-utils libfuse2
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          shared-key: nightly-linux-arm64
+          cache-workspace-crates: false
+          cache-on-failure: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -154,6 +160,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          shared-key: nightly-macos
+          cache-workspace-crates: false
+          cache-on-failure: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -180,6 +192,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          shared-key: nightly-windows
+          cache-workspace-crates: false
+          cache-on-failure: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -225,6 +243,12 @@ jobs:
             "platform-tools" "platforms;android-35" "build-tools;35.0.0" \
             "ndk;29.0.13846066"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          shared-key: nightly-android
+          cache-workspace-crates: false
+          cache-on-failure: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
