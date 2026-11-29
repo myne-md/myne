@@ -50,6 +50,13 @@ jobs:
           shared-key: nightly-linux
           cache-workspace-crates: false
           cache-on-failure: false
+      # The cache stores the whole target dir, bundle outputs included. A
+      # restored bundle/ must not satisfy an upload or the Arch step: the Arch
+      # container chowns its output dir, and a cached copy carries that
+      # ownership back, which made the next container's copy fail with EACCES.
+      - name: Drop bundle outputs restored from the cache
+        shell: bash
+        run: rm -rf target/release/bundle
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -115,6 +122,9 @@ jobs:
           shared-key: nightly-linux-arm64
           cache-workspace-crates: false
           cache-on-failure: false
+      - name: Drop bundle outputs restored from the cache
+        shell: bash
+        run: rm -rf target/release/bundle
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -166,6 +176,9 @@ jobs:
           shared-key: nightly-macos
           cache-workspace-crates: false
           cache-on-failure: false
+      - name: Drop bundle outputs restored from the cache
+        shell: bash
+        run: rm -rf target/release/bundle
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -198,6 +211,9 @@ jobs:
           shared-key: nightly-windows
           cache-workspace-crates: false
           cache-on-failure: false
+      - name: Drop bundle outputs restored from the cache
+        shell: bash
+        run: rm -rf target/release/bundle
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
