@@ -430,6 +430,28 @@ describe("in-place editing", () => {
     expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(false);
   });
 
+  it("takes EVERY stacked removal undo with it, not just the newest", async () => {
+    // Each removal keeps its own six-second undo, so two removals leave two live
+    // actions, and both close over this vault's cards.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    const { unmount } = render(<HomeSurface />);
+    for (const id of ["a", "b"]) {
+      fireEvent.click(screen.getByTestId(`home.card.menu.${id}`));
+      fireEvent.click(screen.getByTestId(`home.card.menu.${id}.remove`));
+    }
+    await waitFor(() =>
+      expect(getToasts().filter((item) => item.testId === "home.card-removed")).toHaveLength(2),
+    );
+    unmount();
+    expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(false);
+  });
+
   it("undoes a removal with the text that was committed a moment before it", async () => {
     prefsState.current = {
       ...EMPTY_PREFS,
