@@ -559,8 +559,11 @@ export function CalendarSurface({
           flex: "none",
           display: "flex",
           alignItems: "center",
-          gap: "var(--space-2)",
-          padding: "var(--space-2) var(--space-4)",
+          gap: "var(--space-3)",
+          // The page gutter, not a step short of it: this row's controls sat 4pt in
+          // from the row above and the month grid below, so three edges disagreed
+          // (owner, 2026-11-28: "padding placing kötü").
+          padding: "var(--space-2) 20px var(--space-3)",
         }}
       >
         <Button variant="ghost" full={false} {...tappable} data-testid="calendar.today" onClick={() => setAnchor(todayCivil())}>

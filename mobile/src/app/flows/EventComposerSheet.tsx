@@ -191,7 +191,9 @@ export function EventComposerSheet({
           value={day}
           onChange={setDay}
           testId="calendar.composer.date-field"
-          mono
+          // The native date picker, for the same reason the clock fields get theirs:
+          // typing `2026-11-28` on a phone is a transcription exercise.
+          type="date"
         />
         {dayInvalid && <p role="alert" style={{ margin: "var(--space-0)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.composer.badDate">{t("calendar.composer.badDate")}</p>}
 
@@ -206,7 +208,10 @@ export function EventComposerSheet({
               value={start}
               onChange={setStart}
               testId="calendar.composer.start-field"
-              mono
+              // `time`: the field carries a clock affordance and opens the platform
+              // picker on focus, which is what makes it read as a time field rather
+              // than as a mono text box that happens to contain digits.
+              type="time"
               style={{ flex: "1 1 0", minWidth: 0 }}
             />
             <TextField
@@ -214,7 +219,7 @@ export function EventComposerSheet({
               value={end}
               onChange={setEnd}
               testId="calendar.composer.end-field"
-              mono
+              type="time"
               style={{ flex: "1 1 0", minWidth: 0 }}
             />
           </div>

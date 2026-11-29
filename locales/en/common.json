@@ -5971,7 +5971,8 @@
       "calendarLabel": "Calendar",
       "noCalendar": "No calendar",
       "calendarPlaceholder": "Name a calendar, such as Personal",
-      "calendarRequired": "Give the event a calendar. It is what colours the event, and what this view can switch off."
+      "calendarRequired": "Give the event a calendar. It is what colours the event, and what this view can switch off.",
+      "viewTitle": "Event"
     },
     "occurrenceOf": "One occurrence of a series, on {{date}}",
     "occurrence": {
@@ -6028,7 +6029,8 @@
     "composeOn": "Add an event on {date}",
     "calendarsToggle": "Calendars shown",
     "calendarsToggleHelper": "Untick one to take it off this view. Nothing is deleted.",
-    "calendarsToggleFailed": "That calendar was not switched. It is still as it was."
+    "calendarsToggleFailed": "That calendar was not switched. It is still as it was.",
+    "create": "Add event"
   },
   "identityForget": {
     "body": "This removes the identity from this device only. The server account and any vault it owns or joined are untouched, and you can recover the identity with its 24-word phrase on another device.",

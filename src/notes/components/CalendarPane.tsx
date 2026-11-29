@@ -44,6 +44,7 @@ import {
 import { useIndexNonce } from "../indexNonce";
 import { useLocalToday } from "../useLocalToday";
 import { useDateTimeDisplay } from "../../lib/useDateTimeDisplay";
+import { ModalShell } from "../../components/primitives/ModalShell";
 import { formatWallClockTime } from "../../lib/datetimeFormat";
 import { usePrefs } from "../../hooks/usePrefs";
 import { createEvent } from "../createEvent";
@@ -225,6 +226,8 @@ export function CalendarPane({
   /** The event whose form is open for EDITING, or `null`. A chip opens this rather
    *  than the markdown note, which the owner wants visible only on export. */
   const [editing, setEditing] = useState<DisplayRow | null>(null);
+  /** The event being LOOKED at. A click lands here, and Edit is the only way on. */
+  const [viewing, setViewing] = useState<DisplayRow | null>(null);
   /** The time the user typed for a retimed occurrence, held per row. */
   const [retime, setRetime] = useState<string>("");
   const [reload, setReload] = useState(0);
@@ -601,7 +604,7 @@ export function CalendarPane({
           refuseOccurrence(row);
           return;
         }
-        setEditing(row);
+        setViewing(row);
       }}
       onContextMenu={
         isProjected(row)
@@ -1300,6 +1303,18 @@ export function CalendarPane({
         </div>
       )}
 
+      {viewing !== null && (
+        <CalendarEventCard
+          row={viewing}
+          onClose={() => setViewing(null)}
+          onEdit={() => {
+            // One write path: the card hands over to the same form a create uses.
+            setEditing(viewing);
+            setViewing(null);
+          }}
+        />
+      )}
+
       {composing !== null && (
         <CalendarEventForm
           initial={composing}
@@ -1365,5 +1380,66 @@ export function CalendarPane({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * One event, read-only, with the way into the editor.
+ *
+ * **Why this exists** (owner, 2026-11-28): clicking an event opened the form, so a
+ * person who wanted to know what an event WAS got a screen of fields and a Save
+ * button — an invitation to change something they had only asked to see. The card
+ * answers the question first; Edit is one press further.
+ */
+function CalendarEventCard({
+  row,
+  onClose,
+  onEdit,
+}: {
+  row: DisplayRow;
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  const { t } = useTranslation();
+  const display = useDateTimeDisplay();
+  const day = row.start.slice(0, 10);
+  const when = row.allDay
+    ? day
+    : `${day} · ${formatWallClockTime(row.start.slice(11), display)} – ${
+        row.end === null || row.end === undefined
+          ? t("calendar.allDay")
+          : formatWallClockTime(row.end.slice(11), display)
+      }`;
+  return (
+    <ModalShell
+      open
+      width={420}
+      title={row.task === undefined ? t("calendar.form.viewTitle") : t("calendar.taskRow")}
+      labelId="myne-calendar-view-title"
+      onClose={onClose}
+      testId="calendar.view"
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+        <div data-testid="calendar.view.title" style={{ fontSize: "var(--text-lg)", fontWeight: "var(--weight-semibold)" as unknown as number }}>
+          {row.title}
+        </div>
+        <div style={{ fontSize: "var(--text-sm)", color: "var(--fg-2)" }} data-testid="calendar.view.when">
+          {when}
+        </div>
+        {row.calendar !== null && row.calendar !== undefined && row.calendar !== "" && (
+          <div style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)" }} data-testid="calendar.view.calendar">
+            {row.calendar}
+          </div>
+        )}
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
+          <Button variant="ghost" onClick={onClose} data-testid="calendar.view.close">
+            {t("common.close")}
+          </Button>
+          <Button variant="primary" onClick={onEdit} data-testid="calendar.view.edit">
+            {t("common.edit")}
+          </Button>
+        </div>
+      </div>
+    </ModalShell>
   );
 }
