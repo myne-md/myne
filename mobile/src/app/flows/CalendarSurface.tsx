@@ -346,7 +346,8 @@ export function CalendarSurface({
   // nothing (owner, 2026-11-28: the calendar blanked in the harness).
   const shown = rows == null ? null : visibleRows(calendarSettings, rows);
   /** Whether one of this surface's sheets is up: they are modals, the bar is not. */
-  const sheetOpen = composing !== null || editing !== null || occurrenceActions !== null;
+  const sheetOpen =
+    composing !== null || editing !== null || occurrenceActions !== null || retiming !== null;
   const cells = shown === null ? [] : view === "week" ? weekRow(anchor, shown) : dayCells(anchor, shown);
 
 
