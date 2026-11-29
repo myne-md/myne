@@ -127,6 +127,7 @@ export function TaskSurface({
       filterSheet={({ view: filterView, onViewChange, onClose, folderOptions, noteOptions, tagOptions, testIdPrefix: prefix }) => (
         <Sheet onClose={onClose}>
           <TaskFilterBuilder
+            inline
             view={filterView}
             onViewChange={onViewChange}
             onClose={onClose}

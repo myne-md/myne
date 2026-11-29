@@ -188,6 +188,48 @@ describe("EventComposerSheet", () => {
     expect(await screen.findByTestId("calendar.composer.invalid")).toBeTruthy();
     expect(screen.getByTestId("calendar.composer.create")).toHaveProperty("disabled", true);
   });
+
+  it("keeps the Now end on the same civil day after 23:00", () => {
+    // At 23:30 the hour rolls into tomorrow, but the sheet's DAY field does not
+    // move with it: writing 00:30 on today's date would make the end earlier
+    // than the start, which every reader reports as end-before-start.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 29, 23, 30));
+    try {
+      render(
+        <EventComposerSheet date="2026-11-29" onClose={() => undefined} onCreated={() => undefined} />,
+      );
+      fireEvent.change(screen.getByTestId("calendar.composer.title-field"), {
+        target: { value: "Late" },
+      });
+      fireEvent.click(screen.getByTestId("calendar.composer.now"));
+      expect((screen.getByTestId("calendar.composer.start-field") as HTMLInputElement).value).toBe("23:30");
+      expect((screen.getByTestId("calendar.composer.end-field") as HTMLInputElement).value).toBe("23:59");
+      expect(screen.getByTestId("calendar.composer.create")).toHaveProperty("disabled", false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses an end before the start", () => {
+    // The desktop form treats an inverted interval as its own refusal; the sheet
+    // reaching the writer with one is how a user creates an event that no
+    // calendar view can draw.
+    render(
+      <EventComposerSheet date="2026-11-29" onClose={() => undefined} onCreated={() => undefined} />,
+    );
+    fireEvent.change(screen.getByTestId("calendar.composer.title-field"), {
+      target: { value: "Backwards" },
+    });
+    fireEvent.change(screen.getByTestId("calendar.composer.start-field"), {
+      target: { value: "10:00" },
+    });
+    fireEvent.change(screen.getByTestId("calendar.composer.end-field"), {
+      target: { value: "09:00" },
+    });
+    expect(screen.getByTestId("calendar.composer.endBeforeStart")).toBeTruthy();
+    expect(screen.getByTestId("calendar.composer.create")).toHaveProperty("disabled", true);
+  });
 });
 
 describe("cancelling one appearance", () => {

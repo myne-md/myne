@@ -4404,14 +4404,21 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
               favouriteNotes={homeFavouriteNotes}
               views={orderedViews}
               folderCount={homeFolderCount}
-              onOpenNote={(id) => void openFromList(id)}
-              onNewNote={() => void newNote()}
-              onNewDrawing={() => void newDrawing()}
-              onOpenToday={() => void openToday()}
+              // Every door off the home surface lands on the notes tab: the
+              // editor panes on the regular layouts render only there, so a
+              // handler that changed `editing` and left the tab on "home"
+              // looked like a tap that did nothing (PR #59 review).
+              onOpenNote={(id) => { setTab("notes"); void openFromList(id); }}
+              onNewNote={() => { setTab("notes"); void newNote(); }}
+              onNewDrawing={() => { setTab("notes"); void newDrawing(); }}
+              onOpenToday={() => { setTab("notes"); void openToday(); }}
               onOpenTasks={() => setTab("tasks")}
               onOpenViews={() => setViewsOpen(true)}
-              onOpenView={(v) => { setTab("notes"); setActiveViewId(v.id); }}
-              onOpenAllNotes={() => setTab("notes")}
+              // A saved view is a notes-list state: leaving `listView` or
+              // `activeTag` from an earlier destination made the tap a no-op
+              // behind the notes tab, so reset the three fields the rail resets.
+              onOpenView={(v) => { setTab("notes"); setListView("notes"); setActiveTag(null); setActiveViewId(v.id); }}
+              onOpenAllNotes={() => { setTab("notes"); setListView("notes"); setActiveTag(null); setActiveViewId(null); }}
             />
           </div>
         )}
@@ -4429,7 +4436,10 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             onViewChange={setVaultTaskView}
             onOpen={(task) => {
               setTab("notes");
-              void openNote(task.noteId);
+              // `openFromList`, not `openNote`: the editor may hold typed text
+              // that the autosave debounce has not written yet, and `openNote`
+              // replaces the buffer without saving (mobile/AGENTS.md).
+              void openFromList(task.noteId);
             }}
             testIdPrefix="tasks.vault"
           />
@@ -5520,12 +5530,12 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             icon={prefs.icon}
             tab={tab}
             listView={listView}
-            hasNote={editing?.id !== undefined}
+            hasNote={editing?.id != null}
             aiEnabled={prefs.ai_enabled === true}
             onHome={() => setTab("home")}
             onAllNotes={() => { setTab("notes"); setListView("notes"); setActiveTag(null); setActiveViewId(null); }}
             onTasks={() => setTab("tasks")}
-            {...(editing?.id === undefined ? {} : { onNoteTasks: () => setTab("note-tasks") })}
+            {...(editing?.id == null ? {} : { onNoteTasks: () => setTab("note-tasks") })}
             onGraph={() => setTab("graph")}
             onCalendar={() => setTab("calendar")}
             onFiles={() => setTab("files")}

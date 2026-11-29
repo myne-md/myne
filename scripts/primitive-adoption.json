@@ -96,7 +96,6 @@
   "mobile/src/app/flows/UnlockFlow.tsx": 5,
   "mobile/src/app/flows/ViewEditorSheet.tsx": 17,
   "mobile/src/app/flows/editor/EmptyDetail.tsx": 1,
-  "mobile/src/app/flows/editor/HomeSurfaceMobile.tsx": 11,
   "mobile/src/app/flows/editor/chrome/ActionPill.tsx": 1,
   "mobile/src/app/flows/editor/chrome/AppHeader.tsx": 4,
   "mobile/src/app/flows/editor/chrome/EditorTopBar.tsx": 4,
