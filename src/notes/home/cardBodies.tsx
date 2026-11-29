@@ -402,8 +402,12 @@ function MarkdownBody({ card }: { card: HomeCard }) {
 
   const dispatch = useCallback(
     (value: string) => {
-      awaiting.current = value;
-      setOptions(card.id, { markdown: value });
+      // Folded BEFORE it is sent and before it is remembered: the codec normalises
+      // every string to NFC, so a sentinel holding the decomposed form would never
+      // meet its own echo and the sync would stay latched.
+      const folded = value.normalize("NFC");
+      awaiting.current = folded;
+      setOptions(card.id, { markdown: folded });
     },
     [card.id, setOptions],
   );
@@ -430,7 +434,7 @@ function MarkdownBody({ card }: { card: HomeCard }) {
   const commit = useCallback(() => {
     if (overLimit) return;
     setEditing(false);
-    if (draft === stored) return;
+    if (draft.normalize("NFC") === stored) return;
     dispatch(draft);
   }, [dispatch, draft, overLimit, stored]);
 
@@ -439,7 +443,7 @@ function MarkdownBody({ card }: { card: HomeCard }) {
   // and a removed focused element emits no `blur` anyway: a short debounce is what
   // makes the text durable while the session is open.
   useEffect(() => {
-    if (!editing || draft === stored || overLimit) return;
+    if (!editing || draft.normalize("NFC") === stored || overLimit) return;
     const timer = setTimeout(() => dispatch(draft), 500);
     return () => clearTimeout(timer);
   }, [dispatch, draft, editing, overLimit, stored]);

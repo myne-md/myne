@@ -344,10 +344,13 @@ pub fn home_cards_are_writable(cards: &[HomeCard]) -> bool {
 /// Whether every option key appears once. Two options with one key write
 /// `{"a":"1","a":"2"}`, which `JSON.parse` reads as the last value alone.
 fn options_keys_are_unique(options: &[HomeCardOption]) -> bool {
-    options
-        .iter()
-        .enumerate()
-        .all(|(i, a)| !options[i + 1..].iter().any(|b| b.key == a.key))
+    // Compared FOLDED, because that is the form the writer emits: two keys that
+    // differ only by normalisation would become one duplicate member in the JSON
+    // this function is the gate for.
+    let mut keys: Vec<String> = options.iter().map(|option| nfc(&option.key)).collect();
+    keys.sort();
+    keys.dedup();
+    keys.len() == options.len()
 }
 
 /// The bytes the surface's options occupy, the number [`MAX_HOME_OPTIONS_BYTES`]
@@ -474,6 +477,16 @@ mod tests {
             parsed,
             alloc::vec![with_options("q", "markdown", &[("a", "2")])]
         );
+    }
+
+    #[test]
+    fn refuses_two_option_keys_that_differ_only_by_normalization() {
+        let cards = alloc::vec![with_options(
+            "q",
+            "markdown",
+            &[("caf\u{e9}", "1"), ("cafe\u{301}", "2")]
+        )];
+        assert!(!home_cards_are_writable(&cards));
     }
 
     #[test]
