@@ -188,8 +188,6 @@
       "runSummaryRequests_other": "{{count}} verzoeken",
       "runSummaryNotes_one": "{{count}} notitie gelezen",
       "runSummaryNotes_other": "{{count}} notities gelezen",
-      "runSummaryOffDevice_one": "ongeveer {{count}} teken van je notities is naar de provider verzonden",
-      "runSummaryOffDevice_other": "ongeveer {{count}} tekens van je notities zijn naar de provider verzonden",
       "runSummaryOnDevice": "niets heeft dit apparaat verlaten",
       "appendFlag": "wordt aan het einde toegevoegd",
       "diffCurrent": "In de notitie nu",
@@ -3938,9 +3936,7 @@
           "view_list": "Opgeslagen weergaven opvragen"
         },
         "wholeVaultLabel": "De hele kluis lezen en schrijven",
-        "wholeVaultHelper": "Elke map, ook de mappen die je later aanmaakt. Laat je hieronder een map buiten, dan blijft die buiten voor lezen én schrijven.",
         "excludeNothing": "Niets buiten gelaten",
-        "scopeLineAll": "Bereikt elke notitie in de kluis, ook in mappen die je later aanmaakt, en kan ze allemaal wijzigen.",
         "scopeLine": "Bereikt {{count}} notities in {{folders}} mappen, en kan alles daarin wijzigen.",
         "toolsNote": "Lezen is begroot: tot {{count}} notities per {{minutes}} minuten.",
         "needsReapproval": "Goedgekeurd door een oudere versie, onder de omgekeerde regel. Deze build leest er niets voor tot je opnieuw goedkeurt.",
@@ -4172,8 +4168,7 @@
       "strong": "Sterk",
       "tooWeak": "Te zwak"
     },
-    "sync": {
-    },
+    "sync": {},
     "data": {
       "exported_one": "{{count}} notitie geëxporteerd → {{label}}",
       "exported_other": "{{count}} notities geëxporteerd → {{label}}",

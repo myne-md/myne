@@ -188,8 +188,6 @@
       "runSummaryRequests_other": "{{count}} kérés",
       "runSummaryNotes_one": "{{count}} jegyzet elolvasva",
       "runSummaryNotes_other": "{{count}} jegyzet elolvasva",
-      "runSummaryOffDevice_one": "a jegyzeteidből körülbelül {{count}} karakter lett elküldve a szolgáltatónak",
-      "runSummaryOffDevice_other": "a jegyzeteidből körülbelül {{count}} karakter lett elküldve a szolgáltatónak",
       "runSummaryOnDevice": "semmi sem hagyta el ezt az eszközt",
       "appendFlag": "a végére kerül",
       "diffCurrent": "Jegyzetben most",
@@ -3938,9 +3936,7 @@
           "view_list": "Mentett nézetek listázása"
         },
         "wholeVaultLabel": "A teljes széf olvasása és írása",
-        "wholeVaultHelper": "Minden mappa, a később létrehozottak is. Ha lent kihagysz egy mappát, az olvasásból és írásból is kimarad.",
         "excludeNothing": "Nincs kihagyva semmi",
-        "scopeLineAll": "Eléri a széf minden jegyzetét, a később létrehozott mappákban is, és bármelyiket módosíthatja.",
         "scopeLine": "Elér {{count}} jegyzetet {{folders}} mappában, és bármit módosíthat bennük.",
         "toolsNote": "Az olvasások keretezettek: legfeljebb {{count}} jegyzet {{minutes}} percenként.",
         "needsReapproval": "Egy régebbi verzió hagyta jóvá, az ellenkező szabály szerint. Ez a build semmit sem olvas neki, amíg újra nem hagyod jóvá.",
@@ -4172,8 +4168,7 @@
       "strong": "Erős",
       "tooWeak": "Túl gyenge"
     },
-    "sync": {
-    },
+    "sync": {},
     "data": {
       "exported_one": "{{count}} jegyzet exportálva → {{label}}",
       "exported_other": "{{count}} jegyzet exportálva → {{label}}",
