@@ -140,13 +140,17 @@ export function HomeSurface() {
   const persist = useCallback(
     (next: readonly HomeCard[]) => {
       if (sameArrangement(latest.current, next)) return;
+      // The base this write was built on, restored if it is refused: an earlier
+      // write may still be in flight, so the last CONFIRMED list can predate it
+      // and rolling back to that would drop an edit the host already persisted.
+      const base = latest.current;
       latest.current = next;
       void setHomeCards(next).then(
         () => {
           confirmed.current = next;
         },
         (error: unknown) => {
-          latest.current = confirmed.current;
+          if (latest.current === next) latest.current = base;
           // A locked slot means the session ended before the write: the person is
           // on the lock screen, where a toast about a board they can no longer see
           // is noise rather than information.
