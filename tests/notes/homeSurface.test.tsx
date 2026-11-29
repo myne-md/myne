@@ -362,6 +362,26 @@ describe("in-place editing", () => {
     }
   });
 
+  it("keeps the draft across blur and re-entry, before the save's reload lands", async () => {
+    // On the blur edge the save is only DISPATCHED, so `stored` still holds the
+    // old value: resetting the draft there loses the newest text, and a quick
+    // re-entry then edits the stale line back over the newer one.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    const input = screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Be water." } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    expect((screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement).value).toBe(
+      "Be water.",
+    );
+  });
+
   it("commits a markdown draft when the card unmounts with the textarea focused", async () => {
     // A lock, a vault switch or a quit unmounts the surface while the textarea is
     // focused, and a focused element that is removed emits no `blur`: without a
