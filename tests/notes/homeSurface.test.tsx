@@ -414,6 +414,22 @@ describe("in-place editing", () => {
     );
   });
 
+  it("takes the removal's undo with it when the surface unmounts", async () => {
+    // The toast store is app-wide and the action closes over THIS vault's cards,
+    // so an undo that outlives the surface can write them into the next vault.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "favorites", kind: "favorites", span: 1 }],
+    };
+    const { unmount } = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites.remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(true);
+    unmount();
+    expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(false);
+  });
+
   it("undoes a removal with the text that was committed a moment before it", async () => {
     prefsState.current = {
       ...EMPTY_PREFS,

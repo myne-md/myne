@@ -64,8 +64,9 @@ import {
   resizeCard,
   sameArrangement,
   setCardOptions,
+  spanStepPx,
 } from "./homeLayout";
-import { toast } from "../../components/toast/toastStore";
+import { dismissToast, toast } from "../../components/toast/toastStore";
 
 /** The desktop grid's column count. A stored span of 1..4 means 3/6/9/12 of these. */
 const COLUMNS = 12;
@@ -129,7 +130,13 @@ export function HomeSurface() {
   // become the base every later edit is built on.
   const confirmed = useRef<readonly HomeCard[]>(stored);
   const latest = useRef<readonly HomeCard[]>(stored);
+  const inFlight = useRef(0);
   useEffect(() => {
+    // A reload of our OWN write arrives while the next write may already be
+    // queued, and adopting it then would move the base backwards under that
+    // queued edit. The success path owns the optimistic base; this only adopts
+    // a value that arrived while nothing was outstanding.
+    if (inFlight.current > 0) return;
     confirmed.current = stored;
     latest.current = stored;
   }, [stored]);
@@ -145,11 +152,14 @@ export function HomeSurface() {
       // and rolling back to that would drop an edit the host already persisted.
       const base = latest.current;
       latest.current = next;
+      inFlight.current += 1;
       void setHomeCards(next).then(
         () => {
+          inFlight.current -= 1;
           confirmed.current = next;
         },
         (error: unknown) => {
+          inFlight.current -= 1;
           if (latest.current === next) latest.current = base;
           // A locked slot means the session ended before the write: the person is
           // on the lock screen, where a toast about a board they can no longer see
@@ -177,6 +187,8 @@ export function HomeSurface() {
     return from < 0 || to < 0 ? [...current] : moveCard(current, from, to);
   }, []);
 
+  const undoToast = useRef<number | null>(null);
+
   // Removal is reversible rather than confirmed: the card may hold text the user
   // typed, and an undo carries that text back without a dialog in the way.
   const removeWithUndo = useCallback(
@@ -188,7 +200,7 @@ export function HomeSurface() {
       const removing = latest.current[at];
       if (at < 0 || removing === undefined) return;
       patch((current) => removeCard(current, card.id));
-      toast({
+      undoToast.current = toast({
         message: t("notes.home.a11y.removed", {
           name: t(homeCardSpec(removing.kind)?.labelKey ?? "notes.home.cards.unknown"),
         }),
@@ -202,6 +214,16 @@ export function HomeSurface() {
     },
     [patch, t],
   );
+
+  // **The undo does not outlive the surface.** The toast store is app-wide and
+  // its action closes over THIS vault's cards, so an Undo pressed after another
+  // vault unlocked would write them into it. Dismissing on unmount takes the
+  // action with it, and the lock and vault-switch paths both unmount here.
+  useEffect(() => {
+    return () => {
+      if (undoToast.current !== null) dismissToast(undoToast.current);
+    };
+  }, []);
 
   const setOptions = useCallback(
     (id: string, options: Readonly<Record<string, string>>) => {
@@ -309,7 +331,8 @@ export function HomeSurface() {
         startSpan: card.span,
         // The column width is what turns pixels into a stored span; read it from
         // the grid itself rather than recomputing what the CSS already decided.
-        columnWidth: Math.max(el.getBoundingClientRect().width / spanFor(card.span, columns), 1) * SPAN_UNIT,
+        // One stored step at THIS breakpoint, read off the card's own width.
+        columnWidth: spanStepPx(el.getBoundingClientRect().width, columns, card.span, spanFor),
       };
       setResizing({ id: card.id, span: card.span });
     },
