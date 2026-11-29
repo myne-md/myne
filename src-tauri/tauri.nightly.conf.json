@@ -1,4 +1,7 @@
 {
+  "build": {
+    "beforeBuildCommand": "pnpm sidecar:stage && pnpm build"
+  },
   "bundle": {
     "createUpdaterArtifacts": false
   }
