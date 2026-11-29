@@ -589,19 +589,24 @@ export function CalendarSurface({
         <Button variant="ghost" full={false} {...tappable} data-testid="calendar.today" onClick={() => setAnchor(todayCivil())}>
           {t("common.today")}
         </Button>
-        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
-          <Segmented
-            ariaLabel={t("calendar.view")}
-            options={[t("calendar.view.month"), t("calendar.view.week"), t("calendar.view.day")]}
-            active={VIEWS.indexOf(view)}
-            onChange={(index) => setView(VIEWS[index] ?? "month")}
-            testIdPrefix="calendar.view"
-            optionValues={[...VIEWS]}
-          />
-        </div>
+        <span style={{ flex: "1 1 auto" }} />
         <Button variant="ghost" full={false} {...tappable} aria-label={t("calendar.close")} data-testid="calendar.close" onClick={onClose}>
           {t("common.done")}
         </Button>
+      </div>
+      {/* The view switch on its own row. Squeezed between Today and Done it lost
+          the last option: at 402pt the three labels needed more than the 218pt left
+          over and "Day" rendered as "Da" with the Done button on top of it (owner,
+          2026-11-29). A control that cannot show its own options is not a control. */}
+      <div style={{ flex: "none", padding: "var(--space-0) 20px var(--space-3)" }}>
+        <Segmented
+          ariaLabel={t("calendar.view")}
+          options={[t("calendar.view.month"), t("calendar.view.week"), t("calendar.view.day")]}
+          active={VIEWS.indexOf(view)}
+          onChange={(index) => setView(VIEWS[index] ?? "month")}
+          testIdPrefix="calendar.view"
+          optionValues={[...VIEWS]}
+        />
       </div>
 
       {rows === null ? (
