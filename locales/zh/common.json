@@ -6010,8 +6010,8 @@
       "badDate": "请使用 YYYY-MM-DD。"
     },
     "skipFailed": "无法取消那一次发生。它仍在日历中。",
-    "taskRow": "一个截止于 {date} 的任务",
-    "composeOn": "在 {date} 添加事件",
+    "taskRow": "一个截止于 {{date}} 的任务",
+    "composeOn": "在 {{date}} 添加事件",
     "calendarsToggle": "已显示的日历",
     "calendarsToggleHelper": "取消勾选某个日历即可将它从此视图中移除。不会删除任何内容。",
     "calendarsToggleFailed": "该日历没有被切换。它保持原样。"

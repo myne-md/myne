@@ -6010,8 +6010,8 @@
       "badDate": "Dùng YYYY-MM-DD."
     },
     "skipFailed": "Không hủy được lần lặp đó. Nó vẫn còn trên lịch.",
-    "taskRow": "Một công việc đến hạn {date}",
-    "composeOn": "Thêm một sự kiện vào {date}",
+    "taskRow": "Một công việc đến hạn {{date}}",
+    "composeOn": "Thêm một sự kiện vào {{date}}",
     "calendarsToggle": "Các lịch đang hiện",
     "calendarsToggleHelper": "Bỏ chọn một lịch để gỡ nó khỏi chế độ xem này. Không có gì bị xóa.",
     "calendarsToggleFailed": "Lịch đó không được bật tắt. Nó vẫn như cũ."

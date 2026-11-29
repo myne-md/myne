@@ -6010,8 +6010,8 @@
       "badDate": "Tumia YYYY-MM-DD."
     },
     "skipFailed": "Tukio hilo halikuweza kughairiwa. Bado liko kwenye kalenda.",
-    "taskRow": "Kazi yenye tarehe ya mwisho {date}",
-    "composeOn": "Ongeza tukio tarehe {date}",
+    "taskRow": "Kazi yenye tarehe ya mwisho {{date}}",
+    "composeOn": "Ongeza tukio tarehe {{date}}",
     "calendarsToggle": "Kalenda zinazoonyeshwa",
     "calendarsToggleHelper": "Ondoa tiki kwenye moja ili kuiondoa kwenye mwonekano huu. Hakuna kinachofutwa.",
     "calendarsToggleFailed": "Kalenda hiyo haikubadilishwa. Inabaki kama ilivyokuwa."

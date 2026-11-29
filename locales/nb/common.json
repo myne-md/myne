@@ -5891,8 +5891,8 @@
       "badDate": "Bruk YYYY-MM-DD."
     },
     "skipFailed": "Den forekomsten kunne ikke avlyses. Den er fortsatt i kalenderen.",
-    "taskRow": "En oppgave med frist {date}",
-    "composeOn": "Legg til en hendelse den {date}",
+    "taskRow": "En oppgave med frist {{date}}",
+    "composeOn": "Legg til en hendelse den {{date}}",
     "calendarsToggle": "Kalendere som vises",
     "calendarsToggleHelper": "Fjern haken ved én for å ta den ut av denne visningen. Ingenting slettes.",
     "calendarsToggleFailed": "Den kalenderen ble ikke endret. Den er som den var.",

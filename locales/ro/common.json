@@ -6181,8 +6181,8 @@
       "badDate": "Folosește formatul YYYY-MM-DD."
     },
     "skipFailed": "Acea apariție nu a putut fi anulată. Este încă în calendar.",
-    "taskRow": "O sarcină cu scadență pe {date}",
-    "composeOn": "Adaugă un eveniment pe {date}",
+    "taskRow": "O sarcină cu scadență pe {{date}}",
+    "composeOn": "Adaugă un eveniment pe {{date}}",
     "calendarsToggle": "Calendare afișate",
     "calendarsToggleHelper": "Debifează unul ca să îl scoți din această vizualizare. Nu se șterge nimic.",
     "calendarsToggleFailed": "Calendarul nu a fost comutat. A rămas cum era."

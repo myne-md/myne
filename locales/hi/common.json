@@ -6010,8 +6010,8 @@
       "badDate": "YYYY-MM-DD इस्तेमाल करें।"
     },
     "skipFailed": "वह बार रद्द नहीं हो सका। वह अब भी कैलेंडर में है।",
-    "taskRow": "{date} को देय टास्क",
-    "composeOn": "{date} पर एक इवेंट जोड़ें",
+    "taskRow": "{{date}} को देय टास्क",
+    "composeOn": "{{date}} पर एक इवेंट जोड़ें",
     "calendarsToggle": "दिख रहे कैलेंडर",
     "calendarsToggleHelper": "किसी से टिक हटाएँ ताकि वह इस दृश्य से हट जाए। कुछ भी मिटता नहीं।",
     "calendarsToggleFailed": "वह कैलेंडर बदला नहीं। वह जैसा था वैसा ही है।"

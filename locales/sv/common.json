@@ -6010,8 +6010,8 @@
       "badDate": "Använd YYYY-MM-DD."
     },
     "skipFailed": "Den förekomsten kunde inte ställas in. Den finns fortfarande i kalendern.",
-    "taskRow": "En uppgift som förfaller {date}",
-    "composeOn": "Lägg till en händelse den {date}",
+    "taskRow": "En uppgift som förfaller {{date}}",
+    "composeOn": "Lägg till en händelse den {{date}}",
     "calendarsToggle": "Kalendrar som visas",
     "calendarsToggleHelper": "Bocka av en för att ta bort den från vyn. Ingenting tas bort.",
     "calendarsToggleFailed": "Kalendern ändrades inte. Den är som den var."

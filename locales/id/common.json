@@ -6010,8 +6010,8 @@
       "badDate": "Gunakan YYYY-MM-DD."
     },
     "skipFailed": "Kemunculan itu tidak dapat dibatalkan. Acara itu masih ada di kalender.",
-    "taskRow": "Tugas yang jatuh tempo {date}",
-    "composeOn": "Tambahkan acara pada {date}",
+    "taskRow": "Tugas yang jatuh tempo {{date}}",
+    "composeOn": "Tambahkan acara pada {{date}}",
     "calendarsToggle": "Kalender yang ditampilkan",
     "calendarsToggleHelper": "Hilangkan centang salah satunya untuk mengeluarkannya dari tampilan ini. Tidak ada yang dihapus.",
     "calendarsToggleFailed": "Kalender itu tidak diubah. Tetap seperti semula."

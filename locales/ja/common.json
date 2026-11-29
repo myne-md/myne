@@ -6010,8 +6010,8 @@
       "badDate": "YYYY-MM-DD の形式で入力してください。"
     },
     "skipFailed": "その回を取り消せませんでした。カレンダーにはまだ残っています。",
-    "taskRow": "{date}が期限のタスク",
-    "composeOn": "{date}に予定を追加",
+    "taskRow": "{{date}}が期限のタスク",
+    "composeOn": "{{date}}に予定を追加",
     "calendarsToggle": "表示するカレンダー",
     "calendarsToggleHelper": "チェックを外すとこのビューから外れます。何も削除されません。",
     "calendarsToggleFailed": "そのカレンダーは切り替わりませんでした。元のままです。"

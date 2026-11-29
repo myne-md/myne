@@ -6694,8 +6694,8 @@
       "badDate": "استخدم YYYY-MM-DD."
     },
     "skipFailed": "تعذّر إلغاء ذلك التكرار. ولا يزال في التقويم.",
-    "taskRow": "مهمة مستحقة في {date}",
-    "composeOn": "إضافة حدث في {date}",
+    "taskRow": "مهمة مستحقة في {{date}}",
+    "composeOn": "إضافة حدث في {{date}}",
     "calendarsToggle": "التقاويم المعروضة",
     "calendarsToggleHelper": "أزل التحديد عن أحدها لإخراجه من هذا العرض. ولا يُحذف شيء.",
     "calendarsToggleFailed": "لم يُبدَّل ذلك التقويم. بقي كما كان."

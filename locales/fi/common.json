@@ -6010,8 +6010,8 @@
       "badDate": "Käytä muotoa YYYY-MM-DD."
     },
     "skipFailed": "Tuota kertaa ei voitu peruuttaa. Se on yhä kalenterissa.",
-    "taskRow": "Tehtävä, jonka eräpäivä on {date}",
-    "composeOn": "Lisää tapahtuma päivälle {date}",
+    "taskRow": "Tehtävä, jonka eräpäivä on {{date}}",
+    "composeOn": "Lisää tapahtuma päivälle {{date}}",
     "calendarsToggle": "Näytetyt kalenterit",
     "calendarsToggleHelper": "Poista valinta ottaaksesi kalenterin pois tästä näkymästä. Mitään ei poisteta.",
     "calendarsToggleFailed": "Kalenteri ei vaihtunut. Se on kuten oli."

@@ -6010,8 +6010,8 @@
       "badDate": "Verwenden Sie YYYY-MM-DD."
     },
     "skipFailed": "Dieses Vorkommen konnte nicht abgesagt werden. Es steht weiterhin im Kalender.",
-    "taskRow": "Aufgabe fällig {date}",
-    "composeOn": "Am {date} einen Termin hinzufügen",
+    "taskRow": "Aufgabe fällig {{date}}",
+    "composeOn": "Am {{date}} einen Termin hinzufügen",
     "calendarsToggle": "Angezeigte Kalender",
     "calendarsToggleHelper": "Entfernen Sie ein Häkchen, um einen Kalender aus dieser Ansicht zu nehmen. Nichts wird gelöscht.",
     "calendarsToggleFailed": "Dieser Kalender wurde nicht umgeschaltet. Er ist unverändert."
