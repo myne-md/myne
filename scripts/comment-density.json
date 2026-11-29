@@ -1061,7 +1061,7 @@
     "mobile/src/components/SnapshotFailedBanner.tsx": 13,
     "mobile/src/components/SyncBanners.tsx": 31,
     "mobile/src/components/SyncSettingsPanels.tsx": 278,
-    "mobile/src/components/TaskSurface.tsx": 67,
+    "mobile/src/components/TaskSurface.tsx": 72,
     "mobile/src/components/WikiGraph.tsx": 62,
     "mobile/src/components/feedback.tsx": 2,
     "mobile/src/components/index.ts": 4,

@@ -14,6 +14,7 @@
 // drift from the desktop's.
 
 import { useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { TaskFilterBuilder, TaskListPanel } from "@myne/task-panel";
 import { Sheet } from "./misc";
 import { DEFAULT_TASK_VIEW, type TaskView } from "@myne/task-view";
@@ -124,20 +125,28 @@ export function TaskSurface({
       // The desktop builder is a two-pane popover anchored to the toolbar. On a
       // phone that reads as a stray dropdown floating over the list, so the same
       // content is hosted in a bottom sheet instead.
-      filterSheet={({ view: filterView, onViewChange, onClose, folderOptions, noteOptions, tagOptions, testIdPrefix: prefix }) => (
-        <Sheet onClose={onClose}>
-          <TaskFilterBuilder
-            inline
-            view={filterView}
-            onViewChange={onViewChange}
-            onClose={onClose}
-            folderOptions={folderOptions}
-            noteOptions={noteOptions}
-            tagOptions={tagOptions}
-            testIdPrefix={prefix}
-          />
-        </Sheet>
-      )}
+      // The sheet covers the SCREEN, not the toolbar: `filterSheet` renders in
+      // the panel's toolbar row, and a Sheet is `position: absolute; inset: 0`,
+      // so in place it would size itself to that ~70pt row and put the builder
+      // above the top edge. Portalling to the body gives it the viewport its
+      // bottom-dock geometry assumes (PR #59 review).
+      filterSheet={({ view: filterView, onViewChange, onClose, folderOptions, noteOptions, tagOptions, testIdPrefix: prefix }) =>
+        createPortal(
+          <Sheet onClose={onClose}>
+            <TaskFilterBuilder
+              inline
+              view={filterView}
+              onViewChange={onViewChange}
+              onClose={onClose}
+              folderOptions={folderOptions}
+              noteOptions={noteOptions}
+              tagOptions={tagOptions}
+              testIdPrefix={prefix}
+            />
+          </Sheet>,
+          document.body,
+        )
+      }
       {...(tagsOf === undefined ? {} : { tagsOf })}
       onViewChange={handleViewChange}
       // The write goes through the SHARED sequence with mobile IO - including

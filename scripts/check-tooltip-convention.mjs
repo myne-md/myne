@@ -76,6 +76,20 @@ const EXEMPT = new Map([
       "name never depends on it. Converting the primitive is its own change, because " +
       "wrapping every IconButton in a Tooltip changes the layout of every call site.",
   ],
+  [
+    "mobile/src/app/flows/editor/chrome/ActionPill.tsx",
+    "Mobile has no Tooltip primitive to move to (`Tooltip` lives in the desktop " +
+      "`src/components/primitives` and mobile reaches it only through its own " +
+      "components barrel). Every tile carries `aria-label`, so `title` is a pointer " +
+      "hint, not the accessible name; the mobile iteration of the convention lands " +
+      "with a mobile Tooltip.",
+  ],
+  [
+    "mobile/src/app/flows/editor/chrome/NavRibbon.tsx",
+    "The rail and the vault switcher are icon-only chrome on a client with no " +
+      "Tooltip primitive; all three sites carry `aria-label`, so `title` adds the " +
+      "pointer hint without naming the control. Same mobile iteration as ActionPill.",
+  ],
 ]);
 
 const SCAN_EXT = new Set([".tsx"]);
