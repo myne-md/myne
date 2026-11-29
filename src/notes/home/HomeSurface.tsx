@@ -216,6 +216,10 @@ export function HomeSurface() {
     live.current = merge();
     peer.current = false;
     confirmed.current = stored;
+    // The list just adopted IS what our next delta is measured against; leaving
+    // the old baseline would replay our now-identical fields over a peer's later
+    // change to the same card.
+    sentFrom.current = live.current;
   }, [stored]);
 
   const drain = useCallback(async () => {
