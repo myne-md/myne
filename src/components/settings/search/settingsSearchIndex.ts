@@ -882,6 +882,18 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsIndexEntry[] = [
     descriptionKey: "settings.appearance.accentHelper",
   },
   {
+    // myne-md/myne#1074: the home surface's one setting, which moved OFF the
+    // board and into this panel, so Settings search is now the only way to find
+    // it by name.
+    id: "appearance.home-on-start",
+    agentWritability: WRITABILITY_DEVICE_LOCAL,
+    panelId: "appearance",
+    topic: "interface",
+    testid: "settings.home.open-on-start",
+    titleKey: "notes.home.onStart",
+    descriptionKey: "notes.home.onStartHint",
+  },
+  {
     id: "appearance.show-edit-times",
     agentWritability: WRITABILITY_DEVICE_LOCAL,
     panelId: "appearance",

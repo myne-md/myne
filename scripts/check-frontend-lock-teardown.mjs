@@ -152,6 +152,24 @@ const SKIP_MOBILE_HANDOFF =
 
 export const TEARDOWN_CALLS = [
   {
+    call: "clearComposerSeed",
+    declaredIn: "src/notes/ai/composerSeed.ts",
+    holds:
+      "the text the home chat bar hands to the composer: what the user typed, before it becomes a message",
+    // It is user text in a module global with no live owner once the composer it
+    // was meant for is gone, and no lock path reloads the WebView. A seed written
+    // for one vault must not arrive as a draft under the next vault's consent.
+    appliesTo: ["desktop-lock", "desktop-switch", "desktop-delete"],
+    skips: {
+      "desktop-create": SKIP_CREATE,
+      "mobile-lock": SKIP_DESKTOP_ONLY,
+      "mobile-delete": SKIP_DESKTOP_ONLY,
+      "mobile-create": SKIP_DESKTOP_ONLY,
+      "mobile-join": SKIP_DESKTOP_ONLY,
+      "mobile-background": SKIP_DESKTOP_ONLY,
+    },
+  },
+  {
     call: "clearAgentForLock",
     declaredIn: "src/notes/agent/agentStore.ts",
     holds: "the agent run's proposal: anchors and replacements copied verbatim out of note bodies",
