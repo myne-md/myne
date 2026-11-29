@@ -394,18 +394,32 @@ function MarkdownBody({ card }: { card: HomeCard }) {
   const [draft, setDraft] = useState(stored);
   const [editing, setEditing] = useState(false);
 
+  // The value this card has dispatched and not yet seen come back. While it is
+  // set, `stored` describes an OLDER write (a save's reload can land after the
+  // next draft was typed, or never land at all when the write is refused), so
+  // adopting it would put older text in the textarea.
+  const awaiting = useRef<string | null>(null);
+
+  const dispatch = useCallback(
+    (value: string) => {
+      awaiting.current = value;
+      setOptions(card.id, { markdown: value });
+    },
+    [card.id, setOptions],
+  );
+
   useEffect(() => {
-    // A save lands while the card is still being edited (it bumps the prefs
-    // nonce, so `stored` changes underneath a live textarea), and syncing then
-    // would replace characters typed after it was dispatched.
+    if (awaiting.current !== null) {
+      // Landed: the loop closes and later external changes are adopted again.
+      if (stored === awaiting.current) awaiting.current = null;
+      return;
+    }
     if (editing || stored === draft) return;
     setDraft(stored);
-    // `editing` is deliberately NOT a dependency: on the editing-to-view edge the
-    // save has only been DISPATCHED, so `stored` still holds the previous value
-    // and re-running here would reset the draft to it, losing the newest text
-    // from component state and letting a quick re-entry edit the stale line back
-    // over the newer one.
-  }, [draft, stored]);
+    // `editing` is NOT a dependency: on the editing-to-view edge the save has
+    // only been dispatched, so `stored` still holds the previous value and
+    // re-running there would reset the draft to it.
+  }, [draft, editing, stored]);
 
   // The codec's bound, checked HERE because the host refuses the whole batch for
   // one oversized value: committing and letting the write fail would discard the
@@ -417,8 +431,8 @@ function MarkdownBody({ card }: { card: HomeCard }) {
     if (overLimit) return;
     setEditing(false);
     if (draft === stored) return;
-    setOptions(card.id, { markdown: draft });
-  }, [card.id, draft, overLimit, setOptions, stored]);
+    dispatch(draft);
+  }, [dispatch, draft, overLimit, stored]);
 
   // **Saved while typing, not only on blur.** The leaving paths drop the slot
   // BEFORE the surface unmounts, so a write started from the cleanup is refused
@@ -426,9 +440,9 @@ function MarkdownBody({ card }: { card: HomeCard }) {
   // makes the text durable while the session is open.
   useEffect(() => {
     if (!editing || draft === stored || overLimit) return;
-    const timer = setTimeout(() => setOptions(card.id, { markdown: draft }), 500);
+    const timer = setTimeout(() => dispatch(draft), 500);
     return () => clearTimeout(timer);
-  }, [card.id, draft, editing, overLimit, setOptions, stored]);
+  }, [dispatch, draft, editing, overLimit, stored]);
 
   const commitRef = useRef(commit);
   commitRef.current = commit;
