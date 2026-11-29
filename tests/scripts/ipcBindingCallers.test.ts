@@ -537,6 +537,8 @@ function healthyFiles(): Record<string, string> {
     "src/notes/agent/agentStore.ts": `export function clearAgentForLock(): void {}\n`,
     "src/notes/ai/chatStore.ts": `export function clearChat(): void {}\n`,
     "src/notes/ai/chatPersist.ts": `export function clearChatPersistForLock(): void {}\n`,
+    // The home chat bar's one-shot hand-off: user text in a module global.
+    "src/notes/ai/composerSeed.ts": `export function clearComposerSeed(): void {}\n`,
     "mobile/src/lib/chatHistory.ts": `export function clearChatHistoryPersistForLock(): void {}\n`,
     "editor/src/decorations/spell.ts": `export function resetSessionIgnored(): void {}\n`,
     "editor/src/host/lib/datetimeFormat.ts": `export function resetDateTimeDisplayForLock(): void {}\n`,
@@ -555,6 +557,7 @@ function healthyFiles(): Record<string, string> {
   resetPersonIdentityState();
   clearAwareness();
   clearBulkUndoForLock();
+  clearComposerSeed();
   await invoke("plugin:vault-unlock|vault_delete");
 }
 `,
@@ -591,6 +594,7 @@ export function resetMermaidZoom(): void {}\n`,
   resetDateTimeDisplayForLock();
   resetPersonIdentityState();
   clearBulkUndoForLock();
+  clearComposerSeed();
 }
 `,
 
@@ -601,6 +605,7 @@ export function resetMermaidZoom(): void {}\n`,
   clearAwareness();
   clearChat();
   clearChatPersistForLock();
+  clearComposerSeed();
   resetSessionIgnored();
   await lockVault();
   resetScrollMemory();
@@ -612,6 +617,7 @@ export function resetMermaidZoom(): void {}\n`,
   resetMermaidZoom();
   resetDateTimeDisplayForLock();
   clearBulkUndoForLock();
+  clearComposerSeed();
 }
 `,
     "src/App.tsx": `const onCreateAutoUnlockSuccess = () => {

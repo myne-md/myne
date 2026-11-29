@@ -12,6 +12,7 @@ import { clearAgentForLock } from "../notes/agent/agentStore";
 import { clearBulkUndoForLock } from "../notes/views/bulkUndoJournal";
 import { clearAwareness } from "../notes/collab/awarenessStore";
 import { clearChat } from "../notes/ai/chatStore";
+import { clearComposerSeed } from "../notes/ai/composerSeed";
 import { clearChatPersistForLock } from "../notes/ai/chatPersist";
 import { resetScrollMemory } from "../notes/scrollMemory";
 import { resetRecentNotes } from "../notes/recentNotes";
@@ -104,6 +105,10 @@ export async function lockVault(): Promise<void> {
   // session comes through here. `design-notes/ai/0276` rests its
   // no-new-blob-family argument on the transcript not outliving the session.
   teardownStep("clearChat", () => clearChat());
+  // The home chat bar's one-shot hand-off, on the same leg: whatever the user
+  // typed there and did not send is their text, in a module global that no lock
+  // path reloads the WebView to clear.
+  teardownStep("clearComposerSeed", () => clearComposerSeed());
   // The bulk field action's journal (`view-manifests`), on the same leg. It holds
   // note ids and snapshot ids, not note text, but it is a map of what was written
   // in THIS vault: carrying it into the next session would offer a restore of notes
