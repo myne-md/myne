@@ -497,10 +497,13 @@ const HEADER_BASE: CSSProperties = {
   gap: "var(--space-2)",
   boxSizing: "border-box",
   height: TASK_ROW_HEIGHT - 2,
-  // Same inset var as the rows, so headings and rows share one edge.
-  padding: "0 var(--task-row-inset, var(--space-2))",
+  // The rule under a heading spans the CONTENT width, not the panel: it follows
+  // the same inset the rows and the toolbar use, so three edges agree instead of
+  // the heading's running wider than the search field's (owner, 2026-11-28).
+  margin: "0 var(--task-row-inset, var(--space-2))",
   fontFamily: "var(--font-sans)",
-  fontSize: "var(--text-xs)",
+  // A section heading is a waypoint between groups, not a caption on a row.
+  fontSize: "var(--text-sm)",
   fontWeight: 600,
   color: "var(--fg-2)",
   borderBottom: "1px solid var(--line-1)",
@@ -1241,7 +1244,14 @@ export function TaskListPanel({
           // rather than through the fixed-height window (myne-md/myne#656).
           items.map((item) =>
             item.kind === "header" ? (
-              <div key={item.id} style={HEADER_BASE} data-testid={`${testIdPrefix}.section.${item.section}`}>
+              <div
+                key={item.id}
+                // The first group keeps its place at the top; every later one opens
+                // with space, which is what makes "Upcoming / Later / No date" read
+                // as three groups rather than three rows of one list.
+                style={item.section === "upcoming" ? HEADER_BASE : { ...HEADER_BASE, marginTop: "var(--space-4)" }}
+                data-testid={`${testIdPrefix}.section.${item.section}`}
+              >
                 <span>{t(`tasks.section.${item.section}`)}</span>
                 <span style={HEADER_COUNT_STYLE}>{item.count}</span>
               </div>

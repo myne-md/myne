@@ -18,7 +18,8 @@ import type { ReactNode } from "react";
  *  against the bezel (owner, 2026-11-27 round 4: "mobilde şunları width'e
  *  sığdır"). So the tile may shrink below 48 but never grows past it: on a wide
  *  phone the row looks exactly as it did, and on a narrow one the six share the
- *  space instead of running off the edge. */
+ *  space instead of running off the edge. The cap is gone: a row that stops 20px
+ *  short of the gutter leaves a gap, and the gap is what the owner saw. */
 export function ActionPill({ onClick, label, children, testid }: { onClick: () => void; label: string; children: ReactNode; testid?: string }) {
   return (
     <button
@@ -32,7 +33,6 @@ export function ActionPill({ onClick, label, children, testid }: { onClick: () =
         // keeps a wide one from stretching them past their glyph.
         flex: "1 1 0",
         minWidth: 0,
-        maxWidth: 48,
         height: 48,
         display: "flex",
         alignItems: "center",

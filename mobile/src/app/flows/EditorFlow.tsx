@@ -91,6 +91,7 @@ import { setFavorites, mutateArchivedFolders, mutateDeliberateFolders, mutationF
 import { backfillDeliberateFolders } from "../../lib/folderBackfill";
 import { bumpPrefsNonce, withPrefsBatch } from "../../lib/prefsNonce";
 import { useHiddenHomeTiles } from "../../lib/home-tiles";
+import { usePullToOpen } from "../../lib/pull-to-palette";
 import { searchNotes } from "../../lib/search-notes";
 import { buildTagIndex } from "../../lib/tags";
 import { tagIndexToGraphTags } from "@myne/graph-overlay";
@@ -1250,7 +1251,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // Views sheet - browse/activate saved views + create a new one.
   const [viewsOpen, setViewsOpen] = useState(false);
   // Inline note-list search (filters THIS page's list; NOT the command palette).
-  const [searchQuery, setSearchQuery] = useState("");
   // Command palette - opened from the header button (left of Settings).
   const [paletteOpen, setPaletteOpen] = useState(false);
   // Tag Browser (multi-select tag filter → matching notes; desktop bottom-bar port).
@@ -1685,7 +1685,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // persists via the whole-map `set_item_order`, then bumps the prefs nonce (the
   // favorites-writer chokepoint) so the re-read reflects the new order.
   const reorderableTree =
-    listView === "notes" && !activeTag && activeViewId == null && searchQuery.trim() === "";
+    listView === "notes" && !activeTag && activeViewId == null;
   const persistItemOrder = (next: Record<string, string[]> | null) => {
     if (next && HAS_TAURI) void setItemOrder(next).catch(ignorePrefsWriteFailure);
   };
@@ -3733,13 +3733,17 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // sidebar shows; deriving it from note bodies would need every body loaded.
   const homeFolderCount = prefs.deliberate_folders.length;
 
+  // Pulling down from the top of the list opens the palette: the gesture a phone
+  // already teaches for "reach for something app-wide", and it costs no chrome.
+  const pullToPalette = usePullToOpen(() => setPaletteOpen(true));
+
   const renderNotesPane = (chrome: { header: boolean; tabBar: boolean }) => {
     const viewActive = listView === "notes" && activeView != null;
-    const searchNeedle = searchQuery.trim().toLowerCase();
     // The plain live-notes view renders the whole folder HIERARCHY (an inline
-    // expand/collapse tree). A tag/view/trash/archive filter - or an active inline
-    // search - renders a flat list instead.
-    const treeMode = listView === "notes" && !activeTag && !viewActive && searchNeedle === "";
+    // expand/collapse tree). A tag or view filter - or a trash/archive browse -
+    // renders a flat list instead. There is no typed query any more: the header
+    // filter picks the SET, and the list is what the set contains.
+    const treeMode = listView === "notes" && !activeTag && !viewActive;
     // Beeper-style favorites strip: the starred live notes, in the user's saved
     // favorites order. Shown only in the plain notes view (no search/tag/view);
     // when shown they are pulled OUT of the tree below (they live in the strip,
@@ -3806,16 +3810,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             : activeTag
               ? workingNotes.filter((n) => (tagIndex.byTag.get(activeTag) ?? []).includes(n.id))
               : workingNotes;
-    // Inline search - matches the note title or its decrypted body, on-device.
-    const searched =
-      searchNeedle === ""
-        ? filtered
-        : filtered.filter(
-            (n) =>
-              n.title.toLowerCase().includes(searchNeedle) ||
-              (bodies.get(n.id) ?? "").toLowerCase().includes(searchNeedle),
-          );
-    const sorted = searched;
+    const sorted = filtered;
     // Flat filtered list floats favourites to the top (trash/archive use plain order).
     const orderedNotes =
       listView === "notes"
@@ -3914,7 +3909,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     const filterActive = activeTag != null || activeView != null;
     const viewTitle = listView === "trash" ? t("notes.list.trash") : listView === "archive" ? t("notes.archive.title") : t("notes.list.notesHeading");
     return (
-      <>
+      <div {...pullToPalette} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         {/* Fixed header - sits OUTSIDE the animated pane so it stays put while
             the tab content slides between pages. */}
         {chrome.header && tab !== "templates" && tab !== "home" && (
@@ -3923,6 +3918,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             icon={prefs.icon}
             onSwitcher={() => setSwitcherOpen(true)}
             onPalette={() => setPaletteOpen(true)}
+            onFilter={() => setFilterOpen(true)}
+            filterActive={filterActive}
             onSettings={() => setSettingsOpen(true)}
           />
         )}
@@ -4046,36 +4043,13 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                 </div>
               )}
 
-              {/* Inline search + icon-only Filter / Sort. Search filters THIS
-                  page's notes on-device (the command palette lives on the bottom
-                  bar); Filter + Sort each open their own modal sheet. */}
-              {listView === "notes" && (
-                <div style={{ marginTop: 12, display: "flex", gap: 8, alignItems: "stretch" }}>
-                  <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: 38, border: "1px solid var(--line-2)", borderRadius: 10, background: "var(--bg-2)", padding: "0 12px" }}>
-                    <Icon name="search" size={16} color="var(--fg-3)" strokeWidth={1.7} />
-                    <input
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={t("editor.list.searchPlaceholder")}
-                      style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", color: "var(--fg-1)", fontSize: 14 }}
-                    />
-                    {searchQuery !== "" && (
-                      <button onClick={() => setSearchQuery("")} aria-label={t("common.clearsearch")} style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer", display: "flex", flexShrink: 0 }}>
-                        <svg width="15" height="15" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="var(--fg-3)" strokeWidth="1.8" strokeLinecap="round" /></svg>
-                      </button>
-                    )}
-                  </div>
-                  <button
-                    onClick={() => setFilterOpen(true)}
-                    aria-label={t("editor.filterSheet.title")}
-                    style={{ flexShrink: 0, width: 44, display: "flex", alignItems: "center", justifyContent: "center", height: 38, border: "1px solid var(--line-2)", borderRadius: 10, background: filterActive ? "var(--accent-soft)" : "var(--bg-2)", color: filterActive ? "var(--accent)" : "var(--fg-2)", cursor: "pointer" }}
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                      <path d="M3 5h18l-7 8v6l-4-2v-6z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                    </svg>
-                  </button>
-                </div>
-              )}
+              {/* **No search or sort row.** (owner, 2026-11-28) A field above a
+                  list is a second way to find a note when the palette already
+                  searches the whole vault, and a sort control is a control the
+                  desktop does not have: parity means the list is the arrangement,
+                  not a query result. The status filter that WAS here moved into
+                  the app header, because flipping archived notes changes which
+                  notes exist rather than what you are looking for. */}
             </div>
 
 
@@ -4554,7 +4528,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             onChat={() => setTab("chat")}
           />
         )}
-      </>
+      </div>
     );
   };
 
