@@ -3999,14 +3999,28 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                 </div>
               </div>
 
-              {/* The create/browse tiles (owner, 2026-11-27 round 2: "bunlar
-                  iPad'de 5'li, iPhone'da 6'lı olmalı"). Home leads, Files closes
-                  the row on a phone; on the regular size classes Files is
-                  dropped because the rail already carries it, which is what
-                  makes the row exactly 5 there and exactly 6 on a phone. Each
-                  tile stays hideable from Settings → Appearance. */}
+              {/* Five tiles on a tablet, six on a phone: the rail already carries
+                  Files, so the phone adds it and the row stays exactly full. Each
+                  tile is hideable from Settings → Appearance. */}
               {listView === "notes" && (
-                <div style={{ marginTop: 12, display: "flex", gap: 8 }}>
+                // A grid, not a flex row: six tiles plus five gaps does not divide
+                // the gutter evenly, and flex rounds each share up, which put the
+                // last tile past the edge. `minmax(0, 1fr)` keeps the fraction.
+                <div
+                  style={{
+                    marginTop: 12,
+                    display: "grid",
+                    gridTemplateColumns: `repeat(${
+                      1 +
+                      (hiddenHomeTiles.has("new-drawing") ? 0 : 1) +
+                      (hiddenHomeTiles.has("templates") ? 0 : 1) +
+                      (hiddenHomeTiles.has("open-today") ? 0 : 1) +
+                      (hiddenHomeTiles.has("views") ? 0 : 1) +
+                      (isRegular ? 0 : 1)
+                    }, minmax(0, 1fr))`,
+                    gap: 8,
+                  }}
+                >
                   <ActionPill onClick={() => setTab("home")} label={t("notes.home.title")} testid="notes.home-tile">
                     <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinejoin="round" />
                   </ActionPill>
