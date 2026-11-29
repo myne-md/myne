@@ -1174,7 +1174,9 @@ export function CalendarPane({
         )}
         <IconButton
           icon="calendar-plus"
-          label={t("calendar.form.title")}
+          // The label is what a screen reader announces, and this button was
+          // announced as "Title" - the name of the field inside the form it opens.
+          label={t("calendar.form.newEvent")}
           iconSize={14}
           onClick={() => setComposing(emptyEventForm(formatCivilDate(anchor)))}
         />
