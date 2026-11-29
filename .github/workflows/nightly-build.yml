@@ -39,6 +39,24 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev libasound2-dev \
             patchelf desktop-file-utils libfuse2
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      # Cold runner every night: restore the dependency build, not the workspace
+      # crates (those change on every commit, so caching them only multiplies the
+      # cache footprint). This workspace's cache measured 1.1 GB on Linux, well
+      # inside the repository's cache budget, so every platform carries the same
+      # block.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          shared-key: nightly-linux
+          cache-workspace-crates: false
+          cache-on-failure: false
+      # The cache stores the whole target dir, bundle outputs included. A
+      # restored bundle/ must not satisfy an upload or the Arch step: the Arch
+      # container chowns its output dir, and a cached copy carries that
+      # ownership back, which made the next container's copy fail with EACCES.
+      - name: Drop bundle outputs restored from the cache
+        shell: bash
+        run: rm -rf target/release/bundle
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -98,6 +116,15 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev libasound2-dev \
             patchelf desktop-file-utils libfuse2
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          shared-key: nightly-linux-arm64
+          cache-workspace-crates: false
+          cache-on-failure: false
+      - name: Drop bundle outputs restored from the cache
+        shell: bash
+        run: rm -rf target/release/bundle
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -143,6 +170,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          shared-key: nightly-macos
+          cache-workspace-crates: false
+          cache-on-failure: false
+      - name: Drop bundle outputs restored from the cache
+        shell: bash
+        run: rm -rf target/release/bundle
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -169,6 +205,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          shared-key: nightly-windows
+          cache-workspace-crates: false
+          cache-on-failure: false
+      - name: Drop bundle outputs restored from the cache
+        shell: bash
+        run: rm -rf target/release/bundle
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -214,6 +259,12 @@ jobs:
             "platform-tools" "platforms;android-35" "build-tools;35.0.0" \
             "ndk;29.0.13846066"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          shared-key: nightly-android
+          cache-workspace-crates: false
+          cache-on-failure: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -238,7 +289,11 @@ jobs:
           NDK_HOME: /usr/local/lib/android/sdk/ndk/29.0.13846066
         run: |
           cd mobile
-          pnpm tauri android build --apk
+          # aarch64 covers real devices, x86_64 the emulator. The 32-bit
+          # armv7/i686 trees are not what an internal nightly is tested on, and
+          # four ABIs serialise on the 4-vCPU runner (23 minutes of wall time
+          # for the four parallel cargo builds alone).
+          pnpm tauri android build --apk --target aarch64 x86_64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: myne-android-${{ github.sha }}
