@@ -1,23 +1,32 @@
 // @vitest-environment jsdom
 //
-// The home surface's arrangement (myne-md/myne#1074, task 15).
+// The home surface's board and its in-place editing (myne-md/myne#1074).
 //
-// What is under test is the WIRING and the two properties the plan's acceptance
-// criteria name: keyboard reordering writes the same model the drag writes, and
-// removing the last card leaves a real empty state with a way back. The cards'
-// own data is NOT under test here — each card renders the module that owns it,
-// and those modules have their own tests.
+// What is under test is the WIRING and the properties that make the board
+// trustworthy: the stored arrangement is drawn as given, a kind this build does
+// not know is kept rather than dropped, every edit writes the WHOLE list, the
+// keyboard produces the same writes as the pointer, and the AI gate removes a card
+// without touching the stored row.
 //
-// `useTranslation` echoes its keys, so the copy assertions compare against the
-// repo's own key names and the closing case proves each key exists in the English
-// catalog rather than in the stub.
+// The widgets' own data is NOT under test: each one renders the module that owns
+// it, and those modules have their own tests.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { getToasts, resetToasts } from "../../src/components/toast/toastStore";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 const en = ((await import("../../locales/en/common.json")).default ?? {}) as Record<
   string,
   unknown
 >;
+
+interface PrefsStub {
+  home_cards: { id: string; kind: string; span: number; options?: Record<string, string> }[] | null;
+  home_open_on_start: boolean;
+  favorites: string[];
+  saved_views: unknown[];
+  ai_enabled: boolean;
+}
 
 const prefsState = vi.hoisted(() => ({
   current: {
@@ -25,10 +34,14 @@ const prefsState = vi.hoisted(() => ({
     home_open_on_start: false,
     favorites: [] as string[],
     saved_views: [] as unknown[],
+    ai_enabled: false,
   },
 }));
-const setHomeCards = vi.hoisted(() => vi.fn());
-const setHomeOpenOnStart = vi.hoisted(() => vi.fn());
+// A promise, like the real setter: the board attaches a refusal handler to it,
+// so a mock returning `undefined` tests a shape the app never produces.
+const setHomeCards = vi.hoisted(() =>
+  vi.fn(async (_cards: { id: string; kind: string; span: number }[]) => undefined),
+);
 
 vi.mock("react-i18next", async (importOriginal) => {
   const real = await importOriginal<typeof import("react-i18next")>();
@@ -42,12 +55,11 @@ vi.mock("../../src/hooks/usePrefs", () => ({
 }));
 vi.mock("../../src/lib/prefs", () => ({
   setHomeCards,
-  setHomeOpenOnStart,
+  setHomeOpenOnStart: vi.fn(),
 }));
 
-// The card bodies read the modules that own their data, so those are what this
-// test stands in for. The surface's own contract (arrangement, edit mode, the
-// switch) is what is under test here; each card's data has its own tests.
+// The widgets read the modules that own their data; the board's own contract is
+// what this suite is about.
 vi.mock("../../src/notes/workspaceContext", () => ({
   useWorkspace: () => ({
     openInFocused: vi.fn(),
@@ -57,6 +69,7 @@ vi.mock("../../src/notes/workspaceContext", () => ({
     openGraph: vi.fn(),
     openAgent: vi.fn(),
     openView: vi.fn(),
+    openTemplates: vi.fn(),
   }),
 }));
 vi.mock("../../src/notes/sidebarState", () => ({
@@ -68,123 +81,735 @@ vi.mock("../../src/notes/taskIndex", () => ({
 vi.mock("../../src/hooks/useLiveCalendarEvents", () => ({
   useLiveCalendarEvents: () => [],
 }));
+vi.mock("../../src/hooks/useSyncStatus", () => ({
+  useSyncStatus: () => ({ status: { state: "disabled" }, syncNow: vi.fn(), busy: false }),
+}));
 vi.mock("../../src/lib/attachments", () => ({
   catalogList: () => Promise.resolve([]),
+  attachmentUnusedList: () => Promise.resolve([]),
+}));
+vi.mock("../../src/lib/chats", () => ({
+  chatsList: () => Promise.resolve([]),
 }));
 vi.mock("../../src/notes/createNote", () => ({
   createNote: () => Promise.resolve("new-id"),
 }));
 
 import { HomeSurface } from "../../src/notes/home/HomeSurface";
-import { DEFAULT_HOME_CARDS } from "../../src/notes/home/homeCards";
+import { DEFAULT_HOME_CARDS, HOME_CARD_SPECS } from "../../src/notes/home/homeCards";
+import { HOME_CARD_DEFS } from "../../src/notes/home/cardBodies";
+
+const EMPTY_PREFS: PrefsStub = {
+  home_cards: null,
+  home_open_on_start: false,
+  favorites: [],
+  saved_views: [],
+  ai_enabled: false,
+};
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  prefsState.current = {
-    home_cards: null,
-    home_open_on_start: false,
-    favorites: [],
-    saved_views: [],
-  };
+  // The toast store is module scope: a removal in one case leaves an undo whose
+  // action belongs to a component the next case has already unmounted.
+  resetToasts();
+  prefsState.current = { ...EMPTY_PREFS };
 });
 
-describe("the home surface", () => {
+describe("the board", () => {
   it("draws the default layout when the vault has never been arranged", () => {
     render(<HomeSurface />);
     expect(screen.getByTestId("home.cards")).toBeTruthy();
-    // Eleven cards, and nothing was written: a vault that never touched home
-    // stays byte-identical, which is the plan's first acceptance criterion.
+    // Every default card is on the board, and nothing was written: a vault that
+    // never touched home stays byte-identical.
     for (const card of DEFAULT_HOME_CARDS) {
       expect(screen.getByTestId(`home.card.${card.id}`)).toBeTruthy();
     }
     expect(setHomeCards).not.toHaveBeenCalled();
   });
 
-  it("gives every card a real empty state on an empty vault", () => {
-    // The plan's acceptance criterion, and the reason it exists: a card with no
-    // data and a card that is broken look identical when both render nothing.
-    // Every body here has all its sources mocked empty, which is the empty vault.
+  it("has no page title and no arrange mode", () => {
     render(<HomeSurface />);
-    for (const card of DEFAULT_HOME_CARDS) {
-      const body = screen.getByTestId(`home.card.${card.id}`);
-      // The header carries the card's title, so a body that draws nothing still
-      // has text; the assertion is that it carries MORE than the title alone.
-      const text = (body.textContent ?? "").trim();
-      expect(text.length, `${card.kind} rendered an empty card`).toBeGreaterThan(
-        `notes.home.cards.${card.kind}`.length,
-      );
-    }
+    // The heading was a label on a label: the tab already says where you are.
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.queryByTestId("home.arrange")).toBeNull();
   });
 
-  it("draws a card this build does not know as an inert row that says so", () => {
+  it("keeps a kind this build does not know and says so", () => {
     prefsState.current = {
+      ...EMPTY_PREFS,
       home_cards: [{ id: "future", kind: "future-kind", span: 1 }],
-      home_open_on_start: false,
-      favorites: [],
-      saved_views: [],
     };
     render(<HomeSurface />);
     const card = screen.getByTestId("home.card.future");
     expect(card.textContent).toContain("notes.home.cards.unknown");
-    // And it is NOT dropped: the codec kept it, so the surface keeps it.
-    expect(card.textContent).toContain("notes.home.cards.unknownNote");
+    expect(card.textContent).toContain("notes.home.cards.pending");
   });
 
-  it("reorders with Alt+ArrowDown and writes the whole list", async () => {
+  it("keeps a real empty state when the board has no cards, with a way back", () => {
+    prefsState.current = { ...EMPTY_PREFS, home_cards: [] };
     render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.arrange"));
-    const first = screen.getByTestId(`home.edit.row.${DEFAULT_HOME_CARDS[0].id}`);
-    fireEvent.keyDown(first, { key: "ArrowDown", altKey: true });
-
-    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
-    const written = setHomeCards.mock.calls[0][0] as { id: string }[];
-    // The first two swapped, everything else kept its place: one write of the
-    // WHOLE arrangement, which is the only shape the stored value has.
-    expect(written[0].id).toBe(DEFAULT_HOME_CARDS[1].id);
-    expect(written[1].id).toBe(DEFAULT_HOME_CARDS[0].id);
-    expect(written).toHaveLength(DEFAULT_HOME_CARDS.length);
+    expect(screen.getByTestId("home.empty.add")).toBeTruthy();
   });
 
-  it("leaves a real empty state with a way back when the last card goes", () => {
+  it("hides a widget that needs the AI opt-in without touching the stored row", () => {
     prefsState.current = {
-      home_cards: [{ id: "favorites", kind: "favorites", span: 1 }],
-      home_open_on_start: false,
-      favorites: [],
-      saved_views: [],
+      ...EMPTY_PREFS,
+      ai_enabled: false,
+      home_cards: [
+        { id: "agent-prompt", kind: "agent-prompt", span: 2 },
+        { id: "favorites", kind: "favorites", span: 1 },
+      ],
     };
     render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.arrange"));
-    fireEvent.click(screen.getByTestId("home.edit.remove.favorites"));
-    expect(setHomeCards).toHaveBeenCalledWith([]);
-  });
-
-  it("toggles open-on-start on this device only", () => {
-    render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.arrange"));
-    fireEvent.click(screen.getByTestId("home.edit.open-on-start"));
-    expect(setHomeOpenOnStart).toHaveBeenCalledWith(true);
+    // Filtered out of the DRAW, not out of the stored list: turning the opt-in
+    // back on brings the card back.
+    expect(screen.queryByTestId("home.card.agent-prompt")).toBeNull();
+    expect(screen.getByTestId("home.card.favorites")).toBeTruthy();
+    expect(setHomeCards).not.toHaveBeenCalled();
   });
 });
 
-describe("the copy this surface uses", () => {
+describe("in-place editing", () => {
+  it("moves a card with the arrow keys and writes the whole list", async () => {
+    render(<HomeSurface />);
+    const first = DEFAULT_HOME_CARDS[0];
+    fireEvent.keyDown(screen.getByTestId(`home.card.handle.${first.id}`), { key: "ArrowRight" });
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const written = setHomeCards.mock.calls[0][0] as { id: string }[];
+    expect(written[0].id).toBe(DEFAULT_HOME_CARDS[1].id);
+    expect(written[1].id).toBe(first.id);
+    expect(written).toHaveLength(DEFAULT_HOME_CARDS.length);
+  });
+
+  it("widens a card from the menu", async () => {
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "favorites", kind: "favorites", span: 1 }],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    expect((setHomeCards.mock.calls[0][0] as { span: number }[])[0].span).toBe(2);
+  });
+
+  it("removes a card from the menu, leaving a real empty state", async () => {
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "favorites", kind: "favorites", span: 1 }],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites.remove"));
+    // The write is the assertion: the mock store does not re-render, and the
+    // empty board itself is covered by its own case above.
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledWith([]));
+  });
+
+  it("adds a widget from the picker", async () => {
+    prefsState.current = { ...EMPTY_PREFS, home_cards: [] };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.empty.add"));
+    fireEvent.click(screen.getByTestId("home.picker.add.storage"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const written = setHomeCards.mock.calls[0][0] as { kind: string; id: string }[];
+    expect(written).toHaveLength(1);
+    expect(written[0]?.kind).toBe("storage");
+  });
+
+  it("writes the gated row back when the board is edited with the opt-in off", async () => {
+    // The draw list drops the gated card; the WRITE must not. Building it from the
+    // draw list turned an unrelated resize into permanent loss of that widget on
+    // every device.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      ai_enabled: false,
+      home_cards: [
+        { id: "agent-prompt", kind: "agent-prompt", span: 2 },
+        { id: "favorites", kind: "favorites", span: 1 },
+      ],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const written = setHomeCards.mock.calls[0][0] as { id: string; span: number }[];
+    expect(written.map((c) => c.id)).toEqual(["agent-prompt", "favorites"]);
+    expect(written[1]?.span).toBe(2);
+  });
+
+  it("commits a pointer reorder from the handle that captured the pointer", async () => {
+    // Capture retargets move and up to the handle, so the handlers must be there:
+    // bound on the resize corner alone, every drag ended with nothing written.
+    prefsState.current = { ...EMPTY_PREFS, home_cards: [DEFAULT_HOME_CARDS[0], DEFAULT_HOME_CARDS[1]] };
+    const first = DEFAULT_HOME_CARDS[0]!;
+    const second = DEFAULT_HOME_CARDS[1]!;
+    render(<HomeSurface />);
+    for (const [index, card] of [first, second].entries()) {
+      const el = screen.getByTestId(`home.card.${card.id}`);
+      el.getBoundingClientRect = () =>
+        ({ left: index * 100, right: index * 100 + 100, top: 0, bottom: 100, width: 100, height: 100, x: index * 100, y: 0 }) as DOMRect;
+    }
+    const handle = screen.getByTestId(`home.card.handle.${first.id}`);
+    Object.assign(handle, {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+      hasPointerCapture: () => true,
+    });
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 50, clientY: 50 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 150, clientY: 50 });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 150, clientY: 50 });
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const written = setHomeCards.mock.calls[0][0] as { id: string }[];
+    expect(written[0]?.id).toBe(second.id);
+    expect(written[1]?.id).toBe(first.id);
+  });
+
+  it("builds the next edit on an arrangement that arrived mid-write", async () => {
+    // Another device's list lands while a write is in flight. It is drawn, so the
+    // next save has to carry it; building on our own optimistic list would drop
+    // its cards on every device.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 1 }],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    // The peer's arrangement: the same card plus one they added.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 2 },
+        { id: "peer", kind: "storage", span: 1 },
+      ],
+    };
+    view.rerender(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.peer"));
+    fireEvent.click(screen.getByTestId("home.card.menu.peer.wider"));
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const written = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    expect(written.map((card) => card.id)).toEqual(["a", "peer"]);
+    expect(written[1]?.span).toBe(2);
+  });
+
+  it("removes a card that only the peer snapshot carries", async () => {
+    // The board draws `stored`, so a card that arrived mid-write is on screen and
+    // must be removable; resolving only against the local list made Remove a
+    // silent no-op exactly when the two diverged.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 1 }],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 2 },
+        { id: "peer", kind: "storage", span: 1 },
+      ],
+    };
+    view.rerender(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.peer"));
+    fireEvent.click(screen.getByTestId("home.card.menu.peer.remove"));
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const written = setHomeCards.mock.calls[1]![0] as { id: string }[];
+    expect(written.map((card) => card.id)).toEqual(["a"]);
+  });
+
+  it("honours a removal that arrived mid-write instead of writing the card back", async () => {
+    // The arrangement is one whole-list value, so rebuilding the base from our own
+    // optimistic copy would reinstate a card the user deleted on another device,
+    // markdown and all, on every device that syncs afterwards.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "gone", kind: "storage", span: 1 },
+      ],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 2 }],
+    };
+    view.rerender(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const written = setHomeCards.mock.calls[1]![0] as { id: string }[];
+    expect(written.map((card) => card.id)).toEqual(["a"]);
+  });
+
+  it("corrects the write it already sent when a peer removal lands during it", async () => {
+    // The in-flight write carries the list from before the peer's answer. Without
+    // the correction the deleted card, markdown and all, stays on the host until
+    // the person happens to edit the board again.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "gone", kind: "storage", span: 1 },
+      ],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 2 }],
+    };
+    view.rerender(<HomeSurface />);
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const corrected = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    expect(corrected.map((card) => card.id)).toEqual(["a"]);
+    expect(corrected[0]?.span).toBe(2);
+  });
+
+  it("keeps a span this session set when a peer snapshot still carries the old one", async () => {
+    // The merge replays our own cards, not only the ones with new ids: a snapshot
+    // taken before our edit must not put the old span, or the old markdown text,
+    // back on the next save.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 1 }],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "peer", kind: "storage", span: 1 },
+      ],
+    };
+    view.rerender(<HomeSurface />);
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const corrected = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    expect(corrected.find((card) => card.id === "a")?.span).toBe(2);
+    expect(corrected.map((card) => card.id)).toContain("peer");
+  });
+
+  it("keeps an undone card when a peer snapshot arrives afterwards", async () => {
+    // The undo makes the removal never have happened, so the id must leave the
+    // register: otherwise the next peer snapshot filters the restored card, and
+    // the text the person just rescued, out of the base.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.b"));
+    fireEvent.click(screen.getByTestId("home.card.menu.b.remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    getToasts()
+      .filter((item) => item.testId === "home.card-removed")
+      .at(-1)
+      ?.action?.onAction();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "peer", kind: "storage", span: 1 },
+      ],
+    };
+    view.rerender(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
+    const written = setHomeCards.mock.calls[2]![0] as { id: string }[];
+    expect(written.map((card) => card.id)).toContain("b");
+  });
+
+  it("keeps a peer's edit to a card this session did not touch", async () => {
+    // The delta is per FIELD, not per card: replaying our copy wholesale would send
+    // the peer's span, or the markdown text in their options, back to the old
+    // value on every device behind us.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 4 },
+      ],
+    };
+    view.rerender(<HomeSurface />);
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const corrected = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    expect(corrected.find((card) => card.id === "a")?.span).toBe(2);
+    expect(corrected.find((card) => card.id === "b")?.span).toBe(4);
+  });
+
+  it("keeps an undone card when a peer list without it arrives", async () => {
+    // A peer that never saw the removal hands back a list without the card, which
+    // must not be read as "the undo never landed": only our own write coming back
+    // clears that.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.b"));
+    fireEvent.click(screen.getByTestId("home.card.menu.b.remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    getToasts()
+      .filter((item) => item.testId === "home.card-removed")
+      .at(-1)
+      ?.action?.onAction();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 1 }],
+    };
+    view.rerender(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
+    const written = setHomeCards.mock.calls[2]![0] as { id: string }[];
+    expect(written.map((card) => card.id)).toContain("b");
+  });
+
+  it("returns to the last confirmed list when a write is refused", async () => {
+    // A refusal is ordinary (a card past the option budget). Advancing the write
+    // base to the refused list would make every later edit refuse too.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    setHomeCards.mockRejectedValueOnce(new Error("InvalidValue"));
+    render(<HomeSurface />);
+    fireEvent.keyDown(screen.getByTestId("home.card.handle.a"), { key: "ArrowRight" });
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const second = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    // Built on the STORED order, not on the refused move, and carrying the resize.
+    expect(second.map((card) => card.id)).toEqual(["a", "b"]);
+    expect(second[0]?.span).toBe(2);
+  });
+
+  it("builds the second of two quick edits on the first, not on the stale render", async () => {
+    // The write is asynchronous and the mock store does not re-render, which is
+    // exactly the window a real round trip opens: the resize would otherwise be
+    // computed from the pre-move list and write the move away.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    render(<HomeSurface />);
+    fireEvent.keyDown(screen.getByTestId("home.card.handle.a"), { key: "ArrowRight" });
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const written = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    expect(written.map((card) => card.id)).toEqual(["b", "a"]);
+    expect(written[1]?.span).toBe(2);
+  });
+
+  it("saves a markdown draft while it is being typed, before any blur", async () => {
+    // The leaving paths drop the slot before the surface unmounts, so a write
+    // started at unmount is refused: the draft has to reach disk while the
+    // session is still open.
+    vi.useFakeTimers();
+    try {
+      prefsState.current = {
+        ...EMPTY_PREFS,
+        home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+      };
+      render(<HomeSurface />);
+      fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+      fireEvent.change(screen.getByTestId("home.card.markdown.input"), {
+        target: { value: "Be water, my friend." },
+      });
+      vi.advanceTimersByTime(600);
+      await Promise.resolve();
+      expect(setHomeCards).toHaveBeenCalledTimes(1);
+      const written = setHomeCards.mock.calls[0]![0] as { options?: Record<string, string> }[];
+      expect(written[0]?.options?.markdown).toBe("Be water, my friend.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps characters typed after a save was dispatched, when the reload lands", async () => {
+    // The debounced save bumps the prefs nonce, so `stored` changes underneath a
+    // live textarea: syncing it into the draft would delete what was typed next.
+    vi.useFakeTimers();
+    try {
+      prefsState.current = {
+        ...EMPTY_PREFS,
+        home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+      };
+      const view = render(<HomeSurface />);
+      fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+      const input = screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement;
+      fireEvent.change(input, { target: { value: "Be water." } });
+      vi.advanceTimersByTime(600);
+      await Promise.resolve();
+      expect(setHomeCards).toHaveBeenCalledTimes(1);
+      // More typing, then the save's own reload arrives.
+      fireEvent.change(input, { target: { value: "Be water, my friend." } });
+      prefsState.current = {
+        ...EMPTY_PREFS,
+        home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "Be water." } }],
+      };
+      view.rerender(<HomeSurface />);
+      expect((screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement).value).toBe(
+        "Be water, my friend.",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the draft across blur and re-entry, before the save's reload lands", async () => {
+    // On the blur edge the save is only DISPATCHED, so `stored` still holds the
+    // old value: resetting the draft there loses the newest text, and a quick
+    // re-entry then edits the stale line back over the newer one.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    const input = screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Be water." } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    expect((screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement).value).toBe(
+      "Be water.",
+    );
+  });
+
+  it("ignores an older save's reload that lands after newer text was dispatched", async () => {
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    let input = screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "v1" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    // A newer draft, dispatched; then the FIRST write's reload arrives late.
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    input = screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "v2, newer" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "v1" } }],
+    };
+    view.rerender(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    expect((screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement).value).toBe(
+      "v2, newer",
+    );
+  });
+
+  it("takes the removal's undo with it when the surface unmounts", async () => {
+    // The toast store is app-wide and the action closes over THIS vault's cards,
+    // so an undo that outlives the surface can write them into the next vault.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "favorites", kind: "favorites", span: 1 }],
+    };
+    const { unmount } = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites.remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(true);
+    unmount();
+    expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(false);
+  });
+
+  it("takes EVERY stacked removal undo with it, not just the newest", async () => {
+    // Each removal keeps its own six-second undo, so two removals leave two live
+    // actions, and both close over this vault's cards.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    const { unmount } = render(<HomeSurface />);
+    for (const id of ["a", "b"]) {
+      fireEvent.click(screen.getByTestId(`home.card.menu.${id}`));
+      fireEvent.click(screen.getByTestId(`home.card.menu.${id}.remove`));
+    }
+    await waitFor(() =>
+      expect(getToasts().filter((item) => item.testId === "home.card-removed")).toHaveLength(2),
+    );
+    unmount();
+    expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(false);
+  });
+
+  it("undoes a removal with the text that was committed a moment before it", async () => {
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    const input = screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Be water." } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("home.card.menu.markdown"));
+    fireEvent.click(screen.getByTestId("home.card.menu.markdown.remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    // The undo row is the toast's action; the snapshot must carry the draft.
+    const removed = getToasts()
+      .filter((item) => item.testId === "home.card-removed")
+      .at(-1);
+    expect(removed?.action).toBeDefined();
+    removed?.action?.onAction();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
+    const restored = setHomeCards.mock.calls[2]![0] as { options?: Record<string, string> }[];
+    expect(restored[0]?.options?.markdown).toBe("Be water.");
+  });
+
+  it("commits a markdown draft when the card unmounts with the textarea focused", async () => {
+    // A lock, a vault switch or a quit unmounts the surface while the textarea is
+    // focused, and a focused element that is removed emits no `blur`: without a
+    // flush on unmount the line the user typed is gone with no write.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+    };
+    const { unmount } = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    fireEvent.change(screen.getByTestId("home.card.markdown.input"), {
+      target: { value: "Be water." },
+    });
+    unmount();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const written = setHomeCards.mock.calls[0][0] as { options?: Record<string, string> }[];
+    expect(written[0]?.options?.markdown).toBe("Be water.");
+  });
+
+  it("offers no AI widget in the picker while the opt-in is off", () => {
+    prefsState.current = { ...EMPTY_PREFS, home_cards: [] };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.empty.add"));
+    expect(screen.queryByTestId("home.picker.add.agent-prompt")).toBeNull();
+  });
+});
+
+describe("the registry and the renderers agree", () => {
+  it("gives every declared kind a renderer", () => {
+    for (const spec of HOME_CARD_SPECS) {
+      expect(HOME_CARD_DEFS[spec.kind], `${spec.kind} has no renderer`).toBeDefined();
+    }
+  });
+
   it("names every key it renders in the English catalog", () => {
     const keys = [
-      "notes.home.title",
-      "notes.home.arrange",
-      "notes.home.arrangeTitle",
       "notes.home.addCard",
-      "notes.home.removeCard",
-      "notes.home.spanWide",
-      "notes.home.spanNarrow",
-      "notes.home.onStart",
-      "notes.home.onStartHint",
       "notes.home.emptyTitle",
-      "notes.home.emptyBody",
       "notes.home.cards.unknown",
       "notes.home.cards.unknownNote",
       "notes.home.cards.pending",
+      "notes.home.cardMenu.label",
+      "notes.home.cardMenu.wider",
+      "notes.home.cardMenu.narrower",
+      "common.remove",
+      "notes.home.a11y.moveHandle",
+      "notes.home.a11y.resizeHandle",
+      "notes.home.a11y.moved",
+      "notes.home.a11y.resized",
+      "notes.home.a11y.removed",
     ];
+    for (const spec of HOME_CARD_SPECS) {
+      keys.push(spec.labelKey, spec.descriptionKey);
+    }
     for (const key of keys) {
       const value = key.split(".").reduce<unknown>((acc, part) => {
         if (acc && typeof acc === "object" && part in acc) {
