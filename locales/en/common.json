@@ -5972,7 +5972,8 @@
       "noCalendar": "No calendar",
       "calendarPlaceholder": "Name a calendar, such as Personal",
       "calendarRequired": "Give the event a calendar. It is what colours the event, and what this view can switch off.",
-      "viewTitle": "Event"
+      "viewTitle": "Event",
+      "now": "Now"
     },
     "occurrenceOf": "One occurrence of a series, on {{date}}",
     "occurrence": {
