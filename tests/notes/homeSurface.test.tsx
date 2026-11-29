@@ -262,6 +262,29 @@ describe("in-place editing", () => {
     expect(written[1]?.id).toBe(first.id);
   });
 
+  it("returns to the last confirmed list when a write is refused", async () => {
+    // A refusal is ordinary (a card past the option budget). Advancing the write
+    // base to the refused list would make every later edit refuse too.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    setHomeCards.mockRejectedValueOnce(new Error("InvalidValue"));
+    render(<HomeSurface />);
+    fireEvent.keyDown(screen.getByTestId("home.card.handle.a"), { key: "ArrowRight" });
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const second = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    // Built on the STORED order, not on the refused move, and carrying the resize.
+    expect(second.map((card) => card.id)).toEqual(["a", "b"]);
+    expect(second[0]?.span).toBe(2);
+  });
+
   it("builds the second of two quick edits on the first, not on the stale render", async () => {
     // The write is asynchronous and the mock store does not re-render, which is
     // exactly the window a real round trip opens: the resize would otherwise be
@@ -281,6 +304,31 @@ describe("in-place editing", () => {
     const written = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
     expect(written.map((card) => card.id)).toEqual(["b", "a"]);
     expect(written[1]?.span).toBe(2);
+  });
+
+  it("saves a markdown draft while it is being typed, before any blur", async () => {
+    // The leaving paths drop the slot before the surface unmounts, so a write
+    // started at unmount is refused: the draft has to reach disk while the
+    // session is still open.
+    vi.useFakeTimers();
+    try {
+      prefsState.current = {
+        ...EMPTY_PREFS,
+        home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+      };
+      render(<HomeSurface />);
+      fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+      fireEvent.change(screen.getByTestId("home.card.markdown.input"), {
+        target: { value: "Be water, my friend." },
+      });
+      vi.advanceTimersByTime(600);
+      await Promise.resolve();
+      expect(setHomeCards).toHaveBeenCalledTimes(1);
+      const written = setHomeCards.mock.calls[0]![0] as { options?: Record<string, string> }[];
+      expect(written[0]?.options?.markdown).toBe("Be water, my friend.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("commits a markdown draft when the card unmounts with the textarea focused", async () => {
