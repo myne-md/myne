@@ -373,6 +373,109 @@ describe("in-place editing", () => {
     expect(written.map((card) => card.id)).toEqual(["a"]);
   });
 
+  it("corrects the write it already sent when a peer removal lands during it", async () => {
+    // The in-flight write carries the list from before the peer's answer. Without
+    // the correction the deleted card, markdown and all, stays on the host until
+    // the person happens to edit the board again.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "gone", kind: "storage", span: 1 },
+      ],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 2 }],
+    };
+    view.rerender(<HomeSurface />);
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const corrected = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    expect(corrected.map((card) => card.id)).toEqual(["a"]);
+    expect(corrected[0]?.span).toBe(2);
+  });
+
+  it("keeps a span this session set when a peer snapshot still carries the old one", async () => {
+    // The merge replays our own cards, not only the ones with new ids: a snapshot
+    // taken before our edit must not put the old span, or the old markdown text,
+    // back on the next save.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 1 }],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "peer", kind: "storage", span: 1 },
+      ],
+    };
+    view.rerender(<HomeSurface />);
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const corrected = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    expect(corrected.find((card) => card.id === "a")?.span).toBe(2);
+    expect(corrected.map((card) => card.id)).toContain("peer");
+  });
+
+  it("keeps an undone card when a peer snapshot arrives afterwards", async () => {
+    // The undo makes the removal never have happened, so the id must leave the
+    // register: otherwise the next peer snapshot filters the restored card, and
+    // the text the person just rescued, out of the base.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.b"));
+    fireEvent.click(screen.getByTestId("home.card.menu.b.remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    getToasts()
+      .filter((item) => item.testId === "home.card-removed")
+      .at(-1)
+      ?.action?.onAction();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "peer", kind: "storage", span: 1 },
+      ],
+    };
+    view.rerender(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
+    const written = setHomeCards.mock.calls[2]![0] as { id: string }[];
+    expect(written.map((card) => card.id)).toContain("b");
+  });
+
   it("returns to the last confirmed list when a write is refused", async () => {
     // A refusal is ordinary (a card past the option budget). Advancing the write
     // base to the refused list would make every later edit refuse too.

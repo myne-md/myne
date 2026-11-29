@@ -139,6 +139,10 @@ export function HomeSurface() {
   // (their write predates ours), and putting it back would reverse a removal the
   // person made on purpose.
   const removed = useRef<Set<string>>(new Set());
+  // Cards this session put back with an undo. Their removal never happened, so a
+  // peer snapshot that predates the undo must not filter them out again. The entry
+  // goes once the host reports the card, which is the write landing.
+  const restored = useRef<Set<string>>(new Set());
   // Set when `stored` moves while a batch is running: that value did not come
   // from the list the batch started on, so it is another device's answer.
   const peer = useRef(false);
@@ -147,36 +151,43 @@ export function HomeSurface() {
   //
   // `confirmed` is the last list the host took from us and `live` is that plus
   // every edit made since, so `live` against `confirmed` is exactly our pending
-  // delta: cards it added and cards it removed. The host's answer can move
-  // underneath that delta (another device added, removed, or reordered), and a
-  // whole-list field must not answer that by writing our older view back. So the
-  // delta is replayed onto whatever the host most recently reported, and a peer
-  // removal is honoured rather than reinstated by the copy in `live`.
+  // delta: cards added, cards removed, and per-card changes to span or options.
+  // The host's answer can move underneath that delta, and a whole-list field must
+  // not answer that by writing our older view back. So the delta is replayed onto
+  // whatever the host most recently reported: our version of a card wins where we
+  // changed it, a card the peer removed stays removed, and a card the peer added
+  // is carried.
   const merge = (): readonly HomeCard[] => {
     // `host` differs from `confirmed` for one of two reasons: another device's
     // list arrived (`peer` is set), or our own write has not echoed back yet and
     // `host` is simply the list we started from. Only the first is a base.
-    const base = peer.current ? host.current : live.current;
-    if (sameArrangement(base, live.current)) return base;
-    const ours = new Set(confirmed.current.map((card) => card.id));
-    const kept = base.filter((card) => !removed.current.has(card.id));
-    const known = new Set(kept.map((card) => card.id));
-    // Only cards this session ADDED are replayed; a card the base dropped because
-    // the peer removed it stays dropped even though `live` still carries it.
-    const added = live.current.filter((card) => !ours.has(card.id) && !known.has(card.id));
-    return added.length === 0 ? kept : [...kept, ...added];
+    if (!peer.current) return live.current;
+    const base = host.current;
+    const held = new Set(base.map((card) => card.id));
+    const had = new Set(confirmed.current.map((card) => card.id));
+    // Our copy of every card we still hold, unless the peer removed it (it was in
+    // the list the host took from us and the peer's list no longer carries it)
+    // or this session removed it.
+    const ours = live.current.filter(
+      (card) =>
+        (held.has(card.id) || !had.has(card.id) || restored.current.has(card.id)) &&
+        !removed.current.has(card.id),
+    );
+    const known = new Set(ours.map((card) => card.id));
+    const theirs = base.filter((card) => !known.has(card.id) && !removed.current.has(card.id));
+    return theirs.length === 0 ? ours : [...ours, ...theirs];
   };
 
   useEffect(() => {
     host.current = stored;
+    const present = new Set(stored.map((card) => card.id));
+    for (const id of present) restored.current.delete(id);
     // While a batch runs the host's answer is held for `merge` to build the next
     // base from, because adopting it here would discard the edits already sent.
-    if (draining.current) {
-      peer.current = true;
-      return;
-    }
     peer.current = true;
+    if (draining.current) return;
     live.current = merge();
+    peer.current = false;
     confirmed.current = stored;
   }, [stored]);
 
@@ -195,6 +206,14 @@ export function HomeSurface() {
         try {
           await setHomeCards(next);
           confirmed.current = next;
+          // A peer's list that arrived during the write is not answered by that
+          // write: the write carried the list from before it. Correct it now
+          // rather than leaving the deleted card on the host until the next edit.
+          if (peer.current) {
+            const corrected = merge();
+            peer.current = false;
+            if (!sameArrangement(corrected, next)) queue.current.unshift(() => [...corrected]);
+          }
         } catch (error: unknown) {
           // A refused write is not an edit that landed: the base returns to what
           // the host last confirmed, or one refusal would poison every later edit.
@@ -262,7 +281,14 @@ export function HomeSurface() {
         }),
         action: {
           label: t("notes.list.undo"),
-          onAction: () => patch((current) => insertCard(current, removing, at)),
+          onAction: () => {
+            // An undo makes the removal never have happened: leaving the id in the
+            // register would let the next peer snapshot filter the card straight
+            // back out, so the restored card and its text would vanish on save.
+            removed.current.delete(removing.id);
+            restored.current.add(removing.id);
+            patch((current) => insertCard(current, removing, at));
+          },
           testId: "home.card-undo",
         },
         testId: "home.card-removed",
