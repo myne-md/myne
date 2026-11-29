@@ -11,6 +11,7 @@ import { normalizeHomeCards, resolveHomeCards } from "../../src/notes/home/homeC
 import {
   addCard,
   insertCard,
+  spanStepPx,
   moveCard,
   removeCard,
   resizeCard,
@@ -134,5 +135,35 @@ describe("renamed kind tokens", () => {
 
   it("leaves a kind this build does not know alone", () => {
     expect(normalizeHomeCards([card("x", "future-kind")])[0]?.kind).toBe("future-kind");
+  });
+});
+
+describe("spanStepPx", () => {
+  // The breakpoints the board reflows at: 12 columns (a step is three columns),
+  // 6 and 2. A fixed quarter-of-the-grid constant is only right on the widest.
+  const spanFor = (stored: number, columns: number): number => {
+    if (columns === 12) return Math.min(stored, 4) * 3;
+    if (columns === 6) return [2, 3, 5, 6][Math.min(Math.max(stored, 1), 4) - 1] ?? 6;
+    return stored >= 2 ? 2 : 1;
+  };
+
+  it("needs one column's travel per step on a six-column grid", () => {
+    // A span-1 card renders two of six columns, so it is a third of the row wide:
+    // one step must be 1200 / 6 = 200 px, not the 300 that 1200/4 would give.
+    expect(spanStepPx(400, 6, 1, spanFor)).toBe(200);
+  });
+
+  it("needs half the row per step on the two-column grid", () => {
+    // Span 1 fills the row there, and the next step is the whole row: one step is
+    // the pane width, which is the most a pointer inside it can travel.
+    expect(spanStepPx(600, 2, 1, spanFor)).toBe(600);
+  });
+
+  it("needs a quarter of the row on the twelve-column grid", () => {
+    expect(spanStepPx(300, 12, 1, spanFor)).toBe(300);
+  });
+
+  it("never returns zero for a card narrower than its step", () => {
+    expect(spanStepPx(0, 12, 1, spanFor)).toBeGreaterThan(0);
   });
 });

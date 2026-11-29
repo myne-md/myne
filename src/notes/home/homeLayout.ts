@@ -63,6 +63,27 @@ export function setCardOptions(
 }
 
 /**
+ * How far the pointer must travel, in pixels, to move one stored width step.
+ *
+ * The board reflows: at 12 columns a step is three columns, at 6 it is one or two,
+ * at 2 it is one. Deriving the step from the CARD's own width and its mapped
+ * column span keeps drag-to-resize honest at every breakpoint; a single
+ * quarter-of-the-grid constant is only right on the widest one.
+ */
+export function spanStepPx(
+  cardWidth: number,
+  columns: number,
+  span: number,
+  spanColumns: (stored: number, columns: number) => number,
+): number {
+  const renderedColumns = spanColumns(span, columns);
+  if (renderedColumns <= 0) return 1;
+  const columnWidth = cardWidth / renderedColumns;
+  const step = spanColumns(Math.min(4, span + 1), columns) - renderedColumns;
+  return Math.max(columnWidth * Math.max(step, 1), 1);
+}
+
+/**
  * Whether two arrangements are the same, so a write is skipped when nothing
  * changed. Compared on the fields the codec carries: id, kind, span, options.
  */
