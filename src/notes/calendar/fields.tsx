@@ -325,12 +325,14 @@ export function TimeField({
   onChange,
   testId,
   allowEmpty = true,
+  allowNow = true,
 }: {
   label: string;
   value: string | null;
   onChange: (next: string | null) => void;
   testId: string;
   allowEmpty?: boolean;
+  allowNow?: boolean;
 }) {
   const { t } = useTranslation();
   const display = useDateTimeDisplay();
@@ -367,6 +369,20 @@ export function TimeField({
         onChange={(next) => onChange(`${hour}:${next}`)}
         testId={`${testId}-minute`}
       />
+      {allowNow && (
+        <Button
+          variant="ghost"
+          data-testid={`${testId}-now`}
+          onClick={() => {
+            const d = new Date();
+            onChange(
+              `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`,
+            );
+          }}
+        >
+          {t("calendar.form.now")}
+        </Button>
+      )}
       {allowEmpty && value !== null && (
         <IconButton
           icon="x"

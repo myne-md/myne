@@ -87,6 +87,24 @@ describe("the time field", () => {
     cleanup();
   });
 
+  it("offers Now, and writes the wall clock it reads", async () => {
+    // The claim is not "a button exists": it is that the value it writes is the same
+    // clock the grid draws columns from, padded to the stored 24-hour form. A
+    // `getHours()` that skipped the padding would write `9:05` into a `HH:MM` field.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 29, 9, 5, 0));
+    const onChange = vi.fn();
+    const { host, cleanup } = await render(
+      <TimeField label="Start time" value="14:30" onChange={onChange} testId="t" />,
+    );
+    await act(async () => {
+      (host.querySelector('[data-testid="t-now"]') as HTMLElement).click();
+    });
+    expect(onChange).toHaveBeenCalledWith("09:05");
+    cleanup();
+    vi.useRealTimers();
+  });
+
   it("offers the minute the value already carries, so a hand-written 09:07 survives", async () => {
     const { host, cleanup } = await render(
       <TimeField label="Start time" value="09:07" onChange={() => undefined} testId="t" />,
