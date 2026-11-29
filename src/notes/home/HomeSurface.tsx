@@ -13,8 +13,8 @@
 // widths and DENSE auto-placement, so a card that does not fit the remaining
 // columns is filled by the next one instead of leaving a gap.
 //
-// The stored `span` is still 1..=4 — a quarter, half, three quarters, or the full
-// width — because the wire format must not change: a wider span is a row an older
+// The stored `span` is still 1..=4 (a quarter, half, three quarters, or the full
+// width) because the wire format must not change: a wider span is a row an older
 // client DROPS, and a card that vanishes is worse than a coarse width step.
 //
 // ── Editing happens in place ───────────────────────────────────────────────
@@ -50,11 +50,22 @@ import {
   homeCardSpec,
   minSpanOf,
   resolveHomeCards,
+  normalizeHomeCards,
   HOME_CARD_SPECS,
+  DEFAULT_HOME_CARDS,
 } from "./homeCards";
 import { HOME_CARD_DEFS } from "./cardBodies";
 import { HomeLayoutContext, type HomeLayoutApi } from "./HomeLayoutContext";
-import { addCard, moveCard, removeCard, resizeCard, sameArrangement } from "./homeLayout";
+import {
+  addCard,
+  insertCard,
+  moveCard,
+  removeCard,
+  resizeCard,
+  sameArrangement,
+  setCardOptions,
+} from "./homeLayout";
+import { toast } from "../../components/toast/toastStore";
 
 /** The desktop grid's column count. A stored span of 1..4 means 3/6/9/12 of these. */
 const COLUMNS = 12;
@@ -97,34 +108,76 @@ function spanFor(stored: number, columns: number): number {
 export function HomeSurface() {
   const { t } = useTranslation();
   const { prefs } = usePrefs();
+  // Two lists, and the difference is load bearing: `stored` is what the codec
+  // carries, `cards` is what the board draws. The draw list drops the widgets
+  // waiting for the AI opt-in, so an edit built from it would write that row away
+  // on every device. Every operation runs on `stored`; only the render filters.
+  const stored = useMemo(
+    () => normalizeHomeCards(prefs.home_cards ?? DEFAULT_HOME_CARDS),
+    [prefs.home_cards],
+  );
   const cards = useMemo(
-    () => resolveHomeCards(prefs.home_cards, prefs.ai_enabled),
-    [prefs.home_cards, prefs.ai_enabled],
+    () => resolveHomeCards(stored, prefs.ai_enabled),
+    [stored, prefs.ai_enabled],
   );
 
-  // ── In place of the old arrange screen ───────────────────────────────────
   // **Every edit writes the WHOLE list.** The stored value is one ordered array,
   // so a partial write would be a second shape to keep in step; `setHomeCards`
   // validates the batch and refuses a card the codec would skip on the next load.
-  const persist = useCallback((next: readonly HomeCard[]) => {
-    if (sameArrangement(cards, next)) return;
-    void setHomeCards(next);
-  }, [cards]);
+  const persist = useCallback(
+    (next: readonly HomeCard[]) => {
+      if (sameArrangement(stored, next)) return;
+      void setHomeCards(next).catch(() => {
+        // A refused write is not an edit that landed. The host rejects a card the
+        // codec would drop, and a widget past the option budget is the ordinary
+        // way to produce one: silence here is how the board kept looking editable
+        // while nothing was being saved.
+        toast({ message: t("notes.home.saveFailed"), variant: "error", testId: "home.save-failed" });
+      });
+    },
+    [stored, t],
+  );
 
   const patch = useCallback(
     (operation: (current: readonly HomeCard[]) => HomeCard[]) => {
-      persist(operation(cards));
+      persist(operation(stored));
     },
-    [cards, persist],
+    [stored, persist],
+  );
+
+  // Indices in the drawn list are not indices in the stored one, so both ends of
+  // a move are resolved by id.
+  const moveTo = useCallback((current: readonly HomeCard[], fromId: string, toId: string) => {
+    const from = current.findIndex((card) => card.id === fromId);
+    const to = current.findIndex((card) => card.id === toId);
+    return from < 0 || to < 0 ? [...current] : moveCard(current, from, to);
+  }, []);
+
+  // Removal is reversible rather than confirmed: the card may hold text the user
+  // typed, and an undo carries that text back without a dialog in the way.
+  const removeWithUndo = useCallback(
+    (card: HomeCard) => {
+      const at = stored.findIndex((candidate) => candidate.id === card.id);
+      if (at < 0) return;
+      patch((current) => removeCard(current, card.id));
+      toast({
+        message: t("notes.home.a11y.removed", {
+          name: t(homeCardSpec(card.kind)?.labelKey ?? "notes.home.cards.unknown"),
+        }),
+        action: {
+          label: t("notes.list.undo"),
+          onAction: () => patch((current) => insertCard(current, card, at)),
+          testId: "home.card-undo",
+        },
+        testId: "home.card-removed",
+      });
+    },
+    [patch, stored, t],
   );
 
   const setOptions = useCallback(
     (id: string, options: Readonly<Record<string, string>>) => {
-      patch((current) =>
-        current.map((card) =>
-          card.id === id ? { ...card, options: { ...(card.options ?? {}), ...options } } : card,
-        ),
-      );
+      patch((current) => setCardOptions(current, id, options));
     },
     [patch],
   );
@@ -204,8 +257,9 @@ export function HomeSurface() {
       }
       if (!drag.moved) return;
       const to = indexAt(event.clientX, event.clientY);
-      if (to < 0 || to === drag.from) return;
-      patch((current) => moveCard(current, drag.from, to));
+      const toId = cards[to]?.id;
+      if (toId === undefined || to === drag.from) return;
+      patch((current) => moveTo(current, drag.id, toId));
     },
     [indexAt, patch],
   );
@@ -269,8 +323,9 @@ export function HomeSurface() {
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
         const to = event.key === "ArrowLeft" ? Math.max(0, index - 1) : Math.min(cards.length - 1, index + 1);
-        if (to === index) return;
-        patch((current) => moveCard(current, index, to));
+        const toId = cards[to]?.id;
+        if (to === index || toId === undefined) return;
+        patch((current) => moveTo(current, card.id, toId));
         setAnnouncement(t("notes.home.a11y.moved", { name: label, position: to + 1 }));
         return;
       }
@@ -285,11 +340,10 @@ export function HomeSurface() {
       }
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
-        patch((current) => removeCard(current, card.id));
-        setAnnouncement(t("notes.home.a11y.removed", { name: label }));
+        removeWithUndo(card);
       }
     },
-    [cards.length, patch, t],
+    [cards, moveTo, patch, removeWithUndo, t],
   );
 
   // ── Add a widget ────────────────────────────────────────────────────────
@@ -363,7 +417,7 @@ export function HomeSurface() {
                   onNarrow={() =>
                     patch((current) => resizeCard(current, card.id, card.span - 1))
                   }
-                  onRemove={() => patch((current) => removeCard(current, card.id))}
+                  onRemove={() => removeWithUndo(card)}
                 />
               );
             })}
@@ -477,9 +531,15 @@ function CardFrame({
       >
         {/* The drag handle is a real button: the keyboard path and the pointer path
             are the same element, so there is no invisible third affordance. */}
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           onPointerDown={onHandleDown}
+          // The handle CAPTURES the pointer, so move and up arrive here whether
+          // or not the pointer ever touches the resize corner. Binding them on
+          // the corner alone lost every reorder: capture retargets the events to
+          // the capturing element, which had no handler.
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
           onKeyDown={onHandleKey}
           aria-label={t("notes.home.a11y.moveHandle", {
             name: t(spec?.labelKey ?? "notes.home.cards.unknown"),
@@ -493,10 +553,7 @@ function CardFrame({
             // published minimum (WCAG 2.2 AA SC 2.5.8, which PRODUCT.md commits to).
             ...MIN_TARGET,
             marginInlineStart: "calc(var(--space-2) * -1)",
-            border: "none",
-            borderRadius: "var(--radius-1)",
-            background: "transparent",
-            color: "var(--fg-3)",
+            padding: 0,
             cursor: "grab",
             touchAction: "none",
             // Present but quiet: a handle at full contrast on every card turns the
@@ -505,7 +562,7 @@ function CardFrame({
           }}
         >
           <Icon name="more-vertical" size={14} />
-        </button>
+        </Button>
         {spec !== undefined && <Icon name={spec.icon} size={14} />}
         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {t(spec?.labelKey ?? "notes.home.cards.unknown")}
@@ -529,8 +586,8 @@ function CardFrame({
       </div>
       {/* The resize handle sits on the corner, which is where every grid editor
           puts it: the pointer travels the same direction as the edge it moves. */}
-      <button
-        type="button"
+      <Button
+        variant="ghost"
         onPointerDown={onResizeDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -543,21 +600,18 @@ function CardFrame({
           insetInlineEnd: 0,
           insetBlockEnd: 0,
           ...MIN_TARGET,
-          border: "none",
-          background: "transparent",
           cursor: "nwse-resize",
           touchAction: "none",
-          color: "var(--fg-3)",
           display: "flex",
           alignItems: "flex-end",
           justifyContent: "flex-end",
-          padding: 2,
+          padding: "var(--space-1)",
         }}
       >
         <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
           <path d="M7 1 1 7M7 4.5 4.5 7" stroke="currentColor" strokeWidth="1" fill="none" />
         </svg>
-      </button>
+      </Button>
     </section>
   );
 }
@@ -598,8 +652,8 @@ function CardMenu({
   // A deliberately small menu: two sizes above and below, and remove. Anything
   // else a widget wants to change belongs to the widget, not to the arrangement.
   const item = (label: string, run: () => void, testId: string, disabled = false) => (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       disabled={disabled}
       onClick={() => {
         run();
@@ -611,22 +665,17 @@ function CardMenu({
         width: "100%",
         textAlign: "start",
         padding: "var(--space-1) var(--space-2)",
-        border: "none",
-        background: "transparent",
-        color: disabled ? "var(--fg-4, var(--fg-3))" : "var(--fg-1)",
-        fontFamily: "var(--font-sans)",
         fontSize: "var(--text-sm)",
-        cursor: disabled ? "default" : "pointer",
       }}
     >
       {label}
-    </button>
+    </Button>
   );
 
   return (
     <span ref={menuRef} style={{ position: "relative", flexShrink: 0 }}>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
         onClick={onToggle}
         aria-expanded={open}
         aria-haspopup="menu"
@@ -638,15 +687,11 @@ function CardMenu({
           justifyContent: "center",
           width: 24,
           height: 24,
-          border: "none",
-          borderRadius: "var(--radius-1)",
-          background: "transparent",
-          color: "var(--fg-3)",
-          cursor: "pointer",
+          padding: 0,
         }}
       >
         <Icon name="more-horizontal" size={14} />
-      </button>
+      </Button>
       {open && (
         <div
           role="menu"
@@ -661,12 +706,12 @@ function CardMenu({
             border: "1px solid var(--line-1)",
             borderRadius: "var(--radius-2)",
             background: "var(--bg-1)",
-            boxShadow: "0 8px 24px rgb(0 0 0 / 0.18)",
+            boxShadow: "var(--shadow-3)",
           }}
         >
           {item(t("notes.home.cardMenu.wider"), onWiden, `home.card.menu.${card.id}.wider`, card.span >= 4)}
           {item(t("notes.home.cardMenu.narrower"), onNarrow, `home.card.menu.${card.id}.narrower`, card.span <= floor)}
-          {item(t("notes.home.cardMenu.remove"), onRemove, `home.card.menu.${card.id}.remove`)}
+          {item(t("common.remove"), onRemove, `home.card.menu.${card.id}.remove`)}
         </div>
       )}
     </span>
@@ -677,8 +722,8 @@ function CardMenu({
 function AddTile({ onOpen }: { onOpen: () => void }) {
   const { t } = useTranslation();
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       onClick={onOpen}
       data-testid="home.add"
       style={{
@@ -688,18 +733,16 @@ function AddTile({ onOpen }: { onOpen: () => void }) {
         alignItems: "center",
         justifyContent: "center",
         gap: "var(--space-2)",
+        // The dashed outline is what says "a place to add one", so it stays.
         border: "1px dashed var(--line-2)",
-        borderRadius: "var(--radius-2)",
         background: "transparent",
         color: "var(--fg-3)",
-        fontFamily: "var(--font-sans)",
         fontSize: "var(--text-sm)",
-        cursor: "pointer",
       }}
     >
       <Icon name="plus" size={14} />
       {t("notes.home.addCard")}
-    </button>
+    </Button>
   );
 }
 
@@ -750,9 +793,9 @@ function WidgetPicker({
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "var(--space-1)" }}>
                 {specs.map((spec) => (
-                  <button
+                  <Button
                     key={spec.kind}
-                    type="button"
+                    variant="ghost"
                     onClick={() => onAdd(spec.kind)}
                     data-testid={`home.picker.add.${spec.kind}`}
                     style={{
@@ -761,14 +804,9 @@ function WidgetPicker({
                       gap: "var(--space-2)",
                       textAlign: "start",
                       padding: "var(--space-2)",
-                      border: "none",
-                      borderRadius: "var(--radius-1)",
-                      background: "transparent",
-                      color: "var(--fg-1)",
-                      cursor: "pointer",
                     }}
                   >
-                    <span style={{ display: "flex", color: "var(--fg-2)", marginTop: 1 }}>
+                    <span style={{ display: "flex", color: "var(--fg-2)", marginTop: "var(--hairline)" }}>
                       <Icon name={spec.icon} size={14} />
                     </span>
                     <span style={{ minWidth: 0 }}>
@@ -777,7 +815,7 @@ function WidgetPicker({
                         {t(spec.descriptionKey)}
                       </span>
                     </span>
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>

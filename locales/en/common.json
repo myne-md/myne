@@ -2859,6 +2859,8 @@
       "spanNarrow": "Narrow",
       "onStart": "When the app opens",
       "onStartHint": "Open this home surface on start, on this device only.",
+      "saveFailed": "Could not save the board. The last change was not stored.",
+
       "cards": {
         "recentNotes": "Recent notes",
         "quickCapture": "Quick capture",
@@ -2904,7 +2906,9 @@
         "quickCaptureGo": "Capture",
         "markdown": "Note to self",
         "markdownHint": "A quote, a reminder, a line that stays on this board.",
-        "markdownPlaceholder": "Write a line, or click to edit",
+        "unavailable": "This vault did not answer. Nothing is known about it here.",
+      "markdownTooLong": "{{bytes}} bytes, and this block stores {{max}}. Shorten it to save.",
+      "markdownPlaceholder": "Write a line, or click to edit",
         "templates": "Templates",
         "templatesHint": "Start from a note you have made before.",
         "templatesAction": "Open templates",
@@ -2942,8 +2946,7 @@
       "cardMenu": {
         "label": "Widget options",
         "wider": "Wider",
-        "narrower": "Narrower",
-        "remove": "Remove"
+        "narrower": "Narrower"
       },
       "a11y": {
         "moveHandle": "Move {{name}}",

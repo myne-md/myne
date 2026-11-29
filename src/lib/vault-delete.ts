@@ -40,6 +40,7 @@ import { resetDateTimeDisplayForLock } from "@myne/editor/host/lib/datetimeForma
 import { resetPersonIdentityState } from "../components/sync/personIdentityState";
 import { clearAwareness } from "../notes/collab/awarenessStore";
 import { clearBulkUndoForLock } from "../notes/views/bulkUndoJournal";
+import { clearComposerSeed } from "../notes/ai/composerSeed";
 import { has as hasCapability } from "../platform/capabilities";
 import { appDataDir, join } from "../platform/path";
 import type { VaultDeleteError } from "../types/vault-delete-error";
@@ -265,5 +266,6 @@ export async function deleteVault(vaultId: string): Promise<void> {
   // The bulk field journal, on the erase path: its snapshots are going away with
   // the vault, so a journal entry naming them is a restore that cannot succeed.
   clearBulkUndoForLock();
+  clearComposerSeed();
   await invoke<void>("plugin:vault-delete|vault_delete", { vaultId });
 }

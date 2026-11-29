@@ -34,6 +34,12 @@ export function resizeCard(cards: readonly HomeCard[], id: string, span: number)
   });
 }
 
+/** Put a card back at `index`, clamped to the list's own bounds (the undo path). */
+export function insertCard(cards: readonly HomeCard[], card: HomeCard, index: number): HomeCard[] {
+  const at = Math.max(0, Math.min(index, cards.length));
+  return [...cards.slice(0, at), card, ...cards.slice(at)];
+}
+
 /** Remove one card by id. */
 export function removeCard(cards: readonly HomeCard[], id: string): HomeCard[] {
   return cards.filter((card) => card.id !== id);
