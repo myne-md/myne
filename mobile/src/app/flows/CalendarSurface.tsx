@@ -34,6 +34,7 @@ import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { parseCivilDate, weekdayOf } from "@myne/dialect-civil-date";
 import { Button, Segmented, Sheet, Spinner, TextField } from "../../components";
+import { useSizeClass } from "../../formfactor/SizeClassContext";
 import { vaultIndicesCalendarRange } from "../../lib/calendar";
 import {
   dayCells,
@@ -142,6 +143,9 @@ export function CalendarSurface({
   pageTop?: string | number;
 }) {
   const { t, i18n } = useTranslation();
+  // Which layout this surface is drawn in decides whether it is an overlay or a
+  // column; see the root's style comment.
+  const { isRegular } = useSizeClass();
   const [view, setView] = useState<ViewName>("month");
   const [anchor, setAnchor] = useState<CivilDate>(todayCivil);
   const [selected, setSelected] = useState<string | null>(null);
@@ -336,7 +340,11 @@ export function CalendarSurface({
 
   // A calendar switched off on any client is off here too: the filter runs on the rows
   // as the host returned them, so it applies to the month grid, the axis and the list.
-  const shown = rows === null ? null : visibleRows(calendarSettings, rows);
+  // `rows` is null until the read resolves, and a host that answers with nothing
+  // leaves it undefined: either way there is no row list yet, and the surface must
+  // say "still loading" rather than take the whole app down on a `.filter` of
+  // nothing (owner, 2026-11-28: the calendar blanked in the harness).
+  const shown = rows == null ? null : visibleRows(calendarSettings, rows);
   const cells = shown === null ? [] : view === "week" ? weekRow(anchor, shown) : dayCells(anchor, shown);
   const dayRows =
     selected === null ? [] : (shown ?? []).filter((row) => row.start.slice(0, 10) === selected);
@@ -467,7 +475,14 @@ export function CalendarSurface({
   return (
     <div
       style={{
-        position: "absolute",
+        // **An overlay on a phone, a column on a tablet.** On the compact layout the
+        // calendar draws OVER the list and the editor and stops above the tab bar,
+        // because the bar is the only way back. On the regular classes there is a
+        // rail and no bar, and an absolutely positioned surface painted over the
+        // rail: the iPad showed a calendar with no navigation (owner, 2026-11-28).
+        ...(isRegular
+          ? { position: "relative" as const, flex: "1 1 auto", minWidth: 0, minHeight: 0 }
+          : { position: "absolute" as const, top: 0, left: 0, right: 0 }),
         // Three sides at zero and the BOTTOM inset by the tab bar: this surface
         // draws over the list, the header and the editor (it has to), and the
         // TabBar is deliberately one z-level above it — the bar is the only way
@@ -477,10 +492,7 @@ export function CalendarSurface({
         // here lost its own bottom row to the same band (owner, 2026-11-10).
         // Stopping the surface above the bar fixes both without touching the
         // bar's own layering.
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: "calc(52px + env(safe-area-inset-bottom, 0px))",
+        ...(isRegular ? {} : { bottom: "calc(52px + env(safe-area-inset-bottom, 0px))" }),
         display: "flex",
         flexDirection: "column",
         background: "var(--bg-1)",
