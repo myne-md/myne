@@ -12,6 +12,7 @@
 // it, and those modules have their own tests.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { getToasts, resetToasts } from "../../src/components/toast/toastStore";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const en = ((await import("../../locales/en/common.json")).default ?? {}) as Record<
@@ -109,6 +110,9 @@ const EMPTY_PREFS: PrefsStub = {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  // The toast store is module scope: a removal in one case leaves an undo whose
+  // action belongs to a component the next case has already unmounted.
+  resetToasts();
   prefsState.current = { ...EMPTY_PREFS };
 });
 
@@ -380,6 +384,59 @@ describe("in-place editing", () => {
     expect((screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement).value).toBe(
       "Be water.",
     );
+  });
+
+  it("ignores an older save's reload that lands after newer text was dispatched", async () => {
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    let input = screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "v1" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    // A newer draft, dispatched; then the FIRST write's reload arrives late.
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    input = screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "v2, newer" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "v1" } }],
+    };
+    view.rerender(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    expect((screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement).value).toBe(
+      "v2, newer",
+    );
+  });
+
+  it("undoes a removal with the text that was committed a moment before it", async () => {
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    const input = screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Be water." } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("home.card.menu.markdown"));
+    fireEvent.click(screen.getByTestId("home.card.menu.markdown.remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    // The undo row is the toast's action; the snapshot must carry the draft.
+    const removed = getToasts()
+      .filter((item) => item.testId === "home.card-removed")
+      .at(-1);
+    expect(removed?.action).toBeDefined();
+    removed?.action?.onAction();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
+    const restored = setHomeCards.mock.calls[2]![0] as { options?: Record<string, string> }[];
+    expect(restored[0]?.options?.markdown).toBe("Be water.");
   });
 
   it("commits a markdown draft when the card unmounts with the textarea focused", async () => {

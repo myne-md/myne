@@ -32,7 +32,7 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use crate::canonical_json::{push_json_string, push_json_uint};
-use crate::saved_view::{JsonParser, JsonValue};
+use crate::saved_view::{nfc, JsonParser, JsonValue};
 
 /// The most cards one home surface may carry.
 ///
@@ -201,8 +201,10 @@ fn card_from_json(value: &JsonValue) -> Option<HomeCard> {
     let JsonValue::Object(members) = value else {
         return None;
     };
-    let id = member_str(members, "id")?;
-    let kind = member_str(members, "kind")?;
+    // Folded on read too: a value that arrived decomposed is the same value, and
+    // the next save must re-emit it in the canonical form (§9.5.2).
+    let id = nfc(&member_str(members, "id")?);
+    let kind = nfc(&member_str(members, "kind")?);
     let span = match member(members, "span") {
         Some(JsonValue::Int(n)) if (1..=i64::from(MAX_HOME_CARD_SPAN)).contains(n) => *n as u8,
         // A card with no span is one column: that is the default the writer
@@ -243,11 +245,9 @@ fn options_from_json(pairs: &[(String, JsonValue)]) -> Vec<HomeCardOption> {
         };
         // A duplicated key keeps the LAST value, which is what `JSON.parse`
         // does on the other side of this format.
-        kept.retain(|option| option.key != *key);
-        kept.push(HomeCardOption {
-            key: key.clone(),
-            value: text.clone(),
-        });
+        let (key, value) = (nfc(key), nfc(text));
+        kept.retain(|option| option.key != key);
+        kept.push(HomeCardOption { key, value });
     }
     kept.sort_by(|a, b| a.key.cmp(&b.key));
     kept
@@ -280,25 +280,30 @@ pub fn push_home_cards(out: &mut Vec<u8>, cards: &[HomeCard]) {
             out.push(b',');
         }
         out.extend_from_slice(b"{\"id\":");
-        push_json_string(out, &card.id);
+        push_json_string(out, &nfc(&card.id));
         out.extend_from_slice(b",\"kind\":");
-        push_json_string(out, &card.kind);
+        push_json_string(out, &nfc(&card.kind));
         // `options` sorts between `kind` and `span` (id < kind < options < span),
         // which is the same byte order every other object in the codec follows.
         if !card.options.is_empty() {
             // Sorted HERE rather than required of the caller: canonical output is
             // the writer's promise, and a caller that builds options from an
             // object has no meaningful order to offer.
-            let mut ordered: Vec<&HomeCardOption> = card.options.iter().collect();
-            ordered.sort_by(|a, b| a.key.cmp(&b.key));
+            // Folded BEFORE sorting, so the order is the one the bytes carry.
+            let mut ordered: Vec<(String, String)> = card
+                .options
+                .iter()
+                .map(|option| (nfc(&option.key), nfc(&option.value)))
+                .collect();
+            ordered.sort_by(|a, b| a.0.cmp(&b.0));
             out.extend_from_slice(b",\"options\":{");
-            for (i, option) in ordered.iter().enumerate() {
+            for (i, (key, value)) in ordered.iter().enumerate() {
                 if i > 0 {
                     out.push(b',');
                 }
-                push_json_string(out, &option.key);
+                push_json_string(out, key);
                 out.push(b':');
-                push_json_string(out, &option.value);
+                push_json_string(out, value);
             }
             out.push(b'}');
         }
@@ -531,6 +536,26 @@ mod tests {
             .iter()
             .all(|c| c.options.len() <= MAX_HOME_CARD_OPTIONS));
         assert!(home_options_bytes(&cards) > MAX_HOME_OPTIONS_BYTES);
+    }
+
+    #[test]
+    fn folds_every_string_to_nfc_before_writing_it() {
+        // §9.5.2 requires NFC on every string value. A decomposed `é` written
+        // verbatim would produce different bytes for the same logical value than
+        // a port that normalises, which is the whole point of the canonical form.
+        let decomposed = "Be cafe\u{301}.";
+        let composed = "Be caf\u{e9}.";
+        let cards = alloc::vec![with_options("q", "markdown", &[("markdown", decomposed)])];
+        let mut out = Vec::new();
+        push_home_cards(&mut out, &cards);
+        assert!(core::str::from_utf8(&out).unwrap().contains(composed));
+        assert!(!core::str::from_utf8(&out).unwrap().contains(decomposed));
+        // And the reader hands back the folded form, so a save re-emits it.
+        let (parsed, _) = parse_home_cards_array(&out).unwrap();
+        assert_eq!(
+            parsed[0].options[0].value,
+            alloc::string::String::from(composed)
+        );
     }
 
     #[test]

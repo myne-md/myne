@@ -181,22 +181,26 @@ export function HomeSurface() {
   // typed, and an undo carries that text back without a dialog in the way.
   const removeWithUndo = useCallback(
     (card: HomeCard) => {
-      const at = stored.findIndex((candidate) => candidate.id === card.id);
-      if (at < 0) return;
+      // The snapshot comes from the LIVE list, not from the render: a markdown
+      // draft committed a moment ago is already in `latest`, and a stale card
+      // would bring the undo back with the text from before it.
+      const at = latest.current.findIndex((candidate) => candidate.id === card.id);
+      const removing = latest.current[at];
+      if (at < 0 || removing === undefined) return;
       patch((current) => removeCard(current, card.id));
       toast({
         message: t("notes.home.a11y.removed", {
-          name: t(homeCardSpec(card.kind)?.labelKey ?? "notes.home.cards.unknown"),
+          name: t(homeCardSpec(removing.kind)?.labelKey ?? "notes.home.cards.unknown"),
         }),
         action: {
           label: t("notes.list.undo"),
-          onAction: () => patch((current) => insertCard(current, card, at)),
+          onAction: () => patch((current) => insertCard(current, removing, at)),
           testId: "home.card-undo",
         },
         testId: "home.card-removed",
       });
     },
-    [patch, stored, t],
+    [patch, t],
   );
 
   const setOptions = useCallback(
