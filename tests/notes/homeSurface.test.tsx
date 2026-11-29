@@ -338,6 +338,41 @@ describe("in-place editing", () => {
     expect(written.map((card) => card.id)).toEqual(["a"]);
   });
 
+  it("honours a removal that arrived mid-write instead of writing the card back", async () => {
+    // The arrangement is one whole-list value, so rebuilding the base from our own
+    // optimistic copy would reinstate a card the user deleted on another device,
+    // markdown and all, on every device that syncs afterwards.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "gone", kind: "storage", span: 1 },
+      ],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 2 }],
+    };
+    view.rerender(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const written = setHomeCards.mock.calls[1]![0] as { id: string }[];
+    expect(written.map((card) => card.id)).toEqual(["a"]);
+  });
+
   it("returns to the last confirmed list when a write is refused", async () => {
     // A refusal is ordinary (a card past the option budget). Advancing the write
     // base to the refused list would make every later edit refuse too.
