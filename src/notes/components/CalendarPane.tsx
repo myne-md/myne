@@ -1411,13 +1411,15 @@ function CalendarEventCard({
   const { t } = useTranslation();
   const display = useDateTimeDisplay();
   const day = row.start.slice(0, 10);
+  const startClock = formatWallClockTime(row.start.slice(11), display);
+  // A timed point with no end is a point, not an all-day event: the card prints
+  // the start alone, as the chip does. `end` is nullable on a CalendarRow, and
+  // the old fallback labelled 09:00 as "All day" (PR #59 review).
   const when = row.allDay
     ? day
-    : `${day} · ${formatWallClockTime(row.start.slice(11), display)} – ${
-        row.end === null || row.end === undefined
-          ? t("calendar.allDay")
-          : formatWallClockTime(row.end.slice(11), display)
-      }`;
+    : row.end == null
+      ? `${day} · ${startClock}`
+      : `${day} · ${startClock} – ${formatWallClockTime(row.end.slice(11), display)}`;
   return (
     <ModalShell
       open

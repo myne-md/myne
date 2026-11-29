@@ -301,6 +301,18 @@ const BUILDER_STYLE: CSSProperties = {
   overflow: "hidden",
 };
 
+// The same builder hosted INSIDE a sheet is a flow child, not a popover: the
+// absolute anchor above would place it at the sheet card's bottom edge, outside
+// the visible area, so the sheet mode drops position, top, right and z-index and
+// lets the sheet's own surface provide the box.
+const BUILDER_INLINE_STYLE: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  width: "100%",
+  boxSizing: "border-box",
+  overflow: "hidden",
+};
+
 const BUILDER_HEADER_STYLE: CSSProperties = {
   display: "flex",
   alignItems: "center",
@@ -682,6 +694,7 @@ export function TaskFilterBuilder({
   noteOptions,
   tagOptions,
   testIdPrefix,
+  inline = false,
 }: {
   view: TaskView;
   onViewChange: (next: TaskView) => void;
@@ -690,6 +703,8 @@ export function TaskFilterBuilder({
   noteOptions: readonly (readonly [string, string])[];
   tagOptions: readonly string[];
   testIdPrefix: string;
+  /** Hosted in a sheet rather than anchored under the toolbar: see BUILDER_INLINE_STYLE. */
+  inline?: boolean;
 }): ReactElement {
   const { t } = useTranslation();
   // Starts CLOSED: no axis is chosen until the user clicks one.
@@ -890,7 +905,7 @@ export function TaskFilterBuilder({
     <div
       ref={dialogRef}
       tabIndex={-1}
-      style={BUILDER_STYLE}
+      style={inline ? BUILDER_INLINE_STYLE : BUILDER_STYLE}
       role="dialog"
       aria-label={t("tasks.filters.title")}
       data-testid={`${testIdPrefix}.filtersPanel`}

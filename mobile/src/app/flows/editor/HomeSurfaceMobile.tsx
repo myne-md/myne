@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Icon } from "../../../components";
+import { Button, Icon } from "../../../components";
 import { usePrefs } from "../../../lib/use-prefs";
 import type { MobileHomeCard } from "../../../lib/prefs";
 import type { VaultTask } from "../../../lib/tasks";
@@ -81,16 +81,23 @@ function HomeCardShell({ title, icon, children, action }: { title: string; icon:
   );
 }
 
+// Rows render through the shared `Button` so press, focus and disabled states
+// come from `.myne-btn`; the geometry it supplies is the 48/52pt action button,
+// so each row overrides it back to a list row here instead of at the call sites.
 const rowStyle = {
   display: "flex",
   alignItems: "center",
+  justifyContent: "flex-start",
   gap: 10,
   width: "100%",
+  minHeight: 0,
+  height: "auto",
   border: "none",
   background: "transparent",
   color: "var(--fg-1)",
   fontFamily: "var(--font-sans)",
   fontSize: 15,
+  fontWeight: "var(--weight-regular)",
   textAlign: "start" as const,
   padding: "7px 0",
   cursor: "pointer",
@@ -131,28 +138,31 @@ export function HomeSurfaceMobile({
       ),
       body: (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            full={false}
             onClick={onNewNote}
-            style={{ display: "flex", alignItems: "center", gap: 6, height: 40, border: "none", borderRadius: 10, background: "var(--accent)", color: "var(--accent-on)", padding: "0 14px", fontSize: 15, fontWeight: 600, cursor: "pointer" }}
+            style={{ height: 40, minHeight: 40, border: "none", borderRadius: 10, padding: "0 14px", fontSize: 15, fontWeight: 600, gap: 6 }}
           >
             <Icon name="plus" size={16} color="var(--accent-on)" strokeWidth={2.2} />
             {t("common.newnote")}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
+            full={false}
             onClick={onNewDrawing}
-            style={{ display: "flex", alignItems: "center", gap: 6, height: 40, border: "1px solid var(--line-2)", borderRadius: 10, background: "transparent", color: "var(--fg-2)", padding: "0 12px", fontSize: 15, fontWeight: 600, cursor: "pointer" }}
+            style={{ height: 40, minHeight: 40, border: "1px solid var(--line-2)", borderRadius: 10, padding: "0 12px", fontSize: 15, fontWeight: 600, color: "var(--fg-2)", gap: 6 }}
           >
             {t("notes.newTab.createDrawing")}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
+            full={false}
             onClick={onOpenToday}
-            style={{ display: "flex", alignItems: "center", gap: 6, height: 40, border: "1px solid var(--line-2)", borderRadius: 10, background: "transparent", color: "var(--fg-2)", padding: "0 12px", fontSize: 15, fontWeight: 600, cursor: "pointer" }}
+            style={{ height: 40, minHeight: 40, border: "1px solid var(--line-2)", borderRadius: 10, padding: "0 12px", fontSize: 15, fontWeight: 600, color: "var(--fg-2)", gap: 6 }}
           >
             {t("editor.nav.openToday")}
-          </button>
+          </Button>
         </div>
       ),
     },
@@ -165,12 +175,12 @@ export function HomeSurfaceMobile({
         ) : (
           <div>
             {recent.map((note) => (
-              <button key={note.id} type="button" onClick={() => onOpenNote(note.id)} style={rowStyle}>
+              <Button key={note.id} type="button" variant="ghost" full={false} onClick={() => onOpenNote(note.id)} style={rowStyle}>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {note.title || t("common.untitled")}
                 </span>
                 <Icon name="chevron-right" size={15} color="var(--line-3)" strokeWidth={2} flip />
-              </button>
+              </Button>
             ))}
           </div>
         ),
@@ -183,19 +193,21 @@ export function HomeSurfaceMobile({
       ) : (
         <div>
           {openTasks.slice(0, 4).map((task) => (
-            <button key={`${task.noteId}-${task.lineIndex}`} type="button" onClick={onOpenTasks} style={rowStyle}>
+            <Button key={`${task.noteId}-${task.lineIndex}`} type="button" variant="ghost" full={false} onClick={onOpenTasks} style={rowStyle}>
               <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {task.lineIndex === null ? (task.noteTitle ?? "") : taskDescription(task.rawLine)}
               </span>
-            </button>
+            </Button>
           ))}
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            full={false}
             onClick={onOpenTasks}
             style={{ ...rowStyle, color: "var(--accent)", fontSize: 14, fontWeight: 600, paddingTop: 4 }}
           >
             {t("notes.home.cards.openTaskList")}
-          </button>
+          </Button>
         </div>
       ),
     },
@@ -208,10 +220,10 @@ export function HomeSurfaceMobile({
         ) : (
           <div>
             {dueSoon.map((task) => (
-              <button key={`${task.noteId}-${task.lineIndex}`} type="button" onClick={onOpenTasks} style={rowStyle}>
+              <Button key={`${task.noteId}-${task.lineIndex}`} type="button" variant="ghost" full={false} onClick={onOpenTasks} style={rowStyle}>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{task.lineIndex === null ? (task.noteTitle ?? "") : taskDescription(task.rawLine)}</span>
                 <span style={{ flex: "none", fontSize: 12, color: "var(--fg-3)" }}>{task.due}</span>
-              </button>
+              </Button>
             ))}
           </div>
         ),
@@ -225,11 +237,11 @@ export function HomeSurfaceMobile({
         ) : (
           <div>
             {favouriteNotes.slice(0, 4).map((note) => (
-              <button key={note.id} type="button" onClick={() => onOpenNote(note.id)} style={rowStyle}>
+              <Button key={note.id} type="button" variant="ghost" full={false} onClick={() => onOpenNote(note.id)} style={rowStyle}>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {note.title || t("common.untitled")}
                 </span>
-              </button>
+              </Button>
             ))}
           </div>
         ),
@@ -243,13 +255,13 @@ export function HomeSurfaceMobile({
         ) : (
           <div>
             {views.slice(0, 4).map((view) => (
-              <button key={view.name} type="button" onClick={() => onOpenView(view)} style={rowStyle}>
+              <Button key={view.name} type="button" variant="ghost" full={false} onClick={() => onOpenView(view)} style={rowStyle}>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{view.name}</span>
-              </button>
+              </Button>
             ))}
-            <button type="button" onClick={onOpenViews} style={{ ...rowStyle, color: "var(--accent)", fontSize: 14, fontWeight: 600, paddingTop: 4 }}>
+            <Button type="button" variant="ghost" full={false} onClick={onOpenViews} style={{ ...rowStyle, color: "var(--accent)", fontSize: 14, fontWeight: 600, paddingTop: 4 }}>
               {t("notes.home.cards.manageViews")}
-            </button>
+            </Button>
           </div>
         ),
     },
@@ -316,9 +328,9 @@ export function HomeSurfaceMobile({
           </HomeCardShell>
         ))}
         {notes.length === 0 && (
-          <button type="button" onClick={onOpenAllNotes} style={{ ...rowStyle, color: "var(--accent)", justifyContent: "center", minHeight: 44 }}>
+          <Button type="button" variant="ghost" full={false} onClick={onOpenAllNotes} style={{ ...rowStyle, color: "var(--accent)", justifyContent: "center", minHeight: 44 }}>
             {t("common.allnotes")}
-          </button>
+          </Button>
         )}
       </div>
 
