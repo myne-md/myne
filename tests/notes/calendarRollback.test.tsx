@@ -132,6 +132,12 @@ describe("reaching the note behind an event", () => {
     await act(async () => {
       chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
+    // The chip opens the event itself; editing is one press further, and the note
+    // lives behind the form (owner, 2026-11-28: reading an event should not start
+    // with a form).
+    await act(async () => {
+      host.querySelector<HTMLElement>('[data-testid="calendar.view.edit"]')!.click();
+    });
     const openNote = host.querySelector('[data-testid="calendar.form.openNote"]');
     expect(openNote).not.toBeNull();
 
@@ -155,6 +161,12 @@ describe("reaching the note behind an event", () => {
     expect(chip).not.toBeNull();
     await act(async () => {
       chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    // The chip opens the event itself; editing is one press further, and the note
+    // lives behind the form (owner, 2026-11-28: reading an event should not start
+    // with a form).
+    await act(async () => {
+      host.querySelector<HTMLElement>('[data-testid="calendar.view.edit"]')!.click();
     });
     const openNote = host.querySelector('[data-testid="calendar.form.openNote"]');
     expect(openNote).not.toBeNull();
@@ -190,6 +202,12 @@ describe("reaching the note behind an event", () => {
     expect(chip).not.toBeNull();
     await act(async () => {
       chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    // The chip opens the event itself; editing is one press further, and the note
+    // lives behind the form (owner, 2026-11-28: reading an event should not start
+    // with a form).
+    await act(async () => {
+      host.querySelector<HTMLElement>('[data-testid="calendar.view.edit"]')!.click();
     });
     const openNote = host.querySelector('[data-testid="calendar.form.openNote"]');
     expect(openNote).not.toBeNull();
@@ -484,8 +502,15 @@ describe("starting an event from the grid", () => {
       chip.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     await act(async () => {});
-    // The chip opens the SAME designed form a cell click opens, prefilled, and
-    // never the note: an event's markdown is not part of the notes UI (owner,
+    // The chip opens the event itself first - what it is called, when it is, which
+    // calendar it belongs to - and editing is one press further (owner,
+    // 2026-11-28: reading an event should not start with a form).
+    expect(host.querySelector('[data-testid="calendar.view.title"]')).not.toBeNull();
+    await act(async () => {
+      host.querySelector<HTMLElement>('[data-testid="calendar.view.edit"]')!.click();
+    });
+    // Editing opens the SAME designed form a cell click opens, prefilled, and never
+    // the note: an event's markdown is not part of the notes UI (owner,
     // 2026-11-08). Prefilled is the half a create-form would also satisfy, so the
     // assertion is on the values the row carries.
     const form = host.querySelector('[data-testid="calendar.form"]');
