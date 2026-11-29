@@ -34,7 +34,6 @@ import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { parseCivilDate, weekdayOf } from "@myne/dialect-civil-date";
 import { Button, Segmented, Sheet, Spinner, TextField } from "../../components";
-import { useSizeClass } from "../../formfactor/SizeClassContext";
 import { vaultIndicesCalendarRange } from "../../lib/calendar";
 import {
   dayCells,
@@ -133,19 +132,16 @@ function weekdayHeader(date: string, locale: string): string {
 type ComposeSeed = { date: string; startTime?: string; endTime?: string };
 
 export function CalendarSurface({
-  onClose,
   /** Status-bar clearance for this surface's own header row: 0 when an AppHeader
    *  renders above it, the page top when this is the page. Same contract as
    *  `GraphTab`. */
   pageTop = 8,
 }: {
-  onClose: () => void;
   pageTop?: string | number;
 }) {
   const { t, i18n } = useTranslation();
   // Which layout this surface is drawn in decides whether it is an overlay or a
   // column; see the root's style comment.
-  const { isRegular } = useSizeClass();
   const [view, setView] = useState<ViewName>("month");
   const [anchor, setAnchor] = useState<CivilDate>(todayCivil);
   const [selected, setSelected] = useState<string | null>(null);
@@ -159,6 +155,9 @@ export function CalendarSurface({
   const [creating, setCreating] = useState<{ date: string; from: number; to: number } | null>(null);
   /** The row whose start time is being changed, and the time typed for it. */
   const [retiming, setRetiming] = useState<{ row: CalendarRow; time: string } | null>(null);
+  /** A recurring appearance offers two things a one-off does not, and tapping the block
+   *  is where they live now that the month's day list is gone (owner, 2026-11-29). */
+  const [occurrenceActions, setOccurrenceActions] = useState<CalendarRow | null>(null);
 
   // The same prefs the desktop reads: which calendars are switched off and what
   // colour each one draws in. `usePrefs` is the phone's reader over the one prefs
@@ -347,10 +346,9 @@ export function CalendarSurface({
   // nothing (owner, 2026-11-28: the calendar blanked in the harness).
   const shown = rows == null ? null : visibleRows(calendarSettings, rows);
   /** Whether one of this surface's sheets is up: they are modals, the bar is not. */
-  const sheetOpen = composing !== null || editing !== null;
+  const sheetOpen = composing !== null || editing !== null || occurrenceActions !== null;
   const cells = shown === null ? [] : view === "week" ? weekRow(anchor, shown) : dayCells(anchor, shown);
-  const dayRows =
-    selected === null ? [] : (shown ?? []).filter((row) => row.start.slice(0, 10) === selected);
+
 
   /** The chip both the axis and the all-day band draw: one row, one look. */
   const chip = (row: CalendarRow, showTime: boolean) => (
@@ -394,7 +392,16 @@ export function CalendarSurface({
           insetInlineStart: `calc(${block.column} * (100% / ${block.columns}))`,
           width: `calc(100% / ${block.columns})`,
         }}
-        onPointerDown={(event) => beginMove(event, block.row, date, block.startMin)}
+        onPointerDown={(event) => {
+          // An appearance cannot be dragged, so its press opens what it CAN do:
+          // move this one to another time, or cancel just this one.
+          if (block.row.occurrenceOf !== null) {
+            event.preventDefault();
+            setOccurrenceActions(block.row);
+            return;
+          }
+          beginMove(event, block.row, date, block.startMin);
+        }}
       >
         {chip(block.row, true)}
         <span
@@ -483,28 +490,18 @@ export function CalendarSurface({
         // because the bar is the only way back. On the regular classes there is a
         // rail and no bar, and an absolutely positioned surface painted over the
         // rail: the iPad showed a calendar with no navigation (owner, 2026-11-28).
-        ...(isRegular
-          ? { position: "relative" as const, flex: "1 1 auto", minWidth: 0, minHeight: 0 }
-          : { position: "absolute" as const, top: 0, left: 0, right: 0 }),
-        // Three sides at zero and the BOTTOM inset by the tab bar: this surface
-        // draws over the list, the header and the editor (it has to), and the
-        // TabBar is deliberately one z-level above it — the bar is the only way
-        // back to Notes while the calendar is open. With `inset: 0` the last
-        // ~56px of this surface therefore sat UNDER the bar: the day and week
-        // axes could scroll to 23:00 and still not show it, and a sheet opened
-        // here lost its own bottom row to the same band (owner, 2026-11-10).
-        // Stopping the surface above the bar fixes both without touching the
-        // bar's own layering.
-        ...(isRegular ? {} : { bottom: "calc(52px + env(safe-area-inset-bottom, 0px))" }),
+        // In the page's own flow, not an overlay: the AppHeader above it stays
+        // visible (owner, 2026-11-29 wants the vault row to remain), and the screen
+        // no longer opens with a band of dead space and then jumps up as the layout
+        // settles. While one of its sheets is open the surface covers the whole
+        // screen instead, one level above the tab bar, so the sheet opens from the
+        // very bottom edge rather than floating above the bar.
+        ...(sheetOpen
+          ? { position: "fixed" as const, top: 0, left: 0, right: 0, bottom: 0, zIndex: "calc(var(--z-dropdown) + 2)" as unknown as number }
+          : { position: "relative" as const, flex: "1 1 auto", minWidth: 0, minHeight: 0 }),
         display: "flex",
         flexDirection: "column",
         background: "var(--bg-1)",
-        // One level above the tab bar WHILE A SHEET IS OPEN. The bar is
-        // `--z-dropdown + 1` on purpose (it is the way back), but a sheet is a
-        // modal, and a modal that leaves the navigation painted over its own bottom
-        // row is a modal you cannot finish (owner, 2026-11-28). Nothing else
-        // changes: with no sheet open the bar keeps its level.
-        zIndex: (sheetOpen ? "calc(var(--z-dropdown) + 2)" : "var(--z-dropdown)") as unknown as number,
       }}
       data-testid="calendar.surface"
     >
@@ -521,15 +518,13 @@ export function CalendarSurface({
           flex: "none",
           display: "flex",
           alignItems: "center",
-          gap: "var(--space-2)",
-          // Longhands, and the page's own gutter: this row used to pay
-          // `--space-7` (48) at the top and 16 at the sides, so on a phone it was
-          // a 48pt dead band under the AppHeader and did not line up with the
-          // title on any other page (owner, 2026-11-27 round 4).
+          gap: "var(--space-1)",
+          // Two rows, not three: the Done button is gone (the tab bar and the rail
+          // are the way out, and a control that only repeats them costs a row), and
+          // Today moved up beside the pager, so the surface keeps its month and its
+          // view switch and nothing else (owner, 2026-11-29).
           paddingTop: pageTop,
           paddingInline: 20,
-          paddingBottom: "var(--space-1)",
-          borderBottom: "1px solid var(--line-1)",
         }}
       >
         <Button
@@ -569,36 +564,17 @@ export function CalendarSurface({
         >
           ›
         </Button>
-      </div>
-
-      {/* Today · the view switch · the way out. Month / Week / Day are the desktop's
-          three views with the desktop's semantics (week moves by seven days, day by
-          one) because `shiftAnchor` owns them. */}
-      <div
-        style={{
-          flex: "none",
-          display: "flex",
-          alignItems: "center",
-          gap: "var(--space-3)",
-          // The page gutter, not a step short of it: this row's controls sat 4pt in
-          // from the row above and the month grid below, so three edges disagreed
-          // (owner, 2026-11-28: "padding placing kötü").
-          padding: "var(--space-2) 20px var(--space-3)",
-        }}
-      >
+        <span style={{ flex: "1 1 auto" }} />
         <Button variant="ghost" full={false} {...tappable} data-testid="calendar.today" onClick={() => setAnchor(todayCivil())}>
           {t("common.today")}
         </Button>
-        <span style={{ flex: "1 1 auto" }} />
-        <Button variant="ghost" full={false} {...tappable} aria-label={t("calendar.close")} data-testid="calendar.close" onClick={onClose}>
-          {t("common.done")}
-        </Button>
       </div>
-      {/* The view switch on its own row. Squeezed between Today and Done it lost
-          the last option: at 402pt the three labels needed more than the 218pt left
-          over and "Day" rendered as "Da" with the Done button on top of it (owner,
-          2026-11-29). A control that cannot show its own options is not a control. */}
-      <div style={{ flex: "none", padding: "var(--space-0) 20px var(--space-3)" }}>
+
+      {/* The view switch on its own row, and the last row: squeezed beside Today and
+          Done it lost its last option at 402pt (owner, 2026-11-29). Month / Week / Day
+          are the desktop's three views with the desktop's semantics (week moves by
+          seven days, day by one) because `shiftAnchor` owns them. */}
+      <div style={{ flex: "none", padding: "0 20px var(--space-2)" }}>
         <Segmented
           ariaLabel={t("calendar.view")}
           options={[t("calendar.view.month"), t("calendar.view.week"), t("calendar.view.day")]}
@@ -639,7 +615,15 @@ export function CalendarSurface({
                   <button
                     {...tappable}
                     key={cell.date}
-                    onClick={() => setSelected(cell.date)}
+                    // A day is a doorway, not a selection: tapping it opens that
+                    // day's own view, where the hours are (owner, 2026-11-29).
+                    onClick={() => {
+                      // The anchor moves with the press, or the day view opens on
+                      // today and the day the person tapped is nowhere in it.
+                      setAnchor(parseCivilDate(cell.date) ?? anchor);
+                      setSelected(cell.date);
+                      setView("day");
+                    }}
                     data-testid={`calendar.cell.${cell.date}`}
                     aria-pressed={chosen}
                     style={{
@@ -690,81 +674,6 @@ export function CalendarSurface({
         renderAxis()
       )}
 
-      {/* The day you picked, below the month it belongs to. The axis views ARE the
-          day, so this list is the month view's half. */}
-      {view === "month" && selected !== null && (
-        <div style={{ flex: "none", maxHeight: "40%", overflowY: "auto", padding: "var(--space-0) var(--space-4)" }} data-testid="calendar.day-list">
-          {dayRows.length === 0 ? (
-            // A sentence floating above the tab bar was the worst of both: it said
-            // "nothing here" without offering the one thing a person wants on an
-            // empty day, and it read as a missing feature rather than an empty day
-            // (owner, 2026-11-28). A bordered row with the add action says the same
-            // fact and hands over the next step.
-            <div
-              data-testid="calendar.day-empty"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "var(--space-2)",
-                marginTop: "var(--space-2)",
-                padding: "var(--space-2) var(--space-3)",
-                border: "1px solid var(--line-1)",
-                borderRadius: "var(--radius-2)",
-                background: "var(--bg-1)",
-              }}
-            >
-              <span style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)" }}>{t("calendar.noEvents")}</span>
-              <Button
-                variant="ghost"
-                full={false}
-                {...tappable}
-                data-testid="calendar.day-empty.add"
-                onClick={() => setComposing({ date: selected })}
-              >
-                {t("calendar.create")}
-              </Button>
-            </div>
-          ) : (
-            dayRows.map((row) => (
-              <div
-                key={`${row.noteId}:${row.start}`}
-                data-testid={`calendar.event.${row.noteId}`}
-                style={{ padding: "var(--space-2) var(--space-0)", borderBottom: "1px solid var(--line-1)" }}
-              >
-                <div style={{ fontSize: "var(--text-base)", fontWeight: "var(--weight-medium, 500)" as unknown as number }}>{row.title || t("calendar.untitled")}</div>
-                <div style={{ fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>
-                  {row.allDay ? t("calendar.allDay") : row.start.slice(11)}
-                  {row.allDay ? "" : secondClock(row.start)}
-                  {row.calendar === null ? "" : `  ·  ${row.calendar}`}
-                  {row.conflicts ? `  ·  ${t("calendar.conflict")}` : ""}
-                </div>
-                <Button variant="ghost" full={false} {...tappable} data-testid={`calendar.edit.${row.noteId}`} onClick={() => setEditing(row)}>
-                  {t("common.edit")}
-                </Button>
-                {row.occurrenceOf !== null && (
-                  // Only an appearance offers this: a one-off event has nothing
-                  // to cancel, and deleting it is the delete it already has.
-                  <Button variant="ghost" full={false} {...tappable} data-testid={`calendar.skip.${row.noteId}`} onClick={() => void skip(row)}>
-                    {t("calendar.occurrence.skip")}
-                  </Button>
-                )}
-                {row.occurrenceOf !== null && (
-                  <Button
-                    variant="ghost"
-                    full={false}
-                    {...tappable}
-                    data-testid={`calendar.retime.${row.noteId}`}
-                    onClick={() => setRetiming({ row, time: row.allDay ? "" : row.start.slice(11, 16) })}
-                  >
-                    {t("calendar.occurrence.retime")}
-                  </Button>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-      )}
 
       {composing !== null && (
         <EventComposerSheet
@@ -797,6 +706,49 @@ export function CalendarSurface({
         <p role="alert" style={{ flex: "none", padding: "var(--space-0) var(--space-4)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.skipFailed">
           {t("calendar.skipFailed")}
         </p>
+      )}
+
+      {occurrenceActions !== null && (
+        <Sheet onClose={() => setOccurrenceActions(null)} padded>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }} data-testid="calendar.occurrence-sheet">
+            <div>
+              <div style={{ fontSize: "var(--text-lg)", fontWeight: "var(--weight-semibold, 600)" as unknown as number }}>
+                {occurrenceActions.title || t("calendar.untitled")}
+              </div>
+              <div style={{ fontSize: "var(--text-sm)", color: "var(--fg-2)" }}>
+                {occurrenceActions.allDay ? t("calendar.allDay") : occurrenceActions.start.slice(11, 16)}
+                {`  ·  ${occurrenceActions.occurrenceDate ?? occurrenceActions.start.slice(0, 10)}`}
+                {occurrenceActions.calendar === null ? "" : `  ·  ${occurrenceActions.calendar}`}
+              </div>
+            </div>
+            <Button
+              full
+              data-testid="calendar.occurrence.retime-open"
+              onClick={() => {
+                const row = occurrenceActions;
+                setOccurrenceActions(null);
+                setRetiming({ row, time: row.allDay ? "" : row.start.slice(11, 16) });
+              }}
+            >
+              {t("calendar.occurrence.retime")}
+            </Button>
+            <Button
+              full
+              variant="ghost"
+              data-testid="calendar.occurrence.skip-open"
+              onClick={() => {
+                const row = occurrenceActions;
+                setOccurrenceActions(null);
+                void skip(row);
+              }}
+            >
+              {t("calendar.occurrence.skip")}
+            </Button>
+            <Button full variant="ghost" data-testid="calendar.occurrence.close" onClick={() => setOccurrenceActions(null)}>
+              {t("common.cancel")}
+            </Button>
+          </div>
+        </Sheet>
       )}
 
       {retiming !== null && (

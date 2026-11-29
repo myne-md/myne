@@ -84,33 +84,42 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 describe("CalendarSurface", () => {
-  it("draws a day with an event with a dot, and lists it when the day is picked", async () => {
+  it("draws a day with an event with a dot, and opens that day when it is picked", async () => {
+    // A day is a doorway, not a selection: pressing it opens the day's own view,
+    // where the hours are (owner, 2026-11-29), so the month never grows a list
+    // under the grid.
     answer.rows = [row("2026-11-05", "Standup")];
-    render(<CalendarSurface onClose={() => undefined} />);
+    render(<CalendarSurface />);
     const cell = await screen.findByTestId("calendar.cell.2026-11-05");
     expect(screen.getByTestId("calendar.dot.2026-11-05")).toBeTruthy();
     fireEvent.click(cell);
-    expect(await screen.findByTestId("calendar.event.note-Standup")).toBeTruthy();
+    expect(await screen.findByTestId("calendar.dayhead.2026-11-05")).toBeTruthy();
+    expect(await screen.findByTestId("calendar.chip.note-Standup")).toBeTruthy();
+    expect(screen.queryByTestId("calendar.day-list")).toBeNull();
   });
 
-  it("says a picked day is empty rather than rendering nothing", async () => {
+  it("opens an empty day without inventing a list", async () => {
     answer.rows = [];
-    render(<CalendarSurface onClose={() => undefined} />);
+    render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
-    expect(await screen.findByTestId("calendar.day-empty")).toBeTruthy();
+    expect(await screen.findByTestId("calendar.dayhead.2026-11-05")).toBeTruthy();
+    expect(screen.queryByTestId("calendar.day-empty")).toBeNull();
+    expect(screen.queryByTestId("calendar.day-list")).toBeNull();
   });
 
   it("reports a failed read instead of an empty month", async () => {
     failure.on = true;
-    render(<CalendarSurface onClose={() => undefined} />);
+    render(<CalendarSurface />);
     expect(await screen.findByTestId("calendar.error")).toBeTruthy();
   });
 
-  it("closes when the header's close control is pressed", async () => {
-    const onClose = vi.fn();
-    render(<CalendarSurface onClose={onClose} />);
-    fireEvent.click(await screen.findByTestId("calendar.close"));
-    expect(onClose).toHaveBeenCalled();
+  it("carries no way out of its own", async () => {
+    // The tab bar and the rail are the way back (owner, 2026-11-29: the Done button
+    // was meaningless), so the surface must not spend a header row repeating them.
+    answer.rows = [];
+    render(<CalendarSurface />);
+    await screen.findByTestId("calendar.heading");
+    expect(screen.queryByTestId("calendar.close")).toBeNull();
   });
 });
 
@@ -192,16 +201,34 @@ describe("cancelling one appearance", () => {
     vi.mocked(notes.noteRead).mockResolvedValue(
       "---\ntitle: Standup\nkind: event\nstart: 2026-11-03 09:15\nrepeat: every tuesday\n---\n\n",
     );
-    render(<CalendarSurface onClose={() => undefined} />);
-    // The list is what the picked day shows, so the cell is pressed first: the
-    // affordance lives on the day, not on the month grid.
+    render(<CalendarSurface />);
+    // The day is opened first, then the appearance's own sheet: an appearance has no
+    // legal drag, so its press is where cancel-this-one lives.
     fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
-    const skipButton = await screen.findByTestId("calendar.skip.standup");
-    fireEvent.click(skipButton);
+    fireEvent.pointerDown(await screen.findByTestId("calendar.block"));
+    fireEvent.click(await screen.findByTestId("calendar.occurrence.skip-open"));
     await waitFor(() => expect(vi.mocked(notes.noteUpdate)).toHaveBeenCalled());
     const [noteId, body] = vi.mocked(notes.noteUpdate).mock.calls.at(-1) ?? [];
     expect(noteId).toBe("standup");
     expect(body).toContain("skip: 2026-11-05");
+  });
+});
+
+describe("the sheet's floor", () => {
+  it("covers the whole screen while a sheet is open, so the sheet opens from the bottom edge", async () => {
+    // The reported defect was a sheet that floated above the tab bar with a band of
+    // page showing under it (owner, 2026-11-29). A docked sheet's bottom is its
+    // container's bottom, and the container used to stop at the tab bar, so the fix
+    // is the container: full screen while a sheet is up, one level above the bar.
+    answer.rows = [projected("2026-11-05", "Standup", "standup")];
+    render(<CalendarSurface />);
+    const before = await screen.findByTestId("calendar.surface");
+    expect(before.style.position).toBe("relative");
+    fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
+    fireEvent.pointerDown(await screen.findByTestId("calendar.block"));
+    await screen.findByTestId("calendar.occurrence-sheet");
+    expect(screen.getByTestId("calendar.surface").style.position).toBe("fixed");
+    expect(screen.getByTestId("calendar.surface").style.zIndex).toContain("--z-dropdown");
   });
 });
 
@@ -212,9 +239,10 @@ describe("retiming one appearance", () => {
     vi.mocked(notes.noteRead).mockResolvedValue(
       "---\ntitle: Standup\nkind: event\nstart: 2026-11-03 09:15\nend: 2026-11-03 09:45\nrepeat: every tuesday\n---\n\n",
     );
-    render(<CalendarSurface onClose={() => undefined} />);
+    render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
-    fireEvent.click(await screen.findByTestId("calendar.retime.standup"));
+    fireEvent.pointerDown(await screen.findByTestId("calendar.block"));
+    fireEvent.click(await screen.findByTestId("calendar.occurrence.retime-open"));
     fireEvent.change(await screen.findByTestId("calendar.retime.time-field"), {
       target: { value: "14:00" },
     });
@@ -260,7 +288,7 @@ function pointer(target: EventTarget, type: string, minutes: number): void {
 describe("choosing a view", () => {
   it("draws the hour axis for the day view, with a block over its own minutes", async () => {
     answer.rows = [{ ...row(TODAY, "Standup"), start: `${TODAY} 09:00`, end: `${TODAY} 10:30` }];
-    const { container } = render(<CalendarSurface onClose={() => undefined} />);
+    const { container } = render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.view-day"));
     const block = await screen.findByTestId("calendar.block");
     // 09:00 is minute 540 and the block spans ninety of them, so it covers the
@@ -272,7 +300,7 @@ describe("choosing a view", () => {
 
   it("shows all-day rows in the band above the axis, not at midnight", async () => {
     answer.rows = [{ ...row(TODAY, "Trip"), start: TODAY, end: null, allDay: true }];
-    render(<CalendarSurface onClose={() => undefined} />);
+    render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.view-week"));
     expect(await screen.findByTestId("calendar.allday")).toBeTruthy();
     expect(screen.queryByTestId("calendar.block")).toBeNull();
@@ -281,7 +309,7 @@ describe("choosing a view", () => {
 
 describe("creating from the axis", () => {
   it("opens the form on the hour that was tapped", async () => {
-    const { container } = render(<CalendarSurface onClose={() => undefined} />);
+    const { container } = render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.view-day"));
     stubColumn(container, TODAY);
     // A press that does not move is a TAP: it opens the form at 14:00 rather than
@@ -293,7 +321,7 @@ describe("creating from the axis", () => {
   });
 
   it("opens the form over the RANGE a drag drew", async () => {
-    const { container } = render(<CalendarSurface onClose={() => undefined} />);
+    const { container } = render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.view-day"));
     stubColumn(container, TODAY);
     pointer(container.querySelector('[data-hour="9"]')!, "pointerdown", 540);
@@ -313,7 +341,7 @@ describe("moving an event on the axis", () => {
     vi.mocked(notes.noteRead).mockResolvedValue(
       `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
     );
-    const { container } = render(<CalendarSurface onClose={() => undefined} />);
+    const { container } = render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.view-day"));
     stubColumn(container, TODAY);
     const block = await screen.findByTestId("calendar.block");
@@ -334,7 +362,7 @@ describe("moving an event on the axis", () => {
     vi.mocked(notes.noteRead).mockResolvedValue(
       `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
     );
-    const { container } = render(<CalendarSurface onClose={() => undefined} />);
+    const { container } = render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.view-day"));
     stubColumn(container, TODAY);
     const grip = (await screen.findByTestId("calendar.block")).querySelector('[data-edge="end"]')!;
@@ -353,7 +381,7 @@ describe("moving an event on the axis", () => {
     vi.mocked(notes.noteRead).mockResolvedValue(
       `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
     );
-    const { container } = render(<CalendarSurface onClose={() => undefined} />);
+    const { container } = render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.view-day"));
     stubColumn(container, TODAY);
     pointer(await screen.findByTestId("calendar.block"), "pointerdown", 540);
@@ -376,7 +404,7 @@ describe("moving an event on the axis", () => {
     vi.mocked(notes.noteRead).mockResolvedValue(
       `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
     );
-    const { container } = render(<CalendarSurface onClose={() => undefined} />);
+    const { container } = render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.view-day"));
     stubColumn(container, TODAY);
     pointer(await screen.findByTestId("calendar.block"), "pointerdown", 540);
