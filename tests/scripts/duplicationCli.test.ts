@@ -79,7 +79,10 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
     const { dir } = makeSandbox({ docsDev: false, report: false });
     try {
       const r = run(dir);
-      expect(r.code).toBe(0);
+      // The message carries what the child said. A bare exit code turned a red
+      // runner into a guessing game once already: the script's own output is the
+      // only half that names the arm it took.
+      expect(r.code, r.out).toBe(0);
       expect(r.out).toContain("the report this gate compares against is not in this checkout");
     } finally {
       cleanup(dir);
@@ -90,7 +93,7 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
     const { dir } = makeSandbox({ docsDev: true, report: false });
     try {
       const r = run(dir);
-      expect(r.code).not.toBe(0);
+      expect(r.code, r.out).not.toBe(0);
       expect(r.out).toContain("duplication.md is stale");
     } finally {
       cleanup(dir);
@@ -101,7 +104,7 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
     const { dir } = makeSandbox({ docsDev: true, report: true, reportBody: "stale content\n" });
     try {
       const r = run(dir);
-      expect(r.code).not.toBe(0);
+      expect(r.code, r.out).not.toBe(0);
       expect(r.out).toContain("duplication.md is stale");
     } finally {
       cleanup(dir);
@@ -112,7 +115,10 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
     const { dir } = makeSandbox({ docsDev: false, report: false });
     try {
       const r = run(dir, ["--emit"]);
-      expect(r.code).toBe(0);
+      // The message carries what the child said. A bare exit code turned a red
+      // runner into a guessing game once already: the script's own output is the
+      // only half that names the arm it took.
+      expect(r.code, r.out).toBe(0);
       expect(r.out).toContain("report skipped");
       expect(existsSync(join(dir, "scripts", "duplication-groups.json"))).toBe(true);
       expect(existsSync(join(dir, "docs", "dev", "duplication.md"))).toBe(false);
