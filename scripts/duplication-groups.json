@@ -737,13 +737,6 @@
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent."
       },
       {
-        "id": "client-core/src/capabilities.ts + core/src/plugins/agent/edit.rs + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/IdentityFlow.tsx + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts",
-        "lines": 42,
-        "copies": 13,
-        "verdict": "consolidate",
-        "reason": "First measured over the tree the cut left (myne#1048). Recorded as owed work rather than judged permanent: whether this copy is permanent is the refactor's question to answer, not this roster's."
-      },
-      {
         "id": "protocol/src/prefs.rs",
         "lines": 11,
         "copies": 2,
@@ -777,6 +770,27 @@
         "copies": 3,
         "verdict": "justified",
         "reason": "The catalog is a CONSTANT EXPRESSION by design: scripts/check-mcp-tool-surface.mjs refuses format!/concat!/include_str!/env! in this file, because a description a note or the environment could contribute to is the tool-poisoning path the surface exists to close. So the repeated json! envelope cannot be factored into a builder, and what the detector sees is one hand-written literal per verb, which is what makes a verb reviewable in one place. myne-md/myne#1232."
+      },
+      {
+        "id": "client-core/src/capabilities.ts + core/src/plugins/agent/edit.rs + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/IdentityFlow.tsx + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + mobile/src/lib/nav-ribbon.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts",
+        "lines": 42,
+        "copies": 14,
+        "verdict": "consolidate",
+        "reason": "First measured over the tree the cut left (myne#1048). Recorded as owed work rather than judged permanent: whether this copy is permanent is the refactor's question to answer, not this roster's."
+      },
+      {
+        "id": "client-core/src/capabilities.ts + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/app/flows/editor/chrome/TabBar.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + mobile/src/lib/nav-ribbon.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts + src/platform/history.ts + src/screens/vault-creation/reducer.ts",
+        "lines": 42,
+        "copies": 15,
+        "verdict": "consolidate",
+        "reason": "First measured over the tree the cut left (myne#1048). Recorded as owed work rather than judged permanent: whether this copy is permanent is the refactor's question to answer, not this roster's."
+      },
+      {
+        "id": "src/notes/components/TaskListPanel.tsx",
+        "lines": 10,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Two effects over the same scroll element, and the ten lines they share are the ref-null guard and the teardown. They cannot be one effect: one measures the viewport because the windowing maths needs the height, the other resets the position when the view or the query changes. Factoring the guard out costs a hook per effect and hides which element each one owns."
       }
     ],
     "baseline": [
@@ -784,7 +798,6 @@
       "cli/src/logging_discipline.rs + src-tauri/src/cli_bridge/logging_discipline.rs",
       "cli/src/windows_pipe.rs + src-tauri/src/win_pipe.rs",
       "client-core/src/accept-invite.ts + client-core/src/join-member-vault.ts",
-      "client-core/src/capabilities.ts + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts + src/platform/history.ts + src/screens/vault-creation/reducer.ts",
       "client-core/src/types/live-session-error.ts + client-core/src/types/note-set-field-error.ts + client-core/src/types/vault-change-password-error.ts + src/types/note-export-error.ts + src/types/vault-export-error.ts",
       "client-core/src/types/live-session-error.ts + client-core/src/types/note-set-field-error.ts + mobile/src/lib/attachments.ts + src/types/note-export-error.ts + src/types/vault-export-error.ts",
       "client-core/src/types/note-set-field-error.ts + client-core/src/types/vault-change-password-error.ts",
@@ -1104,7 +1117,6 @@
     "baseline": [
       "Clause",
       "Group",
-      "GroupLabel",
       "Header",
       "Meta",
       "NavHeader",

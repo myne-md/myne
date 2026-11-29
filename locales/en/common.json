@@ -2798,7 +2798,7 @@
       "groupBy": "Group by",
       "imageAspectRatio": "Image aspect ratio",
       "propertyNone": "None",
-      "reset": "Reset",
+      "reset": "@:common.reset",
       "save": "Save",
       "sortAsc": "Ascending",
       "sortBy": "Sort by",
@@ -4976,7 +4976,7 @@
       "later": "Later",
       "overdue": "Overdue",
       "upcoming": "Upcoming",
-      "none": "No date"
+      "none": "@:common.nodate"
     },
     "sort": {
       "dueDesc": "Due date, latest first",
