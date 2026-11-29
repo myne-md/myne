@@ -261,7 +261,7 @@ export function DateField({
               {t("common.today")}
             </Button>
             <span style={{ flex: "1 1 auto" }} />
-            {allowEmpty && value !== null && (
+      {allowEmpty && value !== null && (
               <Button
                 variant="ghost"
                 data-testid={`${testId}-clear`}
@@ -325,12 +325,15 @@ export function TimeField({
   onChange,
   testId,
   allowEmpty = true,
+  allowNow = true,
 }: {
   label: string;
   value: string | null;
   onChange: (next: string | null) => void;
   testId: string;
   allowEmpty?: boolean;
+  /** Offer the clock button that drops the current wall-clock time in. */
+  allowNow?: boolean;
 }) {
   const { t } = useTranslation();
   const display = useDateTimeDisplay();
@@ -367,6 +370,23 @@ export function TimeField({
         onChange={(next) => onChange(`${hour}:${next}`)}
         testId={`${testId}-minute`}
       />
+      {allowNow && (
+        // "Now" saves two scrolling lists' worth of work to say 22:41, and it reads
+        // the same wall clock the grid draws, so it can never put an event in a
+        // column the grid would not have drawn it in.
+        <Button
+          variant="ghost"
+          data-testid={`${testId}-now`}
+          onClick={() => {
+            const d = new Date();
+            onChange(
+              `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`,
+            );
+          }}
+        >
+          {t("calendar.form.now")}
+        </Button>
+      )}
       {allowEmpty && value !== null && (
         <IconButton
           icon="x"
