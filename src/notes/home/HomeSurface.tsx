@@ -122,81 +122,81 @@ export function HomeSurface() {
     [stored, prefs.ai_enabled],
   );
 
-  // The list a write should be built from, which is not the last RENDERED one: a
-  // write is asynchronous, so two edits inside one round trip would both compute
-  // from the same base and the second would write the first away. It runs ahead
-  // of the disk optimistically and rolls BACK to the last confirmed list when a
-  // write is refused, because a refusal (a card past the option budget) must not
-  // become the base every later edit is built on.
+  // **Writes are a queue of OPERATIONS, not of precomputed lists.**
+  //
+  // A list captured when the edit was made goes stale the moment another write
+  // lands, and a second edit inside one round trip would then write the first
+  // away. An operation (a pure `cards => cards` function) has no base to go
+  // stale: each one is applied to the freshest list when its turn comes, so two
+  // quick edits compose instead of overwriting each other, and a card the host
+  // synced in meanwhile is carried rather than dropped.
+  const host = useRef<readonly HomeCard[]>(stored);
+  const live = useRef<readonly HomeCard[]>(stored);
   const confirmed = useRef<readonly HomeCard[]>(stored);
-  const latest = useRef<readonly HomeCard[]>(stored);
-  const inFlight = useRef(0);
-  // A list that arrived while a write was outstanding. It is not adopted as the
-  // base (a reload of our own write would move it backwards), but the cards it
-  // carries are folded in when the queue drains, so a peer's synced card is not
-  // written away by the edit that was already on its way.
-  const skipped = useRef<readonly HomeCard[] | null>(null);
+  const queue = useRef<Array<(cards: readonly HomeCard[]) => HomeCard[]>>([]);
+  const draining = useRef(false);
+  // A list the host holds that WE did not write: another device's arrangement
+  // arrived while a batch was running. The next batch starts from it, which is
+  // what keeps its cards. Our own write's echo never lands here, because
+  // `confirmed` is updated before the reload arrives.
+  const peer = useRef<readonly HomeCard[] | null>(null);
   useEffect(() => {
-    if (inFlight.current > 0) {
-      skipped.current = stored;
+    host.current = stored;
+    if (draining.current) {
+      if (!sameArrangement(stored, confirmed.current)) peer.current = stored;
       return;
     }
+    live.current = stored;
     confirmed.current = stored;
-    latest.current = stored;
+    peer.current = null;
   }, [stored]);
 
-  /** The ids `current` is missing from `other`, appended: a union by id. */
-  const foldIn = (current: readonly HomeCard[], other: readonly HomeCard[] | null) => {
-    if (other === null) return current;
-    const known = new Set(current.map((card) => card.id));
-    const missing = other.filter((card) => !known.has(card.id));
-    return missing.length === 0 ? current : [...current, ...missing];
-  };
-
-  // **Every edit writes the WHOLE list.** The stored value is one ordered array,
-  // so a partial write would be a second shape to keep in step; `setHomeCards`
-  // validates the batch and refuses a card the codec would skip on the next load.
-  const persist = useCallback(
-    (next: readonly HomeCard[]) => {
-      if (sameArrangement(latest.current, next)) return;
-      // The base this write was built on, restored if it is refused: an earlier
-      // write may still be in flight, so the last CONFIRMED list can predate it
-      // and rolling back to that would drop an edit the host already persisted.
-      const base = latest.current;
-      latest.current = next;
-      inFlight.current += 1;
-      void setHomeCards(next).then(
-        () => {
-          inFlight.current -= 1;
+  const drain = useCallback(async () => {
+    if (draining.current) return;
+    draining.current = true;
+    try {
+      while (queue.current.length > 0) {
+        const batch = queue.current;
+        queue.current = [];
+        // Our own optimistic list, unless another device's arrangement arrived
+        // mid-batch: then that is the base, so its cards survive the edit that was
+        // already on its way.
+        let next = peer.current ?? live.current;
+        peer.current = null;
+        for (const operation of batch) next = operation(next);
+        if (sameArrangement(live.current, next) && sameArrangement(host.current, next)) continue;
+        live.current = next;
+        try {
+          await setHomeCards(next);
           confirmed.current = next;
-          // The queue is empty: whatever arrived while it was not folds into the
-          // base, which is the only moment it can be adopted without moving the
-          // base backwards under a queued edit.
-          if (inFlight.current === 0 && skipped.current !== null) {
-            latest.current = foldIn(latest.current, skipped.current);
-            confirmed.current = latest.current;
-            skipped.current = null;
-          }
-        },
-        (error: unknown) => {
-          inFlight.current -= 1;
-          if (latest.current === next) latest.current = base;
+        } catch (error: unknown) {
+          // A refused write is not an edit that landed: the base returns to what
+          // the host last confirmed, or one refusal would poison every later edit.
+          live.current = confirmed.current;
           // A locked slot means the session ended before the write: the person is
           // on the lock screen, where a toast about a board they can no longer see
           // is noise rather than information.
-          if (String(error).includes("SlotNotUnlocked")) return;
-          toast({ message: t("notes.home.saveFailed"), variant: "error", testId: "home.save-failed" });
-        },
-      );
-    },
-    [t],
-  );
+          if (!String(error).includes("SlotNotUnlocked")) {
+            toast({
+              message: t("notes.home.saveFailed"),
+              variant: "error",
+              testId: "home.save-failed",
+            });
+          }
+        }
+      }
+    } finally {
+      draining.current = false;
+      host.current = confirmed.current;
+    }
+  }, [t]);
 
   const patch = useCallback(
     (operation: (current: readonly HomeCard[]) => HomeCard[]) => {
-      persist(operation(latest.current));
+      queue.current.push(operation);
+      void drain();
     },
-    [persist],
+    [drain],
   );
 
   // Indices in the drawn list are not indices in the stored one, so both ends of
@@ -219,8 +219,8 @@ export function HomeSurface() {
       // The snapshot comes from the LIVE list, not from the render: a markdown
       // draft committed a moment ago is already in `latest`, and a stale card
       // would bring the undo back with the text from before it.
-      const at = latest.current.findIndex((candidate) => candidate.id === card.id);
-      const removing = latest.current[at];
+      const at = live.current.findIndex((candidate) => candidate.id === card.id);
+      const removing = live.current[at];
       if (at < 0 || removing === undefined) return;
       patch((current) => removeCard(current, card.id));
       undoToasts.current.add(toast({
