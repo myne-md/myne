@@ -83,6 +83,17 @@ export function spanStepPx(
   return Math.max(columnWidth * Math.max(step, 1), 1);
 }
 
+/** Whether two cards carry the same options, as the codec spells them. */
+export function sameOptions(a: HomeCard, b: HomeCard): boolean {
+  const left = a.options ?? {};
+  const right = b.options ?? {};
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const key of keys) {
+    if ((left[key] ?? "") !== (right[key] ?? "")) return false;
+  }
+  return true;
+}
+
 /**
  * Whether two arrangements are the same, so a write is skipped when nothing
  * changed. Compared on the fields the codec carries: id, kind, span, options.
@@ -93,12 +104,6 @@ export function sameArrangement(a: readonly HomeCard[], b: readonly HomeCard[]):
     const other = b[index];
     if (other === undefined) return false;
     if (card.id !== other.id || card.kind !== other.kind || card.span !== other.span) return false;
-    const left = card.options ?? {};
-    const right = other.options ?? {};
-    const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
-    for (const key of keys) {
-      if ((left[key] ?? "") !== (right[key] ?? "")) return false;
-    }
-    return true;
+    return sameOptions(card, other);
   });
 }

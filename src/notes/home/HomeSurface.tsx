@@ -63,6 +63,7 @@ import {
   removeCard,
   resizeCard,
   sameArrangement,
+  sameOptions,
   setCardOptions,
   spanStepPx,
 } from "./homeLayout";
@@ -133,6 +134,10 @@ export function HomeSurface() {
   const host = useRef<readonly HomeCard[]>(stored);
   const live = useRef<readonly HomeCard[]>(stored);
   const confirmed = useRef<readonly HomeCard[]>(stored);
+  // The list the host had before the write now in flight. `confirmed` moves to the
+  // list we SENT, which would hide our own delta from the merge, so the delta is
+  // measured against this: what the peer's list is being compared with.
+  const sentFrom = useRef<readonly HomeCard[]>(stored);
   const queue = useRef<Array<(cards: readonly HomeCard[]) => HomeCard[]>>([]);
   const draining = useRef(false);
   // Ids this session removed. A peer's arrangement can still carry one of them
@@ -150,38 +155,60 @@ export function HomeSurface() {
   // **Three-way merge of our unacknowledged edits onto the host's list.**
   //
   // `confirmed` is the last list the host took from us and `live` is that plus
-  // every edit made since, so `live` against `confirmed` is exactly our pending
-  // delta: cards added, cards removed, and per-card changes to span or options.
-  // The host's answer can move underneath that delta, and a whole-list field must
-  // not answer that by writing our older view back. So the delta is replayed onto
-  // whatever the host most recently reported: our version of a card wins where we
-  // changed it, a card the peer removed stays removed, and a card the peer added
-  // is carried.
+  // every edit made since, so a card in both is a chance to see exactly which
+  // fields this session touched. The host's answer can move underneath that, and
+  // a whole-list field must not answer it by writing our older view back: so each
+  // field we changed is replayed onto the peer's card, each field we did NOT
+  // change keeps the peer's newer value, a card the peer removed stays removed,
+  // and a card the peer added is carried.
   const merge = (): readonly HomeCard[] => {
     // `host` differs from `confirmed` for one of two reasons: another device's
     // list arrived (`peer` is set), or our own write has not echoed back yet and
     // `host` is simply the list we started from. Only the first is a base.
     if (!peer.current) return live.current;
-    const base = host.current;
-    const held = new Set(base.map((card) => card.id));
-    const had = new Set(confirmed.current.map((card) => card.id));
-    // Our copy of every card we still hold, unless the peer removed it (it was in
-    // the list the host took from us and the peer's list no longer carries it)
-    // or this session removed it.
-    const ours = live.current.filter(
-      (card) =>
-        (held.has(card.id) || !had.has(card.id) || restored.current.has(card.id)) &&
-        !removed.current.has(card.id),
-    );
-    const known = new Set(ours.map((card) => card.id));
-    const theirs = base.filter((card) => !known.has(card.id) && !removed.current.has(card.id));
-    return theirs.length === 0 ? ours : [...ours, ...theirs];
+    const base = new Map(host.current.map((card) => [card.id, card]));
+    const was = new Map(sentFrom.current.map((card) => [card.id, card]));
+    const out: HomeCard[] = [];
+    const seen = new Set<string>();
+    // Our order first, because dragging a card is itself an edit.
+    for (const mine of live.current) {
+      if (removed.current.has(mine.id)) continue;
+      const before = was.get(mine.id);
+      const theirs = base.get(mine.id);
+      if (theirs === undefined) {
+        // The peer's list does not carry it. Keep it only if it is OURS: added by
+        // this session, or put back by an undo. Otherwise the peer removed it.
+        if (before !== undefined && !restored.current.has(mine.id)) continue;
+        out.push(mine);
+      } else if (before === undefined) {
+        out.push(mine);
+      } else {
+        out.push({
+          ...theirs,
+          span: mine.span !== before.span ? mine.span : theirs.span,
+          options: sameOptions(mine, before) ? theirs.options : mine.options,
+        });
+      }
+      seen.add(mine.id);
+    }
+    for (const card of host.current) {
+      if (seen.has(card.id) || removed.current.has(card.id)) continue;
+      out.push(card);
+    }
+    return out;
   };
 
   useEffect(() => {
     host.current = stored;
-    const present = new Set(stored.map((card) => card.id));
-    for (const id of present) restored.current.delete(id);
+    // The register clears only when the host hands back the list this session
+    // wrote, which is the undo landing. Any other list that happens to carry the
+    // id, such as a peer's arrangement taken before the undo, says nothing about
+    // whether our write survived.
+    if (sameArrangement(stored, confirmed.current)) {
+      restored.current.clear();
+      // Our own write came back, so it is the list the host now holds.
+      sentFrom.current = stored;
+    }
     // While a batch runs the host's answer is held for `merge` to build the next
     // base from, because adopting it here would discard the edits already sent.
     peer.current = true;
@@ -203,6 +230,8 @@ export function HomeSurface() {
         for (const operation of batch) next = operation(next);
         if (sameArrangement(live.current, next) && sameArrangement(host.current, next)) continue;
         live.current = next;
+        const before = confirmed.current;
+        sentFrom.current = before;
         try {
           await setHomeCards(next);
           confirmed.current = next;
@@ -212,7 +241,10 @@ export function HomeSurface() {
           if (peer.current) {
             const corrected = merge();
             peer.current = false;
-            if (!sameArrangement(corrected, next)) queue.current.unshift(() => [...corrected]);
+            if (!sameArrangement(corrected, next)) {
+              sentFrom.current = host.current;
+              queue.current.unshift(() => [...corrected]);
+            }
           }
         } catch (error: unknown) {
           // A refused write is not an edit that landed: the base returns to what

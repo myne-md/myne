@@ -476,6 +476,75 @@ describe("in-place editing", () => {
     expect(written.map((card) => card.id)).toContain("b");
   });
 
+  it("keeps a peer's edit to a card this session did not touch", async () => {
+    // The delta is per FIELD, not per card: replaying our copy wholesale would send
+    // the peer's span, or the markdown text in their options, back to the old
+    // value on every device behind us.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 4 },
+      ],
+    };
+    view.rerender(<HomeSurface />);
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const corrected = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    expect(corrected.find((card) => card.id === "a")?.span).toBe(2);
+    expect(corrected.find((card) => card.id === "b")?.span).toBe(4);
+  });
+
+  it("keeps an undone card when a peer list without it arrives", async () => {
+    // A peer that never saw the removal hands back a list without the card, which
+    // must not be read as "the undo never landed": only our own write coming back
+    // clears that.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.b"));
+    fireEvent.click(screen.getByTestId("home.card.menu.b.remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    getToasts()
+      .filter((item) => item.testId === "home.card-removed")
+      .at(-1)
+      ?.action?.onAction();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 1 }],
+    };
+    view.rerender(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
+    const written = setHomeCards.mock.calls[2]![0] as { id: string }[];
+    expect(written.map((card) => card.id)).toContain("b");
+  });
+
   it("returns to the last confirmed list when a write is refused", async () => {
     // A refusal is ordinary (a card past the option budget). Advancing the write
     // base to the refused list would make every later edit refuse too.
