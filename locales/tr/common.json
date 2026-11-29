@@ -6015,8 +6015,8 @@
       "badDate": "YYYY-AA-GG kullanın."
     },
     "skipFailed": "O tekrar iptal edilemedi. Hâlâ takvimde.",
-    "taskRow": "{date} tarihli bir görev",
-    "composeOn": "{date} tarihine bir etkinlik ekle",
+    "taskRow": "{{date}} tarihli bir görev",
+    "composeOn": "{{date}} tarihine bir etkinlik ekle",
     "calendarsToggle": "Gösterilen takvimler",
     "calendarsToggleHelper": "Birinin işaretini kaldırarak onu bu görünümden çıkarın. Hiçbir şey silinmez.",
     "calendarsToggleFailed": "O takvim değiştirilmedi. Olduğu gibi duruyor."

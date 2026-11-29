@@ -6010,8 +6010,8 @@
       "badDate": "قالب YYYY-MM-DD را به کار ببرید."
     },
     "skipFailed": "آن نوبت لغو نشد. هنوز در تقویم است.",
-    "taskRow": "کاری که سررسیدش {date} است",
-    "composeOn": "افزودن رویداد در {date}",
+    "taskRow": "کاری که سررسیدش {{date}} است",
+    "composeOn": "افزودن رویداد در {{date}}",
     "calendarsToggle": "تقویم‌های نمایش‌داده‌شده",
     "calendarsToggleHelper": "تیک یکی را بردارید تا از این نما برداشته شود. چیزی حذف نمی‌شود.",
     "calendarsToggleFailed": "آن تقویم عوض نشد. همان‌طور که بود ماند."

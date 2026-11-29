@@ -6181,8 +6181,8 @@
       "badDate": "Use AAAA-MM-DD."
     },
     "skipFailed": "Não foi possível cancelar essa ocorrência. Continua no calendário.",
-    "taskRow": "Uma tarefa com data limite {date}",
-    "composeOn": "Adicionar um evento em {date}",
+    "taskRow": "Uma tarefa com data limite {{date}}",
+    "composeOn": "Adicionar um evento em {{date}}",
     "calendarsToggle": "Calendários visíveis",
     "calendarsToggleHelper": "Desmarque um para o retirar desta vista. Nada é apagado.",
     "calendarsToggleFailed": "Esse calendário não foi alterado. Ficou como estava."

@@ -6010,8 +6010,8 @@
       "badDate": "Brug formatet YYYY-MM-DD."
     },
     "skipFailed": "Den forekomst kunne ikke aflyses. Den er stadig i kalenderen.",
-    "taskRow": "En opgave, der forfalder {date}",
-    "composeOn": "Tilføj en begivenhed den {date}",
+    "taskRow": "En opgave, der forfalder {{date}}",
+    "composeOn": "Tilføj en begivenhed den {{date}}",
     "calendarsToggle": "Viste kalendere",
     "calendarsToggleHelper": "Fjern markeringen af en for at tage den ud af denne visning. Intet slettes.",
     "calendarsToggleFailed": "Den kalender blev ikke skiftet. Den er som den var."

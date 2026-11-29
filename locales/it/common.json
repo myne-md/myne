@@ -6181,8 +6181,8 @@
       "badDate": "Usa AAAA-MM-GG."
     },
     "skipFailed": "Quell'occorrenza non è stata annullata. È ancora nel calendario.",
-    "taskRow": "Un'attività con scadenza {date}",
-    "composeOn": "Aggiungi un evento il {date}",
+    "taskRow": "Un'attività con scadenza {{date}}",
+    "composeOn": "Aggiungi un evento il {{date}}",
     "calendarsToggle": "Calendari mostrati",
     "calendarsToggleHelper": "Togli la spunta a un calendario per toglierlo da questa vista. Nulla viene eliminato.",
     "calendarsToggleFailed": "Quel calendario non è stato cambiato. È rimasto com'era."

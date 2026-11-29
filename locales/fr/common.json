@@ -6181,8 +6181,8 @@
       "badDate": "Utilisez AAAA-MM-JJ."
     },
     "skipFailed": "Cette occurrence n'a pas pu être annulée. Elle est toujours dans le calendrier.",
-    "taskRow": "Une tâche à échéance le {date}",
-    "composeOn": "Ajouter un événement le {date}",
+    "taskRow": "Une tâche à échéance le {{date}}",
+    "composeOn": "Ajouter un événement le {{date}}",
     "calendarsToggle": "Calendriers affichés",
     "calendarsToggleHelper": "Décochez-en un pour le retirer de cette vue. Rien n'est supprimé.",
     "calendarsToggleFailed": "Ce calendrier n'a pas été basculé. Il est resté tel quel."

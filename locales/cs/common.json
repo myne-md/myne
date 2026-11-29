@@ -6352,8 +6352,8 @@
       "badDate": "Použijte YYYY-MM-DD."
     },
     "skipFailed": "Tento výskyt se nepodařilo zrušit. V kalendáři zůstává.",
-    "taskRow": "Úkol s termínem {date}",
-    "composeOn": "Přidat událost na {date}",
+    "taskRow": "Úkol s termínem {{date}}",
+    "composeOn": "Přidat událost na {{date}}",
     "calendarsToggle": "Zobrazené kalendáře",
     "calendarsToggleHelper": "Odškrtněte kalendář a zmizí z tohoto zobrazení. Nic se nesmaže.",
     "calendarsToggleFailed": "Tento kalendář se nepřepnul. Zůstal tak, jak byl."

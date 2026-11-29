@@ -6010,8 +6010,8 @@
       "badDate": "YYYY-MM-DD ਵਰਤੋ।"
     },
     "skipFailed": "ਉਹ ਵਾਪਰਨਾ ਰੱਦ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਇਹ ਅਜੇ ਵੀ ਕੈਲੰਡਰ ਵਿੱਚ ਹੈ।",
-    "taskRow": "{date} ਨੂੰ ਮਿਆਦ ਵਾਲਾ ਟਾਸਕ",
-    "composeOn": "{date} ਉੱਤੇ ਇਵੈਂਟ ਜੋੜੋ",
+    "taskRow": "{{date}} ਨੂੰ ਮਿਆਦ ਵਾਲਾ ਟਾਸਕ",
+    "composeOn": "{{date}} ਉੱਤੇ ਇਵੈਂਟ ਜੋੜੋ",
     "calendarsToggle": "ਦਿਖਾਏ ਕੈਲੰਡਰ",
     "calendarsToggleHelper": "ਕਿਸੇ ਨੂੰ ਬੇਨਿਸ਼ਾਨ ਕਰੋ ਤਾਂ ਉਹ ਇਸ ਵਿਊ ਤੋਂ ਹਟ ਜਾਵੇਗਾ। ਕੁਝ ਵੀ ਮਿਟਦਾ ਨਹੀਂ।",
     "calendarsToggleFailed": "ਉਹ ਕੈਲੰਡਰ ਬਦਲਿਆ ਨਹੀਂ। ਜਿਵੇਂ ਸੀ ਤਿਵੇਂ ਹੈ।"

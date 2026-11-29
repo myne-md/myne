@@ -6181,8 +6181,8 @@
       "badDate": "Usa AAAA-MM-DD."
     },
     "skipFailed": "No se pudo cancelar esa repetición. Sigue en el calendario.",
-    "taskRow": "Una tarea que vence el {date}",
-    "composeOn": "Añadir un evento el {date}",
+    "taskRow": "Una tarea que vence el {{date}}",
+    "composeOn": "Añadir un evento el {{date}}",
     "calendarsToggle": "Calendarios mostrados",
     "calendarsToggleHelper": "Desmarca uno para quitarlo de esta vista. No se elimina nada.",
     "calendarsToggleFailed": "Ese calendario no se cambió. Sigue como estaba."

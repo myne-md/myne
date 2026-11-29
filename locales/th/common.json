@@ -6010,8 +6010,8 @@
       "badDate": "ใช้รูปแบบ YYYY-MM-DD"
     },
     "skipFailed": "ยกเลิกครั้งนั้นไม่ได้ มันยังอยู่ในปฏิทิน",
-    "taskRow": "งานที่ครบกำหนด {date}",
-    "composeOn": "เพิ่มกิจกรรมใน {date}",
+    "taskRow": "งานที่ครบกำหนด {{date}}",
+    "composeOn": "เพิ่มกิจกรรมใน {{date}}",
     "calendarsToggle": "ปฏิทินที่แสดง",
     "calendarsToggleHelper": "เอาติ๊กออกจากรายการหนึ่งเพื่อซ่อนจากมุมมองนี้ ไม่มีอะไรถูกลบ",
     "calendarsToggleFailed": "ปฏิทินนั้นไม่ถูกสลับ ยังคงเหมือนเดิม"

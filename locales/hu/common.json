@@ -6010,8 +6010,8 @@
       "badDate": "Használj ÉÉÉÉ-HH-NN formátumot."
     },
     "skipFailed": "Azt az alkalmat nem sikerült törölni. Még mindig a naptárban van.",
-    "taskRow": "Egy feladat határideje: {date}",
-    "composeOn": "Esemény hozzáadása ekkor: {date}",
+    "taskRow": "Egy feladat határideje: {{date}}",
+    "composeOn": "Esemény hozzáadása ekkor: {{date}}",
     "calendarsToggle": "Megjelenített naptárak",
     "calendarsToggleHelper": "Vedd ki a pipát az egyikről, hogy eltűnjön ebből a nézetből. Semmi nem törlődik.",
     "calendarsToggleFailed": "Az a naptár nem váltott. Maradt, ahogy volt."

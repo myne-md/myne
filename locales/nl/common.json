@@ -6010,8 +6010,8 @@
       "badDate": "Gebruik YYYY-MM-DD."
     },
     "skipFailed": "Die keer kon niet worden geannuleerd. Hij staat nog in de agenda.",
-    "taskRow": "Een taak die op {date} vervalt",
-    "composeOn": "Een gebeurtenis toevoegen op {date}",
+    "taskRow": "Een taak die op {{date}} vervalt",
+    "composeOn": "Een gebeurtenis toevoegen op {{date}}",
     "calendarsToggle": "Getoonde agenda's",
     "calendarsToggleHelper": "Vink er een uit om die uit deze weergave te halen. Er wordt niets verwijderd.",
     "calendarsToggleFailed": "Die agenda is niet omgezet. Hij is gebleven zoals hij was."

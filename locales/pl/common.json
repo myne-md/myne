@@ -6352,8 +6352,8 @@
       "badDate": "Użyj YYYY-MM-DD."
     },
     "skipFailed": "Nie udało się odwołać tego wystąpienia. Nadal jest w kalendarzu.",
-    "taskRow": "Zadanie z terminem {date}",
-    "composeOn": "Dodaj wydarzenie w dniu {date}",
+    "taskRow": "Zadanie z terminem {{date}}",
+    "composeOn": "Dodaj wydarzenie w dniu {{date}}",
     "calendarsToggle": "Pokazywane kalendarze",
     "calendarsToggleHelper": "Odznacz jeden, aby zdjąć go z tego widoku. Nic nie jest usuwane.",
     "calendarsToggleFailed": "Ten kalendarz nie został przełączony. Pozostał bez zmian."
