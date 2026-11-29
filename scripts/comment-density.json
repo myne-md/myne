@@ -844,7 +844,7 @@
     "src/notes/graphAdapter.ts": 34,
     "src/notes/graphColorGroups.ts": 187,
     "src/notes/graphOverlay.ts": 61,
-    "src/notes/home/HomeSurface.tsx": 128,
+    "src/notes/home/HomeSurface.tsx": 138,
     "src/notes/home/cardBodies.tsx": 136,
     "src/notes/home/homeCards.ts": 104,
     "src/notes/home/homeLayout.ts": 30,

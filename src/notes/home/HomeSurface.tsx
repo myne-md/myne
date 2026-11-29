@@ -140,6 +140,10 @@ export function HomeSurface() {
   // what keeps its cards. Our own write's echo never lands here, because
   // `confirmed` is updated before the reload arrives.
   const peer = useRef<readonly HomeCard[] | null>(null);
+  // Ids this session removed. A peer's arrangement can still carry one of them
+  // (their write predates ours), and putting it back would reverse a removal the
+  // person made on purpose.
+  const removed = useRef<Set<string>>(new Set());
   useEffect(() => {
     host.current = stored;
     if (draining.current) {
@@ -187,6 +191,20 @@ export function HomeSurface() {
       }
     } finally {
       draining.current = false;
+      // Fold in what another device added while the batch ran, BEFORE the echo
+      // reload overwrites `live` with the host's list: that reload is our own
+      // write coming back, and it carries neither the peer's cards nor a reason
+      // to forget them.
+      const arrived = peer.current;
+      peer.current = null;
+      if (arrived !== null) {
+        const known = new Set(live.current.map((card) => card.id));
+        const added = arrived.filter((card) => !known.has(card.id) && !removed.current.has(card.id));
+        if (added.length > 0) {
+          live.current = [...live.current, ...added];
+          confirmed.current = live.current;
+        }
+      }
       host.current = confirmed.current;
     }
   }, [t]);
@@ -219,9 +237,14 @@ export function HomeSurface() {
       // The snapshot comes from the LIVE list, not from the render: a markdown
       // draft committed a moment ago is already in `latest`, and a stale card
       // would bring the undo back with the text from before it.
-      const at = live.current.findIndex((candidate) => candidate.id === card.id);
-      const removing = live.current[at];
+      // Resolved against the drawn list's SOURCE, which includes a peer snapshot
+      // that has not been folded into `live` yet: the board draws `stored`, so a
+      // card it shows must be removable.
+      const source = peer.current ?? live.current;
+      const at = source.findIndex((candidate) => candidate.id === card.id);
+      const removing = live.current.find((candidate) => candidate.id === card.id) ?? source[at];
       if (at < 0 || removing === undefined) return;
+      removed.current.add(removing.id);
       patch((current) => removeCard(current, card.id));
       undoToasts.current.add(toast({
         message: t("notes.home.a11y.removed", {
