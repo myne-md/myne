@@ -36,7 +36,11 @@ const prefsState = vi.hoisted(() => ({
     ai_enabled: false,
   },
 }));
-const setHomeCards = vi.hoisted(() => vi.fn());
+// A promise, like the real setter: the board attaches a refusal handler to it,
+// so a mock returning `undefined` tests a shape the app never produces.
+const setHomeCards = vi.hoisted(() =>
+  vi.fn(async (_cards: { id: string; kind: string; span: number }[]) => undefined),
+);
 
 vi.mock("react-i18next", async (importOriginal) => {
   const real = await importOriginal<typeof import("react-i18next")>();
@@ -210,6 +214,54 @@ describe("in-place editing", () => {
     expect(written[0]?.kind).toBe("storage");
   });
 
+  it("writes the gated row back when the board is edited with the opt-in off", async () => {
+    // The draw list drops the gated card; the WRITE must not. Building it from the
+    // draw list turned an unrelated resize into permanent loss of that widget on
+    // every device.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      ai_enabled: false,
+      home_cards: [
+        { id: "agent-prompt", kind: "agent-prompt", span: 2 },
+        { id: "favorites", kind: "favorites", span: 1 },
+      ],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
+    fireEvent.click(screen.getByTestId("home.card.menu.favorites.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const written = setHomeCards.mock.calls[0][0] as { id: string; span: number }[];
+    expect(written.map((c) => c.id)).toEqual(["agent-prompt", "favorites"]);
+    expect(written[1]?.span).toBe(2);
+  });
+
+  it("commits a pointer reorder from the handle that captured the pointer", async () => {
+    // Capture retargets move and up to the handle, so the handlers must be there:
+    // bound on the resize corner alone, every drag ended with nothing written.
+    prefsState.current = { ...EMPTY_PREFS, home_cards: [DEFAULT_HOME_CARDS[0], DEFAULT_HOME_CARDS[1]] };
+    const first = DEFAULT_HOME_CARDS[0]!;
+    const second = DEFAULT_HOME_CARDS[1]!;
+    render(<HomeSurface />);
+    for (const [index, card] of [first, second].entries()) {
+      const el = screen.getByTestId(`home.card.${card.id}`);
+      el.getBoundingClientRect = () =>
+        ({ left: index * 100, right: index * 100 + 100, top: 0, bottom: 100, width: 100, height: 100, x: index * 100, y: 0 }) as DOMRect;
+    }
+    const handle = screen.getByTestId(`home.card.handle.${first.id}`);
+    Object.assign(handle, {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+      hasPointerCapture: () => true,
+    });
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 50, clientY: 50 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 150, clientY: 50 });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 150, clientY: 50 });
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const written = setHomeCards.mock.calls[0][0] as { id: string }[];
+    expect(written[0]?.id).toBe(second.id);
+    expect(written[1]?.id).toBe(first.id);
+  });
+
   it("offers no AI widget in the picker while the opt-in is off", () => {
     prefsState.current = { ...EMPTY_PREFS, home_cards: [] };
     render(<HomeSurface />);
@@ -235,7 +287,7 @@ describe("the registry and the renderers agree", () => {
       "notes.home.cardMenu.label",
       "notes.home.cardMenu.wider",
       "notes.home.cardMenu.narrower",
-      "notes.home.cardMenu.remove",
+      "common.remove",
       "notes.home.a11y.moveHandle",
       "notes.home.a11y.resizeHandle",
       "notes.home.a11y.moved",

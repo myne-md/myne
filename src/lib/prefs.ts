@@ -1550,8 +1550,8 @@ export interface HomeCard {
   span: number;
   /**
    * The widget's own settings, keyed by option name. **The `kind` decides what
-   * these mean** — a `markdown` widget reads `markdown`, a `saved-view` widget
-   * reads `view` — which is what lets a new widget ship without a format change
+   * these mean**: a `markdown` widget reads `markdown`, a `saved-view` widget
+   * reads `view`, which is what lets a new widget ship without a format change
    * (`protocol::home_layout` keeps the codec ignorant of the vocabulary).
    *
    * Bounded at the codec: 8 keys per card, a 32-byte key, a 1 KiB value, and
@@ -1559,6 +1559,7 @@ export interface HomeCard {
    */
   options?: Readonly<Record<string, string>>;
 }
+
 
 export async function setRibbonItems(items: string[]): Promise<void> {
   await writePref("plugin:prefs|set_ribbon_items", { items });

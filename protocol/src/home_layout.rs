@@ -23,8 +23,8 @@
 //! every other row.
 //!
 //! ── Canonical member order ──────────────────────────────────────────────────
-//! `id` < `kind` < `span`, alphabetical by byte, which is the codec's rule
-//! everywhere (`protocol.md` § 9.5.2).
+//! `id` < `kind` < `options` < `span`, alphabetical by byte, which is the
+//! codec's rule everywhere (`protocol.md` § 9.5.2).
 
 use alloc::string::String;
 #[cfg(test)]
@@ -92,7 +92,10 @@ pub struct HomeCard {
     pub id: String,
     /// What to draw. A kind this build does not know renders as an inert row.
     pub kind: String,
-    /// How many columns the card occupies, 1..=[`MAX_HOME_CARD_SPAN`].
+    /// How many columns the card occupies, 1..=[`MAX_HOME_CARD_SPAN`]. Absent
+    /// means one, which is what the codec's omit-when-default rule writes, so the
+    /// serde form has to accept the same absence.
+    #[serde(default = "one_column")]
     pub span: u8,
     /// The widget's own settings, sorted by key. Empty for a card that has none,
     /// which is why the writer omits the member entirely.
@@ -102,8 +105,55 @@ pub struct HomeCard {
     /// Keeping the codec ignorant is what lets a new widget ship without a format
     /// change, and it is the same discipline `kind` itself follows: the client
     /// owns the vocabulary, the format owns only the shape.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        with = "home_card_options"
+    )]
     pub options: Vec<HomeCardOption>,
+}
+
+/// The default `span` for a card that omits it, matching the codec's writer.
+fn one_column() -> u8 {
+    1
+}
+
+/// The IPC form of [`HomeCard::options`], forced to the shape the codec writes.
+///
+/// The derive emits an ARRAY of `{key,value}` objects; [`push_home_cards`] writes
+/// an OBJECT and the TypeScript mirror declares `Record<string, string>`. Two
+/// shapes for one field is how the board stopped persisting: `set_home_cards`
+/// refused every card carrying `options`, and the caller dropped the rejection.
+mod home_card_options {
+    use super::HomeCardOption;
+    use alloc::collections::BTreeMap;
+    use alloc::string::String;
+    use alloc::vec::Vec;
+    use serde::ser::SerializeMap;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(
+        options: &[HomeCardOption],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let mut ordered: Vec<&HomeCardOption> = options.iter().collect();
+        ordered.sort_by(|a, b| a.key.cmp(&b.key));
+        let mut map = serializer.serialize_map(Some(ordered.len()))?;
+        for option in ordered {
+            map.serialize_entry(&option.key, &option.value)?;
+        }
+        map.end()
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<HomeCardOption>, D::Error> {
+        let map = BTreeMap::<String, String>::deserialize(deserializer)?;
+        Ok(map
+            .into_iter()
+            .map(|(key, value)| HomeCardOption { key, value })
+            .collect())
+    }
 }
 
 /// One per-card option: a key the renderer understands and its value.
@@ -165,13 +215,11 @@ fn card_from_json(value: &JsonValue) -> Option<HomeCard> {
     if id.len() > MAX_HOME_CARD_ID_LEN || kind.len() > MAX_HOME_CARD_KIND_LEN {
         return None;
     }
+    // A malformed options object costs the OPTIONS, never the card: the card is
+    // still a card, and refusing it would turn a settings bug into a missing row.
     let options = match member(members, "options") {
-        None => Vec::new(),
-        // A malformed options object costs the OPTIONS, never the card: the card
-        // is still a card, and refusing it would turn a settings bug into a
-        // missing row the user cannot get back.
         Some(JsonValue::Object(pairs)) => options_from_json(pairs),
-        Some(_) => Vec::new(),
+        _ => Vec::new(),
     };
     Some(HomeCard {
         id,
@@ -181,26 +229,21 @@ fn card_from_json(value: &JsonValue) -> Option<HomeCard> {
     })
 }
 
-/// The accepted options of one card's `options` object.
+/// The options of one card's `options` object, sorted by key.
 ///
-/// Sorted by key so the parsed value equals the written one, and bounded per pair
-/// and per card. An entry that breaks a bound is skipped rather than truncating
-/// the value: a half-quote is worse than no quote.
+/// **Nothing is dropped for being out of bounds.** A read that discarded a value
+/// would let this build's next save erase what another build wrote. The bound is
+/// the writer's; only a non-string value is skipped, because it cannot be
+/// represented at all.
 fn options_from_json(pairs: &[(String, JsonValue)]) -> Vec<HomeCardOption> {
     let mut kept: Vec<HomeCardOption> = Vec::new();
     for (key, value) in pairs {
-        if kept.len() == MAX_HOME_CARD_OPTIONS {
-            break;
-        }
         let JsonValue::Str(text) = value else {
             continue;
         };
-        if key.is_empty()
-            || key.len() > MAX_HOME_CARD_OPTION_KEY_LEN
-            || text.len() > MAX_HOME_CARD_OPTION_VALUE_LEN
-        {
-            continue;
-        }
+        // A duplicated key keeps the LAST value, which is what `JSON.parse`
+        // does on the other side of this format.
+        kept.retain(|option| option.key != *key);
         kept.push(HomeCardOption {
             key: key.clone(),
             value: text.clone(),
@@ -226,8 +269,8 @@ fn member_str(members: &[(String, JsonValue)], key: &str) -> Option<String> {
 
 /// Emit a canonical `home_cards` array.
 ///
-/// Canonical means: members in byte order (`id` < `kind` < `span`), no
-/// whitespace, and `span` omitted when it is `1` — the same omit-when-default
+/// Canonical means: members in byte order (`id` < `kind` < `options` < `span`),
+/// no whitespace, and `span` omitted when it is `1`, the same omit-when-default
 /// discipline every other member of the prefs codec follows, so a default
 /// arrangement is byte-identical whether or not the writer ever touched a span.
 pub fn push_home_cards(out: &mut Vec<u8>, cards: &[HomeCard]) {
@@ -283,6 +326,7 @@ pub fn home_cards_are_writable(cards: &[HomeCard]) -> bool {
                 && c.kind.len() <= MAX_HOME_CARD_KIND_LEN
                 && (1..=MAX_HOME_CARD_SPAN).contains(&c.span)
                 && c.options.len() <= MAX_HOME_CARD_OPTIONS
+                && options_keys_are_unique(&c.options)
                 && c.options.iter().all(|o| {
                     !o.key.is_empty()
                         && o.key.len() <= MAX_HOME_CARD_OPTION_KEY_LEN
@@ -290,6 +334,15 @@ pub fn home_cards_are_writable(cards: &[HomeCard]) -> bool {
                 })
         })
         && home_options_bytes(cards) <= MAX_HOME_OPTIONS_BYTES
+}
+
+/// Whether every option key appears once. Two options with one key write
+/// `{"a":"1","a":"2"}`, which `JSON.parse` reads as the last value alone.
+fn options_keys_are_unique(options: &[HomeCardOption]) -> bool {
+    options
+        .iter()
+        .enumerate()
+        .all(|(i, a)| !options[i + 1..].iter().any(|b| b.key == a.key))
 }
 
 /// The bytes the surface's options occupy, the number [`MAX_HOME_OPTIONS_BYTES`]
@@ -389,16 +442,74 @@ mod tests {
     }
 
     #[test]
-    fn skips_over_long_option_values_instead_of_truncating_them() {
+    fn retains_an_over_long_option_value_instead_of_dropping_it() {
+        // The bound belongs to the write path. A read that discarded the value
+        // would let this build's next save erase what a peer wrote, so the text
+        // comes back verbatim and the WRITE is what refuses.
         let long = "x".repeat(MAX_HOME_CARD_OPTION_VALUE_LEN + 1);
         let bytes = alloc::format!(
             r#"[{{"id":"q","kind":"markdown","options":{{"markdown":"{long}","align":"left"}}}}]"#
         );
         let (parsed, _) = parse_home_cards_array(bytes.as_bytes()).unwrap();
-        // The half-quote is gone; the rest of the widget's settings survive.
         assert_eq!(
             parsed,
-            alloc::vec![with_options("q", "markdown", &[("align", "left")])]
+            alloc::vec![with_options(
+                "q",
+                "markdown",
+                &[("align", "left"), ("markdown", long.as_str())]
+            )]
+        );
+    }
+
+    #[test]
+    fn the_last_of_duplicate_option_keys_wins_on_read() {
+        let bytes = br#"[{"id":"q","kind":"markdown","options":{"a":"1","a":"2"}}]"#;
+        let (parsed, _) = parse_home_cards_array(bytes).unwrap();
+        assert_eq!(
+            parsed,
+            alloc::vec![with_options("q", "markdown", &[("a", "2")])]
+        );
+    }
+
+    #[test]
+    fn refuses_to_write_two_options_with_one_key() {
+        let cards = alloc::vec![with_options("q", "markdown", &[("a", "1"), ("a", "2")])];
+        assert!(!home_cards_are_writable(&cards));
+    }
+
+    #[test]
+    fn the_serde_form_of_options_is_the_object_the_codec_writes() {
+        // The IPC shape and the blob shape are ONE shape. They were not, and the
+        // consequence was that `set_home_cards` refused every card carrying
+        // options while both sides' tests passed.
+        let written = alloc::vec![with_options(
+            "q",
+            "markdown",
+            &[("align", "center"), ("markdown", "Be water.")]
+        )];
+        let json = serde_json::to_string(&written).unwrap();
+        assert_eq!(
+            json,
+            r#"[{"id":"q","kind":"markdown","span":1,"options":{"align":"center","markdown":"Be water."}}]"#
+        );
+        assert_eq!(
+            serde_json::from_str::<Vec<HomeCard>>(&json).unwrap(),
+            written
+        );
+        // The codec's own omit-when-default form has no `span`, and the serde
+        // surface has to read it: the vectors parse a decoded blob through it.
+        assert_eq!(
+            serde_json::from_str::<Vec<HomeCard>>(
+                r#"[{"id":"q","kind":"markdown","options":{"a":"1"}}]"#
+            )
+            .unwrap(),
+            alloc::vec![with_options("q", "markdown", &[("a", "1")])]
+        );
+        // The client's own payload, spelled the way `src/lib/prefs.ts` sends it.
+        let from_client = r#"[{"id":"q","kind":"markdown","span":2,"options":{}}]"#;
+        assert_eq!(
+            serde_json::from_str::<Vec<HomeCard>>(from_client).unwrap(),
+            alloc::vec![card("q", "markdown", 2)]
         );
     }
 

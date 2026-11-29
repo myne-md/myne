@@ -4,7 +4,7 @@
 // The catalogue is the list below; the renderers live in `cardBodies`. A kind
 // that is not here cannot be in an arrangement, and a kind that IS in an
 // arrangement but not here renders as an inert row rather than disappearing (the
-// codec keeps an unknown id on purpose — see `protocol::home_layout`).
+// codec keeps an unknown id on purpose; see `protocol::home_layout`).
 //
 // ── A widget never owns its data ────────────────────────────────────────────
 // Every renderer calls the module that already answers its question
@@ -240,11 +240,45 @@ export const HOME_CARD_SPECS: readonly HomeCardSpec[] = [
   },
 ];
 
+/**
+ * The codec's per-option value bound (`MAX_HOME_CARD_OPTION_VALUE_LEN`), in bytes.
+ *
+ * Mirrored because the host refuses the WHOLE batch for one oversized value, so a
+ * widget that lets text run past it loses the edit with no clue which block did
+ * it. Anything accepting free text into a card's `options` checks this first.
+ */
+export const HOME_CARD_OPTION_VALUE_MAX_BYTES = 1024;
+
 const BY_KIND = new Map(HOME_CARD_SPECS.map((spec) => [spec.kind, spec]));
+
+/**
+ * Kind tokens an older build persisted for a widget that has since been renamed.
+ *
+ * `kind` is written into `vault.prefs` and synced, so renaming one is a migration:
+ * a vault arranged before the change holds the old token and would draw an inert
+ * row without this. The read path rewrites it, so the next save persists the new.
+ */
+const LEGACY_KINDS: Readonly<Record<string, string>> = {
+  "reference-sets": "folders",
+  "recent-files": "files-preview",
+};
+
+/** The kind this build draws for a stored token, following the rename map. */
+function normalizeKind(kind: string): string {
+  return LEGACY_KINDS[kind] ?? kind;
+}
 
 /** The spec for a kind, or `undefined` for a kind this build does not know. */
 export function homeCardSpec(kind: string): HomeCardSpec | undefined {
-  return BY_KIND.get(kind);
+  return BY_KIND.get(normalizeKind(kind));
+}
+
+/** The same arrangement with every renamed kind token rewritten. */
+export function normalizeHomeCards(cards: readonly HomeCard[]): readonly HomeCard[] {
+  return cards.map((card) => {
+    const kind = normalizeKind(card.kind);
+    return kind === card.kind ? card : { ...card, kind };
+  });
 }
 
 /** A widget's narrowest width, honouring `minSpan`. */
@@ -288,7 +322,7 @@ export function resolveHomeCards(
   stored: readonly HomeCard[] | null,
   aiEnabled: boolean,
 ): readonly HomeCard[] {
-  const cards = stored ?? DEFAULT_HOME_CARDS;
+  const cards = normalizeHomeCards(stored ?? DEFAULT_HOME_CARDS);
   if (aiEnabled) return cards;
   return cards.filter((card) => homeCardSpec(card.kind)?.requiresAi !== true);
 }

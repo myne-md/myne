@@ -7,8 +7,10 @@
 
 import { describe, expect, it } from "vitest";
 import type { HomeCard } from "../../src/lib/prefs";
+import { normalizeHomeCards, resolveHomeCards } from "../../src/notes/home/homeCards";
 import {
   addCard,
+  insertCard,
   moveCard,
   removeCard,
   resizeCard,
@@ -100,5 +102,37 @@ describe("sameArrangement", () => {
     expect(sameArrangement(base, [base[1]!, base[0]!])).toBe(false);
     expect(sameArrangement(base, resizeCard(base, "a", 2))).toBe(false);
     expect(sameArrangement(base, setCardOptions(base, "a", { markdown: "y" }))).toBe(false);
+  });
+});
+
+describe("insertCard", () => {
+  it("puts a removed card back where it was", () => {
+    const cards = [card("a", "favorites"), card("c", "storage")];
+    expect(insertCard(cards, card("b", "saved-views"), 1).map((c) => c.id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+
+  it("clamps an index the list no longer has", () => {
+    expect(insertCard([], card("a", "favorites"), 4).map((c) => c.id)).toEqual(["a"]);
+    expect(insertCard([card("a", "favorites")], card("b", "storage"), -1).map((c) => c.id)).toEqual([
+      "b",
+      "a",
+    ]);
+  });
+});
+
+describe("renamed kind tokens", () => {
+  it("reads a token an older build wrote", () => {
+    // `kind` is persisted and synced, so a rename is a migration, not a rename.
+    const stored = [card("files", "recent-files"), card("folders", "reference-sets")];
+    expect(normalizeHomeCards(stored).map((c) => c.kind)).toEqual(["files-preview", "folders"]);
+    expect(resolveHomeCards(stored, true).map((c) => c.kind)).toEqual(["files-preview", "folders"]);
+  });
+
+  it("leaves a kind this build does not know alone", () => {
+    expect(normalizeHomeCards([card("x", "future-kind")])[0]?.kind).toBe("future-kind");
   });
 });

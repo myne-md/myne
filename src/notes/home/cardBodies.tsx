@@ -2,9 +2,9 @@
 //
 // ── The one rule ────────────────────────────────────────────────────────────
 // **A widget never owns its data.** Every body here reads the module that already
-// answers its question — `recentNoteIds`, `prefs.favorites`, `useLiveVaultTasks`,
+// answers its question: `recentNoteIds`, `prefs.favorites`, `useLiveVaultTasks`,
 // `useLiveCalendarEvents`, the attachment catalog, the chats roster, the shared
-// sync-status mapping — and renders a bounded summary plus one way deeper. A
+// sync-status mapping, and renders a bounded summary plus one way deeper. A
 // widget with its own query is a second answer to a question the app already
 // answers, and the two drift the first time only one of them is touched.
 //
@@ -24,6 +24,8 @@ import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/primitives/Button";
 import { Icon } from "../../components/primitives/Icon";
+import { IconButton } from "../../components/primitives/IconButton";
+import { Input } from "../../components/primitives/Input";
 import { AttachmentThumbnail } from "../../components/attachments/AttachmentThumbnail";
 import {
   attachmentUnusedList,
@@ -34,6 +36,7 @@ import { chatsList, type ConversationListRow } from "../../lib/chats";
 import { seedComposer } from "../ai/composerSeed";
 import { syncStatusView } from "../../lib/sync-status-view";
 import { usePrefs } from "../../hooks/usePrefs";
+import { HOME_CARD_OPTION_VALUE_MAX_BYTES } from "./homeCards";
 import { useSyncStatus } from "../../hooks/useSyncStatus";
 import { useLiveCalendarEvents } from "../../hooks/useLiveCalendarEvents";
 import { useSelectedNoteOptional } from "../sidebarState";
@@ -77,8 +80,8 @@ function Row({
   icon?: ReactElement;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       onClick={onClick}
       disabled={onClick === undefined}
       data-testid={testId}
@@ -91,12 +94,8 @@ function Row({
         // A row is a hit target, not a paragraph: the vertical padding is the
         // touch floor's share, and the row list owns the gap between rows.
         padding: "var(--space-1) 0",
-        border: "none",
-        background: "none",
         textAlign: "start",
-        fontFamily: "var(--font-sans)",
         fontSize: "var(--text-sm)",
-        color: "var(--fg-1)",
         cursor: onClick === undefined ? "default" : "pointer",
       }}
     >
@@ -107,7 +106,7 @@ function Row({
       {note !== undefined && (
         <span style={{ flexShrink: 0, color: "var(--fg-3)", fontSize: "var(--text-xs)" }}>{note}</span>
       )}
-    </button>
+    </Button>
   );
 }
 
@@ -167,28 +166,56 @@ function useTitles(): ReadonlyMap<string, string> {
 }
 
 /**
- * The attachment catalog, read once per mount: the same command the library uses.
+ * A read that ends in an answer, a refusal, or nothing yet.
  *
- * Returns `null` while loading, which every caller renders as a loading line
- * rather than as an empty state: "not read yet" and "nothing there" are different
- * facts and only one of them is worth acting on.
+ * "Not read yet", "nothing there" and "the vault would not tell us" are three
+ * facts, and rendering the third as the second states something the host
+ * declined to establish: a membership-bearing vault refuses the unused list
+ * outright, and a board showing "0 files" for that is wrong rather than empty.
  */
-function useCatalog(): readonly CatalogEntry[] | null {
-  const [rows, setRows] = useState<readonly CatalogEntry[] | null>(null);
+type CatalogRead =
+  | { kind: "loading" }
+  | { kind: "rows"; rows: readonly CatalogEntry[] }
+  | { kind: "refused" };
+
+/** One read of a catalog command, once per mount, as a three-way state. */
+function useCatalogRead(list: () => Promise<readonly CatalogEntry[]>): CatalogRead {
+  const [read, setRead] = useState<CatalogRead>({ kind: "loading" });
   useEffect(() => {
     let cancelled = false;
-    void catalogList()
+    void list()
       .then((entries) => {
-        if (!cancelled) setRows(entries);
+        if (!cancelled) setRead({ kind: "rows", rows: entries });
       })
       .catch(() => {
-        if (!cancelled) setRows([]);
+        if (!cancelled) setRead({ kind: "refused" });
       });
     return () => {
       cancelled = true;
     };
-  }, []);
-  return rows;
+  }, [list]);
+  return read;
+}
+
+/** The attachment catalog, the command the library uses. */
+function useCatalog(): CatalogRead {
+  return useCatalogRead(catalogList);
+}
+
+/** Draw a catalog-backed body, or the line that says which non-answer it is. */
+function CatalogBody({
+  read,
+  children,
+}: {
+  read: CatalogRead;
+  children: (rows: readonly CatalogEntry[]) => ReactElement;
+}) {
+  const { t } = useTranslation();
+  if (read.kind === "loading") return <Empty text={t("notes.home.cards.loading")} />;
+  // A membership-bearing or `NTV6` vault refuses these reads by design, and
+  // "nothing here" is then a claim the host declined to make.
+  if (read.kind === "refused") return <Empty text={t("notes.home.cards.unavailable")} />;
+  return children(read.rows);
 }
 
 // ── Capture ─────────────────────────────────────────────────────────────────
@@ -196,7 +223,7 @@ function useCatalog(): readonly CatalogEntry[] | null {
 /**
  * The chat bar: type a line, press Enter, land in the conversation.
  *
- * **A bar, not a card** — one line, a leading glyph, a trailing action, Enter to
+ * **A bar, not a card**: one line, a leading glyph, a trailing action, Enter to
  * submit, and the recent conversations as a flat list underneath. That is the
  * shape every command surface converges on, and the difference from a chat bubble
  * is height and placement, not decoration.
@@ -252,22 +279,13 @@ function StartChatBody({ card }: { card: HomeCard }) {
           <span style={{ display: "flex", color: "var(--fg-3)" }}>
             <Icon name="bot" size={16} />
           </span>
-          <input
+          <Input
             value={text}
             onChange={(event) => setText(event.target.value)}
             placeholder={t("notes.home.cards.startChatPlaceholder")}
             aria-label={t("notes.home.cards.startChatPlaceholder")}
             data-testid="home.card.start-chat.input"
-            style={{
-              flex: 1,
-              minWidth: 0,
-              border: "none",
-              outline: "none",
-              background: "transparent",
-              color: "var(--fg-1)",
-              fontFamily: "var(--font-sans)",
-              fontSize: "var(--text-md)",
-            }}
+            style={{ flex: 1, minWidth: 0, border: "none", background: "transparent" }}
           />
         </span>
         <Button
@@ -346,22 +364,13 @@ function QuickCaptureBody({ card }: { card: HomeCard }) {
       }}
       style={{ display: "flex", gap: "var(--space-2)", alignItems: "center" }}
     >
-      <input
+      <Input
         value={text}
         onChange={(event) => setText(event.target.value)}
         placeholder={t("notes.home.cards.quickCapturePlaceholder")}
         aria-label={t("notes.home.cards.quickCapturePlaceholder")}
         data-testid="home.card.quick-capture.input"
-        style={{
-          flex: 1,
-          minWidth: 0,
-          border: "none",
-          outline: "none",
-          background: "transparent",
-          color: "var(--fg-1)",
-          fontFamily: "var(--font-sans)",
-          fontSize: "var(--text-md)",
-        }}
+        style={{ flex: 1, minWidth: 0, border: "none", background: "transparent" }}
       />
       <Button type="submit" variant="secondary" disabled={busy || text.trim() === ""}>
         {t("notes.home.cards.quickCaptureGo")}
@@ -389,24 +398,29 @@ function MarkdownBody({ card }: { card: HomeCard }) {
     setDraft(stored);
   }, [stored]);
 
+  // The codec's bound, checked HERE because the host refuses the whole batch for
+  // one oversized value: committing and letting the write fail would discard the
+  // text the user just typed without saying which block was too long.
+  const bytes = new TextEncoder().encode(draft).length;
+  const overLimit = bytes > HOME_CARD_OPTION_VALUE_MAX_BYTES;
+
   const commit = useCallback(() => {
+    if (overLimit) return;
     setEditing(false);
     if (draft === stored) return;
     setOptions(card.id, { markdown: draft });
-  }, [card.id, draft, setOptions, stored]);
+  }, [card.id, draft, overLimit, setOptions, stored]);
 
   if (!editing) {
     return (
-      <button
-        type="button"
+      <Button
+        variant="ghost"
         onClick={() => setEditing(true)}
         data-testid="home.card.markdown.view"
         style={{
           display: "block",
           width: "100%",
           textAlign: "start",
-          border: "none",
-          background: "none",
           padding: 0,
           cursor: "text",
           borderInlineStart: stored === "" ? "none" : "2px solid var(--line-2)",
@@ -423,33 +437,49 @@ function MarkdownBody({ card }: { card: HomeCard }) {
         ) : (
           stored
         )}
-      </button>
+      </Button>
     );
   }
 
   return (
-    <textarea
-      value={draft}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      autoFocus
-      placeholder={t("notes.home.cards.markdownPlaceholder")}
-      aria-label={t("notes.home.cards.markdown")}
-      data-testid="home.card.markdown.input"
-      style={{
-        width: "100%",
-        minHeight: 72,
-        resize: "vertical",
-        border: "1px solid var(--line-1)",
-        borderRadius: "var(--radius-1)",
-        background: "var(--bg-1)",
-        color: "var(--fg-1)",
-        fontFamily: "var(--font-serif, var(--font-sans))",
-        fontSize: "var(--text-md)",
-        lineHeight: 1.6,
-        padding: "var(--space-2)",
-      }}
-    />
+    <div>
+      <textarea
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        autoFocus
+        placeholder={t("notes.home.cards.markdownPlaceholder")}
+        aria-label={t("notes.home.cards.markdown")}
+        aria-describedby={overLimit ? "home.card.markdown.limit" : undefined}
+        data-testid="home.card.markdown.input"
+        style={{
+          width: "100%",
+          minHeight: 72,
+          resize: "vertical",
+          border: `1px solid ${overLimit ? "var(--danger-1, var(--accent))" : "var(--line-1)"}`,
+          borderRadius: "var(--radius-1)",
+          background: "var(--bg-1)",
+          color: "var(--fg-1)",
+          fontFamily: "var(--font-serif, var(--font-sans))",
+          fontSize: "var(--text-md)",
+          lineHeight: 1.6,
+          padding: "var(--space-2)",
+        }}
+      />
+      {overLimit && (
+        <div
+          id="home.card.markdown.limit"
+          role="status"
+          data-testid="home.card.markdown.over-limit"
+          style={{ marginTop: "var(--space-1)", fontSize: "var(--text-xs)", color: "var(--fg-2)" }}
+        >
+          {t("notes.home.cards.markdownTooLong", {
+            bytes,
+            max: HOME_CARD_OPTION_VALUE_MAX_BYTES,
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -468,13 +498,11 @@ function TemplatesBody({ card }: { card: HomeCard }) {
 
 // ── Navigate ────────────────────────────────────────────────────────────────
 
-function RecentNotesBody({ card }: { card: HomeCard }) {
-  void card;
+/** Note ids as rows: the shape recent notes and favorites both draw. */
+function NoteRows({ ids }: { ids: readonly string[] }) {
   const { t } = useTranslation();
   const ws = useWorkspace();
   const titles = useTitles();
-  const ids = recentNoteIds().slice(0, MAX_ROWS);
-  if (ids.length === 0) return <Empty text={t("notes.home.cards.recentNotesEmpty")} />;
   return (
     <>
       {ids.map((id) => (
@@ -489,26 +517,21 @@ function RecentNotesBody({ card }: { card: HomeCard }) {
   );
 }
 
+function RecentNotesBody({ card }: { card: HomeCard }) {
+  void card;
+  const { t } = useTranslation();
+  const ids = recentNoteIds().slice(0, MAX_ROWS);
+  if (ids.length === 0) return <Empty text={t("notes.home.cards.recentNotesEmpty")} />;
+  return <NoteRows ids={ids} />;
+}
+
 function FavoritesBody({ card }: { card: HomeCard }) {
   void card;
   const { t } = useTranslation();
-  const ws = useWorkspace();
-  const titles = useTitles();
   const { prefs } = usePrefs();
   const ids = prefs.favorites.slice(0, MAX_ROWS);
   if (ids.length === 0) return <Empty text={t("notes.home.cards.favoritesEmpty")} />;
-  return (
-    <>
-      {ids.map((id) => (
-        <Row
-          key={id}
-          label={titles.get(id) ?? t("common.untitled")}
-          onClick={() => ws.openInFocused(id)}
-          testId={`home.card.row.${id}`}
-        />
-      ))}
-    </>
-  );
+  return <NoteRows ids={ids} />;
 }
 
 function SavedViewsBody({ card }: { card: HomeCard }) {
@@ -529,10 +552,12 @@ function SavedViewsBody({ card }: { card: HomeCard }) {
 
 function FoldersBody({ card }: { card: HomeCard }) {
   void card;
+  return <CatalogBody read={useCatalog()}>{(rows) => <FolderRows rows={rows} />}</CatalogBody>;
+}
+
+function FolderRows({ rows }: { rows: readonly CatalogEntry[] }) {
   const { t } = useTranslation();
   const ws = useWorkspace();
-  const rows = useCatalog();
-  if (rows === null) return <Empty text={t("notes.home.cards.loading")} />;
   // A folder is one namespace for typed notes and imported files, so the widget
   // counts what each folder holds rather than inventing a second grouping
   // (myne-md/myne#1075).
@@ -619,10 +644,12 @@ function CalendarAgendaBody({ card }: { card: HomeCard }) {
 
 function FilesPreviewBody({ card }: { card: HomeCard }) {
   void card;
+  return <CatalogBody read={useCatalog()}>{(rows) => <FileThumbnails rows={rows} />}</CatalogBody>;
+}
+
+function FileThumbnails({ rows }: { rows: readonly CatalogEntry[] }) {
   const { t } = useTranslation();
   const ws = useWorkspace();
-  const rows = useCatalog();
-  if (rows === null) return <Empty text={t("notes.home.cards.loading")} />;
   if (rows.length === 0) return <Empty text={t("notes.home.cards.recentFilesEmpty")} />;
   const newest = [...rows].sort((a, b) => b.created_at - a.created_at).slice(0, 6);
   return (
@@ -637,20 +664,18 @@ function FilesPreviewBody({ card }: { card: HomeCard }) {
       }}
     >
       {newest.map((row) => (
-        <button
+        <Button
           key={row.id}
-          type="button"
+          variant="ghost"
           onClick={() => ws.openAttachments()}
           title={row.filename}
           aria-label={row.filename}
           style={{
             display: "flex",
             flexDirection: "column",
-            gap: 2,
+            gap: "var(--space-1)",
             width: 64,
             padding: 0,
-            border: "none",
-            background: "none",
             cursor: "pointer",
           }}
         >
@@ -682,7 +707,7 @@ function FilesPreviewBody({ card }: { card: HomeCard }) {
           >
             {row.filename}
           </span>
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -690,23 +715,16 @@ function FilesPreviewBody({ card }: { card: HomeCard }) {
 
 function UnusedFilesBody({ card }: { card: HomeCard }) {
   void card;
+  return (
+    <CatalogBody read={useCatalogRead(attachmentUnusedList)}>
+      {(rows) => <UnusedFiles rows={rows} />}
+    </CatalogBody>
+  );
+}
+
+function UnusedFiles({ rows }: { rows: readonly CatalogEntry[] }) {
   const { t } = useTranslation();
   const ws = useWorkspace();
-  const [rows, setRows] = useState<readonly CatalogEntry[] | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    void attachmentUnusedList()
-      .then((entries) => {
-        if (!cancelled) setRows(entries);
-      })
-      .catch(() => {
-        if (!cancelled) setRows([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  if (rows === null) return <Empty text={t("notes.home.cards.loading")} />;
   return (
     <>
       <Stat value={String(rows.length)} label={t("notes.home.cards.filesShort")} />
@@ -736,9 +754,11 @@ function WritingStatsBody({ card }: { card: HomeCard }) {
 
 function StorageBody({ card }: { card: HomeCard }) {
   void card;
+  return <CatalogBody read={useCatalog()}>{(rows) => <Storage rows={rows} />}</CatalogBody>;
+}
+
+function Storage({ rows }: { rows: readonly CatalogEntry[] }) {
   const { t } = useTranslation();
-  const rows = useCatalog();
-  if (rows === null) return <Empty text={t("notes.home.cards.loading")} />;
   // The catalog's `size` is what the vault carries, which is the only storage
   // figure this surface can state without asking the filesystem a question it
   // does not own.
@@ -856,27 +876,12 @@ function CardHeaderAction({ card }: { card: HomeCard }) {
   });
   if (action === null) return null;
   return (
-    <button
-      type="button"
+    <IconButton
+      icon="chevron-right"
+      label={action.label}
       onClick={action.run}
-      aria-label={action.label}
-      title={action.label}
-      data-testid={`home.card.open.${card.id}`}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        width: 24,
-        height: 24,
-        border: "none",
-        borderRadius: "var(--radius-1)",
-        background: "transparent",
-        color: "var(--fg-3)",
-        cursor: "pointer",
-      }}
-    >
-      <Icon name="chevron-right" size={14} />
-    </button>
+      testId={`home.card.open.${card.id}`}
+    />
   );
 }
 
