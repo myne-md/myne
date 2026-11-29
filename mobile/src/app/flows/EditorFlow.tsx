@@ -28,6 +28,7 @@ import {
   SyncBanners,
   ConflictsSheet,
   AiOnboardingSheet,
+  LIST_TOP,
 } from "../../components";
 import { noteList, noteRead, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote } from "../../lib/notes";
 import {
@@ -90,6 +91,7 @@ import { setFavorites, mutateArchivedFolders, mutateDeliberateFolders, mutationF
 import { backfillDeliberateFolders } from "../../lib/folderBackfill";
 import { bumpPrefsNonce, withPrefsBatch } from "../../lib/prefsNonce";
 import { useHiddenHomeTiles } from "../../lib/home-tiles";
+import { usePullToOpen } from "../../lib/pull-to-palette";
 import { searchNotes } from "../../lib/search-notes";
 import { buildTagIndex } from "../../lib/tags";
 import { tagIndexToGraphTags } from "@myne/graph-overlay";
@@ -186,7 +188,8 @@ import { isRegularSizeClass, useSizeClass } from "../../formfactor/SizeClassCont
 import { ListDrawer } from "./editor/sheets/ListDrawer";
 import { applyCaret, snapshotCaret, type CaretSnapshot } from "./editor/caretRestore";
 import { EmptyDetail } from "./editor/EmptyDetail";
-import { SidebarPane } from "./editor/SidebarPane";
+import { NavRibbon } from "./editor/chrome/NavRibbon";
+import { HomeSurfaceMobile } from "./editor/HomeSurfaceMobile";
 import { AppHeader } from "./editor/chrome/AppHeader";
 import { useAutosave } from "./editor/chrome/useAutosave";
 import { ActionPill } from "./editor/chrome/ActionPill";
@@ -204,7 +207,7 @@ import { AiChatFlow } from "./AiChatFlow";
 import { TaskSurface } from "../../components/TaskSurface";
 import { DEFAULT_TASK_VIEW, type TaskView } from "@myne/task-view";
 import { takeReminderLanding } from "../../lib/reminderLanding";
-import { vaultTasks } from "../../lib/tasks";
+import { useVaultTasks, vaultTasks } from "../../lib/tasks";
 import { NoteContextPanel } from "./editor/panels/NoteContextPanel";
 import { CommandPalette } from "./editor/sheets/CommandPalette";
 import { FilterSheet } from "./editor/sheets/FilterSheet";
@@ -258,6 +261,9 @@ type Editing = { id: string | null };
  *  transition: moving to a higher-indexed tab enters from the right, a
  *  lower-indexed tab from the left (an iOS push/pop feel across the tab row). */
 const TAB_ORDER: Record<WorkspaceTab, number> = {
+  // Home is the leftmost page: it sits before the list, so entering it slides in
+  // from the left like a back-navigation.
+  home: -1,
   notes: 0,
   // MYND-620: `tasks` is placed between notes and graph rather than appended,
   // because this record is what decides the push/pop slide direction - a tab
@@ -632,18 +638,18 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     [editorText],
   );
 
-  // Regular size classes: focusing a note collapses the left panes (sidebar +
-  // note list) so the editor gets the full width - the EditorTopBar toggle reveals
-  // them, and the next note open auto-collapses again (the effect below). On
-  // medium the main nav (TabBar) stays as a full-width bottom bar while collapsed.
-  const [panesRevealed, setPanesRevealed] = useState(false);
+  // Regular size classes: the left panes (nav + note list) stay OPEN when a note
+  // is opened, and the editor appears beside them (owner, 2026-11-27: "iPad'de
+  // notu açınca default olarak sidebar'ı kapatıyor, bunu yapmamalı, direkt sağda
+  // açması lazım"). Collapsing was the old default — the editor took the full
+  // width on every note open — which on a portrait tablet threw away the list a
+  // person had just tapped in. The toggle in the editor's top bar still hides
+  // them deliberately.
+  const [panesRevealed, setPanesRevealed] = useState(true);
   // Collapse only for an EXISTING focused note (`editing.id` set) - a brand-new
   // note keeps the list on screen (you're still placing it; matches the tablet
   // flow-logic UX), so `editing?.id` not `editing`.
   const panesCollapsed = isRegular && tab === "notes" && editing?.id != null && !panesRevealed;
-  useEffect(() => {
-    setPanesRevealed(false);
-  }, [editing?.id]);
 
   // No-op-write guard: the open note's RAW buffer text as of its last
   // successful read or write, keyed by id so a stale in-flight write can never
@@ -1245,7 +1251,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // Views sheet - browse/activate saved views + create a new one.
   const [viewsOpen, setViewsOpen] = useState(false);
   // Inline note-list search (filters THIS page's list; NOT the command palette).
-  const [searchQuery, setSearchQuery] = useState("");
   // Command palette - opened from the header button (left of Settings).
   const [paletteOpen, setPaletteOpen] = useState(false);
   // Tag Browser (multi-select tag filter → matching notes; desktop bottom-bar port).
@@ -1269,6 +1274,19 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     | null
   >(null);
   const [folderPromptInput, setFolderPromptInput] = useState("");
+  // Focus the name field AFTER the sheet has finished sliding in (owner,
+  // 2026-11-27 round 2: the new-folder screen "bütün render olan ekranı yukarı
+  // itiyor sonra geri jumplıyor"). iOS raises the keyboard the moment a field
+  // takes focus, and the app's height follows the visual viewport, so an
+  // `autoFocus` inside a sheet that is still animating shrank the whole screen
+  // mid-slide and released it a frame later. Waiting for the enter transition is
+  // the standard shape: the sheet lands, then the keyboard rises under it.
+  const folderPromptInputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (!folderPrompt) return;
+    const handle = window.setTimeout(() => folderPromptInputRef.current?.focus(), 280);
+    return () => window.clearTimeout(handle);
+  }, [folderPrompt]);
   // Color / folder-icon picker target (MYND-516) - a note (color only) or a
   // folder (color + icon). Opened from the long-press action sheets.
   const [decoTarget, setDecoTarget] = useState<
@@ -1667,7 +1685,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // persists via the whole-map `set_item_order`, then bumps the prefs nonce (the
   // favorites-writer chokepoint) so the re-read reflects the new order.
   const reorderableTree =
-    listView === "notes" && !activeTag && activeViewId == null && searchQuery.trim() === "";
+    listView === "notes" && !activeTag && activeViewId == null;
   const persistItemOrder = (next: Record<string, string[]> | null) => {
     if (next && HAS_TAURI) void setItemOrder(next).catch(ignorePrefsWriteFailure);
   };
@@ -3703,13 +3721,29 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // the list - the compact editor screen skips it entirely, so typing there
   // never pays for the tree/filter/sort recomputation. `chrome` strips the
   // AppHeader / TabBar on expanded, where the sidebar absorbs both.
+  // ── Home surface inputs ────────────────────────────────────────────────────
+  // `favNotes` is built inside the list-pane render helper because the strip
+  // owns it there; Home needs the same set one level up, so it is derived here
+  // rather than threaded out of a renderer.
+  const homeFavouriteNotes = prefs.favorites
+    .map((id) => workingNotes.find((n) => n.id === id))
+    .filter((n): n is NoteEntry => n != null);
+  const homeTasks = useVaultTasks().tasks;
+  // A count of the folders this vault REGISTERS, which is the same set the
+  // sidebar shows; deriving it from note bodies would need every body loaded.
+  const homeFolderCount = prefs.deliberate_folders.length;
+
+  // Pulling down from the top of the list opens the palette: the gesture a phone
+  // already teaches for "reach for something app-wide", and it costs no chrome.
+  const pullToPalette = usePullToOpen(() => setPaletteOpen(true));
+
   const renderNotesPane = (chrome: { header: boolean; tabBar: boolean }) => {
     const viewActive = listView === "notes" && activeView != null;
-    const searchNeedle = searchQuery.trim().toLowerCase();
     // The plain live-notes view renders the whole folder HIERARCHY (an inline
-    // expand/collapse tree). A tag/view/trash/archive filter - or an active inline
-    // search - renders a flat list instead.
-    const treeMode = listView === "notes" && !activeTag && !viewActive && searchNeedle === "";
+    // expand/collapse tree). A tag or view filter - or a trash/archive browse -
+    // renders a flat list instead. There is no typed query any more: the header
+    // filter picks the SET, and the list is what the set contains.
+    const treeMode = listView === "notes" && !activeTag && !viewActive;
     // Beeper-style favorites strip: the starred live notes, in the user's saved
     // favorites order. Shown only in the plain notes view (no search/tag/view);
     // when shown they are pulled OUT of the tree below (they live in the strip,
@@ -3776,16 +3810,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             : activeTag
               ? workingNotes.filter((n) => (tagIndex.byTag.get(activeTag) ?? []).includes(n.id))
               : workingNotes;
-    // Inline search - matches the note title or its decrypted body, on-device.
-    const searched =
-      searchNeedle === ""
-        ? filtered
-        : filtered.filter(
-            (n) =>
-              n.title.toLowerCase().includes(searchNeedle) ||
-              (bodies.get(n.id) ?? "").toLowerCase().includes(searchNeedle),
-          );
-    const sorted = searched;
+    const sorted = filtered;
     // Flat filtered list floats favourites to the top (trash/archive use plain order).
     const orderedNotes =
       listView === "notes"
@@ -3884,15 +3909,17 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     const filterActive = activeTag != null || activeView != null;
     const viewTitle = listView === "trash" ? t("notes.list.trash") : listView === "archive" ? t("notes.archive.title") : t("notes.list.notesHeading");
     return (
-      <>
+      <div {...pullToPalette} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         {/* Fixed header - sits OUTSIDE the animated pane so it stays put while
             the tab content slides between pages. */}
-        {chrome.header && tab !== "templates" && (
+        {chrome.header && tab !== "templates" && tab !== "home" && (
           <AppHeader
             label={vaultDisplayLabel(prefs.label)}
             icon={prefs.icon}
             onSwitcher={() => setSwitcherOpen(true)}
             onPalette={() => setPaletteOpen(true)}
+            onFilter={() => setFilterOpen(true)}
+            filterActive={filterActive}
             onSettings={() => setSettingsOpen(true)}
           />
         )}
@@ -3909,7 +3936,20 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         >
         {tab === "notes" && (
           <>
-            <div style={{ flex: "none", padding: "8px 20px 0" }}>
+            <div
+              style={{
+                flex: "none",
+                // On the regular size classes the AppHeader is not rendered (the
+                // rail absorbs it), so this row IS the top of the page and owes
+                // the status bar its clearance. Without it the title drew under
+                // the clock on an iPad (owner, 2026-11-27 round 3).
+                // Longhands, not a shorthand built from a variable: a shorthand
+                // with one non-length part is dropped whole, which is what glued
+                // this title and the tile row to the bezel.
+                paddingTop: chrome.header ? 8 : LIST_TOP,
+                paddingInline: 20,
+              }}
+            >
               {listView !== "notes" && sizeClass !== "expanded" && (
                 <button
                   onClick={() => setListView("notes")}
@@ -3959,12 +3999,31 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                 </div>
               </div>
 
-              {/* Secondary create/browse tiles - New drawing / Template / Daily
-                  note / Views. Each is hideable from Settings → Appearance: the
-                  original three via MYND-479, New drawing (MYND-515) folded into
-                  the same mechanism by MYND-538. */}
+              {/* Five tiles on a tablet, six on a phone: the rail already carries
+                  Files, so the phone adds it and the row stays exactly full. Each
+                  tile is hideable from Settings → Appearance. */}
               {listView === "notes" && (
-                <div style={{ marginTop: 12, display: "flex", gap: 8 }}>
+                // A grid, not a flex row: six tiles plus five gaps does not divide
+                // the gutter evenly, and flex rounds each share up, which put the
+                // last tile past the edge. `minmax(0, 1fr)` keeps the fraction.
+                <div
+                  style={{
+                    marginTop: 12,
+                    display: "grid",
+                    gridTemplateColumns: `repeat(${
+                      1 +
+                      (hiddenHomeTiles.has("new-drawing") ? 0 : 1) +
+                      (hiddenHomeTiles.has("templates") ? 0 : 1) +
+                      (hiddenHomeTiles.has("open-today") ? 0 : 1) +
+                      (hiddenHomeTiles.has("views") ? 0 : 1) +
+                      (isRegular ? 0 : 1)
+                    }, minmax(0, 1fr))`,
+                    gap: 8,
+                  }}
+                >
+                  <ActionPill onClick={() => setTab("home")} label={t("notes.home.title")} testid="notes.home-tile">
+                    <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinejoin="round" />
+                  </ActionPill>
                   {!hiddenHomeTiles.has("new-drawing") && (
                     <ActionPill onClick={newDrawing} label={t("notes.newTab.createDrawing")} testid="notes.new-drawing-tile">
                       <path d="M12 20h9" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinecap="round" />
@@ -3990,39 +4049,21 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                       <path d="M2 17l10 5 10-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
                     </ActionPill>
                   )}
+                  {!isRegular && (
+                    <ActionPill onClick={() => setTab("files")} label={t("settings.shell.panels.files")} testid="notes.files-tile">
+                      <path d="M3.5 7a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.7.9l.9 1.4a2 2 0 0 0 1.7.9H19a2 2 0 0 1 2 2v6.8a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+                    </ActionPill>
+                  )}
                 </div>
               )}
 
-              {/* Inline search + icon-only Filter / Sort. Search filters THIS
-                  page's notes on-device (the command palette lives on the bottom
-                  bar); Filter + Sort each open their own modal sheet. */}
-              {listView === "notes" && (
-                <div style={{ marginTop: 12, display: "flex", gap: 8, alignItems: "stretch" }}>
-                  <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: 38, border: "1px solid var(--line-2)", borderRadius: 10, background: "var(--bg-2)", padding: "0 12px" }}>
-                    <Icon name="search" size={16} color="var(--fg-3)" strokeWidth={1.7} />
-                    <input
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={t("editor.list.searchPlaceholder")}
-                      style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", color: "var(--fg-1)", fontSize: 14 }}
-                    />
-                    {searchQuery !== "" && (
-                      <button onClick={() => setSearchQuery("")} aria-label={t("common.clearsearch")} style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer", display: "flex", flexShrink: 0 }}>
-                        <svg width="15" height="15" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="var(--fg-3)" strokeWidth="1.8" strokeLinecap="round" /></svg>
-                      </button>
-                    )}
-                  </div>
-                  <button
-                    onClick={() => setFilterOpen(true)}
-                    aria-label={t("editor.filterSheet.title")}
-                    style={{ flexShrink: 0, width: 44, display: "flex", alignItems: "center", justifyContent: "center", height: 38, border: "1px solid var(--line-2)", borderRadius: 10, background: filterActive ? "var(--accent-soft)" : "var(--bg-2)", color: filterActive ? "var(--accent)" : "var(--fg-2)", cursor: "pointer" }}
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                      <path d="M3 5h18l-7 8v6l-4-2v-6z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                    </svg>
-                  </button>
-                </div>
-              )}
+              {/* **No search or sort row.** (owner, 2026-11-28) A field above a
+                  list is a second way to find a note when the palette already
+                  searches the whole vault, and a sort control is a control the
+                  desktop does not have: parity means the list is the arrangement,
+                  not a query result. The status filter that WAS here moved into
+                  the app header, because flipping archived notes changes which
+                  notes exist rather than what you are looking for. */}
             </div>
 
 
@@ -4089,6 +4130,12 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                 <div style={{ flex: 1 }} />
               )
             ) : (treeMode ? treeEmpty && !favStripVisible : orderedNotes.length === 0 && !archiveHasFolders && !inArchiveFolder) && !listError ? (
+              // Centred in the pane rather than hugging its top: the state is
+              // what the pane IS while there is nothing in it, so it holds the
+              // middle the list will fill. No wash (`field={false}`) and no
+              // `fill`: on a 316pt tablet pane the accent gradient read as a
+              // glowing box and a filled state stretched a two-line message
+              // down the whole column (owner, 2026-11-27 round 4).
               // **The app's one zero state, not a fourth one** (myne-md/myne#970
               // items 4 and 25). This block used to be its own layout: a bold
               // sentence, a grey line, no glyph, no wash, and a centred column
@@ -4100,16 +4147,21 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
               // `fill` makes the state BE the surface, and `frame={false}` drops
               // the card's border and fill: the list area is already a panel, and
               // a rounded box drawn inside it is a dialog nobody can dismiss.
-              // The wash stays, which is what makes it read as a place.
+              //
+              // `fill` is OFF (owner, 2026-11-27): on a 316pt tablet list pane a
+              // filled zero state stretched a two-line message down the whole
+              // column and read as a broken layout ("çok extended ve garip").
+              // Centred and compact, it reads as the collection at rest.
               //
               // `firstRun` is the honest variant for all three views. An empty
               // Archive is not an error and not a filtered result; it is the
               // collection at rest.
+              <div style={{ flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", paddingBottom: "var(--space-6)" }}>
               <EmptyState
                 variant="firstRun"
                 size="md"
-                fill
                 frame={false}
+                field={false}
                 glyph={
                   <Icon
                     name={listView === "trash" ? "trash" : listView === "archive" ? "archive" : "file-text"}
@@ -4127,6 +4179,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                 }
                 testId="editor.list-empty"
               />
+              </div>
             ) : treeMode ? (
               <ScreenScroll style={{ marginTop: 4 }} ref={treeScrollRef}>
                 {favStripVisible && <FavoritesStrip notes={favNotes} onOpen={(id) => void openFromList(id)} onHold={setRowActions} />}
@@ -4247,6 +4300,9 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
 
         {tab === "graph" && (
           <GraphTab
+            // Same rule as the list header: the AppHeader clears the status bar
+            // on compact/medium, and on expanded this row is the top of the page.
+            topInset={chrome.header ? 8 : LIST_TOP}
             model={graphModel}
             onOpen={(id) => void openFromList(id)}
             tags={graphTags.tags}
@@ -4319,6 +4375,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         {tab === "files" && (
           <AttachmentsSheet
             variant="page"
+            topInset={sizeClass === "expanded"}
             onClose={() => setTab("notes")}
             // Saving a transcript from the Files tab creates a note and opens
             // it, so the action lands somewhere the user can see. `openFromList`
@@ -4334,16 +4391,55 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         {/* MYND-620 task 3: the vault-wide Tasks destination. Same shape as the
             Files destination above - one component serving both a full-screen
             destination and an editor sheet. */}
-        {tab === "calendar" && <CalendarSurface onClose={() => setTab("notes")} />}
+        {tab === "calendar" && (
+          // The AppHeader above it already paid the status bar, so this is the
+          // second thing on the page and pays nothing.
+          <CalendarSurface pageTop={0} />
+        )}
+        {tab === "home" && (
+          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", paddingTop: LIST_TOP }}>
+            <HomeSurfaceMobile
+              notes={notes}
+              tasks={homeTasks}
+              favouriteNotes={homeFavouriteNotes}
+              views={orderedViews}
+              folderCount={homeFolderCount}
+              // Every door off the home surface lands on the notes tab: the
+              // editor panes on the regular layouts render only there, so a
+              // handler that changed `editing` and left the tab on "home"
+              // looked like a tap that did nothing (PR #59 review).
+              onOpenNote={(id) => { setTab("notes"); void openFromList(id); }}
+              onNewNote={() => { setTab("notes"); void newNote(); }}
+              onNewDrawing={() => { setTab("notes"); void newDrawing(); }}
+              onOpenToday={() => { setTab("notes"); void openToday(); }}
+              onOpenTasks={() => setTab("tasks")}
+              onOpenViews={() => setViewsOpen(true)}
+              // A saved view is a notes-list state: leaving `listView` or
+              // `activeTag` from an earlier destination made the tap a no-op
+              // behind the notes tab, so reset the three fields the rail resets.
+              onOpenView={(v) => { setTab("notes"); setListView("notes"); setActiveTag(null); setActiveViewId(v.id); }}
+              onOpenAllNotes={() => { setTab("notes"); setListView("notes"); setActiveTag(null); setActiveViewId(null); }}
+            />
+          </div>
+        )}
         {tab === "tasks" && (
           <TaskSurface
             scope={{ kind: "vault" }}
+            // The AppHeader (vault switcher + search + gear) already clears the
+            // status bar on the compact and medium layouts; only the expanded
+            // layout, where the rail replaces that header, needs the surface to
+            // pay for the inset itself.
+            insideHeader={sizeClass !== "expanded"}
+            compactWidth={!isRegular}
             tagsOf={tagsOfNote}
             view={vaultTaskView}
             onViewChange={setVaultTaskView}
             onOpen={(task) => {
               setTab("notes");
-              void openNote(task.noteId);
+              // `openFromList`, not `openNote`: the editor may hold typed text
+              // that the autosave debounce has not written yet, and `openNote`
+              // replaces the buffer without saving (mobile/AGENTS.md).
+              void openFromList(task.noteId);
             }}
             testIdPrefix="tasks.vault"
           />
@@ -4354,6 +4450,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         {tab === "note-tasks" && editing?.id && (
           <TaskSurface
             scope={{ kind: "note", noteId: editing.id }}
+            insideHeader={sizeClass !== "expanded"}
+            compactWidth={!isRegular}
             view={noteTaskView}
             onViewChange={setNoteTaskView}
             testIdPrefix="tasks.note-tab"
@@ -4362,7 +4460,13 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         {tab === "templates" && (
           <TemplatesSheet
             variant="page"
-            onBack={() => setTab("notes")}
+            // The "‹ Notes" row is a phone affordance, not a tablet one (owner,
+            // 2026-11-27: "'< Notes' yazan şeyler bence gerekli değil iPad'de ve
+            // iOS'ta"). On the regular size classes the ribbon/sidebar already
+            // names every destination one tap away, so a back link inside the
+            // page repeats it and costs a row of vertical space. Compact keeps
+            // it: there the list is the only way back.
+            {...(isRegular ? {} : { onBack: () => setTab("notes") })}
             templates={templateNotes}
             onClose={() => setTab("notes")}
             onEdit={(id) => {
@@ -4447,7 +4551,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             onChat={() => setTab("chat")}
           />
         )}
-      </>
+      </div>
     );
   };
 
@@ -4687,6 +4791,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                       : t("common.newfolder")}
                 </div>
                 <input
+                  ref={folderPromptInputRef}
                   data-testid="notes.folder-prompt-input"
                   value={folderPromptInput}
                   onChange={(e) => setFolderPromptInput(e.target.value)}
@@ -4696,7 +4801,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                       ? t("notes.list.newFolderInPlaceholder", { path: folderPrompt.parent.replace(/\/$/, "") })
                       : t("common.newfolder")
                   }
-                  autoFocus
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
@@ -5412,20 +5516,26 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       <div data-testid="workspace.split" style={{ flex: 1, minHeight: 0, display: "flex" }}>
         {sizeClass === "expanded" && (
           <div
-            // display:flex so the SidebarPane STRETCHES to full height (its
-            // flex:1 nav pushes the settings footer to the bottom, where its
-            // divider lines up with the editor FormatBar). Without it the block
-            // wrapper let the sidebar shrink to ~60% content height.
-            style={{ width: panesCollapsed ? 0 : 248, flex: "none", minHeight: 0, display: "flex", overflow: "hidden", transition: "width var(--duration-slow) var(--ease-standard)" }}
+            // display:flex so the rail STRETCHES to full height (its flex:1 nav
+            // pushes the footer to the bottom, where its edge lines up with the
+            // editor FormatBar).
+            style={{ width: panesCollapsed ? 0 : 64, flex: "none", minHeight: 0, display: "flex", overflow: "hidden", transition: "width var(--duration-slow) var(--ease-standard)" }}
           >
-          <SidebarPane
+          {/* The rail, not the 248px sidebar (owner, 2026-11-27: three panels on
+              a portrait iPad read as "çok rahatsız edici bir look"). Everyone
+              the labelled pane listed is still one tap away, and the width it
+              gives back belongs to the list and the note. */}
+          <NavRibbon
             label={vaultDisplayLabel(prefs.label)}
             icon={prefs.icon}
             tab={tab}
             listView={listView}
+            hasNote={editing?.id != null}
+            aiEnabled={prefs.ai_enabled === true}
+            onHome={() => setTab("home")}
             onAllNotes={() => { setTab("notes"); setListView("notes"); setActiveTag(null); setActiveViewId(null); }}
             onTasks={() => setTab("tasks")}
-            {...(editing?.id === undefined ? {} : { onNoteTasks: () => setTab("note-tasks") })}
+            {...(editing?.id == null ? {} : { onNoteTasks: () => setTab("note-tasks") })}
             onGraph={() => setTab("graph")}
             onCalendar={() => setTab("calendar")}
             onFiles={() => setTab("files")}
