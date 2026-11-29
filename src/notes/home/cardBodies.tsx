@@ -400,7 +400,12 @@ function MarkdownBody({ card }: { card: HomeCard }) {
     // would replace characters typed after it was dispatched.
     if (editing || stored === draft) return;
     setDraft(stored);
-  }, [draft, editing, stored]);
+    // `editing` is deliberately NOT a dependency: on the editing-to-view edge the
+    // save has only been DISPATCHED, so `stored` still holds the previous value
+    // and re-running here would reset the draft to it, losing the newest text
+    // from component state and letting a quick re-entry edit the stale line back
+    // over the newer one.
+  }, [draft, stored]);
 
   // The codec's bound, checked HERE because the host refuses the whole batch for
   // one oversized value: committing and letting the write fail would discard the

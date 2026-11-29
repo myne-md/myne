@@ -845,7 +845,7 @@
     "src/notes/graphColorGroups.ts": 187,
     "src/notes/graphOverlay.ts": 61,
     "src/notes/home/HomeSurface.tsx": 112,
-    "src/notes/home/cardBodies.tsx": 128,
+    "src/notes/home/cardBodies.tsx": 133,
     "src/notes/home/homeCards.ts": 104,
     "src/notes/home/homeLayout.ts": 22,
     "src/notes/import/ImportSourcePicker.tsx": 24,
