@@ -177,7 +177,7 @@
     "src/components/settings/AiOnboardingSurface.tsx": 511,
     "src/components/settings/AiPanel.tsx": 3808,
     "src/components/settings/AiProviderConsent.tsx": 227,
-    "src/components/settings/AppearancePanel.tsx": 1095,
+    "src/components/settings/AppearancePanel.tsx": 1166,
     "src/components/settings/ArchiveSettings.tsx": 284,
     "src/components/settings/AttachmentCompressionSettings.tsx": 366,
     "src/components/settings/AttachmentOcrSettings.tsx": 284,
@@ -201,7 +201,7 @@
     "src/components/settings/HotkeysPanel.tsx": 687,
     "src/components/settings/LanguageSelect.tsx": 48,
     "src/components/settings/LineNumbersSettings.tsx": 128,
-    "src/components/settings/McpSection.tsx": 2540,
+    "src/components/settings/McpSection.tsx": 2380,
     "src/components/settings/MemberPasswordSettings.tsx": 736,
     "src/components/settings/MemorySection.tsx": 1299,
     "src/components/settings/ModelPathButton.tsx": 29,
@@ -225,7 +225,7 @@
     "src/components/settings/ViewsSettings.tsx": 118,
     "src/components/settings/VimModeSettings.tsx": 494,
     "src/components/settings/browser-icons.tsx": 37,
-    "src/components/settings/search/settingsSearchIndex.ts": 1515,
+    "src/components/settings/search/settingsSearchIndex.ts": 1533,
     "src/components/settings/search/SettingsSearch.tsx": 31,
     "src/components/settings/search/SettingsSearchResults.tsx": 86
   }
