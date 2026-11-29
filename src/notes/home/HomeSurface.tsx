@@ -131,15 +131,27 @@ export function HomeSurface() {
   const confirmed = useRef<readonly HomeCard[]>(stored);
   const latest = useRef<readonly HomeCard[]>(stored);
   const inFlight = useRef(0);
+  // A list that arrived while a write was outstanding. It is not adopted as the
+  // base (a reload of our own write would move it backwards), but the cards it
+  // carries are folded in when the queue drains, so a peer's synced card is not
+  // written away by the edit that was already on its way.
+  const skipped = useRef<readonly HomeCard[] | null>(null);
   useEffect(() => {
-    // A reload of our OWN write arrives while the next write may already be
-    // queued, and adopting it then would move the base backwards under that
-    // queued edit. The success path owns the optimistic base; this only adopts
-    // a value that arrived while nothing was outstanding.
-    if (inFlight.current > 0) return;
+    if (inFlight.current > 0) {
+      skipped.current = stored;
+      return;
+    }
     confirmed.current = stored;
     latest.current = stored;
   }, [stored]);
+
+  /** The ids `current` is missing from `other`, appended: a union by id. */
+  const foldIn = (current: readonly HomeCard[], other: readonly HomeCard[] | null) => {
+    if (other === null) return current;
+    const known = new Set(current.map((card) => card.id));
+    const missing = other.filter((card) => !known.has(card.id));
+    return missing.length === 0 ? current : [...current, ...missing];
+  };
 
   // **Every edit writes the WHOLE list.** The stored value is one ordered array,
   // so a partial write would be a second shape to keep in step; `setHomeCards`
@@ -157,6 +169,14 @@ export function HomeSurface() {
         () => {
           inFlight.current -= 1;
           confirmed.current = next;
+          // The queue is empty: whatever arrived while it was not folds into the
+          // base, which is the only moment it can be adopted without moving the
+          // base backwards under a queued edit.
+          if (inFlight.current === 0 && skipped.current !== null) {
+            latest.current = foldIn(latest.current, skipped.current);
+            confirmed.current = latest.current;
+            skipped.current = null;
+          }
         },
         (error: unknown) => {
           inFlight.current -= 1;
@@ -187,7 +207,10 @@ export function HomeSurface() {
     return from < 0 || to < 0 ? [...current] : moveCard(current, from, to);
   }, []);
 
-  const undoToast = useRef<number | null>(null);
+  // Every removal undo this surface has raised. A removal keeps its own undo for
+  // six seconds, so two removals leave TWO live actions, and both close over this
+  // vault's cards.
+  const undoToasts = useRef<Set<number>>(new Set());
 
   // Removal is reversible rather than confirmed: the card may hold text the user
   // typed, and an undo carries that text back without a dialog in the way.
@@ -200,7 +223,7 @@ export function HomeSurface() {
       const removing = latest.current[at];
       if (at < 0 || removing === undefined) return;
       patch((current) => removeCard(current, card.id));
-      undoToast.current = toast({
+      undoToasts.current.add(toast({
         message: t("notes.home.a11y.removed", {
           name: t(homeCardSpec(removing.kind)?.labelKey ?? "notes.home.cards.unknown"),
         }),
@@ -210,7 +233,7 @@ export function HomeSurface() {
           testId: "home.card-undo",
         },
         testId: "home.card-removed",
-      });
+      }));
     },
     [patch, t],
   );
@@ -220,8 +243,10 @@ export function HomeSurface() {
   // vault unlocked would write them into it. Dismissing on unmount takes the
   // action with it, and the lock and vault-switch paths both unmount here.
   useEffect(() => {
+    const raised = undoToasts.current;
     return () => {
-      if (undoToast.current !== null) dismissToast(undoToast.current);
+      for (const id of raised) dismissToast(id);
+      raised.clear();
     };
   }, []);
 
