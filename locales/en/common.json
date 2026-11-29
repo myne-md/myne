@@ -5913,7 +5913,7 @@
       "on": "Add an event on {{date}}"
     },
     "unreadable": {
-      "heading": "{{count}} event could not be read",
+      "heading_one": "{{count}} event could not be read",
       "heading_other": "{{count}} events could not be read",
       "start-missing": "it has no start",
       "start-unreadable": "its start is not a date this app can read",
@@ -6069,8 +6069,8 @@
       "badDate": "Use YYYY-MM-DD."
     },
     "skipFailed": "That occurrence could not be cancelled. It is still in the calendar.",
-    "taskRow": "A task due {date}",
-    "composeOn": "Add an event on {date}",
+    "taskRow": "A task due {{date}}",
+    "composeOn": "Add an event on {{date}}",
     "calendarsToggle": "Calendars shown",
     "calendarsToggleHelper": "Untick one to take it off this view. Nothing is deleted.",
     "calendarsToggleFailed": "That calendar was not switched. It is still as it was."
