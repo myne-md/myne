@@ -4392,13 +4392,9 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             Files destination above - one component serving both a full-screen
             destination and an editor sheet. */}
         {tab === "calendar" && (
-          <CalendarSurface
-            // The calendar is a full-screen tab with no app header above it, so this
-            // row IS the top of the window and owes the status bar its clearance.
-            // It paid 8 and drew under the clock (owner, 2026-11-28).
-            pageTop={LIST_TOP}
-            onClose={() => setTab("notes")}
-          />
+          // The AppHeader above it already paid the status bar, so this is the
+          // second thing on the page and pays nothing.
+          <CalendarSurface pageTop={0} />
         )}
         {tab === "home" && (
           <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", paddingTop: LIST_TOP }}>
