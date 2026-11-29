@@ -296,7 +296,15 @@ export function CalendarEventForm({
   readonly initial: EventFormValues;
   /** Both modes write through the same plan, so an edit cannot produce a record
    *  a create would not. */
-  readonly mode?: "create" | "edit";
+  /**
+   * `view` shows the event before offering the edit.
+   *
+   * A click on an event used to land straight in the edit form, which reads as
+   * "you are about to change this" when the person only wanted to see what it is
+   * (owner, 2026-11-28). The view is the same dialog with the fields read-only and
+   * one Edit control, so there is still exactly one place a write starts.
+   */
+  readonly mode?: "create" | "edit" | "view";
   readonly onSubmit?: (values: EventFormValues) => Promise<void> | void;
   /** The calendar names the vault knows: the ones with a colour, plus the ones an
    *  event already carries. The form offers these rather than a free-text box, so a

@@ -599,7 +599,13 @@ export function TextField({
    *  visible `<label>`: every caller of this one is a bare input with no label
    *  of its own, so an omitted name is a field a screen reader cannot announce. */
   label: string;
-  type?: "text" | "password";
+  /**
+   * The input's own type. `time` and `date` are here because a phone's native
+   * pickers are the ONLY way to pick a clock value with a thumb: a bare text field
+   * asks the user to type `09:00` on a keyboard that does not offer a colon
+   * (owner, 2026-11-28: "time input olduğu anlaşılmıyor, selector yok").
+   */
+  type?: "text" | "password" | "time" | "date";
   /** Rendered before the input (the phrase grid's `01` index). */
   leading?: ReactNode;
   /** Rendered after it (a reveal toggle). */
