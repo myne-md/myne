@@ -395,8 +395,12 @@ function MarkdownBody({ card }: { card: HomeCard }) {
   const [editing, setEditing] = useState(false);
 
   useEffect(() => {
+    // A save lands while the card is still being edited (it bumps the prefs
+    // nonce, so `stored` changes underneath a live textarea), and syncing then
+    // would replace characters typed after it was dispatched.
+    if (editing || stored === draft) return;
     setDraft(stored);
-  }, [stored]);
+  }, [draft, editing, stored]);
 
   // The codec's bound, checked HERE because the host refuses the whole batch for
   // one oversized value: committing and letting the write fail would discard the

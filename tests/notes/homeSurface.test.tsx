@@ -331,6 +331,37 @@ describe("in-place editing", () => {
     }
   });
 
+  it("keeps characters typed after a save was dispatched, when the reload lands", async () => {
+    // The debounced save bumps the prefs nonce, so `stored` changes underneath a
+    // live textarea: syncing it into the draft would delete what was typed next.
+    vi.useFakeTimers();
+    try {
+      prefsState.current = {
+        ...EMPTY_PREFS,
+        home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+      };
+      const view = render(<HomeSurface />);
+      fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+      const input = screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement;
+      fireEvent.change(input, { target: { value: "Be water." } });
+      vi.advanceTimersByTime(600);
+      await Promise.resolve();
+      expect(setHomeCards).toHaveBeenCalledTimes(1);
+      // More typing, then the save's own reload arrives.
+      fireEvent.change(input, { target: { value: "Be water, my friend." } });
+      prefsState.current = {
+        ...EMPTY_PREFS,
+        home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "Be water." } }],
+      };
+      view.rerender(<HomeSurface />);
+      expect((screen.getByTestId("home.card.markdown.input") as HTMLTextAreaElement).value).toBe(
+        "Be water, my friend.",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("commits a markdown draft when the card unmounts with the textarea focused", async () => {
     // A lock, a vault switch or a quit unmounts the surface while the textarea is
     // focused, and a focused element that is removed emits no `blur`: without a
