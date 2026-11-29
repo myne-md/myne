@@ -299,12 +299,14 @@ import {
   defaultSlotName,
   emptyWorkspace,
   findItemPane,
+  homeItem,
   openInFocusedTab,
   resolveActiveSlot,
   sameItem,
   shouldFlushWorkspace,
   switchToSlot,
   wrapAsSingleSlot,
+  type NamedWorkspaces,
   type SlotId,
   type WorkspaceSlot,
 } from "../notes/workspaceState";
@@ -1889,20 +1891,49 @@ function EditorChrome({
         let startupMode = "last";
         let startupNote: string | null = null;
         let activePref: SlotId | null = null;
+        let openHomeOnStart = false;
         try {
           const prefs = await prefsRead();
           startupMode = normalizeStartupOpen(prefs.startup_open);
           startupNote = prefs.startup_open_note;
           activePref = prefs.active_workspace;
+          openHomeOnStart = prefs.home_open_on_start;
         } catch {
           // Pref read failure → fall back to "last" (restore as before).
         }
+        // The home surface's own switch (Settings → Appearance). Applied to the
+        // container this session is about to show, so the tab is up AND focused
+        // whichever startup mode ran; an already-open home tab is a singleton, so
+        // the reducer focuses it rather than opening a second.
+        const withHome = (container: NamedWorkspaces): NamedWorkspaces => {
+          if (!openHomeOnStart) return container;
+          return {
+            ...container,
+            slots: container.slots.map((slot) =>
+              slot.id === container.activeId
+                ? { ...slot, state: openInFocusedTab(slot.state, homeItem()) }
+                : slot,
+            ),
+          };
+        };
 
         if (startupMode === "empty") {
           // Ignore the saved workspace; keep the component's default single empty
           // pane. The blob is NOT cleared - the staging guard below stops a quit
           // from overwriting it, so toggling back to "Last opened" restores it.
           nonDefaultStartupRef.current = true;
+          // Home on start is the one tab "empty" still opens: the empty mode is
+          // about the saved notes and layout, not about the board.
+          if (openHomeOnStart) {
+            const pane = crypto.randomUUID();
+            restoreContainer(
+              wrapAsSingleSlot(
+                openInFocusedTab(emptyWorkspace(pane), homeItem()),
+                crypto.randomUUID(),
+                defaultSlotName(),
+              ),
+            );
+          }
           return;
         }
 
@@ -1924,6 +1955,8 @@ function EditorChrome({
         }
 
         // "last" (or "specific" with no note set) → restore the saved workspace.
+        // A "specific" note start keeps its note focused and does not open home:
+        // pointing at one note is the more specific instruction of the two.
         const descriptor = await workspaceRead();
         if (descriptor === null) return;
         const container = deserializeWorkspaces(descriptor);
@@ -1932,7 +1965,7 @@ function EditorChrome({
         // slots; `resolveActiveSlot` self-heals a stale/missing pointer to the
         // first slot.
         const resolvedId = resolveActiveSlot(container.slots, activePref);
-        restoreContainer(switchToSlot(container, resolvedId));
+        restoreContainer(withHome(switchToSlot(container, resolvedId)));
 
         // myne#678 task 6 (SYNC-10): the MAIN window re-spawns the detached
         // (pop-out) windows this container remembers, each clamped onto a

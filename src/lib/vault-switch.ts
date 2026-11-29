@@ -33,6 +33,7 @@ import { clearAgentForLock } from "../notes/agent/agentStore";
 import { clearAwareness } from "../notes/collab/awarenessStore";
 import { clearBulkUndoForLock } from "../notes/views/bulkUndoJournal";
 import { clearChat } from "../notes/ai/chatStore";
+import { clearComposerSeed } from "../notes/ai/composerSeed";
 import { clearChatPersistForLock } from "../notes/ai/chatPersist";
 import { resetDateTimeDisplayForLock } from "@myne/editor/host/lib/datetimeFormat";
 import { resetSessionIgnored } from "../editor/decorations/spell";
@@ -140,6 +141,9 @@ export async function leaveActiveVault(deps: {
   // a later refactor could stop routing through that call without anything
   // noticing (`scripts/check-frontend-lock-teardown.mjs`).
   clearChat();
+  // And an unsent home-bar seed, which names the vault being left for the same
+  // reason and would otherwise arrive in the next vault's composer.
+  clearComposerSeed();
   // The persist module's write state with it: a stash that survived a switch
   // would replay vault A's turns into vault B's store on the next unlock.
   // (`lockVault()` above clears both too; this call is asserted separately

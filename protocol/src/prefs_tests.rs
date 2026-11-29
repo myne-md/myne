@@ -5728,6 +5728,7 @@ fn home_cards_round_trip_and_keep_an_unknown_id() {
                 id: alloc::string::String::from("recent-notes"),
                 kind: alloc::string::String::from("recent-notes"),
                 span: 1,
+                options: alloc::vec::Vec::new(),
             },
             // A card id this build has never heard of: a NEWER client wrote it, and
             // dropping it here would lose a row from the arrangement on every save
@@ -5736,6 +5737,7 @@ fn home_cards_round_trip_and_keep_an_unknown_id() {
                 id: alloc::string::String::from("card-from-the-future"),
                 kind: alloc::string::String::from("future-kind"),
                 span: 2,
+                options: alloc::vec::Vec::new(),
             },
         ]),
         home_open_on_start: true,
@@ -7192,6 +7194,95 @@ fn emit_device_names_prefs_vectors() {
     );
     std::println!("expected_prefs_blob_hex: {}", hex_lower(&blob));
     std::println!("---end device_names prefs vectors---");
+}
+
+/// Generator for the `home_cards` vector pair (appended to the companion
+/// repo's `vault-prefs` family; per-feature generator, keeps the originals
+/// byte-stable):
+///
+/// `cargo test -p protocol --lib emit_home_cards_prefs_vectors -- --ignored --nocapture`
+///
+/// Pins the home surface's arrangement member (myne-md/myne#1074):
+///
+/// - `encrypt-home-cards`: two cards, the second carrying an `options` OBJECT
+///   whose keys are written out of order by the caller, so the encoder's sort is
+///   load-bearing. Pins (a) the canonical member order `id < kind < options <
+///   span`, (b) `span` omitted at its default of 1 and written otherwise, (c)
+///   `options` omitted entirely for a card that carries none, and (d) the
+///   `home_cards` < `home_open_on_start` field order on `PrefsView`.
+/// - `decrypt-home-cards`: round-trip of the blob above; decoders must surface
+///   both cards with their options, including the sorted option keys.
+///
+/// Nonce `0xFD` is the next free entry in the family's nonce registry
+/// (0x77-0xFC taken).
+#[test]
+#[ignore]
+fn emit_home_cards_prefs_vectors() {
+    extern crate std;
+    use crate::alloc::string::ToString;
+    use crate::home_layout::{HomeCard, HomeCardOption};
+    let root_a: [u8; 32] = [0x42; 32];
+    let account_hash_a: [u8; PREFS_BLOB_ACCOUNT_HASH_LEN] = [0x33; PREFS_BLOB_ACCOUNT_HASH_LEN];
+    let prefs_key_a = derive_subkey(&root_a, SubkeyRole::PrefsKey);
+    let nonce: [u8; AEAD_NONCE_LEN] = [0xFD; AEAD_NONCE_LEN];
+
+    let prefs = PrefsView {
+        home_cards: Some(alloc::vec![
+            HomeCard {
+                id: "recent".to_string(),
+                kind: "recent-notes".to_string(),
+                span: 1,
+                options: Vec::new(),
+            },
+            HomeCard {
+                id: "quote".to_string(),
+                kind: "markdown".to_string(),
+                span: 2,
+                // Deliberately out of order: the writer sorts.
+                // Decomposed on purpose: the codec folds every string to NFC, so
+                // the bytes below pin the composed form of the same value.
+                options: alloc::vec![
+                    HomeCardOption {
+                        key: "markdown".to_string(),
+                        value: "Be cafe\u{301}.".to_string(),
+                    },
+                    HomeCardOption {
+                        key: "align".to_string(),
+                        value: "center".to_string(),
+                    },
+                ],
+            },
+        ]),
+        home_open_on_start: true,
+        ..PrefsView::default()
+    };
+    let canonical = canonical_json_encode(&prefs);
+    assert_eq!(
+        canonical.as_slice(),
+        "{\"home_cards\":[{\"id\":\"recent\",\"kind\":\"recent-notes\"},{\"id\":\"quote\",\"kind\":\"markdown\",\"options\":{\"align\":\"center\",\"markdown\":\"Be caf\u{e9}.\"},\"span\":2}],\"home_open_on_start\":true,\"screen_capture_protection\":true}".as_bytes(),
+        "home_cards writes id < kind < options < span, folds to NFC, sorts option keys, and precedes home_open_on_start",
+    );
+    let blob = encode_prefs_blob_raw(&prefs_key_a, &account_hash_a, &prefs, &nonce)
+        .expect("encode home_cards");
+    let decoded = decode_prefs_blob(&prefs_key_a, &account_hash_a, &blob).expect("decode");
+    // Compared on the CANONICAL bytes, not on the struct: the decoder returns the
+    // option keys sorted, so the value it produces is the one a save would write.
+    assert_eq!(canonical_json_encode(&decoded), canonical);
+
+    std::println!("---begin home_cards prefs vectors---");
+    std::println!("input_root_key_hex: {}", hex_lower(&root_a));
+    std::println!(
+        "input_account_number_hash_hex: {}",
+        hex_lower(&account_hash_a)
+    );
+    std::println!("input_prefs_nonce_hex: {}", hex_lower(&nonce));
+    std::println!("informational_prefs_key_hex: {}", hex_lower(&*prefs_key_a));
+    std::println!(
+        "input_plaintext_canonical_utf8_hex: {}",
+        hex_lower(&canonical)
+    );
+    std::println!("expected_prefs_blob_hex: {}", hex_lower(&blob));
+    std::println!("---end home_cards prefs vectors---");
 }
 
 /// Generator for the `paired_extensions` vector pair (appended to the

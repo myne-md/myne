@@ -171,6 +171,12 @@ pub const DISPATCHED: &[&str] = &[
     "plugin:prefs|set_editor_content_width",
     "plugin:prefs|set_editor_font_family",
     "plugin:prefs|set_startup_open",
+    // myne-md/myne#1074: the home surface's arrangement and its device-local
+    // start switch. The board renders on web from `prefs_read`, so a write path
+    // that is not dispatched makes every edit answer NotPorted and the board
+    // reads as broken rather than as absent.
+    "plugin:prefs|set_home_cards",
+    "plugin:prefs|set_home_open_on_start",
     "plugin:prefs|set_favorites",
     "plugin:prefs|set_auto_lock_timeout",
     "plugin:prefs|set_editor_layout",

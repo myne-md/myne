@@ -74,6 +74,12 @@ function cleanup(dir: string): void {
   rmSync(dir, { recursive: true, force: true });
 }
 
+// Each case SPAWNS the guard over a copied tree of ~1700 source files, which is
+// seconds of I/O rather than the 5 s unit default: the copy-and-walk crossed the
+// default on CI while every case still passes, so the budget is stated here the
+// way `hexHelpers.test.ts` states its own.
+const SPAWN_TIMEOUT_MS = 60_000;
+
 describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
   it("exits 0 and prints the skip note when docs/dev is absent", () => {
     const { dir } = makeSandbox({ docsDev: false, report: false });
@@ -87,7 +93,7 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
     } finally {
       cleanup(dir);
     }
-  });
+  }, SPAWN_TIMEOUT_MS);
 
   it("exits non-zero when docs/dev exists but duplication.md is missing", () => {
     const { dir } = makeSandbox({ docsDev: true, report: false });
@@ -98,7 +104,7 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
     } finally {
       cleanup(dir);
     }
-  });
+  }, SPAWN_TIMEOUT_MS);
 
   it("exits non-zero when docs/dev/duplication.md is stale", () => {
     const { dir } = makeSandbox({ docsDev: true, report: true, reportBody: "stale content\n" });
@@ -109,7 +115,7 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
     } finally {
       cleanup(dir);
     }
-  });
+  }, SPAWN_TIMEOUT_MS);
 
   it("runs --emit in a docs/dev-absent sandbox: writes the record and prints the skip note", () => {
     const { dir } = makeSandbox({ docsDev: false, report: false });
@@ -125,5 +131,5 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
     } finally {
       cleanup(dir);
     }
-  });
+  }, SPAWN_TIMEOUT_MS);
 });
