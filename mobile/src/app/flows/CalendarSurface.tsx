@@ -152,6 +152,7 @@ export function CalendarSurface({
   const [rows, setRows] = useState<readonly CalendarRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [composing, setComposing] = useState<ComposeSeed | null>(null);
+
   const [editing, setEditing] = useState<CalendarRow | null>(null);
   const [writeFailed, setWriteFailed] = useState(false);
   /** The range a create-drag is drawing, so the ghost can follow the finger. */
@@ -345,6 +346,8 @@ export function CalendarSurface({
   // say "still loading" rather than take the whole app down on a `.filter` of
   // nothing (owner, 2026-11-28: the calendar blanked in the harness).
   const shown = rows == null ? null : visibleRows(calendarSettings, rows);
+  /** Whether one of this surface's sheets is up: they are modals, the bar is not. */
+  const sheetOpen = composing !== null || editing !== null;
   const cells = shown === null ? [] : view === "week" ? weekRow(anchor, shown) : dayCells(anchor, shown);
   const dayRows =
     selected === null ? [] : (shown ?? []).filter((row) => row.start.slice(0, 10) === selected);
@@ -496,7 +499,12 @@ export function CalendarSurface({
         display: "flex",
         flexDirection: "column",
         background: "var(--bg-1)",
-        zIndex: "var(--z-dropdown)" as unknown as number,
+        // One level above the tab bar WHILE A SHEET IS OPEN. The bar is
+        // `--z-dropdown + 1` on purpose (it is the way back), but a sheet is a
+        // modal, and a modal that leaves the navigation painted over its own bottom
+        // row is a modal you cannot finish (owner, 2026-11-28). Nothing else
+        // changes: with no sheet open the bar keeps its level.
+        zIndex: (sheetOpen ? "calc(var(--z-dropdown) + 2)" : "var(--z-dropdown)") as unknown as number,
       }}
       data-testid="calendar.surface"
     >
