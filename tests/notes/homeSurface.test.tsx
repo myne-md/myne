@@ -266,6 +266,43 @@ describe("in-place editing", () => {
     expect(written[1]?.id).toBe(first.id);
   });
 
+  it("builds the next edit on an arrangement that arrived mid-write", async () => {
+    // Another device's list lands while a write is in flight. It is drawn, so the
+    // next save has to carry it; building on our own optimistic list would drop
+    // its cards on every device.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 1 }],
+    };
+    const view = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    // The peer's arrangement: the same card plus one they added.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 2 },
+        { id: "peer", kind: "storage", span: 1 },
+      ],
+    };
+    view.rerender(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.peer"));
+    fireEvent.click(screen.getByTestId("home.card.menu.peer.wider"));
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const written = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    expect(written.map((card) => card.id)).toEqual(["a", "peer"]);
+    expect(written[1]?.span).toBe(2);
+  });
+
   it("returns to the last confirmed list when a write is refused", async () => {
     // A refusal is ordinary (a card past the option budget). Advancing the write
     // base to the refused list would make every later edit refuse too.
