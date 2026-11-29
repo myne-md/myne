@@ -616,7 +616,7 @@ export function CalendarSurface({
                     aria-pressed={chosen}
                     style={{
                       border: "none",
-                      background: chosen ? "var(--accent-soft, var(--bg-3))" : "transparent",
+                      background: "transparent",
                       color: cell.inMonth ? "var(--fg-1)" : "var(--fg-3)",
                       borderRadius: "var(--radius-2)",
                       display: "flex",
@@ -627,7 +627,24 @@ export function CalendarSurface({
                       cursor: "pointer",
                     }}
                   >
-                    <span style={{ fontSize: "var(--text-sm)" }}>{dayNumber}</span>
+                    {/* The marker is the day's own number, not the cell: a filled
+                        column reads as a selected WEEK on a phone (owner, 2026-11-28). */}
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: 28,
+                        height: 28,
+                        borderRadius: "var(--radius-pill)",
+                        background: chosen ? "var(--accent)" : "transparent",
+                        color: chosen ? "var(--accent-on)" : "inherit",
+                        fontSize: "var(--text-sm)",
+                        fontWeight: chosen ? (600 as unknown as number) : undefined,
+                      }}
+                    >
+                      {dayNumber}
+                    </span>
                     {cell.rows.length > 0 && (
                       <span
                         data-testid={`calendar.dot.${cell.date}`}
@@ -650,9 +667,36 @@ export function CalendarSurface({
       {view === "month" && selected !== null && (
         <div style={{ flex: "none", maxHeight: "40%", overflowY: "auto", padding: "var(--space-0) var(--space-4)" }} data-testid="calendar.day-list">
           {dayRows.length === 0 ? (
-            <p style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)" }} data-testid="calendar.day-empty">
-              {t("calendar.noEvents")}
-            </p>
+            // A sentence floating above the tab bar was the worst of both: it said
+            // "nothing here" without offering the one thing a person wants on an
+            // empty day, and it read as a missing feature rather than an empty day
+            // (owner, 2026-11-28). A bordered row with the add action says the same
+            // fact and hands over the next step.
+            <div
+              data-testid="calendar.day-empty"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "var(--space-2)",
+                marginTop: "var(--space-2)",
+                padding: "var(--space-2) var(--space-3)",
+                border: "1px solid var(--line-1)",
+                borderRadius: "var(--radius-2)",
+                background: "var(--bg-1)",
+              }}
+            >
+              <span style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)" }}>{t("calendar.noEvents")}</span>
+              <Button
+                variant="ghost"
+                full={false}
+                {...tappable}
+                data-testid="calendar.day-empty.add"
+                onClick={() => setComposing({ date: selected })}
+              >
+                {t("calendar.create")}
+              </Button>
+            </div>
           ) : (
             dayRows.map((row) => (
               <div

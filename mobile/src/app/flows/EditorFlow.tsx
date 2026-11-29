@@ -4379,7 +4379,10 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             destination and an editor sheet. */}
         {tab === "calendar" && (
           <CalendarSurface
-            pageTop={chrome.header ? 8 : LIST_TOP}
+            // The calendar is a full-screen tab with no app header above it, so this
+            // row IS the top of the window and owes the status bar its clearance.
+            // It paid 8 and drew under the clock (owner, 2026-11-28).
+            pageTop={LIST_TOP}
             onClose={() => setTab("notes")}
           />
         )}
