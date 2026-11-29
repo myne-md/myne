@@ -113,7 +113,10 @@ export function TabBar({
         // the page, and `--bg-2` lifts it one step off the content.
         borderTop: "none",
         boxShadow: "inset 0 1px 0 var(--line-1)",
-        borderRadius: "var(--m-radius-sheet) var(--m-radius-sheet) 0 0",
+        // A docked bar is the bottom EDGE of the window, not a card floating on it:
+        // rounding its top corners drew a seam across a surface that reaches both
+        // edges (owner, 2026-11-28).
+        borderRadius: 0,
         background: "var(--bg-2)",
         // The bar is TOP-LEVEL NAVIGATION and no destination may cover it. The
         // calendar draws itself as a full-screen surface at `--z-dropdown` (it has to

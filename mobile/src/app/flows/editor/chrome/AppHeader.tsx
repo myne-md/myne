@@ -4,7 +4,32 @@ import { Icon, VaultMark, LIST_TOP } from "../../../../components";
 /** Consistent top bar shared by the Notes / Search / Graph / Files tabs: vault
  *  switcher on the left; command-palette search + Settings gear on the right.
  *  Stays fixed while the tab content below it animates between pages. */
-export function AppHeader({ label, icon, onSwitcher, onPalette, onSettings }: { label: string; icon: string | null; onSwitcher: () => void; onPalette: () => void; onSettings: () => void }) {
+export function AppHeader({
+  label,
+  icon,
+  onSwitcher,
+  onPalette,
+  onFilter,
+  filterActive = false,
+  onSettings,
+}: {
+  label: string;
+  icon: string | null;
+  onSwitcher: () => void;
+  onPalette: () => void;
+  /**
+   * The status filter (tag / saved view), when this surface has one.
+   *
+   * **Here rather than above the list** (owner, 2026-11-28). Flipping to archived
+   * notes changes WHICH notes the page holds, which is a property of the page, not
+   * a query over it: it belongs beside the vault switcher that names the page. And
+   * it leaves the list's own top edge for the list.
+   */
+  onFilter?: () => void;
+  /** Whether a filter is in force, so the control says so at a glance. */
+  filterActive?: boolean;
+  onSettings: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <div
@@ -32,6 +57,30 @@ export function AppHeader({ label, icon, onSwitcher, onPalette, onSettings }: { 
         </svg>
       </button>
       <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+        {onFilter !== undefined && (
+          <button
+            onClick={onFilter}
+            aria-label={t("editor.filterSheet.title")}
+            aria-pressed={filterActive}
+            data-testid="workspace.app-header.filter"
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 8,
+              border: "none",
+              background: filterActive ? "var(--accent-soft)" : "transparent",
+              color: filterActive ? "var(--accent)" : "var(--fg-2)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M3 5h18l-7 8v6l-4-2v-6z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
         <button
           onClick={onPalette}
           aria-label={t("commandPalette.dialogLabel")}
