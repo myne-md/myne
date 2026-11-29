@@ -132,6 +132,12 @@ describe("reaching the note behind an event", () => {
     await act(async () => {
       chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
+    // The chip opens the event itself; editing is one press further, and the note
+    // lives behind the form (owner, 2026-11-28: reading an event should not start
+    // with a form).
+    await act(async () => {
+      host.querySelector<HTMLElement>('[data-testid="calendar.view.edit"]')!.click();
+    });
     const openNote = host.querySelector('[data-testid="calendar.form.openNote"]');
     expect(openNote).not.toBeNull();
 
@@ -155,6 +161,12 @@ describe("reaching the note behind an event", () => {
     expect(chip).not.toBeNull();
     await act(async () => {
       chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    // The chip opens the event itself; editing is one press further, and the note
+    // lives behind the form (owner, 2026-11-28: reading an event should not start
+    // with a form).
+    await act(async () => {
+      host.querySelector<HTMLElement>('[data-testid="calendar.view.edit"]')!.click();
     });
     const openNote = host.querySelector('[data-testid="calendar.form.openNote"]');
     expect(openNote).not.toBeNull();
@@ -190,6 +202,12 @@ describe("reaching the note behind an event", () => {
     expect(chip).not.toBeNull();
     await act(async () => {
       chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    // The chip opens the event itself; editing is one press further, and the note
+    // lives behind the form (owner, 2026-11-28: reading an event should not start
+    // with a form).
+    await act(async () => {
+      host.querySelector<HTMLElement>('[data-testid="calendar.view.edit"]')!.click();
     });
     const openNote = host.querySelector('[data-testid="calendar.form.openNote"]');
     expect(openNote).not.toBeNull();
