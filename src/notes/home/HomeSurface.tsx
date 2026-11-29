@@ -135,45 +135,48 @@ export function HomeSurface() {
   const confirmed = useRef<readonly HomeCard[]>(stored);
   const queue = useRef<Array<(cards: readonly HomeCard[]) => HomeCard[]>>([]);
   const draining = useRef(false);
-  // Cards another device added while one of our writes was in flight. This is a
-  // DURABLE union, not a snapshot: the write's own echo reload arrives after the
-  // batch ends and would otherwise replace the list we just folded them into, so
-  // they are carried into every base and into every adoption until the host
-  // itself reports them.
-  const peerAdded = useRef<readonly HomeCard[]>([]);
-
-  /** `current` plus the peer additions it is still missing, minus removed ids. */
-  const withPeer = (current: readonly HomeCard[]): readonly HomeCard[] => {
-    const known = new Set(current.map((card) => card.id));
-    const added = peerAdded.current.filter(
-      (card) => !known.has(card.id) && !removed.current.has(card.id),
-    );
-    return added.length === 0 ? current : [...current, ...added];
-  };
   // Ids this session removed. A peer's arrangement can still carry one of them
   // (their write predates ours), and putting it back would reverse a removal the
   // person made on purpose.
   const removed = useRef<Set<string>>(new Set());
+  // Set when `stored` moves while a batch is running: that value did not come
+  // from the list the batch started on, so it is another device's answer.
+  const peer = useRef(false);
+
+  // **Three-way merge of our unacknowledged edits onto the host's list.**
+  //
+  // `confirmed` is the last list the host took from us and `live` is that plus
+  // every edit made since, so `live` against `confirmed` is exactly our pending
+  // delta: cards it added and cards it removed. The host's answer can move
+  // underneath that delta (another device added, removed, or reordered), and a
+  // whole-list field must not answer that by writing our older view back. So the
+  // delta is replayed onto whatever the host most recently reported, and a peer
+  // removal is honoured rather than reinstated by the copy in `live`.
+  const merge = (): readonly HomeCard[] => {
+    // `host` differs from `confirmed` for one of two reasons: another device's
+    // list arrived (`peer` is set), or our own write has not echoed back yet and
+    // `host` is simply the list we started from. Only the first is a base.
+    const base = peer.current ? host.current : live.current;
+    if (sameArrangement(base, live.current)) return base;
+    const ours = new Set(confirmed.current.map((card) => card.id));
+    const kept = base.filter((card) => !removed.current.has(card.id));
+    const known = new Set(kept.map((card) => card.id));
+    // Only cards this session ADDED are replayed; a card the base dropped because
+    // the peer removed it stays dropped even though `live` still carries it.
+    const added = live.current.filter((card) => !ours.has(card.id) && !known.has(card.id));
+    return added.length === 0 ? kept : [...kept, ...added];
+  };
+
   useEffect(() => {
     host.current = stored;
-    // Anything the host now reports is no longer a peer ADDITION: it is either
-    // our own write coming back or the peer's card arriving for real through the
-    // merge, and in both cases `stored` carries it.
-    const present = new Set(stored.map((card) => card.id));
-    peerAdded.current = peerAdded.current.filter((card) => !present.has(card.id));
+    // While a batch runs the host's answer is held for `merge` to build the next
+    // base from, because adopting it here would discard the edits already sent.
     if (draining.current) {
-      if (!sameArrangement(stored, confirmed.current)) {
-        // Additions are the ids the list we last had written does not carry; the
-        // host's own list is the peer's, so it cannot answer that question.
-        const known = new Set(confirmed.current.map((card) => card.id));
-        const additions = stored.filter(
-          (card) => !known.has(card.id) && !removed.current.has(card.id),
-        );
-        if (additions.length > 0) peerAdded.current = [...peerAdded.current, ...additions];
-      }
+      peer.current = true;
       return;
     }
-    live.current = withPeer(stored);
+    peer.current = true;
+    live.current = merge();
     confirmed.current = stored;
   }, [stored]);
 
@@ -184,10 +187,8 @@ export function HomeSurface() {
       while (queue.current.length > 0) {
         const batch = queue.current;
         queue.current = [];
-        // Our own optimistic list, unless another device's arrangement arrived
-        // mid-batch: then that is the base, so its cards survive the edit that was
-        // already on its way.
-        let next = withPeer(live.current);
+        let next = merge();
+        peer.current = false;
         for (const operation of batch) next = operation(next);
         if (sameArrangement(live.current, next) && sameArrangement(host.current, next)) continue;
         live.current = next;
@@ -212,9 +213,8 @@ export function HomeSurface() {
       }
     } finally {
       draining.current = false;
-      // Carry the peer's additions into the base the echo reload will be adopted
-      // over: `withPeer` holds them until the host reports them itself.
-      live.current = withPeer(live.current);
+      // The echo reload of the write we just made arrives next, and it is our own
+      // list rather than a peer's, so the host is re-read from the queue's answer.
       host.current = live.current;
     }
   }, [t]);
@@ -250,7 +250,7 @@ export function HomeSurface() {
       // Resolved against the drawn list's SOURCE, which includes a peer snapshot
       // that has not been folded into `live` yet: the board draws `stored`, so a
       // card it shows must be removable.
-      const source = withPeer(live.current);
+      const source = merge();
       const at = source.findIndex((candidate) => candidate.id === card.id);
       const removing = source[at];
       if (at < 0 || removing === undefined) return;
