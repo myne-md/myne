@@ -44,6 +44,7 @@ import {
 import { useIndexNonce } from "../indexNonce";
 import { useLocalToday } from "../useLocalToday";
 import { useDateTimeDisplay } from "../../lib/useDateTimeDisplay";
+import { ModalShell } from "../../components/primitives/ModalShell";
 import { formatWallClockTime } from "../../lib/datetimeFormat";
 import { usePrefs } from "../../hooks/usePrefs";
 import { createEvent } from "../createEvent";
@@ -225,6 +226,8 @@ export function CalendarPane({
   /** The event whose form is open for EDITING, or `null`. A chip opens this rather
    *  than the markdown note, which the owner wants visible only on export. */
   const [editing, setEditing] = useState<DisplayRow | null>(null);
+  /** The event being LOOKED at. A click lands here, and Edit is the only way on. */
+  const [viewing, setViewing] = useState<DisplayRow | null>(null);
   /** The time the user typed for a retimed occurrence, held per row. */
   const [retime, setRetime] = useState<string>("");
   const [reload, setReload] = useState(0);
@@ -601,7 +604,7 @@ export function CalendarPane({
           refuseOccurrence(row);
           return;
         }
-        setEditing(row);
+        setViewing(row);
       }}
       onContextMenu={
         isProjected(row)
@@ -1116,6 +1119,13 @@ export function CalendarPane({
           onChange={(next) => ws.setCalendarViewState(paneId, next as CalendarView)}
           testId="calendar.view"
         />
+        <Button
+          variant="ghost"
+          data-testid="calendar.today"
+          onClick={() => setAnchor(parseCivilDate(today) ?? todayCivilDate())}
+        >
+          {t("common.today")}
+        </Button>
         <IconButton
           icon="chevron-left"
           label={t("calendar.prev")}
@@ -1128,12 +1138,6 @@ export function CalendarPane({
           label={t("calendar.next")}
           iconSize={14}
           onClick={() => setAnchor((current) => shiftAnchor(view, current, 1))}
-        />
-        <IconButton
-          icon="calendar-days"
-          label={t("common.today")}
-          iconSize={14}
-          onClick={() => setAnchor(parseCivilDate(today) ?? todayCivilDate())}
         />
         <span style={{ flex: "1 1 auto" }} />
         {/* Which calendars this view draws (owner, 2026-11-10). A multi-select rather
@@ -1171,7 +1175,9 @@ export function CalendarPane({
         )}
         <IconButton
           icon="calendar-plus"
-          label={t("calendar.form.title")}
+          // The label is what a screen reader announces, and this button was
+          // announced as "Title" - the name of the field inside the form it opens.
+          label={t("calendar.form.newEvent")}
           iconSize={14}
           onClick={() => setComposing(emptyEventForm(formatCivilDate(anchor)))}
         />
@@ -1300,6 +1306,18 @@ export function CalendarPane({
         </div>
       )}
 
+      {viewing !== null && (
+        <CalendarEventCard
+          row={viewing}
+          onClose={() => setViewing(null)}
+          onEdit={() => {
+            // One write path: the card hands over to the same form a create uses.
+            setEditing(viewing);
+            setViewing(null);
+          }}
+        />
+      )}
+
       {composing !== null && (
         <CalendarEventForm
           initial={composing}
@@ -1370,5 +1388,68 @@ export function CalendarPane({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * One event, read-only, with the way into the editor.
+ *
+ * **Why this exists** (owner, 2026-11-28): clicking an event opened the form, so a
+ * person who wanted to know what an event WAS got a screen of fields and a Save
+ * button — an invitation to change something they had only asked to see. The card
+ * answers the question first; Edit is one press further.
+ */
+function CalendarEventCard({
+  row,
+  onClose,
+  onEdit,
+}: {
+  row: DisplayRow;
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  const { t } = useTranslation();
+  const display = useDateTimeDisplay();
+  const day = row.start.slice(0, 10);
+  const startClock = formatWallClockTime(row.start.slice(11), display);
+  // A timed point with no end is a point, not an all-day event: the card prints
+  // the start alone, as the chip does. `end` is nullable on a CalendarRow, and
+  // the old fallback labelled 09:00 as "All day" (PR #59 review).
+  const when = row.allDay
+    ? day
+    : row.end == null
+      ? `${day} · ${startClock}`
+      : `${day} · ${startClock} – ${formatWallClockTime(row.end.slice(11), display)}`;
+  return (
+    <ModalShell
+      open
+      width={420}
+      title={row.task === undefined ? t("calendar.form.viewTitle") : t("calendar.taskRow")}
+      labelId="myne-calendar-view-title"
+      onClose={onClose}
+      testId="calendar.view"
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+        <div data-testid="calendar.view.title" style={{ fontSize: "var(--text-lg)", fontWeight: "var(--weight-semibold)" as unknown as number }}>
+          {row.title}
+        </div>
+        <div style={{ fontSize: "var(--text-sm)", color: "var(--fg-2)" }} data-testid="calendar.view.when">
+          {when}
+        </div>
+        {row.calendar !== null && row.calendar !== undefined && row.calendar !== "" && (
+          <div style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)" }} data-testid="calendar.view.calendar">
+            {row.calendar}
+          </div>
+        )}
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
+          <Button variant="ghost" onClick={onClose} data-testid="calendar.view.close">
+            {t("common.close")}
+          </Button>
+          <Button variant="primary" onClick={onEdit} data-testid="calendar.view.edit">
+            {t("common.edit")}
+          </Button>
+        </div>
+      </div>
+    </ModalShell>
   );
 }

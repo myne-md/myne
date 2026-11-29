@@ -101,7 +101,15 @@ export function EventComposerSheet({
   const startInvalid = startInstant === null;
   const dayInvalid = parseCivilDate(day) === null;
   const endInvalid = !allDay && end.trim() !== "" && endInstant === null;
-  const canCreate = title.trim() !== "" && !dayInvalid && !startInvalid && !endInvalid && !busy;
+  // The same refusal the desktop form makes: an end before the start produces a
+  // row every reader reports as `end-before-start`, so the sheet must not write
+  // one. Both instants carry the same day here, so the formatted strings sort.
+  const endBeforeStart =
+    startInstant !== null &&
+    endInstant !== null &&
+    formatEventInstant(endInstant) < formatEventInstant(startInstant);
+  const canCreate =
+    title.trim() !== "" && !dayInvalid && !startInvalid && !endInvalid && !endBeforeStart && !busy;
 
   async function create() {
     if (startInstant === null) return;
@@ -191,7 +199,9 @@ export function EventComposerSheet({
           value={day}
           onChange={setDay}
           testId="calendar.composer.date-field"
-          mono
+          // The native date picker, for the same reason the clock fields get theirs:
+          // typing `2026-11-28` on a phone is a transcription exercise.
+          type="date"
         />
         {dayInvalid && <p role="alert" style={{ margin: "var(--space-0)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.composer.badDate">{t("calendar.composer.badDate")}</p>}
 
@@ -206,7 +216,10 @@ export function EventComposerSheet({
               value={start}
               onChange={setStart}
               testId="calendar.composer.start-field"
-              mono
+              // `time`: the field carries a clock affordance and opens the platform
+              // picker on focus, which is what makes it read as a time field rather
+              // than as a mono text box that happens to contain digits.
+              type="time"
               style={{ flex: "1 1 0", minWidth: 0 }}
             />
             <TextField
@@ -214,15 +227,52 @@ export function EventComposerSheet({
               value={end}
               onChange={setEnd}
               testId="calendar.composer.end-field"
-              mono
+              type="time"
               style={{ flex: "1 1 0", minWidth: 0 }}
             />
+          </div>
+        )}
+
+        {!allDay && (
+          // Same affordance as the desktop form's Now button: "an event starting
+          // now" is the common case, and the native picker is a wheel to spin.
+          // Kept off the two-field row so neither time field loses width on a
+          // phone (that was the hang-off-the-edge bug).
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <Button
+              variant="ghost"
+              data-testid="calendar.composer.now"
+              onClick={() => {
+                const d = new Date();
+                const hh = String(d.getHours()).padStart(2, "0");
+                const mm = String(d.getMinutes()).padStart(2, "0");
+                setStart(`${hh}:${mm}`);
+                // The end keeps the event an hour long on the same civil day.
+                const later = new Date(d.getTime() + 60 * 60 * 1000);
+                // After 23:00 the hour rolls into tomorrow, but the DAY field has
+                // not moved: writing 00:30 on today's date puts the end before
+                // the start, so clamp to the day's last minute instead (PR #59
+                // review).
+                setEnd(
+                  later.getDate() === d.getDate()
+                    ? `${String(later.getHours()).padStart(2, "0")}:${String(later.getMinutes()).padStart(2, "0")}`
+                    : "23:59",
+                );
+              }}
+            >
+              {t("calendar.form.now")}
+            </Button>
           </div>
         )}
 
         {(startInvalid || endInvalid) && (
           <p role="alert" style={{ margin: "var(--space-0)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.composer.invalid">
             {t("calendar.composer.badTime")}
+          </p>
+        )}
+        {endBeforeStart && (
+          <p role="alert" style={{ margin: "var(--space-0)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.composer.endBeforeStart">
+            {t("calendar.form.endBeforeStart")}
           </p>
         )}
         {error !== null && (
