@@ -121,12 +121,21 @@ export function HomeSurface() {
     [stored, prefs.ai_enabled],
   );
 
+  // The list a write should be built from, which is not the last RENDERED one: a
+  // write is asynchronous, so two edits inside one round trip would both compute
+  // from the same base and the second would write the first away.
+  const latest = useRef<readonly HomeCard[]>(stored);
+  useEffect(() => {
+    latest.current = stored;
+  }, [stored]);
+
   // **Every edit writes the WHOLE list.** The stored value is one ordered array,
   // so a partial write would be a second shape to keep in step; `setHomeCards`
   // validates the batch and refuses a card the codec would skip on the next load.
   const persist = useCallback(
     (next: readonly HomeCard[]) => {
-      if (sameArrangement(stored, next)) return;
+      if (sameArrangement(latest.current, next)) return;
+      latest.current = next;
       void setHomeCards(next).catch(() => {
         // A refused write is not an edit that landed. The host rejects a card the
         // codec would drop, and a widget past the option budget is the ordinary
@@ -135,14 +144,14 @@ export function HomeSurface() {
         toast({ message: t("notes.home.saveFailed"), variant: "error", testId: "home.save-failed" });
       });
     },
-    [stored, t],
+    [t],
   );
 
   const patch = useCallback(
     (operation: (current: readonly HomeCard[]) => HomeCard[]) => {
-      persist(operation(stored));
+      persist(operation(latest.current));
     },
-    [stored, persist],
+    [persist],
   );
 
   // Indices in the drawn list are not indices in the stored one, so both ends of

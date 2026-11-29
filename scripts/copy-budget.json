@@ -225,7 +225,7 @@
     "src/components/settings/ViewsSettings.tsx": 118,
     "src/components/settings/VimModeSettings.tsx": 494,
     "src/components/settings/browser-icons.tsx": 37,
-    "src/components/settings/search/settingsSearchIndex.ts": 1515,
+    "src/components/settings/search/settingsSearchIndex.ts": 1533,
     "src/components/settings/search/SettingsSearch.tsx": 31,
     "src/components/settings/search/SettingsSearchResults.tsx": 86
   }

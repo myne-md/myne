@@ -20,7 +20,7 @@
 // A widget on an empty vault says what it WOULD show in one line. That is
 // different from saying nothing, which reads as the widget being broken.
 
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/primitives/Button";
 import { Icon } from "../../components/primitives/Icon";
@@ -410,6 +410,13 @@ function MarkdownBody({ card }: { card: HomeCard }) {
     if (draft === stored) return;
     setOptions(card.id, { markdown: draft });
   }, [card.id, draft, overLimit, setOptions, stored]);
+
+  // A draft that never blurs is still a draft: a lock, a vault switch or a quit
+  // unmounts this card with the textarea focused, and a focused element that is
+  // removed emits no `blur`. Committing on unmount is what stops that text going.
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  useEffect(() => () => commitRef.current(), []);
 
   if (!editing) {
     return (

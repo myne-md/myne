@@ -262,6 +262,46 @@ describe("in-place editing", () => {
     expect(written[1]?.id).toBe(first.id);
   });
 
+  it("builds the second of two quick edits on the first, not on the stale render", async () => {
+    // The write is asynchronous and the mock store does not re-render, which is
+    // exactly the window a real round trip opens: the resize would otherwise be
+    // computed from the pre-move list and write the move away.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    render(<HomeSurface />);
+    fireEvent.keyDown(screen.getByTestId("home.card.handle.a"), { key: "ArrowRight" });
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const written = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
+    expect(written.map((card) => card.id)).toEqual(["b", "a"]);
+    expect(written[1]?.span).toBe(2);
+  });
+
+  it("commits a markdown draft when the card unmounts with the textarea focused", async () => {
+    // A lock, a vault switch or a quit unmounts the surface while the textarea is
+    // focused, and a focused element that is removed emits no `blur`: without a
+    // flush on unmount the line the user typed is gone with no write.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } }],
+    };
+    const { unmount } = render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.markdown.view"));
+    fireEvent.change(screen.getByTestId("home.card.markdown.input"), {
+      target: { value: "Be water." },
+    });
+    unmount();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const written = setHomeCards.mock.calls[0][0] as { options?: Record<string, string> }[];
+    expect(written[0]?.options?.markdown).toBe("Be water.");
+  });
+
   it("offers no AI widget in the picker while the opt-in is off", () => {
     prefsState.current = { ...EMPTY_PREFS, home_cards: [] };
     render(<HomeSurface />);
