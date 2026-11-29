@@ -2860,7 +2860,6 @@
       "onStart": "When the app opens",
       "onStartHint": "Open this home surface on start, on this device only.",
       "saveFailed": "Could not save the board. The last change was not stored.",
-
       "cards": {
         "recentNotes": "Recent notes",
         "quickCapture": "Quick capture",
@@ -2907,8 +2906,8 @@
         "markdown": "Note to self",
         "markdownHint": "A quote, a reminder, a line that stays on this board.",
         "unavailable": "This vault did not answer. Nothing is known about it here.",
-      "markdownTooLong": "{{bytes}} bytes, and this block stores {{max}}. Shorten it to save.",
-      "markdownPlaceholder": "Write a line, or click to edit",
+        "markdownTooLong": "{{bytes}} bytes, and this block stores {{max}}. Shorten it to save.",
+        "markdownPlaceholder": "Write a line, or click to edit",
         "templates": "Templates",
         "templatesHint": "Start from a note you have made before.",
         "templatesAction": "Open templates",
@@ -6016,7 +6015,8 @@
       "calendarLabel": "Calendar",
       "noCalendar": "No calendar",
       "calendarPlaceholder": "Name a calendar, such as Personal",
-      "calendarRequired": "Give the event a calendar. It is what colours the event, and what this view can switch off."
+      "calendarRequired": "Give the event a calendar. It is what colours the event, and what this view can switch off.",
+      "now": "Now"
     },
     "occurrenceOf": "One occurrence of a series, on {{date}}",
     "occurrence": {

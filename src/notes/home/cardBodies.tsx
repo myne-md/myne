@@ -411,9 +411,16 @@ function MarkdownBody({ card }: { card: HomeCard }) {
     setOptions(card.id, { markdown: draft });
   }, [card.id, draft, overLimit, setOptions, stored]);
 
-  // A draft that never blurs is still a draft: a lock, a vault switch or a quit
-  // unmounts this card with the textarea focused, and a focused element that is
-  // removed emits no `blur`. Committing on unmount is what stops that text going.
+  // **Saved while typing, not only on blur.** The leaving paths drop the slot
+  // BEFORE the surface unmounts, so a write started from the cleanup is refused
+  // and a removed focused element emits no `blur` anyway: a short debounce is what
+  // makes the text durable while the session is open.
+  useEffect(() => {
+    if (!editing || draft === stored || overLimit) return;
+    const timer = setTimeout(() => setOptions(card.id, { markdown: draft }), 500);
+    return () => clearTimeout(timer);
+  }, [card.id, draft, editing, overLimit, setOptions, stored]);
+
   const commitRef = useRef(commit);
   commitRef.current = commit;
   useEffect(() => () => commitRef.current(), []);

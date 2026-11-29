@@ -123,9 +123,14 @@ export function HomeSurface() {
 
   // The list a write should be built from, which is not the last RENDERED one: a
   // write is asynchronous, so two edits inside one round trip would both compute
-  // from the same base and the second would write the first away.
+  // from the same base and the second would write the first away. It runs ahead
+  // of the disk optimistically and rolls BACK to the last confirmed list when a
+  // write is refused, because a refusal (a card past the option budget) must not
+  // become the base every later edit is built on.
+  const confirmed = useRef<readonly HomeCard[]>(stored);
   const latest = useRef<readonly HomeCard[]>(stored);
   useEffect(() => {
+    confirmed.current = stored;
     latest.current = stored;
   }, [stored]);
 
@@ -136,13 +141,19 @@ export function HomeSurface() {
     (next: readonly HomeCard[]) => {
       if (sameArrangement(latest.current, next)) return;
       latest.current = next;
-      void setHomeCards(next).catch(() => {
-        // A refused write is not an edit that landed. The host rejects a card the
-        // codec would drop, and a widget past the option budget is the ordinary
-        // way to produce one: silence here is how the board kept looking editable
-        // while nothing was being saved.
-        toast({ message: t("notes.home.saveFailed"), variant: "error", testId: "home.save-failed" });
-      });
+      void setHomeCards(next).then(
+        () => {
+          confirmed.current = next;
+        },
+        (error: unknown) => {
+          latest.current = confirmed.current;
+          // A locked slot means the session ended before the write: the person is
+          // on the lock screen, where a toast about a board they can no longer see
+          // is noise rather than information.
+          if (String(error).includes("SlotNotUnlocked")) return;
+          toast({ message: t("notes.home.saveFailed"), variant: "error", testId: "home.save-failed" });
+        },
+      );
     },
     [t],
   );
