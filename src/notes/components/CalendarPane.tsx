@@ -1119,6 +1119,13 @@ export function CalendarPane({
           onChange={(next) => ws.setCalendarViewState(paneId, next as CalendarView)}
           testId="calendar.view"
         />
+        <Button
+          variant="ghost"
+          data-testid="calendar.today"
+          onClick={() => setAnchor(parseCivilDate(today) ?? todayCivilDate())}
+        >
+          {t("common.today")}
+        </Button>
         <IconButton
           icon="chevron-left"
           label={t("calendar.prev")}
@@ -1131,12 +1138,6 @@ export function CalendarPane({
           label={t("calendar.next")}
           iconSize={14}
           onClick={() => setAnchor((current) => shiftAnchor(view, current, 1))}
-        />
-        <IconButton
-          icon="calendar-days"
-          label={t("common.today")}
-          iconSize={14}
-          onClick={() => setAnchor(parseCivilDate(today) ?? todayCivilDate())}
         />
         <span style={{ flex: "1 1 auto" }} />
         {/* Which calendars this view draws (owner, 2026-11-10). A multi-select rather
