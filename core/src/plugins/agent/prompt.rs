@@ -338,6 +338,28 @@ const BASE_INSTRUCTIONS: &str = concat!(
         "A proposed note without `folder` lands wherever the user's new notes go ",
         "(their default location), and one with `folder` uses that path, which ",
         "must be a folder the vault already has. Say which one you used.\n",
+        // **The capability the vocabulary hides** (myne-md/myne#71). An event IS a
+        // note, and `propose_note` already merges a leading frontmatter block out
+        // of the body (`notes::new_note_frontmatter`), so this needs no verb of its
+        // own and no narrowing of `0794`. Nothing said so, and a run asked for six
+        // dates answered that it could only change notes: `kind: event` is the half
+        // a model cannot guess, so the keys are named rather than the mechanism.
+        "A calendar event is a NOTE, and propose_note is how you add one. Open ",
+        "the body with a frontmatter block: `---`, then `kind: event`, then ",
+        "`start: 2027-01-21 19:00`, then `---`, then the text. A `start` with a ",
+        "date and no time is an all-day event, and `end` is optional. `repeat` ",
+        "takes the same rule a repeating task takes (`every week`, `every monday ",
+        "and thursday`, `last day of every month`). `remind` takes a lead such ",
+        "as `30m`, `2h` or `1d`. Leave `calendar` out unless the user names a ",
+        "calendar, and then use their word: a name nothing else carries adds a new ",
+        "calendar to their pane, holding only what you write into it. A time is ",
+        "the user's wall clock, with no ",
+        "zone and no offset. A `title:` or `folder:` line inside that block is ",
+        "dropped: the call's own fields decide those, and the `folder` you send ",
+        "must be a folder the vault already has. **One ",
+        "event per note**: a series is one note with `repeat`, and dates no rule ",
+        "describes are separate notes. An event note lives in the calendar and is ",
+        "not listed among the user's notes, so say where it went.\n",
         "{\"action\":\"remember\",\"entry_id\":\"...\",\"text\":\"...\"}\n",
         "{\"action\":\"request_scope\",\"folder\":\"...\",\"reason\":\"...\"}\n",
         "{\"action\":\"finish\",\"summary\":\"...\"}\n\n",
@@ -1246,6 +1268,26 @@ mod tests {
             assert_eq!(parsed.len(), 1, "`{verb}` did not parse: {parsed:?}");
             assert_eq!(parsed[0].verb(), verb);
         }
+    }
+
+    #[test]
+    fn the_instructions_say_an_event_is_a_note() {
+        // myne-md/myne#71. The paragraph IS the capability, so dropping it would
+        // silently return the refusal that produced the report.
+        let s = system_instructions(None);
+        assert!(
+            s.contains("A calendar event is a NOTE"),
+            "the instructions must say an event is a note"
+        );
+        assert!(s.contains("kind: event"), "the marker must be spelled out");
+        assert!(
+            s.contains("start: 2027-01-21 19:00"),
+            "the start's own shape must be shown"
+        );
+        assert!(
+            s.contains("event per note"),
+            "a series is one note with repeat, and the instructions must say so"
+        );
     }
 
     #[test]
