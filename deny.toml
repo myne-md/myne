@@ -201,6 +201,28 @@ ignore = [
     # it is still a separate change (candle 0.9.2+ asks for ^7.2.0, which
     # touches the on-device AI stack on desktop AND mobile plus the
     # `[profile.dev.package]` gemm overrides).
+
+    # ── curve25519-dalek AVX-512, 2026-11-29 ─────────────────────────────
+    # RUSTSEC-2026-0620: scalar multiplication on the AVX-512 backend can be
+    # made incorrect for an attacker-chosen Edwards/Ristretto point. The
+    # advisory marks `patched = [">= 5.1.0"]`, and every 1.1.0–5.0.0 is
+    # affected ONLY through that backend.
+    #
+    # Not reachable in anything we ship. For 4.0.0–4.1.3 (our version) the
+    # backend is selected at runtime, but the crate must first be COMPILED with
+    # nightly; the advisory's own workaround is "compile on stable".
+    # rust-toolchain.toml pins 1.96.0 stable for every desktop, mobile and
+    # sidecar build, and no workflow in .github invokes nightly. The local
+    # `coverage:rust*` scripts use `+nightly`, but they are not a CI lane and
+    # the host CPU here is Zen+ (no AVX-512) anyway.
+    #
+    # The fix is not reachable from this workspace: curve25519-dalek 5.1 needs
+    # ed25519-dalek 3 / curve25519 ^5, while BOTH first-party `protocol` and
+    # arti's `tor-llcrypto` 0.44 pin ed25519-dalek 2.2 / curve25519 ^4. A
+    # partial bump would leave the 4.1.3 copy in Cargo.lock and the advisory
+    # would still fire. Re-argue this when tor-llcrypto moves to
+    # ed25519-dalek 3 (an arti upgrade), not before.
+    "RUSTSEC-2026-0620",  # curve25519-dalek AVX-512 bug; backend needs nightly, fix needs arti's ed25519 3
 ]
 
 # ─────────────────────────────────────────────────────────────────────
