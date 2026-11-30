@@ -327,6 +327,105 @@ describe("dragging an occurrence of a series", () => {
     cleanup();
   });
 
+  it("opens a dialog, not a strip, and leaves the calendar where it is", async () => {
+    rangeRows = [projected];
+    const { host, cleanup } = await renderPane(
+      <CalendarPane paneId="pane-1" item={calendarItem("month")} initialAnchor={{ year: 2026, month: 11, day: 5 }} />,
+    );
+    // The month grid before the dialog: every cell the view draws.
+    const cellsBefore = host.querySelectorAll('[data-date]').length;
+    expect(cellsBefore).toBeGreaterThan(0);
+
+    const chip = host.querySelector('[data-testid="calendar.row"]');
+    await act(async () => {
+      chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    const dialog = host.querySelector('[data-testid="calendar.occurrenceRefused"]')!;
+    expect(dialog).not.toBeNull();
+    // A surface about one event, not an alert about the view: the reader hears a
+    // titled dialog, and the page behind it is out of reach rather than merely dim.
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    const labelId = dialog.getAttribute("aria-labelledby");
+    expect(labelId).not.toBeNull();
+    // The dialog is named after the event it is about, not after the panel.
+    expect(host.querySelector(`#${labelId}`)?.textContent).toBe("Standup");
+    // And it says which appearance of the series this is.
+    expect(dialog.textContent).toContain("2026-11-05");
+
+    // The four writes that exist, and the one field, are all in the dialog.
+    expect(host.querySelector('[data-testid="calendar.occurrence.editSeries"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="calendar.occurrence.addOneOff"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="calendar.occurrence.retime-field"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="calendar.occurrence.skip"]')).not.toBeNull();
+    // The field arrives on the row's own clock rather than empty: `data-value` is
+    // the canonical value, and the labels follow the time-format preference.
+    expect(
+      host.querySelector('[data-testid="calendar.occurrence.retime-field"]')!.getAttribute("data-value"),
+    ).toBe("09:00");
+
+    // The grid is still drawn behind it: the calendar did not lose a week row to a
+    // band above it, which is the whole reason this became a dialog.
+    expect(host.querySelectorAll('[data-date]').length).toBe(cellsBefore);
+    cleanup();
+  });
+
+  it("dismisses on Escape", async () => {
+    rangeRows = [projected];
+    const { host, cleanup } = await renderPane(
+      <CalendarPane paneId="pane-1" item={calendarItem("month")} initialAnchor={{ year: 2026, month: 11, day: 5 }} />,
+    );
+    const chip = host.querySelector('[data-testid="calendar.row"]');
+    await act(async () => {
+      chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(host.querySelector('[data-testid="calendar.occurrenceRefused"]')).not.toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(host.querySelector('[data-testid="calendar.occurrenceRefused"]')).toBeNull();
+    cleanup();
+  });
+
+  it("reports a refused cancel inside the dialog it was started from", async () => {
+    rangeRows = [projected];
+    const { host, cleanup } = await renderPane(
+      <CalendarPane paneId="pane-1" item={calendarItem("month")} initialAnchor={{ year: 2026, month: 11, day: 5 }} />,
+    );
+    const chip = host.querySelector('[data-testid="calendar.row"]');
+    await act(async () => {
+      chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    // The series note moved under the write, which the writer reports as a
+    // refusal rather than an I/O failure.
+    refuseWith = Object.assign(new Error("base mismatch"), { kind: "BaseMismatch" });
+    await act(async () => {
+      host.querySelector<HTMLElement>('[data-testid="calendar.occurrence.skip"]')!.click();
+    });
+    // The write reads the note first, so the reason appears a tick later than the
+    // press: waited for rather than flushed once, which would assert on nothing.
+    await vi.waitFor(() =>
+      expect(
+        host.querySelector(
+          '[data-testid="calendar.occurrenceRefused"] [data-testid="calendar.writeRefused"]',
+        ),
+      ).not.toBeNull(),
+    );
+
+    const dialog = host.querySelector('[data-testid="calendar.occurrenceRefused"]')!;
+    // Still open: the reader asked for a change that did not happen, and the
+    // refusal is inside the surface they started it from.
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain("Nothing was overwritten");
+    // Not ALSO in the bar, which the reader is not looking at.
+    expect(host.querySelectorAll('[data-testid="calendar.writeRefused"]').length).toBe(1);
+    expect(written).toHaveLength(0);
+    cleanup();
+  });
+
   it("creates a separate one-off note, leaving the series bytes untouched", async () => {
     rangeRows = [projected];
     const { host, cleanup } = await renderPane(
