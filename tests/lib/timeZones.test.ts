@@ -96,6 +96,17 @@ describe("the second clock on the axis", () => {
     expect(axisDeviceClocks("2026-11-05", "", "Europe/Istanbul").every((c) => c === null)).toBe(true);
   });
 
+  it("answers nothing for a zone this runtime cannot resolve, instead of throwing", () => {
+    // `protocol.md` §9.5.2 decodes an unknown zone as unset, and the stored value
+    // can be one ANOTHER device adopted: its ICU may know a zone this one does not.
+    // A RangeError out of here reaches a render, which is how the whole calendar
+    // would blank on a value the vault is allowed to hold.
+    expect(() => zoneLabel("Mars/Olympus", new Date("2026-11-05T12:00:00Z"))).not.toThrow();
+    expect(zoneLabel("Mars/Olympus", new Date("2026-11-05T12:00:00Z"))).toBe("Olympus");
+    expect(axisDeviceClocks("2026-11-05", "Mars/Olympus", "Europe/Berlin").every((c) => c === null)).toBe(true);
+    expect(axisDeviceClocks("2026-11-05", "Europe/Berlin", "Mars/Olympus").every((c) => c === null)).toBe(true);
+  });
+
   it("names the device's zone", () => {
     expect(deviceZone()).not.toBe("");
   });

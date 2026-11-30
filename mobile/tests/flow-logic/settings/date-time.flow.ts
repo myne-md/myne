@@ -180,5 +180,10 @@ test.describe("mobile date and time settings", () => {
     // save failed rather than describing the setting it did not apply.
     await expect(page.getByTestId("settings.dateTime.zone-select")).toContainText("Berlin");
     await expect(page.locator("#settings-datetime-zone-help")).toContainText("Couldn't save");
+
+    // And opening the list again clears it: the failure describes one write, so a
+    // row that is about to be retried must not still be wearing the last refusal.
+    await page.getByTestId("settings.dateTime.zone-select").click();
+    await expect(page.locator("#settings-datetime-zone-help")).not.toContainText("Couldn't save");
   });
 });
