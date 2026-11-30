@@ -1389,7 +1389,14 @@ function NewNotesGroup({
                 <span
                   data-testid="agentReview.newNoteEvent"
                   style={{
-                    flex: "none",
+                    // Shrinkable rather than fixed: on the ~380px AI-chat card a
+                    // fixed badge would push the row's own Reject and Show
+                    // controls off the edge (the bot review of this branch could
+                    // not render that width, so the row is built to survive it).
+                    flex: "0 1 auto",
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
                     fontSize: "var(--text-xs)",
                     color: "var(--fg-3)",
                     whiteSpace: "nowrap",

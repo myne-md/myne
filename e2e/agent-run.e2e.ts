@@ -93,6 +93,7 @@ import {
   dismissImporterOffer,
   editorText,
   enableAi,
+  pageSeatInvoke,
   runPaletteAction,
   typeIntoEditor,
   unlockToEditor,
@@ -801,9 +802,21 @@ aiDescribe("ag9 agent proposes a calendar event → review → approve → it la
         await typeIntoEditor(s, "alpha beta gamma delta");
         await waitForSaved(s);
         await enableAi(s);
+        // **The clock the assertion below reads.** The card formats an event's
+        // start through the user's `time_format`, whose default is `system`, so on
+        // an English runner 19:00 renders as "7:00 PM" and a hard-coded "19:00"
+        // would fail on a correct build (found by the bot review of this branch).
+        // Pinning 24 hours through the production setter rather than accepting
+        // either form: the claim is that the START is on the row, and a
+        // locale-dependent assertion proves less than it looks like it proves.
+        const clock = await pageSeatInvoke(
+          s,
+          "plugin:prefs|set_time_format",
+          { value: "24h" },
+          10_000,
+        );
+        expect(clock.err, "the 24-hour clock preference must land").toBeUndefined();
         await openComposer(s);
-        // "calendar event" is what routes the stub to its event branch, and it is
-        // also what a user would type. The two coincide on purpose.
         await startRun(s, "add a calendar event for 21 Jan 2027 at 19:00 and an ordinary note");
 
         // Both proposals are on screen, and the card says which is which. The
