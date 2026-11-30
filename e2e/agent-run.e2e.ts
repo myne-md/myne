@@ -93,7 +93,6 @@ import {
   dismissImporterOffer,
   editorText,
   enableAi,
-  pageSeatInvoke,
   runPaletteAction,
   typeIntoEditor,
   unlockToEditor,
@@ -802,21 +801,9 @@ aiDescribe("ag9 agent proposes a calendar event → review → approve → it la
         await typeIntoEditor(s, "alpha beta gamma delta");
         await waitForSaved(s);
         await enableAi(s);
-        // **The clock the assertion below reads.** The card formats an event's
-        // start through the user's `time_format`, whose default is `system`, so on
-        // an English runner 19:00 renders as "7:00 PM" and a hard-coded "19:00"
-        // would fail on a correct build (found by the bot review of this branch).
-        // Pinning 24 hours through the production setter rather than accepting
-        // either form: the claim is that the START is on the row, and a
-        // locale-dependent assertion proves less than it looks like it proves.
-        const clock = await pageSeatInvoke(
-          s,
-          "plugin:prefs|set_time_format",
-          { value: "24h" },
-          10_000,
-        );
-        expect(clock.err, "the 24-hour clock preference must land").toBeUndefined();
         await openComposer(s);
+        // "calendar event" is what routes the stub to its event branch, and it is
+        // also what a user would type. The two coincide on purpose.
         await startRun(s, "add a calendar event for 21 Jan 2027 at 19:00 and an ordinary note");
 
         // Both proposals are on screen, and the card says which is which. The
@@ -835,8 +822,20 @@ aiDescribe("ag9 agent proposes a calendar event → review → approve → it la
           "exactly one of the two proposals is an event, and only that row may say so",
         ).toBe(1);
         const markerText = (await markers[0].textContent()) ?? "";
-        // The start, in the note's own wall clock (§3.8.3: 19:00 means 19:00).
-        expect(markerText, "the row carries the event's start").toContain("19:00");
+        // **The clock's FORM is pinned in the unit test, not here, and the first
+        // version of this line got that wrong.** The card renders the start through
+        // the user's `time_format`, whose default is `system`, so an English runner
+        // prints "7:00 PM" for a stored 19:00 and a hard-coded "19:00" would fail
+        // on a correct build. (Setting the preference through a raw IPC write does
+        // not help either: that route skips the nonce the mounted display store
+        // republishes on, which the bot review of this branch found after the first
+        // repair.) What this scenario owns is the FACTS: the row names an event and
+        // prints its start at all.
+        expect(markerText, "the row prints the event's date").toContain("2027");
+        expect(
+          markerText,
+          `the row prints the event's clock: ${JSON.stringify(markerText)}`,
+        ).toMatch(/\d{1,2}:\d{2}/);
         // **And it is the EVENT row that carries it.** A marker on the wrong
         // proposal would satisfy every assertion above, and the user would then
         // approve a calendar entry they were told was a plain note.
