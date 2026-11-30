@@ -424,6 +424,45 @@ describe("dragging an occurrence of a series", () => {
     cleanup();
   });
 
+  it("retimes one appearance from the dialog, and only when the clock moved", async () => {
+    rangeRows = [projected];
+    const { host, cleanup } = await renderPane(
+      <CalendarPane paneId="pane-1" item={calendarItem("month")} initialAnchor={{ year: 2026, month: 11, day: 5 }} />,
+    );
+    const chip = host.querySelector('[data-testid="calendar.row"]');
+    await act(async () => {
+      chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    const dialog = host.querySelector('[data-testid="calendar.occurrenceRefused"]')!;
+    const confirm = dialog.querySelector<HTMLElement>('[data-testid="calendar.occurrence.retime"]')!;
+
+    // Seeded on the row's own clock, where there is nothing to write: a confirm
+    // that fired here would put an override on the series equal to the rule.
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+
+    // Move the minute, which is the smallest change the field can make.
+    await act(async () => {
+      (dialog.querySelector('[data-testid="calendar.occurrence.retime-field-minute"]') as HTMLElement).click();
+    });
+    const halfPast = [...document.querySelectorAll('[role="option"]')].find(
+      (el) => el.textContent?.trim() === "30",
+    )!;
+    await act(async () => {
+      (halfPast as HTMLElement).click();
+    });
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+
+    await act(async () => {
+      confirm.click();
+    });
+    await vi.waitFor(() => expect(written).toHaveLength(1));
+    // One appearance moves: the override names the date and the new clock, and the
+    // series' own start is left exactly as it was.
+    expect(written[0]).toContain("override: 2026-11-05 09:30");
+    expect(written[0]).toContain("start: 2026-11-05 09:00");
+    cleanup();
+  });
+
   it("reports a refused cancel inside the dialog it was started from", async () => {
     rangeRows = [projected];
     const { host, cleanup } = await renderPane(
