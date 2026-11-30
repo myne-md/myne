@@ -73,17 +73,35 @@ export interface EditorLayoutController extends EditorLayoutState {
  * backlinks pane is the other pane's context, and `handledForEntry` is what lets
  * the user reopen the column without being fought for the rest of the visit.
  */
-export function wholeSurfaceTabClosesRight(input: {
+export interface WholeSurfaceEntry {
   wholeSurfaceTabFocused: boolean;
   paneCount: number;
   hydrated: boolean;
   rightCollapsed: boolean;
   handledForEntry: boolean;
-}): boolean {
+}
+
+export function wholeSurfaceTabClosesRight(input: WholeSurfaceEntry): boolean {
   if (!input.wholeSurfaceTabFocused || input.paneCount !== 1) return false;
   if (!input.hydrated) return false;
   if (input.handledForEntry) return false;
   return !input.rightCollapsed;
+}
+
+/**
+ * Apply the entry rule to a live controller.
+ *
+ * Extracted so the CALL PATH has a test and not only the decision
+ * (myne-md/myne#70): the parameter type admits the right column's setter alone, so
+ * the left one is not merely unused here, it does not compile, and a spy
+ * controller can assert exactly what a future edit calls.
+ */
+export function applyWholeSurfaceEntry(
+  input: WholeSurfaceEntry,
+  controller: Pick<EditorLayoutController, "toggleRightCollapsed">,
+): void {
+  if (!wholeSurfaceTabClosesRight(input)) return;
+  controller.toggleRightCollapsed();
 }
 
 /** Debounce window for persisting layout changes to `vault.prefs`. Long

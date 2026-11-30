@@ -10,7 +10,10 @@
 
 import { describe, it, expect } from "vitest";
 import { computeResponsiveCollapse } from "../../src/screens/layoutClamp";
-import { wholeSurfaceTabClosesRight } from "../../src/screens/editorLayout";
+import {
+  applyWholeSurfaceEntry,
+  wholeSurfaceTabClosesRight,
+} from "../../src/screens/editorLayout";
 
 // Default sidebar widths. need-both = 260+280+16+360 = 916;
 // need-left = 260+8+360 = 628.
@@ -94,12 +97,25 @@ describe("wholeSurfaceTabClosesRight", () => {
     expect(wholeSurfaceTabClosesRight(base)).toBe(true);
   });
 
-  it("has no left side to close (myne-md/myne#70)", () => {
-    // It returned `{ left, right }` before this issue and the Editor acted on
-    // both, so entering the calendar wrote `left_collapsed: true` to vault.prefs
-    // and the note tree stayed gone afterwards. A boolean makes a left collapse
-    // unrepresentable rather than merely unused.
-    expect(typeof wholeSurfaceTabClosesRight(base)).toBe("boolean");
+  it("applies the entry through the right column's setter and no other", () => {
+    // The decision being right is not the bug that shipped: the Editor called a
+    // setter of its own beside it, so the call path is what this pins (myne-md/
+    // myne#70). `applyWholeSurfaceEntry` only accepts the right column's setter,
+    // and the spy records what it actually reached.
+    const calls: string[] = [];
+    applyWholeSurfaceEntry(base, {
+      toggleRightCollapsed: () => calls.push("right"),
+    });
+    expect(calls).toEqual(["right"]);
+  });
+
+  it("applies nothing on a split workspace or before hydration", () => {
+    const calls: string[] = [];
+    const controller = { toggleRightCollapsed: () => calls.push("right") };
+    applyWholeSurfaceEntry({ ...base, paneCount: 2 }, controller);
+    applyWholeSurfaceEntry({ ...base, hydrated: false }, controller);
+    applyWholeSurfaceEntry({ ...base, handledForEntry: true }, controller);
+    expect(calls).toEqual([]);
   });
 
   it("does nothing while the persisted layout is still loading", () => {
