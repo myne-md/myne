@@ -97,24 +97,22 @@ describe("wholeSurfaceTabClosesRight", () => {
     expect(wholeSurfaceTabClosesRight(base)).toBe(true);
   });
 
-  it("applies the entry through the right column's setter and no other", () => {
+  it("applies the entry through the right column's hide and no other", () => {
     // The decision being right is not the bug that shipped: the Editor called a
-    // setter of its own beside it, so the call path is what this pins (myne-md/
-    // myne#70). `applyWholeSurfaceEntry` only accepts the right column's setter,
-    // and the spy records what it actually reached.
+    // persisting setter of its own beside it, so the call path is what this pins
+    // (myne-md/myne#70). The applier admits one action, and the spy records it.
     const calls: string[] = [];
-    applyWholeSurfaceEntry(base, {
-      toggleRightCollapsed: () => calls.push("right"),
-    });
-    expect(calls).toEqual(["right"]);
+    applyWholeSurfaceEntry(base, { hideRightColumn: () => calls.push("hide") });
+    expect(calls).toEqual(["hide"]);
   });
 
-  it("applies nothing on a split workspace or before hydration", () => {
+  it("applies nothing on a split workspace, before hydration, or on a shut column", () => {
     const calls: string[] = [];
-    const controller = { toggleRightCollapsed: () => calls.push("right") };
-    applyWholeSurfaceEntry({ ...base, paneCount: 2 }, controller);
-    applyWholeSurfaceEntry({ ...base, hydrated: false }, controller);
-    applyWholeSurfaceEntry({ ...base, handledForEntry: true }, controller);
+    const applier = { hideRightColumn: () => calls.push("hide") };
+    applyWholeSurfaceEntry({ ...base, paneCount: 2 }, applier);
+    applyWholeSurfaceEntry({ ...base, hydrated: false }, applier);
+    applyWholeSurfaceEntry({ ...base, handledForEntry: true }, applier);
+    applyWholeSurfaceEntry({ ...base, rightCollapsed: true }, applier);
     expect(calls).toEqual([]);
   });
 
@@ -126,7 +124,7 @@ describe("wholeSurfaceTabClosesRight", () => {
     expect(wholeSurfaceTabClosesRight({ ...base, paneCount: 2 })).toBe(false);
   });
 
-  it("does not fight a column the user reopened, and asks only for a closed one", () => {
+  it("does not fight a column the user reopened, and asks only for an open one", () => {
     expect(wholeSurfaceTabClosesRight({ ...base, handledForEntry: true })).toBe(false);
     expect(wholeSurfaceTabClosesRight({ ...base, rightCollapsed: true })).toBe(false);
     expect(wholeSurfaceTabClosesRight({ ...base, wholeSurfaceTabFocused: false })).toBe(false);
