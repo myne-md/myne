@@ -1,7 +1,8 @@
 // Flow-logic: Settings → Editor → date, time and time zone (myne-md/myne#609).
 // Headless Chromium + mock IPC, so NOT end-to-end. It proves the three rows are
-// wired: a pick reaches the setter, and the zone field's two failure paths put
-// the stored value back rather than leaving a value the vault does not hold.
+// wired: a pick reaches the setter, the zone row is a LIST rather than a field
+// that asks for an IANA identifier from memory, and a write that fails says so
+// instead of leaving a value the vault does not hold.
 //
 // **Why this tier at all, when the surface already has a manual roster item.**
 // The half that made this feature inert on mobile in the first place was wiring:
@@ -100,48 +101,67 @@ test.describe("mobile date and time settings", () => {
       .toEqual(["24h"]);
   });
 
-  test("a zone this runtime cannot format is REFUSED, and the field goes back", async ({
+  test("the zone row offers this device first, then a closed list of zones", async ({
     page,
   }) => {
-    // The row shows a zone, the vault holds a different one, and dismissing the
-    // sheet makes the wrong one look settled. That is the reading the restore
-    // exists to remove.
-    await installMockIpc(page, seed({ prefs: { timezone: "Europe/Berlin" } }));
-    await page.goto("/");
-    await openEditorPanel(page);
-
-    const zone = page.getByTestId("settings.dateTime.zone-input");
-    await expect(zone).toHaveValue("Europe/Berlin");
-    await zone.fill("Not/AZone");
-    await zone.press("Enter");
-
-    await expect(zone).toHaveValue("Europe/Berlin");
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as Win).__timezoneWrites ?? []))
-      .toEqual([]);
-  });
-
-  test("Enter commits, not blur alone", async ({ page }) => {
-    // On Android the hardware back button dismisses this sheet without ever
-    // blurring the focused field, so a blur-only commit silently discarded a
-    // zone the reader had typed and considered entered.
+    // The row used to be free text whose placeholder was an identifier, so a
+    // reader had to know that their zone is spelled `Europe/Istanbul`. The list
+    // comes from the runtime's own ICU data and leads with the device's zone.
     await installMockIpc(page, seed());
     await page.goto("/");
     await openEditorPanel(page);
 
-    const zone = page.getByTestId("settings.dateTime.zone-input");
-    await zone.fill("Europe/Istanbul");
-    await zone.press("Enter");
+    await page.getByTestId("settings.dateTime.zone-select").click();
+    const list = page.getByTestId("settings.dateTime.zone-list");
+    await expect(list).toBeVisible();
+    await expect(page.getByTestId("settings.dateTime.zone-option.0")).toHaveAttribute(
+      "data-value",
+      "",
+    );
+    await expect(page.getByTestId("settings.dateTime.zone-option.0")).toContainText(
+      "This device",
+    );
+    await expect(
+      list.locator('[data-value="Europe/Istanbul"]'),
+    ).toHaveCount(1);
+  });
+
+  test("searching a city and tapping it commits the identifier", async ({ page }) => {
+    await installMockIpc(page, seed());
+    await page.goto("/");
+    await openEditorPanel(page);
+
+    await page.getByTestId("settings.dateTime.zone-select").click();
+    await page.getByTestId("settings.dateTime.zone-search").fill("istanbul");
+    const option = page.getByTestId("settings.dateTime.zone-list").locator('[data-value="Europe/Istanbul"]');
+    await expect(option).toBeVisible();
+    // The threshold is a city and an offset, not an identifier: the label leads
+    // with the offset the reader can see on their own clock.
+    await expect(option).toContainText("UTC+");
+    await option.click();
 
     await expect
       .poll(() => page.evaluate(() => (window as unknown as Win).__timezoneWrites))
       .toEqual(["Europe/Istanbul"]);
+    await expect(page.getByTestId("settings.dateTime.zone-select")).toContainText("Istanbul");
   });
 
-  test("a zone whose WRITE fails puts the stored value back too", async ({ page }) => {
-    // The other half of the same rule, and the one the validation branch does
-    // not cover: the value is a real zone, so it passes the check and the write
-    // is what rejects.
+  test("choosing this device CLEARS the stored zone rather than storing a name", async ({
+    page,
+  }) => {
+    await installMockIpc(page, seed({ prefs: { timezone: "Europe/Istanbul" } }));
+    await page.goto("/");
+    await openEditorPanel(page);
+
+    await page.getByTestId("settings.dateTime.zone-select").click();
+    await page.getByTestId("settings.dateTime.zone-option.0").click();
+
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as Win).__timezoneWrites))
+      .toEqual([null]);
+  });
+
+  test("a write that fails says so and keeps the stored zone", async ({ page }) => {
     await installMockIpc(page, seed({
       prefs: { timezone: "Europe/Berlin" },
       timezoneWriteFails: true,
@@ -149,13 +169,21 @@ test.describe("mobile date and time settings", () => {
     await page.goto("/");
     await openEditorPanel(page);
 
-    const zone = page.getByTestId("settings.dateTime.zone-input");
-    await zone.fill("Europe/Istanbul");
-    await zone.press("Enter");
+    await page.getByTestId("settings.dateTime.zone-select").click();
+    await page.getByTestId("settings.dateTime.zone-search").fill("istanbul");
+    await page.getByTestId("settings.dateTime.zone-list").locator('[data-value="Europe/Istanbul"]').click();
 
     await expect
       .poll(() => page.evaluate(() => (window as unknown as Win).__timezoneWrites))
       .toEqual(["Europe/Istanbul"]);
-    await expect(zone).toHaveValue("Europe/Berlin");
+    // The row still states the zone the vault holds, and the helper line says the
+    // save failed rather than describing the setting it did not apply.
+    await expect(page.getByTestId("settings.dateTime.zone-select")).toContainText("Berlin");
+    await expect(page.locator("#settings-datetime-zone-help")).toContainText("Couldn't save");
+
+    // And opening the list again clears it: the failure describes one write, so a
+    // row that is about to be retried must not still be wearing the last refusal.
+    await page.getByTestId("settings.dateTime.zone-select").click();
+    await expect(page.locator("#settings-datetime-zone-help")).not.toContainText("Couldn't save");
   });
 });

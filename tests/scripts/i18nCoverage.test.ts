@@ -354,7 +354,28 @@ describe("check-i18n-coverage: check 3, placeholder parity", () => {
   });
 });
 
-describe("check-i18n-coverage: check 4, the generated record", () => {
+describe("check-i18n-coverage: check 4, a placeholder i18next cannot fill", () => {
+  // The failure this catches shipped: `settings.appearance.homeZoneHelper` carried
+  // `{zone}` in all 32 locales, so the row printed "This device is in {zone}." and
+  // every gate stayed green. Check 3 could not see it, and that is the point of
+  // this one: parity compares a locale against ENGLISH, so when English is the
+  // malformed side every catalog agrees with it.
+  it("names an English string carrying a single-brace placeholder", () => {
+    const r = run(patch(healthy(), "en", "common.save", "Saved in {folder}"));
+    expect(r.failures.join("\n")).toMatch(/single-brace placeholder/);
+    expect(r.failures.join("\n")).toMatch(/common\.save/);
+  });
+
+  it("leaves a correctly doubled placeholder alone", () => {
+    // A real doubled token, which check 3 owns: it fails parity here, and this
+    // check must not also claim it.
+    const r = run(patch(healthy(), "tr", "common.save", "Kaydet {{folder}}"));
+    expect(r.failures.join("\n")).toMatch(/placeholders do not match English/);
+    expect(r.failures.join("\n")).not.toMatch(/single-brace placeholder/);
+  });
+});
+
+describe("check-i18n-coverage: the generated record, which is not a gate", () => {
   it("counts an absent key as missing", () => {
     const r = run(patch(healthy(), "tr", "common.save", undefined));
     expect(row(r, "tr").missing).toBe(1);

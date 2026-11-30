@@ -33,6 +33,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { parseCivilDate, weekdayOf } from "@myne/dialect-civil-date";
+import { DEFAULT_DISPLAY, isSupportedTimeZone, todayIn } from "@myne/editor/host/lib/datetimeFormat";
 import { Button, Segmented, Sheet, Spinner, TextField } from "../../components";
 import { vaultIndicesCalendarRange } from "../../lib/calendar";
 import {
@@ -62,7 +63,7 @@ import { EventComposerSheet } from "./EventComposerSheet";
 import { skipOccurrence } from "@myne/calendar-skip";
 import { overrideOccurrence } from "@myne/calendar-override";
 import { noteRead, noteUpdate } from "../../lib/notes";
-import { homeClockFor } from "@myne/home-zone";
+import { axisDeviceClocks, deviceZone } from "@myne/time-zones";
 import { usePrefs } from "../../lib/use-prefs";
 
 type ViewName = "month" | "week" | "day";
@@ -79,25 +80,11 @@ const EVENT_IO = {
   writeNote: (id: string, body: string, base: string) => noteUpdate(id, body, base),
 };
 
-/**
- * The second clock (`decisions/storage/0797`), beside a row's own time.
- *
- * A phone is the device that travels, so this is where the feature earns its keep:
- * "09:00 · evde 06:00" is the difference between a meeting that reads as a mistake
- * and one that reads as an early start. Empty string when there is nothing to add,
- * so a reader with no home zone sees exactly what it saw before.
- */
-function secondClock(start: string): string {
-  const home = homeClockFor(start.replace(" ", "T"));
-  if (home === null) return "";
-  const day = home.dayOffset === 0 ? "" : home.dayOffset > 0 ? "+1" : "-1";
-  return `  ·  ${home.time}${day}`;
-}
-
-/** Today, as the civil date the calendar speaks. */
-function todayCivil(): CivilDate {
-  const now = new Date();
-  return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() } as CivilDate;
+/** Today in the reader's zone (0806); an unresolvable id is the device day (§9.5.2). */
+function todayCivil(zone: string | null): CivilDate {
+  const usable = zone !== null && isSupportedTimeZone(zone) ? zone : null;
+  const day = todayIn({ ...DEFAULT_DISPLAY, timeZone: usable });
+  return (parseCivilDate(day) ?? { year: 1970, month: 1, day: 1 }) as CivilDate;
 }
 
 /**
@@ -143,7 +130,7 @@ export function CalendarSurface({
   // Which layout this surface is drawn in decides whether it is an overlay or a
   // column; see the root's style comment.
   const [view, setView] = useState<ViewName>("month");
-  const [anchor, setAnchor] = useState<CivilDate>(todayCivil);
+  const [anchor, setAnchor] = useState<CivilDate>(() => todayCivil(null));
   const [selected, setSelected] = useState<string | null>(null);
   const [rows, setRows] = useState<readonly CalendarRow[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -164,6 +151,18 @@ export function CalendarSurface({
   // command, so this is a read of the vault's own settings and not a copy of them.
   const { prefs } = usePrefs();
   const calendarSettings = prefs.calendar_settings ?? {};
+
+  // The pref resolves after the first render: move the anchor once, and only while it
+  // is still the day it started on.
+  const zonePref = prefs.timezone ?? null;
+  useEffect(() => {
+    const deviceDay = todayCivil(null);
+    setAnchor((current) =>
+      current.year === deviceDay.year && current.month === deviceDay.month && current.day === deviceDay.day
+        ? todayCivil(zonePref)
+        : current,
+    );
+  }, [zonePref]);
 
   const load = useCallback(() => {
     const window = windowForView(view, anchor, 0);
@@ -368,11 +367,6 @@ export function CalendarSurface({
           {row.allDay ? t("calendar.allDay") : row.start.slice(11, 16)}
         </span>
       )}
-      {showTime && secondClock(row.start) !== "" && (
-        <span className="myne-calendar__home" data-testid="calendar.row.home-clock">
-          {secondClock(row.start).replace(/^\s*·\s*/, "")}
-        </span>
-      )}
       <span className="myne-calendar__title">{row.title || t("calendar.untitled")}</span>
     </div>
   );
@@ -426,6 +420,9 @@ export function CalendarSurface({
       gridTemplateColumns: `var(--space-7) repeat(${Math.max(cells.length, 1)}, minmax(0, 1fr))`,
     };
     const band = cells.some((cell) => cell.rows.some((row) => rowHour(row) === null));
+    // Two clocks per hour (`decisions/storage/0806`): the reader's zone names the axis,
+    // the device's time sits under it, and both are null when the zones agree.
+    const deviceClocks = axisDeviceClocks(cells[0]?.date ?? anchor, prefs.timezone ?? "", deviceZone());
     return (
       <div className="myne-calendar__timegrid" style={{ flex: "1 1 auto", minHeight: 0 }}>
         <div className="myne-calendar__days" style={gridStyle}>
@@ -449,11 +446,17 @@ export function CalendarSurface({
         )}
         <div className="myne-calendar__hours" style={gridStyle} data-testid="calendar.hours">
           <div className="myne-calendar__labels" aria-hidden="true">
-            {HOURS.map((hour) => (
-              <span key={hour} className="myne-calendar__hourlabel">
-                {`${String(hour).padStart(2, "0")}:00`}
-              </span>
-            ))}
+            {HOURS.map((hour) => {
+              const deviceClock = deviceClocks[hour] ?? null;
+              return (
+                <span key={hour} className="myne-calendar__hourlabel" data-device={deviceClock !== null ? "true" : undefined}>
+                  <span className="myne-calendar__hourlabel-own">{`${String(hour).padStart(2, "0")}:00`}</span>
+                  {deviceClock !== null && (
+                    <span className="myne-calendar__hourlabel-device">{deviceClock}</span>
+                  )}
+                </span>
+              );
+            })}
           </div>
           {cells.map((cell) => (
             <div key={cell.date} data-date={cell.date} className="myne-calendar__column" data-testid={`calendar.cell.${cell.date}`}>
@@ -566,7 +569,7 @@ export function CalendarSurface({
           ›
         </Button>
         <span style={{ flex: "1 1 auto" }} />
-        <Button variant="ghost" full={false} {...tappable} data-testid="calendar.today" onClick={() => setAnchor(todayCivil())}>
+        <Button variant="ghost" full={false} {...tappable} data-testid="calendar.today" onClick={() => setAnchor(todayCivil(prefs.timezone ?? null))}>
           {t("common.today")}
         </Button>
       </div>

@@ -3235,10 +3235,7 @@
         "theme": "Tema ve vurgu",
         "sidebar": "Kenar çubuğunda",
         "customisation": "Özelleştirme"
-      },
-      "homeZoneLabel": "Ana saat dilimi",
-      "homeZoneHelper": "Etkinliğin saatinin yanında ikinci bir saat olarak gösterilir. Bu cihaz {zone} saat diliminde. Buradaki hiçbir şey notlarınıza yazılmaz.",
-      "homeZoneUnknown": "Bu, cihazın tanıdığı bir saat dilimi değil, bu yüzden ikinci bir saat gösterilmiyor."
+      }
     },
     "archive": {
       "helper": "Notların, ana listeden ayrı tutulan bir Arşiv’e taşınmasına izin verin. Bunu kapatmak arşivlenmiş her notu kendi klasörüne geri yükler, arşivlenmiş her klasörü arşivden çıkarır ve arşiv denetimlerini gizler. Tüm kasa için, her cihazda geçerlidir.",
@@ -4162,8 +4159,6 @@
       "time12": "12 saat",
       "zoneLabel": "Saat dilimi",
       "zoneHelper": "Bu cihazın saat dilimini kullanmak için boş bırakın. Seçim her cihazda ayrı yerleşir: başka hiçbir cihaz onun üzerine yazmaz, bu yüzden buradaki bir seçim bu cihazı diğerlerinden farklı bir güne koyabilir. Bir notta yazdığınız saatler asla değiştirilmez; 09:00 her yerde 09:00 kalır.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne bu saat dilimini tanımıyor. Europe/Berlin gibi bir ad kullanın.",
       "errorSave": "Bu ayar kaydedilemedi.",
       "zoneInline": "Hangi günün bugün sayılacağına ve dolayısıyla günlük, haftalık ve aylık notlarınızın hangi notu açacağına karar veren saat dilimi."
     },

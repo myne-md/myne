@@ -1,4 +1,4 @@
-import { type ChangeEvent, type CSSProperties, type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ChangeEvent, type CSSProperties, type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motionDurationMs, motionEasing } from "@myne/client-core/motion";
 import { useTranslation } from "react-i18next";
 import { strengthLevel } from "../../lib/password-strength";
@@ -98,11 +98,11 @@ import {
   asDateFormat,
   asTimeFormat,
   formatCivilDate,
-  isSupportedTimeZone,
   type DateFormat,
   type TimeFormat,
 } from "@myne/editor/host/lib/datetimeFormat";
 import { useDateTimeDisplay } from "@myne/editor/host/lib/useDateTimeDisplay";
+import { deviceZone, zoneChoices, zoneLabel } from "@myne/time-zones";
 import { listProviderModels } from "../../lib/ai";
 import { consentIsDeviceScoped, providerLabelOf } from "@myne/copy";
 import { formatBarLabelKey, resolveFormatBarOrder } from "../../lib/formatBarItems";
@@ -562,62 +562,40 @@ function DateTimeBlock({
   // A fixed sample, so every option is compared on the same date rather than on
   // whatever today happens to be.
   const SAMPLE_DATE = "2026-08-01";
-  // Seeded once. There is no effect mirroring the prop, deliberately: the first
-  // version had one, justified as "follow a sync arriving, another surface
-  // writing", and both are impossible for this field. `timezone` is device-local
-  // so it never arrives by sync, and this sheet is the only place on mobile that
-  // can set it. So the only thing that moves the prop is `commitZone` below,
-  // which sets the text itself.
-  const [zoneText, setZoneText] = useState(timezone);
-  const [zoneError, setZoneError] = useState(false);
-  // Re-seed when the PROP changes identity from the initial render, which on
-  // this path means exactly one thing: the first prefs read resolved. `usePrefs`
-  // answers `DEFAULT_PREFS` until then, so a reader who reaches Settings then
-  // Editor faster than a local blob decrypt saw an empty field over a set zone,
-  // and blurring it committed the emptiness (myne-md/myne#609, found in review).
-  // Keyed on the prop rather than on a loading flag so it stays correct if a
-  // second writer ever appears; `commitZone` sets the text itself, so the echo
-  // it writes equals the prop and this is a no-op on that path.
-  const seeded = useRef(timezone);
-  if (seeded.current !== timezone) {
-    seeded.current = timezone;
-    setZoneText(timezone);
-  }
-
-  const commitZone = (): void => {
-    const next = zoneText.trim();
-    // Refuse a zone this runtime cannot format in, rather than storing a value
-    // that silently reads as "unset" forever. Clearing the field is always
-    // allowed: empty IS "follow this device".
-    if (next !== "" && !isSupportedTimeZone(next)) {
-      setZoneError(true);
-      // Put the LAST STORED value back on screen, rather than leaving a value
-      // that was refused sitting in the field. Leaving it there is what the
-      // first version did, and it produces the worst of both readings: the row
-      // shows a zone, the vault holds a different one, and dismissing the sheet
-      // makes the wrong one look settled. The error line above says what was
-      // refused; the field says what is in effect.
-      setZoneText(timezone);
-      return;
-    }
-    setZoneError(false);
-    // Echo the trimmed value back into the field, so what is on screen is what
-    // was stored. This is the assignment the removed mirroring effect was doing
-    // by accident, made explicit and local to the one thing that causes it.
-    setZoneText(next);
-    // The field holds its own text, so a rejected write has to put the stored
-    // value back here as well as in the draft.
-    onZone(next === "" ? null : next, () => setZoneText(timezone));
-  };
-
-  // Typing clears the error, rather than only a successful commit doing it.
-  // Otherwise the red line and the refused-zone message stay under the field
-  // while the reader is midway through correcting exactly the thing it is
-  // complaining about.
-  const editZone = (v: string): void => {
-    setZoneText(v);
-    if (zoneError) setZoneError(false);
-  };
+  // The picker's own state, and nothing else. `timezone` is the stored value and
+  // the list renders straight off it, so there is no draft to mirror and no
+  // refusal to report: every entry the list can send is a zone this runtime can
+  // already format in, which is what removed the old free-text validation.
+  const [zoneOpen, setZoneOpen] = useState(false);
+  const [zoneQuery, setZoneQuery] = useState("");
+  const [zoneFailed, setZoneFailed] = useState(false);
+  const zoneList = useMemo(() => {
+    const own = deviceZone();
+    return [
+      {
+        value: "",
+        label:
+          own === ""
+            ? t("common.thisdevice")
+            : t("settings.dateTime.zoneDevice", { zone: zoneLabel(own) }),
+      },
+      ...zoneChoices(),
+    ];
+  }, [t]);
+  const storedZone =
+    zoneList.find((choice) => choice.value === timezone) ??
+    // A stored id the runtime cannot enumerate is still shown: otherwise the row
+    // reads as unset while the vault holds a zone.
+    (timezone === "" ? zoneList[0] : { value: timezone, label: zoneLabel(timezone) });
+  const zoneFilter = zoneQuery.trim().toLowerCase();
+  const visibleZones =
+    zoneFilter === ""
+      ? zoneList
+      : zoneList.filter(
+          (choice) =>
+            choice.label.toLowerCase().includes(zoneFilter) ||
+            choice.value.toLowerCase().includes(zoneFilter),
+        );
 
   const dateLabels = (DATE_FORMATS as readonly DateFormat[]).map((value) =>
     value === "system"
@@ -650,43 +628,87 @@ function DateTimeBlock({
       />
       <div style={CARD_STYLE}>
         <div style={BLOCK_LABEL_STYLE}>{t("settings.dateTime.zoneLabel")}</div>
-        <SheetInput
-          value={zoneText}
-          onChange={editZone}
-          onBlur={commitZone}
-          // Enter commits too, not blur alone. On Android the hardware back
-          // button dismisses this sheet without ever blurring the field, so a
-          // blur-only commit silently discarded a zone the reader had typed and
-          // considered entered. The desktop twin commits on both.
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commitZone();
-            }
+        {/* Hand-rolled, not `<Button>`: a listbox opener and `role="option"` rows
+            carry roles a button primitive does not. Geometry is `SELECT_STYLE`. */}
+        <button
+          type="button"
+          onClick={() => {
+            setZoneFailed(false);
+            setZoneOpen((open) => !open);
           }}
-          testId="settings.dateTime.zone-input"
-          // The label is a sibling div with no `for`, so without this the field
-          // has no accessible name at all. Its desktop twin sets one; the two
-          // sibling rows in this same block do too, which made the zone row the
-          // odd one out inside its own block.
-          ariaLabel={t("settings.dateTime.zoneLabel")}
-          describedBy={ZONE_HELP_ID}
-          placeholder={t("settings.dateTime.zonePlaceholder")}
-        />
+          aria-expanded={zoneOpen}
+          aria-haspopup="listbox"
+          aria-label={t("settings.dateTime.zoneLabel")}
+          aria-describedby={ZONE_HELP_ID}
+          data-testid="settings.dateTime.zone-select"
+          style={{ ...SELECT_STYLE, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--space-2)", textAlign: "start" }}
+        >
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {storedZone?.label ?? t("common.thisdevice")}
+          </span>
+          <Icon name={zoneOpen ? "chevron-up" : "chevron-down"} size={16} />
+        </button>
+        {zoneOpen && (
+          <>
+            <SheetInput
+              value={zoneQuery}
+              onChange={setZoneQuery}
+              placeholder={t("settings.dateTime.zoneSearchPlaceholder")}
+              ariaLabel={t("settings.dateTime.zoneSearchPlaceholder")}
+              testId="settings.dateTime.zone-search"
+              autoFocus
+            />
+            <div
+              role="listbox"
+              aria-label={t("settings.dateTime.zoneLabel")}
+              data-testid="settings.dateTime.zone-list"
+              style={{ maxHeight: "45vh", overflowY: "auto", marginTop: "var(--space-2)", border: "1px solid var(--line-1)", borderRadius: "var(--radius-2)" }}
+            >
+              {visibleZones.map((choice, index) => (
+                <button
+                  key={choice.value}
+                  type="button"
+                  role="option"
+                  aria-selected={choice.value === timezone}
+                  onClick={() => {
+                    setZoneOpen(false);
+                    setZoneQuery("");
+                    // Cleared before the write: a retry must not wear the last refusal.
+                    setZoneFailed(false);
+                    onZone(choice.value === "" ? null : choice.value, () => setZoneFailed(true));
+                  }}
+                  data-testid={`settings.dateTime.zone-option.${index}`}
+                  data-value={choice.value}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    minHeight: 40,
+                    padding: "0 var(--space-3)",
+                    textAlign: "start",
+                    background: choice.value === timezone ? "var(--accent-soft)" : "transparent",
+                    border: 0,
+                    borderBlockEnd: "1px solid var(--line-1)",
+                    color: "var(--fg-1)",
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "var(--text-md)",
+                  }}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
         <div
           id={ZONE_HELP_ID}
-          // `alert` while it is a refusal, `status` while it is a helper. Colour
-          // alone is not a state signal, and the refusal also restores the field
-          // to the stored value, so without this a non-sighted user gets no
-          // indication that what they typed was rejected.
-          role={zoneError ? "alert" : "status"}
+          role={zoneFailed ? "alert" : "status"}
           style={{
             fontSize: "var(--text-sm)",
             marginTop: "var(--space-2)",
-            color: zoneError ? "var(--danger)" : "var(--fg-2)",
+            color: zoneFailed ? "var(--danger)" : "var(--fg-2)",
           }}
         >
-          {zoneError ? t("settings.dateTime.zoneUnknown") : t("settings.dateTime.zoneHelper")}
+          {zoneFailed ? t("settings.dateTime.errorSave") : t("settings.dateTime.zoneHelper")}
         </div>
       </div>
     </>

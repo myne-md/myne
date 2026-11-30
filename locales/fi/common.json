@@ -3262,10 +3262,7 @@
         "theme": "Teema ja korostusväri",
         "sidebar": "Sivupalkissa",
         "customisation": "Mukauttaminen"
-      },
-      "homeZoneLabel": "Kotiaikavyöhyke",
-      "homeZoneHelper": "Näytetään tapahtuman ajan vieressä toisena kellona. Tämä laite on vyöhykkeellä {zone}. Tätä ei kirjoiteta muistiinpanoihisi.",
-      "homeZoneUnknown": "Tuo ei ole aikavyöhyke, jonka tämä laite tunnistaa, joten toista kelloa ei näytetä."
+      }
     },
     "archive": {
       "helper": "Salli muistiinpanojen siirtäminen arkistoon, pois päälistalta. Tämän poistaminen käytöstä palauttaa jokaisen arkistoidun muistiinpanon kansioonsa, poistaa jokaisen arkistoidun kansion arkistosta ja piilottaa arkistointitoiminnot. Se koskee koko holvia jokaisella laitteella.",
@@ -4189,8 +4186,6 @@
       "time12": "12 tunnin kello",
       "zoneLabel": "Aikavyöhyke",
       "zoneHelper": "Jätä tyhjäksi, niin Myne seuraa tätä laitetta. Valinta säilyy laitekohtaisesti: mikään muu laite ei korvaa sitä, joten ohitus voi asettaa tämän laitteen eri päivään kuin muut laitteesi. Muistiinpanoon kirjoittamiasi kellonaikoja ei koskaan muuteta; 09:00 pysyy 09:00 kaikkialla.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne ei tunne tuota aikavyöhykettä. Käytä nimeä, kuten Europe/Berlin.",
       "errorSave": "Tuota asetusta ei voitu tallentaa.",
       "zoneInline": "Mikä vyöhyke ratkaisee, mikä lasketaan tämänpäiväiseksi ja siten minkä muistiinpanon päivittäiset, viikoittaiset ja kuukausittaiset muistiinpanosi avaavat."
     },
