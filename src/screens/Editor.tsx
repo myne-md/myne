@@ -1285,25 +1285,29 @@ function EditorChrome({
     !(focusActive || detached || forced.forceLeftCollapsed);
   const leftCollapsed =
     layout.leftCollapsed || forced.forceLeftCollapsed || focusActive || detached;
+  // The entry rule below hides this column for the VISIT, not as a layout choice
+  // (myne-md/myne#73), so it rides beside the ephemeral states here instead of
+  // reaching the setter that writes `vault.prefs`.
+  const [rightHiddenForEntry, setRightHiddenForEntry] = useState(false);
   const rightCollapsed =
-    layout.rightCollapsed || forced.forceRightCollapsed || focusActive || detached;
+    layout.rightCollapsed ||
+    forced.forceRightCollapsed ||
+    focusActive ||
+    detached ||
+    rightHiddenForEntry;
   // **A whole-surface tab carries its own chrome** (myne-md/myne#913 for the
   // agent, myne-md/myne#1037 for the calendar): entering one in a SINGLE-pane
-  // workspace closes the RIGHT column once, because the AI chat beside the agent
-  // tab is the same surface twice and the calendar reads neither column.
+  // workspace hides the RIGHT column for that visit, because the AI chat beside
+  // the agent tab is the same surface twice and the calendar reads neither column.
   //
   // **The left tree is never touched** (myne-md/myne#70): closing it here ran
   // through the setter the user's own toggle uses, so the close reached
-  // `vault.prefs` and the tree stayed gone on the note tabs after it. A tab
-  // switch is not a layout choice.
+  // `vault.prefs` and the tree stayed gone on the note tabs after it.
   //
   // Once per entry, not a forced collapse: a column the user reopens stays open,
-  // because the effect fires on the ENTRY and never on `rightCollapsed`
-  // returning to false. A split workspace is left alone, and a restored session
-  // that opens ON such a tab counts as an entry too.
-  //
-  // Which kinds qualify is `tabKinds.ts`'s answer, not this file's: the registry
-  // exists so a new kind declares its own behaviour instead of inheriting it.
+  // because the effect fires on the ENTRY. A split workspace is left alone, and a
+  // restored session that opens ON such a tab counts as an entry too. Which kinds
+  // qualify is `tabKinds.ts`'s answer, not this file's.
   const wholeSurfaceTabFocused = tabOwnsWholeSurface(ws.focusedLeaf.activeTab?.kind);
   // **Once per ENTRY, not once per transition** (myne-md/myne#913, second
   // report). `collapsedForEntry` is reset by leaving the tab, which is what keeps
@@ -1311,14 +1315,14 @@ function EditorChrome({
   //
   // **And it waits for the layout to hydrate.** The persisted layout REPLACES
   // the state when its read lands, so a collapse written before it came back
-  // was undone silently: visible as "it collapses and then opens again", or, on
-  // a restored session, as never closing at all.
+  // was undone silently.
   const collapsedForEntry = useRef(false);
   useEffect(() => {
-    // Leaving the tab (or splitting the pane) starts a new entry, so coming back
-    // collapses again. A split is not an entry: the note tree is in use there.
+    // Leaving the tab (or splitting the pane) starts a new entry, and restores the
+    // column the tab hid. A split is not an entry: the trees are in use there.
     if (!wholeSurfaceTabFocused || ws.leaves.length !== 1) {
       collapsedForEntry.current = false;
+      setRightHiddenForEntry(false);
       return;
     }
     applyWholeSurfaceEntry(
@@ -1329,7 +1333,7 @@ function EditorChrome({
         rightCollapsed: layout.rightCollapsed,
         handledForEntry: collapsedForEntry.current,
       },
-      layout,
+      { hideRightColumn: () => setRightHiddenForEntry(true) },
     );
     if (layout.hydrated) collapsedForEntry.current = true;
   }, [
@@ -1339,6 +1343,16 @@ function EditorChrome({
     layout.rightCollapsed,
     layout,
   ]);
+  // One toggle for every control that opens or closes the right column. While the
+  // entry rule is hiding it, a press reopens what the tab hid rather than flipping
+  // the saved layout, so the first press is never a no-op (myne-md/myne#73).
+  const toggleRight = useCallback(() => {
+    if (rightHiddenForEntry) {
+      setRightHiddenForEntry(false);
+      return;
+    }
+    if (!forced.forceRightCollapsed) layout.toggleRightCollapsed();
+  }, [rightHiddenForEntry, forced.forceRightCollapsed, layout]);
   // macOS floats the traffic lights over the top-left, so windowed builds inset
   // the sidebar toggle past them. In fullscreen the traffic lights are hidden -
   // drop that gap so the toggle sits flush-left (matching the non-mac layout).
@@ -2686,7 +2700,7 @@ function EditorChrome({
             max={RIGHT_BOUNDS.max}
             containerRef={rowRef}
             onResize={layout.setRightWidth}
-            onToggleCollapse={layout.toggleRightCollapsed}
+            onToggleCollapse={toggleRight}
             resizeLabel={t("editor.chrome.resizeBacklinksSidebar")}
           >
             <RightSidebar
@@ -2756,7 +2770,7 @@ function EditorChrome({
           <TitleBarToggle
             side="right"
             collapsed={rightCollapsed}
-            onToggle={layout.toggleRightCollapsed}
+            onToggle={toggleRight}
             disabled={forced.forceRightCollapsed}
           />
         </div>
@@ -3158,7 +3172,7 @@ function EditorChrome({
         }}
         onToggleRightSidebar={() => {
           setPaletteOpen(false);
-          if (!forced.forceRightCollapsed) layout.toggleRightCollapsed();
+          toggleRight();
         }}
         onToggleStackedTabs={() => {
           setPaletteOpen(false);
