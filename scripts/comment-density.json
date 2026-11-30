@@ -935,7 +935,7 @@
     "src/plain/store.ts": 207,
     "src/platform/filePicker.ts": 152,
     "src/platform/plainFile.ts": 81,
-    "src/screens/AgentReview.tsx": 481,
+    "src/screens/AgentReview.tsx": 485,
     "src/screens/AuthShell.tsx": 92,
     "src/screens/CreateVault.tsx": 240,
     "src/screens/DeviceRevoked.tsx": 50,

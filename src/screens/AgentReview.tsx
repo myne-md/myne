@@ -1413,9 +1413,15 @@ function NewNotesGroup({
                 </span>
               );
             })()}
-            <span style={{ flex: "none", fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>
-              {note.folder ?? t("common.vaultroot")}
-            </span>
+            {/* **Only a destination the proposal actually named** (myne-md/myne#78):
+                `folder: null` is not the vault root, because `create_notes` substitutes
+                the user's new-note location, which the card cannot resolve for the
+                `current` mode. It says nothing rather than something wrong. */}
+            {note.folder !== null && (
+              <span style={{ flex: "none", fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>
+                {note.folder}
+              </span>
+            )}
             <span style={{ flex: 1 }} />
             {created.has(index) ? (
               // **The act already happened.** A Reject control on a note that is
