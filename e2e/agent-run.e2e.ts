@@ -26,6 +26,13 @@
 //         transcript (myne-md/myne#533). The only scenario here that would catch
 //         a regression re-adding the second composer: every other one drives
 //         whichever input its own testid happens to find.
+//   ag9: a run proposes a CALENDAR EVENT and a plain note (myne-md/myne#71); the
+//         review card says which is which, with the event's start on it, and the
+//         notes tree then lists the plain note and not the event, because an
+//         event lives in the calendar (`decisions/clients/0800`). The tree half
+//         is the only proof that the frontmatter block a tool writes into the
+//         BODY became a real field: the note file is encrypted, so a build that
+//         left the block as text is invisible on disk and visible here.
 //
 // **All six were dead, and had been since the AI tab lost its modes**
 // (myne-md/myne#596). `openComposerInEditMode` clicked `ai.composer-mode-edit`
@@ -60,8 +67,10 @@
 // pass against the old build too.
 //
 // The stub engine's script is fixed (`StubEngine::agent_script`): list, read,
-// propose one anchored edit, finish — and, for task text naming other folders,
-// a `request_scope` action, which is what ag5 drives. **No scenario here
+// propose one anchored edit, finish, plus the branches keyed off the task text
+// that the scenarios below drive (a `request_scope` for text naming other
+// folders, a `propose_note` pair for a calendar event, and the setting, memory
+// and trashing branches). **No scenario here
 // self-skips.** Two comments in this file used to say ag5 did, contradicting a
 // third that said "NOT a self-skip", and the risk is concrete: the E2E floor was
 // raised on the arithmetic that all six execute, so a reader who trusted the
@@ -761,6 +770,90 @@ aiDescribe("ag7 an append writes into a note with no body", () => {
           { label: "the append reached the note", timeoutMs: 15_000 },
         );
         expect(await editorText(s)).toContain("appended by the stub");
+      },
+    );
+  });
+});
+
+/** Every title the notes tree is currently listing. */
+async function treeTitles(session: Session): Promise<string[]> {
+  const rows = await session.byTestIdAll("notes.row");
+  return Promise.all(rows.map(async (row) => (await row.textContent()) ?? ""));
+}
+
+/** The two titles the stub proposes, as in-source constants because only those
+ *  may appear in a failure message (`e2e/AGENTS.md`). */
+const EVENT_TITLE = "Rust Berlin";
+const PLAIN_TITLE = "Ordinary note";
+
+aiDescribe("ag9 agent proposes a calendar event → review → approve → it lands as one", () => {
+  // Vault-count precondition: 1 (weak KDF). Requires the local-inference-stub build.
+  it("says which proposal is an event, creates both, and lists only the plain one", async () => {
+    let password = "";
+    await scenario(
+      "ag9-agent-event-note",
+      { seed: (dir) => void (password = seedVault(dir).password) },
+      async (app) => {
+        const s = app.session;
+        await unlockToEditor(s, password);
+        await dismissImporterOffer(s);
+        await createNote(s, "ag9notealfa7k2m9qx4w8e5rj0aa");
+        await typeIntoEditor(s, "alpha beta gamma delta");
+        await waitForSaved(s);
+        await enableAi(s);
+        await openComposer(s);
+        // "calendar event" is what routes the stub to its event branch, and it is
+        // also what a user would type. The two coincide on purpose.
+        await startRun(s, "add a calendar event for 21 Jan 2027 at 19:00 and an ordinary note");
+
+        // Both proposals are on screen, and the card says which is which. The
+        // marker is asserted rather than the row count alone: a build that dropped
+        // the label would still render two rows.
+        const rows = await s.byTestIdAll("agentReview.newNote");
+        if (rows.length !== 2) {
+          const page = await s.execute<string>("return document.body.innerText");
+          throw new Error(
+            `expected 2 new-note rows, got ${rows.length}\n  the page said: ${JSON.stringify(page?.slice(0, 1500))}`,
+          );
+        }
+        const markers = await s.byTestIdAll("agentReview.newNoteEvent");
+        expect(
+          markers.length,
+          "exactly one of the two proposals is an event, and only that row may say so",
+        ).toBe(1);
+        const markerText = (await markers[0].textContent()) ?? "";
+        // The start, in the note's own wall clock (§3.8.3: 19:00 means 19:00).
+        expect(markerText, "the row carries the event's start").toContain("19:00");
+        // **And it is the EVENT row that carries it.** A marker on the wrong
+        // proposal would satisfy every assertion above, and the user would then
+        // approve a calendar entry they were told was a plain note.
+        const owningRow = await s.execute<string | null>(
+          "var el = document.querySelector('[data-testid=\"agentReview.newNoteEvent\"]');" +
+            "if (!el) return null;" +
+            "var row = el.closest('[data-testid=\"agentReview.newNote\"]');" +
+            "return row ? row.textContent : null;",
+        );
+        expect(owningRow, "the marker sits on the event's own row").toContain(EVENT_TITLE);
+
+        await (await s.byTestId("agentReview.approveAll")).click();
+        // The card dismisses itself: every row resolved, nothing refused.
+        await s.waitForGone(testIdSelector("agentReview.screen"), { timeoutMs: 20_000 });
+
+        // **The plain note appears, and the event does not.** Ordered: the tree
+        // reloads after an apply, so waiting for the note that must be there is
+        // what makes the absence of the other one mean something.
+        await s.waitUntil(
+          async () => ((await treeTitles(s)).some((t) => t.includes(PLAIN_TITLE)) ? true : null),
+          { label: "the created plain note is listed in the notes tree", timeoutMs: 20_000 },
+        );
+        const titles = await treeTitles(s);
+        // **The assertion this scenario exists for.** A build that appended the
+        // block to the body would create a plain note carrying `kind: event` as
+        // literal text, and the tree would list it.
+        expect(
+          titles.some((t) => t.includes(EVENT_TITLE)),
+          `an event note must not be listed in the notes tree: ${JSON.stringify(titles)}`,
+        ).toBe(false);
       },
     );
   });
