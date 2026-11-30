@@ -133,7 +133,7 @@ function revealOpts(overrides: Partial<HarnessProps> = {}) {
       visible: true,
       noteHighlightActive: true,
       revealFolder,
-      focusInsideTree: () => false,
+      focusIsOnSelectedRow: () => false,
       rowsOf: () => rows,
       revealIndex,
       ...overrides,
@@ -202,18 +202,31 @@ describe("useRevealSelectedNote: when the sidebar owes a reveal", () => {
     expect(revealIndex).not.toHaveBeenCalled();
   });
 
-  it("leaves the row alone while the keyboard is already inside the tree", async () => {
-    // The tree's own handler moves focus to a mounted row and the browser keeps
-    // it visible with a minimal scroll, so centring on top of that would turn
-    // one arrow press near the edge into a half-viewport jump. The folder still
-    // opens: only the scroll is the tree's business.
+  it("leaves the row alone when focus is already on that row", async () => {
+    // The tree's arrow handler moves focus to the row it selects, and the
+    // browser keeps a focused row visible with a minimal scroll. Centring on top
+    // of that would turn one arrow press near the edge into a half-viewport
+    // jump. The folder still opens: only the scroll is the tree's business.
     const { opts, revealFolder, revealIndex } = revealOpts({
-      focusInsideTree: () => true,
+      focusIsOnSelectedRow: () => true,
     });
     render(<RevealHarness {...opts} />);
     expect(revealFolder).toHaveBeenCalledWith("A/B");
     await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
     expect(revealIndex).not.toHaveBeenCalled();
+  });
+
+  it("reveals when focus sits on a DIFFERENT row", async () => {
+    // Home, End and PageUp/PageDown are the document handler's: it selects a
+    // note across the whole list without moving focus, so the focused row still
+    // names the previous note and the browser scrolls nothing. Suppressing the
+    // reveal whenever a row holds focus would leave End with its selection
+    // off-window, which is the failure this whole hook removes.
+    const { opts, revealIndex } = revealOpts({
+      focusIsOnSelectedRow: () => false,
+    });
+    render(<RevealHarness {...opts} />);
+    await waitFor(() => expect(revealIndex.mock.calls[0]?.[0]).toBe(2));
   });
 
   it("follows a later selection change", async () => {
