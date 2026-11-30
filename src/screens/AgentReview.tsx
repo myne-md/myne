@@ -58,6 +58,10 @@ import { Icon } from "../components/primitives/Icon";
 import { IconButton } from "../components/primitives/IconButton";
 import { changedLineCount, diffWithSegments } from "../dialect";
 import { flushBeforeFrontmatterWrite } from "../notes/flushBeforeFrontmatterWrite";
+import { dayLabel } from "../notes/calendar/format";
+import { proposedEvent } from "../notes/agent/proposedEvent";
+import { formatWallClockTime } from "../lib/datetimeFormat";
+import { useDateTimeDisplay } from "../lib/useDateTimeDisplay";
 import {
   removalFlagLabel,
   agentApply,
@@ -1319,7 +1323,8 @@ function NewNotesGroup({
   onToggle: (index: number) => void;
   created: ReadonlySet<number>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const display = useDateTimeDisplay();
   /* One row per note, in the same shape as an edit row: the title and where it
      lands are what the decision turns on, and the body, which can be pages,
      is behind that row's own disclosure. */
@@ -1372,9 +1377,51 @@ function NewNotesGroup({
             >
               {note.title}
             </span>
-            <span style={{ flex: "none", fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>
-              {note.folder ?? t("common.vaultroot")}
-            </span>
+            {/* **What this note IS, before it is approved** (myne-md/myne#71): an
+                event lives in the calendar and not in the notes tree, so a row that
+                called it a plain note sent the user looking in a list it can never
+                appear in. The start is printed because that is the field a misread
+                body gets wrong. */}
+            {(() => {
+              const asEvent = proposedEvent(note.body);
+              if (asEvent === null) return null;
+              return (
+                <span
+                  data-testid="agentReview.newNoteEvent"
+                  style={{
+                    // Shrinkable rather than fixed: on the ~380px AI-chat card a
+                    // fixed badge would push the row's own Reject and Show
+                    // controls off the edge (the bot review of this branch could
+                    // not render that width, so the row is built to survive it).
+                    flex: "0 1 auto",
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    fontSize: "var(--text-xs)",
+                    color: "var(--fg-3)",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t("agent.review.eventBadge")}
+                  {asEvent.start === null
+                    ? null
+                    : ` \u00b7 ${dayLabel(asEvent.start.date, i18n.language)}${
+                        asEvent.start.time === null
+                          ? ` \u00b7 ${t("calendar.allDay")}`
+                          : ` \u00b7 ${formatWallClockTime(asEvent.start.time, display)}`
+                      }`}
+                </span>
+              );
+            })()}
+            {/* **Only a destination the proposal actually named** (myne-md/myne#78):
+                `folder: null` is not the vault root, because `create_notes` substitutes
+                the user's new-note location, which the card cannot resolve for the
+                `current` mode. It says nothing rather than something wrong. */}
+            {note.folder !== null && (
+              <span style={{ flex: "none", fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>
+                {note.folder}
+              </span>
+            )}
             <span style={{ flex: 1 }} />
             {created.has(index) ? (
               // **The act already happened.** A Reject control on a note that is
