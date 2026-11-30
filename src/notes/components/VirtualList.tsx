@@ -21,12 +21,14 @@
 //    measured heights re-feed the spacer-height accumulator on the
 //    next render.
 //
-// 3. **Scroll-to-selected:** the parent component can pass a
-//    `scrollToIndex` ref-like callback (via `ref` from React 19) — if
-//    the target index is outside the current window, the component
-//    force-mounts that index briefly so `scrollIntoView` can land on
-//    a real DOM node. v0.1 ships the simpler `scrollIntoView({ block:
-//    'nearest' })` path; smoother variants are a v0.2 polish.
+// 3. **Scroll-to-selected:** the parent component can pass a `ref` (React 19
+//    gives a function component its `ref` as a prop) and call
+//    `revealIndex(i)`. If the target index is outside the current window, the
+//    call moves the container's scroll offset to the row's cumulative offset
+//    so the window slides to include it; the rows that mount as it slides are
+//    real DOM nodes, so the landing needs no second correction pass. Rows
+//    already inside the viewport are left alone, and the target is centred
+//    rather than edge-aligned (see `revealScrollTarget`).
 //
 // 4. **Stable scroll position under variable row heights.** When a row
 //    grows (e.g., inline-rename mode) ResizeObserver updates that row's
@@ -40,13 +42,54 @@
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
+  type Ref,
 } from "react";
+
+/** What a caller can ask the list to do to its own scroll position. */
+export type VirtualListHandle = {
+  /**
+   * Bring row `index` into view, and do nothing when it is already comfortably
+   * inside. The other half of point 3 in the header comment: a row outside the
+   * render window has no DOM node at all, so without this a caller could not
+   * jump more than one screen.
+   */
+  revealIndex: (index: number, opts?: { behavior?: ScrollBehavior }) => void;
+};
+
+/**
+ * Where to scroll to reveal `index`, or `null` when it needs no scrolling.
+ *
+ * Pure and exported because the arithmetic IS the behaviour and jsdom cannot
+ * run it: it reports `clientHeight` 0 and implements no `scrollTo`.
+ */
+export function revealScrollTarget(input: {
+  /** Cumulative offset table: `offsets[i]` is where row `i` starts. */
+  offsets: readonly number[];
+  index: number;
+  /** Height of the scroll viewport. */
+  viewport: number;
+  /** Current scroll offset of the container. */
+  scrollTop: number;
+  /** How far inside both edges the row must sit to count as already revealed. */
+  margin?: number;
+}): number | null {
+  const { offsets, index, viewport, scrollTop, margin = 8 } = input;
+  const top = offsets[index];
+  const bottom = offsets[index + 1];
+  if (top === undefined || bottom === undefined) return null;
+  if (viewport <= 0) return null;
+  const viewBottom = scrollTop + viewport;
+  if (top >= scrollTop + margin && bottom <= viewBottom - margin) return null;
+  const rowHeight = bottom - top;
+  return Math.max(0, top - Math.max(0, (viewport - rowHeight) / 2));
+}
 
 export type VirtualListProps<T> = {
   /** Input items rendered in order. Pass already-sorted IDs. */
@@ -95,7 +138,9 @@ export type VirtualListProps<T> = {
    *  particular, which the primitive does not draw. Ignored when `overflowX` is
    *  `"auto"`, for that reason. */
   overlayScrollbar?: boolean;
-};
+  /** Imperative handle, see {@link VirtualListHandle}. Optional: the sidebar is
+   *  not the only caller and the others never scroll the list themselves. */
+  ref?: Ref<VirtualListHandle>;};
 
 const DEFAULT_ESTIMATED_HEIGHT = 52;
 const DEFAULT_BUFFER = 5;
@@ -115,6 +160,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): ReactNode {
     overflowX = "hidden",
     overlayScrollbar = false,
     testId,
+    ref,
   } = props;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -292,6 +338,32 @@ export function VirtualList<T>(props: VirtualListProps<T>): ReactNode {
     cache.set(key, cb);
     return cb;
   }, []);
+
+  // The imperative reveal. Reads `scrollTop` / `clientHeight` off the element
+  // rather than the `scrollTop` state, so a reveal issued in the same frame as
+  // a scroll cannot act on a stale window.
+  useImperativeHandle(
+    ref,
+    () => ({
+      revealIndex: (index, opts) => {
+        const node = containerRef.current;
+        if (node === null) return;
+        const clamped = Math.max(0, Math.min(items.length - 1, index));
+        const target = revealScrollTarget({
+          offsets: cumulativeOffsets,
+          index: clamped,
+          viewport: node.clientHeight,
+          scrollTop: node.scrollTop,
+        });
+        if (target === null) return;
+        const behavior = opts?.behavior ?? "auto";
+        // jsdom has no layout and no `scrollTo`; a real host has both.
+        if (typeof node.scrollTo === "function") node.scrollTo({ top: target, behavior });
+        else node.scrollTop = target;
+      },
+    }),
+    [items.length, cumulativeOffsets],
+  );
 
   const autoScroll = useDragAutoScroll(containerRef);
 

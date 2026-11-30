@@ -2623,6 +2623,12 @@ function EditorChrome({
               />
               <NotesSidebarList
                 exportHooks={exportHooks}
+                // The sidebar follows the selection only while it is on screen
+                // (myne#76). `leftCollapsed` is the merged answer — a manual
+                // collapse, a width-forced one, focus mode, or a detached
+                // window — which is exactly when the pane is `inert` and the
+                // user cannot see a reveal.
+                visible={!leftCollapsed}
               />
             </div>
         </SidebarPane>
