@@ -347,12 +347,11 @@ export function useRowOwnsTabStop(ref: RefObject<HTMLElement | null>): boolean {
  *
  * Two gaps hid each other: a note inside a folded folder had no ROW to
  * highlight, and a note below the virtualizer's window had no DOM NODE, so
- * `scrollIntoView` had nothing to move. Opening a note from the palette left
- * the sidebar showing whatever it was showing, in the one surface where the
- * note you land on is the note you cannot see.
- *
- * The trigger is the SELECTION, not the palette: a wikilink, the tab strip, a
- * restored session and the tree's own arrows all move it and all want this.
+ * `scrollIntoView` had nothing to move. Opening a note from the palette left the
+ * sidebar showing whatever it was showing, in the one surface where the note you
+ * land on is the note you cannot see. The trigger is the SELECTION, not the
+ * palette: a wikilink, the tab strip, a restored session and the tree's own
+ * arrows all move it and all want this.
  *
  * `visible` is the second trigger, not a guard: the list is mounted and `inert`
  * at width 0 when the Editor collapses it (focus mode too), so a change while it
@@ -360,9 +359,7 @@ export function useRowOwnsTabStop(ref: RefObject<HTMLElement | null>): boolean {
  * land on the note already open, so the flip to visible re-runs the reveal.
  *
  * `noteHighlightActive` keeps the reveal and the paint in step, and the reveal
- * itself steals nothing: no focus, no flash, no toast. Landing on the row is the
- * whole feedback, and a row clicked to get back into the editor must not yank
- * the caret into the sidebar.
+ * itself steals nothing: no focus, no flash, no toast.
  *
  * Exported so the test drives THIS hook rather than a copy — same reason as
  * `useRowOwnsTabStop` above, since `NoteList` has no provider harness.
@@ -378,6 +375,10 @@ export function useRevealSelectedNote(opts: {
   noteHighlightActive: boolean;
   /** Open a folder and its ancestors (`NoteList`'s `revealFolder`). */
   revealFolder: (path: string) => void;
+  /** Whether the keyboard is already inside the tree: the tree's own handler
+   *  moved focus to a MOUNTED row and the browser keeps it visible minimally, so
+   *  centring on top would make one arrow press a half-viewport jump. */
+  focusInsideTree: () => boolean;
   /** The rows as of the last commit: a reader, because the reveal itself changes
    *  them by opening folders. */
   rowsOf: () => readonly VisibleRow[];
@@ -391,8 +392,11 @@ export function useRevealSelectedNote(opts: {
   latest.current = opts;
   useEffect(() => {
     if (!visible || !noteHighlightActive || selectedId === null) return;
-    const { revealFolder, rowsOf, revealIndex } = latest.current;
+    const { revealFolder, focusInsideTree, rowsOf, revealIndex } = latest.current;
     if (selectedFolder !== null) revealFolder(selectedFolder);
+    // The keyboard is in the tree, so its own handler already focused a row that
+    // exists and the browser is scrolling it minimally.
+    if (focusInsideTree()) return;
     // The row exists only once the expansion above commits, so the scroll waits
     // a frame instead of racing it: a folder's rows mount with the expansion's
     // first paint (the disclosure animation animates a grid track, not
@@ -1744,15 +1748,13 @@ function PopulatedList({
   // The tree container (myne-md/myne#728): the roving tabindex's fallback Tab
   // stop, and the element focus is tracked against when the selection moves.
   const treeRef = useRef<HTMLDivElement | null>(null);
-  // The virtualizer's reveal handle (myne#76). The tree only renders the rows
-  // near the scroll position, so a note further than a screen away has no DOM
-  // node at all and `scrollIntoView` cannot reach it; this is the door that
-  // moves the container instead.
+  // The virtualizer's reveal handle (myne#76): a row further than a screen away
+  // has no DOM node, so `scrollIntoView` cannot reach it and the container must
+  // be moved instead.
   const treeListRef = useRef<VirtualListHandle | null>(null);
   // `rows` as of the last commit, for the reveal below. Held in a ref so the
-  // effect that fires it depends on the SELECTION and not on the row list: the
-  // reveal itself changes `rows` (by opening folders), and a row-list dep would
-  // re-run it on every unrelated change too — every rename, every create.
+  // effect depends on the SELECTION and not on the row list, which the reveal
+  // itself changes by opening folders.
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
 
@@ -1884,6 +1886,11 @@ function PopulatedList({
     visible,
     noteHighlightActive,
     revealFolder: onRevealFolder,
+    focusInsideTree: () => {
+      const tree = treeRef.current;
+      const active = document.activeElement;
+      return tree !== null && active !== null && tree.contains(active);
+    },
     rowsOf: () => rowsRef.current,
     revealIndex: (index, opts) => treeListRef.current?.revealIndex(index, opts),
   });

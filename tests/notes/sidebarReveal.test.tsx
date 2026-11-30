@@ -133,6 +133,7 @@ function revealOpts(overrides: Partial<HarnessProps> = {}) {
       visible: true,
       noteHighlightActive: true,
       revealFolder,
+      focusInsideTree: () => false,
       rowsOf: () => rows,
       revealIndex,
       ...overrides,
@@ -197,6 +198,20 @@ describe("useRevealSelectedNote: when the sidebar owes a reveal", () => {
   it("scrolls nothing when the note is not in the tree at all", async () => {
     const { opts, revealIndex } = revealOpts({ selectedId: "gone" });
     render(<RevealHarness {...opts} />);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(revealIndex).not.toHaveBeenCalled();
+  });
+
+  it("leaves the row alone while the keyboard is already inside the tree", async () => {
+    // The tree's own handler moves focus to a mounted row and the browser keeps
+    // it visible with a minimal scroll, so centring on top of that would turn
+    // one arrow press near the edge into a half-viewport jump. The folder still
+    // opens: only the scroll is the tree's business.
+    const { opts, revealFolder, revealIndex } = revealOpts({
+      focusInsideTree: () => true,
+    });
+    render(<RevealHarness {...opts} />);
+    expect(revealFolder).toHaveBeenCalledWith("A/B");
     await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
     expect(revealIndex).not.toHaveBeenCalled();
   });

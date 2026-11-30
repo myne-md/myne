@@ -147,7 +147,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "NewTabChooser": { file: "src/notes/components/NewTabChooser.tsx", line: 225 },
   "NoteActionsMenu": { file: "src/notes/components/NoteActionsMenu.tsx", line: 133 },
   "NoteExportModal": { file: "src/components/export/NoteExportModal.tsx", line: 136 },
-  "NoteList": { file: "src/notes/components/NoteList.tsx", line: 852 },
+  "NoteList": { file: "src/notes/components/NoteList.tsx", line: 856 },
   "NotePdfExportNotice": { file: "src/components/export/NotePdfExportNotice.tsx", line: 58 },
   "NoteRow": { file: "src/notes/components/NoteRow.tsx", line: 383 },
   "NoticeStack": { file: "src/components/notices/NoticeStack.tsx", line: 61 },
