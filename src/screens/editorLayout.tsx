@@ -1,18 +1,11 @@
 // Editor three-pane layout state — sidebar widths + collapse flags (MYND-137).
 //
-// Single source of truth for the resizable/collapsible sidebars, held at
-// the three-pane seam (consumed by `Editor.tsx`'s `EditorChrome`). Loads
-// the persisted layout from the encrypted `vault.prefs` blob on mount
-// (after vault unlock — `Editor` mounts iff the slot is Unlocked), clamps
-// every read into range (so a tampered/absent value falls back sanely),
-// and debounce-persists user changes back. The width-clamp math lives in
-// the pure `layoutClamp.ts` module; this hook owns the React + IO wiring.
-//
-// StrictMode discipline (React 19 double-render):
-//   - the load effect is one-shot guarded by `hydratedRef`;
-//   - the persist effect only writes after a real user change
-//     (`dirtyRef`) and debounces, so the load echo never re-writes and a
-//     double-invoked effect clears+resets the same timer (no double write).
+// Single source of truth for the resizable/collapsible sidebars, consumed by
+// `Editor.tsx`'s `EditorChrome`. Loads the persisted layout from the encrypted
+// `vault.prefs` blob, clamps every read into range, and debounce-persists user
+// changes. The width math is `layoutClamp.ts`'s; this hook owns the React and IO
+// wiring, and its two StrictMode guards (React 19 double-render): a one-shot load
+// behind `hydratedRef`, and a persist that only fires after a real user change.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { prefsRead, setEditorLayout, type EditorLayout } from "../lib/prefs";
@@ -45,56 +38,58 @@ export interface EditorLayoutController extends EditorLayoutState {
   /** Collapse/expand the right sidebar (independent of the left). */
   toggleRightCollapsed: () => void;
   /**
-   * Whether the persisted layout has been read yet (myne-md/myne#913).
-   *
-   * **A caller that changes the layout on its own must wait for this.** The
-   * initial read REPLACES the whole state when it lands, so anything set before
-   * it is silently undone: a collapse written during the first render came back
-   * expanded the moment `vault.prefs` answered, and the surface that asked for
-   * it had no way to tell. Exposed rather than assumed, because "it is
-   * hydrated by now" is exactly the assumption that failed.
+   * Whether the persisted layout has been read yet (myne-md/myne#913). A caller
+   * that changes the layout on its own must wait for this: the initial read
+   * REPLACES the state when it lands, so anything set before it is undone
+   * silently. Exposed rather than assumed, because "it is hydrated by now" is
+   * exactly the assumption that failed.
    */
   hydrated: boolean;
 }
 
 /**
- * Which sidebars to close for a tab that owns the whole surface.
+ * Whether a tab that owns the whole surface hides the RIGHT column on this
+ * entry. The agent tab (myne-md/myne#913) and the calendar (myne-md/myne#1037)
+ * qualify, both own their chrome, and the right column is the AI chat's home.
  *
- * Two kinds answer yes: the agent tab (myne-md/myne#913) and the calendar
- * (myne-md/myne#1037, on the owner's "day, week and month must cover the page").
- * Both carry everything they need inside the pane, so a note tree beside them is
- * a column spent on nothing.
+ * **The right column only** (myne-md/myne#70). Closing the note tree here ran
+ * through the user's own toggle, so it reached `vault.prefs` and stayed gone; a
+ * tab switch is not a layout choice.
  *
- * Pure so the cases can be asserted without mounting the Editor, the largest
- * component in the tree. **Both sides, not just the left**: the original report
- * was about the RIGHT one, which is the AI chat's home, and an agent pane beside
- * an AI chat is the same surface twice with different transcripts. The calendar
- * reads neither side either.
- *
- * The cases are the whole rule:
- *
- *  - a whole-surface tab is showing and the workspace is a SINGLE pane: close
- *    whatever is open. A SPLIT workspace is left alone: there the note tree and
- *    the backlinks pane are the other pane's context, and closing them hides the
- *    selection being worked from.
- *  - the layout has not hydrated: do nothing. The persisted read REPLACES the
- *    state, so a collapse written before it lands is undone silently.
- *  - `handledForEntry` already true: do nothing, which is what lets the user
- *    reopen either side without being fought for the rest of the visit.
+ * Pure so the cases assert without mounting the Editor. No entry, no hydration,
+ * an entry already handled, or a shut column: false. A SPLIT workspace is left
+ * alone because the backlinks pane is the other pane's context.
  */
-export function wholeSurfaceTabCollapse(input: {
+export interface WholeSurfaceEntry {
   wholeSurfaceTabFocused: boolean;
   paneCount: number;
   hydrated: boolean;
-  leftCollapsed: boolean;
   rightCollapsed: boolean;
   handledForEntry: boolean;
-}): { left: boolean; right: boolean } {
-  const none = { left: false, right: false };
-  if (!input.wholeSurfaceTabFocused || input.paneCount !== 1) return none;
-  if (!input.hydrated) return none;
-  if (input.handledForEntry) return none;
-  return { left: !input.leftCollapsed, right: !input.rightCollapsed };
+}
+
+export function wholeSurfaceTabClosesRight(input: WholeSurfaceEntry): boolean {
+  if (!input.wholeSurfaceTabFocused || input.paneCount !== 1) return false;
+  if (!input.hydrated) return false;
+  if (input.handledForEntry) return false;
+  return !input.rightCollapsed;
+}
+
+/** The one action the entry rule may take: hide the right column for this visit,
+ *  never persist it (myne-md/myne#73). A caller passes a state setter, never
+ *  `toggleRightCollapsed`, which is the setter whose write was the bug. */
+export interface WholeSurfaceEntryApplier {
+  hideRightColumn: () => void;
+}
+
+/** Apply the entry rule. Extracted so a spy can assert the CALL PATH as well as
+ *  the decision (myne-md/myne#70), which a boolean return cannot. */
+export function applyWholeSurfaceEntry(
+  input: WholeSurfaceEntry,
+  applier: WholeSurfaceEntryApplier,
+): void {
+  if (!wholeSurfaceTabClosesRight(input)) return;
+  applier.hideRightColumn();
 }
 
 /** Debounce window for persisting layout changes to `vault.prefs`. Long
@@ -114,11 +109,10 @@ export function useEditorLayout(): EditorLayoutController {
   // consumer's effect. See `EditorLayoutController.hydrated`.
   const [hydrated, setHydrated] = useState(false);
 
-  // `hydratedRef` flips true once the initial prefs read resolves (or
-  // fails). `dirtyRef` flips true on the first real user change, gating
-  // the persist effect so the load echo never re-writes — keeping an
-  // uncustomized vault's `vault.prefs` free of `editor_layout` (the
-  // omit-when-unset byte-identity invariant of protocol §9.5.2).
+  // `hydratedRef` flips true once the initial prefs read resolves (or fails).
+  // `dirtyRef` gates the persist effect, so an uncustomized vault's `vault.prefs`
+  // stays free of `editor_layout` (protocol §9.5.2's omit-when-unset invariant).
+  // A VIEW-SCOPED collapse must not set it (myne-md/myne#73).
   const hydratedRef = useRef(false);
   const dirtyRef = useRef(false);
 

@@ -10,7 +10,10 @@
 
 import { describe, it, expect } from "vitest";
 import { computeResponsiveCollapse } from "../../src/screens/layoutClamp";
-import { wholeSurfaceTabCollapse } from "../../src/screens/editorLayout";
+import {
+  applyWholeSurfaceEntry,
+  wholeSurfaceTabClosesRight,
+} from "../../src/screens/editorLayout";
 
 // Default sidebar widths. need-both = 260+280+16+360 = 916;
 // need-left = 260+8+360 = 628.
@@ -79,48 +82,51 @@ describe("computeResponsiveCollapse (MYND-192)", () => {
   });
 });
 
-describe("wholeSurfaceTabCollapse", () => {
+describe("wholeSurfaceTabClosesRight", () => {
   const base = {
     wholeSurfaceTabFocused: true,
     paneCount: 1,
     hydrated: true,
-    leftCollapsed: false,
     rightCollapsed: false,
     handledForEntry: false,
   };
 
-  it("closes BOTH sidebars on a single-pane agent tab", () => {
-    // The report was about the right one (the AI chat), which duplicated the
-    // agent pane's own transcript; the left duplicates its conversation rail.
-    expect(wholeSurfaceTabCollapse(base)).toEqual({ left: true, right: true });
+  it("closes the right column on a single-pane whole-surface tab", () => {
+    // The original report was about the right one (the AI chat), which duplicated
+    // the agent pane's own transcript.
+    expect(wholeSurfaceTabClosesRight(base)).toBe(true);
+  });
+
+  it("applies the entry through the right column's hide and no other", () => {
+    // The decision being right is not the bug that shipped: the Editor called a
+    // persisting setter of its own beside it, so the call path is what this pins
+    // (myne-md/myne#70). The applier admits one action, and the spy records it.
+    const calls: string[] = [];
+    applyWholeSurfaceEntry(base, { hideRightColumn: () => calls.push("hide") });
+    expect(calls).toEqual(["hide"]);
+  });
+
+  it("applies nothing on a split workspace, before hydration, or on a shut column", () => {
+    const calls: string[] = [];
+    const applier = { hideRightColumn: () => calls.push("hide") };
+    applyWholeSurfaceEntry({ ...base, paneCount: 2 }, applier);
+    applyWholeSurfaceEntry({ ...base, hydrated: false }, applier);
+    applyWholeSurfaceEntry({ ...base, handledForEntry: true }, applier);
+    applyWholeSurfaceEntry({ ...base, rightCollapsed: true }, applier);
+    expect(calls).toEqual([]);
   });
 
   it("does nothing while the persisted layout is still loading", () => {
-    expect(wholeSurfaceTabCollapse({ ...base, hydrated: false })).toEqual({
-      left: false,
-      right: false,
-    });
+    expect(wholeSurfaceTabClosesRight({ ...base, hydrated: false })).toBe(false);
   });
 
   it("leaves a split workspace alone", () => {
-    expect(wholeSurfaceTabCollapse({ ...base, paneCount: 2 })).toEqual({
-      left: false,
-      right: false,
-    });
+    expect(wholeSurfaceTabClosesRight({ ...base, paneCount: 2 })).toBe(false);
   });
 
-  it("does not fight sides the user reopened, and asks only for the open ones", () => {
-    expect(wholeSurfaceTabCollapse({ ...base, handledForEntry: true })).toEqual({
-      left: false,
-      right: false,
-    });
-    expect(wholeSurfaceTabCollapse({ ...base, leftCollapsed: true })).toEqual({
-      left: false,
-      right: true,
-    });
-    expect(wholeSurfaceTabCollapse({ ...base, wholeSurfaceTabFocused: false })).toEqual({
-      left: false,
-      right: false,
-    });
+  it("does not fight a column the user reopened, and asks only for an open one", () => {
+    expect(wholeSurfaceTabClosesRight({ ...base, handledForEntry: true })).toBe(false);
+    expect(wholeSurfaceTabClosesRight({ ...base, rightCollapsed: true })).toBe(false);
+    expect(wholeSurfaceTabClosesRight({ ...base, wholeSurfaceTabFocused: false })).toBe(false);
   });
 });
