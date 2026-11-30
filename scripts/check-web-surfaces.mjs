@@ -518,9 +518,13 @@ const V = {
     "adapted",
     "It SHIPS: the pane imports it statically and the export arm runs on web through `platform/download.ts` `deliverFile`. What the web client cannot do is the IMPORT half, and that is a capability rather than a substitution: `icsImport` is in the web descriptor's absent set, so `has(\"icsImport\")` is false and the import affordance never renders. An earlier verdict here said `excluded` with no absence marker, which the guard's own header records twice as the wrong shape: a module that ships and is unreachable is not an excluded module, and the marker is what makes the claim checkable.",
   ],
-  "src/lib/homeZone.ts": [
+  "src/components/settings/TimeZoneSelect.tsx": [
     "ported",
-    "The second clock is a display rule over `Intl`, which the browser has in full. It ships and the web calendar shows it, which is the point: the note stays zone-free on every client, and only the reading gains a clock.",
+    "The picker is `SearchableSelect` over `Intl.supportedValuesOf(\"timeZone\")`, and the browser has both: the list and every offset come from the WebView's own ICU data, so the web client offers the same 418 entries the desktop does. Nothing here is a host capability.",
+  ],
+  "src/lib/timeZones.ts": [
+    "ported",
+    "The zone list, its labels and the axis's second clock are display rules over `Intl`, which the browser has in full: `supportedValuesOf` and `formatToParts` answer from the same ICU data the desktop WebView uses. It ships and the web calendar shows it, which is the point: the note stays zone-free on every client, and only the reading gains a clock.",
   ],
   "src/hooks/useLiveCalendarEvents.ts": [
     "typed-unsupported",

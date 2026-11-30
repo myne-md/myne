@@ -1826,7 +1826,9 @@
 /* The label sits ON its line, right-aligned against the axis, which is how a
    time column reads: 14:00 names the hour BELOW it. */
 .myne-calendar__hourlabel {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   min-height: var(--space-7);
   padding-inline-end: var(--space-1);
   font-size: var(--text-xs);
@@ -1834,8 +1836,17 @@
   font-variant-numeric: tabular-nums;
   text-align: end;
   /* `9:00 AM` is the widest shape a 12-hour clock prints; wrapping it in the
-     gutter would make the label two lines tall and pull the axis off level. */
+     gutter would make the label two lines tall and pull the axis off level. The
+     second clock is the one deliberate exception, and it is its own line. */
   white-space: nowrap;
+  line-height: var(--leading-tight);
+}
+
+/* The DEVICE's clock under the axis's own hour: one instant said twice, so it
+   reads quieter than the hour that names the line. Present only when the two
+   zones differ, so the common gutter is exactly what it always was. */
+.myne-calendar__hourlabel-device {
+  color: color-mix(in srgb, var(--fg-3) 65%, transparent);
 }
 
 .myne-calendar__column {
@@ -1925,8 +1936,7 @@
   align-items: center;
 }
 
-.myne-calendar__block[data-compact="true"] > .myne-calendar__chip .myne-calendar__time,
-.myne-calendar__block[data-compact="true"] > .myne-calendar__chip .myne-calendar__home {
+.myne-calendar__block[data-compact="true"] > .myne-calendar__chip .myne-calendar__time {
   display: none;
 }
 
@@ -2133,19 +2143,6 @@
   flex: 0 0 auto;
   color: var(--fg-3);
   font-variant-numeric: tabular-nums;
-}
-
-/* The second clock reads as a quieter line than the event's own time: it is the
-   same instant said twice, and the note's clock is the one that is stored. */
-.myne-calendar__home {
-  flex: 0 0 auto;
-  max-width: 100%;
-  color: var(--fg-3);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .myne-calendar__title {

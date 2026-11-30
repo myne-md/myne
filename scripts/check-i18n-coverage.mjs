@@ -21,7 +21,7 @@
 // key therefore costs one `--emit`, and shows the author every locale row going
 // down, in the diff, in the commit that caused it.
 //
-// # The three things it does gate
+// # The four things it does gate
 //
 //   1. ROSTER PARITY, ACROSS ALL THREE PLACES THE LANGUAGE LIST LIVES.
 //      `SUPPORTED_LANGUAGES` (`src/i18n/config.ts`) is what the picker offers,
@@ -56,7 +56,15 @@
 //      for. Both 2 and 3 landed EMPTY on the tree that introduced them, so
 //      every future hit is a regression rather than inherited debt.
 //
-// The fourth dimension of catalog health is a translation whose English source
+//   4. A PLACEHOLDER i18next CANNOT FILL. `{{name}}` is the only shape it
+//      substitutes, so a value carrying `{name}` prints its braces to the reader.
+//      This is the one defect parity is structurally blind to, because a
+//      malformed ENGLISH makes all 32 catalogs agree: `settings.appearance.
+//      homeZoneHelper` shipped `{zone}` for a release that way. The mirror
+//      direction (a call site passing values a string has no slot for) is not
+//      gated, and the comment at the check says why.
+//
+// The fifth dimension of catalog health is a translation whose English source
 // was REWRITTEN after it, so the key exists, the value is non-empty, the
 // placeholders match, and only the meaning is old. It is NOT here and cannot be:
 // detecting it means walking the full git history of 32 files, which is minutes
@@ -101,6 +109,14 @@ const byCategory = (a, b) => CATEGORY_ORDER.indexOf(a) - CATEGORY_ORDER.indexOf(
 const PLACEHOLDER = /\{\{\s*([a-zA-Z0-9_]+)[^}]*\}\}/g;
 
 const placeholders = (value) => new Set([...String(value).matchAll(PLACEHOLDER)].map((m) => m[1]));
+
+/**
+ * `{name}` where `{{name}}` was meant: a single-braced identifier that is not
+ * part of a doubled one. Deliberately conservative, so a sentence that legitimately
+ * contains a lone brace pair (`"{ok}"` in prose) is the only false positive this
+ * can produce, and no English string in this repository does that.
+ */
+const SINGLE_BRACE = /(?<!\{)\{[A-Za-z][A-Za-z0-9_]*\}(?!\})/;
 
 // Percentages round DOWN, never to nearest. This document exists because two
 // files asserted 100% while 215 keys were untranslated, and `toFixed(2)` prints
@@ -249,6 +265,34 @@ export function analyse(io) {
 
   const en = readCatalog(SOURCE_LOCALE);
   if (en === null) return stop(null);
+
+  // ── 4. a placeholder i18next cannot fill ────────────────────────────────
+  //
+  // `{{name}}` is the only shape i18next substitutes. A value that carries
+  // `{name}` instead renders those braces to the reader, and check 3 cannot see
+  // it: that check compares each locale against ENGLISH, and when English itself
+  // is the malformed one every catalog agrees with it. `settings.appearance.
+  // homeZoneHelper` shipped exactly that in all 32 locales ("This device is in
+  // {zone}.") and every gate stayed green.
+  //
+  // The reverse direction, a call site passing values a string has no slot for,
+  // is NOT gated here and cannot be cheaply: it needs a TypeScript parse of
+  // `t("key", { … })` over the whole source tree, and a prototype of that scan
+  // reported seven violations out of 525 calls, every one a false positive from
+  // comma splitting inside a nested object. A guard that cries wolf is worse
+  // than the hole, so the hole is named in the record instead.
+  const malformed = Object.entries(en)
+    .filter(([, value]) => typeof value === "string" && SINGLE_BRACE.test(value))
+    .map(([key, value]) => `${key} → ${value.match(SINGLE_BRACE)?.[0]}`);
+  if (malformed.length) {
+    fail(
+      `${malformed.length} English string(s) carrying a single-brace placeholder: ` +
+        `${malformed.slice(0, 20).join("; ")}${malformed.length > 20 ? `; and ${malformed.length - 20} more` : ""}. ` +
+        `i18next substitutes {{name}} only, so these render their braces to the reader. Placeholder PARITY ` +
+        `cannot catch this: when English is the malformed one, every catalog agrees with it.`,
+    );
+  }
+
   const enKeys = Object.keys(en);
   const enBases = new Set([...pluralGroups(en).keys()]);
   // English's placeholder sets, computed once. Inside the loop this was 31

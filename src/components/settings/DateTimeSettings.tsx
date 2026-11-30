@@ -24,6 +24,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingRow } from "./SettingRow";
 import { Select } from "../primitives/Select";
+import { TimeZoneSelect } from "./TimeZoneSelect";
 import { prefsRead, setDateFormat, setTimeFormat, setTimezone } from "../../lib/prefs";
 import {
   DATE_FORMATS,
@@ -31,7 +32,6 @@ import {
   asDateFormat,
   asTimeFormat,
   formatCivilDate,
-  isSupportedTimeZone,
   type DateFormat,
   type TimeFormat,
 } from "../../lib/datetimeFormat";
@@ -95,15 +95,10 @@ export function DateTimeSettings() {
     }
   }
 
-  async function commitZone(raw: string) {
-    const next = raw.trim();
-    // Refuse a zone this runtime cannot format in, rather than storing a value
-    // that silently reads as "unset" forever. Clearing the field is always
-    // allowed — that IS "follow this device".
-    if (next !== "" && !isSupportedTimeZone(next)) {
-      setZoneError(t("settings.dateTime.zoneUnknown"));
-      return;
-    }
+  async function commitZone(next: string) {
+    // The picker can only answer with a zone this runtime can resolve or with
+    // `""` ("this device"), so there is no refusal branch left here: what can
+    // still go wrong is the write itself.
     try {
       await setTimezone(next === "" ? null : next);
       setZoneError(null);
@@ -178,36 +173,19 @@ export function DateTimeSettings() {
         explanation={[t("settings.dateTime.zoneHelper")]}
         error={zoneError}
         control={(helperId, explanationId) => (
-          <input
-            type="text"
+          <TimeZoneSelect
             value={zone}
-            placeholder={t("settings.dateTime.zonePlaceholder")}
-            aria-label={t("settings.dateTime.zoneLabel")}
-            aria-describedby={
+            onChange={(next) => {
+              setZone(next);
+              void commitZone(next);
+            }}
+            ariaLabel={t("settings.dateTime.zoneLabel")}
+            describedBy={
               explanationId === undefined
                 ? helperId
                 : `${helperId} ${explanationId}`
             }
-            data-testid="settings.timezone"
-            onChange={(e) => {
-              setZone(e.target.value);
-              setZoneError(null);
-            }}
-            onBlur={(e) => void commitZone(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              e.preventDefault();
-              void commitZone((e.target as HTMLInputElement).value);
-            }}
-            style={{
-              width: "16rem",
-              padding: "var(--space-1) var(--space-2)",
-              border: "1px solid var(--line-1)",
-              borderRadius: "var(--radius-1)",
-              background: "var(--bg-1)",
-              color: "var(--fg-1)",
-              font: "inherit",
-            }}
+            testId="settings.timezone"
           />
         )}
       />

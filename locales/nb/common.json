@@ -3262,10 +3262,7 @@
         "theme": "Tema og aksent",
         "sidebar": "I sidefeltet",
         "customisation": "Tilpasning"
-      },
-      "homeZoneLabel": "Hjemtidssone",
-      "homeZoneHelper": "Vises ved siden av tidspunktet til en hendelse, som en ekstra klokke. Denne enheten er i {zone}. Ingenting her skrives inn i notatene dine.",
-      "homeZoneUnknown": "Det er ikke en tidssone denne enheten kjenner igjen, så ingen ekstra klokke vises."
+      }
     },
     "archive": {
       "helper": "La notater flyttes til et arkiv, holdt utenfor hovedlisten. Slår du dette av, gjenopprettes alle arkiverte notater til sine mapper, alle arkiverte mapper fjernes fra arkivet, og arkivkontrollene skjules. Det gjelder hele hvelvet, på alle enheter.",
@@ -4189,8 +4186,6 @@
       "time12": "12-timers",
       "zoneLabel": "Tidssone",
       "zoneHelper": "La feltet stå tomt for å følge denne enheten. Valget avgjøres per enhet: ingen annen enhet overskriver det, så en overstyring kan sette denne enheten på en annen dag enn de andre enhetene dine. Klokkeslett du skriver i et notat, endres aldri; 09:00 er 09:00 overalt.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne kjenner ikke den tidssonen. Bruk et navn som Europe/Berlin.",
       "errorSave": "Kunne ikke lagre den innstillingen.",
       "zoneInline": "Hvilken sone som avgjør hva som regnes som i dag, og dermed hvilket notat de daglige, ukentlige og månedlige notatene dine åpner."
     },

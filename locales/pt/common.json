@@ -3383,10 +3383,7 @@
         "theme": "Tema e cor de destaque",
         "sidebar": "Na barra lateral",
         "customisation": "Personalização"
-      },
-      "homeZoneLabel": "Fuso horário de origem",
-      "homeZoneHelper": "Mostrado ao lado da hora de um evento, como um segundo relógio. Este dispositivo está em {zone}. Nada disto é escrito nas suas notas.",
-      "homeZoneUnknown": "Esse não é um fuso horário que este dispositivo reconheça, por isso não é mostrado um segundo relógio."
+      }
     },
     "archive": {
       "helper": "Permite que as notas sejam movidas para um Arquivo, mantido fora da lista principal. Ao desativar isto, todas as notas arquivadas voltam à sua pasta, todas as pastas arquivadas são desarquivadas e os controlos do arquivo ficam ocultos. Aplica-se a todo o cofre, em todos os dispositivos.",
@@ -4327,8 +4324,6 @@
       "time12": "12 horas",
       "zoneLabel": "Fuso horário",
       "zoneHelper": "Deixe em branco para seguir este dispositivo. A escolha fixa-se por dispositivo: nenhum outro dispositivo a substitui, por isso definir um fuso aqui pode colocar este dispositivo num dia diferente dos seus outros dispositivos. As horas que escreve numa nota nunca são alteradas; 09:00 continua a ser 09:00 em qualquer lado.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "O Myne não conhece esse fuso horário. Use um nome como Europe/Berlin.",
       "errorSave": "Não foi possível guardar essa definição.",
       "zoneInline": "Que fuso decide o que conta como hoje e, por isso, que nota abrem as suas notas diárias, semanais e mensais."
     },

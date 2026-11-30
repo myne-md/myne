@@ -3262,10 +3262,7 @@
         "theme": "Téma és kiemelőszín",
         "sidebar": "Az oldalsávban",
         "customisation": "Testreszabás"
-      },
-      "homeZoneLabel": "Otthoni időzóna",
-      "homeZoneHelper": "Egy esemény ideje mellett jelenik meg, második óraként. Ez az eszköz itt van: {zone}. Semmi innen nem íródik a jegyzeteidbe.",
-      "homeZoneUnknown": "Ez nem olyan időzóna, amelyet ez az eszköz felismer, ezért nem jelenik meg második óra."
+      }
     },
     "archive": {
       "helper": "Engedélyezi, hogy a jegyzetek az Archívumba kerüljenek, kihagyva a fő listából. Kikapcsolva minden archivált jegyzet visszakerül a mappájába, minden archivált mappa kikerül az archívumból, és elrejti az archívum vezérlőit. Az egész széfre érvényes, minden eszközön.",
@@ -4189,8 +4186,6 @@
       "time12": "12 órás",
       "zoneLabel": "Időzóna",
       "zoneHelper": "Hagyd üresen, ha ezt az eszközt követed. A választás eszközönként dől el: más eszköz nem írja felül, így egy felülbírálás ezt az eszközt a többitől eltérő napra állíthatja. A jegyzetbe írt időpontok soha nem változnak; a 09:00 mindenhol 09:00 marad.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "A Myne nem ismeri ezt az időzónát. Használj ilyen nevet: Europe/Berlin.",
       "errorSave": "Nem sikerült menteni ezt a beállítást.",
       "zoneInline": "Melyik zóna dönti el, mi számít mai napnak, és így azt is, melyik jegyzetet nyitja meg a napi, a heti és a havi jegyzeted."
     },

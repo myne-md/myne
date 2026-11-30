@@ -42,6 +42,7 @@ import { ConnectedExtensions } from "@app/components/settings/ConnectedExtension
 import { ControlBlock } from "@app/components/settings/ControlBlock";
 import { CustomThemesSection } from "@app/components/settings/CustomThemesSection";
 import { DateTimeSettings } from "@app/components/settings/DateTimeSettings";
+import { TimeZoneSelect } from "@app/components/settings/TimeZoneSelect";
 import { DefaultViewModeSettings } from "@app/components/settings/DefaultViewModeSettings";
 import { EditorPanel } from "@app/components/settings/EditorPanel";
 import { FilesPanel } from "@app/components/settings/FilesPanel";
@@ -434,6 +435,12 @@ function CustomizeListDemo() {
       ))}
     </div>
   );
+}
+
+/** The zone picker is controlled, so the story owns the choice. */
+function TimeZoneSelectStory() {
+  const [zone, setZone] = useState("Europe/Istanbul");
+  return <TimeZoneSelect value={zone} onChange={setZone} ariaLabel="Time zone" />;
 }
 
 export const SETTINGS_STORIES: StoryDescriptor[] = [
@@ -1101,6 +1108,21 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     render: () => (
       <Frame>
         <LanguageSelect />
+      </Frame>
+    ),
+  },
+  {
+    id: "settings/timezoneselect/default",
+    group: "settings",
+    surface: "TimeZoneSelect",
+    state: "default",
+    description:
+      "Settings → Editor: the time zone row's control. A closed list of the zones this runtime can resolve, labelled offset first (UTC+03:00 · Istanbul) with the identifier kept searchable behind it, and \"This device\" leading the list because that is the default. It replaced a text field whose placeholder was itself an IANA identifier.",
+    tags: ["settings", "editor", "time-zone", "picker", "calendar", "searchable"],
+    fixture: PREFS_FIXTURE,
+    render: () => (
+      <Frame>
+        <TimeZoneSelectStory />
       </Frame>
     ),
   },

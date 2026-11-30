@@ -3262,10 +3262,7 @@
         "theme": "Tema och accent",
         "sidebar": "I sidofältet",
         "customisation": "Anpassning"
-      },
-      "homeZoneLabel": "Hemtidszon",
-      "homeZoneHelper": "Visas bredvid en händelses tid, som en andra klocka. Den här enheten ligger i {zone}. Ingenting här skrivs in i dina anteckningar.",
-      "homeZoneUnknown": "Det är ingen tidszon som den här enheten känner igen, så ingen andra klocka visas."
+      }
     },
     "archive": {
       "helper": "Låt anteckningar flyttas till ett arkiv, utanför huvudlistan. Att stänga av detta återställer varje arkiverad anteckning till sin mapp, avarkiverar varje arkiverad mapp och döljer arkivkontrollerna. Det gäller hela valvet, på alla enheter.",
@@ -4189,8 +4186,6 @@
       "time12": "12-timmars",
       "zoneLabel": "Tidszon",
       "zoneHelper": "Lämna tomt för att följa den här enheten. Valet gäller per enhet: ingen annan enhet skriver över det, så en egen inställning kan sätta den här enheten på en annan dag än dina andra. Tider du skriver i en anteckning ändras aldrig; 09:00 förblir 09:00 överallt.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne känner inte till den tidszonen. Använd ett namn som Europe/Berlin.",
       "errorSave": "Kunde inte spara inställningen.",
       "zoneInline": "Vilken tidszon som avgör vad som räknas som i dag, och därmed vilken anteckning dina dagliga, veckovisa och månatliga anteckningar öppnar."
     },

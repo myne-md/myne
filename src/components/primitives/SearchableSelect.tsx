@@ -75,6 +75,9 @@ interface SearchableSelectProps<T extends string> {
   emptyText?: string;
   /** Testid for the trigger; the menu / search / options derive from it. */
   testId?: string;
+  /** `SettingRow` hands its control a helper id; without this, a row that chose a
+   *  list over a plain `Select` would drop that association silently. */
+  describedBy?: string;
 }
 
 export function SearchableSelect<T extends string>({
@@ -88,6 +91,7 @@ export function SearchableSelect<T extends string>({
   searchPlaceholder: searchPlaceholderProp,
   emptyText: emptyTextProp,
   testId,
+  describedBy,
 }: SearchableSelectProps<T>) {
   const { t } = useTranslation();
   const placeholder =
@@ -288,6 +292,7 @@ export function SearchableSelect<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
+        aria-describedby={describedBy}
         disabled={disabled}
         data-testid={testId}
         className="myne-select-trigger"

@@ -3262,10 +3262,7 @@
         "theme": "Design und Akzent",
         "sidebar": "In der Seitenleiste",
         "customisation": "Anpassung"
-      },
-      "homeZoneLabel": "Heimzeitzone",
-      "homeZoneHelper": "Wird neben der Zeit eines Termins als zweite Uhr angezeigt. Dieses Gerät ist in {zone}. Nichts davon wird in Ihre Notizen geschrieben.",
-      "homeZoneUnknown": "Das ist keine Zeitzone, die dieses Gerät erkennt, daher wird keine zweite Uhr angezeigt."
+      }
     },
     "archive": {
       "helper": "Erlaubt es, Notizen in ein Archiv zu verschieben, das aus der Hauptliste herausgehalten wird. Beim Deaktivieren wird jede archivierte Notiz in ihren Ordner zurückgestellt, jeder archivierte Ordner wird aus dem Archiv geholt und die Archiv-Bedienelemente werden ausgeblendet. Das gilt für den gesamten Tresor, auf allen Geräten.",
@@ -4189,8 +4186,6 @@
       "time12": "12 Stunden",
       "zoneLabel": "Zeitzone",
       "zoneHelper": "Leer lassen, um diesem Gerät zu folgen. Die Auswahl gilt pro Gerät: Kein anderes Gerät überschreibt sie, eine abweichende Einstellung kann dieses Gerät also auf einen anderen Tag setzen als Ihre übrigen. Uhrzeiten, die Sie in eine Notiz schreiben, werden nie geändert; 09:00 bleibt überall 09:00.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne kennt diese Zeitzone nicht. Verwenden Sie einen Namen wie Europe/Berlin.",
       "errorSave": "Diese Einstellung konnte nicht gespeichert werden.",
       "zoneInline": "Welche Zone bestimmt, was als heute gilt und damit, welche Notiz Ihre Tages-, Wochen- und Monatsnotizen öffnen."
     },
