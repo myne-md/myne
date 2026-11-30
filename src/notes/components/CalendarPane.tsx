@@ -208,6 +208,9 @@ export function CalendarPane({
     // Built by the module that owns the vocabulary, so the shape cannot drift.
     const refusal = occurrenceRefusal(row);
     if (refusal === null) return;
+    // A fresh dialog carries no refusal: otherwise a reason left by an earlier
+    // gesture surfaces inside a dialog that never attempted that write.
+    setFailure(null);
     setOccurrence({ refusal, row });
     setRetime(row.allDay ? "" : row.start.slice(11, 16));
   }, []);
@@ -1413,8 +1416,7 @@ function CalendarOccurrenceDialog({
       testId="calendar.occurrenceRefused"
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
-        {/* Which appearance this is, and why a drag on it has nowhere to land. No
-            span line follows: the sentence already carries the date. */}
+        {/* Which appearance this is. No span line follows: the sentence has the date. */}
         <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--fg-2)" }} data-testid="calendar.occurrence.why">
           {t("calendar.occurrence.thisIsOne", { date: occurrence.refusal.occurrenceDate })}
         </p>
@@ -1426,8 +1428,7 @@ function CalendarOccurrenceDialog({
             {t("calendar.occurrence.addOneOff")}
           </Button>
         </div>
-        {/* "Only this day changes" is the whole difference between this write and
-            editing the series. */}
+        {/* "Only this day changes" is what separates this write from editing the series. */}
         <div
           style={{
             display: "flex",

@@ -371,6 +371,41 @@ describe("dragging an occurrence of a series", () => {
     cleanup();
   });
 
+  it("opens clean when an earlier surface was refused", async () => {
+    rangeRows = [projected];
+    const { host, cleanup } = await renderPane(
+      <CalendarPane paneId="pane-1" item={calendarItem("month")} initialAnchor={{ year: 2026, month: 11, day: 5 }} />,
+    );
+    const chip = host.querySelector('[data-testid="calendar.row"]');
+    await act(async () => {
+      chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    // Refuse a write from this dialog, then dismiss it: the reason belongs to the
+    // dialog that was open, not to the next one.
+    refuseWith = Object.assign(new Error("base mismatch"), { kind: "BaseMismatch" });
+    await act(async () => {
+      host.querySelector<HTMLElement>('[data-testid="calendar.occurrence.skip"]')!.click();
+    });
+    await vi.waitFor(() =>
+      expect(host.querySelector('[data-testid="calendar.writeRefused"]')).not.toBeNull(),
+    );
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(host.querySelector('[data-testid="calendar.occurrenceRefused"]')).toBeNull();
+
+    refuseWith = null;
+    await act(async () => {
+      chip!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    const dialog = host.querySelector('[data-testid="calendar.occurrenceRefused"]')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.querySelector('[data-testid="calendar.writeRefused"]')).toBeNull();
+    expect(host.querySelectorAll('[data-testid="calendar.writeRefused"]').length).toBe(0);
+    cleanup();
+  });
+
   it("dismisses on Escape", async () => {
     rangeRows = [projected];
     const { host, cleanup } = await renderPane(
