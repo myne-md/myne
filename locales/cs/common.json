@@ -3504,10 +3504,7 @@
         "theme": "Motiv a barva zvýraznění",
         "sidebar": "V postranním panelu",
         "customisation": "Přizpůsobení"
-      },
-      "homeZoneLabel": "Domovské časové pásmo",
-      "homeZoneHelper": "Zobrazuje se vedle času události jako druhé hodiny. Toto zařízení je v pásmu {zone}. Nic z toho se nezapisuje do vašich poznámek.",
-      "homeZoneUnknown": "To není časové pásmo, které toto zařízení zná, takže se druhé hodiny nezobrazují."
+      }
     },
     "archive": {
       "helper": "Umožní přesouvat poznámky do archivu mimo hlavní seznam. Vypnutím se každá archivovaná poznámka obnoví do své složky, každá archivovaná složka se z archivu vyjme a ovládací prvky archivu se skryjí. Platí pro celý trezor, na všech zařízeních.",
@@ -4465,8 +4462,6 @@
       "time12": "12hodinový",
       "zoneLabel": "Časové pásmo",
       "zoneHelper": "Pásmo, které určuje, co se počítá jako dnešek, a tím i to, kterou poznámku otevřou vaše denní, týdenní a měsíční poznámky. Nechte prázdné, chcete-li se řídit tímto zařízením. Volba se ustaluje zvlášť na každém zařízení: žádné jiné ji nepřepíše, takže tímto nastavením se toto zařízení může ocitnout v jiném dni než vaše ostatní. Časy, které napíšete do poznámky, se nikdy nemění; 09:00 zůstane všude 09:00.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne toto časové pásmo nezná. Použijte název jako Europe/Berlin.",
       "errorSave": "Toto nastavení se nepodařilo uložit.",
       "zoneInline": "Které pásmo určuje, co se počítá jako dnešek, a tím i to, kterou poznámku otevřou vaše denní, týdenní a měsíční poznámky."
     },

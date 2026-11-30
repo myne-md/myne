@@ -3262,10 +3262,7 @@
         "theme": "Tema dan aksen",
         "sidebar": "Di bilah sisi",
         "customisation": "Kustomisasi"
-      },
-      "homeZoneLabel": "Zona waktu asal",
-      "homeZoneHelper": "Ditampilkan di samping waktu acara, sebagai jam kedua. Perangkat ini berada di {zone}. Tidak ada yang di sini ditulis ke dalam catatan Anda.",
-      "homeZoneUnknown": "Itu bukan zona waktu yang dikenali perangkat ini, jadi tidak ada jam kedua yang ditampilkan."
+      }
     },
     "archive": {
       "helper": "Izinkan catatan dipindahkan ke Arsip, terpisah dari daftar utama. Mematikan ini akan mengembalikan setiap catatan yang diarsipkan ke foldernya, membatalkan pengarsipan setiap folder yang diarsipkan, dan menyembunyikan kontrol arsip. Ini berlaku untuk seluruh brankas, di semua perangkat.",
@@ -4189,8 +4186,6 @@
       "time12": "12 jam",
       "zoneLabel": "Zona waktu",
       "zoneHelper": "Biarkan kosong untuk mengikuti perangkat ini. Pilihan ini berlaku per perangkat: tidak ada perangkat lain yang menimpanya, jadi penyetelan di sini dapat membuat perangkat ini berada di hari yang berbeda dari perangkat Anda yang lain. Waktu yang Anda tulis di dalam catatan tidak pernah diubah; 09:00 tetap 09:00 di mana pun.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne tidak mengenali zona waktu itu. Gunakan nama seperti Europe/Berlin.",
       "errorSave": "Tidak dapat menyimpan pengaturan itu.",
       "zoneInline": "Zona mana yang menentukan apa yang dihitung sebagai hari ini, dan karenanya catatan mana yang dibuka oleh catatan harian, mingguan, dan bulanan Anda."
     },

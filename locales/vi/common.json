@@ -3262,10 +3262,7 @@
         "theme": "Giao diện và màu nhấn",
         "sidebar": "Trong thanh bên",
         "customisation": "Tùy chỉnh"
-      },
-      "homeZoneLabel": "Múi giờ chính",
-      "homeZoneHelper": "Hiện bên cạnh giờ của sự kiện, như một chiếc đồng hồ thứ hai. Thiết bị này ở {zone}. Không có gì ở đây được ghi vào ghi chú của bạn.",
-      "homeZoneUnknown": "Đó không phải múi giờ mà thiết bị này nhận ra, nên không hiện đồng hồ thứ hai."
+      }
     },
     "archive": {
       "helper": "Cho phép chuyển ghi chú vào mục Lưu trữ, giữ chúng ngoài danh sách chính. Tắt tùy chọn này sẽ khôi phục mọi ghi chú đã lưu trữ về thư mục của nó, bỏ lưu trữ mọi thư mục đã lưu trữ, và ẩn các nút điều khiển lưu trữ. Áp dụng cho toàn bộ kho, trên mọi thiết bị.",
@@ -4189,8 +4186,6 @@
       "time12": "12 giờ",
       "zoneLabel": "Múi giờ",
       "zoneHelper": "Để trống để theo thiết bị này. Lựa chọn này được giữ riêng cho từng thiết bị: không thiết bị nào khác ghi đè lên nó, nên một thiết lập riêng có thể đặt thiết bị này ở một ngày khác với các thiết bị còn lại của bạn. Giờ bạn viết trong ghi chú không bao giờ bị đổi; 09:00 vẫn là 09:00 ở mọi nơi.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne không biết múi giờ đó. Hãy dùng một tên như Europe/Berlin.",
       "errorSave": "Không thể lưu cài đặt đó.",
       "zoneInline": "Múi giờ quyết định ngày nào được tính là hôm nay, và do đó ghi chú hằng ngày, hằng tuần và hằng tháng của bạn mở ra ghi chú nào."
     },

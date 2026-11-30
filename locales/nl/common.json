@@ -3262,10 +3262,7 @@
         "theme": "Thema en accent",
         "sidebar": "In de zijbalk",
         "customisation": "Aanpassing"
-      },
-      "homeZoneLabel": "Thuis-tijdzone",
-      "homeZoneHelper": "Wordt naast de tijd van een gebeurtenis getoond, als tweede klok. Dit apparaat staat in {zone}. Niets hiervan wordt in je notities geschreven.",
-      "homeZoneUnknown": "Dat is geen tijdzone die dit apparaat herkent, dus er wordt geen tweede klok getoond."
+      }
     },
     "archive": {
       "helper": "Laat notities naar een archief verplaatsen, buiten de hoofdlijst gehouden. Dit uitschakelen herstelt elke gearchiveerde notitie naar zijn map, dearchiveert elke gearchiveerde map en verbergt de archiefknoppen. Het geldt voor de hele kluis, op elk apparaat.",
@@ -4189,8 +4186,6 @@
       "time12": "12-uurs",
       "zoneLabel": "Tijdzone",
       "zoneHelper": "Laat leeg om dit apparaat te volgen. De keuze geldt per apparaat: geen enkel ander apparaat overschrijft hem, dus een afwijkende instelling kan dit apparaat op een andere dag zetten dan je andere apparaten. Tijden die je in een notitie schrijft, worden nooit gewijzigd; 09:00 blijft overal 09:00.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne kent die tijdzone niet. Gebruik een naam als Europe/Berlin.",
       "errorSave": "Kon die instelling niet opslaan.",
       "zoneInline": "Welke zone bepaalt wat als vandaag telt, en dus welke notitie je dagelijkse, wekelijkse en maandelijkse notities openen."
     },

@@ -3262,10 +3262,7 @@
         "theme": "Mandhari na rangi ya msisitizo",
         "sidebar": "Kwenye upau wa kando",
         "customisation": "Ubinafsishaji"
-      },
-      "homeZoneLabel": "Eneo la saa la nyumbani",
-      "homeZoneHelper": "Huonyeshwa kando ya saa ya tukio, kama saa ya pili. Kifaa hiki kiko {zone}. Hakuna chochote hapa kinachoandikwa kwenye madokezo yako.",
-      "homeZoneUnknown": "Hilo si eneo la saa ambalo kifaa hiki linatambua, hivyo hakuna saa ya pili inayoonyeshwa."
+      }
     },
     "archive": {
       "helper": "Ruhusu madokezo kuhamishiwa kwenye Kumbukumbu, yakiwa nje ya orodha kuu. Kuzima hii kunarudisha kila dokezo lililowekwa kwenye kumbukumbu kwenye folda yake, kunaondoa kila folda iliyowekwa kwenye kumbukumbu kutoka humo, na kuficha vidhibiti vya kumbukumbu. Inahusu kasha zima, kwenye kila kifaa.",
@@ -4189,8 +4186,6 @@
       "time12": "Saa 12",
       "zoneLabel": "Eneo la saa",
       "zoneHelper": "Acha wazi ili kufuata kifaa hiki. Chaguo hili hukaa kwa kila kifaa peke yake: hakuna kifaa kingine kinachoandika juu yake, hivyo kubadilisha hapa kunaweza kuweka kifaa hiki kwenye siku tofauti na vifaa vyako vingine. Saa unazoandika ndani ya dokezo hazibadilishwi kamwe; 09:00 inabaki 09:00 kila mahali.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne haitambui eneo hilo la saa. Tumia jina kama Europe/Berlin.",
       "errorSave": "Imeshindwa kuhifadhi mpangilio huo.",
       "zoneInline": "Ni eneo lipi linaloamua kinachohesabiwa kuwa leo, na hivyo ni dokezo lipi linalofunguliwa kwa madokezo yako ya kila siku, kila wiki na kila mwezi."
     },

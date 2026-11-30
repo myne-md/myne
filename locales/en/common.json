@@ -2350,10 +2350,7 @@
         "theme": "Theme and accent",
         "sidebar": "In the sidebar",
         "customisation": "Customisation"
-      },
-      "homeZoneLabel": "Home time zone",
-      "homeZoneHelper": "Shown beside an event's time, as a second clock. This device is in {zone}. Nothing here is written into your notes.",
-      "homeZoneUnknown": "That is not a time zone this device recognises, so no second clock is shown."
+      }
     },
     "archive": {
       "helper": "Let notes be moved to an Archive, kept out of the main list. Turning this off restores every archived note to its folder, un-archives every archived folder, and hides the archive controls. It applies to the whole vault, on every device.",
@@ -3418,10 +3415,10 @@
       "time24": "24-hour",
       "time12": "12-hour",
       "zoneLabel": "Time zone",
-      "zoneInline": "Which zone decides what counts as today, and so which note your daily, weekly and monthly notes open.",
+      "zoneDevice": "This device ({{zone}})",
+      "zoneSearchPlaceholder": "Search a city or an offset",
+      "zoneInline": "Which zone decides what counts as today, so which daily note opens, and which clock the calendar counts its hours in.",
       "zoneHelper": "Leave empty to follow this device. The choice settles per device: no other device overwrites it, so an override can put this device on a different day from your others. Times you write in a note are never changed; 09:00 stays 09:00 everywhere.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne doesn't know that time zone. Use a name like Europe/Berlin.",
       "errorSave": "Couldn't save that setting."
     },
     "calendar": {
@@ -5364,7 +5361,8 @@
       "start-missing": "That note no longer carries a start time, so it is not on the calendar.",
       "base-mismatch": "The note changed while the calendar was writing. Nothing was overwritten."
     },
-    "close": "Close the calendar"
+    "close": "Close the calendar",
+    "axisZones": "{{zone}} · this device: {{device}}"
   },
   "photoNote": {
     "commitNew": "Create note",

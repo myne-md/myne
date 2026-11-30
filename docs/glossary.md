@@ -2196,11 +2196,11 @@ A [remote AI provider](#remote-ai-provider) declining a request under **its own*
 
 Used in: `decisions.md` 2026-08-15; myne-md/myne#466
 
-### **home zone** &nbsp; 📦 *Product*
+### **second clock** &nbsp; 📦 *Product*
 
-The time zone a reader calls home, set once per device, whose clock is shown beside an [event note](#event-note)'s own time ("09:00 · 06:00"). It is a DEVICE-LOCAL preference held in `localStorage` (like the accent colour and the display language), never written into a note, so a vault that exports as plaintext still says `start: 2026-11-05 09:00` and nothing about where its owner lives. A value `Intl` cannot resolve is cleared rather than stored, because a stored zone that resolves to nothing shows no second clock at all and reads as a bug rather than as a setting. It does not make an event keep an absolute moment: that needs a zone on the note itself, which `spec/markdown-dialect.md` §3.10.2 refuses (`decisions/storage/0797`).
+The device's own clock, printed under every hour of the [calendar](#event-note) axis when this device is in a different time zone from the one the reader chose. The choice itself is the display **time zone**, a preference in the encrypted `vault.prefs` blob that decides what counts as today and which zone the axis counts its hours in; a zone is never written into a note, so a vault that exports as plaintext still says `start: 2026-11-05 09:00` and nothing about where its owner lives. Both readings come from `Intl` in the WebView that draws them, so no zone table ships and a daylight-saving change moves the labels by itself. The two agree often enough that the second line is simply absent then. It does not make an event keep an absolute moment: that needs a zone on the note itself, which `spec/markdown-dialect.md` §3.10.2 refuses (`decisions/storage/0806`, superseding `0797`).
 
-Used in: `decisions/storage/0797`; `myne-md/myne#1037`
+Used in: `decisions/storage/0806`; `myne-md/myne#1037`, myne-md/myne#79
 
 ### **projected occurrence** &nbsp; 📦 *Product*
 
