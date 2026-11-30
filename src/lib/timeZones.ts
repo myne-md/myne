@@ -5,16 +5,13 @@
 // behind it:
 //
 // 1. **No zone table ships.** `Intl.supportedValuesOf("timeZone")` and
-//    `Intl.DateTimeFormat` answer from the host's own ICU data, in the same
-//    WebView that renders the calendar. The list and every offset are therefore
-//    right for the runtime drawing them, and DST is right by construction
-//    because a formatter applies the offset in force at that instant rather than
-//    the one in force today (`decisions/editor/0793`).
-// 2. **A zone never reaches a note.** The value here is a display choice kept in
-//    the encrypted prefs blob (`prefs.timezone`), so a vault that exports as
-//    plaintext still says "09:00" and nothing about where anybody lives.
-//    `decisions/storage/0797` is the record; `0806` moved the store behind it
-//    from a device-local one to this pref, so a phone receives it too.
+//    `Intl.DateTimeFormat` answer from the host's own ICU data, so the list and
+//    every offset are right for the runtime drawing them, and DST is right by
+//    construction (`decisions/editor/0793`).
+// 2. **A zone never reaches a note.** The value is a display choice kept in the
+//    encrypted prefs blob (`prefs.timezone`), so a vault that exports as plaintext
+//    still says "09:00" and nothing about where anybody lives (`0806`, and `0797`
+//    before it moved the store here so a phone receives the choice too).
 // 3. **Two clocks, one axis.** The hour gutter prints the chosen zone's hour
 //    and, under it, what the device's clock reads at that same instant. When the
 //    two are the same zone there is no second label: one fact, stated once.
@@ -63,16 +60,24 @@ export function offsetLabel(minutes: number): string {
  * would be a second source of truth with an annual failure date.
  */
 function zoneOffsetMinutes(zone: string, epochMs: number): number {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: zone,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).formatToParts(epochMs);
+  if (Number.isNaN(epochMs)) return Number.NaN;
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).formatToParts(epochMs);
+  } catch {
+    // An id this runtime cannot resolve (`protocol.md` §9.5.2 decodes it as unset,
+    // and another device's ICU may know a zone this one does not). NaN, not a throw.
+    return Number.NaN;
+  }
   const pick = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? "NaN");
   const asUtc = Date.UTC(pick("year"), pick("month") - 1, pick("day"), pick("hour"), pick("minute"), pick("second"));
   return Math.round((asUtc - epochMs) / 60_000);
@@ -118,7 +123,11 @@ function epochOfWallClock(day: string, hour: number, zone: string): number {
  * what a reader is looking for; the identifier stays searchable behind it.
  */
 export function zoneLabel(zone: string, now: Date = new Date()): string {
-  return `${offsetLabel(zoneOffsetMinutes(zone, now.getTime()))} · ${cityOf(zone)}`;
+  const offset = zoneOffsetMinutes(zone, now.getTime());
+  // No offset to state, so the identifier stands alone rather than the row
+  // throwing: the setting can hold a zone this runtime does not know.
+  if (Number.isNaN(offset)) return cityOf(zone);
+  return `${offsetLabel(offset)} · ${cityOf(zone)}`;
 }
 
 /** One row of the picker. `value` is the IANA identifier, `""` the device. */

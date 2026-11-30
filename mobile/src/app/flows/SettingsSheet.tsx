@@ -632,7 +632,10 @@ function DateTimeBlock({
             carry roles a button primitive does not. Geometry is `SELECT_STYLE`. */}
         <button
           type="button"
-          onClick={() => setZoneOpen((open) => !open)}
+          onClick={() => {
+            setZoneFailed(false);
+            setZoneOpen((open) => !open);
+          }}
           aria-expanded={zoneOpen}
           aria-haspopup="listbox"
           aria-label={t("settings.dateTime.zoneLabel")}
@@ -670,6 +673,8 @@ function DateTimeBlock({
                   onClick={() => {
                     setZoneOpen(false);
                     setZoneQuery("");
+                    // Cleared before the write: a retry must not wear the last refusal.
+                    setZoneFailed(false);
                     onZone(choice.value === "" ? null : choice.value, () => setZoneFailed(true));
                   }}
                   data-testid={`settings.dateTime.zone-option.${index}`}

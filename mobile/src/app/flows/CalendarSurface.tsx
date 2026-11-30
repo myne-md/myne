@@ -33,6 +33,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { parseCivilDate, weekdayOf } from "@myne/dialect-civil-date";
+import { DEFAULT_DISPLAY, todayIn } from "@myne/editor/host/lib/datetimeFormat";
 import { Button, Segmented, Sheet, Spinner, TextField } from "../../components";
 import { vaultIndicesCalendarRange } from "../../lib/calendar";
 import {
@@ -79,10 +80,10 @@ const EVENT_IO = {
   writeNote: (id: string, body: string, base: string) => noteUpdate(id, body, base),
 };
 
-/** Today, as the civil date the calendar speaks. */
-function todayCivil(): CivilDate {
-  const now = new Date();
-  return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() } as CivilDate;
+/** Today in the reader's chosen zone: the axis prints that zone's clocks (0806). */
+function todayCivil(zone: string | null): CivilDate {
+  const day = todayIn({ ...DEFAULT_DISPLAY, timeZone: zone });
+  return (parseCivilDate(day) ?? { year: 1970, month: 1, day: 1 }) as CivilDate;
 }
 
 /**
@@ -128,7 +129,7 @@ export function CalendarSurface({
   // Which layout this surface is drawn in decides whether it is an overlay or a
   // column; see the root's style comment.
   const [view, setView] = useState<ViewName>("month");
-  const [anchor, setAnchor] = useState<CivilDate>(todayCivil);
+  const [anchor, setAnchor] = useState<CivilDate>(() => todayCivil(null));
   const [selected, setSelected] = useState<string | null>(null);
   const [rows, setRows] = useState<readonly CalendarRow[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -149,6 +150,18 @@ export function CalendarSurface({
   // command, so this is a read of the vault's own settings and not a copy of them.
   const { prefs } = usePrefs();
   const calendarSettings = prefs.calendar_settings ?? {};
+
+  // The pref resolves after the first render: move the anchor once, and only while it
+  // is still the day it started on.
+  const zonePref = prefs.timezone ?? null;
+  useEffect(() => {
+    const deviceDay = todayCivil(null);
+    setAnchor((current) =>
+      current.year === deviceDay.year && current.month === deviceDay.month && current.day === deviceDay.day
+        ? todayCivil(zonePref)
+        : current,
+    );
+  }, [zonePref]);
 
   const load = useCallback(() => {
     const window = windowForView(view, anchor, 0);
@@ -406,10 +419,8 @@ export function CalendarSurface({
       gridTemplateColumns: `var(--space-7) repeat(${Math.max(cells.length, 1)}, minmax(0, 1fr))`,
     };
     const band = cells.some((cell) => cell.rows.some((row) => rowHour(row) === null));
-    // Two clocks per hour (`decisions/storage/0806`): the reader's zone names the
-    // axis and the device's own time sits under it, so a phone that travelled is
-    // read without arithmetic. All null when the zones agree, which is the common
-    // case, and the gutter is then exactly what it always was.
+    // Two clocks per hour (`decisions/storage/0806`): the reader's zone names the axis,
+    // the device's time sits under it, and both are null when the zones agree.
     const deviceClocks = axisDeviceClocks(cells[0]?.date ?? anchor, prefs.timezone ?? "", deviceZone());
     return (
       <div className="myne-calendar__timegrid" style={{ flex: "1 1 auto", minHeight: 0 }}>
@@ -557,7 +568,7 @@ export function CalendarSurface({
           ›
         </Button>
         <span style={{ flex: "1 1 auto" }} />
-        <Button variant="ghost" full={false} {...tappable} data-testid="calendar.today" onClick={() => setAnchor(todayCivil())}>
+        <Button variant="ghost" full={false} {...tappable} data-testid="calendar.today" onClick={() => setAnchor(todayCivil(prefs.timezone ?? null))}>
           {t("common.today")}
         </Button>
       </div>
