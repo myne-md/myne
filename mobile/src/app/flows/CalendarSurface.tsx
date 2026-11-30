@@ -33,7 +33,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { parseCivilDate, weekdayOf } from "@myne/dialect-civil-date";
-import { DEFAULT_DISPLAY, todayIn } from "@myne/editor/host/lib/datetimeFormat";
+import { DEFAULT_DISPLAY, isSupportedTimeZone, todayIn } from "@myne/editor/host/lib/datetimeFormat";
 import { Button, Segmented, Sheet, Spinner, TextField } from "../../components";
 import { vaultIndicesCalendarRange } from "../../lib/calendar";
 import {
@@ -80,9 +80,10 @@ const EVENT_IO = {
   writeNote: (id: string, body: string, base: string) => noteUpdate(id, body, base),
 };
 
-/** Today in the reader's chosen zone: the axis prints that zone's clocks (0806). */
+/** Today in the reader's zone (0806); an unresolvable id is the device day (§9.5.2). */
 function todayCivil(zone: string | null): CivilDate {
-  const day = todayIn({ ...DEFAULT_DISPLAY, timeZone: zone });
+  const usable = zone !== null && isSupportedTimeZone(zone) ? zone : null;
+  const day = todayIn({ ...DEFAULT_DISPLAY, timeZone: usable });
   return (parseCivilDate(day) ?? { year: 1970, month: 1, day: 1 }) as CivilDate;
 }
 
