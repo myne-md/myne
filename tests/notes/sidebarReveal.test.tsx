@@ -34,6 +34,10 @@ import {
   useRevealSelectedNote,
 } from "../../src/notes/components/NoteList";
 import type { VisibleRow } from "../../src/notes/components/folderTreeRows";
+import {
+  noteRowDomId,
+  type NoteRowSection,
+} from "../../src/notes/components/NoteRow";
 
 afterEach(cleanup);
 
@@ -243,44 +247,61 @@ describe("useRevealSelectedNote: when the sidebar owes a reveal", () => {
 });
 
 describe("focusIsOnNoteRow: the predicate the guard is made of", () => {
-  /** The two rows the sidebar can produce for one note: the tree copy the guard
-   *  asks about, and the earlier Favorites copy it must never answer for. */
-  function renderRows(noteId: string) {
+  /**
+   * The rows the sidebar can produce for one note, built with the SAME id
+   * helper production uses: a pinned note has a Favorites copy AND a tree copy,
+   * and the reveal scrolls the tree one. `section` is what each case renders, so
+   * a case can leave the tree row absent, which is the shape a predicate falling
+   * back to the Favorites row would get wrong.
+   */
+  function renderRows(
+    noteId: string,
+    sections: readonly NoteRowSection[],
+    extraNoteIds: readonly string[] = [],
+  ): () => void {
     const host = document.createElement("div");
-    host.innerHTML =
-      `<div id="note-row-fav-${noteId}" tabindex="-1"></div>` +
-      `<div id="note-row-tree-${noteId}" tabindex="-1"></div>` +
-      `<div id="note-row-tree-other" tabindex="-1"></div>`;
+    const ids = [
+      ...sections.map((section) => noteRowDomId(noteId, section)),
+      ...extraNoteIds.map((id) => noteRowDomId(id, "tree")),
+    ];
+    host.innerHTML = ids.map((id) => `<div id="${id}" tabindex="-1"></div>`).join("");
     document.body.appendChild(host);
     return () => host.remove();
   }
 
+  function focus(id: string): void {
+    const row = document.getElementById(id);
+    expect(row).not.toBeNull();
+    (row as HTMLElement).focus();
+  }
+
   it("is true only when the selected note's tree row has focus", () => {
-    const cleanup = renderRows("n1");
-    const treeRow = document.getElementById("note-row-tree-n1") as HTMLElement;
-    treeRow.focus();
+    const cleanup = renderRows("n1", ["favorites", "tree"]);
+    focus(noteRowDomId("n1", "tree"));
     expect(focusIsOnNoteRow("n1", document)).toBe(true);
     cleanup();
   });
 
-  it("is false when a different note's row has focus", () => {
+  it("is false when a different note's tree row has focus", () => {
     // The Home/End shape: the selection moved, focus did not.
-    const cleanup = renderRows("n1");
-    (document.getElementById("note-row-tree-other") as HTMLElement).focus();
+    const cleanup = renderRows("n1", ["tree"], ["n2"]);
+    focus(noteRowDomId("n2", "tree"));
     expect(focusIsOnNoteRow("n1", document)).toBe(false);
     cleanup();
   });
 
-  it("is false when the Favorites copy has focus", () => {
-    // A pinned note has two rows; the tree copy is the one the reveal scrolls.
-    const cleanup = renderRows("n1");
-    (document.getElementById("note-row-fav-n1") as HTMLElement).focus();
+  it("is false when only the Favorites copy exists and has focus", () => {
+    // A pinned note in a folded folder: no tree row is rendered, so the reveal
+    // must still run rather than being suppressed by the other copy of the row.
+    const cleanup = renderRows("n1", ["favorites"]);
+    focus(noteRowDomId("n1", "favorites"));
     expect(focusIsOnNoteRow("n1", document)).toBe(false);
     cleanup();
   });
 
   it("is false with no selection and with no row for it", () => {
-    const cleanup = renderRows("n1");
+    const cleanup = renderRows("n1", ["tree"]);
+    focus(noteRowDomId("n1", "tree"));
     expect(focusIsOnNoteRow(null, document)).toBe(false);
     expect(focusIsOnNoteRow("gone", document)).toBe(false);
     cleanup();
