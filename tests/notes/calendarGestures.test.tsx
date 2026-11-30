@@ -321,6 +321,10 @@ describe("dragging an event's body", () => {
     pointer(window, "pointerup", 600);
 
     expect(written).toHaveLength(0);
+    // And the gesture's own release does not dismiss the dialog it just opened:
+    // the dialog covers the pointer at this point, and a backdrop click is a
+    // dismissal route.
+    expect(host.querySelector('[data-testid="calendar.occurrenceRefused"]')).not.toBeNull();
     cleanup();
   });
 });
