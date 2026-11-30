@@ -27,7 +27,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -122,7 +121,7 @@ import { dayLabel, monthLabel, shortDayLabel } from "../calendar/format";
 import { useLiveVaultTasks, type VaultTask } from "../taskIndex";
 import { skipOccurrence } from "../calendar/skipWrite";
 import { overrideOccurrence } from "../calendar/overrideWrite";
-import { homeClockFor, readHomeZone, subscribeHomeZone } from "../../lib/homeZone";
+import { axisDeviceClocks, cityOf, deviceZone } from "../../lib/timeZones";
 
 /** A row the pane draws: an event's occurrence, or a due-bearing task. */
 type DisplayRow = CalendarRow & { readonly task?: VaultTask };
@@ -554,14 +553,6 @@ export function CalendarPane({
     }
   }, [view, anchor, t, locale]);
 
-  // The preference lives in `localStorage` and Settings writes it from another screen,
-  // so the calendar SUBSCRIBES: reading it once during render left an open calendar on
-  // one clock until something unrelated forced a re-render, which is what made the
-  // second clock look like a feature that does nothing.
-  const homeZone = useSyncExternalStore(subscribeHomeZone, readHomeZone);
-  const homeFor = (row: DisplayRow) =>
-    row.allDay ? null : homeClockFor(row.start.replace(" ", "T"), homeZone);
-
   const chip = (row: DisplayRow, showTime: boolean, showGrip = showTime, dragToMove = true) => (
     <Button
       key={`${row.noteId}-${row.start}`}
@@ -629,24 +620,6 @@ export function CalendarPane({
           {row.allDay ? t("calendar.allDay") : formatWallClockTime(row.start.slice(11), display)}
         </span>
       )}
-      {/* The second clock (decisions/storage/0797): the note's time is a wall clock
-          and stays one, so this is an addition to the READING and nothing stored.
-          Its OWN line rather than a suffix on the clock: a block in a week column is
-          narrow enough to cut "09:00 · 17:00" mid-string, and a reading nobody can
-          finish is a reading that is not there. `homeClockFor` answers null when the
-          preference is unset or is the device's own zone, so the common case costs
-          the row nothing. */}
-      {showTime &&
-        (() => {
-          const home = homeFor(row);
-          if (home === null) return null;
-          const day = home.dayOffset === 0 ? "" : home.dayOffset > 0 ? "+1" : "-1";
-          return (
-            <span className="myne-calendar__home" data-testid="calendar.row.home-clock">
-              {`${home.time}${day}`}
-            </span>
-          );
-        })()}
       <span className="myne-calendar__title">{row.title ?? t("calendar.untitled")}</span>
       {row.task !== undefined && <Icon name="check" size={10} />}
       {row.occurrenceOf !== null && <Icon name="rotate-ccw" size={10} />}
@@ -871,6 +844,7 @@ export function CalendarPane({
     };
     const band = cells.some((cell) => cell.rows.some((row) => rowHour(row) === null));
     const nowMinute = minuteOfDay(now.slice(0, 16).replace("T", " "));
+    const secondaryClocks = axisDeviceClocks(cells[0]?.date ?? anchor, zone ?? "", deviceZone());
     return (
       <div className="myne-calendar__timegrid">
         <div className="myne-calendar__days" style={gridStyle}>
@@ -892,12 +866,34 @@ export function CalendarPane({
           </div>
         )}
         <div className="myne-calendar__hours" style={gridStyle} ref={hoursRef} data-testid="calendar.hours">
-          <div className="myne-calendar__labels" aria-hidden="true">
-            {HOURS.map((hour) => (
-              <span key={hour} className="myne-calendar__hourlabel">
-                {formatWallClockTime(hourValue(hour), display)}
-              </span>
-            ))}
+          {/* Two clocks per hour, as a two-zone week view is read everywhere else:
+              the reader's zone names the axis and the DEVICE's time sits under it,
+              so a travelling reader converts by glance instead of by arithmetic.
+              One axis serves every column, so the whole gutter is derived from the
+              leftmost day; `axisDeviceClocks` answers null all the way down when
+              the two zones agree, which is the common case and costs it nothing. */}
+          <div
+            className="myne-calendar__labels"
+            aria-hidden="true"
+            title={
+              secondaryClocks.some((clock) => clock !== null)
+                ? t("calendar.axisZones", { zone: cityOf(zone ?? ""), device: cityOf(deviceZone()) })
+                : undefined
+            }
+          >
+            {HOURS.map((hour) => {
+              const deviceClock = secondaryClocks[hour] ?? null;
+              return (
+                <span key={hour} className="myne-calendar__hourlabel" data-device={deviceClock !== null ? "true" : undefined}>
+                  <span className="myne-calendar__hourlabel-own">{formatWallClockTime(hourValue(hour), display)}</span>
+                  {deviceClock !== null && (
+                    <span className="myne-calendar__hourlabel-device">
+                      {formatWallClockTime(deviceClock, display)}
+                    </span>
+                  )}
+                </span>
+              );
+            })}
           </div>
           {cells.map((cell) => (
             <div

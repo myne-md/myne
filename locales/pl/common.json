@@ -3504,10 +3504,7 @@
         "theme": "Motyw i akcent",
         "sidebar": "Na pasku bocznym",
         "customisation": "Dostosowywanie"
-      },
-      "homeZoneLabel": "Twoja strefa czasowa",
-      "homeZoneHelper": "Pokazywana obok godziny wydarzenia jako drugi zegar. To urządzenie jest w {zone}. Nic tutaj nie jest zapisywane w Twoich notatkach.",
-      "homeZoneUnknown": "To nie jest strefa czasowa rozpoznawana przez to urządzenie, więc drugi zegar nie jest pokazywany."
+      }
     },
     "archive": {
       "helper": "Pozwól na przenoszenie notatek do Archiwum, poza główną listę. Wyłączenie tej opcji przywraca każdą zarchiwizowaną notatkę do jej folderu, cofa archiwizację każdego zarchiwizowanego folderu i ukrywa elementy sterujące archiwum. Dotyczy całego skarbca, na każdym urządzeniu.",
@@ -4465,8 +4462,6 @@
       "time12": "12-godzinny",
       "zoneLabel": "Strefa czasowa",
       "zoneHelper": "Zostaw puste, aby korzystać z ustawień tego urządzenia. Wybór ustala się osobno na każdym urządzeniu: żadne inne urządzenie go nie nadpisze, więc ustawienie własnej strefy może sprawić, że to urządzenie będzie miało inny dzień niż pozostałe. Godziny wpisane w notatce nigdy się nie zmieniają; 09:00 wszędzie pozostaje 09:00.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne nie zna tej strefy czasowej. Użyj nazwy takiej jak Europe/Berlin.",
       "errorSave": "Nie udało się zapisać tego ustawienia.",
       "zoneInline": "Która strefa decyduje o tym, co liczy się jako dzisiaj, a więc którą notatkę otwierają Twoje notatki dzienne, tygodniowe i miesięczne."
     },

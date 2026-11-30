@@ -3383,10 +3383,7 @@
         "theme": "Temă și culoare de accent",
         "sidebar": "În bara laterală",
         "customisation": "Personalizare"
-      },
-      "homeZoneLabel": "Fusul orar de acasă",
-      "homeZoneHelper": "Afișat lângă ora unui eveniment, ca un al doilea ceas. Acest dispozitiv este în {zone}. Nimic de aici nu se scrie în notele tale.",
-      "homeZoneUnknown": "Acesta nu este un fus orar pe care acest dispozitiv îl recunoaște, așa că nu se afișează un al doilea ceas."
+      }
     },
     "archive": {
       "helper": "Permite mutarea notelor într-o Arhivă, ținută în afara listei principale. Dezactivarea acestei opțiuni readuce fiecare notă arhivată în folderul ei, dezarhivează fiecare folder arhivat și ascunde controalele arhivei. Se aplică întregului seif, pe fiecare dispozitiv.",
@@ -4327,8 +4324,6 @@
       "time12": "12 ore",
       "zoneLabel": "Fus orar",
       "zoneHelper": "Lasă gol pentru a urma acest dispozitiv. Alegerea se stabilește per dispozitiv: niciun alt dispozitiv nu o suprascrie, așa că o astfel de setare poate pune acest dispozitiv într-o zi diferită față de celelalte. Orele pe care le scrii într-o notă nu sunt niciodată modificate; 09:00 rămâne 09:00 peste tot.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne nu cunoaște acel fus orar. Folosește un nume precum Europe/Berlin.",
       "errorSave": "Acea setare nu a putut fi salvată.",
       "zoneInline": "Ce fus orar decide ce înseamnă „astăzi” și, prin urmare, ce notă deschid notele tale zilnice, săptămânale și lunare."
     },

@@ -62,7 +62,7 @@ import { EventComposerSheet } from "./EventComposerSheet";
 import { skipOccurrence } from "@myne/calendar-skip";
 import { overrideOccurrence } from "@myne/calendar-override";
 import { noteRead, noteUpdate } from "../../lib/notes";
-import { homeClockFor } from "@myne/home-zone";
+import { axisDeviceClocks, deviceZone } from "@myne/time-zones";
 import { usePrefs } from "../../lib/use-prefs";
 
 type ViewName = "month" | "week" | "day";
@@ -78,21 +78,6 @@ const EVENT_IO = {
   readNote: noteRead,
   writeNote: (id: string, body: string, base: string) => noteUpdate(id, body, base),
 };
-
-/**
- * The second clock (`decisions/storage/0797`), beside a row's own time.
- *
- * A phone is the device that travels, so this is where the feature earns its keep:
- * "09:00 · evde 06:00" is the difference between a meeting that reads as a mistake
- * and one that reads as an early start. Empty string when there is nothing to add,
- * so a reader with no home zone sees exactly what it saw before.
- */
-function secondClock(start: string): string {
-  const home = homeClockFor(start.replace(" ", "T"));
-  if (home === null) return "";
-  const day = home.dayOffset === 0 ? "" : home.dayOffset > 0 ? "+1" : "-1";
-  return `  ·  ${home.time}${day}`;
-}
 
 /** Today, as the civil date the calendar speaks. */
 function todayCivil(): CivilDate {
@@ -368,11 +353,6 @@ export function CalendarSurface({
           {row.allDay ? t("calendar.allDay") : row.start.slice(11, 16)}
         </span>
       )}
-      {showTime && secondClock(row.start) !== "" && (
-        <span className="myne-calendar__home" data-testid="calendar.row.home-clock">
-          {secondClock(row.start).replace(/^\s*·\s*/, "")}
-        </span>
-      )}
       <span className="myne-calendar__title">{row.title || t("calendar.untitled")}</span>
     </div>
   );
@@ -426,6 +406,11 @@ export function CalendarSurface({
       gridTemplateColumns: `var(--space-7) repeat(${Math.max(cells.length, 1)}, minmax(0, 1fr))`,
     };
     const band = cells.some((cell) => cell.rows.some((row) => rowHour(row) === null));
+    // Two clocks per hour (`decisions/storage/0806`): the reader's zone names the
+    // axis and the device's own time sits under it, so a phone that travelled is
+    // read without arithmetic. All null when the zones agree, which is the common
+    // case, and the gutter is then exactly what it always was.
+    const deviceClocks = axisDeviceClocks(cells[0]?.date ?? anchor, prefs.timezone ?? "", deviceZone());
     return (
       <div className="myne-calendar__timegrid" style={{ flex: "1 1 auto", minHeight: 0 }}>
         <div className="myne-calendar__days" style={gridStyle}>
@@ -449,11 +434,17 @@ export function CalendarSurface({
         )}
         <div className="myne-calendar__hours" style={gridStyle} data-testid="calendar.hours">
           <div className="myne-calendar__labels" aria-hidden="true">
-            {HOURS.map((hour) => (
-              <span key={hour} className="myne-calendar__hourlabel">
-                {`${String(hour).padStart(2, "0")}:00`}
-              </span>
-            ))}
+            {HOURS.map((hour) => {
+              const deviceClock = deviceClocks[hour] ?? null;
+              return (
+                <span key={hour} className="myne-calendar__hourlabel" data-device={deviceClock !== null ? "true" : undefined}>
+                  <span className="myne-calendar__hourlabel-own">{`${String(hour).padStart(2, "0")}:00`}</span>
+                  {deviceClock !== null && (
+                    <span className="myne-calendar__hourlabel-device">{deviceClock}</span>
+                  )}
+                </span>
+              );
+            })}
           </div>
           {cells.map((cell) => (
             <div key={cell.date} data-date={cell.date} className="myne-calendar__column" data-testid={`calendar.cell.${cell.date}`}>

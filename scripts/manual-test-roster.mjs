@@ -122,7 +122,9 @@ export const ROSTER = Object.freeze([
       "src/notes/components/CalendarEventForm.tsx",
       "src/notes/calendar/",
       "src/lib/calendarIcs.ts",
-      "src/lib/homeZone.ts",
+      "src/lib/timeZones.ts",
+      "src/components/settings/DateTimeSettings.tsx",
+      "src/components/settings/TimeZoneSelect.tsx",
       "src/hooks/useLiveCalendarEvents.ts",
       "src/components/settings/CalendarSettings.tsx",
       "core/src/plugins/vault_indices/calendar.rs",
@@ -136,8 +138,8 @@ export const ROSTER = Object.freeze([
 
     manual: [
       {
-        how: "On the desktop, with the browser's own zone set to something other than the vault's home zone, open the calendar and set Appearance > Home time zone to a zone at least three hours away. Confirm every timed event shows two clocks and that the SECOND one moves while the first stays exactly as the file says. Then close the app, reopen it, and confirm the file still reads `start: 2026-11-05 09:00` with no zone, no offset and no extra field in the frontmatter.",
-        see: "Two clocks on a timed event, one unchanged `start:` line in the file. A FAIL is any zone or offset written into a note, or a second clock that does not change when the setting does.",
+        how: "On the desktop, with the machine's own zone set to something other than the vault's chosen zone, open Settings > Editor and pick a time zone at least three hours away in the Time zone list. Return to the calendar and confirm EVERY hour label on the axis now carries a second time under it, and that the second one moves when the setting changes while the event text stays exactly as the file says. Then close the app, reopen it, and confirm the file still reads `start: 2026-11-05 09:00` with no zone, no offset and no extra field in the frontmatter.",
+        see: "Two clocks on every hour of the axis, one unchanged `start:` line in the file. A FAIL is any zone or offset written into a note, a second clock that does not change when the setting does, or a gutter that shows the second clock only on hours that hold an event.",
         whyNotAutomated: "The first half is a display rule covered by unit tests; the half that matters is the ONE thing a display feature must never do, which is reach the file. That is a claim about stored bytes on a machine whose zone a harness can fake but whose settings sheet it cannot drive, so the observation is a person reading a frontmatter block.",
         clients: ["desktop-macos", "desktop-linux", "desktop-windows"],
         estimateMin: 6,
@@ -4908,6 +4910,7 @@ export const ROSTER = Object.freeze([
     title: "Date, time and timezone display (effect is every timestamp in the app)",
     paths: [
       "src/components/settings/DateTimeSettings.tsx",
+      "src/components/settings/TimeZoneSelect.tsx",
       "src/lib/datetimeFormat.ts",
       "src/lib/useDateTimeDisplay.ts",
       "src/notes/dailyNote.ts",

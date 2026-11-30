@@ -3383,10 +3383,7 @@
         "theme": "Tema y acento",
         "sidebar": "En la barra lateral",
         "customisation": "Personalización"
-      },
-      "homeZoneLabel": "Zona horaria de referencia",
-      "homeZoneHelper": "Se muestra junto a la hora de un evento, como un segundo reloj. Este dispositivo está en {zone}. Nada de esto se escribe en tus notas.",
-      "homeZoneUnknown": "Esa no es una zona horaria que este dispositivo reconozca, así que no se muestra un segundo reloj."
+      }
     },
     "archive": {
       "helper": "Permite mover las notas a un archivo, fuera de la lista principal. Al desactivarlo, todas las notas archivadas vuelven a su carpeta, se desarchivan todas las carpetas archivadas y se ocultan los controles del archivo. Se aplica a toda la bóveda, en todos los dispositivos.",
@@ -4327,8 +4324,6 @@
       "time12": "12 horas",
       "zoneLabel": "Zona horaria",
       "zoneHelper": "Déjalo vacío para seguir la de este dispositivo. La elección se fija por dispositivo: ningún otro dispositivo la sobrescribe, así que una anulación puede dejar este dispositivo en un día distinto al de los demás. Las horas que escribes en una nota nunca se cambian: las 09:00 siguen siendo las 09:00 en todas partes.",
-      "zonePlaceholder": "Europe/Berlin",
-      "zoneUnknown": "Myne no conoce esa zona horaria. Usa un nombre como Europe/Berlin.",
       "errorSave": "No se pudo guardar ese ajuste.",
       "zoneInline": "Qué zona decide qué cuenta como hoy y, por tanto, qué nota abren tus notas diarias, semanales y mensuales."
     },
