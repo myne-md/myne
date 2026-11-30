@@ -58,6 +58,10 @@ import { Icon } from "../components/primitives/Icon";
 import { IconButton } from "../components/primitives/IconButton";
 import { changedLineCount, diffWithSegments } from "../dialect";
 import { flushBeforeFrontmatterWrite } from "../notes/flushBeforeFrontmatterWrite";
+import { dayLabel } from "../notes/calendar/format";
+import { proposedEvent } from "../notes/agent/proposedEvent";
+import { formatWallClockTime } from "../lib/datetimeFormat";
+import { useDateTimeDisplay } from "../lib/useDateTimeDisplay";
 import {
   removalFlagLabel,
   agentApply,
@@ -1319,7 +1323,8 @@ function NewNotesGroup({
   onToggle: (index: number) => void;
   created: ReadonlySet<number>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const display = useDateTimeDisplay();
   /* One row per note, in the same shape as an edit row: the title and where it
      lands are what the decision turns on, and the body, which can be pages,
      is behind that row's own disclosure. */
@@ -1372,6 +1377,35 @@ function NewNotesGroup({
             >
               {note.title}
             </span>
+            {/* **What this note IS, before it is approved** (myne-md/myne#71): an
+                event lives in the calendar and not in the notes tree, so a row that
+                called it a plain note sent the user looking in a list it can never
+                appear in. The start is printed because that is the field a misread
+                body gets wrong. */}
+            {(() => {
+              const asEvent = proposedEvent(note.body);
+              if (asEvent === null) return null;
+              return (
+                <span
+                  data-testid="agentReview.newNoteEvent"
+                  style={{
+                    flex: "none",
+                    fontSize: "var(--text-xs)",
+                    color: "var(--fg-3)",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t("agent.review.eventBadge")}
+                  {asEvent.start === null
+                    ? null
+                    : ` \u00b7 ${dayLabel(asEvent.start.date, i18n.language)}${
+                        asEvent.start.time === null
+                          ? ` \u00b7 ${t("calendar.allDay")}`
+                          : ` \u00b7 ${formatWallClockTime(asEvent.start.time, display)}`
+                      }`}
+                </span>
+              );
+            })()}
             <span style={{ flex: "none", fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>
               {note.folder ?? t("common.vaultroot")}
             </span>

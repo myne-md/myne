@@ -920,6 +920,25 @@ fn agent_script(system: &str, messages: &[ChatMessage]) -> Option<String> {
         );
     }
 
+    // A calendar event, and a plain note beside it (myne-md/myne#71).
+    //
+    // The pair is the point: an event note is one the notes tree does not list
+    // (`decisions/clients/0800`), so ag9 proves the frontmatter landed by
+    // asserting the plain note IS listed and this one is not. The block rides the
+    // BODY because the vocabulary has no field for a note's properties.
+    if task.contains("calendar event")
+        && !messages
+            .iter()
+            .any(|m| m.content.contains("\"action\":\"propose_note\""))
+    {
+        return Some(
+            "{\"action\":\"propose_note\",\"title\":\"Rust Berlin\",\"body\":\"---\\nkind: event\\nstart: 2027-01-21 19:00\\n---\\n\\nMeetup.\"}\n\
+             {\"action\":\"propose_note\",\"title\":\"Ordinary note\",\"body\":\"Just text.\"}\n\
+             {\"action\":\"finish\",\"summary\":\"stub calendar event run\"}"
+                .to_string(),
+        );
+    }
+
     // **What the model has in hand, from EITHER frame the host uses.**
     //
     // The branches below used to key on `last_assistant` naming a `read_note`,
@@ -1843,6 +1862,32 @@ mod agent_script_tests {
         assert!(
             !reply.contains("\"note_id\":\"list_scope\""),
             "the framing's first word must never be sent as a note id: {reply}",
+        );
+    }
+
+    /// The calendar-event branch (myne-md/myne#71): one event note and one plain
+    /// note, as separate proposals, with the event keys in the body. Those keys are
+    /// what the host merges into real frontmatter, so a run that put them anywhere
+    /// else would create a note the calendar never sees.
+    #[test]
+    fn the_script_proposes_a_calendar_event_as_a_note() {
+        let messages = vec![turn(
+            ChatRole::User,
+            "add a calendar event for 21 Jan 2027 at 19:00 and an ordinary note",
+        )];
+        let reply = agent_script(AGENT_INSTRUCTIONS_OPENER, &messages)
+            .expect("the script answers an event task");
+        let actions = parse_actions(&reply);
+        let notes = actions
+            .iter()
+            .filter(|a| matches!(a, AgentAction::ProposeNote { .. }))
+            .count();
+        assert_eq!(notes, 2, "one event and one plain note: {reply}");
+        assert!(reply.contains("kind: event"), "{reply}");
+        assert!(reply.contains("start: 2027-01-21 19:00"), "{reply}");
+        assert!(
+            matches!(actions.last(), Some(AgentAction::Finish { .. })),
+            "the run must settle rather than idle for another round trip: {reply}"
         );
     }
 
