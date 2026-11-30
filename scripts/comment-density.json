@@ -806,7 +806,7 @@
     "src/notes/components/LeftRibbon.tsx": 96,
     "src/notes/components/NewTabChooser.tsx": 55,
     "src/notes/components/NoteActionsMenu.tsx": 106,
-    "src/notes/components/NoteList.tsx": 1005,
+    "src/notes/components/NoteList.tsx": 1010,
     "src/notes/components/NoteRow.tsx": 312,
     "src/notes/components/OutlineTab.tsx": 48,
     "src/notes/components/PaneTree.tsx": 25,

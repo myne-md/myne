@@ -343,6 +343,25 @@ export function useRowOwnsTabStop(ref: RefObject<HTMLElement | null>): boolean {
 }
 
 /**
+ * Whether the keyboard is on `id`'s own row in the TREE copy of the list.
+ *
+ * TRUE only for a move the tree's arrow handler made, since it focuses the row
+ * it selects; Home, End and PageUp/PageDown select without moving focus, so those
+ * still need the reveal. By id, the way the focus-follow effect above addresses a
+ * row: the id is section-scoped, so a pinned note's earlier Favorites copy cannot
+ * answer for the tree. Exported because the predicate is the whole of the guard
+ * and a test cannot reach it through a provider-less `NoteList`.
+ */
+export function focusIsOnNoteRow(
+  id: NoteId | null,
+  doc: Document = document,
+): boolean {
+  if (id === null) return false;
+  const row = doc.getElementById(noteRowDomId(id, "tree"));
+  return row !== null && row === doc.activeElement;
+}
+
+/**
  * The sidebar follows the selected note (myne#76).
  *
  * Two gaps hid each other: a note inside a folded folder had no ROW to
@@ -373,10 +392,8 @@ export function useRevealSelectedNote(opts: {
   noteHighlightActive: boolean;
   /** Open a folder and its ancestors (`NoteList`'s `revealFolder`). */
   revealFolder: (path: string) => void;
-  /** Whether focus is on the SELECTED note's own row, the one case where the
-   *  browser is already scrolling the row it must show. True only for a move the
-   *  tree's arrow handler made, since it focuses what it selects; Home, End and
-   *  PageUp/PageDown select without moving focus and still need the reveal. */
+  /** Whether focus is on the selected note's own row, the one case where the
+   *  browser is already scrolling the row it must show (`focusIsOnNoteRow`). */
   focusIsOnSelectedRow: () => boolean;
   /** The rows as of the last commit: a reader, because the reveal itself opens
    *  folders and so changes them. */
@@ -1883,15 +1900,7 @@ function PopulatedList({
     visible,
     noteHighlightActive,
     revealFolder: onRevealFolder,
-    focusIsOnSelectedRow: () => {
-      // By id, the same way the focus-follow effect above addresses a row; the id
-      // is section-scoped, so this asks for the TREE copy (a favourited note also
-      // has an earlier Favorites copy).
-      const id = ctx.selectedId;
-      if (id === null) return false;
-      const row = document.getElementById(noteRowDomId(id, "tree"));
-      return row !== null && row === document.activeElement;
-    },
+    focusIsOnSelectedRow: () => focusIsOnNoteRow(ctx.selectedId),
     rowsOf: () => rowsRef.current,
     revealIndex: (index, opts) => treeListRef.current?.revealIndex(index, opts),
   });

@@ -29,7 +29,10 @@ import {
   revealScrollTarget,
   type VirtualListHandle,
 } from "../../src/notes/components/VirtualList";
-import { useRevealSelectedNote } from "../../src/notes/components/NoteList";
+import {
+  focusIsOnNoteRow,
+  useRevealSelectedNote,
+} from "../../src/notes/components/NoteList";
 import type { VisibleRow } from "../../src/notes/components/folderTreeRows";
 
 afterEach(cleanup);
@@ -221,9 +224,10 @@ describe("useRevealSelectedNote: when the sidebar owes a reveal", () => {
     // note across the whole list without moving focus, so the focused row still
     // names the previous note and the browser scrolls nothing. Suppressing the
     // reveal whenever a row holds focus would leave End with its selection
-    // off-window, which is the failure this whole hook removes.
+    // off-window, which is the failure this whole hook removes. The predicate
+    // itself is `focusIsOnNoteRow`, covered against the real DOM below.
     const { opts, revealIndex } = revealOpts({
-      focusIsOnSelectedRow: () => false,
+      focusIsOnSelectedRow: () => focusIsOnNoteRow("n2", document),
     });
     render(<RevealHarness {...opts} />);
     await waitFor(() => expect(revealIndex.mock.calls[0]?.[0]).toBe(2));
@@ -235,6 +239,51 @@ describe("useRevealSelectedNote: when the sidebar owes a reveal", () => {
     await waitFor(() => expect(revealIndex).toHaveBeenCalledTimes(1));
     rerender(<RevealHarness {...opts} selectedId="n2" selectedFolder={null} />);
     await waitFor(() => expect(revealIndex.mock.calls[1]?.[0]).toBe(3));
+  });
+});
+
+describe("focusIsOnNoteRow: the predicate the guard is made of", () => {
+  /** The two rows the sidebar can produce for one note: the tree copy the guard
+   *  asks about, and the earlier Favorites copy it must never answer for. */
+  function renderRows(noteId: string) {
+    const host = document.createElement("div");
+    host.innerHTML =
+      `<div id="note-row-fav-${noteId}" tabindex="-1"></div>` +
+      `<div id="note-row-tree-${noteId}" tabindex="-1"></div>` +
+      `<div id="note-row-tree-other" tabindex="-1"></div>`;
+    document.body.appendChild(host);
+    return () => host.remove();
+  }
+
+  it("is true only when the selected note's tree row has focus", () => {
+    const cleanup = renderRows("n1");
+    const treeRow = document.getElementById("note-row-tree-n1") as HTMLElement;
+    treeRow.focus();
+    expect(focusIsOnNoteRow("n1", document)).toBe(true);
+    cleanup();
+  });
+
+  it("is false when a different note's row has focus", () => {
+    // The Home/End shape: the selection moved, focus did not.
+    const cleanup = renderRows("n1");
+    (document.getElementById("note-row-tree-other") as HTMLElement).focus();
+    expect(focusIsOnNoteRow("n1", document)).toBe(false);
+    cleanup();
+  });
+
+  it("is false when the Favorites copy has focus", () => {
+    // A pinned note has two rows; the tree copy is the one the reveal scrolls.
+    const cleanup = renderRows("n1");
+    (document.getElementById("note-row-fav-n1") as HTMLElement).focus();
+    expect(focusIsOnNoteRow("n1", document)).toBe(false);
+    cleanup();
+  });
+
+  it("is false with no selection and with no row for it", () => {
+    const cleanup = renderRows("n1");
+    expect(focusIsOnNoteRow(null, document)).toBe(false);
+    expect(focusIsOnNoteRow("gone", document)).toBe(false);
+    cleanup();
   });
 });
 
