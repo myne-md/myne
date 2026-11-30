@@ -29,6 +29,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/primitives/Button";
@@ -114,6 +115,7 @@ import { calendarColour } from "../calendar/colour";
 import {
   isProjected,
   occurrenceDate,
+  occurrenceRefusal,
   oneOffSeed,
   seriesNoteId,
   type OccurrenceRefusal,
@@ -188,6 +190,8 @@ export function CalendarPane({
   const [occurrence, setOccurrence] = useState<{ refusal: OccurrenceRefusal; row: CalendarRow } | null>(
     null,
   );
+  /** The clock typed for a retimed occurrence, seeded from the row on open. */
+  const [retime, setRetime] = useState<string>("");
   // Optimistic spans keyed by note id, so the row lands where it was dropped and
   // is put back by the reload when the write is refused.
   const [optimistic, setOptimistic] = useState<Record<string, EventSpan>>({});
@@ -200,19 +204,16 @@ export function CalendarPane({
     [ws],
   );
   /** A projected occurrence has no note: name the series instead. */
-  const refuseOccurrence = useCallback(
-    (row: CalendarRow) =>
-      setOccurrence({
-        refusal: {
-          reason: "belongs-to-series" as const,
-          seriesNoteId: seriesNoteId(row),
-          occurrenceDate: occurrenceDate(row),
-          title: row.title,
-        },
-        row,
-      }),
-    [],
-  );
+  const refuseOccurrence = useCallback((row: CalendarRow) => {
+    // Built by the module that owns the vocabulary, so the shape cannot drift.
+    const refusal = occurrenceRefusal(row);
+    if (refusal === null) return;
+    // A fresh dialog carries no refusal: otherwise a reason left by an earlier
+    // gesture surfaces inside a dialog that never attempted that write.
+    setFailure(null);
+    setOccurrence({ refusal, row });
+    setRetime(row.allDay ? "" : row.start.slice(11, 16));
+  }, []);
   const [failure, setFailure] = useState<EventWriteRefusal | null>(null);
   /**
    * The form's seed values, or `null` when it is closed. One dialog for the fast
@@ -228,8 +229,6 @@ export function CalendarPane({
   const [editing, setEditing] = useState<DisplayRow | null>(null);
   /** The event being LOOKED at. A click lands here, and Edit is the only way on. */
   const [viewing, setViewing] = useState<DisplayRow | null>(null);
-  /** The time the user typed for a retimed occurrence, held per row. */
-  const [retime, setRetime] = useState<string>("");
   const [reload, setReload] = useState(0);
 
   const view = calendarViewOf(item);
@@ -1094,6 +1093,21 @@ export function CalendarPane({
     }
   };
 
+  /**
+   * ONE refusal surface with two homes: inside the occurrence dialog when the write
+   * started there, in the bar when it did not. One string, one test id.
+   */
+  const writeRefusal =
+    failure === null ? null : (
+      <span
+        role="alert"
+        style={{ color: "var(--danger)", fontSize: "var(--text-xs)" }}
+        data-testid="calendar.writeRefused"
+      >
+        {t(`calendar.refused.${failure}`)}
+      </span>
+    );
+
   return (
     <div
       // No gutters are granted (`PaneView`'s calendar branch): this surface's
@@ -1234,11 +1248,7 @@ export function CalendarPane({
             ).then((wide) => exportIcsFile(wide.rows, formatCivilDate(anchor)));
           }}
         />
-        {failure !== null && (
-          <span role="alert" style={{ color: "var(--danger)", fontSize: "var(--text-xs)" }} data-testid="calendar.writeRefused">
-            {t(`calendar.refused.${failure}`)}
-          </span>
-        )}
+        {occurrence === null && writeRefusal}
         {error === "failed" && (
           <span role="alert" style={{ color: "var(--danger)", fontSize: "var(--text-xs)" }}>
             {t("calendar.loadFailed")}
@@ -1247,63 +1257,33 @@ export function CalendarPane({
       </div>
 
       {occurrence !== null && (
-        <div
-          role="alert"
-          data-testid="calendar.occurrenceRefused"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "var(--space-2)",
-            flexWrap: "wrap",
-            padding: "var(--space-2)",
-            borderRadius: "var(--radius-1)",
-            border: "1px solid var(--line-1)",
-            background: "var(--bg-1)",
+        <CalendarOccurrenceDialog
+          occurrence={occurrence}
+          retime={retime}
+          refusal={writeRefusal}
+          onRetimeChange={setRetime}
+          onClose={() => {
+            setOccurrence(null);
+            setRetime("");
           }}
-        >
-          <span style={{ fontSize: "var(--text-xs)", color: "var(--fg-2)" }}>
-            {t("calendar.occurrence.thisIsOne", { date: occurrence.refusal.occurrenceDate })}
-          </span>
-          <Button
-            variant="ghost"
-            onClick={() => ws.openNewTabInFocused(occurrence.refusal.seriesNoteId)}
-          >
-            {t("calendar.occurrence.editSeries")}
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              // A NEW note, not an exception on the series: the series is left
-              // byte-identical, which is the whole point of the alternative.
-              const seed = oneOffSeed(occurrence.row);
-              if (seed === null) return;
-              void createEvent(seed).then(() => {
-                setOccurrence(null);
-                setReload((n) => n + 1);
-              });
-            }}
-          >
-            {t("calendar.occurrence.addOneOff")}
-          </Button>
-          <TimeField
-            label={t("calendar.occurrence.retime")}
-            value={retime === "" ? null : retime}
-            onChange={(next) => setRetime(next ?? "")}
-            testId="calendar.occurrence.retime-field"
-          />
-          <Button
-            variant="ghost"
-            disabled={retime === ""}
-            onClick={() => void retimeRow(occurrence.row)}
-            data-testid="calendar.occurrence.retime"
-          >
-            {t("calendar.occurrence.retime")}
-          </Button>
-          <Button variant="ghost" onClick={() => void skipRow(occurrence.row)} data-testid="calendar.occurrence.skip">
-            {t("calendar.occurrence.skip")}
-          </Button>
-          <IconButton icon="x" label={t("common.dismiss")} iconSize={12} onClick={() => setOccurrence(null)} />
-        </div>
+          onEditSeries={() => {
+            // A dialog left standing over an inert page would hide the new tab.
+            setOccurrence(null);
+            ws.openNewTabInFocused(occurrence.refusal.seriesNoteId);
+          }}
+          onAddOneOff={() => {
+            // A NEW note, not an exception on the series: the series is left
+            // byte-identical, which is the whole point of the alternative.
+            const seed = oneOffSeed(occurrence.row);
+            if (seed === null) return;
+            void createEvent(seed).then(() => {
+              setOccurrence(null);
+              setReload((n) => n + 1);
+            });
+          }}
+          onRetime={() => void retimeRow(occurrence.row)}
+          onSkip={() => void skipRow(occurrence.row)}
+        />
       )}
 
       {viewing !== null && (
@@ -1388,6 +1368,102 @@ export function CalendarPane({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * One occurrence of a series, and the four honest things to do with it.
+ *
+ * **Why a dialog** (myne-md/myne#69): this used to be a wrap-prone strip pinned
+ * between the header and the grid, wearing `role="alert"`, pushing the calendar
+ * down while it was up. Every neighbour of it is already a dialog
+ * (`CalendarEventCard`, `CalendarEventForm`), and so is the mobile client's.
+ *
+ * **Why four answers.** An occurrence is an appearance of a series, not a note
+ * (`decisions/storage/0795`), so no drag on it has a legal write. The four writes
+ * that do exist are these, and each names what it touches.
+ */
+function CalendarOccurrenceDialog({
+  occurrence,
+  retime,
+  refusal,
+  onRetimeChange,
+  onClose,
+  onEditSeries,
+  onAddOneOff,
+  onRetime,
+  onSkip,
+}: {
+  occurrence: { refusal: OccurrenceRefusal; row: CalendarRow };
+  /** The clock the reader typed, `""` until they type one. */
+  retime: string;
+  refusal: ReactNode;
+  onRetimeChange: (next: string) => void;
+  onClose: () => void;
+  onEditSeries: () => void;
+  onAddOneOff: () => void;
+  onRetime: () => void;
+  onSkip: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ModalShell
+      open
+      width={420}
+      title={occurrence.refusal.title ?? t("calendar.untitled")}
+      labelId="myne-calendar-occurrence-title"
+      onClose={onClose}
+      testId="calendar.occurrenceRefused"
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+        {/* Which appearance this is. No span line follows: the sentence has the date. */}
+        <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--fg-2)" }} data-testid="calendar.occurrence.why">
+          {t("calendar.occurrence.thisIsOne", { date: occurrence.refusal.occurrenceDate })}
+        </p>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+          <Button variant="primary" onClick={onEditSeries} data-testid="calendar.occurrence.editSeries">
+            {t("calendar.occurrence.editSeries")}
+          </Button>
+          <Button variant="ghost" onClick={onAddOneOff} data-testid="calendar.occurrence.addOneOff">
+            {t("calendar.occurrence.addOneOff")}
+          </Button>
+        </div>
+        {/* "Only this day changes" is what separates this write from editing the series. */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "var(--space-2)",
+            paddingTop: "var(--space-2)",
+            borderTop: "1px solid var(--line-1)",
+          }}
+        >
+          <span style={{ fontSize: "var(--text-sm)", color: "var(--fg-2)" }}>
+            {t("calendar.occurrence.retimeHint")}
+          </span>
+          <TimeField
+            label={t("calendar.occurrence.retime")}
+            value={retime === "" ? null : retime}
+            onChange={(next) => onRetimeChange(next ?? "")}
+            testId="calendar.occurrence.retime-field"
+          />
+          <Button
+            variant="ghost"
+            disabled={retime === "" || retime === occurrence.row.start.slice(11, 16)}
+            onClick={onRetime}
+            data-testid="calendar.occurrence.retime"
+          >
+            {t("calendar.occurrence.retimeSave")}
+          </Button>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--space-2)" }}>
+          <Button variant="ghost" onClick={onSkip} data-testid="calendar.occurrence.skip">
+            {t("calendar.occurrence.skip")}
+          </Button>
+          {refusal}
+        </div>
+      </div>
+    </ModalShell>
   );
 }
 
