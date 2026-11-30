@@ -252,7 +252,7 @@ import { useBackupScheduler } from "../hooks/useBackupScheduler";
 import { BACKUP_SCHEDULE_FAILED_TOAST } from "../lib/load-bearing-copy";
 import { ResizeHandle } from "../components/primitives/ResizeHandle";
 import { VaultSwitcher } from "../components/VaultSwitcher";
-import { wholeSurfaceTabCollapse, useEditorLayout } from "./editorLayout";
+import { wholeSurfaceTabClosesRight, useEditorLayout } from "./editorLayout";
 import { usePrefs } from "../hooks/usePrefs";
 import { useDateTimeDisplaySync } from "../hooks/useDateTimeDisplaySync";
 import { useReminderScheduler } from "../hooks/useReminderScheduler";
@@ -1288,26 +1288,26 @@ function EditorChrome({
   const rightCollapsed =
     layout.rightCollapsed || forced.forceRightCollapsed || focusActive || detached;
   // **A whole-surface tab carries its own chrome** (myne-md/myne#913 for the
-  // agent, myne-md/myne#1037 for the calendar). Entering one in a SINGLE-pane
-  // workspace closes both sidebars once.
+  // agent, myne-md/myne#1037 for the calendar): entering one in a SINGLE-pane
+  // workspace closes the RIGHT column once, because the AI chat beside the agent
+  // tab is the same surface twice and the calendar reads neither column.
   //
-  // Once, and not as a forced collapse: the user can reopen either side and it
-  // stays open, because the effect only fires on the ENTRY (the previous value is
-  // the one it compares against) and never on `leftCollapsed` coming back to
-  // false. A split workspace is left alone: there the note tree is what the other
-  // pane is for, and closing it would hide the selection you are working from.
-  // A restored session that opens ON such a tab collapses too: it is an entry,
-  // and the transition-only version of this effect missed exactly that case.
+  // **The left tree is never touched** (myne-md/myne#70): closing it here ran
+  // through the setter the user's own toggle uses, so the close reached
+  // `vault.prefs` and the tree stayed gone on the note tabs after it. A tab
+  // switch is not a layout choice.
+  //
+  // Once per entry, not a forced collapse: a column the user reopens stays open,
+  // because the effect fires on the ENTRY and never on `rightCollapsed`
+  // returning to false. A split workspace is left alone, and a restored session
+  // that opens ON such a tab counts as an entry too.
   //
   // Which kinds qualify is `tabKinds.ts`'s answer, not this file's: the registry
   // exists so a new kind declares its own behaviour instead of inheriting it.
   const wholeSurfaceTabFocused = tabOwnsWholeSurface(ws.focusedLeaf.activeTab?.kind);
   // **Once per ENTRY, not once per transition** (myne-md/myne#913, second
-  // report). The transition-only version missed the case that matters most: a
-  // session restored ON the agent tab never transitions into it, so the sidebar
-  // stayed open for as long as the tab did. `collapsedForEntry` is reset by
-  // leaving the tab, which is what keeps a manual reopen working: the user can
-  // open the sidebar again while the tab is active and this will not fight them.
+  // report). `collapsedForEntry` is reset by leaving the tab, which is what keeps
+  // a manual reopen working.
   //
   // **And it waits for the layout to hydrate.** The persisted layout REPLACES
   // the state when its read lands, so a collapse written before it came back
@@ -1321,27 +1321,24 @@ function EditorChrome({
       collapsedForEntry.current = false;
       return;
     }
-    const collapse = wholeSurfaceTabCollapse({
+    const closesRight = wholeSurfaceTabClosesRight({
       wholeSurfaceTabFocused,
       paneCount: ws.leaves.length,
       hydrated: layout.hydrated,
-      leftCollapsed: layout.leftCollapsed,
       rightCollapsed: layout.rightCollapsed,
       handledForEntry: collapsedForEntry.current,
     });
-    if (!collapse.left && !collapse.right) {
-      // Both already shut, or the layout is not hydrated yet.
+    if (!closesRight) {
+      // Already shut, or the layout is not hydrated yet.
       if (layout.hydrated) collapsedForEntry.current = true;
       return;
     }
     collapsedForEntry.current = true;
-    if (collapse.left) layout.toggleLeftCollapsed();
-    if (collapse.right) layout.toggleRightCollapsed();
+    layout.toggleRightCollapsed();
   }, [
     wholeSurfaceTabFocused,
     ws.leaves.length,
     layout.hydrated,
-    layout.leftCollapsed,
     layout.rightCollapsed,
     layout,
   ]);

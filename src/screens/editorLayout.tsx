@@ -58,43 +58,32 @@ export interface EditorLayoutController extends EditorLayoutState {
 }
 
 /**
- * Which sidebars to close for a tab that owns the whole surface.
+ * Whether a tab that owns the whole surface closes the RIGHT column on this
+ * entry. The agent tab (myne-md/myne#913) and the calendar (myne-md/myne#1037)
+ * qualify, both own their chrome, and the right column is the AI chat's home: an
+ * agent pane beside a chat is the same surface twice.
  *
- * Two kinds answer yes: the agent tab (myne-md/myne#913) and the calendar
- * (myne-md/myne#1037, on the owner's "day, week and month must cover the page").
- * Both carry everything they need inside the pane, so a note tree beside them is
- * a column spent on nothing.
+ * **The right column only, never the left** (myne-md/myne#70). The tree closed
+ * here too until the owner reported losing it on every crossing: that close ran
+ * through the setter his own toggle uses, so it reached `vault.prefs` and stayed
+ * gone afterwards. A tab switch is not an editor layout choice.
  *
- * Pure so the cases can be asserted without mounting the Editor, the largest
- * component in the tree. **Both sides, not just the left**: the original report
- * was about the RIGHT one, which is the AI chat's home, and an agent pane beside
- * an AI chat is the same surface twice with different transcripts. The calendar
- * reads neither side either.
- *
- * The cases are the whole rule:
- *
- *  - a whole-surface tab is showing and the workspace is a SINGLE pane: close
- *    whatever is open. A SPLIT workspace is left alone: there the note tree and
- *    the backlinks pane are the other pane's context, and closing them hides the
- *    selection being worked from.
- *  - the layout has not hydrated: do nothing. The persisted read REPLACES the
- *    state, so a collapse written before it lands is undone silently.
- *  - `handledForEntry` already true: do nothing, which is what lets the user
- *    reopen either side without being fought for the rest of the visit.
+ * Pure so the cases assert without mounting the Editor. No entry, no hydration,
+ * or an entry already handled: false. A SPLIT workspace is left alone because the
+ * backlinks pane is the other pane's context, and `handledForEntry` is what lets
+ * the user reopen the column without being fought for the rest of the visit.
  */
-export function wholeSurfaceTabCollapse(input: {
+export function wholeSurfaceTabClosesRight(input: {
   wholeSurfaceTabFocused: boolean;
   paneCount: number;
   hydrated: boolean;
-  leftCollapsed: boolean;
   rightCollapsed: boolean;
   handledForEntry: boolean;
-}): { left: boolean; right: boolean } {
-  const none = { left: false, right: false };
-  if (!input.wholeSurfaceTabFocused || input.paneCount !== 1) return none;
-  if (!input.hydrated) return none;
-  if (input.handledForEntry) return none;
-  return { left: !input.leftCollapsed, right: !input.rightCollapsed };
+}): boolean {
+  if (!input.wholeSurfaceTabFocused || input.paneCount !== 1) return false;
+  if (!input.hydrated) return false;
+  if (input.handledForEntry) return false;
+  return !input.rightCollapsed;
 }
 
 /** Debounce window for persisting layout changes to `vault.prefs`. Long
