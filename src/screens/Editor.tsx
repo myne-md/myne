@@ -252,7 +252,7 @@ import { useBackupScheduler } from "../hooks/useBackupScheduler";
 import { BACKUP_SCHEDULE_FAILED_TOAST } from "../lib/load-bearing-copy";
 import { ResizeHandle } from "../components/primitives/ResizeHandle";
 import { VaultSwitcher } from "../components/VaultSwitcher";
-import { wholeSurfaceTabClosesRight, useEditorLayout } from "./editorLayout";
+import { applyWholeSurfaceEntry, useEditorLayout } from "./editorLayout";
 import { usePrefs } from "../hooks/usePrefs";
 import { useDateTimeDisplaySync } from "../hooks/useDateTimeDisplaySync";
 import { useReminderScheduler } from "../hooks/useReminderScheduler";
@@ -1321,20 +1321,17 @@ function EditorChrome({
       collapsedForEntry.current = false;
       return;
     }
-    const closesRight = wholeSurfaceTabClosesRight({
-      wholeSurfaceTabFocused,
-      paneCount: ws.leaves.length,
-      hydrated: layout.hydrated,
-      rightCollapsed: layout.rightCollapsed,
-      handledForEntry: collapsedForEntry.current,
-    });
-    if (!closesRight) {
-      // Already shut, or the layout is not hydrated yet.
-      if (layout.hydrated) collapsedForEntry.current = true;
-      return;
-    }
-    collapsedForEntry.current = true;
-    layout.toggleRightCollapsed();
+    applyWholeSurfaceEntry(
+      {
+        wholeSurfaceTabFocused,
+        paneCount: ws.leaves.length,
+        hydrated: layout.hydrated,
+        rightCollapsed: layout.rightCollapsed,
+        handledForEntry: collapsedForEntry.current,
+      },
+      layout,
+    );
+    if (layout.hydrated) collapsedForEntry.current = true;
   }, [
     wholeSurfaceTabFocused,
     ws.leaves.length,
