@@ -359,15 +359,13 @@ export function useRowOwnsTabStop(ref: RefObject<HTMLElement | null>): boolean {
  * land on the note already open, so the flip to visible re-runs the reveal.
  *
  * `noteHighlightActive` keeps the reveal and the paint in step, and the reveal
- * itself steals nothing: no focus, no flash, no toast.
- *
- * Exported so the test drives THIS hook rather than a copy — same reason as
- * `useRowOwnsTabStop` above, since `NoteList` has no provider harness.
+ * itself steals nothing: no focus, no flash, no toast. Exported so the test
+ * drives THIS hook rather than a copy, same reason as `useRowOwnsTabStop` above.
  */
 export function useRevealSelectedNote(opts: {
   selectedId: NoteId | null;
-  /** The selected note's `folder:` value; `null` for a root note, and while the
-   *  note's cache entry has not arrived yet. */
+  /** The selected note's `folder:` value; `null` for a root note or before its
+   *  cache entry arrives. */
   selectedFolder: string | null;
   /** Whether the sidebar is on screen (see `NoteListProps.visible`). */
   visible: boolean;
@@ -375,32 +373,33 @@ export function useRevealSelectedNote(opts: {
   noteHighlightActive: boolean;
   /** Open a folder and its ancestors (`NoteList`'s `revealFolder`). */
   revealFolder: (path: string) => void;
-  /** Whether the keyboard is already inside the tree: the tree's own handler
-   *  moved focus to a MOUNTED row and the browser keeps it visible minimally, so
-   *  centring on top would make one arrow press a half-viewport jump. */
-  focusInsideTree: () => boolean;
-  /** The rows as of the last commit: a reader, because the reveal itself changes
-   *  them by opening folders. */
+  /** Whether focus is on the SELECTED note's own row, the one case where the
+   *  browser is already scrolling the row it must show. True only for a move the
+   *  tree's arrow handler made, since it focuses what it selects; Home, End and
+   *  PageUp/PageDown select without moving focus and still need the reveal. */
+  focusIsOnSelectedRow: () => boolean;
+  /** The rows as of the last commit: a reader, because the reveal itself opens
+   *  folders and so changes them. */
   rowsOf: () => readonly VisibleRow[];
   /** Scroll row `index` into view (`VirtualListHandle.revealIndex`). */
   revealIndex: (index: number, opts: { behavior: ScrollBehavior }) => void;
 }): void {
   const { selectedId, selectedFolder, visible, noteHighlightActive } = opts;
-  // The callbacks are read through a ref so this depends on the four VALUES
-  // that decide a reveal, not on callback identities that change every render.
+  // Callbacks through a ref, so this depends on the four VALUES that decide a
+  // reveal rather than on identities that change every render.
   const latest = useRef(opts);
   latest.current = opts;
   useEffect(() => {
     if (!visible || !noteHighlightActive || selectedId === null) return;
-    const { revealFolder, focusInsideTree, rowsOf, revealIndex } = latest.current;
+    const { revealFolder, focusIsOnSelectedRow, rowsOf, revealIndex } = latest.current;
     if (selectedFolder !== null) revealFolder(selectedFolder);
-    // The keyboard is in the tree, so its own handler already focused a row that
-    // exists and the browser is scrolling it minimally.
-    if (focusInsideTree()) return;
-    // The row exists only once the expansion above commits, so the scroll waits
-    // a frame instead of racing it: a folder's rows mount with the expansion's
-    // first paint (the disclosure animation animates a grid track, not
-    // existence).
+    // Focus is already on the target row, so the browser is keeping it visible
+    // with a minimal scroll; centring on top would turn one arrow press near the
+    // edge into a half viewport jump.
+    if (focusIsOnSelectedRow()) return;
+    // The row exists only once the expansion above commits, so the scroll waits a
+    // frame instead of racing it: a folder's rows mount with the expansion's first
+    // paint (the disclosure animation animates a grid track, not existence).
     const frame = requestAnimationFrame(() => {
       const index = rowsOf().findIndex(
         (row) => row.kind === "note" && row.id === selectedId,
@@ -1874,10 +1873,8 @@ function PopulatedList({
   const noteHighlightActive =
     activeKind !== undefined && tabKindSpec(activeKind).showsFocusedNote;
 
-  // The sidebar follows the selection (myne#76): the rule, its two triggers and
-  // the decision not to steal focus live on `useRevealSelectedNote`. Here it is
-  // wired to the tree's two doors — expand a path, reveal a row index — read
-  // through refs so the hook does not re-fire on every render.
+  // The sidebar follows the selection (myne#76): the rule and its two triggers
+  // live on `useRevealSelectedNote`, wired here to the tree's two doors.
   const selectedFolder =
     ctx.selectedId === null ? null : (ctx.cache.get(ctx.selectedId)?.folder ?? null);
   useRevealSelectedNote({
@@ -1886,10 +1883,14 @@ function PopulatedList({
     visible,
     noteHighlightActive,
     revealFolder: onRevealFolder,
-    focusInsideTree: () => {
-      const tree = treeRef.current;
-      const active = document.activeElement;
-      return tree !== null && active !== null && tree.contains(active);
+    focusIsOnSelectedRow: () => {
+      // By id, the same way the focus-follow effect above addresses a row; the id
+      // is section-scoped, so this asks for the TREE copy (a favourited note also
+      // has an earlier Favorites copy).
+      const id = ctx.selectedId;
+      if (id === null) return false;
+      const row = document.getElementById(noteRowDomId(id, "tree"));
+      return row !== null && row === document.activeElement;
     },
     rowsOf: () => rowsRef.current,
     revealIndex: (index, opts) => treeListRef.current?.revealIndex(index, opts),
