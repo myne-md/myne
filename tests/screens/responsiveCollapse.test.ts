@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from "vitest";
 import { computeResponsiveCollapse } from "../../src/screens/layoutClamp";
-import { wholeSurfaceTabCollapse } from "../../src/screens/editorLayout";
+import { wholeSurfaceTabClosesRight } from "../../src/screens/editorLayout";
 
 // Default sidebar widths. need-both = 260+280+16+360 = 916;
 // need-left = 260+8+360 = 628.
@@ -79,48 +79,40 @@ describe("computeResponsiveCollapse (MYND-192)", () => {
   });
 });
 
-describe("wholeSurfaceTabCollapse", () => {
+describe("wholeSurfaceTabClosesRight", () => {
   const base = {
     wholeSurfaceTabFocused: true,
     paneCount: 1,
     hydrated: true,
-    leftCollapsed: false,
     rightCollapsed: false,
     handledForEntry: false,
   };
 
-  it("closes BOTH sidebars on a single-pane agent tab", () => {
-    // The report was about the right one (the AI chat), which duplicated the
-    // agent pane's own transcript; the left duplicates its conversation rail.
-    expect(wholeSurfaceTabCollapse(base)).toEqual({ left: true, right: true });
+  it("closes the right column on a single-pane whole-surface tab", () => {
+    // The original report was about the right one (the AI chat), which duplicated
+    // the agent pane's own transcript.
+    expect(wholeSurfaceTabClosesRight(base)).toBe(true);
+  });
+
+  it("has no left side to close (myne-md/myne#70)", () => {
+    // It returned `{ left, right }` before this issue and the Editor acted on
+    // both, so entering the calendar wrote `left_collapsed: true` to vault.prefs
+    // and the note tree stayed gone afterwards. A boolean makes a left collapse
+    // unrepresentable rather than merely unused.
+    expect(typeof wholeSurfaceTabClosesRight(base)).toBe("boolean");
   });
 
   it("does nothing while the persisted layout is still loading", () => {
-    expect(wholeSurfaceTabCollapse({ ...base, hydrated: false })).toEqual({
-      left: false,
-      right: false,
-    });
+    expect(wholeSurfaceTabClosesRight({ ...base, hydrated: false })).toBe(false);
   });
 
   it("leaves a split workspace alone", () => {
-    expect(wholeSurfaceTabCollapse({ ...base, paneCount: 2 })).toEqual({
-      left: false,
-      right: false,
-    });
+    expect(wholeSurfaceTabClosesRight({ ...base, paneCount: 2 })).toBe(false);
   });
 
-  it("does not fight sides the user reopened, and asks only for the open ones", () => {
-    expect(wholeSurfaceTabCollapse({ ...base, handledForEntry: true })).toEqual({
-      left: false,
-      right: false,
-    });
-    expect(wholeSurfaceTabCollapse({ ...base, leftCollapsed: true })).toEqual({
-      left: false,
-      right: true,
-    });
-    expect(wholeSurfaceTabCollapse({ ...base, wholeSurfaceTabFocused: false })).toEqual({
-      left: false,
-      right: false,
-    });
+  it("does not fight a column the user reopened, and asks only for a closed one", () => {
+    expect(wholeSurfaceTabClosesRight({ ...base, handledForEntry: true })).toBe(false);
+    expect(wholeSurfaceTabClosesRight({ ...base, rightCollapsed: true })).toBe(false);
+    expect(wholeSurfaceTabClosesRight({ ...base, wholeSurfaceTabFocused: false })).toBe(false);
   });
 });
