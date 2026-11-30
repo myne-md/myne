@@ -175,6 +175,12 @@ const VERDICTS = {
   "editorLayout.tsx": { verdict: "ported", note: "Pure layout state + persistence through the shared prefs." },
   "layoutClamp.ts": { verdict: "ported", note: "Pure arithmetic." },
   "responsiveCollapse.ts": { verdict: "ported", note: "Pure width thresholds; a browser resizes the same way." },
+  "useWholeSurfaceEntry.ts": {
+    verdict: "ported",
+    note:
+      "Pure React state over the shared layout: a hook, no platform call. The entry it latches is " +
+      "the same rule on both clients, and it reaches the prefs only through `editorLayout`.",
+  },
 
   // ── the creation and recovery step trees ───────────────────────────────
   //
