@@ -3756,7 +3756,6 @@
         "readNothing": "Läser ingenting: varje mapp är utanför.",
         "wholeVault": "Läser hela valvet: ingen mapp är utanför.",
         "writeNone": "Skriver ingenstans.",
-        "writeSummary": "Skriver i {{folders}}.",
         "toolsAll": "Alla verktyg är tillgängliga.",
         "toolsOff": "{{count}} verktyg avstängda: {{verbs}}.",
         "toolsOff_one": "{{count}} verktyg avstängt: {{verbs}}.",

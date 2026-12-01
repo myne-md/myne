@@ -136,6 +136,10 @@ const V = {
     "adapted",
     "Never mounted: `AiPanel` renders it under `has(\"externalMcp\")`, which is absent on web, so the tab is omitted rather than greyed (`decisions.md` 2026-07-26). It ships in the bundle and its three reads are `mcp_external_access` / `mcp_grant_preview` and the prefs writes behind them, which the wasm dispatcher refuses for the whole `mcp` plugin, so even a hand-reached invoke answers a typed refusal rather than nothing. The approval flow and the client roster live in it and in `src/lib/mcp-clients.ts`, both behind the same gate.",
   ],
+  "src/components/settings/FolderScopePicker.tsx": [
+    "adapted",
+    "Never mounted: its only caller is `McpSection`, which `AiPanel` renders under `has(\"externalMcp\")`, absent on web, so the external-access dialog that contains it cannot be opened on that client. Presentational — it draws the rows, chips and search field its caller filled in, with no host call of its own — so a hand-reached render would show a search field over an empty folder list rather than reach anything.",
+  ],
   "src/components/settings/HelperDisclosure.tsx": [
     "ported",
     "The question mark beside a setting's title and the popover it opens (myne-md/myne#885). No host call of any kind: it renders the copy the row's own panel already passed it, and the only outside contact is `IconButton`. It is mounted wherever a `SettingRow` carries an `explanation`, so it is reachable on web exactly where the rows that use it are.",

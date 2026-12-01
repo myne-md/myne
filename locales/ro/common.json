@@ -3887,7 +3887,6 @@
         "readNothing": "Nu citește nimic: fiecare dosar este lăsat pe dinafară.",
         "wholeVault": "Citește întregul seif: niciun dosar nu este lăsat pe dinafară.",
         "writeNone": "Nu scrie nicăieri.",
-        "writeSummary": "Scrie în {{folders}}.",
         "toolsAll": "Toate uneltele sunt disponibile.",
         "toolsOff": "{{count}} unelte oprite: {{verbs}}.",
         "toolsOff_one": "{{count}} unealtă oprită: {{verbs}}.",

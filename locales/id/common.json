@@ -3756,7 +3756,6 @@
         "readNothing": "Tidak membaca apa pun: setiap folder dikecualikan.",
         "wholeVault": "Membaca seluruh brankas: tidak ada folder yang dikecualikan.",
         "writeNone": "Tidak menulis di mana pun.",
-        "writeSummary": "Menulis di {{folders}}.",
         "toolsAll": "Semua alat tersedia.",
         "toolsOff": "{{count}} alat mati: {{verbs}}.",
         "toolsOff_one": "{{count}} alat mati: {{verbs}}.",

@@ -3887,7 +3887,6 @@
         "readNothing": "No lee nada: todas las carpetas quedan fuera.",
         "wholeVault": "Lee toda la bóveda: no queda ninguna carpeta fuera.",
         "writeNone": "No escribe en ningún sitio.",
-        "writeSummary": "Escribe en {{folders}}.",
         "toolsAll": "Todas las herramientas están disponibles.",
         "toolsOff": "{{count}} herramientas desactivadas: {{verbs}}.",
         "toolsOff_one": "{{count}} herramienta desactivada: {{verbs}}.",

@@ -61,8 +61,9 @@ import { IconButton } from "../primitives/IconButton";
 import { Input } from "../primitives/Input";
 import { copyText } from "../../lib/clipboard";
 import { writeText as clipboardWriteText } from "../../platform/clipboardManager";
-import { MultiSelectBox } from "../primitives/MultiSelectBox";
+import { FolderScopePicker } from "./FolderScopePicker";
 import { listFolderPaths } from "../../notes/listFolderPaths";
+import { folderKey } from "../../dialect/folderPath";
 import { ScrollArea } from "../primitives/ScrollArea";
 import type { SelectOption } from "../primitives/Select";
 import { Switch } from "../primitives/Switch";
@@ -85,12 +86,16 @@ const CODE_STYLE: CSSProperties = {
   userSelect: "all",
 };
 
+/** A connection is an entity: fill plus hairline, like the pending request above
+ *  it. As a run of lines under a rule it read as more of the paragraph. */
 const ROW_STYLE: CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: "var(--space-1)",
-  paddingTop: "var(--space-3)",
-  borderTop: "1px solid var(--line-1)",
+  padding: "var(--space-3)",
+  background: "var(--paper-2)",
+  border: "1px solid var(--line-1)",
+  borderRadius: "var(--radius-2)",
 };
 
 const REQUEST_STYLE: CSSProperties = {
@@ -295,7 +300,8 @@ function Collapsible({
           gap: "var(--space-2)",
           width: "100%",
           justifyContent: "flex-start",
-          padding: "var(--space-2) 0",
+          // No horizontal inset put the caret on the dialog's edge.
+          padding: "var(--space-2) var(--space-3)",
           fontSize: "var(--text-sm)",
           textAlign: "left",
         }}
@@ -400,37 +406,40 @@ export function McpSection({
   // write scope, and every folder it does not name is excluded from reads, so one
   // list answers both questions. A folder created later is in neither, which keeps
   // the old rule that a new folder is readable without a second approval.
-  const derived = useMemo(() => {
-    if (flow === null) return { excluded: [] as string[], write: [] as string[] };
+  //
+  // Two memos, not one: a single memo that also listed `preview` re-armed the
+  // preview read on every render, which flipped the scope sentence between its
+  // counted and count-free forms several times a second.
+  const excludedFolders = useMemo(() => {
+    if (flow === null) return [];
     // The whole vault, from the view: the preview's own `folders` are what the
     // CURRENT exclusion set leaves readable, so deriving from it would be circular.
-    const known = view?.folders ?? [];
+    if (flow.wholeVault) return flow.access;
     const chosen = new Set(flow.access);
-    if (flow.wholeVault) {
-      // The list is the exclusions, and every folder it does not name is granted.
-      // Write scope comes from the host's readable set (preview.folders), which
-      // already excludes the quiet union (AI/CLI excluded folders); deriving
-      // from view.folders would submit folders the host rejects.
-      const readable = preview?.folders;
-      return {
-        excluded: flow.access,
-        write:
-          readable === undefined
-            ? []
-            : readable.filter((folder) => folder !== "" && !chosen.has(folder)),
-      };
-    }
-    return {
-      excluded: known.filter((folder) => !chosen.has(folder) && folder !== ""),
-      write: flow.access,
-    };
-  }, [flow, preview, view]);
+    return (view?.folders ?? []).filter((folder) => !chosen.has(folder) && folder !== "");
+  }, [flow, view]);
+
+  // Write scope comes from the host's readable set (preview.folders), which already
+  // excludes the quiet union (AI/CLI excluded folders); deriving from view.folders
+  // would submit folders the host rejects.
+  const writeFolders = useMemo(() => {
+    if (flow === null) return [];
+    if (!flow.wholeVault) return flow.access;
+    const readable = preview?.folders;
+    if (readable === undefined) return [];
+    const chosen = new Set(flow.access);
+    return readable.filter((folder) => folder !== "" && !chosen.has(folder));
+  }, [flow, preview]);
+
+  // The read keys on the CONTENT of the exclusion set, because the array identity
+  // changes on every recomputation while the contents do not.
+  const excludedKey = excludedFolders.join("\u0000");
 
   useEffect(() => {
     if (flow === null || flow.step !== 3) return;
     setPreview(null);
     let alive = true;
-    readMcpGrantPreview(derived.excluded)
+    readMcpGrantPreview(excludedFolders)
       .then((next) => {
         if (alive) setPreview(next);
       })
@@ -440,14 +449,16 @@ export function McpSection({
     return () => {
       alive = false;
     };
-  }, [flow?.step, derived.excluded]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flow?.step, excludedKey]);
 
   useEffect(() => {
     if (flow === null) setPreview(null);
   }, [flow]);
 
   const pending = view?.writeRequests ?? [];
-  const folderLabels = useFolderLabels(flow !== null);
+  // Read wherever a folder is NAMED: the picker, and the rows that restate a grant.
+  const folderLabels = useFolderLabels(flow !== null || pending.length > 0);
 
   const startNew = () => {
     setPreview(null);
@@ -519,8 +530,8 @@ export function McpSection({
     try {
       const accepted = await setMcpConnectionGrant(
         name,
-        derived.excluded,
-        derived.write,
+        excludedFolders,
+        writeFolders,
         flow.disabled,
       );
       if (!accepted) {
@@ -596,27 +607,40 @@ export function McpSection({
   return (
     // No heading of its own — Connections names this door (myne-md/myne#1101).
     <div data-testid="settings.mcp-external-access">
-      <SettingRow
-        anchorId="ai.external-access"
-        testId="settings.mcp-enable"
-        stateAttrs={{ "data-enabled": String(enabled) }}
-        label={t("settings.ai.externalAccess.label")}
-        helper={
-          enabled
-            ? t("settings.ai.externalAccess.helperOn")
-            : t("settings.ai.externalAccess.helperOff")
-        }
-        explanation={EXPLANATION_KEYS.map((key) => t(key))}
-        control={(helperId) => (
-          <Switch
-            checked={enabled}
-            onChange={onSetEnabled}
-            ariaLabel={t("settings.ai.externalAccess.label")}
-            ariaDescribedBy={helperId}
-            testId="settings.mcp-enable-toggle"
-          />
-        )}
-      />
+      {/* Room below the helper, so the next block reads as a boundary rather
+          than as a paragraph continuing. */}
+      <div style={{ paddingBottom: "var(--space-3)" }}>
+        <SettingRow
+          anchorId="ai.external-access"
+          testId="settings.mcp-enable"
+          stateAttrs={{ "data-enabled": String(enabled) }}
+          label={t("settings.ai.externalAccess.label")}
+          helper={
+            enabled
+              ? t("settings.ai.externalAccess.helperOn")
+              : t("settings.ai.externalAccess.helperOff")
+          }
+          explanation={EXPLANATION_KEYS.map((key) => t(key))}
+          control={(helperId) => (
+            <div style={ACTIONS_STYLE}>
+              {/* Beside the switch, not under the list, where it read as part of
+                  the last connection. The zero state keeps its own primary. */}
+              {enabled && !failed && flow === null && view !== null && view.connections.length > 0 ? (
+                <Button variant="secondary" onClick={startNew} data-testid="settings.mcp-add">
+                  {t("settings.ai.externalAccess.addConnection")}
+                </Button>
+              ) : null}
+              <Switch
+                checked={enabled}
+                onChange={onSetEnabled}
+                ariaLabel={t("settings.ai.externalAccess.label")}
+                ariaDescribedBy={helperId}
+                testId="settings.mcp-enable-toggle"
+              />
+            </div>
+          )}
+        />
+      </div>
 
       {/* A failed read is NOT an empty vault: this branch exists so the screen never
           tells the user nothing is approved when the truth is that nothing answered. */}
@@ -713,6 +737,9 @@ export function McpSection({
           onClose={() => setFlow(null)}
           labelId="settings-mcp-flow-title"
           width={640}
+          // A bleeding body puts the scroll region's edge on the card's, so the
+          // thumb lands at the modal edge instead of beside the switches.
+          bodyBleed
           testId="settings.mcp-flow-modal"
         >
         <div
@@ -720,7 +747,14 @@ export function McpSection({
           data-testid="settings.mcp-flow"
           data-step={String(flow.step)}
         >
-          <div style={TIMELINE_STYLE} data-testid="settings.mcp-step-strip" role="list">
+          {/* No strip on a change: the steps it offers are ones this act never
+              walks. A different client is a revoke and an add. */}
+          {flow.editing === null ? (
+          <div
+            style={{ ...TIMELINE_STYLE, padding: "var(--space-4) var(--space-5) 0" }}
+            data-testid="settings.mcp-step-strip"
+            role="list"
+          >
             {[1, 2, 3].map((step) => {
               const done = step < flow.step;
               const current = step === flow.step;
@@ -775,11 +809,18 @@ export function McpSection({
             })}
           </div>
 
+          ) : null}
+
           <ScrollArea
             style={{ maxHeight: "56vh" }}
             // The action row is sticky to this scroller's bottom edge, so a
-            // focused switch must stop above it (2.4.11).
-            contentStyle={{ scrollPaddingBottom: "var(--space-7)" }}
+            // focused switch must stop above it (2.4.11). The inset is the
+            // bleeding body's (`--space-5`), restated here because the body no
+            // longer supplies it.
+            contentStyle={{
+              padding: "0 var(--space-5) var(--space-5)",
+              scrollPaddingBottom: "var(--space-7)",
+            }}
           >
           {flow.step === 1 && (
             <div data-testid="settings.mcp-step-clients">
@@ -791,7 +832,18 @@ export function McpSection({
                     variant="secondary"
                     role="radio"
                     aria-checked={flow.presetId === client.id}
-                    style={CARD_STYLE}
+                    // The row set `aria-checked` and nothing read it, so choosing
+                    // a client changed nothing on screen. Accent is the canon's
+                    // selected fill.
+                    style={
+                      flow.presetId === client.id
+                        ? {
+                            ...CARD_STYLE,
+                            background: "var(--accent-soft)",
+                            borderColor: "var(--accent)",
+                          }
+                        : CARD_STYLE
+                    }
                     onClick={() => chooseClient(client)}
                     data-testid="settings.mcp-client"
                     data-client={client.id}
@@ -925,26 +977,27 @@ export function McpSection({
                 )}
               />
 
-              <MultiSelectBox
-                collapsible
-                options={folderOptions(view?.folders ?? [], folderLabels, t)}
-                selected={flow.access}
-                onChange={(next) =>
-                  setFlow((current) => (current === null ? current : { ...current, access: next }))
-                }
+              <FolderScopePicker
+                // Search-first and inline (hand test 2026-12-01): the modal is
+                // already one scroll region, and a folded box that opened into a
+                // scrolling tree put a second one inside it.
                 label={
                   flow.wholeVault
                     ? t("settings.ai.externalAccess.excludeLabel")
                     : t("settings.ai.externalAccess.accessLabel")
                 }
-                emptySummary={
+                summary={
                   flow.wholeVault
                     ? t("settings.ai.externalAccess.excludeNothing")
-                    : t("settings.ai.externalAccess.accessNothing")
+                    : scopeLine
                 }
-                searchPlaceholder={t("settings.ai.externalAccess.findFolder")}
+                placeholder={t("settings.ai.externalAccess.findFolder")}
                 emptyText={t("settings.ai.externalAccess.noFolderMatches")}
-                maxListHeight={240}
+                options={folderOptions(view?.folders ?? [], folderLabels, t)}
+                selected={flow.access}
+                onChange={(next) =>
+                  setFlow((current) => (current === null ? current : { ...current, access: next }))
+                }
                 testId="settings.mcp-access-picker"
               />
 
@@ -1001,12 +1054,18 @@ export function McpSection({
                   variant="secondary"
                   onClick={() =>
                     setFlow((current) =>
-                      current === null ? current : { ...current, step: current.editing === null ? 2 : 3 },
+                      current === null
+                        ? current
+                        : current.editing === null
+                          ? { ...current, step: 2 }
+                          : null,
                     )
                   }
                   data-testid="settings.mcp-flow-back"
                 >
-                  {t("settings.ai.externalAccess.back")}
+                  {flow.editing === null
+                    ? t("settings.ai.externalAccess.back")
+                    : t("common.cancel")}
                 </Button>
                 <Button
                   variant="primary"
@@ -1030,7 +1089,8 @@ export function McpSection({
 
       {enabled && !failed && flow === null && view !== null && view.connections.length > 0 && (
         <div
-          style={BLOCK_STYLE}
+          // Cards need more air between them than lines did.
+          style={{ ...BLOCK_STYLE, gap: "var(--space-3)" }}
           data-testid="settings.mcp-connections"
           data-connection-count={String(view.connections.length)}
         >
@@ -1069,12 +1129,7 @@ export function McpSection({
                 {readScopeLabel(row, t)}
               </p>
               <p style={HELPER_STYLE} data-testid="settings.mcp-write-scope">
-                {row.legacy || row.writeFolders.length === 0
-                  ? t("settings.ai.externalAccess.writeNone")
-                  : t("settings.ai.externalAccess.writeSummary", {
-                      count: row.writeFolders.length,
-                      folders: row.writeFolders.map((f) => folderLabel(f, t, folderLabels)).join(", "),
-                    })}
+                {writeScopeLabel(row, t)}
               </p>
               <p style={HELPER_STYLE} data-testid="settings.mcp-tools-scope">
                 {toolsLine(row, t)}
@@ -1082,17 +1137,6 @@ export function McpSection({
               <WhenLine row={row} />
             </div>
           ))}
-          {/* The primary lives in the zero state, so a second connection needs a
-              way back in: the list cannot be the last word. */}
-          <div style={{ marginTop: "var(--space-2)" }}>
-            <Button
-              variant="secondary"
-              onClick={startNew}
-              data-testid="settings.mcp-add"
-            >
-              {t("settings.ai.externalAccess.addConnection")}
-            </Button>
-          </div>
         </div>
       )}
     </div>
@@ -1156,8 +1200,18 @@ function toolRoster(
   }));
 }
 
-function useFolderLabels(enabled: boolean): ReadonlyMap<string, string> {
-  const [labels, setLabels] = useState<ReadonlyMap<string, string>>(new Map());
+/** The vault's own capitalisation, not the grant's: a grant stores the canonical
+ *  form, so a folder named "Inbox" printed as "inbox". Keyed by the folded path
+ *  too, and carrying both readings a surface needs (`label` for the tree,
+ *  `path` for a sentence).
+ */
+interface FolderName {
+  label: string;
+  path: string;
+}
+
+function useFolderLabels(enabled: boolean): ReadonlyMap<string, FolderName> {
+  const [labels, setLabels] = useState<ReadonlyMap<string, FolderName>>(new Map());
   useEffect(() => {
     if (!enabled) return;
     let live = true;
@@ -1168,14 +1222,19 @@ function useFolderLabels(enabled: boolean): ReadonlyMap<string, string> {
         for (const entry of paths) {
           counts.set(entry.label, (counts.get(entry.label) ?? 0) + 1);
         }
-        const resolved = new Map<string, string>();
+        const resolved = new Map<string, FolderName>();
         for (const entry of paths) {
-          resolved.set(
-            entry.path,
-            (counts.get(entry.label) ?? 0) > 1
-              ? entry.path.replace(/\/+$/, "")
-              : entry.label,
-          );
+          const path = entry.path.replace(/\/+$/, "");
+          // Two same-named folders are told apart by their full path; the unique
+          // case may use the leaf name, which is what the tree reads like.
+          const name: FolderName = {
+            label: (counts.get(entry.label) ?? 0) > 1 ? path : entry.label,
+            path: (counts.get(entry.label) ?? 0) > 1 ? path : entry.path.replace(/\/+$/, ""),
+          };
+          name.path = path;
+          resolved.set(entry.path, name);
+          const folded = folderKey(entry.path);
+          if (!resolved.has(folded)) resolved.set(folded, name);
         }
         setLabels(resolved);
       })
@@ -1189,7 +1248,7 @@ function useFolderLabels(enabled: boolean): ReadonlyMap<string, string> {
 
 function folderOptions(
   folders: readonly string[],
-  labels: ReadonlyMap<string, string>,
+  labels: ReadonlyMap<string, FolderName>,
   t: (key: string, options?: Record<string, unknown>) => string,
 ): SelectOption<string>[] {
   return folders.map((folder) => ({
@@ -1197,18 +1256,20 @@ function folderOptions(
     label:
       folder === ""
         ? t("settings.ai.externalAccess.rootFolder")
-        : (labels.get(folder) ?? folder.replace(/\/+$/, "")),
+        : (labels.get(folder)?.label ?? folder.replace(/\/+$/, "")),
   }));
 }
 
 function folderLabel(
   folder: string,
   t: (key: string, options?: Record<string, unknown>) => string,
-  labels?: ReadonlyMap<string, string>,
+  labels?: ReadonlyMap<string, FolderName>,
 ): string {
   if (folder === "") return t("settings.ai.externalAccess.rootFolder");
-  const resolved = labels?.get(folder);
-  if (resolved !== undefined) return resolved;
+  // The display PATH, not the indented label: this string lands inside a
+  // sentence, where a tree's leading whitespace reads as a typo.
+  const resolved = labels?.get(folder) ?? labels?.get(folderKey(folder));
+  if (resolved !== undefined) return resolved.path;
   return folder.replace(/\/+$/, "");
 }
 
@@ -1249,6 +1310,21 @@ function readScopeLabel(
     count: row.noteCount,
     folders: row.folderCount,
   });
+}
+
+function writeScopeLabel(
+  row: McpConnectionView,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  if (row.legacy || row.writeFolders.length === 0) {
+    return t("settings.ai.externalAccess.writeNone");
+  }
+  // A sentence, not an inventory: naming every folder printed a paragraph longer
+  // than the panel, which is where the list is edited anyway.
+  if (row.writeFolders.length >= row.folderCount) {
+    return t("settings.ai.externalAccess.writeWholeVault");
+  }
+  return t("settings.ai.externalAccess.writeScopeCount", { count: row.writeFolders.length });
 }
 
 function toolsLine(

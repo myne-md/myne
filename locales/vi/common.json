@@ -3756,7 +3756,6 @@
         "readNothing": "Không đọc gì cả: mọi thư mục đều được để ra ngoài.",
         "wholeVault": "Đọc toàn bộ kho: không thư mục nào bị để ra ngoài.",
         "writeNone": "Không ghi ở đâu cả.",
-        "writeSummary": "Ghi trong {{folders}}.",
         "toolsAll": "Mọi công cụ đều dùng được.",
         "toolsOff": "{{count}} công cụ đang tắt: {{verbs}}.",
         "toolsOff_one": "{{count}} công cụ đang tắt: {{verbs}}.",

@@ -3887,7 +3887,6 @@
         "readNothing": "Non legge nulla: ogni cartella è esclusa.",
         "wholeVault": "Legge l'intera cassaforte: nessuna cartella è esclusa.",
         "writeNone": "Non scrive da nessuna parte.",
-        "writeSummary": "Scrive in {{folders}}.",
         "toolsAll": "Ogni strumento è disponibile.",
         "toolsOff": "{{count}} strumenti disattivati: {{verbs}}.",
         "toolsOff_one": "{{count}} strumento disattivato: {{verbs}}.",

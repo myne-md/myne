@@ -3756,7 +3756,6 @@
         "readNothing": "Ei lue mitään: jokainen kansio on jätetty pois.",
         "wholeVault": "Lukee koko holvin: yhtään kansiota ei ole jätetty pois.",
         "writeNone": "Ei kirjoita mihinkään.",
-        "writeSummary": "Kirjoittaa kansioon {{folders}}.",
         "toolsAll": "Jokainen työkalu on käytettävissä.",
         "toolsOff": "{{count}} työkalua pois: {{verbs}}.",
         "toolsOff_one": "{{count}} työkalu pois: {{verbs}}.",

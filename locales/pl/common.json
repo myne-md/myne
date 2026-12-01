@@ -4018,7 +4018,6 @@
         "readNothing": "Nie czyta niczego: każdy folder jest pominięty.",
         "wholeVault": "Czyta cały skarbiec: żaden folder nie jest pominięty.",
         "writeNone": "Nie zapisuje nigdzie.",
-        "writeSummary": "Zapisuje w {{folders}}.",
         "toolsAll": "Wszystkie narzędzia są dostępne.",
         "toolsOff": "{{count}} narzędzi wyłączonych: {{verbs}}.",
         "toolsOff_one": "{{count}} narzędzie wyłączone: {{verbs}}.",

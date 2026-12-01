@@ -3756,7 +3756,6 @@
         "readNothing": "Leser ingenting: hver mappe er utelatt.",
         "wholeVault": "Leser hele hvelvet: ingen mappe er utelatt.",
         "writeNone": "Skriver ingen steder.",
-        "writeSummary": "Skriver i {{folders}}.",
         "toolsAll": "Alle verktøy er tilgjengelige.",
         "toolsOff": "{{count}} verktøy av: {{verbs}}.",
         "toolsOff_one": "{{count}} verktøy av: {{verbs}}.",

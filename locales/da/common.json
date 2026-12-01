@@ -3756,7 +3756,6 @@
         "readNothing": "Læser intet: hver mappe er udeladt.",
         "wholeVault": "Læser hele boksen: ingen mappe er udeladt.",
         "writeNone": "Skriver ingen steder.",
-        "writeSummary": "Skriver i {{folders}}.",
         "toolsAll": "Alle værktøjer er tilgængelige.",
         "toolsOff": "{{count}} værktøjer slået fra: {{verbs}}.",
         "toolsOff_one": "{{count}} værktøj slået fra: {{verbs}}.",

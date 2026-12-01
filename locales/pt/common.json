@@ -3887,7 +3887,6 @@
         "readNothing": "Não lê nada: todas as pastas ficam de fora.",
         "wholeVault": "Lê o cofre todo: nenhuma pasta fica de fora.",
         "writeNone": "Não escreve em lado nenhum.",
-        "writeSummary": "Escreve em {{folders}}.",
         "toolsAll": "Todas as ferramentas estão disponíveis.",
         "toolsOff": "{{count}} ferramentas desligadas: {{verbs}}.",
         "toolsOff_one": "{{count}} ferramenta desligada: {{verbs}}.",

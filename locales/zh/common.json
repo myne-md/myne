@@ -3756,7 +3756,6 @@
         "readNothing": "不读取任何内容：每个文件夹都被排除在外。",
         "wholeVault": "读取整个保险库：没有任何文件夹被排除在外。",
         "writeNone": "不写入任何位置。",
-        "writeSummary": "可在 {{folders}} 中写入。",
         "toolsAll": "所有工具均可用。",
         "toolsOff": "已关闭 {{count}} 个工具：{{verbs}}。",
         "toolsOff_one": "已关闭 {{count}} 个工具：{{verbs}}。",

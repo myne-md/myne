@@ -3756,7 +3756,6 @@
         "readNothing": "Liest nichts: Jeder Ordner ist ausgelassen.",
         "wholeVault": "Liest den ganzen Tresor: Kein Ordner ist ausgelassen.",
         "writeNone": "Schreibt nirgendwo.",
-        "writeSummary": "Schreibt in {{folders}}.",
         "toolsAll": "Jedes Werkzeug ist verfügbar.",
         "toolsOff": "{{count}} Werkzeuge aus: {{verbs}}.",
         "toolsOff_one": "{{count}} Werkzeug aus: {{verbs}}.",

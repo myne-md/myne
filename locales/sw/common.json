@@ -3756,7 +3756,6 @@
         "readNothing": "Haisomi chochote: kila folda imeachwa nje.",
         "wholeVault": "Inasoma kasha zima: hakuna folda iliyoachwa nje.",
         "writeNone": "Haiandiki popote.",
-        "writeSummary": "Inaandika kwenye {{folders}}.",
         "toolsAll": "Kila zana inapatikana.",
         "toolsOff": "Zana {{count}} zimezimwa: {{verbs}}.",
         "toolsOff_one": "Zana {{count}} imezimwa: {{verbs}}.",

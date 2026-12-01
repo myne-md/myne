@@ -177,23 +177,39 @@ describe("the external-access section", () => {
     );
   });
 
-  it("names the folders a connection may write in, and never implies the rest", async () => {
-    // The write grant is an ALLOW list, so the row has to name it. "May write in
-    // projects/" and a bare "may write" are different promises: the second reads
+  it("states the write scope as a count, and never implies the rest", async () => {
+    // The write grant is an ALLOW list, so the row has to state it. "May write in
+    // 2 folders" and a bare "may write" are different promises: the second reads
     // as the whole vault to anyone who has just read the read-scope line.
     readMcpExternalAccess.mockResolvedValue(
-      view([connection({ writeFolders: ["Projects/", "Work/"] })]),
+      view([connection({ writeFolders: ["Projects/", "Work/"], folderCount: 4 })]),
     );
     renderSection();
     await screen.findByTestId("settings.mcp-connection");
     const line = screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
-    // Names, not canonical paths (2026-11-27): the row reads "Writes in
-    // Projects, Work." — the trailing-slash form is what the vault stores, not
-    // what a person reads.
-    expect(line).toContain("Projects");
-    expect(line).toContain("Work");
-    expect(line).not.toContain("Projects/");
+    // A count, not an inventory (hand test 2026-12-01): naming every writable
+    // folder printed a paragraph longer than the panel, and the panel is where
+    // the list is edited.
+    expect(line).toContain("2");
+    expect(line).not.toContain("Projects");
     expect(line).not.toContain("nowhere");
+  });
+
+  it("says whole vault when the grant writes every folder it can read", async () => {
+    readMcpExternalAccess.mockResolvedValue(
+      view([
+        connection({
+          excludedFolders: [],
+          writeFolders: ["Private/", "Projects/", "Projects/New/", "Work/"],
+          folderCount: 4,
+        }),
+      ]),
+    );
+    renderSection();
+    await screen.findByTestId("settings.mcp-connection");
+    const line = screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
+    expect(line).toContain("whole vault");
+    expect(line).not.toContain("Private/");
   });
 
   it("disambiguates two same-named folders via their full paths", async () => {
@@ -210,10 +226,22 @@ describe("the external-access section", () => {
     renderSection();
     const card = await screen.findByTestId("settings.mcp-request");
     expect(card.textContent).toContain("Work/Projects");
-    const line =
-      screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
-    expect(line).toContain("Work/Projects");
-    expect(line).toContain("Home/Projects");
+  });
+
+  it("prints the vault's own capitalisation, not the grant's stored form", async () => {
+    // The grant states a folder in the form the host compares by; the vault states
+    // it as the person typed it. A row that printed the first form showed a folder
+    // the person has never seen spelled that way (hand test 2026-12-01).
+    listFolderPathsMock.mockResolvedValue([{ path: "Work/Projects/", label: "  Projects" }]);
+    readMcpExternalAccess.mockResolvedValue(
+      view([], [request({ folder: "work/projects/" })]),
+    );
+    renderSection();
+    const card = await screen.findByTestId("settings.mcp-request");
+    // The label map is a read of its own, so the row prints the grant's form for
+    // one tick before the vault's arrives.
+    await waitFor(() => expect(card.textContent).toContain("Work/Projects"));
+    expect(card.textContent).not.toContain("work/projects");
   });
 
   it("offers a queued out-of-scope write with what it wanted, and accepts it", async () => {
@@ -408,7 +436,8 @@ describe("the approval dialog", () => {
       ),
     );
     fireEvent.click(screen.getByTestId("settings.mcp-whole-vault-toggle"));
-    expect(screen.getByTestId("settings.mcp-access-picker-toggle")).toBeTruthy();
+    // The picker is in the flow, not folded behind a row (hand test 2026-12-01).
+    expect(screen.getByTestId("settings.mcp-access-picker")).toBeTruthy();
     // The switches are the host's catalog, and every one of them is a verb this
     // build serves. The bank once carried a row that could be turned on and then
     // answered version skew, which `mcp/src/surface_test.rs` now makes impossible.
@@ -424,8 +453,11 @@ describe("the approval dialog", () => {
       ).toBe(false);
     }
 
-    // Leave one folder out, which under this reading is the exclusion list.
-    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-toggle"));
+    // Leave one folder out, which under this reading is the exclusion list. The
+    // rows appear as the query narrows, so there is nothing to open first.
+    fireEvent.change(screen.getByTestId("settings.mcp-access-picker-search"), {
+      target: { value: "Private" },
+    });
     const leaveOut = screen
       .getAllByTestId("settings.mcp-access-picker-option")
       .find((node) => node.getAttribute("data-value") === "Private/");
@@ -489,7 +521,7 @@ describe("the approval dialog", () => {
     await screen.findByTestId("settings.mcp-step-clients");
   });
 
-  it("picks folders in place, as chips over a scrolling list", async () => {
+  it("picks folders by searching, with the chosen set held as chips", async () => {
     readMcpExternalAccess.mockResolvedValue(view([]));
     renderSection();
     await screen.findByTestId("settings.mcp-add");
@@ -500,20 +532,24 @@ describe("the approval dialog", () => {
     fireEvent.click(screen.getByTestId("settings.mcp-flow-next"));
     await screen.findByTestId("settings.mcp-step-scope");
 
-    // One access list, folded: the rectangle states its count and opens in place.
-    expect(screen.queryByTestId("settings.mcp-access-picker")).toBeNull();
-    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-toggle"));
+    // **Nothing is printed until a query narrows the vault** (hand test
+    // 2026-12-01): a tree of four and a tree of four hundred both cost one hint
+    // line, and neither puts a scroller inside the dialog's own.
     const box = await screen.findByTestId("settings.mcp-access-picker");
+    expect(box.querySelector('[data-testid="settings.mcp-access-picker-hint"]')).toBeTruthy();
+    expect(screen.queryAllByTestId("settings.mcp-access-picker-option")).toHaveLength(0);
 
+    fireEvent.change(screen.getByTestId("settings.mcp-access-picker-search"), {
+      target: { value: "Priv" },
+    });
     const option = screen
       .getAllByTestId("settings.mcp-access-picker-option")
       .find((node) => node.getAttribute("data-value") === "Private/");
     expect(option).toBeTruthy();
     fireEvent.click(option!);
 
-    // Choosing one turns it into a chip inside the same rectangle, and the options
-    // stay there rather than a panel closing over the form.
-    expect(box.getAttribute("data-testid")).toBe("settings.mcp-access-picker");
+    // Choosing one turns it into a chip inside the same block, and the results
+    // stay where they were rather than a panel closing over the form.
     expect(screen.getByTestId("settings.mcp-access-picker-chip").textContent).toContain(
       "Private",
     );
@@ -783,11 +819,13 @@ describe("the approval dialog", () => {
     );
     fireEvent.click(screen.getByTestId("settings.mcp-edit"));
     await screen.findByTestId("settings.mcp-step-scope");
-    // The one list opens holding exactly what that grant could read, with the rest
-    // of the vault excluded from reads by derivation.
-    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-toggle"));
-    const options = screen.getAllByTestId("settings.mcp-access-picker-option");
-    const selected = options
+    // The picker holds exactly what that grant could read, with the rest of the
+    // vault excluded from reads by derivation.
+    fireEvent.change(screen.getByTestId("settings.mcp-access-picker-search"), {
+      target: { value: "Project" },
+    });
+    const selected = screen
+      .getAllByTestId("settings.mcp-access-picker-option")
       .filter((node) => node.getAttribute("data-selected") === "true")
       .map((node) => node.getAttribute("data-value"));
     expect(selected).toEqual(["Projects/"]);

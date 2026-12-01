@@ -3756,7 +3756,6 @@
         "readNothing": "何も読み取りません: すべてのフォルダが除外されています。",
         "wholeVault": "保管庫全体を読み取ります: 除外されているフォルダはありません。",
         "writeNone": "どこにも書き込みません。",
-        "writeSummary": "{{folders}}に書き込みます。",
         "toolsAll": "すべてのツールが利用できます。",
         "toolsOff": "{{count}}個のツールがオフ: {{verbs}}",
         "toolsOff_one": "{{count}}個のツールがオフ: {{verbs}}",
