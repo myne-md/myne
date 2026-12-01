@@ -1675,6 +1675,8 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
                 live: bool,
                 #[serde(default)]
                 flags: Option<NoteDisplayFlags>,
+                grantable: bool,
+                template: bool,
             }
             let args: Args = match serde_json::from_value(args) {
                 Ok(a) => a,
@@ -1698,6 +1700,8 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
                 args.headings,
                 args.live,
                 args.flags,
+                args.grantable,
+                args.template,
                 crate::session::state(),
                 crate::session::indices(),
             )
