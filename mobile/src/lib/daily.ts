@@ -175,6 +175,30 @@ export type PeriodPrefs = {
   periodic_notes: Record<string, string>;
 };
 
+/** A UUID, any version: the mirror of `src/notes/dailyNote.ts::UUID_RE`, kept to
+ *  the same shape because the two clients read the same pointer (myne#82). */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A template pointer, or `null` when the stored value is not a note id.
+ *
+ *  **The phone reads the pointer too**, so the tolerance has to live in both
+ *  twins: a vault whose weekly template entry holds a line of template text (the
+ *  value a run wrote before myne#82) would otherwise open a note on desktop and
+ *  fail the same command on the phone. The value is read as unset and NOT
+ *  rewritten: a device must not repair what another may fix. */
+export function noteIdOfTemplate(
+  value: string | null | undefined,
+  field: string,
+): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (UUID_RE.test(value)) return value;
+  if (import.meta.env.DEV) {
+    // eslint-disable-next-line no-console
+    console.warn(`[daily] ${field} is not a note id; reading it as unset`);
+  }
+  return null;
+}
+
 /** Resolve one period's settings out of prefs. Daily reads the three legacy
  *  top-level fields, the others read the `periodic_notes` map; a `daily.*` entry
  *  in the map is IGNORED, so a client that writes one cannot give a single
@@ -184,7 +208,7 @@ export function periodSettings(prefs: PeriodPrefs, period: Period): PeriodSettin
     return {
       folder: prefs.daily_folder,
       format: prefs.daily_date_format,
-      template: prefs.daily_template,
+      template: noteIdOfTemplate(prefs.daily_template, "daily_template"),
     };
   }
   const read = (setting: string): string | null =>
@@ -194,7 +218,11 @@ export function periodSettings(prefs: PeriodPrefs, period: Period): PeriodSettin
     // treat it as unset), so reading it as empty applies the defaults rather
     // than throwing inside a palette command.
     prefs.periodic_notes?.[`${period}.${setting}`] ?? null;
-  return { folder: read("folder"), format: read("format"), template: read("template") };
+  return {
+    folder: read("folder"),
+    format: read("format"),
+    template: noteIdOfTemplate(read("template"), `periodic_notes[${period}.template]`),
+  };
 }
 
 /** A period's inclusive day range, and the date its title is formatted from. */

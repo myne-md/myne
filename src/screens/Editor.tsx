@@ -141,6 +141,7 @@ import { onExitIntent, setUnsavedGuard } from "../platform/exit-signals";
 import { takeDeepLinkNoteId, useNoteRoute } from "../lib/routing";
 import { takeRequestedNoteOpen } from "../notes/pendingNoteOpen";
 import type { StageVaultStatus, SuspicionReason, VaultId } from "../lib/stage";
+import { createPeriodNote } from "../notes/periodNoteCreate";
 import {
   noteList,
   loadNoteBatch,
@@ -3693,13 +3694,24 @@ function CommandPaletteHost({
           // Template set → instantiate from it (the period title as eager
           // title, the period's own bounds behind
           // {{period_start}}/{{period_end}}).
-          id = (await createNoteFromTemplate(
-            settings.template,
-            res.dateTitle,
-            res.folder,
+          //
+          // **A template that no longer resolves opens a blank note instead of
+          // failing the command** (myne#82); the rule and its reason live in
+          // `createPeriodNote`, and this half is the toast that states it.
+          const created = await createPeriodNote({
+            settings,
+            dateTitle: res.dateTitle,
+            folder: res.folder,
             now,
-            { start: res.range.start, end: res.range.end },
-          )) as NoteId;
+            range: { start: res.range.start, end: res.range.end },
+          });
+          id = created.id as NoteId;
+          if (created.templateMissing) {
+            setToast({
+              message: t("editor.periodicNotes.templateMissing"),
+              variant: "error",
+            });
+          }
         } else {
           // No template → a blank note titled with the period.
           id = (await createBlankNamedNote(res.dateTitle, res.folder)) as NoteId;

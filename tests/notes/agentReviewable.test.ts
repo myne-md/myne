@@ -113,7 +113,7 @@ describe("reviewableRun", () => {
     // and sets no `end`, so a gate asking for one never opens while edits sit in
     // the store.
     beginRun(null);
-    settle({ kind: "awaitingScope", folder: "Projects", reason: "to find the notes" });
+    settle({ kind: "awaitingScope", request: { kind: "folder", folder: "Projects" }, reason: "to find the notes" });
     resumeRun();
     failRun("the provider refused the request");
     expect(reviewableRun()).not.toBeNull();
@@ -124,7 +124,7 @@ describe("reviewableRun", () => {
     // what every failed QUESTION leaves.
     beginRun(null);
     settle(
-      { kind: "awaitingScope", folder: "Projects", reason: "to find the notes" },
+      { kind: "awaitingScope", request: { kind: "folder", folder: "Projects" }, reason: "to find the notes" },
       NOTHING,
     );
     resumeRun();
@@ -136,7 +136,7 @@ describe("reviewableRun", () => {
     // The regression that shipped: an `awaitingScope` end is a question, not a
     // proposal, and the dialog that asks it renders underneath.
     beginRun(null);
-    settle({ kind: "awaitingScope", folder: "Projects", reason: "why" });
+    settle({ kind: "awaitingScope", request: { kind: "folder", folder: "Projects" }, reason: "why" });
     expect(reviewableRun()).toBeNull();
   });
 

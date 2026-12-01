@@ -96,6 +96,26 @@ export function isLiveNote(record: NoteFlags): boolean {
 }
 
 /**
+ * A GRANT may reach it: still in the vault, whatever the tree does with it.
+ *
+ * {@link isLiveNote} minus exactly one clause. A `template:` note is hidden from
+ * the tree on purpose and is still vault content an agent run can be granted;
+ * trash, a tombstone, the archive and a conflict copy are a note the user put
+ * away. The two questions are both the producer's, answered from the same flags,
+ * because resolving a grant against the tree's answer is what made a template
+ * unreachable and turned a request to edit one into a setting change
+ * (myne#82).
+ */
+export function isGrantableNote(record: NoteFlags): boolean {
+  return (
+    record.trashed == null &&
+    record.deleted == null &&
+    record.archived == null &&
+    record.conflict !== true
+  );
+}
+
+/**
  * Eligible to be a wikilink / backlink / graph TARGET.
  *
  * Wider than {@link isLiveNote} by exactly one axis: an ARCHIVED note is still

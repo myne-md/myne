@@ -1162,19 +1162,39 @@ async fn write_target<R: Runtime>(
     target: &PrefTarget,
     value: Option<String>,
     folder: Option<String>,
+    // Whether this write is UNDOING a change rather than applying one (myne#82).
+    // The only difference is the note-id shape check on a template pointer: a
+    // restore puts back the value that was there, and a vault the bug corrupted
+    // holds a value that is not a note id, so a shape check here would refuse the
+    // one repair the user has. Applying still checks.
+    restoring: bool,
 ) -> Result<(), AgentError> {
     let written = match target {
         PrefTarget::PeriodicNote { period, setting } => {
-            crate::plugins::prefs::commands::set_periodic_note_setting_from_host(
-                host,
-                vault,
-                hooks,
-                (*period).to_string(),
-                (*setting).to_string(),
-                value,
-                &StdVaultIo,
-            )
-            .await
+            let args = ((*period).to_string(), (*setting).to_string(), value);
+            if restoring {
+                crate::plugins::prefs::commands::restore_periodic_note_setting_from_host(
+                    host,
+                    vault,
+                    hooks,
+                    args.0,
+                    args.1,
+                    args.2,
+                    &StdVaultIo,
+                )
+                .await
+            } else {
+                crate::plugins::prefs::commands::set_periodic_note_setting_from_host(
+                    host,
+                    vault,
+                    hooks,
+                    args.0,
+                    args.1,
+                    args.2,
+                    &StdVaultIo,
+                )
+                .await
+            }
         }
         PrefTarget::DailyFolder => match value {
             // **The two targets whose setter takes a REQUIRED value, so a
@@ -1208,14 +1228,25 @@ async fn write_target<R: Runtime>(
             }
         },
         PrefTarget::DailyTemplate => {
-            crate::plugins::prefs::commands::set_daily_template_from_host(
-                host,
-                vault,
-                hooks,
-                value,
-                &StdVaultIo,
-            )
-            .await
+            if restoring {
+                crate::plugins::prefs::commands::restore_daily_template_from_host(
+                    host,
+                    vault,
+                    hooks,
+                    value,
+                    &StdVaultIo,
+                )
+                .await
+            } else {
+                crate::plugins::prefs::commands::set_daily_template_from_host(
+                    host,
+                    vault,
+                    hooks,
+                    value,
+                    &StdVaultIo,
+                )
+                .await
+            }
         }
         PrefTarget::DailyDateFormat => match value {
             None => {
@@ -1314,6 +1345,8 @@ impl<R: Runtime> PrefWriter for PrefWriteAdapter<'_, R> {
             &intent.target,
             value.map(str::to_string),
             folder.map(str::to_string),
+            // Applying, so the shape check runs.
+            false,
         )
         .await?;
         Ok((previous, previous_folder))
@@ -1799,6 +1832,9 @@ pub async fn undo_from_host<R: Runtime>(
             &intent.target,
             setting.previous.clone(),
             restore_folder,
+            // Undoing: a recorded value goes back as it was, shape check
+            // included or not.
+            true,
         )
         .await
         {

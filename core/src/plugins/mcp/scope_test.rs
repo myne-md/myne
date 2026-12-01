@@ -63,6 +63,7 @@ fn record(folder: Option<&str>) -> NoteRecord {
 fn hidden(folder: Option<&str>) -> NoteRecord {
     NoteRecord {
         live: false,
+        grantable: false,
         ..record(folder)
     }
 }
