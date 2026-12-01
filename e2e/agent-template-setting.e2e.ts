@@ -151,6 +151,9 @@ aiDescribe("ag10 template setting → review → approve → the note id is stor
         // `options` read is not available here.
         await openSettings(s, "editor");
         await selectSettingsTopic(s, "editor", "periodic");
+        // The panel draws ONE period at a time and opens on daily, so the weekly
+        // control is not mounted until the switcher moves there.
+        await clickByTestId(s, "settings.periodic-period-weekly");
         const picker = await s.byTestId("settings.weekly-template-select");
         expect(
           await picker.textContent(),
