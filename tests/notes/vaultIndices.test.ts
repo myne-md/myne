@@ -20,7 +20,7 @@ import {
   byTag,
   reindexNoteFromBody,
   tagTree,
-  __resetTagTreeForTest,
+  clearTagTreeCache,
   type WikilinkEdge,
 } from "../../src/notes/vaultIndices";
 import { bumpIndexNonce, __resetIndexNonceForTest } from "../../src/notes/indexNonce";
@@ -385,7 +385,7 @@ describe("tagTree memo (audit T6.13 item 8)", () => {
   // nonce, so reads within one nonce share a round-trip and an index mutation
   // forces the next read to re-fetch.
   afterEach(() => {
-    __resetTagTreeForTest();
+    clearTagTreeCache();
     __resetIndexNonceForTest();
     invokeMock.mockReset();
   });

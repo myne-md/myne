@@ -10,9 +10,17 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 import {
-  NOTE_TITLES_BATCH_CAP,
+  NOTE_TITLES_CHUNK_SIZE,
   loadNoteBatch,
 } from "../../src/notes/loadNoteBatch";
+import {
+  resetVaultTrace,
+  setVaultTraceEnabled,
+  vaultTraceSnapshot,
+} from "../../src/perf/vaultTrace";
+
+/** Every case names a caller, exactly as production callers must. */
+const load = (ids: string[], caller = "test") => loadNoteBatch(ids, caller);
 
 beforeEach(() => {
   invokeMock.mockReset();
@@ -22,15 +30,15 @@ afterEach(() => {
   invokeMock.mockReset();
 });
 
-describe("loadNoteBatch — empty input", () => {
+describe("loadNoteBatch: empty input", () => {
   it("returns [] without invoking the backend", async () => {
-    const result = await loadNoteBatch([]);
+    const result = await load([]);
     expect(result).toEqual([]);
     expect(invokeMock).not.toHaveBeenCalled();
   });
 });
 
-describe("loadNoteBatch — chunking + parallel dispatch", () => {
+describe("loadNoteBatch: chunking + parallel dispatch", () => {
   it("sends a single chunk when ids.length <= cap", async () => {
     invokeMock.mockResolvedValueOnce([
       {
@@ -42,7 +50,7 @@ describe("loadNoteBatch — chunking + parallel dispatch", () => {
       },
     ]);
     const ids = ["00000000-0000-7000-8000-000000000001"];
-    await loadNoteBatch(ids);
+    await load(ids);
     expect(invokeMock).toHaveBeenCalledTimes(1);
     expect(invokeMock).toHaveBeenCalledWith(
       "plugin:notes|note_titles_batch",
@@ -51,7 +59,7 @@ describe("loadNoteBatch — chunking + parallel dispatch", () => {
   });
 
   it("splits >cap input into multiple parallel invokes preserving order", async () => {
-    const totalCount = NOTE_TITLES_BATCH_CAP + 5; // 105
+    const totalCount = NOTE_TITLES_CHUNK_SIZE + 5;
     const ids = Array.from(
       { length: totalCount },
       (_, i) => `00000000-0000-7000-8000-${i.toString().padStart(12, "0")}`,
@@ -67,7 +75,7 @@ describe("loadNoteBatch — chunking + parallel dispatch", () => {
         ),
     );
 
-    const out = await loadNoteBatch(ids);
+    const out = await load(ids);
 
     // Two chunks: 100 + 5.
     expect(invokeMock).toHaveBeenCalledTimes(2);
@@ -78,7 +86,7 @@ describe("loadNoteBatch — chunking + parallel dispatch", () => {
   });
 });
 
-describe("loadNoteBatch — title derivation (frontmatter `title:` only)", () => {
+describe("loadNoteBatch: title derivation (frontmatter `title:` only)", () => {
   it("derives the title from the frontmatter `title:` field", async () => {
     invokeMock.mockResolvedValueOnce([
       {
@@ -89,7 +97,7 @@ describe("loadNoteBatch — title derivation (frontmatter `title:` only)", () =>
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["id-1"]);
+    const [rec] = await load(["id-1"]);
     expect(rec.title).toBe("FM Title");
   });
 
@@ -106,7 +114,7 @@ describe("loadNoteBatch — title derivation (frontmatter `title:` only)", () =>
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["daily"]);
+    const [rec] = await load(["daily"]);
     expect(rec.title).toBe("2026-06-07");
   });
 
@@ -123,7 +131,7 @@ describe("loadNoteBatch — title derivation (frontmatter `title:` only)", () =>
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["daily-legacy"]);
+    const [rec] = await load(["daily-legacy"]);
     expect(rec.title).toBe("2026-06-07");
   });
 
@@ -145,7 +153,7 @@ describe("loadNoteBatch — title derivation (frontmatter `title:` only)", () =>
         },
       },
     ]);
-    const out = await loadNoteBatch(["num", "bool"]);
+    const out = await load(["num", "bool"]);
     expect(out[0]?.title).toBe("42");
     expect(out[1]?.title).toBe("true");
   });
@@ -160,7 +168,7 @@ describe("loadNoteBatch — title derivation (frontmatter `title:` only)", () =>
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["id-2"]);
+    const [rec] = await load(["id-2"]);
     expect(rec.title).toBeNull();
   });
 
@@ -174,7 +182,7 @@ describe("loadNoteBatch — title derivation (frontmatter `title:` only)", () =>
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["id-3"]);
+    const [rec] = await load(["id-3"]);
     expect(rec.title).toBeNull();
   });
 
@@ -188,7 +196,7 @@ describe("loadNoteBatch — title derivation (frontmatter `title:` only)", () =>
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["id-4"]);
+    const [rec] = await load(["id-4"]);
     // Malformed YAML → js-yaml throws → parseFrontmatterSlice returns {} →
     // no title (and no H1 fallback).
     expect(rec.title).toBeNull();
@@ -212,7 +220,7 @@ describe("loadNoteBatch — title derivation (frontmatter `title:` only)", () =>
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["dup"]);
+    const [rec] = await load(["dup"]);
     expect(rec.title).toBe("Real Title");
     expect(rec.folder).toBe("Getting started/");
     // First occurrence wins, matching the value-strict readers.
@@ -220,7 +228,7 @@ describe("loadNoteBatch — title derivation (frontmatter `title:` only)", () =>
   });
 });
 
-describe("loadNoteBatch — updated_at derivation", () => {
+describe("loadNoteBatch: updated_at derivation", () => {
   it("parses RFC 3339 `updated:` to a Date", async () => {
     invokeMock.mockResolvedValueOnce([
       {
@@ -231,7 +239,7 @@ describe("loadNoteBatch — updated_at derivation", () => {
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["id-u1"]);
+    const [rec] = await load(["id-u1"]);
     expect(rec.updatedAt).toBeInstanceOf(Date);
     expect(rec.updatedAt?.toISOString()).toBe("2026-05-10T12:00:00.000Z");
   });
@@ -246,7 +254,7 @@ describe("loadNoteBatch — updated_at derivation", () => {
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["id-u2"]);
+    const [rec] = await load(["id-u2"]);
     expect(rec.updatedAt).toBeNull();
   });
 
@@ -260,14 +268,14 @@ describe("loadNoteBatch — updated_at derivation", () => {
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["id-u3"]);
+    const [rec] = await load(["id-u3"]);
     // js-yaml may parse "not-a-date" as a string; Date.parse on it
     // yields NaN; our derivation returns null.
     expect(rec.updatedAt).toBeNull();
   });
 });
 
-describe("loadNoteBatch — archived derivation (value-strict)", () => {
+describe("loadNoteBatch: archived derivation (value-strict)", () => {
   it("exposes the timestamp for a valid RFC 3339 `archived:` value", async () => {
     invokeMock.mockResolvedValueOnce([
       {
@@ -278,7 +286,7 @@ describe("loadNoteBatch — archived derivation (value-strict)", () => {
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["id-a1"]);
+    const [rec] = await load(["id-a1"]);
     expect(rec.archived).toBe("2026-06-17T09:30:00Z");
   });
 
@@ -292,7 +300,7 @@ describe("loadNoteBatch — archived derivation (value-strict)", () => {
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["id-a2"]);
+    const [rec] = await load(["id-a2"]);
     expect(rec.archived).toBeNull();
   });
 
@@ -306,15 +314,15 @@ describe("loadNoteBatch — archived derivation (value-strict)", () => {
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["id-a3"]);
+    const [rec] = await load(["id-a3"]);
     expect(rec.archived).toBeNull();
   });
 });
 
-describe("loadNoteBatch — hasSource provenance (url-bookmark / SYNC-16)", () => {
+describe("loadNoteBatch: hasSource provenance (url-bookmark / SYNC-16)", () => {
   // The unmanaged `source:` key signals a clipped link-only bookmark; the tab
   // strip swaps `file-text` for the `bookmark` glyph on its presence. Detection
-  // is presence, NOT value-strict — any value counts.
+  // is presence, NOT value-strict: any value counts.
   it("flags hasSource=true when a `source:` key is present (any value)", async () => {
     invokeMock.mockResolvedValueOnce([
       {
@@ -326,7 +334,7 @@ describe("loadNoteBatch — hasSource provenance (url-bookmark / SYNC-16)", () =
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["bm"]);
+    const [rec] = await load(["bm"]);
     expect(rec.hasSource).toBe(true);
   });
 
@@ -340,7 +348,7 @@ describe("loadNoteBatch — hasSource provenance (url-bookmark / SYNC-16)", () =
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["plain"]);
+    const [rec] = await load(["plain"]);
     expect(rec.hasSource).toBe(false);
   });
 
@@ -354,18 +362,18 @@ describe("loadNoteBatch — hasSource provenance (url-bookmark / SYNC-16)", () =
         },
       },
     ]);
-    const [rec] = await loadNoteBatch(["nofm"]);
+    const [rec] = await load(["nofm"]);
     expect(rec.hasSource).toBe(false);
   });
 
   it("flags hasSource=false on a per-item error record", async () => {
     invokeMock.mockResolvedValueOnce([{ Err: { kind: "CannotDecrypt" } }]);
-    const [rec] = await loadNoteBatch(["bad"]);
+    const [rec] = await load(["bad"]);
     expect(rec.hasSource).toBe(false);
   });
 });
 
-describe("loadNoteBatch — per-item error pass-through", () => {
+describe("loadNoteBatch: per-item error pass-through", () => {
   it("surfaces per-item Err as TitleRecord with error + null title", async () => {
     invokeMock.mockResolvedValueOnce([
       { Err: { kind: "CannotDecrypt" } },
@@ -379,7 +387,7 @@ describe("loadNoteBatch — per-item error pass-through", () => {
       { Err: { kind: "NoteNotFound" } },
     ]);
     const ids = ["id-bad", "id-ok", "id-deleted"];
-    const out = await loadNoteBatch(ids);
+    const out = await load(ids);
 
     expect(out).toHaveLength(3);
     expect(out[0]?.title).toBeNull();
@@ -394,14 +402,53 @@ describe("loadNoteBatch — per-item error pass-through", () => {
   });
 });
 
-describe("loadNoteBatch — outer batch error propagation", () => {
+describe("loadNoteBatch: outer batch error propagation", () => {
   it("rejects when the underlying invoke rejects (BatchTooLarge etc.)", async () => {
     invokeMock.mockRejectedValueOnce({
       kind: "BatchTooLarge",
       detail: { cap: 100 },
     });
-    await expect(loadNoteBatch(["id-x"])).rejects.toMatchObject({
+    await expect(load(["id-x"])).rejects.toMatchObject({
       kind: "BatchTooLarge",
     });
+  });
+});
+
+describe("loadNoteBatch: cost attribution", () => {
+  beforeEach(() => {
+    resetVaultTrace();
+    setVaultTraceEnabled(true);
+  });
+
+  afterEach(() => {
+    setVaultTraceEnabled(false);
+    resetVaultTrace();
+  });
+
+  it("attributes the batch and the decrypted note count to the caller", async () => {
+    invokeMock.mockResolvedValueOnce([
+      {
+        Ok: {
+          note_uuid: "00000000-0000-7000-8000-000000000001",
+          frontmatter_bytes: null,
+          first_h1_line: null,
+        },
+      },
+    ]);
+    await load(["00000000-0000-7000-8000-000000000001"], "settings.ai-panel");
+    const rows = vaultTraceSnapshot();
+    const batchRow = rows.find((r) => r.event === "note_titles_batch");
+    const decryptedRow = rows.find((r) => r.event === "notes_decrypted");
+    expect(batchRow?.caller).toBe("settings.ai-panel");
+    expect(batchRow?.count).toBe(1);
+    expect(decryptedRow?.caller).toBe("settings.ai-panel");
+    expect(decryptedRow?.count).toBe(1);
+  });
+
+  it("records nothing when the trace is off", async () => {
+    setVaultTraceEnabled(false);
+    invokeMock.mockResolvedValueOnce([]);
+    await load([]);
+    expect(vaultTraceSnapshot()).toEqual([]);
   });
 });

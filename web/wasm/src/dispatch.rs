@@ -1642,6 +1642,114 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
             }
         }
 
+        // myne-md/myne#81: the index WRITE paths. The web client already
+        // hydrates, persists and queries this index; without these two the list
+        // froze after a create or a rename, which is a wrong list rather than a
+        // slow one. The wire shape is the desktop's, field for field, because the
+        // shared tree builds one `vaultIndicesApply` call for every client.
+        "plugin:vault-indices|vault_indices_apply" => {
+            use myne_core::plugins::vault_indices::commands::vault_indices_apply_from_host;
+            use myne_core::plugins::vault_indices::state::{
+                BlockAnchor, HeadingEntry, NoteDisplayFlags, PropertyEntry, TagEntry, TaskRecord,
+                WikilinkEdge,
+            };
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Args {
+                note_id: String,
+                title: Option<String>,
+                folder: Option<String>,
+                title_key: Option<String>,
+                #[serde(default)]
+                wikilinks: Vec<WikilinkEdge>,
+                #[serde(default)]
+                tags: Vec<TagEntry>,
+                #[serde(default)]
+                properties: Vec<PropertyEntry>,
+                #[serde(default)]
+                block_anchors: Option<Vec<BlockAnchor>>,
+                #[serde(default)]
+                tasks: Option<Vec<TaskRecord>>,
+                #[serde(default)]
+                headings: Option<Vec<HeadingEntry>>,
+                live: bool,
+                #[serde(default)]
+                flags: Option<NoteDisplayFlags>,
+            }
+            let args: Args = match serde_json::from_value(args) {
+                Ok(a) => a,
+                Err(e) => {
+                    return Outcome::BadArgs {
+                        command: cmd.to_string(),
+                        detail: e.to_string(),
+                    }
+                }
+            };
+            match vault_indices_apply_from_host(
+                args.note_id,
+                args.title,
+                args.folder,
+                args.title_key,
+                args.wikilinks,
+                args.tags,
+                args.properties,
+                args.block_anchors,
+                args.tasks,
+                args.headings,
+                args.live,
+                args.flags,
+                crate::session::state(),
+                crate::session::indices(),
+            )
+            .await
+            {
+                Ok(()) => Outcome::ok(&serde_json::Value::Null),
+                Err(e) => Outcome::error(&e),
+            }
+        }
+
+        "plugin:vault-indices|vault_indices_remove" => {
+            use myne_core::plugins::vault_indices::commands::vault_indices_remove_from_host;
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Args {
+                note_id: String,
+            }
+            let args: Args = match serde_json::from_value(args) {
+                Ok(a) => a,
+                Err(e) => {
+                    return Outcome::BadArgs {
+                        command: cmd.to_string(),
+                        detail: e.to_string(),
+                    }
+                }
+            };
+            match vault_indices_remove_from_host(
+                args.note_id,
+                crate::session::state(),
+                crate::session::indices(),
+            )
+            .await
+            {
+                Ok(()) => Outcome::ok(&serde_json::Value::Null),
+                Err(e) => Outcome::error(&e),
+            }
+        }
+
+        "plugin:vault-indices|vault_indices_notes" => {
+            use myne_core::plugins::vault_indices::commands::vault_indices_notes_from_host;
+            // myne-md/myne#81: per-note metadata for the whole vault, the read
+            // every surface that lists titles or folders goes through. The web
+            // client reads the same index it already hydrates and persists, so
+            // this is the same answer the desktop gets, not a browser shim.
+            match vault_indices_notes_from_host(crate::session::state(), crate::session::indices())
+                .await
+            {
+                Ok(v) => Outcome::ok(&v),
+                Err(e) => Outcome::error(&e),
+            }
+        }
+
         "plugin:vault-indices|vault_indices_orphans" => {
             use myne_core::plugins::vault_indices::commands::vault_indices_orphans_from_host;
             match vault_indices_orphans_from_host(

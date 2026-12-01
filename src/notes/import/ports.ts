@@ -150,7 +150,7 @@ async function untitledIdentitiesFrom(
  *  note list (not the partial sidebar cache) for the SYNC-5 idempotent skip. */
 export async function loadExistingIdentity(): Promise<Set<string>> {
   const ids = await noteList();
-  const records = await loadNoteBatch(ids);
+  const records = await loadNoteBatch(ids, "import.existing-identity");
   return buildExistingIdentitySet(titleRecordsToExistingNotes(records));
 }
 
@@ -173,7 +173,7 @@ export async function loadIdentitySnapshot(): Promise<{
   untitled: { folder: string | null; bodyHash: string }[];
 }> {
   const ids = await noteList();
-  const records = await loadNoteBatch(ids);
+  const records = await loadNoteBatch(ids, "import.identity-snapshot");
   return {
     titled: buildExistingIdentitySet(titleRecordsToExistingNotes(records)),
     untitled: await untitledIdentitiesFrom(records),

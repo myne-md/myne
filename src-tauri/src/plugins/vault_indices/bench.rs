@@ -140,6 +140,7 @@ fn build(n: usize) -> VaultIndicesState {
                 },
                 headings: Vec::new(),
                 live: true,
+                ..NoteRecord::default()
             },
         );
     }
