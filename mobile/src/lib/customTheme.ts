@@ -29,6 +29,7 @@ import { clampPalette, readMeasureDefaults } from "@myne/theme-measure";
 
 import { HAS_TAURI } from "./app-window";
 import { prefsRead } from "./prefs";
+import { THEME_STORAGE_KEY, applyThemeChoice, themeChoiceOf } from "../formfactor/theme";
 import { listCustomThemes, type CustomThemeEntry, type ThemePalette } from "./themes";
 
 /** The CSS custom-property keys most recently written by `applyCustomTheme`. */
@@ -193,19 +194,39 @@ export async function paintSelectedCustomTheme(): Promise<void> {
   try {
     const reads = (async () => {
       const prefs = await prefsRead();
-      if (!prefs.custom_theme) return null;
-      return resolveCustomPalette(prefs.custom_theme, await listCustomThemes());
+      // The built-in choice is a vault preference too, and this is the one
+      // moment in the session that has it in hand. It used to be read out of the
+      // boot cache at editor mount and nowhere else, so a phone whose cache was
+      // stale (a restore, a second device, a cleared site store) painted the
+      // system appearance while `vault.prefs` named another one, and never
+      // converged: nothing ever wrote the cache from the preference. The cache
+      // keeps its one job, the pre-unlock paint, and becomes a MIRROR of this
+      // read rather than a second source.
+      if (!prefs.custom_theme) return { palette: null, theme: prefs.theme };
+      const palette = await resolveCustomPalette(prefs.custom_theme, await listCustomThemes());
+      return { palette, theme: prefs.theme };
     })();
     // `Promise.race` attaches a handler to `reads` either way, so a rejection
     // arriving after the deadline won is handled rather than unhandled. The
     // deadline covers BOTH reads — it bounds the stage transition, not a call.
-    const palette = await Promise.race([
+    // `null` means "abandoned", and an abandoned read paints AND writes nothing:
+    // overwriting the cache from a read that never finished is how a slow phone
+    // would forget the appearance it was left in.
+    const outcome = await Promise.race([
       reads,
       new Promise<null>((resolve) => {
         deadline = setTimeout(() => resolve(null), PAINT_DEADLINE_MS);
       }),
     ]);
-    if (palette) applyCustomTheme(palette);
+    if (outcome === null) return;
+    if (outcome.palette) {
+      applyCustomTheme(outcome.palette);
+    } else {
+      applyThemeChoice(themeChoiceOf(outcome.theme));
+    }
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(THEME_STORAGE_KEY, themeChoiceOf(outcome.theme));
+    }
   } catch {
     /* fall back to the built-in appearance, silently */
   } finally {
