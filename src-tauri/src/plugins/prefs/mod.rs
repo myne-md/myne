@@ -84,11 +84,20 @@ pub async fn set_auto_tag_enabled<R: tauri::Runtime>(
     // name either way.
     #[cfg(feature = "local-inference")]
     if !enabled {
-        if let Some(inference) = app.try_state::<myne_core::inference::state::LocalInferenceState>()
-        {
-            // The tag model, not every model: the feature switched off is tagging.
-            inference.invalidate_tag_model();
-        }
+        // **Off the command thread.** `invalidate_tag_model` takes the compute
+        // lock, and a running generation or tag pass holds it for its whole run:
+        // called inline, the switch that exists to stop such a pass would wait 30
+        // to 80 seconds for it to finish. The pref write above has already landed,
+        // so the caller sees the switch off; the model is released behind it.
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Some(inference) =
+                app.try_state::<myne_core::inference::state::LocalInferenceState>()
+            {
+                // The tag model, not every model: the feature switched off is tagging.
+                inference.invalidate_tag_model();
+            }
+        });
     }
     Ok(())
 }
