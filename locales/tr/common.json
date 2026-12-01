@@ -3808,7 +3808,9 @@
         "toolsNote": "Okumalar bütçelidir: {{minutes}} dakikada en fazla {{count}} not.",
         "needsReapproval": "Daha eski bir sürüm tarafından, tersi kurala göre onaylandı. Siz yeniden onaylayana kadar bu sürüm onun için hiçbir şey okumaz.",
         "approveAgain": "Yeniden onayla",
-        "scopeLineWords": "Adını verdiğiniz klasörlere erişir ve içlerindeki her şeyi değiştirebilir."
+        "scopeLineWords": "Adını verdiğiniz klasörlere erişir ve içlerindeki her şeyi değiştirebilir.",
+        "selectFolders": "Klasör seç",
+        "editConnection": "Bağlantıyı düzenle"
       },
       "autoApplyLabel": "Önerilen etiketleri otomatik uygula",
       "autoApplyHelper": "Bir notu düzenledikten sonra, oturum başına not başına bir kez, sormadan etiketleri nota yazar. Yalnızca bu cihazda. Yazdıktan sonra notun altında Geri Al bulunur."
