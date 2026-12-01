@@ -737,13 +737,6 @@
         "reason": "First measured over the tree the cut left (myne#1048). Recorded as owed work rather than judged permanent: whether this copy is permanent is the refactor's question to answer, not this roster's."
       },
       {
-        "id": "src/commands/actions.ts #6",
-        "lines": 38,
-        "copies": 2,
-        "verdict": "consolidate",
-        "reason": "First measured over the merged tree: myne-md/myne#1047's calendar landed with the run it was reviewed in. Recorded as owed work rather than judged permanent, which is the refactor's question to answer."
-      },
-      {
         "id": "protocol/src/prefs_tests.rs #37",
         "lines": 36,
         "copies": 7,

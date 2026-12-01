@@ -1557,12 +1557,13 @@ pub struct PrefsView {
     pub new_note_location_folder: Option<alloc::string::String>,
 
     /// Spell-check enabled toggle (MYND-267, spell-checker epic). `None` ≡
-    /// unset → the host applies the default-ON policy (SYNC-15) at read time.
+    /// unset, which every surface reads as OFF (2026-12-01).
     /// Omitted entirely from the canonical JSON when `None`, so a vault that
     /// never touched spell-check is byte-identical to a pre-MYND-267
     /// `vault.prefs` (existing golden vectors unaffected). **Non-load-bearing**
     /// (a tampered / replayed value can at worst toggle squiggles) — no
-    /// protective-envelope clamp. Canonical key `spell_enabled` — sorts after
+    /// protective-envelope clamp. Canonical key
+    /// `spell_enabled` — sorts after
     /// `screen_capture_protection` (`sc` < `sp`), before `spell_languages`
     /// (`spell_e` < `spell_l`) and `theme`.
     #[serde(default)]
@@ -4069,8 +4070,8 @@ fn parse_optional_paired_extensions_field(
 /// `spell_enabled` field, MYND-267). Returns `None` when the key is absent or
 /// the value is not a strict `true`/`false` literal — treated as an unknown /
 /// unset field (forward-compat, spec § 9.5.2) rather than a parse failure,
-/// because `spell_enabled` is non-load-bearing (`None` ≡ host default-ON,
-/// SYNC-15). Located by `find_subslice` so a future field sorting between
+/// because `spell_enabled` is non-load-bearing (`None` ≡ OFF). Located by
+/// `find_subslice` so a future field sorting between
 /// `screen_capture_protection` and this key cannot hide it.
 fn parse_optional_bool_marker(region: &[u8], marker: &[u8]) -> Option<bool> {
     let idx = find_subslice(region, marker)?;

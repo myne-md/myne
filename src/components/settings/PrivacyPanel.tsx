@@ -402,7 +402,12 @@ export function PrivacyPanel({ onShowToast }: PrivacyPanelProps = {}) {
           scope, different reach before unlock) and the user had to work that out
           from two helper sentences. This control writes both, and reads
           whichever one is suppressing protection right now. */}
-      {has("screenCaptureProtection") && (
+      {/* **Omitted where the OS cannot honour it.** Linux has no API for
+          excluding a window from capture, so the call there succeeds and protects
+          nothing: the switch would be an offer the platform cannot keep. The host
+          reports which side it is on (`supported`), because the capability says
+          this CLIENT has the command, not that this kernel can block anything. */}
+      {has("screenCaptureProtection") && override?.supported !== false && (
         <SettingRow
           label={t("settings.privacy.screenCaptureLabel")}
           helper={

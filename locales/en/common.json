@@ -3103,7 +3103,7 @@
       "hideVaultNamesErrorSave": "Couldn't save the setting, so it is unchanged. If you were turning it on, some stored names may already have been destroyed; turn it on again to finish.",
       "hideVaultNamesErrorErase": "One stored name couldn't be destroyed, so the setting was left off rather than claiming an erase that did not happen. Try again.",
       "screenCaptureHelperOff": "Off on this device, before you unlock and after. Turn it back on here, or from the lock screen with the keyboard.",
-      "screenCaptureHelperOn": "Effective on Windows 10 (May 2020 Update) and later. macOS and Linux have no system API for this, so it cannot block capture there.",
+      "screenCaptureHelperOn": "Blocks screenshots and screen recording of this window. Needs macOS, or Windows 10 (May 2020 Update) and later.",
       "screenCaptureLabel": "Screen-capture protection",
       "screenCaptureOverrideHelper": "Turns screen-capture protection off on this device only, before you unlock a vault and after. Set it if a screen magnifier, remote-desktop software or someone helping you remotely sees a black window. It is not synced.",
       "screenCaptureOverrideLabel": "Allow screen capture on this device",
@@ -3212,7 +3212,7 @@
     "spell": {
       "errorSaveLanguages": "Could not save the spell-check languages.",
       "errorSaveSetting": "Could not save the spell-check setting.",
-      "helper": "Underline misspelled words as you type. Fully offline: your notes never leave the device.",
+      "helper": "Underline misspelled words as you type.",
       "label": "Spell check",
       "languagesAriaLabel": "Spell-check languages",
       "languagesHelper": "A word is correct if it’s valid in any selected language. Handy for mixing English terms into other-language notes.",

@@ -74,14 +74,17 @@ export function SpellSettings() {
   const { t } = useTranslation();
   const { value: enabled, set: setEnabled, error: enabledError } = usePrefValue({
     read: prefsRead,
-    select: (p) => p.spell_enabled ?? true,
+    // **Unset means OFF** (owner, 2026-12-01). The field has no stored value until
+    // someone decides, and underlining every name in a Turkish or German note with
+    // an English dictionary is noise a new install should not have to switch off.
+    select: (p) => p.spell_enabled ?? false,
     write: async (next) => {
       await setSpellEnabled(next);
       setSpellConfig(next, active); // live-update the open editor
       // Free all loaded dictionaries when turning off; on → they lazy-reload.
       void setActiveSpellLanguages(next ? active : []);
     },
-    initial: true,
+    initial: false,
     errorMessage: t("settings.spell.errorSaveSetting"),
   });
   const { value: active, set: setActive, error: languagesError } = usePrefValue({

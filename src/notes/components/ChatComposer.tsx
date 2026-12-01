@@ -48,6 +48,7 @@ import { Button } from "../../components/primitives/Button";
 import { Icon } from "../../components/primitives/Icon";
 import { IconButton } from "../../components/primitives/IconButton";
 import { AnchoredPanel } from "../../components/primitives/AnchoredPanel";
+import { HOVER_TRANSITION, hoverSurface } from "../../components/primitives/hoverSurface";
 import type { IconName } from "../../lib/icons";
 import { Spinner } from "../../components/Spinner";
 import {
@@ -259,15 +260,29 @@ function ComposerDropdown(props: {
                   props.onPick(option.value);
                   setOpen(false);
                 }}
+                // **Resting rows are flat** (hand test 2026-12-01). Every row is a
+                // ghost button, and a ghost carries a resting fill, so a menu of
+                // five read as five hovered rows with the current one a slightly
+                // different grey. Hover answers the pointer and the accent answers
+                // "which one am I on"; a third grey in between only made the menu
+                // look already-touched. The handlers are what let the fill stay
+                // transient, since an inline background would outrank the sheet's
+                // `:hover` rule.
+                {...hoverSurface({
+                  restBg: option.active ? "var(--accent-soft)" : "transparent",
+                })}
                 style={{
                   ...SCOPE_MENU_ITEM_STYLE,
+                  // Stated, not left to the sheet: a ghost paints a resting step, so
+                  // `hoverSurface` alone left every row grey on FIRST render and
+                  // flat only after a hover had been over it once.
+                  background: option.active ? "var(--accent-soft)" : "transparent",
+                  transition: HOVER_TRANSITION,
                   // The current one reads as the answer rather than as another
                   // candidate: the menu states the scope AND offers the others,
                   // and a list where all four look alike makes the user re-read
                   // the trigger to know which one they are on.
-                  ...(option.active
-                    ? { color: "var(--accent)", background: "var(--bg-3)" }
-                    : {}),
+                  ...(option.active ? { color: "var(--accent)" } : {}),
                 }}
               >
                 {option.active ? "\u2713 " : ""}

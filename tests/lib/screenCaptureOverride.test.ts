@@ -21,7 +21,7 @@ import {
   showWindowProtected,
 } from "../../src/lib/screen-capture-override";
 
-const VIEW = { disabled: false, via_flag: false, effective: false };
+const VIEW = { disabled: false, via_flag: false, effective: false, supported: true };
 
 beforeEach(() => {
   invokeMock.mockReset();
