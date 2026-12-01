@@ -172,6 +172,7 @@ impl McpNoteSource for VaultNoteSource<'_> {
             hits.push(SearchHit {
                 note_id: hit.note_id,
                 score: hit.score,
+                matched_terms: hit.matched_terms,
             });
             if hits.len() == limit {
                 break;
@@ -214,6 +215,21 @@ impl McpNoteSource for VaultNoteSource<'_> {
 
     async fn calendar(&self, from: &str, to: &str) -> Result<Vec<CalendarRow>, McpToolError> {
         self.ensure_unlocked().await?;
+        // **A day that does not exist is named before the range is judged.** The
+        // calendar's own reader is the authority here, not a second date check in
+        // this door: `EventInstant::parse` is what decides a date is a date, so an
+        // impossible day (`2026-02-30`, month 13, day 32) is refused as
+        // `invalid_date` with the field named, and the reversed-range reason stays
+        // for a range that is ordered backwards (myne-md/myne#83). Collapsed
+        // together, "the start has to be on or before the end" described a window
+        // whose start already was.
+        for (field, value) in [("from", from), ("to", to)] {
+            if crate::plugins::vault_indices::calendar::EventInstant::parse(value).is_none() {
+                return Err(McpToolError::InvalidDate {
+                    field: field.to_string(),
+                });
+            }
+        }
         match crate::plugins::vault_indices::commands::vault_indices_calendar_range_from_host(
             self.state,
             self.indices,
@@ -307,6 +323,13 @@ pub struct DoorContext<'a> {
     /// The live co-editing registry: a write refuses a note a session owns.
     pub registry: &'a crate::plugins::live::LiveSessionRegistry,
     pub io: &'a dyn VaultIo,
+    /// The application's own version, passed IN rather than read here.
+    ///
+    /// This crate's `CARGO_PKG_VERSION` is not the app's, so a constant in `core/`
+    /// would put a plausible wrong number on the one field whose purpose is catching
+    /// version skew between an installed app and a running helper (myne-md/myne#83).
+    /// The app supplies it; a test supplies its own.
+    pub app_version: &'a str,
 }
 
 pub async fn door_call(app: DoorContext<'_>, call: WireCall<'_>) -> McpCallOutcome {
@@ -318,6 +341,7 @@ pub async fn door_call(app: DoorContext<'_>, call: WireCall<'_>) -> McpCallOutco
         hooks,
         registry,
         io,
+        app_version,
     } = app;
     if !matches!(state.slot_kind_active().await, SlotKind::Unlocked) {
         return McpCallOutcome::VaultLocked;
@@ -361,6 +385,7 @@ pub async fn door_call(app: DoorContext<'_>, call: WireCall<'_>) -> McpCallOutco
             // so it survives a lock and an unlock and ends when the process does.
             budget: super::budget::process_ledger(),
             now_ms: host.monotonic_millis(),
+            app_version,
         },
         &source,
     )

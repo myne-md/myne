@@ -56,6 +56,7 @@ impl ScopeSearcher for MobileSearchAdapter<'_> {
             .map(|hit| SearchHit {
                 note_id: hit.id,
                 score: hit.score,
+                matched_terms: hit.matched_terms,
             })
             .collect())
     }
