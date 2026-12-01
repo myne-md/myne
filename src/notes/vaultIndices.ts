@@ -482,9 +482,7 @@ function deriveTitleFolder(parsed: ParseResult): {
   // and the sidebar's batch reader rescues exactly that shape by keeping the
   // first occurrence. Share the rescue, or the index files such a note at the
   // root as Untitled while the tree it feeds still has the on-disk title.
-  const fm =
-    parsed.frontmatter.parsed ??
-    parseFrontmatterSlice(parsed.frontmatter.raw ?? "");
+  const fm = frontmatterRecord(parsed);
   const titleRaw = fm["title"];
   const title =
     typeof titleRaw === "string"
@@ -509,7 +507,21 @@ function deriveTitleFolder(parsed: ParseResult): {
 function displayMarkers(parsed: ParseResult): NoteMarkers {
   return markersFromFrontmatter(
     parsed.frontmatter.raw ?? "",
-    parsed.frontmatter.parsed,
+    frontmatterRecord(parsed),
+  );
+}
+
+/** The frontmatter map, with the batch reader's duplicate-key rescue.
+ *
+ *  The dialect parser answers `parsed: null` for a duplicate top-level key, and
+ *  `parseFrontmatterSlice` rescues exactly that shape by keeping the first
+ *  occurrence. Both the title/folder derivation and the marker block read
+ *  through here, so neither can disagree with the sidebar about a note whose
+ *  frontmatter repeats a key. */
+function frontmatterRecord(parsed: ParseResult): Record<string, unknown> {
+  return (
+    parsed.frontmatter.parsed ??
+    parseFrontmatterSlice(parsed.frontmatter.raw ?? "")
   );
 }
 

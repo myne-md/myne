@@ -129,4 +129,29 @@ describe("index and sidebar title derivations agree", () => {
     expect(index).toBe("First");
     expect(sidebar).toBe("First");
   });
+
+  it("rescues the marker fields a duplicated top-level key would hide", async () => {
+    // `hasSource` and `updatedAt` come off the parsed map rather than the raw
+    // text, so the same duplicate-key rescue has to reach the marker block too.
+    const fm =
+      "title: First\ntitle: Second\nsource: https://example.com/a\nupdated: 2026-05-01T10:00:00Z";
+    invokeMock.mockResolvedValue(undefined);
+    await reindexNoteFromBody(NOTE_ID, `---\n${fm}\n---\n\nbody\n`);
+    const apply = invokeMock.mock.calls.find(
+      (c) => c[0] === "plugin:vault-indices|vault_indices_apply",
+    );
+    const args = apply![1] as {
+      flags: { hasSource: boolean; updated: number | null };
+    };
+    expect(args.flags.hasSource).toBe(true);
+    expect(args.flags.updated).not.toBeNull();
+
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue([
+      { Ok: { note_uuid: NOTE_ID, frontmatter_bytes: fm, first_h1_line: null } },
+    ]);
+    const [record] = await loadNoteBatch([NOTE_ID], "test");
+    expect(record.hasSource).toBe(true);
+    expect(record.updatedAt).not.toBeNull();
+  });
 });
