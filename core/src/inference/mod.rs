@@ -46,7 +46,9 @@
 /// host-coupled half did not.
 pub mod agent_adapter;
 pub mod cancellable_io;
-pub mod chatml;
+// Re-exported from the crate root: the memory plane reads the same marker list
+// and is not behind this feature gate. See `crate::chatml` for why.
+pub use crate::chatml;
 pub mod engine;
 pub mod error;
 /// The on-demand model-download transport (myne-md/myne#805): a streaming

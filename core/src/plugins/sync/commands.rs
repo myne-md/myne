@@ -585,7 +585,6 @@ pub async fn sync_verify_hold_end<R: Runtime>(_app: AppHandle<R>) {
 // dev/harness, pinned rustls for https). No root_key needed (device-mgmt is
 // token-authed); enrollment (which needs root_key) is a separate command.
 
-use super::device_admission;
 use super::devices::{self, DeviceEntry};
 use crate::plugins::vault_unlock::state::VaultRuntimeState;
 use tauri::State;
@@ -2237,73 +2236,6 @@ fn map_remove_error(e: super::member_removal::MemberRemovalError) -> SyncDeviceE
 // its own secret, the admitting device previews nothing, its accept installs the credential
 // and writes the row, and a cancel forgets the RAM copy. Collapsing any two would put two
 // different guarantees behind one call.
-
-/// JOINING device, step 1: mint an admission and show its code and SAS. Writes nothing.
-#[tauri::command]
-pub async fn sync_device_admission_start(
-    state: State<'_, VaultRuntimeState>,
-    person_id_hex: String,
-) -> Result<device_admission::AdmissionMintedView, SyncDeviceError> {
-    device_admission::mint_from_host(state.inner(), &person_id_hex).await
-}
-
-/// JOINING device, step 2: persist this device's own secret, after its own tap.
-///
-/// `Ok(true)` means the admitting device had already accepted, so this device holds a
-/// session; `Ok(false)` is the ordinary pending answer and the screen says "waiting".
-#[tauri::command]
-pub async fn sync_device_admission_confirm<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    confirmed_sas: String,
-) -> Result<bool, SyncDeviceError> {
-    device_admission::confirm_minted_from_host(
-        &crate::host::tauri_host::TauriHost::new(app.clone()),
-        &crate::vault_io::StdVaultIo,
-        state.inner(),
-        &confirmed_sas,
-    )
-    .await
-}
-
-/// ADMITTING device, step 1: derive the SAS from a code the user pasted or scanned.
-/// Writes nothing and sends nothing. This is the call whose contract is that it is a read.
-#[tauri::command]
-pub async fn sync_device_admission_preview(
-    state: State<'_, VaultRuntimeState>,
-    code: String,
-) -> Result<device_admission::AdmissionPreviewView, SyncDeviceError> {
-    device_admission::preview_from_host(state.inner(), &code).await
-}
-
-/// ADMITTING device, step 2: install the credential and write the binding row, after its
-/// own tap and only for the SAS the human confirmed.
-#[tauri::command]
-pub async fn sync_device_admission_accept<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    code: String,
-    confirmed_sas: String,
-) -> Result<device_admission::AdmissionConfirmedView, SyncDeviceError> {
-    device_admission::confirm_preview_from_host(
-        &crate::host::tauri_host::TauriHost::new(app.clone()),
-        &crate::vault_io::StdVaultIo,
-        state.inner(),
-        &code,
-        &confirmed_sas,
-    )
-    .await
-}
-
-/// Either side: discard the exchange. Nothing was written, so there is nothing to undo
-/// beyond the RAM copy of the minted secret.
-#[tauri::command]
-pub async fn sync_device_admission_cancel(
-    state: State<'_, VaultRuntimeState>,
-) -> Result<(), SyncDeviceError> {
-    device_admission::cancel_from_host(state.inner()).await;
-    Ok(())
-}
 
 /// Approve a pending device (the existing unlocked device authorizes it).
 #[tauri::command]

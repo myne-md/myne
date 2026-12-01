@@ -4313,6 +4313,7 @@ pub async fn set_daily_template<R: Runtime>(
 /// The undo path's entry point (myne#82). Deliberately NOT a Tauri command: an
 /// IPC surface that skips the shape check would be a way around it, and the one
 /// caller inside the host already has the value in hand.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn restore_daily_template_from_host(
     host: &dyn HostCtx,
     state: &VaultRuntimeState,
@@ -4343,6 +4344,7 @@ pub(crate) async fn set_daily_template_with_dir(
 /// was there, and the value myne#82 left behind is a line of template text: a
 /// shape check here would refuse the one repair the user has. Nothing else about
 /// the write differs, and no client calls this directly.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn restore_daily_template_with_dir(
     vault_dir: &Path,
     state: &VaultRuntimeState,
@@ -4718,6 +4720,7 @@ pub async fn set_periodic_note_setting<R: Runtime>(
 
 /// The undo path's entry point for a period setting (myne#82). Not a command,
 /// for the reason [`restore_daily_template_from_host`] gives.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn restore_periodic_note_setting_from_host(
     host: &dyn HostCtx,
     state: &VaultRuntimeState,
@@ -4754,6 +4757,7 @@ pub(crate) async fn set_periodic_note_setting_with_dir(
 /// The UNDO path's setter (myne#82). See [`restore_daily_template_with_dir`] for
 /// why the shape check is skipped and why nothing else is.
 #[allow(clippy::too_many_arguments)]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn restore_periodic_note_setting_with_dir(
     vault_dir: &Path,
     state: &VaultRuntimeState,

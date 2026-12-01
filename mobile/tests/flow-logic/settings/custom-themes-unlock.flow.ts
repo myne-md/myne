@@ -119,7 +119,11 @@ test.describe("mobile custom-themes across the lock boundary", () => {
     await installMockIpc(page, {
       lockedVault: true,
       customThemes: SEEDED_THEMES,
-      prefs: { custom_theme: "Solarized" },
+      // The vault preference is what the unlock paint reads now, so the built-in
+      // choice under test is `theme: "dark"`, not the boot cache this case used
+      // to seed alone. A null preference means system, which would paint no
+      // attribute and make "the built-in choice was applied" unobservable.
+      prefs: { theme: "dark", custom_theme: "Solarized" },
     });
     await seedBuiltInChoice(page);
     await page.goto("/");
