@@ -69,8 +69,16 @@ describe("the date picker", () => {
 
   it("writes the canonical date, not the printed one", async () => {
     const picked: (string | null)[] = [];
+    // Seeded with a November value so the picker opens on the month this test clicks:
+    // an empty value opens on TODAY's month, and the cell below stops existing at
+    // 00:00 on the first of the next month (myne-md/myne#89).
     const { host, cleanup } = await render(
-      <DateField label="Start date" value={null} onChange={(next) => picked.push(next)} testId="d" />,
+      <DateField
+        label="Start date"
+        value="2026-11-05"
+        onChange={(next) => picked.push(next)}
+        testId="d"
+      />,
     );
     await act(async () => {
       (host.querySelector('[data-testid="d"]') as HTMLElement).click();
