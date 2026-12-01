@@ -3112,26 +3112,16 @@ pub async fn note_titles_batch_with_dir(
     // nothing until polled, so collecting them and awaiting in order has been a
     // sequential loop ever since, with a comment asserting otherwise.
     //
-    // Written honestly here rather than preserved as a fiction. Restoring real
-    // concurrency needs a `spawn`-shaped addition to the task seam that has a
-    // wasm answer (a Worker has one thread), which is its own decision — noted
-    // in `progress.md` rather than smuggled into a port.
+    // Written honestly here rather than preserved as a fiction, and then FIXED
+    // (myne-md/myne#81): the loop below is `batch_title_slices`, which on native
+    // interleaves up to `TITLE_BATCH_CONCURRENCY` items and on wasm stays
+    // sequential. `buffered(n)` needs no `spawn`, so the seam stays as it is: an
+    // `async fn` future really is polled concurrently by a buffered stream, which
+    // is the property the old comment wrongly claimed for a collected `Vec`.
     //
     // Sequential reads suit OPFS regardless: a sync access handle is an
     // exclusive per-file lock, so concurrent reads buy nothing there.
-    let mut results: Vec<Result<TitleSlice, NoteTitleError>> = Vec::with_capacity(ids.len());
-    for id_str in ids {
-        let per_item =
-            read_and_decode_title(&notes_dir, &id_str, &items_key, &items_key_id, io).await;
-        if let Err(ref e) = per_item {
-            tracing::warn!(
-                stage = "title_extract",
-                error_kind = note_title_error_kind(e),
-                "note_titles_batch per-item failed"
-            );
-        }
-        results.push(per_item);
-    }
+    let results = batch_title_slices(ids, &notes_dir, &items_key, &items_key_id, io).await;
 
     drop(slot);
 
@@ -3147,6 +3137,70 @@ pub async fn note_titles_batch_with_dir(
         duration_ms = duration_ms,
     );
     Ok(results)
+}
+
+/// Ceiling on items in flight inside one batch (myne-md/myne#81).
+///
+/// Twelve, not `ids.len()`: each item does one file read and one blocking decode,
+/// and the caller already fans out four chunks of this batch. Twelve keeps a
+/// 100-item chunk off the blocking pool's whole budget while still turning the old
+/// strictly-sequential loop into ~8x concurrency on an 8-thread machine.
+#[cfg(not(target_arch = "wasm32"))]
+pub const TITLE_BATCH_CONCURRENCY: usize = 12;
+
+/// Per-item work for one batch: read through the IO seam, decode off-thread,
+/// extract the title slice. Order and per-item error mapping are the contract.
+async fn batch_title_slices(
+    ids: Vec<String>,
+    notes_dir: &std::path::Path,
+    items_key: &Zeroizing<[u8; 32]>,
+    items_key_id: &[u8; 16],
+    io: &dyn crate::vault_io::VaultIo,
+) -> Vec<Result<TitleSlice, NoteTitleError>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use futures_util::stream::{self, StreamExt};
+        // `buffered` polls up to N futures at once and YIELDS IN INPUT ORDER,
+        // which is exactly the shape this batch needs: no spawn (so the task seam
+        // keeps its single wasm answer), no reordering, no unbounded burst.
+        let results: Vec<Result<TitleSlice, NoteTitleError>> = stream::iter(ids)
+            .map(|id_str| async move {
+                read_and_decode_title(notes_dir, &id_str, items_key, items_key_id, io).await
+            })
+            .buffered(TITLE_BATCH_CONCURRENCY)
+            .collect()
+            .await;
+        for per_item in &results {
+            if let Err(e) = per_item {
+                tracing::warn!(
+                    stage = "title_extract",
+                    error_kind = note_title_error_kind(e),
+                    "note_titles_batch per-item failed"
+                );
+            }
+        }
+        results
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        // One thread, one exclusive OPFS handle per file: interleaving would only
+        // add scheduling overhead, so the browser keeps the sequential loop.
+        let mut results: Vec<Result<TitleSlice, NoteTitleError>> = Vec::with_capacity(ids.len());
+        for id_str in ids {
+            let per_item =
+                read_and_decode_title(notes_dir, &id_str, items_key, items_key_id, io).await;
+            if let Err(ref e) = per_item {
+                tracing::warn!(
+                    stage = "title_extract",
+                    error_kind = note_title_error_kind(e),
+                    "note_titles_batch per-item failed"
+                );
+            }
+            results.push(per_item);
+        }
+        results
+    }
 }
 
 /// Per-item worker: parse `note_id`, read `.myn`, AEAD-decrypt, extract
@@ -3354,6 +3408,83 @@ mod tests {
             assert!(
                 fm.contains("title: From Frontmatter"),
                 "{label} frontmatter slice must carry the title: {fm:?}"
+            );
+        }
+    }
+
+    /// The batch's contract after myne-md/myne#81 parallelised it: input ORDER is
+    /// preserved and a per-item failure stays at its own index. `buffered` gives
+    /// both by construction, but the batch is what four sidebar chunks and every
+    /// stale-set refresh read, so the property is pinned rather than assumed.
+    #[test]
+    fn title_batch_preserves_order_and_maps_per_item_failures() {
+        use crate::host::test_host::TestHost;
+        use crate::plugins::notes::note_id::NoteId;
+        use zeroize::Zeroizing;
+
+        let tmp = ScopedTempDir::new("title-batch-order").unwrap();
+        let notes_dir = notes_dir_under(tmp.path()).unwrap();
+        std::fs::create_dir_all(&notes_dir).unwrap();
+        let host = TestHost::new("/base");
+        let ik = Zeroizing::new([0x33u8; 32]);
+        let ikid = [0x44u8; 16];
+
+        // Three real notes with distinguishable titles, in an order that is not
+        // their creation order, plus an absent id wedged into the middle.
+        let mut ids: Vec<String> = Vec::new();
+        let mut titles: Vec<&str> = Vec::new();
+        for title in ["First", "Second", "Third"] {
+            let id = NoteId::new_v7();
+            let uuid = *id.as_uuid().as_bytes();
+            let md = format!("---\ntitle: {title}\n---\n\nbody\n");
+            let blob = crate::plugins::notes::crdt::encode_note_blob(
+                &md,
+                &ik,
+                &ikid,
+                &uuid,
+                &[0x55u8; 16],
+                &host,
+            )
+            .expect("NC05");
+            std::fs::write(notes_dir.join(format!("{id}.myn")), blob).unwrap();
+            ids.push(id.to_string());
+            titles.push(title);
+        }
+        let missing = NoteId::new_v7().to_string();
+        ids.insert(1, missing);
+        titles.insert(1, "");
+
+        let results = rt().block_on(super::batch_title_slices(
+            ids.clone(),
+            &notes_dir,
+            &ik,
+            &ikid,
+            &crate::vault_io::StdVaultIo,
+        ));
+
+        assert_eq!(results.len(), ids.len());
+        // Position 1 is the absent note, and it is absent AS AN ERROR at ITS OWN
+        // index rather than shifting its neighbours.
+        assert!(matches!(
+            results[1],
+            Err(super::NoteTitleError::NoteNotFound)
+        ));
+        for (i, result) in results.iter().enumerate() {
+            if i == 1 {
+                continue;
+            }
+            let slice = result.as_ref().expect("present note must decode");
+            assert_eq!(
+                slice.note_uuid, ids[i],
+                "result {i} answered for the wrong id"
+            );
+            let fm = slice
+                .frontmatter_bytes
+                .as_deref()
+                .expect("frontmatter slice");
+            assert!(
+                fm.contains(&format!("title: {}", titles[i])),
+                "result {i} carries the wrong title: {fm:?}"
             );
         }
     }

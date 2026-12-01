@@ -105,6 +105,7 @@ mod desktop_tests {
                 tasks: Vec::new(),
                 headings: Vec::new(),
                 live: true,
+                ..NoteRecord::default()
             },
         );
         assert_eq!(

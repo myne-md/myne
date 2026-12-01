@@ -9,12 +9,14 @@
 
 import { invoke } from "../platform/core";
 import { foldSegment, normalizeFolderPath } from "../dialect/folderPath";
+import { markersFromFrontmatter, type NoteMarkers } from "./noteMarkers";
 import { parse } from "../dialect/parse";
 import {
   readArchivedFromFmBody,
   readConflictFromFmBody,
   readDeletedFromFmBody,
   readTemplateFromFmBody,
+  readTitleFromFmBody,
   readTrashedFromFmBody,
 } from "../dialect";
 import {
@@ -23,6 +25,8 @@ import {
 } from "@myne/editor/host/notes/selectors";
 import { extractLineTasks, type LineTask } from "../dialect/visitors/lineTasks";
 import type { ParseResult, WikilinkRef } from "../dialect/types";
+import type { NoteKind } from "../dialect";
+import type { TitleRecord } from "./loadNoteBatch";
 import { collectFrontmatterTags } from "./frontmatterTags";
 import { bumpIndexNonce, getIndexNonce } from "./indexNonce";
 import { noteRead } from "./readNote";
@@ -165,6 +169,13 @@ export async function vaultIndicesApply(
    * sidebar's own verdict rather than deriving one.
    */
   live: boolean,
+  /**
+   * The per-note display markers (myne-md/myne#81), so a reader can build a full
+   * sidebar record from the index instead of decrypting the vault. Optional on
+   * the wire: an omission reads as "no markers, visible", which is the plain
+   * list. Every desktop call site passes `displayMarkers(parsed)`.
+   */
+  markers: NoteMarkers,
 ): Promise<void> {
   await invoke<void>("plugin:vault-indices|vault_indices_apply", {
     noteId,
@@ -194,6 +205,21 @@ export async function vaultIndicesApply(
     // resolves against what the tree shows instead of re-deriving liveness from
     // the markers in Rust.
     live,
+    // myne-md/myne#81: the marker block. One nested object rather than nine more
+    // arguments, because this command is already at clippy's arity limit.
+    flags: {
+      trashed: markers.trashed,
+      deleted: markers.deleted,
+      archived: markers.archived,
+      template: markers.template,
+      folderIndex: markers.folderIndex,
+      conflict: markers.conflict,
+      conflictOf: markers.conflictOf,
+      hasSource: markers.hasSource,
+      kind: markers.kind,
+      done: markers.done,
+      updated: markers.updatedAt === null ? null : markers.updatedAt.getTime(),
+    },
   });
   // SYNC-5: bump the index-changed nonce AFTER the slice updated (single
   // post-mutation chokepoint) so reader surfaces re-query.
@@ -394,22 +420,51 @@ export async function vaultIndicesHydrate(): Promise<string[]> {
   return await invoke<string[]>("plugin:vault-indices|vault_indices_hydrate");
 }
 
-/** Derive `{title, folder}` from a parsed note's frontmatter — the same
- *  shape the sidebar derives (frontmatter `title:` string else null; no
- *  H1 fallback; `folder:` normalized), so the index's title/folder match
- *  the resident note-set the resolver runs against. */
+/** Derive `{title, folder}` from a parsed note's frontmatter, by the SAME rules
+ *  the sidebar applies (`recordFromSlice` in `loadNoteBatch`), so the index's
+ *  title and folder are what the tree and the resolver already show.
+ *
+ *  # The rule, and the one place it used to differ
+ *
+ *  Frontmatter `title:` only, no heading fallback, and an empty string is
+ *  untitled rather than a blank title (`myne#653`). The difference that mattered
+ *  (myne-md/myne#81): js-yaml RETYPES an unquoted date-, int- or bool-shaped
+ *  value, so `title: 2026-06-07` hands back a `Date` and not a string. The
+ *  sidebar recovers the literal with `readTitleFromFmBody` (the value-strict raw
+ *  read that heals imported and hand-edited notes); this function used to answer
+ *  `null` there, which would have shown "Untitled" the moment the sidebar started
+ *  reading titles from the index. Both readers now share one definition. */
 function deriveTitleFolder(parsed: ParseResult): {
   title: string | null;
   folder: string | null;
 } {
   const fm = parsed.frontmatter.parsed;
+  const titleRaw = fm !== null ? fm["title"] : undefined;
   const title =
-    fm !== null && typeof fm["title"] === "string" ? (fm["title"] as string) : null;
+    typeof titleRaw === "string"
+      ? titleRaw === ""
+        ? null
+        : titleRaw
+      : titleRaw === undefined || titleRaw === null
+        ? null
+        : readTitleFromFmBody(parsed.frontmatter.raw ?? "");
   const rawFolder = fm !== null ? fm["folder"] : undefined;
   const folder = normalizeFolderPath(
     typeof rawFolder === "string" ? rawFolder : null,
   );
   return { title, folder };
+}
+
+/** The lifecycle markers this note ships into the index, so a reader can build a
+ *  full sidebar record from the index alone (myne-md/myne#81). Same definition
+ *  the sidebar's `recordFromSlice` uses (`noteMarkers.ts`), which is what keeps
+ *  the tree, the trash, the archive and the conflict groups agreeing with each
+ *  other after the sidebar stops decrypting. */
+function displayMarkers(parsed: ParseResult): NoteMarkers {
+  return markersFromFrontmatter(
+    parsed.frontmatter.raw ?? "",
+    parsed.frontmatter.parsed,
+  );
 }
 
 /**
@@ -452,6 +507,11 @@ export async function reindexNoteFromBody(
       // already in hand. This is what lets the agent's scope be the set the tree
       // shows, rather than a second reader of the marker set.
       liveNote(parsed),
+      // myne-md/myne#81: the marker set, from the SAME definition the sidebar's
+      // decrypt path uses (`noteMarkers.ts`), so moving the sidebar onto the index
+      // cannot move a note between the tree, the trash, the archive, the template
+      // list and the conflicts view.
+      displayMarkers(parsed),
     );
   } catch {
     // Best-effort — self-healed by a later apply / the next reconcile.
@@ -656,7 +716,7 @@ let tagTreeCache: Map<string, Promise<TagTreeNode[]>> = new Map();
  *  project vocabulary rather than every tag in the vault. Omitting it is the
  *  whole-vault answer, unchanged for every existing reader. The folder is part
  *  of the memo key: serving one folder's tree to another would be a silent wrong
- *  answer, and `__resetTagTreeForTest` still drops the lot. */
+ *  answer, and `clearTagTreeCache` still drops the lot. */
 export async function tagTree(folderPrefix?: string): Promise<TagTreeNode[]> {
   // A tuple, JSON-encoded rather than joined with a sentinel: a folder really
   // can be named `*`, and a string join would collide the no-argument answer
@@ -688,9 +748,114 @@ export async function tagTree(folderPrefix?: string): Promise<TagTreeNode[]> {
   return promise;
 }
 
-/** Test-only: drop the memo so a spec starts from a clean cache. A nonce reset
- *  alone would leave a same-nonce entry behind (both start at 0). */
-export function __resetTagTreeForTest(): void {
+/** One note's metadata, as the index answers it (myne-md/myne#81). The single
+ *  shape every surface that needs titles, folders or liveness reads, so no
+ *  surface has to decrypt the vault to draw a list. */
+export interface VaultNoteSummary {
+  readonly noteId: string;
+  readonly title: string | null;
+  readonly folder: string | null;
+  /** Membership in the user's working set, computed TS-side by `isLiveNote` and
+   *  shipped by the index producer. Trashed, template and conflict records are
+   *  present with `live: false` rather than filtered out, because the caller
+   *  owns the one liveness predicate. */
+  readonly live: boolean;
+  /** The per-note lifecycle markers (myne-md/myne#81), read by the SAME
+   *  definition the batch path uses (`noteMarkers.ts`), so a surface can build a
+   *  full record here without decrypting anything. */
+  readonly trashed: string | null;
+  readonly deleted: string | null;
+  readonly archived: string | null;
+  readonly template: boolean;
+  readonly folderIndex: boolean;
+  readonly conflict: boolean;
+  readonly conflictOf: string | null;
+  readonly hasSource: boolean;
+  readonly kind: NoteKind;
+  readonly done: string | null;
+  /** `updated:` in Unix milliseconds, or null. */
+  readonly updated: number | null;
+}
+
+/** A summary as the record every list surface already consumes, so one reader
+ *  serves the tree, the trash, the archive, the template list and the conflicts
+ *  view. `error` is absent by construction: a note the index could not read is a
+ *  stale record that the reconciliation re-applies, not a row with a title of
+ *  null and an error to render. */
+export function titleRecordFromSummary(summary: VaultNoteSummary): TitleRecord {
+  return {
+    noteUuid: summary.noteId,
+    title: summary.title,
+    folder: summary.folder,
+    updatedAt: summary.updated === null ? null : new Date(summary.updated),
+    trashed: summary.trashed,
+    deleted: summary.deleted,
+    archived: summary.archived,
+    template: summary.template,
+    folderIndex: summary.folderIndex,
+    conflict: summary.conflict,
+    conflictOf: summary.conflictOf,
+    hasSource: summary.hasSource,
+    kind: summary.kind,
+    done: summary.done,
+  };
+}
+
+/**
+ * The memos that hold note metadata in RAM, keyed by the index revision.
+ *
+ * # Why an answer memo and not a mirror
+ *
+ * The Rust index is the only source of truth for note metadata. Copying it into
+ * a mutable TypeScript structure would create a second source that can drift, and
+ * a drift in this data is a wrong note list rather than a slow one. So this
+ * caches the ANSWER to one read and throws it away when the revision moves: the
+ * nonce bumps at the single post-mutation chokepoint in `indexNonce`, so nothing
+ * here patches anything.
+ *
+ * # Why it is bounded to one entry
+ *
+ * Unlike the tag tree, the key is the revision alone, so there is exactly one
+ * live answer and one in-flight read. A rejected read is dropped rather than
+ * cached, so a transient slot failure is retried by the next caller instead of
+ * being re-thrown until the next mutation.
+ */
+let notesCache: { nonce: number; promise: Promise<VaultNoteSummary[]> } | null = null;
+
+/** Metadata for every indexed note, sorted by note id, memoized on the index
+ *  revision (myne-md/myne#81).
+ *
+ * This is the one read for titles, folders and liveness. Every surface that used
+ * to call `noteList()` and then decrypt every note to answer the same question
+ * reads here instead, which is what removed the full-vault sweeps that Settings
+ * and the command palette used to cause. */
+export async function vaultIndicesNotes(): Promise<VaultNoteSummary[]> {
+  const nonce = getIndexNonce();
+  if (notesCache !== null && notesCache.nonce === nonce) return notesCache.promise;
+  const promise = invoke<VaultNoteSummary[]>(
+    "plugin:vault-indices|vault_indices_notes",
+  );
+  notesCache = { nonce, promise };
+  promise.catch(() => {
+    if (notesCache?.promise === promise) notesCache = null;
+  });
+  return promise;
+}
+
+/** Drop the cached answer. Called from the lock teardown so a locked vault holds
+ *  no note titles in RAM, and available to a test that needs a clean start. */
+export function forgetVaultIndicesNotes(): void {
+  notesCache = null;
+}
+
+/** Drop the tag-tree memo.
+ *
+ *  Named for what it does rather than for its first caller: the lock teardown
+ *  calls this now (myne-md/myne#81), so a `…ForTest` name would have been a label
+ *  the production path had to ignore. A nonce reset alone would not do, because it
+ *  leaves a same-nonce entry behind (both start at 0), which is why the test-only
+ *  version existed in the first place. */
+export function clearTagTreeCache(): void {
   tagTreeCache = new Map();
 }
 

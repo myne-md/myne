@@ -51,7 +51,47 @@
 // idle-timer timeout) attach through the `hooks::VaultLifecycleHooks` seam.
 // Re-exported so existing `crate::plugins::prefs::{commands,error}::…` paths
 // keep resolving. The `init()` wiring stays desktop-side.
+// `Manager` is what puts `try_state` on the app handle (myne-md/myne#81).
+use tauri::Manager;
+
 pub use myne_core::plugins::prefs::{commands, error};
+
+/// The automatic-tag switch, wrapped so that turning it OFF also releases the
+/// model it would have used (myne-md/myne#81).
+///
+/// The preference write stays in the shared core, which this crate re-exports as
+/// `commands`. What belongs HERE is the release, because the inference state is a
+/// desktop-only, feature-gated object the prefs plugin must not know about. The
+/// wrapper keeps the command NAME the frontend already invokes, so the wire shape
+/// and every capability grant are unchanged.
+#[tauri::command]
+pub async fn set_auto_tag_enabled<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: tauri::State<'_, myne_core::plugins::vault_unlock::state::VaultRuntimeState>,
+    hooks: tauri::State<'_, myne_core::hooks::Hooks>,
+    enabled: bool,
+) -> Result<(), error::PrefsWriteError> {
+    myne_core::plugins::prefs::commands::set_auto_tag_enabled_from_host(
+        &myne_core::host::tauri_host::TauriHost::new(app.clone()),
+        state.inner(),
+        hooks.inner(),
+        enabled,
+        &myne_core::vault_io::StdVaultIo,
+    )
+    .await?;
+    // Only a build WITH the on-device engine has models to release; the command
+    // itself stays registered in every build, because the frontend calls the same
+    // name either way.
+    #[cfg(feature = "local-inference")]
+    if !enabled {
+        if let Some(inference) = app.try_state::<myne_core::inference::state::LocalInferenceState>()
+        {
+            // The tag model, not every model: the feature switched off is tagging.
+            inference.invalidate_tag_model();
+        }
+    }
+    Ok(())
+}
 
 /// The manifest export command. It lives here rather than in `myne-core`
 /// because it writes a FILE at a user-chosen path, and the core crate's
@@ -109,7 +149,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::set_show_task_marker,
             commands::set_folder_notes_enabled,
             commands::set_transcription_enabled,
-            commands::set_auto_tag_enabled,
+            set_auto_tag_enabled,
             commands::set_ai_provider,
             commands::set_ai_provider_consent,
             commands::set_ai_provider_key,

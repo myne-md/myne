@@ -808,6 +808,7 @@ mod tests {
             tasks: Vec::new(),
             headings: Vec::new(),
             live,
+            ..NoteRecord::default()
         }
     }
 

@@ -378,6 +378,8 @@ fn main() {
                 "vault_indices_property_keys",
                 "vault_indices_persist",
                 "vault_indices_hydrate",
+                // myne-md/myne#81, the metadata read every list surface uses.
+                "vault_indices_notes",
             ]),
         )
         .plugin(

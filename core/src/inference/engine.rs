@@ -339,6 +339,18 @@ pub trait Engine: Send + Sync {
     /// no-op — the stub holds no cache.
     fn invalidate_models(&self) {}
 
+    /// Drop ONLY the lazily-cached tag-suggestion model, leaving the chat and
+    /// transcription models alone (myne-md/myne#81).
+    ///
+    /// Separate from [`Self::invalidate_models`] because the caller's reason is
+    /// different: a model SWAP has to drop everything, while an idle release wants
+    /// back the ~870 MB the tag model holds without costing the open chat a
+    /// reload. Defaults to the whole set, so an engine that does not distinguish
+    /// its models still answers correctly.
+    fn invalidate_tag_model(&self) {
+        self.invalidate_models();
+    }
+
     /// Transcribe already-decoded audio to text (voice-to-text, MYND-550;
     /// SYNC-V5). `pcm` is **16 kHz mono f32** — the WAV decode + resample happen
     /// at the command layer ([`super::audio`]) so the engine stays pure

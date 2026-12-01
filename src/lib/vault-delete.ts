@@ -41,6 +41,7 @@ import { resetPersonIdentityState } from "../components/sync/personIdentityState
 import { clearAwareness } from "../notes/collab/awarenessStore";
 import { clearBulkUndoForLock } from "../notes/views/bulkUndoJournal";
 import { clearComposerSeed } from "../notes/ai/composerSeed";
+import { clearVaultMetadataMemos } from "../notes/vaultMetadataCache";
 import { has as hasCapability } from "../platform/capabilities";
 import { appDataDir, join } from "../platform/path";
 import type { VaultDeleteError } from "../types/vault-delete-error";
@@ -267,5 +268,9 @@ export async function deleteVault(vaultId: string): Promise<void> {
   // the vault, so a journal entry naming them is a restore that cannot succeed.
   clearBulkUndoForLock();
   clearComposerSeed();
+  // The note-metadata memos (myne-md/myne#81). The sharpest version of the same
+  // reason: the vault these titles describe is being ERASED, so nothing will ever
+  // republish over them, and a revision key is not a lifetime.
+  clearVaultMetadataMemos();
   await invoke<void>("plugin:vault-delete|vault_delete", { vaultId });
 }

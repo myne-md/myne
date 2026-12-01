@@ -1478,7 +1478,7 @@ const ROSTER = [
     verdict: "decision",
     destination: "myne-core",
     reason:
-      "The engine trait and its shared implementation. The verdict is no longer a prediction: myne-md/myne#456 MOVED the desktop side into `myne-core`, so `a` is the shared answer and 2440 lines against 365 now measures how far mobile's copy trails it rather than how much the two clients differ. Mobile still declares its own `mod engine;` and compiles against that copy, which is a live duplication rather than a narrowing: `transcribe` is real there while `infer` and `embed` return `NotReady`, and the same shape now exists once in core. Deleting mobile's copy is the follow-up this row exists to keep visible; #456 stopped at the remote arm because that is what it needed and pulling the transcription path across would have been a second migration inside one PR.",
+      "The engine trait and its shared implementation. The verdict is no longer a prediction: myne-md/myne#456 MOVED the desktop side into `myne-core`, so `a` is the shared answer and 2452 lines against 365 now measures how far mobile's copy trails it rather than how much the two clients differ. Mobile still declares its own `mod engine;` and compiles against that copy, which is a live duplication rather than a narrowing: `transcribe` is real there while `infer` and `embed` return `NotReady`, and the same shape now exists once in core. Deleting mobile's copy is the follow-up this row exists to keep visible; #456 stopped at the remote arm because that is what it needed and pulling the transcription path across would have been a second migration inside one PR.",
   },
   {
     a: "src-tauri/src/plugins/local_inference/engine_candle.rs",
@@ -1518,7 +1518,7 @@ const ROSTER = [
     verdict: "absent",
     destination: "undecided",
     reason:
-      "Plugin registration for a surface mobile ships a two-command slice of. 1160 lines against 113, and mobile's is independently written rather than a trimmed copy.",
+      "Plugin registration for a surface mobile ships a two-command slice of. 1175 lines against 113, and mobile's is independently written rather than a trimmed copy. myne-md/myne#81 added `vault_indices_notes` to the desktop registration trio and to none of mobile's, deliberately: mobile's slice answers hydrate and persist for its own sidebar and never reads a note list out of the index, so registering it there would be an ACL grant with no caller.",
   },
   {
     a: "src/lib/agent-run.ts",
@@ -1558,7 +1558,7 @@ const ROSTER = [
     verdict: "decision",
     destination: "myne-core",
     reason:
-      "The inference state machine, 1644 lines against 41 (the +140 is `remote_refusal`, which the capability report needs so a named-but-inactive provider reports the gate's own cause rather than the local arm's `NoModel`, together with the per-state table test the review of myne-md/myne#867 asked for: the function was a unit no test could fail, since answering `None` unconditionally left the whole local_inference suite green). Re-pointed AND re-verdicted by myne-md/myne#456, and the re-verdict is the point: `absent` rested on mobile not shipping chat or embedding sessions, and #456 ships chat on mobile through the remote arm, so the premise is gone. `a` moved into `myne-core` in the same change and mobile now reaches its remote half through the core registry, while these 40 lines remain wiring for the transcription path. The 1647 figure this line carried until the AI embedding index was retired (`decisions/ai/0703-*`) counted the `embedding_engine` accessor and its docs, which that removal deleted. What the pair records today is that mobile holds a second, unrelated `state.rs` under the same name in the same plugin, which is exactly the confusion a verdict is for.",
+      "The inference state machine, 1855 lines against 41 (the +140 is `remote_refusal`, which the capability report needs so a named-but-inactive provider reports the gate's own cause rather than the local arm's `NoModel`, together with the per-state table test the review of myne-md/myne#867 asked for: the function was a unit no test could fail, since answering `None` unconditionally left the whole local_inference suite green). Re-pointed AND re-verdicted by myne-md/myne#456, and the re-verdict is the point: `absent` rested on mobile not shipping chat or embedding sessions, and #456 ships chat on mobile through the remote arm, so the premise is gone. `a` moved into `myne-core` in the same change and mobile now reaches its remote half through the core registry, while these 40 lines remain wiring for the transcription path. The 1647 figure this line carried until the AI embedding index was retired (`decisions/ai/0703-*`) counted the `embedding_engine` accessor and its docs, which that removal deleted. What the pair records today is that mobile holds a second, unrelated `state.rs` under the same name in the same plugin, which is exactly the confusion a verdict is for.",
   },
   {
     a: "src-tauri/src/plugins/member_names/mod.rs",

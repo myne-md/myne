@@ -32,6 +32,10 @@ const planRenameBatch = vi.fn();
 const reindexNote = vi.fn();
 const vaultIndicesRemove = vi.fn();
 const hydrateVaultIndicesOnUnlock = vi.fn();
+// myne-md/myne#81: the note list is DERIVED from the index now, so the provider's
+// one read has to be drivable here. `titleRecordFromSummary` stays real: the
+// summary-to-record conversion is the thing that must not lose a marker.
+const vaultIndicesNotes = vi.fn();
 // The live session's transport (`src/lib/live.ts`). `src/notes/liveNote.ts`
 // itself stays REAL, because the routing decision under test IS its refcount.
 const liveSessionOpen = vi.fn();
@@ -91,18 +95,69 @@ vi.mock("../../src/lib/live", () => ({
   liveSessionSetPresence: vi.fn(),
   liveSessionTakeRemoteSplices: vi.fn().mockResolvedValue([]),
 }));
-vi.mock("../../src/notes/vaultIndices", () => ({
-  reindexNote: (...a: unknown[]) => reindexNote(...a),
-  vaultIndicesRemove: (...a: unknown[]) => vaultIndicesRemove(...a),
-  hydrateVaultIndicesOnUnlock: (...a: unknown[]) =>
-    hydrateVaultIndicesOnUnlock(...a),
-}));
+vi.mock("../../src/notes/vaultIndices", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/notes/vaultIndices")>();
+  return {
+    reindexNote: (...a: unknown[]) => reindexNote(...a),
+    vaultIndicesRemove: (...a: unknown[]) => vaultIndicesRemove(...a),
+    hydrateVaultIndicesOnUnlock: (...a: unknown[]) =>
+      hydrateVaultIndicesOnUnlock(...a),
+    vaultIndicesNotes: (...a: unknown[]) => vaultIndicesNotes(...a),
+    // Real, deliberately: the conversion is what carries the markers across.
+    titleRecordFromSummary: actual.titleRecordFromSummary,
+  };
+});
 
 import {
   SidebarStateProvider,
   useSelectedNote,
 } from "../../src/notes/sidebarState";
 import type { TitleRecord } from "../../src/notes/loadNoteBatch";
+import type { VaultNoteSummary } from "../../src/notes/vaultIndices";
+import { bumpIndexNonce } from "../../src/notes/indexNonce";
+
+/** One note as the index answers it, from the record a case wants to end up with. */
+function asSummary(r: TitleRecord): VaultNoteSummary {
+  return {
+    noteId: r.noteUuid,
+    title: r.title,
+    folder: r.folder,
+    live:
+      r.trashed == null &&
+      r.deleted == null &&
+      r.archived == null &&
+      !r.template &&
+      !r.conflict,
+    trashed: r.trashed,
+    deleted: r.deleted,
+    archived: r.archived,
+    template: r.template,
+    folderIndex: r.folderIndex,
+    conflict: r.conflict,
+    conflictOf: r.conflictOf,
+    hasSource: r.hasSource,
+    kind: r.kind,
+    done: r.done,
+    updated: r.updatedAt === null ? null : r.updatedAt.getTime(),
+  };
+}
+
+/** What the index answers for the rest of the case. The provider derives its list
+ *  from this, so a case seeds it the way production seeds the index. */
+function seed(records: TitleRecord[]): void {
+  vaultIndicesNotes.mockResolvedValue(records.map(asSummary));
+}
+
+/** Seed the index answer for the rest of the case.
+ *
+ * Persistent rather than one-shot since myne-md/myne#81: a single `refreshAll`
+ * now reads the index twice (the reconcile bumps the revision, the provider
+ * derives from it, and the call answers its caller from the same seam), so a
+ * one-shot fixture was consumed by the first of the two. A case that needs a
+ * different answer later calls this again, which is how the fixtures read. */
+function seedMock(records: TitleRecord[]): void {
+  vaultIndicesNotes.mockResolvedValue(records.map(asSummary));
+}
 import { closeLiveNote, openLiveNote } from "../../src/notes/liveNote";
 
 function rec(id: string, over: Partial<TitleRecord> = {}): TitleRecord {
@@ -119,6 +174,8 @@ function rec(id: string, over: Partial<TitleRecord> = {}): TitleRecord {
     conflict: false,
     conflictOf: null,
     hasSource: false,
+    kind: null,
+    done: null,
     ...over,
   };
 }
@@ -151,15 +208,26 @@ beforeEach(() => {
   ]) {
     m.mockReset();
   }
-  loadNoteBatch.mockResolvedValue([]);
-  reindexNote.mockResolvedValue(undefined);
+  seed([]);
+  reindexNote.mockImplementation(async () => {
+    // Production's reindex bumps the revision at its chokepoint; the provider
+    // derives from that revision, so a silent mock would leave a stale list.
+    bumpIndexNonce();
+  });
   // The create path registers the folder it filled (myne-md/myne#613). It is
   // fire-and-forget, so the spy must still return a promise or the .catch()
   // throws inside the caller.
   mutateDeliberateFolders.mockResolvedValue(0);
   prefsRead.mockResolvedValue({ new_note_location: null });
   vaultIndicesRemove.mockResolvedValue(undefined);
-  hydrateVaultIndicesOnUnlock.mockResolvedValue(undefined);
+  hydrateVaultIndicesOnUnlock.mockImplementation(async () => {
+    // Production bumps the revision at the end of the reconcile; the provider
+    // derives from it, so the test's mock has to do the same or nothing redraws.
+    bumpIndexNonce();
+  });
+  // The derived list starts empty unless a case says otherwise, which is the
+  // same shape a cold index has.
+  vaultIndicesNotes.mockResolvedValue([]);
 });
 
 afterEach(() => vi.clearAllMocks());
@@ -237,13 +305,13 @@ describe("useSelectedNote — create", () => {
 
   it("a foldered create refreshes the row to settle its folder", async () => {
     createNote.mockResolvedValue("f-id");
-    loadNoteBatch.mockResolvedValue([rec("f-id", { folder: "Daily/" })]);
+    seedMock([rec("f-id", { folder: "Daily/" })]);
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
     await act(async () => {
       await result.current.createAndStartRename("Daily/");
     });
     expect(createNote).toHaveBeenCalledWith("Daily/");
-    expect(loadNoteBatch).toHaveBeenCalledWith(["f-id"]);
+    expect(reindexNote).toHaveBeenCalledWith("f-id");
   });
 
   it("hands the resolved folder to the create, which is what registers it", async () => {
@@ -254,7 +322,7 @@ describe("useSelectedNote — create", () => {
     // target and passes it down. Registering here TOO would be a second full
     // `vault.prefs` re-encrypt for one note.
     createNote.mockResolvedValue("f-id");
-    loadNoteBatch.mockResolvedValue([rec("f-id", { folder: "Daily/" })]);
+    seedMock([rec("f-id", { folder: "Daily/" })]);
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
     await act(async () => {
       await result.current.createAndStartRename("Daily/");
@@ -265,7 +333,7 @@ describe("useSelectedNote — create", () => {
 
   it("a root create passes null down and registers nothing", async () => {
     createNote.mockResolvedValue("r-id");
-    loadNoteBatch.mockResolvedValue([rec("r-id")]);
+    seedMock([rec("r-id")]);
     prefsRead.mockResolvedValue({ new_note_location: null });
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
     await act(async () => {
@@ -280,7 +348,7 @@ describe("useSelectedNote — delete with rollback", () => {
   it("optimistically removes then drops from the index on success", async () => {
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
     // Seed a row via refreshAll.
-    loadNoteBatch.mockResolvedValueOnce([rec("d-1")]);
+    seedMock([rec("d-1")]);
     await act(async () => {
       await result.current.refreshAll(["d-1"]);
     });
@@ -300,7 +368,7 @@ describe("useSelectedNote — delete with rollback", () => {
 
   it("rolls the row back and rethrows when the IPC rejects", async () => {
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
-    loadNoteBatch.mockResolvedValueOnce([rec("d-2", { title: "Keep" })]);
+    seedMock([rec("d-2", { title: "Keep" })]);
     await act(async () => {
       await result.current.refreshAll(["d-2"]);
     });
@@ -317,12 +385,12 @@ describe("useSelectedNote — delete with rollback", () => {
 describe("useSelectedNote — trash / restore", () => {
   it("trashWithRollback sets the trashed marker then refreshes", async () => {
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
-    loadNoteBatch.mockResolvedValueOnce([rec("t-1")]);
+    seedMock([rec("t-1")]);
     await act(async () => {
       await result.current.refreshAll(["t-1"]);
     });
     trashNote.mockResolvedValue(undefined);
-    loadNoteBatch.mockResolvedValueOnce([
+    seedMock([
       rec("t-1", { trashed: "2026-06-16T00:00:00Z" }),
     ]);
     await act(async () => {
@@ -336,7 +404,7 @@ describe("useSelectedNote — trash / restore", () => {
 
   it("trashWithRollback restores the prior marker on IPC failure", async () => {
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
-    loadNoteBatch.mockResolvedValueOnce([rec("t-2")]);
+    seedMock([rec("t-2")]);
     await act(async () => {
       await result.current.refreshAll(["t-2"]);
     });
@@ -352,12 +420,12 @@ describe("useSelectedNote — trash / restore", () => {
 
   it("restoreWithRollback clears the trashed marker then refreshes", async () => {
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
-    loadNoteBatch.mockResolvedValueOnce([rec("r-1", { trashed: "2026-06-01T00:00:00Z" })]);
+    seedMock([rec("r-1", { trashed: "2026-06-01T00:00:00Z" })]);
     await act(async () => {
       await result.current.refreshAll(["r-1"]);
     });
     restoreNote.mockResolvedValue(undefined);
-    loadNoteBatch.mockResolvedValueOnce([rec("r-1", { trashed: null })]);
+    seedMock([rec("r-1", { trashed: null })]);
     await act(async () => {
       await result.current.restoreWithRollback("r-1");
     });
@@ -369,7 +437,7 @@ describe("useSelectedNote — trash / restore", () => {
 describe("useSelectedNote — bulk trash + empty trash", () => {
   it("bulkTrashWithSync rolls back only the failed ids", async () => {
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
-    loadNoteBatch.mockResolvedValueOnce([rec("b-1"), rec("b-2")]);
+    seedMock([rec("b-1"), rec("b-2")]);
     await act(async () => {
       await result.current.refreshAll(["b-1", "b-2"]);
     });
@@ -378,7 +446,10 @@ describe("useSelectedNote — bulk trash + empty trash", () => {
       trashed: ["b-1"],
       failed: [{ noteId: "b-2", error: "lock" }],
     });
-    loadNoteBatch.mockResolvedValue([rec("b-1", { trashed: "2026-06-16T00:00:00Z" })]);
+    // The index answers for the WHOLE vault, so the one that failed is still
+    // there and still live. A fixture that dropped it would be asserting against
+    // an index that cannot exist.
+    seedMock([rec("b-1", { trashed: "2026-06-16T00:00:00Z" }), rec("b-2")]);
     await act(async () => {
       await result.current.bulkTrashWithSync(["b-1", "b-2"]);
     });
@@ -399,7 +470,7 @@ describe("useSelectedNote — bulk trash + empty trash", () => {
 
   it("emptyTrashWithSync drops purged ids from the cache + index", async () => {
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
-    loadNoteBatch.mockResolvedValueOnce([
+    seedMock([
       rec("e-1", { trashed: "x" }),
       rec("e-2", { trashed: "y" }),
     ]);
@@ -419,7 +490,7 @@ describe("useSelectedNote — bulk trash + empty trash", () => {
 describe("useSelectedNote — rename re-sync", () => {
   it("commitRename bumps contentReloadNonce when the renamed note is open", async () => {
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
-    loadNoteBatch.mockResolvedValue([rec("rn-1", { title: "Old" })]);
+    seedMock([rec("rn-1", { title: "Old" })]);
     await act(async () => {
       await result.current.refreshAll(["rn-1"]);
     });
@@ -436,7 +507,7 @@ describe("useSelectedNote — rename re-sync", () => {
     });
     noteWriteBatchTransactional.mockResolvedValue(undefined);
     // The post-write refreshOne() round-trip returns the canonical new title.
-    loadNoteBatch.mockResolvedValue([rec("rn-1", { title: "New" })]);
+    seedMock([rec("rn-1", { title: "New" })]);
     await act(async () => {
       await result.current.commitRename("rn-1", "# Old\n", "New");
     });
@@ -449,7 +520,7 @@ describe("useSelectedNote — rename re-sync", () => {
 
   it("routes a live-owned note through its session, not the refused batch (SYNC-33)", async () => {
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
-    loadNoteBatch.mockResolvedValue([rec("rn-live", { title: "Old" })]);
+    seedMock([rec("rn-live", { title: "Old" })]);
     await act(async () => {
       await result.current.refreshAll(["rn-live"]);
     });
@@ -493,7 +564,7 @@ describe("useSelectedNote — rename re-sync", () => {
 
   it("commitRename rolls the title back when the batch write rejects", async () => {
     const { result } = renderHook(() => useSelectedNote(), { wrapper });
-    loadNoteBatch.mockResolvedValue([rec("rn-2", { title: "Original" })]);
+    seedMock([rec("rn-2", { title: "Original" })]);
     await act(async () => {
       await result.current.refreshAll(["rn-2"]);
     });

@@ -147,6 +147,21 @@ pub fn teardown_on_lock<R: Runtime>(app: &tauri::AppHandle<R>) {
     // and the spell dictionary.
     if let Some(state) = app.try_state::<state::LocalInferenceState>() {
         state.invalidate();
+        // myne-md/myne#81: the MODELS, not only the provider snapshot. This used
+        // to be the one teardown that left them resident: locking the vault or
+        // turning automatic tagging off kept roughly 870 MB of tag model alive
+        // until the process exited, which is half of the memory complaint that
+        // opened the issue.
+        //
+        // OFF THE LOCK PATH: dropping a model takes the engine's compute lock, whose
+        // holder can be a full generation, and this body runs inside the vault-lock
+        // command. Waiting would let a generation postpone the lock itself.
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Some(state) = app.try_state::<state::LocalInferenceState>() {
+                state.invalidate_all_models();
+            }
+        });
     }
 }
 

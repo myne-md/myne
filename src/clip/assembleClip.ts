@@ -310,7 +310,7 @@ export async function assembleClip(
  */
 async function loadDefaultResolverNotes(): Promise<readonly ResolverNote[]> {
   const ids = await noteList();
-  const records = await loadNoteBatch(ids);
+  const records = await loadNoteBatch(ids, "clip.assemble");
   // `resolverNotesFromCache` keys on a `Map<NoteId, TitleRecord>` (it applies the
   // resolver-cache trash/template exclusion internally), so re-key the batch.
   const cache = new Map<string, TitleRecord>(
