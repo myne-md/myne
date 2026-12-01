@@ -13,7 +13,7 @@ import { extractProperties } from "@myne/editor/host/notes/propertyTyping";
 import { extractWikilinkEdges } from "@myne/editor/host/notes/graphModel";
 import { extractBlockAnchorEntries } from "@myne/editor/host/notes/blockAnchors";
 import { parseTags } from "./tags";
-import { isLiveNote, readNoteFlags } from "./note-organize";
+import { isGrantableNote, isLiveNote, readNoteFlags } from "./note-organize";
 import type { WikilinkEdge, TagEntry, IndexRecord } from "./vault-indices";
 
 /**
@@ -51,6 +51,10 @@ export function extractRecord(noteId: string, title: string, folder: string | nu
   // over (a `locateFrontmatter` parse plus the regex scan), so routing the
   // wikilinks through the shared tree-based extractor costs nothing here.
   const parsed = parse(body);
+  // One flag read for both verdicts below: they answer different questions from
+  // the same five markers (myne#82), and scanning the body twice for them would
+  // be a second reader of the same fields.
+  const flags = readNoteFlags(body);
   return {
     noteId,
     title: title || null,
@@ -82,6 +86,12 @@ export function extractRecord(noteId: string, title: string, folder: string | nu
     headings: parsed.headings.map((h) => ({ text: h.text, level: h.level })),
     // myne-md/myne#848: the same working-set predicate `EditorFlow` filters the
     // list with, so the agent's scope here is the set the user sees.
-    live: isLiveNote(readNoteFlags(body)),
+    live: isLiveNote(flags),
+    // myne#82: the vault's verdict over the SAME flags, read once. A grant on
+    // the phone resolves against this, because a template is in the vault and
+    // out of the list at the same time.
+    grantable: isGrantableNote(flags),
+    // myne#82: the raw marker, from the same flags.
+    template: flags.template,
   };
 }

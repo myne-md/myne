@@ -55,7 +55,7 @@ function sheet(overrides: Partial<Parameters<typeof AiScopeSheet>[0]> = {}) {
   const onDecline = vi.fn();
   render(
     <AiScopeSheet
-      folder="Projects"
+      request={{ kind: "folder", folder: "Projects" }}
       noteCount={12}
       excludedCount={2}
       newTotal={16}
@@ -204,7 +204,7 @@ describe("AiChatFlow scope", () => {
         return Promise.resolve({
           view: VIEW,
           proposal: { edits: [], newNotes: [], summary: "" },
-          end: { kind: "awaitingScope" as const, folder: "Drafts", reason: "older drafts" },
+          end: { kind: "awaitingScope" as const, request: { kind: "folder" as const, folder: "Drafts" }, reason: "older drafts" },
           iterations: 1,
           notesRead: 0,
           charsOffDevice: 900,
@@ -260,7 +260,7 @@ describe("AiChatFlow scope", () => {
         return Promise.resolve({
           view: VIEW,
           proposal: { edits: [], newNotes: [], summary: "" },
-          end: { kind: "awaitingScope" as const, folder: "Drafts", reason: "older drafts" },
+          end: { kind: "awaitingScope" as const, request: { kind: "folder" as const, folder: "Drafts" }, reason: "older drafts" },
           iterations: 1,
           notesRead: 0,
           charsOffDevice: 900,

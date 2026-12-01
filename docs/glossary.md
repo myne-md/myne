@@ -493,7 +493,7 @@ Used in: `threat-model.md` §7; `decisions.md` 2026-05-30 "Auto-lock on idle"
 
 ### **auto-tag** &nbsp; 📦 *Product*
 
-On-device tag suggestion ([local inference](#local-inference), MYND-651): a **dedicated on-demand task-model** (a small quantized Qwen2 GGUF, fetched from Myne's own artefact origin on explicit user action and verified against a SHA-256 compiled into the client binary, or side-loaded in Developer mode; no longer bundled since myne-md/myne#805, `decisions/ai/0628`) reads the open note a debounce interval after typing settles and proposes a few tags, surfaced in the [tag suggestion band](#tag-suggestion-band). Candidates are open-vocabulary, then folded and ranked against the vault's own [tag index](#tag-index) under the §3.7.8 tag-identity rule — existing tags preferred (solid chips), a genuinely new tag coined only when nothing fits (dashed `+` chip). Accepting writes the tag into the note's frontmatter `tags:` list (idempotent under the fold); suggestions themselves are **RAM-only**, never persisted. Off by default behind its own `auto_tag_enabled` pref (an additive `vault.prefs`/`MYP1` field) *under* the `ai_enabled` beta opt-in, enforced host-side; an [AI-excluded folder](#ai-excluded-folder) short-circuits before any model call. Desktop-only (no Candle on web; mobile deferred to MYND-653). Replaces the earlier command-palette + AI-Chat-tab tag surface (MYND-411). See `decisions.md` 2026-07-31; `threat-model.md` §7 "Local AI".
+On-device tag suggestion ([local inference](#local-inference), MYND-651): a **dedicated on-demand task-model** (a small quantized Qwen2 GGUF, fetched from Myne's own artefact origin on explicit user action and verified against a SHA-256 compiled into the client binary, or side-loaded in Developer mode; no longer bundled since myne-md/myne#805, `decisions/ai/0628`) reads the open note one settle interval after typing stops, at most once per editing session, and proposes a few tags, surfaced in the [tag suggestion band](#tag-suggestion-band). Candidates are open-vocabulary, then folded and ranked against the vault's own [tag index](#tag-index) under the §3.7.8 tag-identity rule, existing tags preferred (solid chips), a genuinely new tag coined only when nothing fits (dashed `+` chip). Accepting writes the tag into the note's frontmatter `tags:` list (idempotent under the fold); suggestions themselves are **RAM-only**, never persisted. Off by default behind its own `auto_tag_enabled` pref (an additive `vault.prefs`/`MYP1` field) *under* the `ai_enabled` beta opt-in, enforced host-side; an [AI-excluded folder](#ai-excluded-folder) short-circuits before any model call. Desktop-only (no Candle on web; mobile deferred to MYND-653). Replaces the earlier command-palette + AI-Chat-tab tag surface (MYND-411). See `decisions.md` 2026-07-31; `threat-model.md` §7 "Local AI".
 
 Used in: `vision.md`; `threat-model.md` §7; `decisions.md` 2026-07-01, 2026-07-31
 
@@ -2434,6 +2434,17 @@ The declaration is deliberate and explicit — a note carrying a due date is **n
 Unlike the sibling `kind: drawing`, the marker does **not** change the render surface — a note-task's body is ordinary markdown — so it needs no Rust mirror. It surfaces as a muted marker in the sidebar row and the tab, hideable via the `show_task_marker` preference.
 
 Used in: `spec/markdown-dialect.md` §3.6.1; `decisions.md` 2026-07-28
+
+### **grantable note** &nbsp; 🔒 *Security*
+
+A note an agent run's approved scope may resolve to. The verdict is the note index's own, computed by the
+client's `isGrantableNote`, and it is the working-set predicate (`isLiveNote`, the one the sidebar tree
+uses) **minus the template clause**: a note in the trash, a tombstone, an archived note and a conflict
+copy are out, and a template note is in. The two questions are deliberately separate, because a template
+is hidden from the tree on purpose and is still vault content a run can be granted. A template inside an
+`ai_excluded_folders` folder is neither grantable nor referable, and the refusal that says so is the same
+one a name nobody has gets, so the exclusion keeps hiding the note's existence rather than only its text.
+See `decisions/ai/0807` and `docs/threat-model.md` §7.
 
 ### **note template** &nbsp; 📦 *Product*
 

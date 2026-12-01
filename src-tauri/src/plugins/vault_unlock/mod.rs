@@ -104,6 +104,12 @@ mod desktop_tests {
                 tasks: Vec::new(),
                 headings: Vec::new(),
                 live: true,
+                // The spread fills the display markers; the two permission
+                // verdicts are named because they are the values this fixture
+                // asserts.
+                grantable: true,
+                template: false,
+                ..NoteRecord::default()
             },
         );
         assert_eq!(

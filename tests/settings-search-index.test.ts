@@ -432,13 +432,14 @@ describe("agent writability", () => {
     // the agent is offered a setting the table cannot spell, or can spell one it
     // is never offered.
     const roster = (await import("../scripts/agent-setting-intents.json")).default as {
-      intents: string[];
+      intents: Array<{ id: string; kind: string }>;
     };
     const writableIds = SETTINGS_SEARCH_INDEX.filter(
       (e) => e.agentWritability.verdict === "writable",
     ).map((e) => e.id);
-    const onlyIndex = writableIds.filter((id) => !roster.intents.includes(id));
-    const onlyRoster = roster.intents.filter((id) => !writableIds.includes(id));
+    const rosterIds = roster.intents.map((entry) => entry.id);
+    const onlyIndex = writableIds.filter((id) => !rosterIds.includes(id));
+    const onlyRoster = rosterIds.filter((id) => !writableIds.includes(id));
     expect(onlyIndex, "writable in the index but not on the roster").toEqual([]);
     expect(onlyRoster, "on the roster but not writable in the index").toEqual([]);
   });

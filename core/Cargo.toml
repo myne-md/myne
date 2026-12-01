@@ -161,6 +161,14 @@ rand_core = { version = "0.10.1", default-features = false }
 # off is the release valve for a future consumer (a CLI, a server) that wants
 # core without Tauri — and it is a configuration change rather than a refactor
 # precisely because the host-taking inners exist underneath.
+# myne-md/myne#81: bounded concurrency for the note-title batch. `buffered(n)` is
+# the whole of what this buys, and it is a transitive->direct promotion rather
+# than a new admission: `futures-util` 0.3 is already in the workspace lock through
+# the Tauri graph, the same precedent `web/wasm/Cargo.toml` records for
+# `wasm-bindgen`. Native-only on purpose, and declared in the target table below
+# rather than here so the manifest says what the comment does: a browser Worker has
+# one thread and an OPFS sync access handle is an exclusive per-file lock, so
+# interleaving buys nothing there and the sequential arm stays.
 tauri = { version = "2", features = [], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = "1"
@@ -201,6 +209,14 @@ uuid = { version = "1", features = ["v4", "v7"] }
 # Vault-id / wrap-key CSPRNG bytes in the vault-creation core. Same version the
 # desktop crate already pins (resolved from the shared workspace lock).
 getrandom = "0.2"
+# myne-md/myne#81: bounded concurrency for the note-title batch (`buffered(n)`).
+# A transitive->direct promotion, not a new admission: `futures-util` 0.3 is
+# already in the workspace lock through the Tauri graph, the same precedent
+# `web/wasm/Cargo.toml` records for `wasm-bindgen`. Here rather than in the
+# unconditional table because a browser Worker has one thread and an OPFS sync
+# access handle is an exclusive per-file lock, so interleaving buys nothing there
+# and the sequential arm stays.
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 # ── wasm32 arm ───────────────────────────────────────────────────────────────
 # Same crates, different capabilities. Nothing new enters the dependency graph

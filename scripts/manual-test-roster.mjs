@@ -194,6 +194,8 @@ export const ROSTER = Object.freeze([
     automatedBy: [
       "e2e/agent-run.e2e.ts",
       "e2e/agent-setting-intent.e2e.ts",
+      // myne#82: the template setting end to end, in the same AI lane.
+      "e2e/agent-template-setting.e2e.ts",
       "e2e/ai-chat.e2e.ts",
       "e2e/writing-assistant.e2e.ts",
       "e2e/ai-remote-providers.e2e.ts",

@@ -169,7 +169,11 @@ function SeededProgress() {
           cancelled: false,
         },
         proposal: { edits: [], newNotes: [], summary: "" },
-        end: { kind: "awaitingScope", folder: "Projects", reason: "to find the notes" },
+        end: {
+          kind: "awaitingScope",
+          request: { kind: "folder", folder: "Projects" },
+          reason: "to find the notes",
+        },
         iterations: 2,
         notesRead: 3,
         charsOffDevice: null,
@@ -465,11 +469,61 @@ export const AI_STORIES: StoryDescriptor[] = [
     render: () => (
       <div style={{ background: "var(--bg-1)", padding: "var(--space-4)" }}>
         <ScopeExpansionDialog
-          folder="Projects"
+          request={{ kind: "folder", folder: "Projects" }}
           noteCount={12}
           excludedCount={2}
           newTotal={431}
           reason="to find the notes you described"
+          arm="none"
+          onApprove={action("onApprove")}
+          onDecline={action("onDecline")}
+        />
+      </div>
+    ),
+  },
+  {
+    id: "ai-panel/scopexpansiondialog/template",
+    group: "components",
+    surface: "ScopeExpansionDialog",
+    state: "template",
+    description:
+      "The same card for a template widening (myne#82): the template's name rather than a folder path, its own grant line, and the same four facts, because a template is a grant like any other and the card has to say which one.",
+    tags: ["notes", "ai", "agent", "scope", "consent", "dialog", "template"],
+    render: () => (
+      <div style={{ background: "var(--bg-1)", padding: "var(--space-4)" }}>
+        <ScopeExpansionDialog
+          request={{
+            kind: "template",
+            id: "0198c0de-0000-7000-8000-0000000000a1",
+            title: "Weekly",
+          }}
+          noteCount={1}
+          excludedCount={0}
+          newTotal={2}
+          reason="to add the line to every day of it"
+          arm="none"
+          onApprove={action("onApprove")}
+          onDecline={action("onDecline")}
+        />
+      </div>
+    ),
+  },
+  {
+    id: "ai-panel/scopexpansiondialog/all-templates",
+    group: "components",
+    surface: "ScopeExpansionDialog",
+    state: "all-templates",
+    description:
+      "The wide spelling (myne#82): every template at once, counted as templates rather than as notes. The shape exists so a template refresh does not cost a whole-vault grant, and the card has to say so in those words.",
+    tags: ["notes", "ai", "agent", "scope", "consent", "dialog", "template"],
+    render: () => (
+      <div style={{ background: "var(--bg-1)", padding: "var(--space-4)" }}>
+        <ScopeExpansionDialog
+          request={{ kind: "allTemplates" }}
+          noteCount={3}
+          excludedCount={0}
+          newTotal={9}
+          reason="to update the date format in all of them"
           arm="none"
           onApprove={action("onApprove")}
           onDecline={action("onDecline")}

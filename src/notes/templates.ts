@@ -111,7 +111,7 @@ export async function deleteTemplate(noteId: string): Promise<void> {
  */
 export async function listTemplates(): Promise<TitleRecord[]> {
   const ids = await noteList();
-  const records = await loadNoteBatch(ids);
+  const records = await loadNoteBatch(ids, "templates.list");
   const cache = new Map(records.map((r) => [r.noteUuid, r]));
   return templateRecords(cache);
 }

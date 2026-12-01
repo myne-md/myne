@@ -65,7 +65,8 @@ import { markConversationRead, clearAgent, reviewableRun, useAgent } from "../ag
 import { AttachmentThumbnail } from "../../components/attachments/AttachmentThumbnail";
 import { showAttachmentLightbox } from "../../editor/attachments/lightbox";
 import { attachmentUrl } from "../attachmentRef";
-import { useResolverNotes } from "../resolverNotes";
+import { templateTitleIndex, useResolverNotes } from "../resolverNotes";
+import { useSelectedNoteOptional } from "../sidebarState";
 import { reviewCardBelongsToTurn } from "./reviewOwnership";
 // This client's nonce, passed into the shared undo hook below.
 import { bumpPrefsNonce } from "../prefsNonce";
@@ -1048,9 +1049,23 @@ export function ConversationSurface({
     }
     return map;
   }, [resolverNotes]);
+  // **A template setting stores a note id, and the resolver set excludes
+  // templates** (myne#82): without the complement, the approval row for a
+  // template change showed a UUID where the person needs the name they chose.
+  // Optional because stories and component tests mount this surface without the
+  // sidebar provider; the review card then falls back to the id, as it always did.
+  const sidebarCache = useSelectedNoteOptional()?.cache ?? null;
+  const templateTitles = useMemo(
+    () =>
+      sidebarCache === null
+        ? new Map<string, string | null>()
+        : templateTitleIndex(sidebarCache),
+    [sidebarCache],
+  );
   const titleOf = useCallback(
-    (noteId: string): string | null => noteById.get(noteId)?.title ?? null,
-    [noteById],
+    (noteId: string): string | null =>
+      noteById.get(noteId)?.title ?? templateTitles.get(noteId) ?? null,
+    [noteById, templateTitles],
   );
   const folderOf = useCallback(
     (noteId: string): string | null => noteById.get(noteId)?.folder ?? null,
