@@ -834,13 +834,9 @@ export async function vaultIndicesNotes(): Promise<VaultNoteSummary[]> {
   if (notesCache !== null && notesCache.nonce === nonce) return notesCache.promise;
   const promise = invoke<VaultNoteSummary[] | null | undefined>(
     "plugin:vault-indices|vault_indices_notes",
-    // An absent answer is not an error to the caller: a locked vault, a window
-    // without the grant, and a host that has not registered the command all
-    // resolve to nothing rather than throwing, and every reader of this memo
-    // iterates the result. Answering an empty list here keeps that failure in one
-    // place, so no caller has to defend against it. (A test double that does not
-    // model the command hits the same arm, which is how this was found: myne-md/myne#81
-    // shipped a `rows is not iterable` that only CI's suite reached.)
+    // A locked vault, a window without the grant and a host that never registered
+    // the command all answer nothing rather than throwing, and every reader of this
+    // memo iterates the result. Keep that in one place (myne-md/myne#81).
   ).then((rows) => (Array.isArray(rows) ? rows : []));
   notesCache = { nonce, promise };
   promise.catch(() => {
