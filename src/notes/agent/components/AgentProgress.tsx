@@ -27,7 +27,7 @@
 // The cancel control sets the same flag the vault-lock teardown sets: one
 // mechanism, two callers.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -52,6 +52,10 @@ import {
   useAgent,
 } from "../agentStore";
 import { legFailureSentence, settleRunIntoChat } from "../../ai/agentToChat";
+import {
+  grantForScopeRequest,
+  scopeKey,
+} from "../../../lib/agent-protocol";
 import { ScopeExpansionDialog, type ProviderArm } from "./ScopeExpansionDialog";
 
 /** How a stopped run is described, given the tag its loop ended on.
@@ -96,7 +100,13 @@ export function AgentProgress() {
   });
   const awaiting = agent.end?.kind === "awaitingScope" ? agent.end : null;
   const runId = agent.view?.runId ?? null;
-  const folder = awaiting?.folder ?? null;
+  const request = awaiting?.request ?? null;
+  /** The grant the card would add, and its stable key (myne#82). A request
+   *  object is rebuilt on every render, so the effects below key on the string
+   *  the scope strip already uses rather than on object identity. */
+  const requestedGrant = request === null ? null : grantForScopeRequest(request);
+  const grantKey = scopeKey(requestedGrant);
+  const grant = useMemo(() => requestedGrant, [grantKey]);
 
   // **Whether approving sends more text off the device, resolved HERE.**
   //
@@ -115,7 +125,7 @@ export function AgentProgress() {
   // constant is what makes it the right one.
   const providerLabel = providerLabelOf(prefs.ai_provider) ?? undefined;
   useEffect(() => {
-    if (folder === null) {
+    if (grant === null) {
       setArm({ arm: "none" });
       return;
     }
@@ -143,19 +153,19 @@ export function AgentProgress() {
     return () => {
       live = false;
     };
-  }, [folder, providerLabel]);
+  }, [grant, providerLabel]);
 
   // The dialog's numbers come from the host, resolved by the same code the
   // commit runs. Computing them here would leave out the excluded-folder clamp
   // and would add rather than union, so the gate would state a size the host
   // will not honour.
   useEffect(() => {
-    if (folder === null || runId === null) {
+    if (grant === null || runId === null) {
       setPreview(null);
       return;
     }
     let live = true;
-    void agentPreviewGrant({ kind: "folder", value: folder }, runId)
+    void agentPreviewGrant(grant, runId)
       .then((p) => {
         if (live) setPreview(p);
       })
@@ -165,7 +175,7 @@ export function AgentProgress() {
     return () => {
       live = false;
     };
-  }, [folder, runId]);
+  }, [grant, runId]);
   // This strip describes a RUN, so with no view there is nothing to describe.
   // It used to render `agent.error` here too, for the failed-start case where
   // `beginRun()` has nulled the view. That case now renders on the run's own
@@ -180,7 +190,7 @@ export function AgentProgress() {
           meant a failed one hid the decline button too. */}
       {awaiting !== null && runId !== null ? (
         <ScopeExpansionDialog
-          folder={awaiting.folder}
+          request={awaiting.request}
           noteCount={preview?.noteCount ?? null}
           excludedCount={preview?.excludedCount ?? null}
           newTotal={preview?.newTotal ?? null}
@@ -194,10 +204,9 @@ export function AgentProgress() {
             const epoch = currentRunEpoch();
             void agentApproveScope(
               runId,
-              {
-                kind: "folder",
-                value: awaiting.folder,
-              },
+              // The same mapping the preview used, so the number the user read
+              // is the set that gets frozen.
+              grantForScopeRequest(awaiting.request),
               // The approved leg reports its cost too (myne-md/myne#456), or
               // the figures would freeze the moment a run widened its scope:
               // which is precisely when a user most wants to see them moving,

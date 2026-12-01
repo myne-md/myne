@@ -73,6 +73,17 @@ pub async fn vault_indices_apply_from_host(
     // field is a deserialization failure, which the wrapper reports, rather than
     // a silent widening.
     live: bool,
+    // myne#82: whether a grant may reach this note. The producer's
+    // `isGrantableNote` verdict, computed from the same flags `isLiveNote`
+    // reads. **Also REQUIRED**, and for a stricter reason than `live`: a
+    // default of `false` would empty every scope, and a default of `true` would
+    // hand the agent the trash. There is no fail-safe value to substitute, so
+    // the only fail-closed answer is to refuse the payload.
+    grantable: bool,
+    // myne#82: whether the note carries the `template:` marker. Required for the
+    // same reason, and it is what lets a `Templates` grant resolve only real
+    // templates rather than any note the run names.
+    template: bool,
     runtime: &VaultRuntimeState,
     indices: &VaultIndicesState,
 ) -> Result<(), VaultIndicesError> {
@@ -104,6 +115,13 @@ pub async fn vault_indices_apply_from_host(
             // myne-md/myne#848: the producer's verdict, not a re-derivation. The
             // agent's scope reads this so the working set is the sidebar's.
             live,
+            // myne#82: the producer's second verdict, from the same flags. The
+            // scope reads THIS one, because a template is in the vault and out
+            // of the tree at the same time.
+            grantable,
+            // myne#82: the raw marker, so the scope can tell a template grant
+            // from a note grant.
+            template,
         },
     );
     Ok(())
@@ -142,6 +160,13 @@ pub async fn vault_indices_apply(
     // this tree sends it (the desktop and mobile wrappers both take it as
     // required), and the web dispatcher does not reach this command.
     live: bool,
+    // myne#82: the producer's `isGrantableNote` verdict, required for the reason
+    // `live` is required above, and one step harder: there is no value a
+    // default could substitute without either emptying every scope or handing
+    // the agent the trash.
+    grantable: bool,
+    // myne#82: the `template:` marker, required like the two verdicts above.
+    template: bool,
     runtime: State<'_, VaultRuntimeState>,
     indices: State<'_, VaultIndicesState>,
 ) -> Result<(), VaultIndicesError> {
@@ -157,6 +182,8 @@ pub async fn vault_indices_apply(
         tasks,
         headings,
         live,
+        grantable,
+        template,
         runtime.inner(),
         indices.inner(),
     )

@@ -154,6 +154,7 @@ export interface NoteFlags {
 export {
   isArchivedNote,
   isConflictCopy,
+  isGrantableNote,
   isListedTemplate,
   isLiveNote,
   isResolverCandidate,

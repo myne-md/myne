@@ -501,16 +501,23 @@ pub async fn search_vault(
         if record_excluded(records, &hit.note_id, &excluded) {
             continue;
         }
-        // **And a note outside the WORKING SET reaches neither arm either**
-        // (review finding). `scope.rs`'s own header states the rule this arm was
-        // breaking: "A hidden note is absent from the resolved set and from the
-        // count … so it is absent from every read tool as well". A trashed,
-        // tombstoned, archived, template or conflict copy the run may not read
-        // still contributed its folder name and a count to the model's context,
-        // which is both a disclosure the header denies and a wrong number for the
-        // folder-shaped question this tool exists to answer. Fails closed on an
-        // id the snapshot does not carry, like `record_excluded` above.
-        if !records.get(&hit.note_id).is_some_and(|r| r.live) {
+        // **And a note no grant reaches reaches neither arm either**
+        // (review finding, myne#82). The scope's own header states the rule this
+        // arm was breaking: a note outside the resolved set "is absent from the
+        // resolved set and from the count … so it is absent from every read tool
+        // as well". A trashed, tombstoned, archived or conflict copy the run may
+        // not read still contributed its folder name and a count to the model's
+        // context, which is both a disclosure the header denies and a wrong
+        // number for the folder-shaped question this tool exists to answer. Fails
+        // closed on an id the snapshot does not carry, like `record_excluded`
+        // above.
+        //
+        // **`grantable`, not `live`** (myne#82): the run can be granted a
+        // template, and a template is out of the working set by design, so
+        // filtering on `live` here would hide the one note class this feature
+        // exists to make reachable. The filter tracks the scope's own predicate
+        // rather than the tree's.
+        if !records.get(&hit.note_id).is_some_and(|r| r.grantable) {
             continue;
         }
         if keep {
@@ -1260,7 +1267,9 @@ mod tests {
             ("a", "mine", Some("Work")),
             ("x", "trashed but still searchable", Some("Old")),
         ]);
-        recs.get_mut("x").expect("x is in the fixture").live = false;
+        let x = recs.get_mut("x").expect("x is in the fixture");
+        x.live = false;
+        x.grantable = false;
         let out = block(search_vault(
             &runs,
             "r",
@@ -1275,8 +1284,37 @@ mod tests {
         assert_eq!(out.in_scope.len(), 1);
         assert!(
             out.elsewhere.is_empty(),
-            "a note outside the working set must not appear even as a number"
+            "a note no grant reaches must not appear even as a number"
         );
+    }
+
+    #[test]
+    fn a_granted_template_is_searchable_even_though_the_tree_hides_it() {
+        // myne#82: the arm above filters on the grant verdict, so the class the
+        // two verdicts split on has to be reachable HERE. A run granted the
+        // weekly template and asked to change its body needs to find it; before
+        // this, `search_vault` answered "not here", which is the reading that
+        // turned the request into a setting change.
+        let runs = AgentRunState::default();
+        runs.start("r".into(), ids(&["t"]));
+        let searcher = StubSearcher(vec![hit("t", 0.9)]);
+        let mut recs = records_in(&[("t", "Weekly", Some("Templates"))]);
+        let t = recs.get_mut("t").expect("t is in the fixture");
+        t.live = false;
+        t.grantable = true;
+        let out = block(search_vault(
+            &runs,
+            "r",
+            "q",
+            10,
+            &searcher,
+            &recs,
+            &no_exclusions(),
+        ))
+        .unwrap();
+
+        assert_eq!(out.in_scope.len(), 1, "the granted template is in scope");
+        assert!(out.elsewhere.is_empty());
     }
 
     #[test]

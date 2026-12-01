@@ -74,12 +74,44 @@ export type PeriodPrefs = {
  * rather than preferred, so a client that writes one cannot create a second
  * home for a setting that already has one.
  */
+/** A UUID, any version. Mirrors the setter's check: the generator writes v7 and
+ *  the reader does not re-check it (myne#82 `commands.rs::is_note_id`). */
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A template pointer, or `null` when the stored value is not a note id
+ * (myne#82).
+ *
+ * **Read tolerance, and the value is left alone.** The codec stores whatever the
+ * last writer sent, so a vault can carry a template entry that is a line of
+ * template text: a run that could not reach the template wrote into the pointer
+ * instead. Such an entry reads as unset, because the alternative is handing a
+ * non-id to `createNoteFromTemplate` and failing the user's palette command. It
+ * is NOT rewritten here, on the custom-theme precedent: a pointer another device
+ * may fix must not be cleared by the one that could not read it.
+ *
+ * Logged by field, never by value: a prefs value reaches logs and screenshots.
+ */
+export function noteIdOfTemplate(
+  value: string | null | undefined,
+  field: string,
+): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (UUID_RE.test(value)) return value;
+  if (import.meta.env.DEV) {
+    // eslint-disable-next-line no-console
+    console.warn(`[periodNotes] ${field} is not a note id; reading it as unset`);
+  }
+  return null;
+}
+
 export function periodSettings(prefs: PeriodPrefs, period: Period): PeriodSettings {
   if (period === "daily") {
     return {
       folder: prefs.daily_folder,
       format: prefs.daily_date_format,
-      template: prefs.daily_template,
+      template: noteIdOfTemplate(prefs.daily_template, "daily_template"),
     };
   }
   const read = (setting: string): string | null =>
@@ -89,7 +121,11 @@ export function periodSettings(prefs: PeriodPrefs, period: Period): PeriodSettin
     // treat it as unset), so reading it as empty applies the defaults rather
     // than throwing inside a palette command.
     prefs.periodic_notes?.[`${period}.${setting}`] ?? null;
-  return { folder: read("folder"), format: read("format"), template: read("template") };
+  return {
+    folder: read("folder"),
+    format: read("format"),
+    template: noteIdOfTemplate(read("template"), `periodic_notes[${period}.template]`),
+  };
 }
 
 /** A period's inclusive day range, and the date its title is formatted from. */

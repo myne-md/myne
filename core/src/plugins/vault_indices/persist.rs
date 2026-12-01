@@ -182,6 +182,14 @@ mod tests {
             // reset every note to LIVE after each unlock, which is the one
             // direction of this field's failure no other assertion here catches.
             live: true,
+            // myne#82: the same agreement, for the second verdict. `live` and
+            // `grantable` disagree on exactly one record class (a template), so a
+            // snapshot that reset one of them would still pass every other test
+            // here.
+            grantable: true,
+            // myne#82: not a template. `a` is the ordinary note in this fixture
+            // and `b` the put-away one, so neither carries the marker.
+            template: false,
         }
     }
 
@@ -196,6 +204,7 @@ mod tests {
             "b".to_string(),
             NoteRecord {
                 live: false,
+                grantable: false,
                 ..record_with_property("Beta")
             },
         );
