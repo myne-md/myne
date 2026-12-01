@@ -3811,7 +3811,9 @@
         "scopeLineWords": "Adını verdiğiniz klasörlere erişir ve içlerindeki her şeyi değiştirebilir.",
         "selectFolders": "Klasör seç",
         "editConnection": "Bağlantıyı düzenle",
-        "pickerNote": "{{count}} klasör seçildi. Done bunları bu izne uygular."
+        "pickerNote": "{{count}} klasör seçildi. Done bunları bu izne uygular.",
+        "excludeCount_one": "{{count}} klasör dışarıda",
+        "excludeCount_other": "{{count}} klasör dışarıda"
       },
       "autoApplyLabel": "Önerilen etiketleri otomatik uygula",
       "autoApplyHelper": "Bir notu düzenledikten sonra, oturum başına not başına bir kez, sormadan etiketleri nota yazar. Yalnızca bu cihazda. Yazdıktan sonra notun altında Geri Al bulunur."

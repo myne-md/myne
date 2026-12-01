@@ -994,9 +994,17 @@ export function McpSection({
                     ? t("settings.ai.externalAccess.excludeLabel")
                     : t("settings.ai.externalAccess.accessLabel")
                 }
+                // **The summary has to describe the set the chips do.** In
+                // whole-vault mode `flow.access` is the EXCLUSION set, so a fixed
+                // "None left out" approved a grant with folders withheld under the
+                // words of a grant with none (review of hand-test sweep, 2026-12-01).
                 summary={
                   flow.wholeVault
-                    ? t("settings.ai.externalAccess.excludeNothing")
+                    ? flow.access.length === 0
+                      ? t("settings.ai.externalAccess.excludeNothing")
+                      : t("settings.ai.externalAccess.excludeCount", {
+                          count: flow.access.length,
+                        })
                     : scopeLine
                 }
                 openLabel={t("settings.ai.externalAccess.selectFolders")}

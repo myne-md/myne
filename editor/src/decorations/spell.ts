@@ -135,7 +135,7 @@ export function requestSpellRescan(view: EditorView): void {
  * module-level value (the editor + settings modal are separate React trees; the
  * window event below bridges a live change to the running editor). */
 let spellConfig: { enabled: boolean; langs: string[] } = {
-  enabled: true, // default-on (SYNC-15) until prefs load
+  enabled: false, // unset is OFF until prefs load, the same answer as Settings
   langs: ["en-US"],
 };
 
@@ -241,12 +241,19 @@ const spellScanPlugin = ViewPlugin.fromClass(
     private readonly onConfig = () => this.schedule(this.view);
 
     constructor(readonly view: EditorView) {
-      // Respect the persisted spell prefs at mount (default-on until loaded);
+      // Respect the persisted spell prefs at mount (default-OFF until loaded);
       // setSpellConfig fires the window event → onConfig → a scan.
+      //
+      // **Unset is OFF, and that is one answer in three places** (review of
+      // hand-test sweep, 2026-12-01). Settings started reading an unset pref as
+      // off, because an English dictionary underlining Turkish and German names
+      // is noise a new install should not have to switch off — but this gate and
+      // the mobile row still read it as on, so one unset preference meant "off"
+      // on the settings screen and "on" in the editor under it.
       void prefsRead()
-        .then((p) => setSpellConfig(p.spell_enabled ?? true, p.spell_languages))
+        .then((p) => setSpellConfig(p.spell_enabled ?? false, p.spell_languages))
         .catch(() => {
-          /* locked / no vault — keep the default-on en-US config */
+          /* locked / no vault — keep the default-off en-US config */
         });
       if (typeof window !== "undefined") {
         window.addEventListener(SPELL_CONFIG_EVENT, this.onConfig);
