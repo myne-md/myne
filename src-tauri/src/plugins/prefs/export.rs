@@ -255,6 +255,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn refuses_a_manifest_larger_than_the_reader_accepts() {
         let dir = crate::test_support::ScopedTempDir::new("view-manifest-toolarge").unwrap();
         let target = dir.path().join("big.myneview");
