@@ -112,6 +112,16 @@ describe("vaultIndicesNotes: the memo holds an answer, never state", () => {
   });
 });
 
+describe("vaultIndicesNotes: an absent answer reads as an empty list", () => {
+  // Found by CI rather than locally (myne-md/myne#81): a host that answers nothing
+  // for the command, which is what a mock without that arm and a window without the
+  // grant both do, used to hand `undefined` to every caller that iterates the result.
+  it.each([null, undefined])("coerces %s to []", async (answer) => {
+    invokeMock.mockResolvedValueOnce(answer);
+    await expect(vaultIndicesNotes()).resolves.toEqual([]);
+  });
+});
+
 describe("vaultIndicesNotes: a failed read is retried, not replayed", () => {
   it("clears the memo when the read rejects", async () => {
     invokeMock.mockRejectedValueOnce({ kind: "SlotNotUnlocked" });
