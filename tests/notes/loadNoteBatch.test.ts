@@ -11,6 +11,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import {
   NOTE_TITLES_CHUNK_SIZE,
+  NOTE_TITLES_CHUNKS_IN_FLIGHT,
   loadNoteBatch,
 } from "../../src/notes/loadNoteBatch";
 import {
@@ -83,6 +84,35 @@ describe("loadNoteBatch: chunking + parallel dispatch", () => {
     out.forEach((rec, i) => {
       expect(rec.noteUuid).toBe(ids[i]);
     });
+  });
+
+  it("bounds how many chunks are in flight, whatever the vault size", async () => {
+    // Twelve chunks, not two: the point is that the peak does not follow the
+    // input. `Promise.all` over every chunk would open all twelve at once.
+    const chunkCount = 12;
+    const ids = Array.from(
+      { length: NOTE_TITLES_CHUNK_SIZE * chunkCount },
+      (_, i) => `00000000-0000-7000-8000-${i.toString().padStart(12, "0")}`,
+    );
+    let inFlight = 0;
+    let peak = 0;
+    invokeMock.mockImplementation(
+      async (_cmd: string, args: { ids: string[] }) => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return args.ids.map((id) => ({
+          Ok: { note_uuid: id, frontmatter_bytes: null, first_h1_line: null },
+        }));
+      },
+    );
+
+    await load(ids);
+
+    expect(invokeMock).toHaveBeenCalledTimes(chunkCount);
+    expect(peak).toBeLessThanOrEqual(NOTE_TITLES_CHUNKS_IN_FLIGHT);
+    expect(peak).toBeGreaterThan(1);
   });
 });
 
