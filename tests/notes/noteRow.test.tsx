@@ -90,6 +90,14 @@ describe("NoteRow — title rendering branches", () => {
     const plainRow = screen.getByTestId("notes.row");
     expect(plainRow.style.backgroundImage).toContain("color-mix(");
     expect(plainRow.style.backgroundImage).toContain("rose");
+    // **Hover is the state the owner caught the wash leaving** (2026-12-01):
+    // enter a coloured row and leave it, and the tint has to be exactly what it
+    // was, because the wash is a layer over a fill that comes and goes.
+    fireEvent.mouseEnter(screen.getByTestId("notes.row"));
+    expect(screen.getByTestId("notes.row").style.backgroundImage).toContain("color-mix(");
+    fireEvent.mouseLeave(screen.getByTestId("notes.row"));
+    expect(screen.getByTestId("notes.row").style.backgroundImage).toContain("color-mix(");
+
     plain.unmount();
 
     for (const state of [{ selected: true }, { multiSelected: true }]) {

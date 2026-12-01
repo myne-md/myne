@@ -362,7 +362,11 @@ export function FolderRow({
     }
   };
 
-  const background = dropTarget
+  // A LONGHAND, for the same reason `NoteRow`'s fills are: the shorthand resets
+  // `background-image`, and React skips style keys that did not change, so a
+  // hover over a coloured folder would clear the wash below and leave it cleared
+  // (owner, 2026-12-01).
+  const backgroundColor = dropTarget
     ? "var(--accent-soft)"
     : pressed
       ? NEUTRAL_PRESS_BG
@@ -388,7 +392,7 @@ export function FolderRow({
         ...rowBaseStyle,
         position: "relative",
         paddingInlineStart: paddingLeft,
-        background,
+        backgroundColor,
         ...colorWash,
         boxShadow: dropTarget ? "inset 0 0 0 1px var(--accent)" : undefined,
       }}

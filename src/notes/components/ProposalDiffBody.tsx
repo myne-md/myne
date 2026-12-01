@@ -10,11 +10,20 @@
 // (myne-md/myne#894) made the same move in the other direction, and this is the
 // last surface that had not.
 //
-// **Small, and stating what it is.** The trigger is one line in the turn's
-// header, and what it opens is a bounded region: a row per note it would have
-// changed, with the note's name and its line counts, then the diff itself. The
-// region is capped in height rather than in content, so a forty-edit run is
-// scrolled instead of being a wall that pushes the composer off screen.
+// **A record, and it stands where the card stood** (hand test 2026-12-01). The
+// turn's header used to carry a diff control of its own beside the answer's
+// copy button, while the review card directly underneath expanded every change
+// in place: two controls opening near-identical surfaces inside one card, which
+// asked the reader to pick a way in before reading anything. The header control
+// is gone. While a run is still in the store the card and its row chevrons are
+// the only way in; once the store is gone — a reload, a lock, a reopened
+// transcript — the card cannot render and this takes its place, with no control
+// between the reader and the record.
+//
+// What it prints is a bounded region: a row per note it would have changed, with
+// the note's name and its line counts, then the diff itself. The region is
+// capped in height rather than in content, so a forty-edit run is scrolled
+// instead of being a wall that pushes the composer off screen.
 //
 // Read-only, deliberately: a frozen proposal may quote a note that has since
 // changed, been trashed or moved folders (`chatStore`'s `AgentTurnSummary`

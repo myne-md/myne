@@ -233,12 +233,19 @@ function StarIcon({ filled }: { filled: boolean }) {
   );
 }
 
+// **The fills are `backgroundColor`, never the `background` shorthand** (owner,
+// 2026-12-01: "hoverlayıp geri kaçırınca rengi yok oluyor"). A shorthand resets
+// every background longhand it covers, and React only writes the style keys that
+// CHANGED between renders — so hover wrote `background` over a row whose wash is
+// a `backgroundImage` layer, the shorthand cleared the image, and on leave React
+// had no reason to write the unchanged image back. The tint was gone until the
+// row re-mounted. A longhand can only ever set its own property.
 const rowSelectedStyle: CSSProperties = {
-  background: "var(--accent-soft)",
+  backgroundColor: "var(--accent-soft)",
 };
 
 const rowHoverStyle: CSSProperties = {
-  background: "var(--paper-3)",
+  backgroundColor: "var(--paper-3)",
 };
 
 const titleStyle: CSSProperties = {
@@ -515,7 +522,7 @@ export function NoteRow(props: NoteRowProps) {
     // Press outranks the selected and hover fills: it is the more specific fact,
     // and the row is by definition still hovered while it is being pressed.
     ...(pressed
-      ? { background: NEUTRAL_PRESS_BG }
+      ? { backgroundColor: NEUTRAL_PRESS_BG }
       : highlighted
         ? rowSelectedStyle
         : hovering

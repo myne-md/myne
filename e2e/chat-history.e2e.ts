@@ -114,13 +114,11 @@ aiDescribe("ch1 AI chat history persists across lock, then deletes everywhere", 
         );
         expect((await s.byTestIdAll("ai.turn")).length).toBe(2);
 
-        // The frozen proposal is reachable only through the turn's diff icon,
-        // and the modal is read-only: anchors visible, and NO write
-        // affordance. An `ai.insert-turn` control or any apply button would
-        // be a re-apply path for a proposal quoting a note that may since
-        // have changed.
-        await s.waitForElement(testIdSelector("ai.turn-diff"), { timeoutMs: 10_000 });
-        await (await s.byTestId("ai.turn-diff")).click();
+        // The frozen proposal is the record of a settled run, and it stands
+        // where the review card stood: after a lock/reload the card's own store
+        // is gone, so this is what is left with no control between the reader
+        // and the diff (hand test 2026-12-01 removed the turn header's separate
+        // diff icon, which opened a near-identical surface one row above).
         await s.waitForElement(testIdSelector("ai.proposal-diff-body"), { timeoutMs: 10_000 });
         const proposalText = (await (await s.byTestId("ai.proposal-diff-body")).textContent()) ?? "";
         expect(
@@ -128,12 +126,9 @@ aiDescribe("ch1 AI chat history persists across lock, then deletes everywhere", 
           "the frozen proposal shows the anchor text it was settled with",
         ).toContain("alpha beta gamma delta");
         expect(await s.byTestIdAll("ai.insert-turn")).toHaveLength(0);
-        // The proposal is an INLINE region under its own turn now, not a modal
-        // with a close control (myne-md/myne#894, myne-md/myne#913): the body
-        // renders under the message that proposed the change and the diff icon
-        // that revealed it is what hides it again. Zero buttons is the
-        // read-only assertion, and it is stronger than the old
-        // "except the close button" count because there is no exception left.
+        // Zero buttons inside it is the read-only assertion, and it holds
+        // without an exception clause: nothing here applies, rejects or closes,
+        // because a frozen proposal may quote a note that has since changed.
         const buttonsInProposal = await s.execute<number>(
           "return document.querySelectorAll('[data-testid=\"ai.proposal-diff-body\"] button').length;",
         );
@@ -141,8 +136,12 @@ aiDescribe("ch1 AI chat history persists across lock, then deletes everywhere", 
           buttonsInProposal,
           "no write button inside the frozen proposal body (read-only means read-only)",
         ).toBe(0);
-        await (await s.byTestId("ai.turn-diff")).click();
-        await s.waitForGone(testIdSelector("ai.proposal-diff-body"), { timeoutMs: 10_000 });
+        // And the turn's header carries the answer's copy button alone: the
+        // duplicate diff control is not there to be clicked.
+        expect(
+          await s.byTestIdAll("ai.turn-diff"),
+          "one way into a run's changes, not two",
+        ).toHaveLength(0);
 
         // Delete with confirm: the row goes away and the list empties.
         await (await s.byTestId("ai.history-button")).click();
