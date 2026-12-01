@@ -71,6 +71,7 @@ interface View {
   disabled: boolean;
   via_flag: boolean;
   effective: boolean;
+  supported: boolean;
 }
 
 const OFF: View = { disabled: false, via_flag: false, effective: false, supported: true };
