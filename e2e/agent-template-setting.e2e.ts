@@ -145,20 +145,21 @@ aiDescribe("ag10 template setting → review → approve → the note id is stor
         );
 
         // ── the refusal half, in the same scenario ──────────────────────────
-        // A name nothing carries must be refused BEFORE the card: no review
-        // screen, and the model is told what the setting takes.
+        // A name nothing carries must be refused BEFORE the card. The refusal
+        // sentence itself goes back to the MODEL (`setting.rs`'s tests pin it),
+        // so what this scenario can see is the outcome: the run settles with no
+        // proposal to approve and nothing written.
         await ask(s, "point it at the template that does not exist");
-        // The run ends without a proposal. The chat carries the refusal, and
-        // there is no card to approve.
+        // The run's own summary is the settle signal. The stub build authors it
+        // (this file is gated on that build), and the assertions below are what
+        // the scenario is for.
         await s
           .waitUntil(
             async () => {
               const page = await s.execute<string>("return document.body.innerText");
-              return page?.includes("no template in the vault is named that")
-                ? true
-                : null;
+              return page?.includes("stub template refusal run") ? true : null;
             },
-            { label: "the refusal sentence in the chat", timeoutMs: 30_000 },
+            { label: "the refusal run to settle", timeoutMs: 30_000 },
           )
           .catch(async (e) => {
             const page = await s.execute<string>("return document.body.innerText");
