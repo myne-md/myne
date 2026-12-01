@@ -2186,45 +2186,6 @@ pub async fn vault_status_from_host(
 
 // ── account-number check (phase3-web-client task 30) ─────────────────────────
 
-/// Whether `input` is a well-formed account number — **locally**, with no
-/// network call of any kind.
-///
-/// # Why this exists when `parse_account_number` already does
-///
-/// It does not add validation; it adds a *reachable* one. Every existing caller
-/// of `protocol::parse_account_number` in this crate sits inside `sync`'s
-/// device-enrolment path, which is a server round-trip — so the web client's
-/// first-run identity step (task 30) had no way to reject a typo without asking
-/// a server, which is exactly what its third criterion forbids.
-///
-/// # Why it returns one bit
-///
-/// `account-number.md` §5: the result is non-distinguishing. A caller learns
-/// "this is not a valid account number", never *which* character failed, and
-/// never whether the failure was the alphabet, the length or the Damm-32 check
-/// character. Reporting the position of a bad character would tell an attacker
-/// holding a partially-known number which half to work on.
-///
-/// The parse is `protocol`'s — the frozen Damm-32 quasigroup table
-/// (`account-number.md` §4.2) is consulted exactly once in this codebase, and a
-/// second implementation in TypeScript would be a second table to keep frozen.
-/// It already strips whitespace, the `MY-` display prefix and every dash, so the
-/// grouped display form and the bare canonical body validate identically.
-///
-/// **Nothing leaves the client.** The input is not logged (it is an account
-/// identifier, and `src-tauri/AGENTS.md`'s DENY list covers it), not stored, and
-/// not returned — only the verdict is.
-pub fn account_number_is_valid(input: &str) -> bool {
-    protocol::parse_account_number(input.trim()).is_ok()
-}
-
-/// IPC wrapper. Local and synchronous — there is no IO to await.
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub fn account_number_check(account_number: String) -> bool {
-    account_number_is_valid(&account_number)
-}
-
 /// IPC wrapper. Delegates; the command name and payload the frontend
 /// sends are unchanged because this IS the registered command.
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
