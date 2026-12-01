@@ -50,6 +50,29 @@ export function resolverNotesFromCache(
 }
 
 /**
+ * The titles of the vault's template notes, keyed by id.
+ *
+ * The resolver set above deliberately excludes templates, and that is right for
+ * backlinks and the graph: a template is not a link target. The review card is
+ * the one surface that needs the complement, because a template setting stores a
+ * template's note id and the approval row has to show the name the person chose
+ * (myne#82). Tombstones are left out: a `deleted !== null` record must not be
+ * named anywhere. A template in the trash stays, because the setting still
+ * points at it and its name is the honest answer to "what does this say now".
+ */
+export function templateTitleIndex(
+  cache: ReadonlyMap<NoteId, TitleRecord>,
+): Map<NoteId, string | null> {
+  const out = new Map<NoteId, string | null>();
+  for (const record of cache.values()) {
+    if (record.template && record.deleted === null) {
+      out.set(record.noteUuid, record.title);
+    }
+  }
+  return out;
+}
+
+/**
  * Hook form: the resident `ResolverNote[]` derived from the sidebar cache,
  * memoized on the cache identity. The single selector every reader surface
  * imports instead of re-deriving (SYNC-1).

@@ -105,6 +105,8 @@ mod desktop_tests {
                 tasks: Vec::new(),
                 headings: Vec::new(),
                 live: true,
+                grantable: true,
+                template: false,
             },
         );
         assert_eq!(

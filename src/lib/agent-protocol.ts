@@ -30,7 +30,15 @@
 export type ScopeGrant =
   | { kind: "notes"; value: string[] }
   | { kind: "folder"; value: string }
-  | { kind: "vault" };
+  | { kind: "vault" }
+  /** Templates the user picked, by id (myne#82). Resolves only notes carrying
+   *  the `template:` marker, so an ordinary id under this shape reaches
+   *  nothing. */
+  | { kind: "templates"; value: string[] }
+  /** Every template in the vault, minus the exclusion clamp (myne#82). The wide
+   *  half of the pair above, spelled the way `vault` spells the wide half of
+   *  `notes`, so a template refresh does not cost a whole-vault grant. */
+  | { kind: "allTemplates" };
 
 /**
  * The scope a run gets when the user has attached no folder: the open note when
@@ -67,8 +75,18 @@ export function defaultGrantFor(openNoteId: string | null): ScopeGrant {
  */
 export function scopeKey(grant: ScopeGrant | null): string {
   if (grant === null) return "";
-  if (grant.kind === "vault") return "v";
-  return grant.kind === "folder" ? `f:${grant.value}` : `n:${grant.value.join("\u0000")}`;
+  switch (grant.kind) {
+    case "vault":
+      return "v";
+    case "allTemplates":
+      return "T";
+    case "folder":
+      return `f:${grant.value}`;
+    case "templates":
+      return `t:${grant.value.join("\u0000")}`;
+    case "notes":
+      return `n:${grant.value.join("\u0000")}`;
+  }
 }
 
 /** Which shape of write an edit is. Mirrors the Rust `EditKind`.
@@ -164,10 +182,102 @@ export interface AgentRunView {
   cancelled: boolean;
 }
 
+/** What a run asked to widen onto (myne#82). Mirrors the Rust `ScopeRequest`.
+ *
+ *  One shape per request, so the card the user approves and the grant this
+ *  client builds cannot describe different things. A template travels as the
+ *  title or id the model named; the host resolves it at approval time, with the
+ *  same zero-or-several refusal a setting value gets. */
+export type ScopeRequest =
+  | { kind: "folder"; folder: string }
+  /** **Resolved before the card exists**: the host turns the id the model named
+   *  into this, or refuses the request outright, so a card never offers a grant
+   *  that would resolve to nothing (myne#82, decision 0676's rule). `title` is
+   *  for display and is `null` when the note has none. */
+  | { kind: "template"; id: string; title: string | null }
+  | { kind: "allTemplates" };
+
+/** The grant a request widens onto.
+ *
+ *  One function because three call sites build it (the preview, the approval and
+ *  the dialog's own copy) and a shape built three times is a shape that can be
+ *  built three ways. Mirrors the host's own mapping rather than inventing one:
+ *  a template request becomes the one-id pick, never the wide spelling. */
+export function grantForScopeRequest(request: ScopeRequest): ScopeGrant {
+  switch (request.kind) {
+    case "folder":
+      return { kind: "folder", value: request.folder };
+    case "template":
+      return { kind: "templates", value: [request.id] };
+    case "allTemplates":
+      return { kind: "allTemplates" };
+  }
+}
+
+/** The copy a widening card needs, as KEYS rather than sentences (myne#82).
+ *
+ * **One mapping for two surfaces.** The desktop dialog and the phone sheet carry
+ * the same four facts through the same `agent.scope.*` keys, so the decision
+ * "which key, with which variables" belongs in one place: written twice, the two
+ * cards can describe different grants while each looks right on its own, which is
+ * what `check-duplication` caught when this was first written per-surface.
+ *
+ * A template request names the template or falls back to its id, because the id is
+ * what the host actually resolved and a blank line would read as "no target".
+ */
+export interface ScopeRequestCopy {
+  title: { key: string; params: Record<string, string> };
+  grant: { key: string; params: Record<string, string | number> };
+  unavailable: { key: string; params: Record<string, string> };
+}
+
+export function scopeRequestCopy(
+  request: ScopeRequest,
+  noteCount: number | null,
+): ScopeRequestCopy {
+  switch (request.kind) {
+    case "folder":
+      return {
+        title: { key: "agent.scope.title", params: { folder: request.folder } },
+        grant: {
+          key: "agent.scope.grant",
+          params: { folder: request.folder, count: noteCount ?? 0 },
+        },
+        unavailable: {
+          key: "agent.scope.countsUnavailable",
+          params: { folder: request.folder },
+        },
+      };
+    case "template": {
+      const template = request.title ?? request.id;
+      return {
+        title: { key: "agent.scope.templateTitle", params: { template } },
+        grant: { key: "agent.scope.templateGrant", params: { template } },
+        unavailable: {
+          key: "agent.scope.countsUnavailableTemplates",
+          params: {},
+        },
+      };
+    }
+    case "allTemplates":
+      return {
+        title: { key: "agent.scope.allTemplatesTitle", params: {} },
+        grant: {
+          key: "agent.scope.allTemplatesGrant",
+          params: { count: noteCount ?? 0 },
+        },
+        unavailable: {
+          key: "agent.scope.countsUnavailableTemplates",
+          params: {},
+        },
+      };
+  }
+}
+
 /** Why the loop stopped. Mirrors the Rust `LoopEnd`. */
 export type LoopEnd =
   | { kind: "finished" }
-  | { kind: "awaitingScope"; folder: string; reason: string }
+  | { kind: "awaitingScope"; request: ScopeRequest; reason: string }
   | { kind: "cancelled" }
   | { kind: "exhaustedIterations" }
   /** The model stopped making progress: three replies in a row produced no

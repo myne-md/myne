@@ -18,18 +18,28 @@
 //! can say so: dropping them silently would leave the user believing a result
 //! covered a folder it did not.
 //!
-//! ## The working set is the sidebar's, not the index's
+//! ## What a grant reaches is the vault's set, not the sidebar's
 //!
 //! The vault index is deliberately **trash-blind**: every accessor returns rows
 //! for trashed, tombstoned, archived, template and conflict-copy notes, and the
 //! exclusion lives wherever the rows are turned into a view. This module is one
-//! such place, so it reads the SAME verdict the sidebar tree reads rather than
-//! forming its own: `NoteRecord::live` is the producer's `isLiveNote` answer,
-//! shipped through `vault_indices_apply`. A hidden note is absent from the
-//! resolved set and from the count, and `list_scope` / `read_note` /
-//! `search_scope` all read the frozen set, so it is absent from every read tool
-//! as well. `conflict:` keeps its meaning by construction, `isLiveNote` already
-//! excludes it.
+//! such place, and it reads the producer's verdict rather than forming its own.
+//!
+//! **WHICH verdict changed in myne#82, and the change is the point.** It used to
+//! be `isLiveNote`, the sidebar tree's working set, on the reasoning that a note
+//! the tree hid was not a note the user could have meant to grant. That
+//! reasoning is right about the trash and wrong about templates: a template is
+//! hidden from the tree ON PURPOSE and is still vault content, so a run asked to
+//! edit one could not see it and read the request as a setting change instead.
+//! The producer now ships a second answer, `NoteRecord::grantable`
+//! (`isGrantableNote` TS-side), which is `isLiveNote` minus the template clause:
+//! trash, tombstones, the archive and conflict copies stay out, a template is in.
+//!
+//! Away from resolution nothing moved. A note outside the resolved set is
+//! outside `list_scope` / `read_note` / `search_scope` too, because all three
+//! read the frozen set; the exclusion clamp still applies on every shape; and the
+//! write side's removal carve-out still reads the whole `isLiveNote` roster,
+//! because writing `template: true` onto a note DOES take it out of the listing.
 
 use crate::folder_key::{canonical_excluded, canonical_folder};
 use crate::plugins::vault_indices::state::NoteRecord;
@@ -55,9 +65,25 @@ pub enum ScopeGrant {
     /// A folder, equal-or-nested. Resolved against the index at approval time.
     Folder(String),
     /// Every note in the vault, minus the `ai_excluded_folders` clamp and minus
-    /// the notes outside the working set. The shape the composer's default
-    /// resolves to when no folder is attached and no note is open.
+    /// the notes the user put away (trash, tombstone, archive, conflict copy).
+    /// **A template is in** since myne#82: the shape means the vault, not the
+    /// sidebar's tree. It is what the composer's default resolves to when no
+    /// folder is attached and no note is open.
     Vault,
+    /// Templates the user picked, by id (myne#82).
+    ///
+    /// **A pick list, not a predicate.** Only records carrying the `template:`
+    /// marker resolve here, so naming an ordinary note under this shape reaches
+    /// nothing: the approval card says "templates", and a shape that could
+    /// resolve anything else would make that label a claim rather than a bound.
+    Templates(Vec<String>),
+    /// Every template in the vault, minus the `ai_excluded_folders` clamp
+    /// (myne#82).
+    ///
+    /// The wide half of the pair above, spelled the way [`ScopeGrant::Vault`]
+    /// spells the wide half of `Notes`/`Vault`: a run asked to refresh every
+    /// template should not have to be given every note to do it.
+    AllTemplates,
 }
 
 /// A grant, resolved.
@@ -117,16 +143,16 @@ pub fn resolve_grant(
         ScopeGrant::Notes(ids) => {
             for id in ids {
                 match records.get(id) {
-                    // myne-md/myne#848: a note the sidebar's working-set
-                    // predicate excludes (trashed, tombstoned, archived,
-                    // template, conflict copy) is not a note the user could
-                    // have meant to grant. Fail closed and drop it, neither
-                    // granted nor counted as unknown, because the index DOES
-                    // know it; it is the working set it is absent from.
-                    Some(record) if record.live => {
+                    // myne#82: the GRANT verdict, not the tree's. A template is
+                    // hidden from the sidebar and is a note the user can mean to
+                    // grant, which is exactly the id the composer puts here when
+                    // the template is the open note.
+                    Some(record) if grantable(record) => {
                         let key = canonical_folder(record.folder.as_deref().unwrap_or(""));
                         consider(id, &key);
                     }
+                    // Dropped, not counted as unknown: the index knows the note,
+                    // the vault no longer carries it.
                     Some(_) => {}
                     None => unknown_count += 1,
                 }
@@ -144,11 +170,28 @@ pub fn resolve_grant(
                     unknown_count,
                 };
             }
-            live_records_in(records, Some(&key), &mut consider);
+            grantable_records_in(records, Some(&key), &mut consider);
         }
         // The whole vault, spelled deliberately (myne-md/myne#848): the same
         // walk with no prefix to match.
-        ScopeGrant::Vault => live_records_in(records, None, &mut consider),
+        ScopeGrant::Vault => grantable_records_in(records, None, &mut consider),
+        // myne#82: a template pick resolves only records that ARE templates, so
+        // an id the user did not mean to grant resolves to nothing rather than
+        // to that note.
+        ScopeGrant::Templates(ids) => {
+            for id in ids {
+                match records.get(id) {
+                    Some(record) if grantable(record) && record.template => {
+                        let key = canonical_folder(record.folder.as_deref().unwrap_or(""));
+                        consider(id, &key);
+                    }
+                    Some(_) => {}
+                    None => unknown_count += 1,
+                }
+            }
+        }
+        // The wide half: the same walk as `Vault`, narrowed by the marker.
+        ScopeGrant::AllTemplates => templates_in(records, &mut consider),
     }
 
     ResolvedGrant {
@@ -158,30 +201,59 @@ pub fn resolve_grant(
     }
 }
 
-/// Walk every LIVE record, optionally inside one folder, and hand each to
+/// Whether a grant may reach this note.
+///
+/// **The producer's second verdict, read rather than re-derived** (myne#82).
+/// `live` answers the sidebar's question and `grantable` answers the vault's, and
+/// they differ by exactly one class: a template. Both are computed TS-side from
+/// the same five flags, so this module still carries an answer instead of
+/// forming one; a second reader of the marker set here is the drift the module
+/// header exists to prevent.
+fn grantable(record: &NoteRecord) -> bool {
+    record.grantable
+}
+
+/// Walk every GRANTABLE record, optionally inside one folder, and hand each to
 /// `consider`.
 ///
 /// **One walk for the folder and the vault arms** (myne-md/myne#848). They were
 /// two identical loops differing in one `starts_with` test, which is the shape
-/// where the next filter lands in one of them: the working-set gate especially,
-/// which is the only place the run's scope can stop disagreeing with the sidebar
-/// the user is looking at, and the index is deliberately trash-blind, so it
-/// cannot be applied anywhere else.
+/// where the next filter lands in one of them: the grant gate especially,
+/// which myne#82 moved off the working set and onto the vault, and the index is
+/// deliberately trash-blind, so it cannot be applied anywhere else.
 ///
 /// `prefix` is the canonical folder key, or `None` for the whole vault.
-fn live_records_in(
+fn grantable_records_in(
     records: &BTreeMap<String, NoteRecord>,
     prefix: Option<&str>,
     consider: &mut impl FnMut(&str, &str),
 ) {
     for (id, record) in records {
-        if !record.live {
+        if !grantable(record) {
             continue;
         }
         let note_folder = canonical_folder(record.folder.as_deref().unwrap_or(""));
         if prefix.is_none_or(|key| note_folder.starts_with(key)) {
             consider(id, &note_folder);
         }
+    }
+}
+
+/// Walk every GRANTABLE template and hand each to `consider` (myne#82).
+///
+/// Separate from [`grantable_records_in`] rather than a flag on it: the two
+/// walks differ in their predicate, not their shape, and a `bool` parameter
+/// called `templates_only` at the one call site that wants the vault is the kind
+/// of switch the next filter forgets to thread.
+fn templates_in(records: &BTreeMap<String, NoteRecord>, consider: &mut impl FnMut(&str, &str)) {
+    for (id, record) in records {
+        if !grantable(record) || !record.template {
+            continue;
+        }
+        consider(
+            id,
+            &canonical_folder(record.folder.as_deref().unwrap_or("")),
+        );
     }
 }
 
@@ -199,6 +271,13 @@ pub fn is_root_grant(grant: &ScopeGrant) -> bool {
         ScopeGrant::Folder(f) => canonical_folder(f).is_empty(),
         ScopeGrant::Notes(ids) => ids.is_empty(),
         ScopeGrant::Vault => false,
+        // An empty pick list is the same mistake `Notes(vec![])` is: the caller
+        // meant one template and named none.
+        ScopeGrant::Templates(ids) => ids.is_empty(),
+        // The all-templates spelling IS the caller saying templates, and
+        // refusing it would leave "every template" inexpressible, exactly as
+        // refusing `Vault` would leave "everything" inexpressible.
+        ScopeGrant::AllTemplates => false,
     }
 }
 
@@ -484,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn a_vault_grant_is_the_live_notes_minus_the_clamp() {
+    fn a_vault_grant_is_the_vault_minus_the_clamp() {
         let idx: BTreeMap<String, NoteRecord> = [
             ("in-folder", record(Some("Projects"))),
             ("at-root", record(None)),
@@ -502,7 +581,7 @@ mod tests {
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
-            "every live note, the hidden one apart, the excluded one clamped out"
+            "every note the vault still carries, the put-away one apart, the excluded one clamped out"
         );
         assert_eq!(r.excluded_count, 1);
         assert_eq!(r.unknown_count, 0);
@@ -717,19 +796,188 @@ mod tests {
     fn hidden(folder: Option<&str>) -> NoteRecord {
         NoteRecord {
             live: false,
+            grantable: false,
             ..record(folder)
         }
     }
 
+    /// A template note: out of the sidebar's tree, still vault content a grant
+    /// may reach (myne#82). The two flags disagree here and nowhere else.
+    fn template(folder: Option<&str>) -> NoteRecord {
+        NoteRecord {
+            live: false,
+            grantable: true,
+            template: true,
+            ..record(folder)
+        }
+    }
+
+    /// A template the user put in the trash: the marker is still there, the
+    /// grant verdict is not.
+    fn trashed_template(folder: Option<&str>) -> NoteRecord {
+        NoteRecord {
+            grantable: false,
+            ..template(folder)
+        }
+    }
+
     #[test]
-    fn trashed_deleted_and_template_notes_leave_the_working_set_and_the_count() {
+    fn a_templates_grant_resolves_the_picked_templates_and_nothing_else() {
+        let idx: BTreeMap<String, NoteRecord> = [
+            ("weekly", template(Some("Templates"))),
+            ("monthly", template(Some("Templates"))),
+            ("note", record(Some("Templates"))),
+            ("gone", trashed_template(Some("Templates"))),
+        ]
+        .into_iter()
+        .map(|(id, r)| (id.to_string(), r))
+        .collect();
+
+        let r = resolve_grant(
+            &ScopeGrant::Templates(vec![
+                "weekly".into(),
+                // An ordinary note named under a template grant reaches nothing:
+                // the card says "templates", so the shape must mean it.
+                "note".into(),
+                // A template in the trash reaches nothing either.
+                "gone".into(),
+                // An id the index does not carry is counted, as in `Notes`.
+                "ghost".into(),
+            ]),
+            &idx,
+            &[],
+        );
+        assert_eq!(
+            r.note_ids,
+            ["weekly"].iter().map(|s| s.to_string()).collect()
+        );
+        assert_eq!(r.unknown_count, 1, "only the ghost is unknown");
+        assert_eq!(r.excluded_count, 0);
+    }
+
+    #[test]
+    fn an_all_templates_grant_sweeps_templates_and_keeps_the_clamp() {
+        let idx: BTreeMap<String, NoteRecord> = [
+            ("weekly", template(Some("Templates"))),
+            ("daily", template(Some("Daily"))),
+            ("private", template(Some("Private"))),
+            ("gone", trashed_template(Some("Templates"))),
+            ("note", record(Some("Templates"))),
+        ]
+        .into_iter()
+        .map(|(id, r)| (id.to_string(), r))
+        .collect();
+
+        let r = resolve_grant(&ScopeGrant::AllTemplates, &idx, &["Private".into()]);
+        assert_eq!(
+            r.note_ids,
+            ["daily", "weekly"].iter().map(|s| s.to_string()).collect(),
+            "every template the vault still carries, minus the clamp"
+        );
+        assert_eq!(
+            r.excluded_count, 1,
+            "the excluded template is counted, so the card can say so"
+        );
+        assert_eq!(r.unknown_count, 0);
+    }
+
+    #[test]
+    fn the_four_grant_shapes_round_trip_through_the_wire() {
+        // The host and the WebView are two halves of one agreement (myne#82).
+        // The tag is `kind` and the payload `value`, so a pick list travels as
+        // an array and the wide spelling as no payload at all.
+        let cases = [
+            r#"{"kind":"templates","value":["0198c0de-0000-7000-8000-000000000000"]}"#,
+            r#"{"kind":"allTemplates"}"#,
+        ];
+        for json in cases {
+            let grant: ScopeGrant = serde_json::from_str(json).expect("deserializes");
+            let back = serde_json::to_string(&grant).expect("serializes");
+            assert_eq!(back, json);
+        }
+        assert_eq!(
+            serde_json::from_str::<ScopeGrant>(r#"{"kind":"templates","value":[]}"#)
+                .expect("an empty pick is a grant, just a refused one"),
+            ScopeGrant::Templates(vec![])
+        );
+    }
+
+    #[test]
+    fn a_template_the_clamp_emptied_is_refused_before_the_run_starts() {
+        let runs = AgentRunState::default();
+        let mut records = index(&[]);
+        records.insert("t".into(), template(Some("Private")));
+        let src = HiddenSource {
+            records,
+            excluded: vec!["Private".into()],
+        };
+        let err = block_on(start_run(
+            &runs,
+            "r".into(),
+            &ScopeGrant::Templates(vec!["t".into()]),
+            &src,
+        ))
+        .unwrap_err();
+        assert!(matches!(err, AgentError::EmptyGrant));
+        assert!(runs.is_empty());
+    }
+
+    #[test]
+    fn an_empty_template_pick_is_a_root_grant_and_the_wide_one_is_not() {
+        assert!(is_root_grant(&ScopeGrant::Templates(vec![])));
+        assert!(!is_root_grant(&ScopeGrant::AllTemplates));
+        assert!(!is_root_grant(&ScopeGrant::Templates(vec!["t".into()])));
+    }
+
+    #[test]
+    fn a_template_is_in_the_vault_so_every_sweep_shape_reaches_it() {
+        let idx: BTreeMap<String, NoteRecord> = [
+            ("note", record(Some("Projects"))),
+            ("template", template(Some("Projects"))),
+            ("trashed", hidden(Some("Projects"))),
+        ]
+        .into_iter()
+        .map(|(id, r)| (id.to_string(), r))
+        .collect();
+
+        let folder = resolve_grant(&ScopeGrant::Folder("Projects".into()), &idx, &[]);
+        assert_eq!(
+            folder.note_ids,
+            ["note", "template"].iter().map(|s| s.to_string()).collect()
+        );
+
+        let vault = resolve_grant(&ScopeGrant::Vault, &idx, &[]);
+        assert_eq!(
+            vault.note_ids,
+            ["note", "template"].iter().map(|s| s.to_string()).collect()
+        );
+
+        // The id an open template note puts in the composer's grant. Before
+        // myne#82 this resolved to nothing and the run read the request as a
+        // setting change.
+        let picked = resolve_grant(
+            &ScopeGrant::Notes(vec!["template".into(), "trashed".into()]),
+            &idx,
+            &[],
+        );
+        assert_eq!(
+            picked.note_ids,
+            ["template"].iter().map(|s| s.to_string()).collect()
+        );
+        // The trashed one is dropped without being counted as unknown: the
+        // index knows it, the vault no longer carries it.
+        assert_eq!(picked.unknown_count, 0);
+    }
+
+    #[test]
+    fn trashed_deleted_archived_and_conflict_notes_stay_out_of_every_shape() {
         let idx: BTreeMap<String, NoteRecord> = [
             ("live", record(Some("Projects"))),
             ("trashed", hidden(Some("Projects"))),
             ("deleted", hidden(Some("Projects"))),
-            ("template", hidden(Some("Projects"))),
             ("archived", hidden(Some("Projects"))),
             ("conflict", hidden(Some("Projects"))),
+            ("template", template(Some("Projects"))),
         ]
         .into_iter()
         .map(|(id, r)| (id.to_string(), r))
@@ -738,13 +986,8 @@ mod tests {
         let r = resolve_grant(&ScopeGrant::Folder("Projects".into()), &idx, &[]);
         assert_eq!(
             r.note_ids,
-            ["live"].iter().map(|s| s.to_string()).collect(),
-            "only the live note is in the scope"
-        );
-        assert_eq!(
-            r.note_ids.len(),
-            1,
-            "the count the user sees is the number of notes the sidebar shows"
+            ["live", "template"].iter().map(|s| s.to_string()).collect(),
+            "a note the user put away is out, a template is in"
         );
         // Hidden notes are not the excluded-folder clamp's business: keeping the
         // two counts apart is what lets the approval screen say "3 excluded by

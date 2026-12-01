@@ -140,6 +140,8 @@ fn build(n: usize) -> VaultIndicesState {
                 },
                 headings: Vec::new(),
                 live: true,
+                grantable: true,
+                template: false,
             },
         );
     }

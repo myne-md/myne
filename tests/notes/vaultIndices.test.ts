@@ -368,6 +368,52 @@ describe("reindexNoteFromBody → the working-set (`live`) leg of the apply payl
     }
   });
 
+  // myne#82: the grant verdict rides the same payload and answers a DIFFERENT
+  // question, so each marker gets two expectations. A template is the one class
+  // where they disagree, and it is the class a run asked to edit a template
+  // fell over: `live: false` there was correct for the tree and wrong for a
+  // grant.
+  it("sends grantable: false for the four classes the vault no longer carries", async () => {
+    const cases: Array<[string, string]> = [
+      ["trashed", "---\ntrashed: 2026-08-01T00:00:00Z\n---\nbody\n"],
+      ["deleted", "---\ndeleted: 2026-08-01T00:00:00Z\n---\nbody\n"],
+      ["archived", "---\narchived: 2026-08-01T00:00:00Z\n---\nbody\n"],
+      ["conflict", "---\nconflict: true\n---\nbody\n"],
+    ];
+    for (const [name, body] of cases) {
+      invokeMock.mockClear();
+      await reindexNoteFromBody(name, body);
+      expect(applyPayload().grantable, `${name} must be outside a grant`).toBe(false);
+    }
+  });
+
+  it("sends grantable: true for a template, the one class the two verdicts split on", async () => {
+    invokeMock.mockClear();
+    await reindexNoteFromBody("t1", "---\ntemplate: true\n---\nbody\n");
+    expect(applyPayload().live).toBe(false);
+    expect(applyPayload().grantable).toBe(true);
+  });
+
+  // myne#82, review finding: the host REFUSES the payload without `template`, so
+  // a wrapper that forgot it would make every apply fail inside
+  // `reindexNoteFromBody`'s try/catch and the index would quietly stop updating.
+  // That is exactly what shipped in the first draft, so the key is pinned here as
+  // well as its value.
+  it("carries the template marker as its own key, false for an ordinary note", async () => {
+    await reindexNoteFromBody("n10", "# Ev\n\nsade bir not\n");
+    const payload = applyPayload();
+    expect(Object.keys(payload)).toContain("template");
+    expect(payload.template).toBe(false);
+  });
+
+  it("sends template: true for a template note, beside live: false", async () => {
+    await reindexNoteFromBody("n11", "---\ntemplate: true\n---\nbody\n");
+    const payload = applyPayload();
+    expect(payload.live).toBe(false);
+    expect(payload.grantable).toBe(true);
+    expect(payload.template).toBe(true);
+  });
+
   it("is value-strict, not a marker-key match", async () => {
     // `readTrashedFromFmBody` returns null for a malformed timestamp, so a note
     // carrying `trashed: 2026-13-45T99:99:99Z` stays LIVE, the same answer the

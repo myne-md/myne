@@ -17,6 +17,8 @@ import { applyOutcome } from "./_agentApplyOutcome";
 import { bumpPrefsNonce, getPrefsNonce } from "../../src/notes/prefsNonce";
 import { settingChangeLine } from "../../src/notes/agent/settingCatalogue";
 import { currentSettingValue } from "../../src/notes/agent/settingCatalogue";
+import { displaySettingValue } from "../../src/notes/agent/settingCatalogue";
+import { isTemplateIntent } from "../../src/notes/agent/settingCatalogue";
 import { DEFAULT_PREFS } from "../../src/hooks/usePrefs";
 import type { PrefsView } from "../../src/lib/prefs";
 import {
@@ -211,25 +213,31 @@ describe("currentSettingValue", () => {
   /// fact. So every roster id is given a populated view and must answer non-null.
   it("reads a value for every intent on the roster", async () => {
     const roster = (await import("../../scripts/agent-setting-intents.json"))
-      .default as { intents: string[] };
+      .default as { intents: Array<{ id: string; kind: string }> };
     const populated: PrefsView = {
       ...DEFAULT_PREFS,
       daily_folder: "Daily/",
-      daily_template: "tmpl-daily",
+      daily_template: "0198c0de-0000-7000-8000-0000000010d1",
       daily_date_format: "YYYY-MM-DD",
       periodic_notes: {
         "weekly.folder": "W/",
-        "weekly.template": "tmpl-w",
+        "weekly.template": "0198c0de-0000-7000-8000-000000001001",
         "weekly.format": "fmt-w",
         "monthly.folder": "M/",
-        "monthly.template": "tmpl-m",
+        "monthly.template": "0198c0de-0000-7000-8000-000000001002",
         "monthly.format": "fmt-m",
       },
       new_note_location: "specific",
       date_format: "YYYY-MM-DD",
       time_format: "HH:mm",
     };
-    for (const id of roster.intents) {
+    // A loop over every intent passes trivially if the roster shrinks or empties,
+    // so the size is pinned before the loop (review finding).
+    expect(
+      roster.intents.length,
+      "the roster lost entries; a smaller roster makes this loop mean less",
+    ).toBe(12);
+    for (const { id } of roster.intents) {
       expect(
         currentSettingValue(id, populated),
         `${id} has no reader, so its row would read as unset`,
@@ -239,6 +247,48 @@ describe("currentSettingValue", () => {
 
   it("answers null for a setting it does not read rather than guessing", () => {
     expect(currentSettingValue("appearance.theme", DEFAULT_PREFS)).toBeNull();
+  });
+});
+
+describe("displaySettingValue (myne#82)", () => {
+  const WEEKLY = "0198c0de-0000-7000-8000-0000000000f1";
+  const titleOf = (id: string) => (id === WEEKLY ? "Weekly" : null);
+
+  it("names the three template intents and no other setting", () => {
+    for (const id of [
+      "editor.daily-notes-template",
+      "editor.weekly-notes-template",
+      "editor.monthly-notes-template",
+    ]) {
+      expect(isTemplateIntent(id), `${id} is a template intent`).toBe(true);
+    }
+    for (const id of [
+      "editor.weekly-notes-folder",
+      "editor.weekly-notes-date-format",
+      "files.new-note-location",
+    ]) {
+      expect(isTemplateIntent(id), `${id} is not a template intent`).toBe(false);
+    }
+  });
+
+  it("shows the template's name for a stored id", () => {
+    expect(displaySettingValue("editor.weekly-notes-template", WEEKLY, titleOf)).toBe(
+      "Weekly",
+    );
+  });
+
+  it("falls back to the id only when no title resolves", () => {
+    // The note may be gone: a template trashed elsewhere, or one this window has
+    // not loaded. An id is honest; "not set" would claim a different fact.
+    const gone = "0198c0de-0000-7000-8000-0000000000f2";
+    expect(displaySettingValue("editor.weekly-notes-template", gone, titleOf)).toBe(
+      gone,
+    );
+  });
+
+  it("leaves a non-template value alone", () => {
+    expect(displaySettingValue("editor.weekly-notes-folder", "W/", titleOf)).toBe("W/");
+    expect(displaySettingValue("editor.weekly-notes-template", null, titleOf)).toBeNull();
   });
 });
 
