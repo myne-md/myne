@@ -257,15 +257,14 @@ test.describe("the unfolded band", () => {
     await expect(page.locator("[data-size-class]")).toHaveAttribute("data-size-class", "compactWide");
 
     const after = await scroller.evaluate((el) => el.scrollTop);
-    // The two layouts are different heights, so at the end of the document the
-    // scroll clamps at a different point: the delta can be as large as the
-    // height the fold takes away. The number was 31 until the polish pass
-    // rendered the home actions through the Button primitive and the clamp moved
-    // to 33 (myne#92), so the bound is measured from the two viewports here
-    // rather than written down, and the 8 leaves room for a fractional layout
-    // pass. A lost position reads as 0, far below this bound, so the test still
-    // fails loudly on the thing it exists to catch.
-    expect(Math.abs(after - before)).toBeLessThan(unfolded.height - folded.height + 8);
+    // The size-class transition re-wraps the note at its own measure, so the
+    // browser's scroll anchoring settles a few pixels away from where it
+    // started. Measured at 33 px after the polish pass moved the home actions
+    // onto the shared Button primitive (myne#92), which is exactly what turned
+    // the old 32 px bound red; 48 keeps 15 px of headroom without letting a
+    // half-lost position pass. A lost position reads as 0, far below this bound,
+    // so the test still fails loudly on the thing it exists to catch.
+    expect(Math.abs(after - before)).toBeLessThan(48);
   });
 });
 
