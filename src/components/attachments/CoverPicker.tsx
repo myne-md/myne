@@ -55,17 +55,21 @@ export interface CoverPickerProps {
   onRemove: () => void;
 }
 
-const TOOLBAR_STYLE: CSSProperties = {
+/** The dialog's actions, pinned to the bottom edge: as a band across the top they
+ *  sat above a grid that scrolled under them, and the row an eye needs to leave
+ *  was the one that moved away. */
+const FOOTER_STYLE: CSSProperties = {
   display: "flex",
+  justifyContent: "flex-end",
   alignItems: "center",
-  gap: "var(--space-3)",
+  gap: "var(--space-2)",
   padding: "var(--space-3) var(--space-5)",
-  borderBottom: "1px solid var(--line-1)",
+  borderTop: "1px solid var(--line-1)",
   flex: "0 0 auto",
 };
 
 const BODY_STYLE: CSSProperties = {
-  flex: 1,
+  flex: "1 1 auto",
   minHeight: 0,
   overflowY: "auto",
   padding: "var(--space-4) var(--space-5)",
@@ -223,28 +227,10 @@ export function CoverPicker({
       width={560}
       height={560}
       closeLabel={t("common.close")}
+      // The card's inset belongs to the grid alone, so the footer's band reaches
+      // the card's edge instead of stopping at a padded body.
+      bodyBleed
     >
-      <div style={TOOLBAR_STYLE}>
-        <Button
-          variant="primary"
-          icon="file-plus"
-          data-testid="cover-picker.upload"
-          disabled={busy}
-          onClick={() => void handleUpload()}
-        >
-          {t("attachments.coverPicker.upload")}
-        </Button>
-        {hasCover && (
-          <Button
-            variant="ghost"
-            data-testid="cover-picker.remove"
-            onClick={onRemove}
-          >
-            {t("attachments.coverPicker.removeCover")}
-          </Button>
-        )}
-      </div>
-
       <div
         data-testid="cover-picker.modal"
         style={BODY_STYLE}
@@ -293,6 +279,25 @@ export function CoverPicker({
             ))}
           </div>
         )}
+      </div>
+
+      <div style={FOOTER_STYLE} data-testid="cover-picker.actions">
+        {/* Remove sits left of the picker's own action: destructive first, the
+            way every confirm pair in this app reads. */}
+        {hasCover && (
+          <Button variant="secondary" data-testid="cover-picker.remove" onClick={onRemove}>
+            {t("attachments.coverPicker.removeCover")}
+          </Button>
+        )}
+        <Button
+          variant="primary"
+          icon="file-plus"
+          data-testid="cover-picker.upload"
+          disabled={busy}
+          onClick={() => void handleUpload()}
+        >
+          {t("attachments.coverPicker.upload")}
+        </Button>
       </div>
     </ModalShell>
   );
