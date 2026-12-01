@@ -3887,7 +3887,6 @@
         "readNothing": "Ne lit rien : tous les dossiers sont laissés de côté.",
         "wholeVault": "Lit tout le coffre : aucun dossier n'est laissé de côté.",
         "writeNone": "N'écrit nulle part.",
-        "writeSummary": "Écrit dans {{folders}}.",
         "toolsAll": "Tous les outils sont disponibles.",
         "toolsOff": "{{count}} outils désactivés : {{verbs}}.",
         "toolsOff_one": "{{count}} outil désactivé : {{verbs}}.",

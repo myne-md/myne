@@ -4280,7 +4280,6 @@
         "readNothing": "لا يقرأ شيئًا: فكل مجلد مستبعَد.",
         "wholeVault": "يقرأ الخزنة كلها: لا مجلد مستبعَد.",
         "writeNone": "لا يكتب في أي مكان.",
-        "writeSummary": "يكتب في {{folders}}.",
         "toolsAll": "كل الأدوات متاحة.",
         "toolsOff": "{{count}} من الأدوات معطّلة: {{verbs}}.",
         "toolsOff_zero": "{{count}} من الأدوات معطّلة: {{verbs}}.",

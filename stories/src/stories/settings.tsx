@@ -76,6 +76,7 @@ import { AI_PANEL_TOPICS } from "@app/components/settings/settingsTopics";
 import { SpellSettings } from "@app/components/settings/SpellSettings";
 import { StartupOpenSettings } from "@app/components/settings/StartupOpenSettings";
 import { StoragePanel } from "@app/components/settings/StoragePanel";
+import { FolderScopePicker } from "@app/components/settings/FolderScopePicker";
 import { SyncPanel } from "@app/components/settings/SyncPanel";
 import { ToolbarCustomizeSettings } from "@app/components/settings/ToolbarCustomizeSettings";
 import { TranscriptionPanel } from "@app/components/settings/TranscriptionPanel";
@@ -819,6 +820,34 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
           onSetEnabled={action("onSetEnabled")}
           onSetExcludedFolders={action("onSetExcludedFolders")}
           onSetRateLimitDisabled={action("onSetRateLimitDisabled")}
+        />
+      </Frame>
+    ),
+  },
+  {
+    id: "settings/folderscopepicker/search",
+    group: "settings",
+    surface: "FolderScopePicker",
+    state: "search",
+    description:
+      "The external-access dialog's folder picker while a query narrows the vault: matches in the flow, no list with a ceiling of its own, and the two chosen folders held as chips you can take back. The same component with an empty query prints one hint line, which is the state a four-folder vault and a four-hundred-folder vault share.",
+    tags: ["settings", "ai", "mcp", "external-access", "folders", "search"],
+    render: () => (
+      <Frame>
+        <FolderScopePicker
+          label="Leave out"
+          summary="Nothing left out"
+          placeholder="Find a folder"
+          emptyText="No folder matches that name."
+          options={[
+            { value: "Private/", label: "Private" },
+            { value: "Projects/", label: "Projects" },
+            { value: "Projects/Myne/", label: "Myne" },
+            { value: "Work/", label: "Work" },
+          ]}
+          selected={["Private/", "Work/"]}
+          onChange={action("onChange")}
+          testId="settings.mcp-access-picker"
         />
       </Frame>
     ),

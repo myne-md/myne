@@ -3756,7 +3756,6 @@
         "readNothing": "কিছুই পড়ে না: প্রতিটি ফোল্ডারই বাদ দেওয়া আছে।",
         "wholeVault": "গোটা ভল্ট পড়ে: কোনও ফোল্ডার বাদ নেই।",
         "writeNone": "কোথাও লেখে না।",
-        "writeSummary": "{{folders}}-এ লেখে।",
         "toolsAll": "প্রতিটি টুল পাওয়া যায়।",
         "toolsOff": "{{count}}টি টুল বন্ধ: {{verbs}}।",
         "toolsOff_one": "{{count}}টি টুল বন্ধ: {{verbs}}।",

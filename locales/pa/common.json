@@ -3756,7 +3756,6 @@
         "readNothing": "ਕੁਝ ਨਹੀਂ ਪੜ੍ਹਦਾ: ਹਰ ਫੋਲਡਰ ਬਾਹਰ ਰੱਖਿਆ ਹੈ।",
         "wholeVault": "ਪੂਰਾ ਵਾਲਟ ਪੜ੍ਹਦਾ ਹੈ: ਕੋਈ ਫੋਲਡਰ ਬਾਹਰ ਨਹੀਂ ਰੱਖਿਆ।",
         "writeNone": "ਕਿਤੇ ਵੀ ਨਹੀਂ ਲਿਖਦਾ।",
-        "writeSummary": "{{folders}} ਵਿੱਚ ਲਿਖਦਾ ਹੈ।",
         "toolsAll": "ਹਰ ਟੂਲ ਉਪਲਬਧ ਹੈ।",
         "toolsOff": "{{count}} ਟੂਲ ਬੰਦ: {{verbs}}।",
         "toolsOff_one": "{{count}} ਟੂਲ ਬੰਦ: {{verbs}}।",

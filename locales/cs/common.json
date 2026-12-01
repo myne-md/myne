@@ -4018,7 +4018,6 @@
         "readNothing": "Nečte nic: všechny složky jsou vyloučené.",
         "wholeVault": "Čte celý trezor: žádná složka není vyloučená.",
         "writeNone": "Nikam nezapisuje.",
-        "writeSummary": "Zapisuje ve {{folders}} složkách.",
         "toolsAll": "Všechny nástroje jsou dostupné.",
         "toolsOff": "{{count}} nástrojů vypnuto: {{verbs}}.",
         "toolsOff_one": "{{count}} nástroj vypnut: {{verbs}}.",

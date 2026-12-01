@@ -3756,7 +3756,6 @@
         "readNothing": "Semmit nem olvas: minden mappa ki van hagyva.",
         "wholeVault": "A teljes széfet olvassa: egyetlen mappa sincs kihagyva.",
         "writeNone": "Semmit nem ír.",
-        "writeSummary": "Ezekben ír: {{folders}}.",
         "toolsAll": "Minden eszköz elérhető.",
         "toolsOff": "{{count}} eszköz kikapcsolva: {{verbs}}.",
         "toolsOff_one": "{{count}} eszköz kikapcsolva: {{verbs}}.",

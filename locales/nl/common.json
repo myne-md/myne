@@ -3756,7 +3756,6 @@
         "readNothing": "Leest niets: elke map blijft buiten beschouwing.",
         "wholeVault": "Leest de hele kluis: geen enkele map blijft buiten beschouwing.",
         "writeNone": "Schrijft nergens.",
-        "writeSummary": "Schrijft in {{folders}}.",
         "toolsAll": "Elk hulpmiddel is beschikbaar.",
         "toolsOff": "{{count}} hulpmiddelen uit: {{verbs}}.",
         "toolsOff_one": "{{count}} hulpmiddel uit: {{verbs}}.",

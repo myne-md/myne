@@ -350,5 +350,6 @@
   "settings/barcustomizesettings/default": "39bd1609c309b2b9",
   "settings/customizelist/default": "d71d4f231243d5be",
   "ai-panel/scopexpansiondialog/template": "2197127acf45f8f9",
-  "ai-panel/scopexpansiondialog/all-templates": "c44e91e850471502"
+  "ai-panel/scopexpansiondialog/all-templates": "c44e91e850471502",
+  "settings/folderscopepicker/search": "4b6d76fb0bfc6cce"
 }

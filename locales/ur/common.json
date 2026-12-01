@@ -3756,7 +3756,6 @@
         "readNothing": "کچھ نہیں پڑھتا: ہر فولڈر باہر رکھا گیا ہے۔",
         "wholeVault": "پورا والٹ پڑھتا ہے: کوئی فولڈر باہر نہیں رکھا گیا۔",
         "writeNone": "کہیں نہیں لکھتا۔",
-        "writeSummary": "{{folders}} میں لکھتا ہے۔",
         "toolsAll": "ہر ٹول دستیاب ہے۔",
         "toolsOff": "{{count}} ٹول بند: {{verbs}}۔",
         "toolsOff_one": "{{count}} ٹول بند: {{verbs}}۔",
