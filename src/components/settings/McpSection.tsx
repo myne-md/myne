@@ -209,15 +209,12 @@ const EXPLANATION_KEYS = [
 /** The wizard's action row: pinned to the bottom of the scrolling step body, so
  *  Approve is reachable on a short window instead of being scrolled off the
  *  dialog (myne-md/myne#1052). */
-const FLOW_ACTIONS_STYLE: CSSProperties = {
-  ...ACTIONS_STYLE,
-  position: "sticky",
-  bottom: 0,
-  marginTop: "var(--space-2)",
-  paddingTop: "var(--space-2)",
-  // The modal card's OWN surface (`--bg-2` in client-core/src/components.css), not
-  // a neighbouring rung: one rung off paints the row as a visible band.
-  background: "var(--bg-2)",
+/** The dialog's decision band: outside the scroller, with its own edge. */
+const FOOTER_STYLE: CSSProperties = {
+  display: "flex",
+  justifyContent: "flex-end",
+  gap: "var(--space-2)",
+  padding: "var(--space-3) var(--space-5)",
   borderTop: "1px solid var(--line-1)",
 };
 
@@ -607,9 +604,7 @@ export function McpSection({
   return (
     // No heading of its own — Connections names this door (myne-md/myne#1101).
     <div data-testid="settings.mcp-external-access">
-      {/* Room below the helper, so the next block reads as a boundary rather
-          than as a paragraph continuing. */}
-      <div style={{ paddingBottom: "var(--space-3)" }}>
+      <div>
         <SettingRow
           anchorId="ai.external-access"
           testId="settings.mcp-enable"
@@ -623,12 +618,16 @@ export function McpSection({
           explanation={EXPLANATION_KEYS.map((key) => t(key))}
           control={(helperId) => (
             <div style={ACTIONS_STYLE}>
-              {/* Beside the switch, not under the list, where it read as part of
-                  the last connection. The zero state keeps its own primary. */}
+              {/* An icon: the labelled button pushed the switch away from the row's
+                  own name. The zero state keeps its labelled primary. */}
               {enabled && !failed && flow === null && view !== null && view.connections.length > 0 ? (
-                <Button variant="secondary" onClick={startNew} data-testid="settings.mcp-add">
-                  {t("settings.ai.externalAccess.addConnection")}
-                </Button>
+                <IconButton
+                  icon="plus"
+                  label={t("settings.ai.externalAccess.addConnection")}
+                  bordered
+                  onClick={startNew}
+                  testId="settings.mcp-add"
+                />
               ) : null}
               <Switch
                 checked={enabled}
@@ -733,7 +732,11 @@ export function McpSection({
       {enabled && flow !== null && (
         <ModalShell
           open
-          title={t("settings.ai.externalAccess.addConnection")}
+          title={
+            flow.editing === null
+              ? t("settings.ai.externalAccess.addConnection")
+              : t("settings.ai.externalAccess.editConnection")
+          }
           onClose={() => setFlow(null)}
           labelId="settings-mcp-flow-title"
           width={640}
@@ -751,7 +754,9 @@ export function McpSection({
               walks. A different client is a revoke and an add. */}
           {flow.editing === null ? (
           <div
-            style={{ ...TIMELINE_STYLE, padding: "var(--space-4) var(--space-5) 0" }}
+            // A margin, not extra padding: the band keeps its own inset from the
+            // card edge instead of stretching to it (which clipped the border).
+            style={{ ...TIMELINE_STYLE, margin: "var(--space-4) var(--space-5)" }}
             data-testid="settings.mcp-step-strip"
             role="list"
           >
@@ -813,13 +818,11 @@ export function McpSection({
 
           <ScrollArea
             style={{ maxHeight: "56vh" }}
-            // The action row is sticky to this scroller's bottom edge, so a
-            // focused switch must stop above it (2.4.11). The inset is the
-            // bleeding body's (`--space-5`), restated here because the body no
-            // longer supplies it.
+            // The inset the bleeding body would have supplied. No scroll padding:
+            // the decision band is a footer sibling of this scroller, not an
+            // overlay on it, so nothing can sit between focus and the viewport.
             contentStyle={{
-              padding: "0 var(--space-5) var(--space-5)",
-              scrollPaddingBottom: "var(--space-7)",
+              padding: "var(--space-4) var(--space-5) var(--space-5)",
             }}
           >
           {flow.step === 1 && (
@@ -869,15 +872,6 @@ export function McpSection({
                   {mcpSnippet(GENERIC_CLIENT, DEFAULT_CONNECTION_NAME)}
                 </code>
               </Collapsible>
-              <div style={FLOW_ACTIONS_STYLE}>
-                <Button
-                  variant="secondary"
-                  onClick={() => setFlow(null)}
-                  data-testid="settings.mcp-flow-cancel"
-                >
-                  {t("common.cancel")}
-                </Button>
-              </div>
             </div>
           )}
 
@@ -916,27 +910,6 @@ export function McpSection({
                   {t("settings.ai.externalAccess.clientToolsNote", { name: preset.name })}
                 </p>
               )}
-              <div style={FLOW_ACTIONS_STYLE}>
-                <Button
-                  variant="secondary"
-                  onClick={() =>
-                    setFlow((current) => (current === null ? current : { ...current, step: 1 }))
-                  }
-                  data-testid="settings.mcp-flow-back"
-                >
-                  {t("settings.ai.externalAccess.back")}
-                </Button>
-                <Button
-                  variant="primary"
-                  disabled={flow.name.trim().length === 0}
-                  onClick={() =>
-                    setFlow((current) => (current === null ? current : { ...current, step: 3 }))
-                  }
-                  data-testid="settings.mcp-flow-next"
-                >
-                  {t("settings.ai.externalAccess.next")}
-                </Button>
-              </div>
             </div>
           )}
 
@@ -1049,40 +1022,77 @@ export function McpSection({
                 </p>
               </div>
 
-              <div style={FLOW_ACTIONS_STYLE}>
-                <Button
-                  variant="secondary"
-                  onClick={() =>
-                    setFlow((current) =>
-                      current === null
-                        ? current
-                        : current.editing === null
-                          ? { ...current, step: 2 }
-                          : null,
-                    )
-                  }
-                  data-testid="settings.mcp-flow-back"
-                >
-                  {flow.editing === null
-                    ? t("settings.ai.externalAccess.back")
-                    : t("common.cancel")}
-                </Button>
-                <Button
-                  variant="primary"
-                  disabled={
-                    busy ||
-                    flow.name.trim().length === 0 ||
-                    (flow.wholeVault && preview === null)
-                  }
-                  onClick={() => void approve()}
-                  data-testid="settings.mcp-approve"
-                >
-                  {t("settings.ai.externalAccess.approve")}
-                </Button>
-              </div>
             </div>
           )}
           </ScrollArea>
+
+          {/* Outside the scroll region: as a sticky row inside it, the content
+              showed through above and below the band. */}
+          <div style={FOOTER_STYLE} data-testid="settings.mcp-flow-actions">
+          {flow.step === 1 ? (
+            <Button
+              variant="secondary"
+              onClick={() => setFlow(null)}
+              data-testid="settings.mcp-flow-cancel"
+            >
+              {t("common.cancel")}
+            </Button>
+          ) : flow.step === 2 ? (
+            <>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                setFlow((current) => (current === null ? current : { ...current, step: 1 }))
+              }
+              data-testid="settings.mcp-flow-back"
+            >
+              {t("settings.ai.externalAccess.back")}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={flow.name.trim().length === 0}
+              onClick={() =>
+                setFlow((current) => (current === null ? current : { ...current, step: 3 }))
+              }
+              data-testid="settings.mcp-flow-next"
+            >
+              {t("settings.ai.externalAccess.next")}
+            </Button>
+            </>
+          ) : (
+            <>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                setFlow((current) =>
+                  current === null
+                    ? current
+                    : current.editing === null
+                      ? { ...current, step: 2 }
+                      : null,
+                )
+              }
+              data-testid="settings.mcp-flow-back"
+            >
+              {flow.editing === null
+                ? t("settings.ai.externalAccess.back")
+                : t("common.cancel")}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={
+                busy ||
+                flow.name.trim().length === 0 ||
+                (flow.wholeVault && preview === null)
+              }
+              onClick={() => void approve()}
+              data-testid="settings.mcp-approve"
+            >
+              {t("settings.ai.externalAccess.approve")}
+            </Button>
+            </>
+          )}
+          </div>
         </div>
         </ModalShell>
       )}

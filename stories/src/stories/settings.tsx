@@ -825,13 +825,13 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     ),
   },
   {
-    id: "settings/folderscopepicker/search",
+    id: "settings/folderscopepicker/chosen",
     group: "settings",
     surface: "FolderScopePicker",
-    state: "search",
+    state: "chosen",
     description:
-      "The external-access dialog's folder picker while a query narrows the vault: matches in the flow, no list with a ceiling of its own, and the two chosen folders held as chips you can take back. The same component with an empty query prints one hint line, which is the state a four-folder vault and a four-hundred-folder vault share.",
-    tags: ["settings", "ai", "mcp", "external-access", "folders", "search"],
+      "The external-access dialog's folder block: the question, one line stating the scope as it stands, the chosen folders as chips you can take back, and the one control that opens the tree. The tree itself is a dialog of its own (search over the whole vault, tick, Done), so the step never carries a scroller and never shows an empty list with nothing to click.",
+    tags: ["settings", "ai", "mcp", "external-access", "folders", "picker"],
     render: () => (
       <Frame>
         <FolderScopePicker

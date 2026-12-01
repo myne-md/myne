@@ -454,7 +454,9 @@ describe("the approval dialog", () => {
     }
 
     // Leave one folder out, which under this reading is the exclusion list. The
-    // rows appear as the query narrows, so there is nothing to open first.
+    // choosing happens in the picker's own dialog (hand test 2026-12-01): open it,
+    // narrow it, tick, Done.
+    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
     fireEvent.change(screen.getByTestId("settings.mcp-access-picker-search"), {
       target: { value: "Private" },
     });
@@ -462,6 +464,7 @@ describe("the approval dialog", () => {
       .getAllByTestId("settings.mcp-access-picker-option")
       .find((node) => node.getAttribute("data-value") === "Private/");
     fireEvent.click(leaveOut!);
+    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-done"));
     fireEvent.click(screen.getByTestId("settings.mcp-tool-note_edit"));
     await waitFor(() =>
       expect(
@@ -521,7 +524,7 @@ describe("the approval dialog", () => {
     await screen.findByTestId("settings.mcp-step-clients");
   });
 
-  it("picks folders by searching, with the chosen set held as chips", async () => {
+  it("picks folders in the picker's own tree, and holds the chosen set as chips", async () => {
     readMcpExternalAccess.mockResolvedValue(view([]));
     renderSection();
     await screen.findByTestId("settings.mcp-add");
@@ -532,12 +535,16 @@ describe("the approval dialog", () => {
     fireEvent.click(screen.getByTestId("settings.mcp-flow-next"));
     await screen.findByTestId("settings.mcp-step-scope");
 
-    // **Nothing is printed until a query narrows the vault** (hand test
-    // 2026-12-01): a tree of four and a tree of four hundred both cost one hint
-    // line, and neither puts a scroller inside the dialog's own.
+    // The step states the scope and holds the chips; the tree is one click away.
     const box = await screen.findByTestId("settings.mcp-access-picker");
-    expect(box.querySelector('[data-testid="settings.mcp-access-picker-hint"]')).toBeTruthy();
-    expect(screen.queryAllByTestId("settings.mcp-access-picker-option")).toHaveLength(0);
+    expect(box.querySelector('[data-testid="settings.mcp-access-picker-chips"]')).toBeNull();
+    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
+    const dialog = await screen.findByTestId("settings.mcp-access-picker-dialog");
+    // The whole tree is there before anything is typed, which is what a bare
+    // filter field could not offer.
+    expect(
+      dialog.querySelectorAll('[data-testid="settings.mcp-access-picker-option"]').length,
+    ).toBeGreaterThan(1);
 
     fireEvent.change(screen.getByTestId("settings.mcp-access-picker-search"), {
       target: { value: "Priv" },
@@ -547,12 +554,36 @@ describe("the approval dialog", () => {
       .find((node) => node.getAttribute("data-value") === "Private/");
     expect(option).toBeTruthy();
     fireEvent.click(option!);
+    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-done"));
 
-    // Choosing one turns it into a chip inside the same block, and the results
-    // stay where they were rather than a panel closing over the form.
+    // Back on the step: the choice is a chip you can take back, and the dialog is
+    // closed rather than left over the form.
     expect(screen.getByTestId("settings.mcp-access-picker-chip").textContent).toContain(
       "Private",
     );
+    expect(screen.queryByTestId("settings.mcp-access-picker-dialog")).toBeNull();
+  });
+
+  it("puts the tree back when the picker is cancelled", async () => {
+    readMcpExternalAccess.mockResolvedValue(view([]));
+    renderSection();
+    await screen.findByTestId("settings.mcp-add");
+    fireEvent.click(screen.getByTestId("settings.mcp-add"));
+    await screen.findByTestId("settings.mcp-step-clients");
+    fireEvent.click(screen.getAllByTestId("settings.mcp-client")[0]);
+    await screen.findByTestId("settings.mcp-step-config");
+    fireEvent.click(screen.getByTestId("settings.mcp-flow-next"));
+    await screen.findByTestId("settings.mcp-step-scope");
+
+    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
+    const option = (
+      await screen.findAllByTestId("settings.mcp-access-picker-option")
+    ).find((node) => node.getAttribute("data-value") === "Private/");
+    fireEvent.click(option!);
+    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-cancel"));
+
+    // Cancelled means nothing changed: the draft is the dialog's, not the step's.
+    expect(screen.queryByTestId("settings.mcp-access-picker-chip")).toBeNull();
   });
 
   it("keeps the longer account behind the row's question mark", async () => {
@@ -821,6 +852,7 @@ describe("the approval dialog", () => {
     await screen.findByTestId("settings.mcp-step-scope");
     // The picker holds exactly what that grant could read, with the rest of the
     // vault excluded from reads by derivation.
+    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
     fireEvent.change(screen.getByTestId("settings.mcp-access-picker-search"), {
       target: { value: "Project" },
     });
