@@ -741,21 +741,21 @@ impl SearchIndexState {
     /// semantics — an existing doc with the same id is fully overwritten, so
     /// an edit drops the note's stale terms and adds the new ones.
     pub fn upsert(&self, id: &str, title: &str, body: &str) {
-        self.bump_revision();
         if let Ok(mut index) = self.index.lock() {
             index.add(Document {
                 id: id.to_string(),
                 title: title.to_string(),
                 body: body.to_string(),
             });
+            self.bump_revision();
         }
     }
 
     /// Drop a note from the index by id (no-op if absent).
     pub fn remove(&self, id: &str) {
-        self.bump_revision();
         if let Ok(mut index) = self.index.lock() {
             index.remove(id);
+            self.bump_revision();
         }
     }
 
@@ -764,9 +764,9 @@ impl SearchIndexState {
     /// The note's own body doc is upserted separately via [`Self::upsert`]. Each
     /// tuple is `(attachment_id_hex, title, body)`.
     pub fn set_note_attachments(&self, note_id: &str, atts: &[(String, String, String)]) {
-        self.bump_revision();
         if let Ok(mut index) = self.index.lock() {
             index.set_note_attachments(note_id, atts);
+            self.bump_revision();
         }
     }
 
@@ -774,10 +774,10 @@ impl SearchIndexState {
     /// body doc is keyed by the bare `note_id`; its attachment docs are
     /// `att:*:<note_id>`. No-op on a poisoned lock.
     pub fn remove_note_and_attachments(&self, note_id: &str) {
-        self.bump_revision();
         if let Ok(mut index) = self.index.lock() {
             index.remove(note_id);
             index.remove_note_attachments(note_id);
+            self.bump_revision();
         }
     }
 
@@ -814,6 +814,13 @@ impl SearchIndexState {
             .store(revision, std::sync::atomic::Ordering::Release);
     }
 
+    /// Bump AFTER the mutation, while the index lock is held.
+    ///
+    /// A flush reads this revision BEFORE it takes the snapshot, so a bump that
+    /// lands before the lock lets the flush record a revision its snapshot does
+    /// not contain; `is_clean` then skips the retry and a crash keeps stale
+    /// search content (review). Bumping under the same lock makes "revision R"
+    /// mean "a snapshot taken under this lock holds everything up to R".
     fn bump_revision(&self) {
         self.revision
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
