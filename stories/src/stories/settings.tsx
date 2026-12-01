@@ -241,8 +241,8 @@ const SEED_FIXTURE: Fixture = {
   },
 };
 
-/** The same vault after a reviewed seed: three seed rows and one user row, so
- *  the `From your vault` group and its Remove all are visible. */
+/** The same vault after a reviewed seed: seven seed rows and one user row, so
+ *  the `From your vault` group, its size and the reveal link are all visible. */
 const SEEDED_FIXTURE: Fixture = {
   description: "AI on, a seeded memory group and one user row",
   handlers: {
@@ -253,6 +253,10 @@ const SEEDED_FIXTURE: Fixture = {
         { id: "seed1", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_000, version: 1, quarantined: false, origin: "seed" },
         { id: "seed2", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_001, version: 1, quarantined: false, origin: "seed" },
         { id: "seed3", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_002, version: 1, quarantined: false, origin: "seed" },
+        { id: "seed4", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_003, version: 1, quarantined: false, origin: "seed" },
+        { id: "seed5", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_004, version: 1, quarantined: false, origin: "seed" },
+        { id: "seed6", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_005, version: 1, quarantined: false, origin: "seed" },
+        { id: "seed7", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_006, version: 1, quarantined: false, origin: "seed" },
         { id: "user1", created_at: 1_700_000_200_000, updated_at: 1_700_000_200_000, version: 1, quarantined: false },
       ],
     }),
@@ -1188,7 +1192,7 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     surface: "MemorySection",
     state: "default",
     description:
-      "The agent-memory and personality management surface: the complete list, edit, delete, clear-all-with-confirm and the personality editor, sharing one store and one set of commands with the chat header's discoverable popover. Rendered here with `aiEnabled={false}`, so look for the disabled or empty treatment.",
+      "The agent-memory and personality management surface: the one total, one size per group, a roster that reveals the rest behind a link instead of scrolling inside the panel, the seed row as a setting rather than a card, edit, delete, clear-all-with-confirm and the personality editor, sharing one store and one set of commands with the chat header's discoverable popover. Rendered here with `aiEnabled={false}`, so look for the disabled or empty treatment.",
     tags: ["settings", "ai", "agent", "memory", "personality", "management"],
     fixture: SEED_FIXTURE,
     render: () => (
@@ -1203,8 +1207,8 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     surface: "MemorySection",
     state: "seeded",
     description:
-      "The same panel after a reviewed seed: the seed entries in their own From your vault group with the seed date and Remove all, the ordinary rows above them, and the user row untouched.",
-    tags: ["settings", "ai", "memory", "seed", "group", "remove-all"],
+      "The same panel after a reviewed seed: the seed entries in their own From your vault group under the row that produced them, the learned entries above it with their own size, and the roster's reveal link doing the job the inner scrollbar used to do.",
+    tags: ["settings", "ai", "memory", "seed", "group", "reveal"],
     fixture: SEEDED_FIXTURE,
     render: () => (
       <Frame>

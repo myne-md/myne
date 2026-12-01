@@ -4383,7 +4383,6 @@
       "loadFailed": "Impossibile caricare i ricordi o le preferenze di voce. Nulla è cambiato.",
       "seed": {
         "rowHelper": "Crea la memoria dalle tue note una volta, con il controllo di ogni riga prima del salvataggio.",
-        "rowSeeded": "Creata il {{date}} · {{count}} voci",
         "rebuild": "Ricostruisci",
         "rebuildConfirm": "Sostituire la creazione del {{date}} ({{count}} voci)?",
         "title": "Insegna a Myne la tua cassaforte",
@@ -4439,9 +4438,6 @@
         },
         "groupTitle": "Da questa cassaforte",
         "groupMeta": "Creata il {{date}} · {{count}} voci",
-        "removeAll": "Rimuovi tutto",
-        "removeConfirm": "Rimuovere tutte le voci di questa creazione?",
-        "removedToast": "Voci da questa cassaforte rimosse.",
         "rowStale": "Cassaforte cambiata da questa creazione",
         "providerLocalName": "Provider: su questo dispositivo",
         "countNotes_one": "{{count}} nota",

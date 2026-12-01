@@ -4245,7 +4245,6 @@
       "loadFailed": "Erinnerungen oder Stilpräferenzen konnten nicht geladen werden. Nichts wurde geändert.",
       "seed": {
         "rowHelper": "Speicher einmal aus Ihren Notizen aufbauen, mit Prüfung jeder Zeile vor dem Speichern.",
-        "rowSeeded": "Erstellt am {{date}} · {{count}} Einträge",
         "rebuild": "Neu aufbauen",
         "rebuildConfirm": "Den Seed vom {{date}} ({{count}} Einträge) ersetzen?",
         "title": "Myne Ihren Tresor beibringen",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "Aus Ihrem Tresor",
         "groupMeta": "Gespeichert {{date}} · {{count}} Einträge",
-        "removeAll": "Alle entfernen",
-        "removeConfirm": "Alle Einträge aus diesem Seed entfernen?",
-        "removedToast": "Einträge aus Ihrem Tresor entfernt.",
         "rowStale": "Tresor hat sich seit diesem Seed geändert",
         "providerLocalName": "Anbieter: auf diesem Gerät",
         "countNotes_one": "{{count}} Notiz",

@@ -4245,7 +4245,6 @@
       "loadFailed": "Không tải được ký ức hoặc cài đặt giọng. Không có gì thay đổi.",
       "seed": {
         "rowHelper": "Xây bộ nhớ từ ghi chú của bạn một lần, với xem lại từng dòng trước khi lưu.",
-        "rowSeeded": "Tạo ngày {{date}} · {{count}} mục",
         "rebuild": "Xây lại",
         "rebuildConfirm": "Thay thế gieo từ {{date}} ({{count}} mục)?",
         "title": "Dạy Myne về kho của bạn",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "Từ kho của bạn",
         "groupMeta": "Gieo {{date}} · {{count}} mục",
-        "removeAll": "Gỡ tất cả",
-        "removeConfirm": "Gỡ tất cả mục từ gieo này?",
-        "removedToast": "Đã gỡ mục từ kho của bạn.",
         "rowStale": "Kho đã thay đổi từ gieo này",
         "providerLocalName": "Nhà cung cấp: trên thiết bị này",
         "countNotes_one": "{{count}} ghi chú",

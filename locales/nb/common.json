@@ -4245,7 +4245,6 @@
       "loadFailed": "Kunne ikke laste minner eller stemmepreferanser. Ingenting ble endret.",
       "seed": {
         "rowHelper": "Bygg minne fra notatene dine én gang, med gjennomgang av hver linje før det lagres.",
-        "rowSeeded": "Opprettet {{date}} · {{count}} oppføringer",
         "rebuild": "Bygg på nytt",
         "rebuildConfirm": "Erstatt såingen fra {{date}} ({{count}} oppføringer)?",
         "title": "Lær Myne hvelvet ditt",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "Fra hvelvet ditt",
         "groupMeta": "Sådd {{date}} · {{count}} oppføringer",
-        "removeAll": "Fjern alle",
-        "removeConfirm": "Fjerne alle oppføringer fra denne såingen?",
-        "removedToast": "Oppføringer fra hvelvet ditt fjernet.",
         "rowStale": "Hvelvet har endret seg siden denne såingen",
         "providerLocalName": "Leverandør: på denne enheten",
         "countNotes_one": "{{count}} notat",

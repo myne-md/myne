@@ -4245,7 +4245,6 @@
       "loadFailed": "Az emlékek vagy hangbeállítások betöltése nem sikerült. Semmi sem változott.",
       "seed": {
         "rowHelper": "Egyszer építs memóriát a jegyzeteidből, minden sor jóváhagyásával mentés előtt.",
-        "rowSeeded": "Létrehozva: {{date}} · {{count}} bejegyzés",
         "rebuild": "Újraépítés",
         "rebuildConfirm": "Lecseréled a {{date}}-i seedet ({{count}} bejegyzés)?",
         "title": "Tanítsd meg a Myne-t a széfedre",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "A széfedből",
         "groupMeta": "Seed: {{date}} · {{count}} bejegyzés",
-        "removeAll": "Összes eltávolítása",
-        "removeConfirm": "Eltávolítod az összes bejegyzést ebből a seedből?",
-        "removedToast": "A széfedből származó bejegyzések eltávolítva.",
         "rowStale": "A széf megváltozott a seed óta",
         "providerLocalName": "Szolgáltató: ezen az eszközön",
         "countNotes_one": "{{count}} note",

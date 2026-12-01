@@ -714,14 +714,31 @@ export function SeedMemoryWizard(props: {
   );
 }
 
-/** The Settings > AI > Memory row that opens the wizard. */
-export function SeedMemoryRow(props: {
-  onShowToast: (message: string) => void;
-  /** Ask the enclosing Memory panel to re-read its list. Without it the panel
-   *  keeps the pre-seed roster while the group appears one full mount later. */
-  onApplied?: () => void;
-}) {
-  const { t } = useTranslation();
+/** The seed block's state, owned by the Memory panel: the panel heading carries
+ *  the action, the group heading carries the size and the staleness, so no card
+ *  sits between the control and the entries it replaces. */
+export interface SeedMemory {
+  seeded: boolean;
+  /** The vault changed enough since the seed to make rebuilding worth offering. */
+  stale: boolean;
+  /** The seed's date, for the rebuild confirmation. */
+  created: string | null;
+  count: number;
+  /** The wizard is open. */
+  open: boolean;
+  /** The rebuild confirmation is showing. */
+  confirming: boolean;
+  /** Open the wizard, or ask first when a seed already exists. */
+  ask: () => void;
+  confirm: () => void;
+  cancel: () => void;
+  /** Close the wizard and re-read the status: an applied run changes both. */
+  close: () => void;
+  /** Report an applied run to the panel, which re-reads its roster. */
+  applied: () => void;
+}
+
+export function useSeedMemory(props: { onApplied?: () => void }): SeedMemory {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<SeedStatus | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -739,85 +756,39 @@ export function SeedMemoryRow(props: {
     void reload();
   }, [reload]);
 
-  const seeded = status !== null && status.seedEntries > 0;
-  const created = status?.seededAt != null ? new Date(status.seededAt).toLocaleDateString() : null;
-  const stale = isSeedStale(
-    status?.seededAt ?? null,
-    sidebar === null ? [] : Array.from(sidebar.cache.values()),
-  );
+  const onApplied = props.onApplied;
+  const applied = useCallback(() => {
+    void reload();
+    onApplied?.();
+  }, [reload, onApplied]);
 
-  return (
-    <div
-      style={CARD}
-      data-testid="settings.memory.seed-row"
-      data-setting-anchor="ai.memorySeed"
-      data-seeded={seeded ? "true" : "false"}
-    >
-      <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--fg-1)" }}>
-        {t("settings.memory.seed.title")}
-      </p>
-      <p style={HELPER}>
-        {seeded
-          ? t("settings.memory.seed.rowSeeded", {
-              date: created ?? "",
-              count: status.seedEntries,
-            })
-          : t("settings.memory.seed.rowHelper")}
-      </p>
-      {seeded && stale ? (
-        <p data-testid="settings.memory.seed.stale" style={HELPER}>
-          {t("settings.memory.seed.rowStale")}
-        </p>
-      ) : null}
-      <div style={{ display: "flex", gap: "var(--space-2)" }}>
-        {confirming ? (
-          <>
-            <Button
-              data-testid="settings.memory.seed.rebuild-confirm"
-              onClick={() => {
-                setConfirming(false);
-                setOpen(true);
-              }}
-            >
-              {t("settings.memory.seed.rebuildConfirm", {
-                date: created ?? "",
-                count: status?.seedEntries ?? 0,
-              })}
-            </Button>
-            <Button
-              variant="ghost"
-              data-testid="settings.memory.seed.rebuild-cancel"
-              onClick={() => setConfirming(false)}
-            >
-              {t("common.cancel")}
-            </Button>
-          </>
-        ) : (
-          <Button
-            variant={seeded ? "secondary" : "primary"}
-            data-testid="settings.memory.seed.open"
-            onClick={() => {
-              if (seeded) setConfirming(true);
-              else setOpen(true);
-            }}
-          >
-            {seeded
-              ? t("settings.memory.seed.rebuild")
-              : t("settings.memory.seed.title")}
-          </Button>
-        )}
-      </div>
-      <SeedMemoryWizard
-        open={open}
-        onClose={() => {
-          setOpen(false);
-          void reload();
-        }}
-        onApplied={() => {
-          void reload();
-          props.onApplied?.();
-        }}
-      />
-    </div>
-  );
+  const seeded = status !== null && status.seedEntries > 0;
+
+  return {
+    seeded,
+    stale: isSeedStale(
+      status?.seededAt ?? null,
+      sidebar === null ? [] : Array.from(sidebar.cache.values()),
+    ),
+    created: status?.seededAt != null ? new Date(status.seededAt).toLocaleDateString() : null,
+    count: status?.seedEntries ?? 0,
+    open,
+    confirming,
+    // A seeded panel asks before it replaces: the first seed is additive, the
+    // second discards entries the lists above are showing.
+    ask: () => {
+      if (seeded) setConfirming(true);
+      else setOpen(true);
+    },
+    confirm: () => {
+      setConfirming(false);
+      setOpen(true);
+    },
+    cancel: () => setConfirming(false),
+    close: () => {
+      setOpen(false);
+      void reload();
+    },
+    applied,
+  };
 }

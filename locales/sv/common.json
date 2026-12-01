@@ -4245,7 +4245,6 @@
       "loadFailed": "Kunde inte läsa in minnen eller röstpreferenser. Inget ändrades.",
       "seed": {
         "rowHelper": "Bygg minne från dina anteckningar en gång, med granskning av varje rad innan den sparas.",
-        "rowSeeded": "Skapad {{date}} · {{count}} poster",
         "rebuild": "Bygg om",
         "rebuildConfirm": "Ersätta seedningen från {{date}} ({{count}} poster)?",
         "title": "Lär Myne ditt valv",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "Från ditt valv",
         "groupMeta": "Seedad {{date}} · {{count}} poster",
-        "removeAll": "Ta bort alla",
-        "removeConfirm": "Ta bort alla poster från den här seedningen?",
-        "removedToast": "Poster från ditt valv borttagna.",
         "rowStale": "Valvet har ändrats sedan den här seedningen",
         "providerLocalName": "Leverantör: på den här enheten",
         "countNotes_one": "{{count}} anteckning",

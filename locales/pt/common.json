@@ -4383,7 +4383,6 @@
       "loadFailed": "Não foi possível carregar as memórias ou as preferências de voz. Nada foi alterado.",
       "seed": {
         "rowHelper": "Construa memória a partir das suas notas uma vez, com revisão de cada linha antes de ser guardada.",
-        "rowSeeded": "Criada em {{date}} · {{count}} entradas",
         "rebuild": "Reconstruir",
         "rebuildConfirm": "Substituir a semente de {{date}} ({{count}} entradas)?",
         "title": "Ensinar o Myne ao seu cofre",
@@ -4439,9 +4438,6 @@
         },
         "groupTitle": "A partir do seu cofre",
         "groupMeta": "Semeado {{date}} · {{count}} entradas",
-        "removeAll": "Remover tudo",
-        "removeConfirm": "Remover todas as entradas desta semente?",
-        "removedToast": "Entradas do seu cofre removidas.",
         "rowStale": "O cofre mudou desde esta semente",
         "providerLocalName": "Fornecedor: neste dispositivo",
         "countNotes_one": "{{count}} nota",

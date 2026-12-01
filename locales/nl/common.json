@@ -4245,7 +4245,6 @@
       "loadFailed": "Herinneringen of stemvoorkeuren konden niet worden geladen. Er is niets gewijzigd.",
       "seed": {
         "rowHelper": "Bouw herinneringen uit je notities, met een beoordeling van elke regel voordat hij wordt opgeslagen.",
-        "rowSeeded": "Aangemaakt op {{date}} · {{count}} items",
         "rebuild": "Opnieuw opbouwen",
         "rebuildConfirm": "De seed van {{date}} ({{count}} items) vervangen?",
         "title": "Leer Myne je kluis kennen",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "Uit je kluis",
         "groupMeta": "Gezaaid {{date}} · {{count}} items",
-        "removeAll": "Alles verwijderen",
-        "removeConfirm": "Alle items uit deze seed verwijderen?",
-        "removedToast": "Items uit je kluis verwijderd.",
         "rowStale": "Kluis veranderd sinds deze seed",
         "providerLocalName": "Provider: op dit apparaat",
         "countNotes_one": "{{count}} notitie",

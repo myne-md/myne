@@ -4245,7 +4245,6 @@
       "loadFailed": "Kumbukumbu au mipangilio ya sauti haiwezi kupakiwa. Hakuna kilichobadilika.",
       "seed": {
         "rowHelper": "Tengeneza kumbukumbu kutoka kwenye madokezo yako mara moja, ukipitia kila mstari kabla ya kuhifadhiwa.",
-        "rowSeeded": "Iliundwa {{date}} · maingizo {{count}}",
         "rebuild": "Tengeneza upya",
         "rebuildConfirm": "Badilisha mbegu kutoka {{date}} (maingizo {{count}})?",
         "title": "Mfundishe Myne kasha lako",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "Kutoka kwenye kasha lako",
         "groupMeta": "Imeupanziwa {{date}} · maingizo {{count}}",
-        "removeAll": "Ondoa yote",
-        "removeConfirm": "Ondoa maingizo yote kutoka mbegu hii?",
-        "removedToast": "Maingizo kutoka kwenye kasha lako yameondolewa.",
         "rowStale": "Kasha limebadilika tangu mbegu hii",
         "providerLocalName": "Mtoa huduma: kwenye kifaa hiki",
         "countNotes_one": "dokezo {{count}}",

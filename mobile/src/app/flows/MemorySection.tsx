@@ -19,6 +19,7 @@ import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
+import { loadMemoryRoster, personalityDraftToDirectives } from "@myne/client-core/memory-roster";
 import {
   memoryDelete,
   memoryList,
@@ -272,22 +273,15 @@ export function MemorySection(props: { onToast: (message: string) => void }) {
 
   const reload = useCallback(async () => {
     try {
-      const view = await memoryList();
-      const list = view.rows;
-      setRows(list);
+      // The same read the desktop panel makes: `client-core/memory-roster` owns
+      // the loop that names an unreadable entry instead of dropping it, so the two
+      // clients cannot disagree about what the store holds.
+      const view = await loadMemoryRoster({ memoryList, memoryRead, personalityRead });
+      setRows(view.rows);
       setCap(view.cap);
-      const nextTexts: Record<string, string> = {};
-      const failed = new Set<string>();
-      for (const row of list) {
-        try {
-          nextTexts[row.id] = await memoryRead(row.id);
-        } catch {
-          failed.add(row.id);
-        }
-      }
-      setTexts(nextTexts);
-      setFailedIds(failed);
-      setPersonalityDraft((await personalityRead()).map((d) => d.text).join("\n"));
+      setTexts(view.texts);
+      setFailedIds(view.failedIds);
+      setPersonalityDraft(view.personalityDraft);
       setLoadFailed(false);
     } catch {
       // Report, never collapse to empty (§9.25.3 report-don't-empty): the
@@ -320,11 +314,10 @@ export function MemorySection(props: { onToast: (message: string) => void }) {
 
   const savePersonality = useCallback(async () => {
     setBusy(true);
-    const nextDirectives: PersonalityDirective[] = personalityDraft
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0)
-      .map((line) => ({ text: line, updated_at: Date.now() }));
+    const nextDirectives: PersonalityDirective[] = personalityDraftToDirectives(
+      personalityDraft,
+      Date.now(),
+    );
     try {
       await personalityWrite(nextDirectives);
       props.onToast(t("settings.memory.personalitySavedToast"));

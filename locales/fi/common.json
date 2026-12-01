@@ -4245,7 +4245,6 @@
       "loadFailed": "Muistoja tai sävyasetuksia ei voitu ladata. Mitään ei muutettu.",
       "seed": {
         "rowHelper": "Rakenna muisti kerran muistiinpanoistasi, tarkistaen jokainen rivi ennen tallennusta.",
-        "rowSeeded": "Luotu {{date}} · {{count}} merkintää",
         "rebuild": "Rakenna uudelleen",
         "rebuildConfirm": "Korvataanko siementäminen {{date}} ({{count}} merkintää)?",
         "title": "Opeta Myne holvisi",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "Holvistasi",
         "groupMeta": "Siemenöity {{date}} · {{count}} merkintää",
-        "removeAll": "Poista kaikki",
-        "removeConfirm": "Poistetaanko kaikki tämän siementämisen merkinnät?",
-        "removedToast": "Merkinnät holvistasi poistettu.",
         "rowStale": "Holvi on muuttunut tämän siementämisen jälkeen",
         "providerLocalName": "Palveluntarjoaja: tällä laitteella",
         "countNotes_one": "{{count}} muistiinpano",

@@ -4383,7 +4383,6 @@
       "loadFailed": "Amintirile sau setările de voce nu au putut fi încărcate. Nimic nu s-a schimbat.",
       "seed": {
         "rowHelper": "Construiește memorie din notele tale o dată, cu revizuirea fiecărei linii înainte de salvare.",
-        "rowSeeded": "Creat la {{date}} · {{count}} intrări",
         "rebuild": "Reconstruiește",
         "rebuildConfirm": "Înlocuiește inițierea din {{date}} ({{count}} intrări)?",
         "title": "Învață-l pe Myne seiful tău",
@@ -4439,9 +4438,6 @@
         },
         "groupTitle": "Din seiful tău",
         "groupMeta": "Inițiat {{date}} · {{count}} intrări",
-        "removeAll": "Elimină tot",
-        "removeConfirm": "Elimini toate intrările din această inițiere?",
-        "removedToast": "Intrările din seiful tău au fost eliminate.",
         "rowStale": "Seiful s-a schimbat de la această inițiere",
         "providerLocalName": "Furnizor: pe acest dispozitiv",
         "countNotes_one": "{{count}} notă",

@@ -4383,7 +4383,6 @@
       "loadFailed": "Impossible de charger les souvenirs ou les préférences de voix. Rien n'a changé.",
       "seed": {
         "rowHelper": "Construire la mémoire à partir de vos notes une fois, avec une relecture de chaque ligne avant l'enregistrement.",
-        "rowSeeded": "Créée le {{date}} · {{count}} entrées",
         "rebuild": "Reconstruire",
         "rebuildConfirm": "Remplacer l'initialisation du {{date}} ({{count}} entrées) ?",
         "title": "Apprendre votre coffre à Myne",
@@ -4439,9 +4438,6 @@
         },
         "groupTitle": "Depuis votre coffre",
         "groupMeta": "Initialisé le {{date}} · {{count}} entrées",
-        "removeAll": "Tout retirer",
-        "removeConfirm": "Retirer toutes les entrées de cette initialisation ?",
-        "removedToast": "Entrées depuis votre coffre retirées.",
         "rowStale": "Le coffre a changé depuis cette initialisation",
         "providerLocalName": "Fournisseur : sur cet appareil",
         "countNotes_one": "{{count}} note",
