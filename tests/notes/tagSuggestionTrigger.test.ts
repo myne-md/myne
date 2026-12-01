@@ -122,7 +122,7 @@ describe("createTagSuggestionTrigger", () => {
     expect(h.suggest).toHaveBeenCalledTimes(2);
 
     h.trigger.schedule({ noteId: "n1", noteBody: "body", noteFolder: "" });
-    expect(h.suggest).toHaveBeenCalledTimes(2); // cache hit — no timer, no call
+    expect(h.suggest).toHaveBeenCalledTimes(2); // cache hit: no timer, no call
     expect(h.results.at(-1)).toEqual({
       noteId: "n1",
       suggestions: [
@@ -132,13 +132,40 @@ describe("createTagSuggestionTrigger", () => {
     });
   });
 
-  it("re-runs when the content actually changes", async () => {
+  it("runs at most once inside one editing session (myne-md/myne#81)", async () => {
+    // The session is the open note. A long writing session used to fire a 30 to
+    // 80 second, three-core pass on EVERY pause; the first pause earns one and the
+    // rest of that note's writing is left alone.
     const h = harness();
     h.trigger.schedule({ noteId: "n1", noteBody: "body", noteFolder: "" });
     await settle();
     h.trigger.schedule({ noteId: "n1", noteBody: "body changed", noteFolder: "" });
     await settle();
+    h.trigger.schedule({ noteId: "n1", noteBody: "body changed again", noteFolder: "" });
+    await settle();
+    expect(h.suggest).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts a new session when a different note takes over", async () => {
+    const h = harness();
+    h.trigger.schedule({ noteId: "n1", noteBody: "body", noteFolder: "" });
+    await settle();
+    h.trigger.schedule({ noteId: "n2", noteBody: "other", noteFolder: "" });
+    await settle();
     expect(h.suggest).toHaveBeenCalledTimes(2);
+  });
+
+  it("a cancelled session earns a fresh pass when the note is reopened", async () => {
+    const h = harness();
+    h.trigger.schedule({ noteId: "n1", noteBody: "body", noteFolder: "" });
+    await settle();
+    h.trigger.cancel();
+    h.trigger.schedule({ noteId: "n1", noteBody: "body", noteFolder: "" });
+    await settle();
+    // The cache is what answers here, not a second engine call, and that is the
+    // point: a reopen costs nothing when the content is unchanged.
+    expect(h.suggest).toHaveBeenCalledTimes(1);
+    expect(h.results).toHaveLength(2);
   });
 
   it("carries only the PROMPT WINDOW into a pending pass, never the whole body", async () => {
@@ -185,18 +212,18 @@ describe("createTagSuggestionTrigger", () => {
   // compute lock exists; a backend that serializes model work out of process
   // has none and can never produce it (`Backend::serializes_compute` declares
   // which do). So on such a backend the `pass.deferred` branch above is dead
-  // code — and the caching decision sits immediately downstream of it.
+  // code: and the caching decision sits immediately downstream of it.
   //
   // The concern was that results would be cached on a path only ever exercised
   // alongside a live deferral signal. They are not: the deferred branch
   // `return`s, so the cache line is reached exactly on the non-deferred path,
   // which is the only path such a backend ever takes. Pinned here so the
-  // reasoning is not re-derived — and so a future refactor that moves the
+  // reasoning is not re-derived: and so a future refactor that moves the
   // cache write above the deferral branch fails loudly instead of caching a
   // note the model never looked at.
   it("caches and emits normally on a backend that can never defer", async () => {
     const h = harness();
-    // No `deferred` rejection anywhere in this cycle — the shape of a
+    // No `deferred` rejection anywhere in this cycle: the shape of a
     // non-serializing backend.
     h.suggest.mockResolvedValue("rust, crypto");
 
@@ -205,9 +232,11 @@ describe("createTagSuggestionTrigger", () => {
     expect(h.suggest).toHaveBeenCalledTimes(1);
     expect(h.results).toHaveLength(1);
 
-    // Re-scheduling the same content must hit the cache, not the engine —
-    // which is what proves the result was actually cached rather than merely
-    // emitted.
+    // Re-scheduling the same content must hit the cache, not the engine: which is
+    // what proves the result was actually cached rather than merely emitted. A
+    // reopen is the case that reaches the cache, since the session gate would
+    // otherwise answer before the cache is consulted.
+    h.trigger.cancel();
     h.trigger.schedule({ noteId: "n1", noteBody: "body", noteFolder: "" });
     await settle();
     expect(h.suggest).toHaveBeenCalledTimes(1);

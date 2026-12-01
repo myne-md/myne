@@ -816,6 +816,7 @@ mod tests {
             // Not a template: this helper builds the plain notes the memory seed
             // reads (myne#82).
             template: false,
+            ..NoteRecord::default()
         }
     }
 

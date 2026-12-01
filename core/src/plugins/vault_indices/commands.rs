@@ -19,8 +19,9 @@ use super::calendar::CalendarRange;
 use super::error::VaultIndicesError;
 use super::persist::{decode_snapshot, encode_snapshot, reconcile_delta};
 use super::state::{
-    BlockAnchor, CandidateEdge, HeadingEntry, NoteRecord, PropertyEntry, TagEntry, TagTreeNode,
-    TaskRecord, VaultBlockAnchor, VaultHeadingRow, VaultIndicesState, VaultTask, WikilinkEdge,
+    BlockAnchor, CandidateEdge, HeadingEntry, NoteDisplayFlags, NoteRecord, NoteSummary,
+    PropertyEntry, TagEntry, TagTreeNode, TaskRecord, VaultBlockAnchor, VaultHeadingRow,
+    VaultIndicesState, VaultTask, WikilinkEdge,
 };
 use crate::host::HostCtx;
 use crate::plugins::vault_unlock::state::{SlotKind, VaultRuntimeState};
@@ -73,6 +74,7 @@ pub async fn vault_indices_apply_from_host(
     // field is a deserialization failure, which the wrapper reports, rather than
     // a silent widening.
     live: bool,
+    flags: Option<NoteDisplayFlags>,
     // myne#82: whether a grant may reach this note. The producer's
     // `isGrantableNote` verdict, computed from the same flags `isLiveNote`
     // reads. **Also REQUIRED**, and for a stricter reason than `live`: a
@@ -115,13 +117,21 @@ pub async fn vault_indices_apply_from_host(
             // myne-md/myne#848: the producer's verdict, not a re-derivation. The
             // agent's scope reads this so the working set is the sidebar's.
             live,
-            // myne#82: the producer's second verdict, from the same flags. The
-            // scope reads THIS one, because a template is in the vault and out
-            // of the tree at the same time.
             grantable,
-            // myne#82: the raw marker, so the scope can tell a template grant
-            // from a note grant.
             template,
+            // myne-md/myne#81: the display markers. Absent means "no markers,
+            // visible", which is the list the sidebar shows for a note carrying
+            // none, so an older writer's record still renders sensibly.
+            trashed: flags.as_ref().and_then(|f| f.trashed.clone()),
+            deleted: flags.as_ref().and_then(|f| f.deleted.clone()),
+            archived: flags.as_ref().and_then(|f| f.archived.clone()),
+            folder_index: flags.as_ref().is_some_and(|f| f.folder_index),
+            conflict: flags.as_ref().is_some_and(|f| f.conflict),
+            conflict_of: flags.as_ref().and_then(|f| f.conflict_of.clone()),
+            has_source: flags.as_ref().is_some_and(|f| f.has_source),
+            kind: flags.as_ref().and_then(|f| f.kind.clone()),
+            done: flags.as_ref().and_then(|f| f.done.clone()),
+            updated: flags.as_ref().and_then(|f| f.updated),
         },
     );
     Ok(())
@@ -160,6 +170,7 @@ pub async fn vault_indices_apply(
     // this tree sends it (the desktop and mobile wrappers both take it as
     // required), and the web dispatcher does not reach this command.
     live: bool,
+    flags: Option<NoteDisplayFlags>,
     // myne#82: the producer's `isGrantableNote` verdict, required for the reason
     // `live` is required above, and one step harder: there is no value a
     // default could substitute without either emptying every scope or handing
@@ -182,6 +193,7 @@ pub async fn vault_indices_apply(
         tasks,
         headings,
         live,
+        flags,
         grantable,
         template,
         runtime.inner(),
@@ -409,6 +421,38 @@ pub async fn vault_indices_orphans(
     indices: State<'_, VaultIndicesState>,
 ) -> Result<Vec<String>, VaultIndicesError> {
     vault_indices_orphans_from_host(runtime.inner(), indices.inner()).await
+}
+
+/// Metadata for every indexed note: id, title, folder and liveness
+/// (myne-md/myne#81).
+///
+/// The read every surface that needs titles or folders goes through, so that
+/// listing a folder picker, opening the palette or drawing the sidebar costs one
+/// call per index revision rather than one decrypt of every note per surface.
+/// Sorted by note id so the answer can be memoized on the revision alone. Records
+/// that are trashed, templates or conflict copies are returned with `live: false`
+/// rather than filtered here, because the caller owns the one liveness predicate.
+///
+/// Rejected with [`VaultIndicesError::SlotNotUnlocked`] when no vault is unlocked.
+pub async fn vault_indices_notes_from_host(
+    runtime: &VaultRuntimeState,
+    indices: &VaultIndicesState,
+) -> Result<Vec<NoteSummary>, VaultIndicesError> {
+    if runtime.slot_kind_active().await != SlotKind::Unlocked {
+        return Err(VaultIndicesError::SlotNotUnlocked);
+    }
+    Ok(indices.note_summaries())
+}
+
+/// IPC wrapper. Delegates; the command name and payload the frontend
+/// sends are unchanged because this IS the registered command.
+#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
+#[tauri::command]
+pub async fn vault_indices_notes(
+    runtime: State<'_, VaultRuntimeState>,
+    indices: State<'_, VaultIndicesState>,
+) -> Result<Vec<NoteSummary>, VaultIndicesError> {
+    vault_indices_notes_from_host(runtime.inner(), indices.inner()).await
 }
 
 /// Return a note's raw outbound wikilink edges (Task 2). The TS `forward()`

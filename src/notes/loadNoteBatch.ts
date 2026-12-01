@@ -8,13 +8,13 @@
 //      `note_list` output (potentially thousands of IDs in a future
 //      large-vault scenario) doesn't trip the backend's
 //      `BatchTooLarge { cap }` precondition.
-//   2. Fire chunks in parallel via `Promise.all` — the backend
-//      `note_titles_batch` already parallelizes per-ID decrypt inside
-//      a single chunk; outer Promise.all stacks chunks concurrently
-//      too. Wall-clock = max(chunk durations) ≈ ~10-30ms for typical
-//      Phase 1 vaults.
-//   3. Parse per-item title slices via `js-yaml` (frontmatter `title:`)
-//      + first-H1-line strip; derive a `TitleRecord` per input ID.
+//   2. Fire chunks in parallel via `Promise.all`. The backend interleaves
+//      up to `TITLE_BATCH_CONCURRENCY` (12) items inside a single chunk
+//      (myne-md/myne#81: it was a sequential loop with a comment claiming
+//      otherwise), and the outer Promise.all stacks chunks on top, so the
+//      wall clock is roughly ids / (chunks x 12) decrypt rounds.
+//   3. Parse per-item title slices via `js-yaml` (frontmatter `title:` only,
+//      no heading fallback) and derive a `TitleRecord` per input ID.
 //      Per-item backend failures (CannotDecrypt / NoteNotFound / Io)
 //      surface as a `TitleRecord` with `title: null + error: <variant>`.
 //
@@ -27,19 +27,12 @@ import { invoke } from "../platform/core";
 import { load as parseYaml } from "js-yaml";
 import {
   dropDuplicateTopLevelKeys,
-  readArchivedFromFmBody,
-  readConflictFromFmBody,
-  readConflictOfFromFmBody,
-  readDeletedFromFmBody,
-  readFolderIndexFromFmBody,
-  readDoneFromFmBody,
-  readKindFromFmBody,
-  readTemplateFromFmBody,
   readTitleFromFmBody,
-  readTrashedFromFmBody,
 } from "../dialect";
 import type { NoteKind } from "../dialect";
 import { normalizeFolderPath } from "../dialect/folderPath";
+import { markersFromFrontmatter } from "./noteMarkers";
+import { recordVaultTrace } from "../perf/vaultTrace";
 import type {
   NoteTitleError,
   TitleSlice,
@@ -52,6 +45,31 @@ import type {
  * documentation.
  */
 export const NOTE_TITLES_BATCH_CAP = 100;
+
+/**
+ * How many ids one frontend chunk carries (myne-md/myne#81).
+ *
+ * The backend cap above is a VALIDATION limit: it rejects a single call larger
+ * than 100. This is a scheduling choice on top of it. The backend now interleaves
+ * up to twelve items per call, so chunking at 40 puts roughly sixteen decrypts in
+ * flight at a time across four concurrent calls, which is what fills an eight-core
+ * machine without turning the blocking pool into a burst.
+ *
+ * It used to be the cap itself (100), chosen when the backend only ran four
+ * items at once: at that rate, 100 was not a burst, it was the only concurrency
+ * there was.
+ */
+export const NOTE_TITLES_CHUNK_SIZE = 40;
+
+/**
+ * How many chunks may be in flight at once (myne-md/myne#81).
+ *
+ * The chunk size above bounds ONE call; this bounds the calls. Without it a
+ * `Promise.all` over every chunk makes the peak scale with the vault, which is
+ * the opposite of what the chunk size is for: a 10,000-note vault would open 250
+ * calls at once, and every decrypt behind them.
+ */
+export const NOTE_TITLES_CHUNKS_IN_FLIGHT = 4;
 
 /**
  * Per-item shape returned by `loadNoteBatch`. Combines a derived
@@ -187,14 +205,25 @@ type ItemResult<T, E> = { Ok: T } | { Err: E };
  */
 export async function noteTitlesBatch(
   ids: string[],
+  caller: string,
 ): Promise<Array<ItemResult<TitleSlice, NoteTitleError>>> {
+  recordVaultTrace("note_titles_batch", caller);
+  recordVaultTrace("notes_decrypted", caller, ids.length);
   return await invoke<Array<ItemResult<TitleSlice, NoteTitleError>>>(
     "plugin:notes|note_titles_batch",
     { ids },
   );
 }
 
-function parseFrontmatterSlice(
+/**
+ * Parse a note's frontmatter block into its top-level keys.
+ *
+ * Shared with the index's title derivation (`deriveTitleFolder` in
+ * `vaultIndices.ts`), which sees the same block through the dialect parser and
+ * must answer the same thing: a duplicate top-level key is rescued here rather
+ * than read as "no frontmatter" (see the rescue below).
+ */
+export function parseFrontmatterSlice(
   bytes: string | null,
 ): Record<string, unknown> {
   if (bytes === null || bytes.length === 0) return {};
@@ -232,31 +261,19 @@ function isDuplicateMappingKeyError(err: unknown): boolean {
   return /duplicated mapping key/i.test(message);
 }
 
-function deriveUpdatedAt(parsed: Record<string, unknown>): Date | null {
-  const raw = parsed["updated"];
-  // js-yaml's default schema parses RFC 3339 / YAML 1.1 timestamps to
-  // native `Date` instances. The string fallback covers cases where the
-  // user wrote a quoted value or YAML couldn't infer the type.
-  if (raw instanceof Date) {
-    return Number.isNaN(raw.getTime()) ? null : raw;
-  }
-  if (typeof raw === "string") {
-    const ms = Date.parse(raw);
-    return Number.isNaN(ms) ? null : new Date(ms);
-  }
-  return null;
-}
-
 function recordFromSlice(slice: TitleSlice): TitleRecord {
-  const parsed = parseFrontmatterSlice(slice.frontmatter_bytes);
-  // Title comes from the frontmatter `title:` key only — no first-H1
+  const rawFm = slice.frontmatter_bytes ?? "";
+  const parsed = parseFrontmatterSlice(rawFm);
+  // Title comes from the frontmatter `title:` key only, no first-H1
   // fallback. A note without an explicit `title:` renders as "Untitled"
   // until the user names it (sidebar rename / Properties title field).
   // js-yaml re-types an unquoted date-/int-/bool-shaped title to a non-string
   // (a daily note titled `2026-06-07` parses to a Date); fall back to the
   // value-strict raw read so the typed title still shows instead of "Untitled"
-  // — heals notes written before the state-B title-quoting fix, plus imported
+  // -- heals notes written before the state-B title-quoting fix, plus imported
   // / hand-edited files. New Myne writes quote such titles (see surgery.ts).
+  // The index derives its title with the SAME rules (`deriveTitleFolder`), which
+  // `tests/notes/indexTitleParity.test.ts` holds to this one.
   const titleRaw = parsed["title"];
   const titleFromFm =
     typeof titleRaw === "string"
@@ -274,60 +291,33 @@ function recordFromSlice(slice: TitleSlice): TitleRecord {
         : titleRaw
       : titleRaw === undefined || titleRaw === null
         ? null
-        : readTitleFromFmBody(slice.frontmatter_bytes ?? "");
-  // `folder:` → canonical trailing-slash path (or null = root/unfiled). Parse
+        : readTitleFromFmBody(rawFm);
+  // `folder:` --> canonical trailing-slash path (or null = root/unfiled). Parse
   // is tolerant + non-mutating: imported / malformed paths are normalized
   // structurally only (no segment validation here).
   const folderRaw =
     typeof parsed["folder"] === "string" ? (parsed["folder"] as string) : null;
-  // `trashed:` is read value-strict from the raw FM slice (NOT the js-yaml
-  // object) so the sidebar path and the dialect `readTrashedField` share one
-  // definition — js-yaml would coerce a date-only value to a Date and diverge.
-  const trashed = readTrashedFromFmBody(slice.frontmatter_bytes ?? "");
-  // `deleted:` sync tombstone (MYND-426) — value-strict, same RFC 3339 shape as
-  // `trashed:`. A non-null value hides the note from every local view.
-  const deleted = readDeletedFromFmBody(slice.frontmatter_bytes ?? "");
-  // `archived:` read value-strict from the raw FM slice — same rationale and
-  // RFC 3339 shape as `trashed:` (the value-strict timestamp twin).
-  const archived = readArchivedFromFmBody(slice.frontmatter_bytes ?? "");
-  // `template:` is read value-strict from the raw FM slice (NOT the js-yaml
-  // object) so the sidebar/list path and the dialect read helper share one
-  // definition — mirrors the `trashed:` rationale above.
-  const template = readTemplateFromFmBody(slice.frontmatter_bytes ?? "");
-  // `folder_index:` read value-strict from the raw FM slice, same rationale as
-  // `template:`/`trashed:` — js-yaml would coerce `true` to a boolean and a
-  // user's `folder_index: "true"` would not stay value-strict.
-  const folderIndex = readFolderIndexFromFmBody(slice.frontmatter_bytes ?? "");
-  // `conflict:`/`conflict_of:` read value-strict from the raw FM slice (MYND-427)
-  // — same rationale as `template:` (js-yaml would coerce the boolean).
-  const conflict = readConflictFromFmBody(slice.frontmatter_bytes ?? "");
-  const conflictOf = readConflictOfFromFmBody(slice.frontmatter_bytes ?? "");
-  // `source:` is an UNMANAGED provenance key the clipper writes (url-bookmark /
-  // SYNC-16) — presence, not value, signals "this is a bookmark". Reuse the
-  // already-parsed js-yaml object (same source as `folder:`/`updated:`); a
-  // malformed-YAML body parses to `{}` here, so a bookmark with broken FM falls
-  // back to the ordinary `file-text` glyph rather than throwing.
-  const hasSource = Object.prototype.hasOwnProperty.call(parsed, "source");
-  // `kind:` read value-strict from the raw FM slice, same rationale as
-  // `template:`/`folder_index:` — js-yaml would coerce the value and a user's
-  // `kind: "drawing"` (quoted) must NOT read as the canonical marker.
-  const kind = readKindFromFmBody(slice.frontmatter_bytes ?? "");
-  const done = readDoneFromFmBody(slice.frontmatter_bytes ?? "");
+  // The lifecycle markers are read ONCE, here and in the index producer, from
+  // the raw frontmatter text (`noteMarkers.ts`). Reading them through the typed
+  // object would let js-yaml's retyping diverge from the dialect's own readers,
+  // and once the sidebar reads titles from the index a divergence is a note in
+  // the wrong list rather than a cosmetic difference.
+  const markers = markersFromFrontmatter(rawFm, parsed);
   return {
     noteUuid: slice.note_uuid,
     title: titleFromFm,
     folder: normalizeFolderPath(folderRaw),
-    updatedAt: deriveUpdatedAt(parsed),
-    trashed,
-    deleted,
-    archived,
-    template,
-    folderIndex,
-    conflict,
-    conflictOf,
-    hasSource,
-    kind,
-    done,
+    updatedAt: markers.updatedAt,
+    trashed: markers.trashed,
+    deleted: markers.deleted,
+    archived: markers.archived,
+    template: markers.template,
+    folderIndex: markers.folderIndex,
+    conflict: markers.conflict,
+    conflictOf: markers.conflictOf,
+    hasSource: markers.hasSource,
+    kind: markers.kind,
+    done: markers.done,
   };
 }
 
@@ -341,23 +331,55 @@ function chunk<T>(items: T[], size: number): T[][] {
 }
 
 /**
+ * Run `fn` over `items` with at most `limit` calls in flight, in input order.
+ *
+ * A worker pool rather than `Promise.all`: the peak is `limit` whatever the
+ * length of `items`, which is the property `loadNoteBatch` needs.
+ */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = next;
+      next += 1;
+      if (index >= items.length) return;
+      out[index] = await fn(items[index]!);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, () => worker()),
+  );
+  return out;
+}
+
+/**
  * Load the title + `updated_at` Date for each input note ID.
  *
- * Splits the input into ≤ `NOTE_TITLES_BATCH_CAP`-sized chunks, fires
- * them in parallel via `Promise.all`, flattens results in input order,
- * and derives `TitleRecord` per item. Per-item backend failures surface
+ * Splits the input into ≤ `NOTE_TITLES_CHUNK_SIZE`-sized chunks, runs at most
+ * `NOTE_TITLES_CHUNKS_IN_FLIGHT` of them at once, flattens results in input
+ * order, and derives `TitleRecord` per item. Per-item backend failures surface
  * as `TitleRecord { title: null, updatedAt: null, error }` keyed by the
  * input ID at that position.
  *
  * Outer rejection propagates `NoteTitleBatchError` from the underlying
  * IPC call (e.g., slot locked mid-fetch).
  */
-export async function loadNoteBatch(ids: string[]): Promise<TitleRecord[]> {
+export async function loadNoteBatch(
+  ids: string[],
+  caller: string,
+): Promise<TitleRecord[]> {
   if (ids.length === 0) return [];
 
-  const chunks = chunk(ids, NOTE_TITLES_BATCH_CAP);
-  const chunkResults = await Promise.all(
-    chunks.map((c) => noteTitlesBatch(c)),
+  const chunks = chunk(ids, NOTE_TITLES_CHUNK_SIZE);
+  const chunkResults = await mapWithConcurrency(
+    chunks,
+    NOTE_TITLES_CHUNKS_IN_FLIGHT,
+    (c) => noteTitlesBatch(c, caller),
   );
   const flattened = chunkResults.flat();
 

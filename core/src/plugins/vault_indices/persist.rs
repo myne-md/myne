@@ -182,6 +182,7 @@ mod tests {
             // reset every note to LIVE after each unlock, which is the one
             // direction of this field's failure no other assertion here catches.
             live: true,
+            trashed: Some("2026-01-02T03:04:05Z".to_string()),
             // myne#82: the same agreement, for the second verdict. `live` and
             // `grantable` disagree on exactly one record class (a template), so a
             // snapshot that reset one of them would still pass every other test
@@ -190,6 +191,7 @@ mod tests {
             // myne#82: not a template. `a` is the ordinary note in this fixture
             // and `b` the put-away one, so neither carries the marker.
             template: false,
+            ..NoteRecord::default()
         }
     }
 
@@ -287,6 +289,51 @@ mod tests {
         block_anchors: Vec<BlockAnchor>,
         tasks: Vec<TaskRecord>,
         headings: Vec<HeadingEntry>,
+    }
+
+    /// A record as it was serialized AFTER `live` landed and BEFORE the display
+    /// markers did (myne-md/myne#81), which is the shape EVERY vault that has
+    /// persisted a snapshot so far holds on disk.
+    ///
+    /// `PreLiveRecord` above cannot stand in for it: its read dies on `live` and
+    /// never reaches the field under test, so the pin built on it proves something
+    /// about the field before it. This one reaches the end of the per-note record
+    /// and is therefore the fixture that decides whether the eleven new trailing
+    /// fields can be added without an `index_format_version` bump.
+    #[derive(Serialize)]
+    struct PreMarkersRecord {
+        title: Option<String>,
+        folder: Option<String>,
+        title_key: Option<String>,
+        edges: Vec<WikilinkEdge>,
+        tags: Vec<TagEntry>,
+        properties: Vec<PropertyEntry>,
+        block_anchors: Vec<BlockAnchor>,
+        tasks: Vec<TaskRecord>,
+        headings: Vec<HeadingEntry>,
+        live: bool,
+    }
+
+    #[derive(Serialize)]
+    struct PreMarkersSnapshot<'a> {
+        manifest: &'a NonceManifest,
+        records: &'a BTreeMap<String, PreMarkersRecord>,
+    }
+
+    fn pre_markers_record(title: &str) -> PreMarkersRecord {
+        let full = record_with_property(title);
+        PreMarkersRecord {
+            title: full.title,
+            folder: full.folder,
+            title_key: full.title_key,
+            edges: full.edges,
+            tags: full.tags,
+            properties: full.properties,
+            block_anchors: full.block_anchors,
+            tasks: full.tasks,
+            headings: full.headings,
+            live: full.live,
+        }
     }
 
     #[derive(Serialize)]
@@ -410,6 +457,45 @@ mod tests {
                  permission input: the map it produced is a wrong scope rather than a wrong \
                  heading list. Close it (a trailing-byte check, or an `index_format_version` \
                  bump, which §9.8.2 says would) before this field can be trusted"
+            );
+        }
+    }
+
+    /// The same question for the eleven display markers this change appends
+    /// (myne-md/myne#81), on the shape that is actually on disk: `live` present,
+    /// markers absent.
+    ///
+    /// This is the pin `protocol.md` §9.8.2 owes before the carve-out can be
+    /// leaned on, and it matters more here than for the fields before it: the map
+    /// this read would produce is the sidebar's entire note list, so a desync no
+    /// longer hides a heading, it can hide a note behind a hallucinated `trashed`
+    /// or `template` stamp. One record and two records, because §9.8.2's residual
+    /// is specifically the multi-record shape, where the reader consumes the next
+    /// record's bytes instead of running out of input.
+    #[test]
+    fn a_snapshot_written_before_the_display_markers_does_not_load_as_a_complete_index() {
+        for count in [1usize, 2] {
+            let mut recs: BTreeMap<String, PreMarkersRecord> = BTreeMap::new();
+            for i in 0..count {
+                recs.insert(format!("note-{i}"), pre_markers_record("Alpha"));
+            }
+            let manifest = NonceManifest::new();
+            let plaintext = postcard::to_allocvec(&PreMarkersSnapshot {
+                manifest: &manifest,
+                records: &recs,
+            })
+            .expect("the pre-markers snapshot serializes");
+            let blob = encode_vault_indices_blob(&KEY, &ACCOUNT_HASH, &plaintext)
+                .expect("the blob envelope encodes");
+
+            assert!(
+                decode_snapshot(&KEY, &ACCOUNT_HASH, &blob).is_none(),
+                "a {count}-record snapshot missing its trailing display-marker block decoded. \
+                 That is protocol.md §9.8.2's residual for a per-note trailing field, and these \
+                 eleven fields are the note LIST now: the wrong map it produced can hide a note \
+                 behind a hallucinated trashed/template/conflict stamp. Close it (a \
+                 trailing-byte check in `decode_snapshot`, or the `index_format_version` bump \
+                 §9.8.2 says would) before the markers can be trusted"
             );
         }
     }
