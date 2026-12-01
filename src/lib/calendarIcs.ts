@@ -41,7 +41,7 @@ import { save as saveFileDialog } from "../platform/dialog";
 import { pickFiles } from "../platform/filePicker";
 import { deliverFile } from "../platform/download";
 import { pathOf } from "./picked-file";
-import type { CalendarRow } from "../notes/vaultIndices";
+import { vaultIndicesCalendarSeries, type CalendarRow } from "../notes/vaultIndices";
 
 /** What a file read or written through the host answers. */
 type ImportedText = { readonly name: string; readonly content: string };
@@ -115,12 +115,33 @@ function icsFilename(day: string): string {
 }
 
 /**
- * Write `rows` as one `.ics` file.
+ * Write the vault's calendar as one `.ics` file.
  *
  * Resolves `"saved"` (reported in a toast by basename only), `"cancelled"` when
  * the dialog was dismissed, which writes nothing and says nothing, or `"failed"`.
+ *
+ * The read lives HERE because the file records a series once with its rule, and a
+ * caller free to hand this function occurrence rows is a caller free to write a file
+ * that omits every repeating event (myne-md/myne#104).
  */
 export async function exportIcsFile(
+  day: string,
+): Promise<"saved" | "cancelled" | "failed"> {
+  let rows: readonly CalendarRow[];
+  try {
+    rows = (
+      await vaultIndicesCalendarSeries(ICS_EXPORT_WINDOW.start, ICS_EXPORT_WINDOW.end)
+    ).rows;
+  } catch {
+    // Was a promise with no catch at all, so a refused read did nothing visible.
+    toastFailed();
+    return "failed";
+  }
+  return await writeIcsFile(rows, day);
+}
+
+/** The write half: rows in, one file out. Split so the codec is testable without IPC. */
+export async function writeIcsFile(
   rows: readonly CalendarRow[],
   day: string,
 ): Promise<"saved" | "cancelled" | "failed"> {

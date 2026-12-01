@@ -1,19 +1,31 @@
-// `.ics` export mapping (myne-md/myne#1037).
+// `.ics` export (myne-md/myne#1037, and myne-md/myne#104 for the read).
 //
-// The rule this pins is the one that would silently corrupt a calendar: a
+// Two rules are pinned here, and both would silently corrupt a calendar. A
 // projected occurrence is a RENDER of a series, so writing one per row would make
-// every repeating event multiply on its next import. The test drives the real
-// export path with the platform seams stubbed, so it exercises the mapper and the
-// codec together rather than a copy of the mapping.
+// every repeating event multiply on its next import; and an export built on the
+// windowed read cannot see a series at all, because every row that read returns for
+// one is projected, so the file used to omit every repeating event. The first rule
+// is `writeIcsFile`'s, the second is `exportIcsFile`'s, and the split is what lets
+// both be driven here without a vault.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const saved: { path: string | null } = { path: null };
 const invoked: { command: string; args: unknown }[] = [];
+/** What the host answers for the series read, and whether it refuses. */
+const host: { series: unknown; refuse: boolean } = {
+  series: { rows: [], unreadable: [] },
+  refuse: false,
+};
 
 vi.mock("../../src/platform/core", () => ({
   invoke: async (command: string, args: unknown) => {
     invoked.push({ command, args });
+    if (command === "plugin:vault-indices|vault_indices_calendar_series") {
+      if (host.refuse) throw new Error("calendar read refused");
+      return host.series;
+    }
+    return undefined;
   },
 }));
 vi.mock("../../src/platform/capabilities", () => ({
@@ -30,7 +42,7 @@ vi.mock("../../src/platform/filePicker", () => ({
   pickFiles: async () => null,
 }));
 
-import { exportIcsFile } from "../../src/lib/calendarIcs";
+import { exportIcsFile, writeIcsFile } from "../../src/lib/calendarIcs";
 import type { CalendarRow } from "../../src/notes/vaultIndices";
 
 function row(overrides: Partial<CalendarRow>): CalendarRow {
@@ -56,9 +68,57 @@ function row(overrides: Partial<CalendarRow>): CalendarRow {
 beforeEach(() => {
   invoked.length = 0;
   saved.path = "/tmp/calendar.ics";
+  host.series = { rows: [], unreadable: [] };
+  host.refuse = false;
 });
 
 describe("exportIcsFile", () => {
+  it("reads the series, never the occurrences, and writes what the host answered", async () => {
+    host.series = {
+      rows: [
+        row({ noteId: "series", repeat: "every week" }),
+        row({ noteId: "one-off", title: "Dentist" }),
+      ],
+      unreadable: [],
+    };
+    const outcome = await exportIcsFile("2026-11-07");
+    expect(outcome).toBe("saved");
+    expect(invoked[0]).toEqual({
+      command: "plugin:vault-indices|vault_indices_calendar_series",
+      args: { windowStart: "1990-01-01", windowEnd: "2100-12-31" },
+    });
+    // The occurrences read is what dropped every repeating event, so the export
+    // must not reach for it on any path (myne-md/myne#104).
+    expect(invoked.map((call) => call.command)).not.toContain(
+      "plugin:vault-indices|vault_indices_calendar_range",
+    );
+    const content = (invoked[1]?.args as { content: string }).content;
+    expect(content.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+    expect(content).toContain("RRULE:FREQ=WEEKLY");
+    expect(content).toContain("Dentist");
+  });
+
+  it("reports a refused read instead of doing nothing at all", async () => {
+    // This was a promise with no catch: pressing the button against a locked slot
+    // produced no toast, no dialog and no change.
+    host.refuse = true;
+    const outcome = await exportIcsFile("2026-11-07");
+    expect(outcome).toBe("failed");
+    expect(invoked.map((call) => call.command)).not.toContain(
+      "plugin:text-file|export_text_file",
+    );
+  });
+
+  it("writes nothing when the vault holds no event", async () => {
+    const outcome = await exportIcsFile("2026-11-07");
+    expect(outcome).toBe("failed");
+    expect(invoked.map((call) => call.command)).not.toContain(
+      "plugin:text-file|export_text_file",
+    );
+  });
+});
+
+describe("writeIcsFile", () => {
   it("writes the series once and skips every projected occurrence", async () => {
     const rows = [
       row({ noteId: "series", repeat: "every week" }),
@@ -66,7 +126,7 @@ describe("exportIcsFile", () => {
       row({ noteId: "week-2", occurrenceOf: "series", occurrenceDate: "2026-11-12" }),
       row({ noteId: "one-off", title: "Dentist" }),
     ];
-    const outcome = await exportIcsFile(rows, "2026-11-07");
+    const outcome = await writeIcsFile(rows, "2026-11-07");
     expect(outcome).toBe("saved");
 
     const write = invoked.find((call) => call.command === "plugin:text-file|export_text_file");
@@ -79,7 +139,7 @@ describe("exportIcsFile", () => {
   });
 
   it("exports the note's own uid, and falls back to the note id", async () => {
-    await exportIcsFile(
+    await writeIcsFile(
       [row({ noteId: "n1", uid: "team-standup@example.com" }), row({ noteId: "n2", uid: null })],
       "2026-11-07",
     );
@@ -92,7 +152,7 @@ describe("exportIcsFile", () => {
   });
 
   it("does not export a rule the dialect does not recognise", async () => {
-    await exportIcsFile(
+    await writeIcsFile(
       [row({ repeat: "every other tuesday", repeatUnrecognized: true })],
       "2026-11-07",
     );
@@ -103,14 +163,14 @@ describe("exportIcsFile", () => {
   });
 
   it("reports failure rather than writing an empty calendar", async () => {
-    const outcome = await exportIcsFile([], "2026-11-07");
+    const outcome = await writeIcsFile([], "2026-11-07");
     expect(outcome).toBe("failed");
     expect(invoked).toHaveLength(0);
   });
 
   it("writes nothing when the save dialog is dismissed", async () => {
     saved.path = null;
-    const outcome = await exportIcsFile([row({})], "2026-11-07");
+    const outcome = await writeIcsFile([row({})], "2026-11-07");
     expect(outcome).toBe("cancelled");
     expect(invoked).toHaveLength(0);
   });
