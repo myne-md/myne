@@ -19,6 +19,10 @@ import { BLOCK_STYLE, HELPER_STYLE, LABEL_STYLE } from "./panel-styles";
 
 interface ControlBlockProps {
   label: string;
+  /** One control that belongs to the LABEL rather than to the block: the way to
+   *  add a row to the list below, beside the name of the list. Absent for a block
+   *  whose own content carries every action it has. */
+  action?: ReactNode;
   /** Explanatory line under the control. Omit for a block whose own content
    *  already says what it is. */
   helper?: string;
@@ -31,6 +35,7 @@ interface ControlBlockProps {
 
 export function ControlBlock({
   label,
+  action,
   helper,
   control,
   anchorId,
@@ -38,7 +43,10 @@ export function ControlBlock({
 }: ControlBlockProps) {
   return (
     <div style={BLOCK_STYLE} data-setting-row="true" data-setting-anchor={anchorId} data-testid={testId}>
-      <span style={LABEL_STYLE}>{label}</span>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+        <span style={LABEL_STYLE}>{label}</span>
+        {action}
+      </div>
       {control}
       {helper !== undefined && <p style={HELPER_STYLE}>{helper}</p>}
     </div>

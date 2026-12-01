@@ -4185,7 +4185,9 @@
       "newNameLabel": "Yeni takvim adı",
       "newNamePlaceholder": "İş",
       "addColour": "Ekle",
-      "saveFailed": "O ayar kaydedilemedi. Kasanız değişmedi."
+      "saveFailed": "O ayar kaydedilemedi. Kasanız değişmedi.",
+      "colourOf": "{{name}} için renk",
+      "removeColour": "{{name}} rengini kaldır"
     },
     "folderNotes": {
       "label": "Klasör notları",
@@ -4901,7 +4903,9 @@
       "title": "Not şablonları",
       "nameLabel": "Şablon adı",
       "create": "Oluştur",
-      "createFailed": "Şablon oluşturulamadı. Tekrar deneyin."
+      "createFailed": "Şablon oluşturulamadı. Tekrar deneyin.",
+      "count_one": "{{count}} şablon",
+      "count_other": "{{count}} şablon"
     },
     "emptyBefore": "Henüz şablon yok. ",
     "newAction": "Yeni",
