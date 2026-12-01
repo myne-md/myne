@@ -105,13 +105,24 @@ function healthyFiles(): Record<string, string> {
   };
 }
 
-function run(files: Record<string, string>) {
+/**
+ * The commands some `generate_handler![…]` registers in this fixture.
+ *
+ * Four names, and the fourth is deliberately absent from the fixture's
+ * `build.rs`: naming a command there is optional (`src-tauri/AGENTS.md`), so a
+ * permission may allow a registered command `build.rs` never declares, and one
+ * case below pins that.
+ */
+const HANDLER_COMMANDS = ["note_create", "note_read", "note_forget", "export_path"];
+
+function run(files: Record<string, string>, registered: string[] = HANDLER_COMMANDS) {
   return analyse({
     exists: (rel: string) => rel in files,
     read: (rel: string) => {
       if (!(rel in files)) throw new Error(`missing ${rel}`);
       return files[rel];
     },
+    registeredCommands: () => new Set(registered),
     listPermissionDirs: () =>
       [
         ...new Set(
@@ -221,13 +232,38 @@ describe("the discovery: a grant that resolves to an empty permission set", () =
     // ONE direction only. Naming a command in `InlinedPlugin::commands` is
     // optional (`src-tauri/AGENTS.md`), so a permission may allow more than
     // `build.rs` lists. Requiring the reverse would fail `prefs`, most of whose
-    // commands appear in no list.
+    // commands appear in no list. `note_forget` is registered by a handler and
+    // absent from the fixture's `build.rs`, so it isolates that direction from
+    // the registration rule below.
     const files = healthyFiles();
     files[`${PERMISSIONS_ROOT}/notes/default.toml`] = NOTES_TOML.replace(
       'commands.allow = ["note_read"]',
-      'commands.allow = ["note_read", "note_never_declared"]',
+      'commands.allow = ["note_read", "note_forget"]',
     );
     expect(run(files).failures).toEqual([]);
+  });
+
+  it("fails when a permission names a command no handler registers", () => {
+    // myne-md/myne#1075, as the tree carried it: a permission block, a grant in
+    // `[default]`, a TypeScript caller, and no handler on this host, so the tap
+    // failed at the router. Every other rule here reconciles permission files
+    // against `build.rs` and would pass.
+    const files = healthyFiles();
+    files[`${PERMISSIONS_ROOT}/notes/default.toml`] = NOTES_TOML.replace(
+      'commands.allow = ["note_create"]',
+      'commands.allow = ["note_create", "note_set_folders"]',
+    );
+    const out = messages(files);
+    expect(out).toContain('names "note_set_folders"');
+    expect(out).toContain("refused at the router");
+  });
+
+  it("fails when the handler harvest read nothing at all", () => {
+    // Vacuity floor. The rule iterates the harvest, so an empty one would pass
+    // over any tree, including one where a permission names a command nothing
+    // registers.
+    const files = healthyFiles();
+    expect(run(files, []).failures.join("\n")).toContain("compared nothing");
   });
 
   it("does not let an allow- identifier NAME stand in for what its block allows", () => {
