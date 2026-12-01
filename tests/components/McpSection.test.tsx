@@ -456,6 +456,13 @@ describe("the approval dialog", () => {
     // Leave one folder out, which under this reading is the exclusion list. The
     // choosing happens in the picker's own dialog (hand test 2026-12-01): open it,
     // narrow it, tick, Done.
+    // **The summary describes the set the chips do** (review of hand-test sweep,
+    // 2026-12-01): whole-vault mode means the list is the EXCLUSION set, so the
+    // sentence has to count it. A fixed "None left out" approved a grant that
+    // withheld a folder under the words of a grant that withheld none.
+    expect(
+      screen.getByTestId("settings.mcp-access-picker-summary").textContent,
+    ).toContain("None left out");
     fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
     fireEvent.change(screen.getByTestId("settings.mcp-folder-tree-search"), {
       target: { value: "Private" },
@@ -465,6 +472,9 @@ describe("the approval dialog", () => {
       .find((node) => node.getAttribute("data-value") === "Private/");
     fireEvent.click(leaveOut!);
     fireEvent.click(screen.getByTestId("settings.mcp-folder-tree-done"));
+    expect(
+      screen.getByTestId("settings.mcp-access-picker-summary").textContent,
+    ).toContain("1 folder left out");
     fireEvent.click(screen.getByTestId("settings.mcp-tool-note_edit"));
     await waitFor(() =>
       expect(
