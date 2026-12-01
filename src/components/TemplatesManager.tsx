@@ -47,19 +47,45 @@ interface TemplatesManagerProps {
   onOpenNote: (id: NoteId) => void;
 }
 
-const TOOLBAR_STYLE: CSSProperties = {
-  padding: "var(--space-3) var(--space-5)",
-  borderBottom: "1px solid var(--line-1)",
-  flex: "0 0 auto",
+/** The pane's own heading (hand test 2026-12-01). The tab strip names the tab, and
+ *  a body that opened straight into a primary button over a rule read as a
+ *  toolbar that had lost its page: the heading says what this surface IS, the
+ *  count says how much of it there is, and the one action sits where an action
+ *  beside a heading belongs. The rule under the old toolbar is gone with it, so
+ *  nothing draws a line to separate a button from the list it acts on. */
+const HEADER_STYLE: CSSProperties = {
   display: "flex",
-  justifyContent: "flex-start",
+  alignItems: "flex-end",
+  gap: "var(--space-3)",
+  padding: "var(--space-5) var(--space-5) var(--space-3)",
+  flex: "0 0 auto",
+};
+
+const TITLE_STYLE: CSSProperties = {
+  margin: 0,
+  fontSize: "var(--text-lg)",
+  fontWeight: "var(--weight-semibold)" as CSSProperties["fontWeight"],
+  color: "var(--fg-1)",
+};
+
+const COUNT_STYLE: CSSProperties = {
+  margin: 0,
+  fontSize: "var(--text-sm)",
+  color: "var(--fg-3)",
+};
+
+const HEADER_TEXT_STYLE: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "var(--space-1)",
+  minWidth: 0,
 };
 
 const LIST_STYLE: CSSProperties = {
   flex: 1,
   minHeight: 0,
   overflow: "auto",
-  padding: "var(--space-2) var(--space-3)",
+  padding: "0 var(--space-4) var(--space-4)",
   display: "flex",
   flexDirection: "column",
   gap: 2,
@@ -268,7 +294,16 @@ export function TemplatesManager({
         minHeight: 0,
       }}
     >
-      <div style={TOOLBAR_STYLE}>
+      <div style={HEADER_STYLE}>
+        <div style={HEADER_TEXT_STYLE}>
+          <h2 style={TITLE_STYLE}>{t("templates.manager.title")}</h2>
+          {templates !== null && templates.length > 0 ? (
+            <p style={COUNT_STYLE} data-testid="templates.count">
+              {t("templates.manager.count", { count: templates.length })}
+            </p>
+          ) : null}
+        </div>
+        <span style={{ flex: "1 1 auto" }} />
         {!naming ? (
           <Button
             variant="primary"
@@ -287,7 +322,7 @@ export function TemplatesManager({
               display: "flex",
               gap: "var(--space-2)",
               alignItems: "center",
-              flex: 1,
+              flex: "0 1 420px",
             }}
           >
             <Input

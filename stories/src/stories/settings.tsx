@@ -128,6 +128,25 @@ const PREFS_FIXTURE: Fixture = {
   },
 };
 
+/** Two calendars carrying colours, so the "with colours" state actually has
+ *  some: both calendar stories used the plain prefs fixture, whose read answers
+ *  no `calendar_settings` at all, and the two baselines came out identical —
+ *  the state the story exists for was never on screen (found while reworking
+ *  the row's actions, 2026-12-01). */
+const CALENDAR_COLOURS_FIXTURE: Fixture = {
+  description: "prefs with two calendar colours",
+  handlers: {
+    ...PREFS_FIXTURE.handlers,
+    "plugin:prefs|prefs_read": () => ({
+      ...DEFAULT_PREFS,
+      calendar_settings: {
+        "colours.Hangout": "group-violet",
+        "colours.Work": "group-teal",
+      },
+    }),
+  },
+};
+
 
 /** Renders the Vault panel with its DANGER topic active, which is the only way
  *  that section is mounted: the panel remembers one topic and renders one body. */
@@ -718,6 +737,7 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
       </Frame>
     ),
   },
+
   {
     id: "settings/calendarsettings/default",
     group: "settings",
@@ -741,7 +761,7 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     description:
       "The same block once two calendars carry colours: one row per name with the shared eight-token swatch picker and a remove control, and the add row underneath. Each swatch paints through var(--group-*), so this is the specimen that shows a theme switch repainting the calendar's colours with everything else.",
     tags: ["settings", "editor", "calendar", "colours", "tokens", "theme"],
-    fixture: PREFS_FIXTURE,
+    fixture: CALENDAR_COLOURS_FIXTURE,
     render: () => (
       <Frame>
         <CalendarSettings />
