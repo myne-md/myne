@@ -72,6 +72,13 @@ function row(date: string, title: string) {
 }
 
 beforeEach(async () => {
+  // **The month the screen draws comes from the clock, so the test fixes the clock.**
+  // `CalendarSurface` anchors on `todayCivil(null)`, which reads the wall clock, and the
+  // assertions below click a November 2026 cell: without this the suite goes red at 00:00
+  // on the first of any month that is not November (myne-md/myne#89). `shouldAdvanceTime`
+  // keeps testing-library's own waiting ticking, so `findBy*` still resolves.
+  vi.useFakeTimers({ now: new Date("2026-11-20T09:00:00Z"), shouldAdvanceTime: true });
+  TODAY = formatLocalDate(new Date());
   // The write assertions read `noteCreate`'s calls, so each case starts from an
   // empty record: `mock.calls[0]` otherwise belongs to whichever composer case ran
   // first, which is a green test measuring the previous test.
@@ -81,7 +88,10 @@ beforeEach(async () => {
   failure.on = false;
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("CalendarSurface", () => {
   it("draws a day with an event with a dot, and opens that day when it is picked", async () => {
@@ -310,7 +320,11 @@ describe("retiming one appearance", () => {
 // with `height: 1440` a pointer at y=540 IS 09:00, and the assertion is about the
 // mapping rather than about a rect.
 /** The day the axis opens on: `todayCivil()` in the surface, so the tests agree. */
-const TODAY = formatLocalDate(new Date());
+// **Assigned per test, not at module load.** The clock is frozen in `beforeEach`, and a
+// module-level `new Date()` is read BEFORE that, so the day-view cases would anchor on
+// the real today while the surface drew the frozen one. Same defect class as the
+// hardcoded November cell (myne-md/myne#89), one variable over.
+let TODAY = "";
 
 function stubColumn(host: HTMLElement, date: string): HTMLElement {
   const column = host.querySelector<HTMLElement>(`[data-testid="calendar.cell.${date}"]`);
