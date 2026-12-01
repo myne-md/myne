@@ -832,14 +832,13 @@ pub async fn vault_state(
     let records = source.records().await?;
     let live_exclusions = scope.live_exclusion_count(existing);
     // A folder is writable only when the write grant names it AND the read scope
-    // still covers it, so the count asks the same question `covers_key` answers
-    // rather than counting stored names: a list the user has since excluded would
-    // otherwise be reported as writable and every write to it would be refused.
+    // still covers it (quiet folders included), so the count answers what the
+    // write verbs enforce rather than counting stored names.
     let writable = write.map(|write| {
         write
             .writable()
             .iter()
-            .filter(|key| write.covers_key(key))
+            .filter(|key| write.covers_key(key) && scope.covers_key(key))
             .count()
     });
     Ok(VaultState {
