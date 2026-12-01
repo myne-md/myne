@@ -14,6 +14,7 @@ import { EditorState } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import {
   floorCaretInsideListItems,
+  keepTypedTextInsideListItems,
   listAwareIndent,
   listAwareOutdent,
   nextIndentColumn,
@@ -316,6 +317,7 @@ describe("floorCaretInsideListItems", () => {
         markdown({ base: markdownLanguage }),
         indentUnit.of("  "),
         floorCaretInsideListItems,
+        keepTypedTextInsideListItems,
       ],
     });
 
@@ -349,7 +351,11 @@ describe("floorCaretInsideListItems", () => {
     expect(tasksIn(typed)).toBe(3);
   });
 
-  it("leaves a selection-only transaction alone, so a click before the marker is the user's choice", () => {
+  it("leaves a selection-only transaction alone, so the caret can sit on the marker", () => {
+    // Load-bearing, not a leftover: `decorations/task-list.ts` lifts the raw
+    // `- [ ] ` while the caret is inside it (myne#563), so this arrival is the
+    // way the marker is edited as text. myne#94 is answered on the keystroke in
+    // `keepTypedTextInsideListItems` instead of here.
     const doc = "- [ ] parent\n  - [ ] item";
     const state = withFilter(doc, doc.length);
     const line = state.doc.line(2);
@@ -397,5 +403,86 @@ describe("floorCaretInsideListItems", () => {
     expect(outdented.doc.lineAt(sel.from).number).not.toBe(
       outdented.doc.lineAt(sel.to).number,
     );
+  });
+});
+
+// myne-md/myne#94: the report that came back after #1064 and #1085.
+//
+// Both of those hardened the caret, and the caret was never the whole story: a
+// click at the left edge, a second Cmd+ArrowLeft, an arrow that lands on the row
+// start, and each leaves the caret in front of the marker, which the reveal feature
+// above needs. What the user means there is "write into this item", so the
+// keystroke is moved rather than the caret.
+describe("keepTypedTextInsideListItems", () => {
+  const state = (doc: string, anchor: number) =>
+    EditorState.create({
+      doc,
+      selection: { anchor },
+      extensions: [
+        markdown({ base: markdownLanguage }),
+        indentUnit.of("  "),
+        floorCaretInsideListItems,
+        keepTypedTextInsideListItems,
+      ],
+    });
+
+  const tasksIn = (s: EditorState) => {
+    let count = 0;
+    syntaxTree(s).iterate({ enter: (node) => { if (node.name === "Task") count++; } });
+    return count;
+  };
+
+  const typeAt = (s: EditorState, at: number, text: string) =>
+    s.update({
+      changes: { from: at, insert: text },
+      selection: { anchor: at + text.length },
+      userEvent: "input.type",
+    }).state;
+
+  it("puts a character typed in front of the marker inside the item", () => {
+    const doc = "- [ ] parent\n  - [ ] item";
+    const s = state(doc, doc.length);
+    const line = s.doc.line(2);
+
+    const typed = typeAt(s, line.from, "f");
+    expect(typed.doc.toString()).toBe("- [ ] parent\n  - [ ] fitem");
+    expect(tasksIn(typed)).toBe(2);
+    expect(typed.selection.main.head).toBe(line.from + "  - [ ] ".length + 1);
+  });
+
+  it("keeps the empty item of the report a task", () => {
+    const doc = "- [ ] a\n- [ ] ";
+    const s = state(doc, doc.length);
+    const typed = typeAt(s, s.doc.line(2).from, "f");
+    expect(typed.doc.toString()).toBe("- [ ] a\n- [ ] f");
+    expect(tasksIn(typed)).toBe(2);
+  });
+
+  it("still lets indentation be typed in front of the marker", () => {
+    const doc = "- [ ] item";
+    const s = state(doc, doc.length);
+    expect(typeAt(s, 0, "  ").doc.toString()).toBe("  - [ ] item");
+  });
+
+  it("leaves an insertion that is not user input where it was made", () => {
+    const doc = "- [ ] item";
+    const s = state(doc, doc.length);
+    const merged = s.update({
+      changes: { from: 0, insert: "f" },
+      selection: { anchor: 1 },
+    }).state;
+    expect(merged.doc.toString()).toBe("f- [ ] item");
+  });
+
+  it("leaves a replacement that takes the marker into a selection alone", () => {
+    const doc = "- [ ] item";
+    const s = state(doc, doc.length);
+    const replaced = s.update({
+      changes: { from: 0, to: 2, insert: "1. " },
+      selection: { anchor: 3 },
+      userEvent: "input.type",
+    }).state;
+    expect(replaced.doc.toString()).toBe("1. [ ] item");
+    expect(tasksIn(replaced)).toBe(1);
   });
 });
