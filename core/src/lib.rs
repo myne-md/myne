@@ -99,6 +99,9 @@ pub fn effective_auto_lock_secs(prefs_value: Option<u32>) -> u32 {
 
 pub mod atomic_write;
 pub mod attachment_nonce;
+/// The one canonical folder key and the one equal-or-nested folder test, shared
+/// by the `ai_excluded_folders` (SYNC-14) clamp in every place that applies it.
+pub mod chatml;
 /// The one decryption-free `content_nonce` reader, shared by every blob family
 /// that has one. The generation pair is a required argument, so a
 /// single-generation reader cannot be written by accident (myne-md/myne#638).
@@ -115,8 +118,6 @@ pub mod double_buffer;
 #[cfg(any(test, feature = "test-support"))]
 pub mod double_buffer_fixtures;
 pub mod export_naming;
-/// The one canonical folder key and the one equal-or-nested folder test, shared
-/// by the `ai_excluded_folders` (SYNC-14) clamp in every place that applies it.
 pub mod folder_key;
 pub mod http;
 // The inference seam (myne-md/myne#456): the `Engine` trait, the backend

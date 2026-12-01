@@ -1518,7 +1518,7 @@ const ROSTER = [
     verdict: "absent",
     destination: "undecided",
     reason:
-      "Plugin registration for a surface mobile ships a two-command slice of. 1175 lines against 113, and mobile's is independently written rather than a trimmed copy. myne-md/myne#81 added `vault_indices_notes` to the desktop registration trio and to none of mobile's, deliberately: mobile's slice answers hydrate and persist for its own sidebar and never reads a note list out of the index, so registering it there would be an ACL grant with no caller.",
+      "Plugin registration for a surface mobile ships a two-command slice of. 1174 lines against 113, and mobile's is independently written rather than a trimmed copy. myne-md/myne#81 added `vault_indices_notes` to the desktop registration trio and to none of mobile's, deliberately: mobile's slice answers hydrate and persist for its own sidebar and never reads a note list out of the index, so registering it there would be an ACL grant with no caller.",
   },
   {
     a: "src/lib/agent-run.ts",
