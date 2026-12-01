@@ -155,11 +155,57 @@ pub enum InvalidNoteIdCause {
     WrongVersion,
 }
 
+impl InvalidNoteIdCause {
+    /// The wire-shaped name of this rejection branch.
+    ///
+    /// A `label` rather than letting every caller match the variants itself: the
+    /// mapping has one home, beside the enum it names, so a sixth branch cannot be
+    /// added without the label beside it. Snake case because these names cross to
+    /// the MCP door, where every refusal reason is a wire label
+    /// (myne-md/myne#83: an external caller is now told WHICH invariant its value
+    /// broke, instead of "no such note" for a note that exists).
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::WrongLength => "wrong_length",
+            Self::InvalidChar => "invalid_char",
+            Self::WrongHyphenPosition => "wrong_hyphen_position",
+            Self::ParseFailed => "parse_failed",
+            Self::WrongVersion => "wrong_version",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     // ---- new_v7 + Display + as_uuid ------------------------------------
+
+    #[test]
+    fn every_cause_has_its_own_wire_label() {
+        // Distinct, snake case, and one per branch: the door relays this string to
+        // an external caller, so two branches sharing a label would tell a client
+        // that two different faults are the same fault.
+        let causes = [
+            InvalidNoteIdCause::WrongLength,
+            InvalidNoteIdCause::InvalidChar,
+            InvalidNoteIdCause::WrongHyphenPosition,
+            InvalidNoteIdCause::ParseFailed,
+            InvalidNoteIdCause::WrongVersion,
+        ];
+        let labels: Vec<&str> = causes.iter().map(|c| c.label()).collect();
+        let distinct: std::collections::BTreeSet<&&str> = labels.iter().collect();
+        assert_eq!(distinct.len(), causes.len(), "two branches share a label");
+        for label in labels {
+            assert!(!label.is_empty());
+            assert!(
+                label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+                "{label} is not a wire label"
+            );
+        }
+    }
 
     #[test]
     fn new_v7_produces_v7_uuid() {

@@ -115,6 +115,28 @@ fn every_schema_is_an_object_whose_required_fields_exist() {
 }
 
 #[test]
+fn every_argument_name_is_the_snake_case_name_its_parser_takes() {
+    for tool in catalog() {
+        let name = tool["name"].as_str().unwrap();
+        for property in tool["inputSchema"]["properties"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(property, _)| property)
+        {
+            let mut chars = property.chars();
+            let starts_lower = chars.next().is_some_and(|c| c.is_ascii_lowercase());
+            let rest_is_snake =
+                chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            assert!(
+                starts_lower && rest_is_snake,
+                "{name} advertises `{property}`, which its request parser refuses as malformed"
+            );
+        }
+    }
+}
+
+#[test]
 fn no_tool_names_a_non_vault_capability() {
     for tool in catalog() {
         // The whole serialised tool, not just name and description: a property

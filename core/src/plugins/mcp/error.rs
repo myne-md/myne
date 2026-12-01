@@ -50,6 +50,15 @@ pub enum McpToolError {
     /// the one verb a caller can loop to approximate reading everything.
     #[serde(rename = "empty_query")]
     EmptyQuery,
+    /// The caller's note id is not a note id at all, once its case is normalised.
+    ///
+    /// Separate from [`Self::UnknownNote`] because the two send a caller opposite
+    /// ways: that one says the note is gone, and a model reports missing data to the
+    /// user, while this one names which parser invariant the VALUE broke
+    /// (myne-md/myne#83: an uppercase UUID for an existing note answered
+    /// `unknown_note`, a false statement about the vault).
+    #[serde(rename = "invalid_note_id")]
+    InvalidNoteId { cause: String },
     /// The id is not in the vault index at all.
     #[serde(rename = "unknown_note")]
     UnknownNote { note_id: String },
@@ -75,8 +84,20 @@ pub enum McpToolError {
     /// make unexpressible.
     #[serde(rename = "calendar_window_too_wide")]
     CalendarWindowTooWide { max_days: u32 },
-    /// A calendar window whose bounds the calendar could not read: `from` later
-    /// than `to`, or a bound that is not a date the app parses.
+    /// A calendar bound is not a day that exists: `2026-02-30`, month 13, day 32.
+    ///
+    /// Separate from [`Self::CalendarWindowUnreadable`], which now means only that
+    /// the range is backwards: sharing one reason answered an impossible day with
+    /// "the start has to be on or before the end" when the start already was, so the
+    /// caller edited the wrong argument (myne-md/myne#83). The field is named because
+    /// a bad `from` and a bad `to` are two different edits.
+    #[serde(rename = "invalid_date")]
+    InvalidDate { field: String },
+    /// A calendar window whose bounds read but are ordered backwards.
+    ///
+    /// This is the whole of what it means now: an unreal day is [`Self::InvalidDate`]
+    /// and a window past the calendar's own bound is
+    /// [`Self::CalendarWindowTooWide`].
     ///
     /// Separate from [`Self::VaultUnavailable`] for one reason: that reason tells a
     /// caller to unlock the vault and try again, which is the wrong next action for
@@ -225,11 +246,13 @@ impl McpToolError {
             McpToolError::NoGrant => "no_grant",
             McpToolError::ReapprovalRequired => "reapproval_required",
             McpToolError::EmptyQuery => "empty_query",
+            McpToolError::InvalidNoteId { .. } => "invalid_note_id",
             McpToolError::UnknownNote { .. } => "unknown_note",
             McpToolError::OutOfScopeNote { .. } => "out_of_scope",
             McpToolError::UnknownFile { .. } => "unknown_file",
             McpToolError::OutOfScopeFile { .. } => "out_of_scope_file",
             McpToolError::CalendarWindowTooWide { .. } => "calendar_window_too_wide",
+            McpToolError::InvalidDate { .. } => "invalid_date",
             McpToolError::CalendarWindowUnreadable => "calendar_window_unreadable",
             McpToolError::ViewNotApproved { .. } => "view_not_approved",
             McpToolError::FieldNotWritable { .. } => "field_not_writable",
@@ -279,6 +302,38 @@ impl McpToolError {
                 "The search had no query text: send the words to look for, since an empty search \
                  is a request to Myne to list everything this connection may read."
             }
+            McpToolError::InvalidNoteId { cause } => match cause.as_str() {
+                // One sentence per invariant, because "invalid id" alone leaves a
+                // caller with nothing to change. Each names the shape the value has to
+                // have, and none of them mentions the vault: nothing about the vault is
+                // wrong. One sentence each, per this module's own rule.
+                "wrong_length" => {
+                    "That note id is not 36 characters long, so copy the canonical \
+                     lowercase UUIDv7 a Myne search result reported, hyphens included."
+                }
+                "invalid_char" => {
+                    "That note id holds a character a note id cannot hold, since a Myne \
+                     note id is lowercase letters, digits and hyphens only."
+                }
+                "wrong_hyphen_position" => {
+                    "That note id has its hyphens in the wrong places, where a Myne note \
+                     id puts them after the 8th, 13th, 18th and 23rd characters."
+                }
+                "parse_failed" => {
+                    "That note id has the right shape but is not a UUID, because one of \
+                     its groups holds a character that is not a hexadecimal digit."
+                }
+                "wrong_version" => {
+                    "That note id is a UUID but not version 7, and every Myne note id is \
+                     a UUIDv7 as a search result spells it."
+                }
+                // A cause this build does not know: the caller still learns that the
+                // value, not the vault, is the problem.
+                _ => {
+                    "That note id is not a note id, so copy the value a search result \
+                     returned and change nothing about it."
+                }
+            },
             McpToolError::UnknownNote { .. } => {
                 "No note with that id exists in this vault: call note_search to find the note's \
                  id, then read that id."
@@ -300,10 +355,25 @@ impl McpToolError {
                 "That date range is wider than Myne reads in one call: ask for a shorter \
                  range, at most a year at a time."
             }
+            McpToolError::InvalidDate { field } => match field.as_str() {
+                "from" => {
+                    "The `from` date is not a day that exists, so send a real calendar day as \
+                     YYYY-MM-DD and leave the vault alone, since nothing about Myne is wrong."
+                }
+                "to" => {
+                    "The `to` date is not a day that exists, so send a real calendar day as \
+                     YYYY-MM-DD and leave the vault alone, since nothing about Myne is wrong."
+                }
+                // A field name this build does not know still names the fault: one of the
+                // two bounds is not a day.
+                _ => {
+                    "One of the two dates is not a day that exists, so send real calendar \
+                     days as YYYY-MM-DD and leave the vault alone."
+                }
+            },
             McpToolError::CalendarWindowUnreadable => {
-                "That date range could not be read: the start has to be on or before the end, \
-                 both as dates, and nothing about the vault is wrong, so unlocking Myne will \
-                 not help."
+                "That date range is backwards, so the start has to be on or before the end, \
+                 and nothing about Myne is wrong because both dates are real days."
             }
             McpToolError::OutOfScopeFolder { .. } => {
                 "That folder is one the user left out of this connection's approval: ask the user \
@@ -448,6 +518,9 @@ mod tests {
             McpToolError::UnknownNote {
                 note_id: "n".into(),
             },
+            McpToolError::InvalidNoteId {
+                cause: "wrong_length".into(),
+            },
             McpToolError::OutOfScopeNote {
                 note_id: "n".into(),
             },
@@ -458,6 +531,9 @@ mod tests {
                 attachment_id: "aa".into(),
             },
             McpToolError::CalendarWindowTooWide { max_days: 366 },
+            McpToolError::InvalidDate {
+                field: "from".into(),
+            },
             McpToolError::CalendarWindowUnreadable,
             McpToolError::ViewNotApproved {
                 view_id: "v1".into(),
@@ -513,7 +589,7 @@ mod tests {
         // unchecked.
         assert_eq!(
             all().len(),
-            30,
+            32,
             "the roster and the enum disagree: add the new variant to both"
         );
         let mut reasons: Vec<&str> = all().iter().map(McpToolError::reason).collect();
