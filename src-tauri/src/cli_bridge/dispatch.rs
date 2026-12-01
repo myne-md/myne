@@ -968,6 +968,9 @@ mod app_seam {
                     hooks: hooks.inner(),
                     registry: registry.inner(),
                     io: &io,
+                    // The APP's version, not core's: this is the field a client
+                    // compares against its helper's own.
+                    app_version: env!("CARGO_PKG_VERSION"),
                 },
                 WireCall {
                     connection: &request.connection,

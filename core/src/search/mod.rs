@@ -68,8 +68,16 @@ pub struct MatchedIn {
     pub body: bool,
 }
 
+/// How many matched index terms a hit carries.
+///
+/// Bounded because the LAST query term matches by prefix, and a one-letter
+/// prefix can hit a large slice of the index vocabulary inside a single document.
+/// Eight is more than any display or excerpt needs: the excerpt anchors on the
+/// earliest of them, and a count nobody reads is a cost with no benefit.
+pub const MAX_MATCHED_TERMS: usize = 8;
+
 /// A ranked search result: the document id, its display title, the BM25 score,
-/// and which field(s) the query matched in.
+/// which field(s) the query matched in, and WHICH index terms matched.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchHit {
     pub id: String,
@@ -77,6 +85,17 @@ pub struct SearchHit {
     pub score: f32,
     /// Which field(s) the query matched in — drives the UI body-match badge.
     pub matched_in: MatchedIn,
+    /// The index terms that matched THIS document, best contribution first, at
+    /// most [`MAX_MATCHED_TERMS`].
+    ///
+    /// **The ranker's own answer, so nothing downstream has to guess it.** A
+    /// caller that highlights or excerpts a hit used to re-search the note body
+    /// for the raw query string, which fails the moment the query is more than one
+    /// adjacent word or matched through a stem: an excerpt then starts at the top
+    /// of the note and shows no matched term at all (myne-md/myne#83). These are
+    /// posting keys, so a stem or a diacritic-folded form can appear here where
+    /// the document spells something longer; a consumer matches them as prefixes.
+    pub matched_terms: Vec<String>,
 }
 
 /// Engine-agnostic search-index surface. The v0.1 implementation is
@@ -618,25 +637,50 @@ impl SearchIndex for InvertedIndex {
                 // form like "prog" is not a posting key — "programming" is).
                 let mut matched_in = MatchedIn::default();
                 let mut score = 0.0_f32;
+                // Every form that actually contributed, so the hit can say what
+                // matched rather than leaving a consumer to re-derive it.
+                let mut contributed: Vec<(&str, f32)> = Vec::new();
                 for forms in exact_terms {
                     let mut best = 0.0_f32;
                     for f in forms {
-                        best = best.max(self.score_term(f, docid, dl, avgdl, n, &mut matched_in));
+                        let term_score = self.score_term(f, docid, dl, avgdl, n, &mut matched_in);
+                        if term_score > 0.0 {
+                            contributed.push((f.as_str(), term_score));
+                        }
+                        best = best.max(term_score);
                     }
                     score += best;
                 }
                 let mut last_best = 0.0_f32;
                 for t in &last_terms {
-                    last_best =
-                        last_best.max(self.score_term(t, docid, dl, avgdl, n, &mut matched_in));
+                    let term_score = self.score_term(t, docid, dl, avgdl, n, &mut matched_in);
+                    if term_score > 0.0 {
+                        contributed.push((t.as_str(), term_score));
+                    }
+                    last_best = last_best.max(term_score);
                 }
                 score += last_best;
+
+                // Best contribution first, then alphabetically so two equally good
+                // forms on one document rank in a stable order: a hit that named
+                // its terms differently run to run would make an excerpt jump.
+                contributed.sort_by(|a, b| {
+                    b.1.partial_cmp(&a.1)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| a.0.cmp(b.0))
+                });
+                contributed.truncate(MAX_MATCHED_TERMS);
+                let matched_terms: Vec<String> = contributed
+                    .into_iter()
+                    .map(|(term, _)| term.to_string())
+                    .collect();
 
                 SearchHit {
                     id: entry.id.clone(),
                     title: entry.title.clone(),
                     score,
                     matched_in,
+                    matched_terms,
                 }
             })
             .collect();
