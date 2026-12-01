@@ -134,6 +134,13 @@ pub struct SearchHit {
     pub note_id: String,
     /// The retrieval score the existing ranker produced, passed through.
     pub score: f32,
+    /// The index terms the ranker matched on this note, best first.
+    ///
+    /// `#[serde(skip)]` because this is a tool INPUT for the excerpt rather than an
+    /// answer: a caller reads the note id and the score, and index terms are
+    /// intermediate state that would only add noise to the wire (myne-md/myne#83).
+    #[serde(skip)]
+    pub matched_terms: Vec<String>,
 }
 
 /// Reading one note's plaintext body. The host supplies it.
@@ -804,6 +811,7 @@ mod tests {
         SearchHit {
             note_id: id.to_string(),
             score,
+            matched_terms: Vec::new(),
         }
     }
 
