@@ -457,14 +457,14 @@ describe("the approval dialog", () => {
     // choosing happens in the picker's own dialog (hand test 2026-12-01): open it,
     // narrow it, tick, Done.
     fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
-    fireEvent.change(screen.getByTestId("settings.mcp-access-picker-search"), {
+    fireEvent.change(screen.getByTestId("settings.mcp-folder-tree-search"), {
       target: { value: "Private" },
     });
     const leaveOut = screen
-      .getAllByTestId("settings.mcp-access-picker-option")
+      .getAllByTestId("settings.mcp-folder-tree-option")
       .find((node) => node.getAttribute("data-value") === "Private/");
     fireEvent.click(leaveOut!);
-    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-done"));
+    fireEvent.click(screen.getByTestId("settings.mcp-folder-tree-done"));
     fireEvent.click(screen.getByTestId("settings.mcp-tool-note_edit"));
     await waitFor(() =>
       expect(
@@ -539,29 +539,29 @@ describe("the approval dialog", () => {
     const box = await screen.findByTestId("settings.mcp-access-picker");
     expect(box.querySelector('[data-testid="settings.mcp-access-picker-chips"]')).toBeNull();
     fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
-    const dialog = await screen.findByTestId("settings.mcp-access-picker-dialog");
+    // The SAME dialog swaps its content: the step's fields are gone, the tree is
+    // here, and no second card is stacked over the first.
+    expect(screen.queryByTestId("settings.mcp-step-scope")).toBeNull();
+    expect(screen.queryByTestId("settings.mcp-flow-modal-dialog")).toBeNull();
     // The whole tree is there before anything is typed, which is what a bare
     // filter field could not offer.
-    expect(
-      dialog.querySelectorAll('[data-testid="settings.mcp-access-picker-option"]').length,
-    ).toBeGreaterThan(1);
+    expect(screen.getAllByTestId("settings.mcp-folder-tree-option").length).toBeGreaterThan(1);
 
-    fireEvent.change(screen.getByTestId("settings.mcp-access-picker-search"), {
+    fireEvent.change(screen.getByTestId("settings.mcp-folder-tree-search"), {
       target: { value: "Priv" },
     });
     const option = screen
-      .getAllByTestId("settings.mcp-access-picker-option")
+      .getAllByTestId("settings.mcp-folder-tree-option")
       .find((node) => node.getAttribute("data-value") === "Private/");
     expect(option).toBeTruthy();
     fireEvent.click(option!);
-    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-done"));
+    fireEvent.click(screen.getByTestId("settings.mcp-folder-tree-done"));
 
-    // Back on the step: the choice is a chip you can take back, and the dialog is
-    // closed rather than left over the form.
+    // Back on the step, with the choice held as a chip you can take back.
     expect(screen.getByTestId("settings.mcp-access-picker-chip").textContent).toContain(
       "Private",
     );
-    expect(screen.queryByTestId("settings.mcp-access-picker-dialog")).toBeNull();
+    expect(screen.queryByTestId("settings.mcp-folder-tree-results")).toBeNull();
   });
 
   it("puts the tree back when the picker is cancelled", async () => {
@@ -577,10 +577,10 @@ describe("the approval dialog", () => {
 
     fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
     const option = (
-      await screen.findAllByTestId("settings.mcp-access-picker-option")
+      await screen.findAllByTestId("settings.mcp-folder-tree-option")
     ).find((node) => node.getAttribute("data-value") === "Private/");
     fireEvent.click(option!);
-    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-cancel"));
+    fireEvent.click(screen.getByTestId("settings.mcp-folder-tree-cancel"));
 
     // Cancelled means nothing changed: the draft is the dialog's, not the step's.
     expect(screen.queryByTestId("settings.mcp-access-picker-chip")).toBeNull();
@@ -853,11 +853,11 @@ describe("the approval dialog", () => {
     // The picker holds exactly what that grant could read, with the rest of the
     // vault excluded from reads by derivation.
     fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
-    fireEvent.change(screen.getByTestId("settings.mcp-access-picker-search"), {
+    fireEvent.change(screen.getByTestId("settings.mcp-folder-tree-search"), {
       target: { value: "Project" },
     });
     const selected = screen
-      .getAllByTestId("settings.mcp-access-picker-option")
+      .getAllByTestId("settings.mcp-folder-tree-option")
       .filter((node) => node.getAttribute("data-selected") === "true")
       .map((node) => node.getAttribute("data-value"));
     expect(selected).toEqual(["Projects/"]);

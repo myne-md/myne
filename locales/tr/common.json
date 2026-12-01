@@ -3810,7 +3810,8 @@
         "approveAgain": "Yeniden onayla",
         "scopeLineWords": "Adını verdiğiniz klasörlere erişir ve içlerindeki her şeyi değiştirebilir.",
         "selectFolders": "Klasör seç",
-        "editConnection": "Bağlantıyı düzenle"
+        "editConnection": "Bağlantıyı düzenle",
+        "pickerNote": "{{count}} klasör seçildi. Done bunları bu izne uygular."
       },
       "autoApplyLabel": "Önerilen etiketleri otomatik uygula",
       "autoApplyHelper": "Bir notu düzenledikten sonra, oturum başına not başına bir kez, sormadan etiketleri nota yazar. Yalnızca bu cihazda. Yazdıktan sonra notun altında Geri Al bulunur."

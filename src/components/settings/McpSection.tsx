@@ -62,6 +62,7 @@ import { Input } from "../primitives/Input";
 import { copyText } from "../../lib/clipboard";
 import { writeText as clipboardWriteText } from "../../platform/clipboardManager";
 import { FolderScopePicker } from "./FolderScopePicker";
+import { FolderTreePicker } from "./FolderTreePicker";
 import { listFolderPaths } from "../../notes/listFolderPaths";
 import { folderKey } from "../../dialect/folderPath";
 import { ScrollArea } from "../primitives/ScrollArea";
@@ -371,6 +372,10 @@ export function McpSection({
   const [busy, setBusy] = useState(false);
   const [flow, setFlow] = useState<FlowState | null>(null);
   const [preview, setPreview] = useState<McpGrantPreview | null>(null);
+  // The picker is a VIEW of the approval dialog, not a dialog over it: `picking`
+  // swaps the body and the footer, `pickDraft` is what Cancel throws away.
+  const [picking, setPicking] = useState(false);
+  const [pickDraft, setPickDraft] = useState<string[]>([]);
 
 
   const reload = useCallback(() => {
@@ -450,7 +455,11 @@ export function McpSection({
   }, [flow?.step, excludedKey]);
 
   useEffect(() => {
-    if (flow === null) setPreview(null);
+    if (flow === null) {
+      setPreview(null);
+      setPicking(false);
+      setPickDraft([]);
+    }
   }, [flow]);
 
   const pending = view?.writeRequests ?? [];
@@ -737,7 +746,12 @@ export function McpSection({
               ? t("settings.ai.externalAccess.addConnection")
               : t("settings.ai.externalAccess.editConnection")
           }
-          onClose={() => setFlow(null)}
+          // Escape closes the view it is on: the tree goes back to the step, the
+          // step closes the dialog.
+          onClose={() => {
+            if (picking) setPicking(false);
+            else setFlow(null);
+          }}
           labelId="settings-mcp-flow-title"
           width={640}
           // A bleeding body puts the scroll region's edge on the card's, so the
@@ -752,7 +766,7 @@ export function McpSection({
         >
           {/* No strip on a change: the steps it offers are ones this act never
               walks. A different client is a revoke and an add. */}
-          {flow.editing === null ? (
+          {flow.editing === null && !picking ? (
           <div
             // A margin, not extra padding: the band keeps its own inset from the
             // card edge instead of stretching to it (which clipped the border).
@@ -816,6 +830,27 @@ export function McpSection({
 
           ) : null}
 
+          {picking ? (
+            <FolderTreePicker
+              label={
+                flow.wholeVault
+                  ? t("settings.ai.externalAccess.excludeLabel")
+                  : t("settings.ai.externalAccess.accessLabel")
+              }
+              placeholder={t("settings.ai.externalAccess.findFolder")}
+              emptyText={t("settings.ai.externalAccess.noFolderMatches")}
+              options={folderOptions(view?.folders ?? [], folderLabels, t)}
+              draft={pickDraft}
+              onToggle={(value) =>
+                setPickDraft((current) =>
+                  current.includes(value)
+                    ? current.filter((entry) => entry !== value)
+                    : [...current, value],
+                )
+              }
+              testId="settings.mcp-folder-tree"
+            />
+          ) : (
           <ScrollArea
             style={{ maxHeight: "56vh" }}
             // The inset the bleeding body would have supplied. No scroll padding:
@@ -951,9 +986,9 @@ export function McpSection({
               />
 
               <FolderScopePicker
-                // Search-first and inline (hand test 2026-12-01): the modal is
-                // already one scroll region, and a folded box that opened into a
-                // scrolling tree put a second one inside it.
+                // The block states the scope and the way in; the tree is the
+                // dialog's OTHER view, swapped in place (hand test 2026-12-01), so
+                // no second card stacks over this one.
                 label={
                   flow.wholeVault
                     ? t("settings.ai.externalAccess.excludeLabel")
@@ -964,8 +999,11 @@ export function McpSection({
                     ? t("settings.ai.externalAccess.excludeNothing")
                     : scopeLine
                 }
-                placeholder={t("settings.ai.externalAccess.findFolder")}
-                emptyText={t("settings.ai.externalAccess.noFolderMatches")}
+                openLabel={t("settings.ai.externalAccess.selectFolders")}
+                onOpen={() => {
+                  setPickDraft([...flow.access]);
+                  setPicking(true);
+                }}
                 options={folderOptions(view?.folders ?? [], folderLabels, t)}
                 selected={flow.access}
                 onChange={(next) =>
@@ -1025,11 +1063,35 @@ export function McpSection({
             </div>
           )}
           </ScrollArea>
+          )}
 
           {/* Outside the scroll region: as a sticky row inside it, the content
               showed through above and below the band. */}
           <div style={FOOTER_STYLE} data-testid="settings.mcp-flow-actions">
-          {flow.step === 1 ? (
+          {picking ? (
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => setPicking(false)}
+                data-testid="settings.mcp-folder-tree-cancel"
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const chosen = [...pickDraft];
+                  setFlow((current) =>
+                    current === null ? current : { ...current, access: chosen },
+                  );
+                  setPicking(false);
+                }}
+                data-testid="settings.mcp-folder-tree-done"
+              >
+                {t("common.done")}
+              </Button>
+            </>
+          ) : flow.step === 1 ? (
             <Button
               variant="secondary"
               onClick={() => setFlow(null)}
