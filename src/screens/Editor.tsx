@@ -3678,7 +3678,7 @@ function CommandPaletteHost({
       try {
         const prefs = await prefsRead();
         const ids = await noteList();
-        const notes = await loadNoteBatch(ids);
+        const notes = await loadNoteBatch(ids, "editor.period-note");
         const settings = periodSettings(prefs, period);
         // ONE instant, read once, in the DISPLAY timezone (myne#177). It
         // anchors the period AND renders the template's `{{date}}`/`{{time}}`:
@@ -3746,7 +3746,7 @@ function CommandPaletteHost({
   const onOpenRandomNote = useCallback(async () => {
     try {
       const ids = await noteList();
-      const records = await loadNoteBatch(ids);
+      const records = await loadNoteBatch(ids, "editor.random-note");
       let candidates = records
         .filter((r) => r.trashed === null && r.template !== true)
         .map((r) => r.noteUuid);

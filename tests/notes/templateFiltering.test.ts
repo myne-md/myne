@@ -48,25 +48,25 @@ const TS = "2026-06-03T11:00:00Z";
 describe("loadNoteBatch — template field population (value-strict)", () => {
   it("marks a note with canonical template: true as a template", async () => {
     invokeMock.mockResolvedValueOnce([okSlice("a", "template: true\n")]);
-    const [r] = await loadNoteBatch(["a"]);
+    const [r] = await loadNoteBatch(["a"], "test");
     expect(r?.template).toBe(true);
   });
 
   it("leaves a note with template: 1 (non-canonical) an ordinary note", async () => {
     invokeMock.mockResolvedValueOnce([okSlice("b", "template: 1\n")]);
-    const [r] = await loadNoteBatch(["b"]);
+    const [r] = await loadNoteBatch(["b"], "test");
     expect(r?.template).toBe(false);
   });
 
   it("leaves a note with no template: field ordinary", async () => {
     invokeMock.mockResolvedValueOnce([okSlice("c", "title: Foo\n")]);
-    const [r] = await loadNoteBatch(["c"]);
+    const [r] = await loadNoteBatch(["c"], "test");
     expect(r?.template).toBe(false);
   });
 
   it("error-fallback records are ordinary (template false)", async () => {
     invokeMock.mockResolvedValueOnce([{ Err: { kind: "CannotDecrypt" } }]);
-    const [r] = await loadNoteBatch(["d"]);
+    const [r] = await loadNoteBatch(["d"], "test");
     expect(r?.template).toBe(false);
   });
 });

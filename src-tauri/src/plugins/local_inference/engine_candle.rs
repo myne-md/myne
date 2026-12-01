@@ -67,7 +67,7 @@ const MAX_NEW_TOKENS: usize = 512;
 /// a handful of comma-separated words; the 512-token generation cap would let a
 /// model that fails to stop hold the single `compute` lock for the whole budget,
 /// which is exactly what the tag pass is not allowed to do to interactive AI.
-const TAG_MAX_NEW_TOKENS: usize = 64;
+const TAG_MAX_NEW_TOKENS: usize = 28;
 // A tag pass must never be able to hold the single `compute` lock for a
 // chat-sized budget. Checked at COMPILE time so raising it past a quarter of the
 // generation budget is a build failure, not a review catch.
@@ -950,6 +950,11 @@ impl Engine for CandleEngine {
             content: tag_prompt_head(prompt),
         }];
         let tokens = build_chatml_tokens(&mut loaded.tokenizer, TAG_SYSTEM_INSTRUCTION, &messages)?;
+        // myne-md/myne#81: the pass now reports what it COST, so the next tuning is
+        // measured rather than guessed. Counts and durations only, no text: the
+        // prompt tokens are the note body in token form, and the number is all this
+        // line discloses.
+        let prompt_tokens = tokens.len();
         let started = Instant::now();
         // Half three: yield per generated token. The tag budget is short, but
         // "short" is still a Metal-serialized hold an interactive call sits
@@ -958,13 +963,24 @@ impl Engine for CandleEngine {
             should_continue()
         });
         match &out {
-            Ok(s) => tracing::info!(
-                target: "myne::ai",
-                op = "infer_tags",
-                elapsed_ms = started.elapsed().as_millis() as u64,
-                out_chars = s.chars().count(),
-                "tag suggestion complete"
-            ),
+            Ok(s) => {
+                let elapsed_ms = started.elapsed().as_millis() as u64;
+                tracing::info!(
+                    target: "myne::ai",
+                    op = "infer_tags",
+                    elapsed_ms = elapsed_ms,
+                    prompt_tokens = prompt_tokens,
+                    // Prefill and decode are not separable from inside this call
+                    // without stream timestamps, so the line reports the total and
+                    // the ceiling the decode was given. Enough to tell a slow prefill
+                    // (a long prompt) from a slow decode (a starved thread) by
+                    // dividing a pass that hit the token ceiling against one that did
+                    // not, which is the question the parent issue asked.
+                    max_new_tokens = TAG_MAX_NEW_TOKENS,
+                    out_chars = s.chars().count(),
+                    "tag suggestion complete"
+                );
+            }
             Err(e) => tracing::error!(
                 target: "myne::ai",
                 op = "infer_tags",
@@ -1041,6 +1057,16 @@ impl Engine for CandleEngine {
         // `tag.path` is selectable, a download, remove or re-pick changes which
         // bytes `load_tag` would reload, so the cached tag must drop like the
         // others or a stale model answers the next tag pass.
+    }
+
+    fn invalidate_tag_model(&self) {
+        // The idle release (myne-md/myne#81): only the tag model. Same compute
+        // lock as `invalidate_models` above, for the same reason: a pass that is
+        // running finishes first, and the next pass reloads. It is deliberately NOT
+        // the whole set: releasing the chat model on a tag model's idle timer would
+        // cost a reload the user never asked for.
+        let _compute = self.compute.lock().unwrap_or_else(|p| p.into_inner());
+        *self.tag.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
 }
 

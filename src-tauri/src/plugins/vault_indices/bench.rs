@@ -142,6 +142,7 @@ fn build(n: usize) -> VaultIndicesState {
                 live: true,
                 grantable: true,
                 template: false,
+                ..NoteRecord::default()
             },
         );
     }

@@ -3569,7 +3569,7 @@
       "moveUp": "Yukarı taşı"
     },
     "ai": {
-      "autoTagHelper": "Yazmayı duraklattığınızda, cihazınızdaki küçük bir model notu okur ve üstünde etiket önerir. Bir öneri kabul edene kadar hiçbir şey eklenmez, alttaki satırı açmadıkça.",
+      "autoTagHelper": "Yazmayı duraklattığınızda, cihazınızdaki küçük bir model notu okur ve üstünde etiket önerir; her düzenleme oturumunda en fazla bir kez. Bir öneri kabul edene kadar hiçbir şey eklenmez, alttaki satırı açmadıkça.",
       "autoTagLabel": "Etiketleri otomatik öner",
       "autoTagUnavailable": "Henüz etiket modeli kurulu değil. Kurulduğunda Ayarlar, Yapay zeka bölümünden anahtarı açın.",
       "consent": {

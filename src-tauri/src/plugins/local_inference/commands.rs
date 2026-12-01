@@ -885,9 +885,15 @@ pub async fn suggest_tags<R: Runtime>(
         folder_of(&body)
     };
 
-    suggest_tags_with_engine(
-        // Ambient (SYNC-14): the tag pass fires on save, not on a user's ask.
-        engine_state.engine_for(RequestClass::Ambient)?,
+    let engine = engine_state.engine_for(RequestClass::Ambient)?;
+    // myne-md/myne#81: a pass holds the tag model for its whole duration, and the
+    // idle release is not allowed to drop it underneath. The pair below is what
+    // tells the release whether a pass is running; the timer scheduling after it
+    // is what releases the ~870 MB once nobody has tagged anything for ten
+    // minutes. Both are cheap and neither can fail.
+    let pass = engine_state.tag_pass_started(host_now_ms(&app));
+    let result = suggest_tags_with_engine(
+        engine,
         (*priority).clone(),
         tag_gate(
             prefs.ai_enabled,
@@ -897,7 +903,54 @@ pub async fn suggest_tags<R: Runtime>(
         ),
         prompt,
     )
-    .await
+    .await;
+    pass.finish(host_now_ms(&app));
+    schedule_tag_model_idle_release(&app);
+    result
+}
+
+/// How long the tag model may sit unused before it is released (myne-md/myne#81).
+///
+/// Ten minutes: long enough that a writing session with pauses never pays the
+/// ~5.8 s reload, short enough that an app left open while the person reads gives
+/// the memory back. The reload is paid inside a background pass, never in front of
+/// the user's keystroke.
+const TAG_MODEL_IDLE_MS: u64 = 600_000;
+
+/// Read the process-monotonic millisecond clock through the host seam. The idle
+/// bookkeeping is a `u64` from here rather than a std `Instant` read inside the
+/// core crate, because that crate compiles for wasm32 where `Instant::now()`
+/// panics, and `scripts/check-core-task-seam.mjs` refuses a direct read there.
+fn host_now_ms<R: Runtime>(app: &AppHandle<R>) -> u64 {
+    myne_core::host::HostCtx::monotonic_millis(&myne_core::host::tauri_host::TauriHost::new(
+        app.clone(),
+    ))
+}
+
+/// Schedule the release that runs ten minutes after a pass. Each pass schedules
+/// its own, and the release re-checks both "is a pass running" and "has a newer
+/// pass happened since", so a session that keeps tagging never trips it and the
+/// last one to go quiet is the one that fires.
+fn schedule_tag_model_idle_release<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(TAG_MODEL_IDLE_MS)).await;
+        let Some(state) = app.try_state::<LocalInferenceState>() else {
+            return;
+        };
+        let released = state.drop_tag_model_if_idle(
+            myne_core::host::HostCtx::monotonic_millis(
+                &myne_core::host::tauri_host::TauriHost::new(app.clone()),
+            ),
+            TAG_MODEL_IDLE_MS,
+        );
+        tracing::info!(
+            stage = "tag_model_idle_release",
+            released,
+            idle_seconds = TAG_MODEL_IDLE_MS / 1000,
+            "tag model idle release"
+        );
+    });
 }
 
 /// Testable core of [`suggest_tags`]: honour the gate, then run the tag pass

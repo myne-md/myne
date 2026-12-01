@@ -12,6 +12,7 @@ import { clearAgentForLock } from "../notes/agent/agentStore";
 import { clearBulkUndoForLock } from "../notes/views/bulkUndoJournal";
 import { clearAwareness } from "../notes/collab/awarenessStore";
 import { clearChat } from "../notes/ai/chatStore";
+import { clearVaultMetadataMemos } from "../notes/vaultMetadataCache";
 import { clearComposerSeed } from "../notes/ai/composerSeed";
 import { clearChatPersistForLock } from "../notes/ai/chatPersist";
 import { resetScrollMemory } from "../notes/scrollMemory";
@@ -105,6 +106,13 @@ export async function lockVault(): Promise<void> {
   // session comes through here. `design-notes/ai/0276` rests its
   // no-new-blob-family argument on the transcript not outliving the session.
   teardownStep("clearChat", () => clearChat());
+  // The note-metadata memos (myne-md/myne#81): the titles and folder paths the
+  // vault index answers with, the folder-path derivation and the tag tree. They
+  // are plaintext-derived RAM keyed on the index revision, and a revision key is
+  // not a lifetime: dropping the references HERE is what makes "locking means the
+  // titles are gone" true rather than "unreachable by key". Same leg and same
+  // reason as every call above, and the threat model records it.
+  teardownStep("clearVaultMetadataMemos", () => clearVaultMetadataMemos());
   // The home chat bar's one-shot hand-off, on the same leg: whatever the user
   // typed there and did not send is their text, in a module global that no lock
   // path reloads the WebView to clear.

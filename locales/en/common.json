@@ -2704,7 +2704,7 @@
       "moveUp": "Move up"
     },
     "ai": {
-      "autoTagHelper": "When you pause typing, a small model on your device reads the note and suggests tags at the top of it. Nothing is added until you accept a suggestion, unless you turn on the row below.",
+      "autoTagHelper": "When you pause typing, a small model on your device reads the note and suggests tags at the top of it, once per editing session. Nothing is added until you accept a suggestion, unless you turn on the row below.",
       "historyBudgetInline": "How much of the recent conversation each request carries, in characters.",
       "historyBudgetHelper": "Leave empty for the default. A larger number lets the AI follow longer conversations and sends more of them: with a provider that is not on this device, that is more of your text leaving it, on every step of a run.",
       "historyBudgetLabel": "Conversation carried into each request",

@@ -60,16 +60,29 @@ use super::title_extract::resolve_note_title;
 // otherwise-silent cross-module length coupling.
 const _: () = assert!(VAULT_META_ACCOUNT_HASH_LEN == protocol::SEARCH_BLOB_ACCOUNT_HASH_LEN);
 
-/// Periodic flush cadence while a vault is Unlocked. The idle auto-lock
-/// (Task 8) SKIPS persist, so the blob is routinely a few minutes stale;
-/// this bounds how much the next unlock must reconcile (a hard quit / crash
-/// loses at most this much incremental indexing — the next unlock
-/// reconciles the delta regardless, so it is never data loss).
+/// Periodic flush cadence while a vault is Unlocked. The idle auto-lock (Task 8)
+/// SKIPS persist, so the blob is routinely a few minutes stale; this bounds how
+/// much the next unlock must reconcile (a hard quit / crash loses at most this
+/// much incremental indexing, and the next unlock reconciles the delta anyway, so
+/// it is never data loss).
 ///
-/// **PLACEHOLDER — 2 minutes.** Final cadence is a perf tuning owned by the
-/// Task 9 benchmark (blob-write cost at 10k notes); the constant lives in
-/// code, mirroring the `auto_lock` placeholder-constant discipline.
-const FLUSH_INTERVAL: Duration = Duration::from_secs(120);
+/// **The MEASURED value, myne-md/myne#81.** The dirty gate in front means an
+/// unchanged vault writes nothing, so the only cost per tick is the write itself,
+/// and `core::search::bench::engine_budget_report` prices it:
+///
+/// ```text
+/// cargo test -p myne-core --release --lib search::bench \
+///   -- --ignored --nocapture --test-threads=1
+/// ```
+///
+/// On this host at 10_000 notes the report reads `blob-encode: 87ms`. Add the AEAD
+/// pass and the ~10 MB write of the same blob and one flush is roughly 0.15 s of
+/// work, so a 30 s tick spends about 0.5% of one core to bound the crash window at
+/// half a minute, and a 50_000-note vault about 2.5%. That is the trade this number
+/// is: it was 120 s when every tick ALSO paid an undirty-gated reindex, which is
+/// the CPU the issue opened with; with the gate, the cheaper tick buys a shorter
+/// window instead of saving time nobody was spending.
+const FLUSH_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Re-exported from `myne-core`: the two `_with_dir` cores moved there
 /// (phase3-web-client tasks 14 + 83) and their error type moved with them, so
@@ -423,11 +436,16 @@ pub async fn persist_search_index<R: Runtime>(app: &AppHandle<R>, state: &VaultR
     else {
         return;
     };
-    if let Err(e) = persist_search_index_with_dir(&vault_dir, state, search.inner()).await {
-        tracing::warn!(
+    // myne-md/myne#81: the revision this write is about to cover. Read BEFORE the
+    // encode, so a mutation that lands mid-write leaves the state dirty and the
+    // next flush picks it up instead of assuming it was included.
+    let revision = search.revision();
+    match persist_search_index_with_dir(&vault_dir, state, search.inner()).await {
+        Ok(()) => search.mark_persisted(revision),
+        Err(e) => tracing::warn!(
             event = "search_index_persist_skipped",
             reason = sync_error_kind(&e),
-        );
+        ),
     }
 }
 
@@ -463,6 +481,16 @@ pub fn spawn_periodic_flush_timer<R: Runtime>(app: AppHandle<R>) {
                 continue;
             };
             if matches!(state.slot_kind_active().await, SlotKind::Unlocked) {
+                // myne-md/myne#81: a flush with nothing behind it writes nothing.
+                // The timer used to re-encode and rewrite the whole blob every two
+                // minutes on a vault nobody had touched (679 KB per write at 374
+                // notes, and the encode cost grows with the index).
+                let Some(search) = app.try_state::<SearchIndexState>() else {
+                    continue;
+                };
+                if search.is_clean() {
+                    continue;
+                }
                 persist_search_index(&app, state.inner()).await;
             }
         }
