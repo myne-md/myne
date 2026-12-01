@@ -394,6 +394,18 @@ describe("FolderRow — visual extras", () => {
     const { container } = renderRow();
     expect(container.querySelector("[data-color-slot]")).toBeNull();
   });
+
+  it("keeps the wash through a hover, the way a note row does", () => {
+    // The same owner report on the note rows (2026-12-01): a shorthand fill
+    // resets the wash layer and React never writes the unchanged image back.
+    renderRow({ colorSlot: "amber" });
+    const row = screen.getByTestId("notes.folder-row");
+    expect(row.style.backgroundImage).toContain("color-mix(");
+    fireEvent.mouseEnter(row);
+    expect(row.style.backgroundImage).toContain("color-mix(");
+    fireEvent.mouseLeave(row);
+    expect(row.style.backgroundImage).toContain("color-mix(");
+  });
 });
 
 // ── myne#281: a folder drag gets the same three zones a note drag has ───────

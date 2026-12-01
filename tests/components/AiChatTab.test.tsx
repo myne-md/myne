@@ -522,8 +522,10 @@ describe("AiChatTab: a turn's words can be copied (myne-md/myne#848)", () => {
       },
     });
     render(<AiChatTab />);
-    const diff = await screen.findByTestId("ai.turn-diff");
-    const turn = diff.closest('[data-testid="ai.turn"]') as HTMLElement;
+    // The turn's own record stands in for the card here, so it is what proves
+    // the turn rendered at all.
+    const record = await screen.findByTestId("ai.proposal-diff-body");
+    const turn = record.closest('[data-testid="ai.turn"]') as HTMLElement;
     expect(within(turn).queryByTestId("ai.turn-copy")).toBeNull();
   });
 });
@@ -857,11 +859,13 @@ describe("AiChatTab: the agent run is a turn in the same transcript", () => {
     );
   });
 
-  // myne-md/myne#741. The inline Before/After blocks are gone; a settled turn
-  // carries a diff icon that opens one read-only modal. Read-only still: a
-  // frozen proposal may quote a note that has since changed, so NOTHING in the
-  // modal may write: no insert control, no apply button.
-  it("opens a settled run's frozen proposal inline, under its own turn", () => {
+  // myne-md/myne#741, then the hand test of 2026-12-01: the inline Before/After
+  // blocks are gone, and so is the diff icon the turn header used to carry. What
+  // is left is one surface for a run's changes — the review card's row chevrons
+  // while the card is there, and this record where the card cannot render.
+  // Read-only still: a frozen proposal may quote a note that has since changed,
+  // so NOTHING in the record may write.
+  it("shows a settled run's frozen proposal inline, under its own turn", () => {
     sendAgentTurn("tidy the headings", "Projects");
     settleAgentTurn({
       ...SUMMARY,
@@ -871,13 +875,6 @@ describe("AiChatTab: the agent run is a turn in the same transcript", () => {
       },
     });
     render(<AiChatTab />);
-
-    // Collapsed at rest: a settled proposal is a record, not a decision.
-    expect(screen.queryByTestId("ai.proposal-diff-body")).toBeNull();
-    const trigger = screen.getByTestId("ai.turn-diff");
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
 
     const body = screen.getByTestId("ai.proposal-diff-body");
     expect(body.textContent).toContain("old words");
@@ -897,6 +894,8 @@ describe("AiChatTab: the agent run is a turn in the same transcript", () => {
     // alone would pass even if a write control were added.
     expect(body.querySelectorAll("button").length).toBe(0);
     expect(screen.queryByTestId("ai.insert-turn")).toBeNull();
+    // One way in, not two: the header control that opened the same diff is gone.
+    expect(screen.queryByTestId("ai.turn-diff")).toBeNull();
   });
 
   it("renders no diff icon for a run that proposed nothing", () => {
