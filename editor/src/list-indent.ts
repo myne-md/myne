@@ -42,6 +42,7 @@ import { indentLess, indentMore } from "@codemirror/commands";
 import {
   EditorSelection,
   EditorState,
+  Transaction,
   type Extension,
   type StateCommand,
 } from "@codemirror/state";
@@ -330,4 +331,49 @@ export const floorCaretInsideListItems: Extension = EditorState.transactionFilte
       },
     ];
   },
+);
+
+/** A character typed in FRONT of a list marker lands in the item's text instead,
+ *  so the line keeps parsing and the todo keeps its checkbox (myne-md/myne#94).
+ *
+ *  The caret may legally be there: `decorations/task-list.ts` lifts the raw
+ *  `- [ ] ` while the caret is inside it (myne#563), and that is how the marker
+ *  is edited as text. So the guarantee is what a keystroke does, not where the
+ *  caret rests, which is what #1064 and #1085 each tried. USER input only: a
+ *  remote edit or a command must land where it says, and whitespace stays put
+ *  because that is how a line is indented by hand.
+ *
+ *  Rebuilt rather than amended, because the caret has to move with the text. */
+function redirectInsertionOutOfMarker(tr: Transaction): Transaction {
+  const event = tr.annotation(Transaction.userEvent) ?? "";
+  if (!event.startsWith("input.")) return tr;
+  if (!tr.startState.selection.main.empty) return tr; // replacing a selected marker is deliberate
+
+  let at: number | null = null;
+  let text = "";
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    if (at !== null || fromA !== toA) {
+      at = null; // more than one change, or not a pure insertion
+      return;
+    }
+    at = fromA;
+    text = inserted.toString();
+  });
+  if (at === null || text.trim() === "") return tr;
+
+  const line = tr.startState.doc.lineAt(at);
+  const content = line.from + itemContentColumn(line.text);
+  if (at >= content) return tr; // already inside the item, the ordinary case
+
+  return tr.startState.update({
+    changes: { from: content, insert: text },
+    selection: { anchor: content + text.length },
+    userEvent: event,
+    scrollIntoView: tr.scrollIntoView,
+  });
+}
+
+// Bound AFTER `floorCaretInsideListItems`, which leaves a caret's arrival alone.
+export const keepTypedTextInsideListItems: Extension = EditorState.transactionFilter.of(
+  redirectInsertionOutOfMarker,
 );
