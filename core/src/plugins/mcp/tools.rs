@@ -60,6 +60,23 @@ pub const DEFAULT_SEARCH_LIMIT: usize = 20;
 /// of a search stays bounded by something the host chose.
 pub const MAX_SEARCH_LIMIT: usize = 50;
 
+/// The most rows one LIST verb returns when the caller does not ask for a number.
+pub const DEFAULT_LIST_LIMIT: usize = 100;
+
+/// The most rows one list verb returns however large a `limit` it is asked for.
+///
+/// Sized from the calendar's own window rather than from taste: a daily series over
+/// the 366 days a calendar call may span is 366 rows, and a cap below that would cut
+/// a legitimate answer. Rounded up so a mixed set of series inside that window still
+/// arrives in one call. Above it, the answer is truncated and says so
+/// (myne-md/myne#83).
+///
+/// **A cap, not a page.** There is no cursor: MCP pagination covers the protocol's
+/// own list methods, not tool results, and a cursor over a vault that changes
+/// between calls would need its own rules for duplicates and skips. Adding cursors
+/// later stays additive; removing them would not, so this keeps that door open.
+pub const MAX_LIST_LIMIT: usize = 500;
+
 /// Byte cap on one search excerpt.
 ///
 /// Counted in BYTES, not characters, so the bound holds for a note written in a
@@ -250,12 +267,22 @@ pub struct ViewRow {
 }
 
 /// `attachment_list`'s arguments.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AttachmentListRequest {
     /// Narrow the listing to one folder. Must be inside the resolved scope.
     #[serde(default)]
     pub folder: Option<String>,
+    /// Narrow the listing to files whose name contains this text, case-insensitive.
+    ///
+    /// The narrowing a caller actually wants ("find the file"), rather than the
+    /// paging it would otherwise need: a filename filter answers the question a
+    /// catalogue walk only approaches, and it costs no vault read at all.
+    #[serde(default)]
+    pub name_contains: Option<String>,
+    /// Maximum rows to return, clamped to `1..=`[`MAX_LIST_LIMIT`].
+    #[serde(default)]
+    pub limit: Option<usize>,
 }
 
 /// `attachment_read`'s arguments.
@@ -267,13 +294,20 @@ pub struct AttachmentReadRequest {
 }
 
 /// `calendar_read`'s arguments.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CalendarReadRequest {
     /// First day of the window, `YYYY-MM-DD`.
     pub from: String,
     /// Last day of the window, inclusive.
     pub to: String,
+    /// Maximum rows to return, clamped to `1..=`[`MAX_LIST_LIMIT`].
+    ///
+    /// A recurring series turns one note into one row per occurrence, so a window
+    /// can hold far more rows than it holds notes. The `limit` is what keeps that
+    /// from becoming a response the helper's frame refuses (myne-md/myne#83).
+    #[serde(default)]
+    pub limit: Option<usize>,
 }
 
 /// `note_search`'s arguments.
@@ -310,6 +344,14 @@ pub struct SearchRow {
     /// note. The RAW value rather than a canonical key, because it is what the
     /// user sees and what a later `folder` argument would be written as.
     pub folder: Option<String>,
+    /// The same folder as the key `vault_list` reports: lowercase, canonical, or
+    /// `None` for the vault root.
+    ///
+    /// Both spellings are served because they answer different questions. `folder`
+    /// is what to write back, and `folderKey` is what to COMPARE: a client that
+    /// matched the raw value against a `vault_list` key saw one folder as two,
+    /// because the two tools spelled the same folder differently (myne-md/myne#83).
+    pub folder_key: Option<String>,
     /// A bounded, single-line window of the note's text. Never the whole note
     /// when the note is longer than [`MAX_EXCERPT_BYTES`].
     pub excerpt: String,
@@ -349,6 +391,115 @@ pub struct VaultState {
     /// folder). They exclude nothing and are reported so a caller can tell a
     /// vault that grew from a grant that went stale.
     pub stale_exclusion_count: usize,
+    /// Whether this connection may write nowhere.
+    ///
+    /// The question a client used to be unable to answer without attempting a
+    /// write and being refused. True when the write list is empty, when every
+    /// folder it names has since been excluded, or when the grant needs
+    /// re-approval, because all three mean the same thing to a caller: do not try.
+    pub read_only: bool,
+    /// How many folders it may write in right now.
+    ///
+    /// A COUNT and never the names: the write list is the user's own text, and a
+    /// caller that needs a folder name has the one it is about to write to.
+    pub write_folder_count: usize,
+    /// The verbs the user switched off for this connection.
+    ///
+    /// Verb names rather than folder paths, and already public: the switch bank is
+    /// the user's own setting, and a caller that knows its verbs can avoid a
+    /// refusal it would otherwise provoke one call at a time.
+    pub disabled_verbs: Vec<String>,
+    /// The version of the application answering this call.
+    ///
+    /// Reported so a helper older than the app is visible rather than silent: the
+    /// tool list and the descriptions are compiled into the helper, while the
+    /// authority lives in the app, so a stale helper describes a surface the app may
+    /// no longer have (`mcp/src/server.rs` reports the helper's own version in
+    /// `serverInfo`). Compare the two; a mismatch means the client should restart the
+    /// helper (myne-md/myne#83, myne-md/myne#85).
+    pub app_version: String,
+}
+
+/// One bounded answer from a list verb.
+///
+/// The same three fields for every list verb, because a caller that learns "this was
+/// cut, and there were N" once should not learn it per verb. `totalCount` is exact
+/// for the two list verbs and a floor for `note_search`, which counts what its
+/// bounded over-fetch reached (myne-md/myne#83).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page<T> {
+    /// The rows this answer carries.
+    pub items: Vec<T>,
+    /// Whether rows were left out by the cap or by the read budget.
+    pub truncated: bool,
+    /// How many rows were available to this call before it was cut.
+    pub total_count: usize,
+}
+
+/// A page reads as its rows.
+///
+/// The two flags QUALIFY the items rather than standing beside them, so `page.len()`
+/// and `page[0]` mean what a caller expects and the flags are reached for only when
+/// they matter. `items` stays public for construction.
+impl<T> std::ops::Deref for Page<T> {
+    type Target = [T];
+
+    fn deref(&self) -> &Self::Target {
+        &self.items
+    }
+}
+
+impl<T> Page<T> {
+    /// A page of `items` cut to `limit`, saying whether it was.
+    fn bounded(mut items: Vec<T>, limit: usize) -> Self {
+        let total_count = items.len();
+        let truncated = total_count > limit;
+        items.truncate(limit);
+        Self {
+            items,
+            truncated,
+            total_count,
+        }
+    }
+
+    /// The same page narrowed to the read budget that is left.
+    ///
+    /// The budget is spent AFTER a call has run, so the pre-call check could only
+    /// ask "is anything left" and a single call could overshoot whatever remained.
+    /// Narrowing the answer instead makes the stated cap true: a call never takes
+    /// more than what was left, and it says it was cut for that reason through the
+    /// same flag the cap uses (myne-md/myne#83, myne-md/myne#1052).
+    fn within_budget(mut self, allowed: u32) -> Self {
+        let allowed = allowed as usize;
+        if self.items.len() > allowed {
+            self.items.truncate(allowed);
+            self.truncated = true;
+        }
+        self
+    }
+}
+
+/// Apply what is left of the read budget to a page.
+///
+/// A free function rather than a method because the caller is the one that knows
+/// the remaining budget: the verbs are pure over their source, and teaching each of
+/// them about a ledger would give the ledger three call sites instead of one.
+fn narrow<T>(page: Page<T>, left: Option<u32>) -> Page<T> {
+    match left {
+        Some(left) => page.within_budget(left),
+        None => page,
+    }
+}
+
+/// One clamp for every list verb.
+///
+/// `limit` is clamped INTO the verb's range rather than refused, so a caller that
+/// asks for 10 000 gets the verb's maximum and a `truncated` flag instead of an
+/// error it cannot act on. One helper rather than one per verb: the range is the
+/// only thing that differs, and a second clamp is a second chance to be wrong.
+fn clamped_limit(requested: Option<usize>, default: usize, maximum: usize) -> usize {
+    requested.unwrap_or(default).clamp(1, maximum)
 }
 
 /// Tool 1: search inside the scope.
@@ -360,7 +511,7 @@ pub async fn note_search(
     scope: &ConnectionScope,
     request: NoteSearchRequest,
     source: &dyn McpNoteSource,
-) -> Result<Vec<SearchRow>, McpToolError> {
+) -> Result<Page<SearchRow>, McpToolError> {
     scope.require_granted()?;
     let query = request.query.trim();
     if query.is_empty() {
@@ -378,10 +529,7 @@ pub async fn note_search(
         }
     }
     let narrow = request.folder.as_deref().map(canonical_folder);
-    let limit = request
-        .limit
-        .unwrap_or(DEFAULT_SEARCH_LIMIT)
-        .clamp(1, MAX_SEARCH_LIMIT);
+    let limit = clamped_limit(request.limit, DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT);
 
     let records = source.records().await?;
     // Over-fetch so the clamp does not turn `limit` into a ceiling nobody
@@ -389,7 +537,13 @@ pub async fn note_search(
     // clamp below is what bounds the result, not this number.
     let ranked = source.search(query, limit.saturating_mul(4)).await?;
 
-    let mut out = Vec::new();
+    // Two passes over the ranked set, and the split is what makes `totalCount` both
+    // honest and cheap. The first pass answers "does this hit qualify" from the
+    // record map and the scope, which costs a lookup; the second reads bodies and
+    // builds rows, which costs a decryption. So the count of matches is exact for
+    // everything up to the over-fetch, while only the rows actually returned pay for
+    // an excerpt.
+    let mut qualifying: Vec<(SearchHit, NoteFacts)> = Vec::new();
     for hit in ranked {
         // Fail closed on an id neither the snapshot nor the note itself can
         // place: an id with no known folder cannot be proven inside the scope, so
@@ -399,6 +553,8 @@ pub async fn note_search(
         // Dropped rather than propagated, like a note deleted mid-search: a note whose
         // own bytes cannot be read is not a row. A lock cannot hide here — `records()`
         // above has already failed the call if the vault is shut.
+        // Dropped rather than propagated, like a note deleted mid-search: a note
+        // whose own bytes cannot be read is not a row.
         let Some(facts) = facts_for(&records, source, &hit.note_id)
             .await
             .unwrap_or(None)
@@ -424,6 +580,16 @@ pub async fn note_search(
                 continue;
             }
         }
+        qualifying.push((hit, facts));
+    }
+
+    let mut rows = Vec::with_capacity(qualifying.len().min(limit));
+    let mut taken = 0usize;
+    for (hit, facts) in &qualifying {
+        if rows.len() == limit {
+            break;
+        }
+        taken += 1;
         let body = match source.read_body(&hit.note_id).await {
             Ok(body) => body,
             // Deleted between the snapshot and the read: drop the hit rather
@@ -431,17 +597,23 @@ pub async fn note_search(
             Err(McpToolError::UnknownNote { .. }) => continue,
             Err(other) => return Err(other),
         };
-        out.push(SearchRow {
-            note_id: hit.note_id,
+        rows.push(SearchRow {
+            note_id: hit.note_id.clone(),
             title: facts.title.clone(),
             folder: facts.folder.clone(),
-            excerpt: excerpt(&body, query),
+            folder_key: Some(facts.folder_key()).filter(|key| !key.is_empty()),
+            excerpt: excerpt(&body, &hit.matched_terms),
         });
-        if out.len() == limit {
-            break;
-        }
     }
-    Ok(out)
+    // A hit whose body vanished mid-search is in neither count: it is not a row and
+    // it is not available, so the total stays a statement about this answer.
+    let total_count = rows.len() + qualifying.len().saturating_sub(taken);
+    let truncated = qualifying.len() > taken;
+    Ok(Page {
+        items: rows,
+        truncated,
+        total_count,
+    })
 }
 
 /// Tool 2: read one note in full, if it is in scope.
@@ -458,12 +630,10 @@ pub async fn note_read(
     source: &dyn McpNoteSource,
 ) -> Result<ReadNote, McpToolError> {
     scope.require_granted()?;
-    let note_id = request.note_id.trim();
-    if note_id.is_empty() {
-        return Err(McpToolError::UnknownNote {
-            note_id: String::new(),
-        });
-    }
+    // Already canonical: `call_tool` normalised and validated every by-id argument
+    // before the vault was touched, so an id that is not a note id never reaches
+    // this function and no empty string is answered as a missing note.
+    let note_id = request.note_id.as_str();
     let records = source.records().await?;
     // The index first, the note itself second: a note written outside the editor
     // (by this door, by `myne new`, by a sync pull) is on disk before the
@@ -519,7 +689,7 @@ pub async fn attachment_list(
     scope: &ConnectionScope,
     request: AttachmentListRequest,
     source: &dyn McpNoteSource,
-) -> Result<Vec<FileRow>, McpToolError> {
+) -> Result<Page<FileRow>, McpToolError> {
     scope.require_granted()?;
     let narrow = match request.folder.as_deref() {
         None => None,
@@ -533,7 +703,16 @@ pub async fn attachment_list(
             Some(key)
         }
     };
-    Ok(source
+    // Case-insensitive so a caller does not have to guess how a file was named, and
+    // an empty or whitespace-only filter narrows nothing rather than matching only
+    // unnamed files.
+    let wanted = request
+        .name_contains
+        .as_deref()
+        .map(|needle| needle.trim().to_lowercase())
+        .filter(|needle| !needle.is_empty());
+    let limit = clamped_limit(request.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
+    let rows: Vec<FileRow> = source
         .files()
         .await?
         .into_iter()
@@ -541,7 +720,15 @@ pub async fn attachment_list(
             let key = canonical_folder(file.folder.as_deref().unwrap_or(""));
             scope.covers_key(&key) && narrow.as_ref().is_none_or(|want| &key == want)
         })
-        .collect())
+        .filter(|file| {
+            wanted.as_ref().is_none_or(|needle| {
+                file.filename
+                    .as_deref()
+                    .is_some_and(|name| name.to_lowercase().contains(needle))
+            })
+        })
+        .collect();
+    Ok(Page::bounded(rows, limit))
 }
 
 /// `attachment_read`: one file's extracted text, clamped before the read.
@@ -580,18 +767,31 @@ pub async fn calendar_read(
     scope: &ConnectionScope,
     request: CalendarReadRequest,
     source: &dyn McpNoteSource,
-) -> Result<Vec<CalendarRow>, McpToolError> {
+) -> Result<Page<CalendarRow>, McpToolError> {
     scope.require_granted()?;
+    // The caller's own two bounds are answered BEFORE the window is read, so an
+    // impossible day is named as a date rather than reported as a wide window. The
+    // calendar's reader is the authority on what a date is, so it is asked, not
+    // re-implemented here.
+    for (field, value) in [("from", &request.from), ("to", &request.to)] {
+        if crate::plugins::vault_indices::calendar::EventInstant::parse(value).is_none() {
+            return Err(McpToolError::InvalidDate {
+                field: field.to_string(),
+            });
+        }
+    }
+    let limit = clamped_limit(request.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
     let rows = source.calendar(&request.from, &request.to).await?;
     let records = source.records().await?;
-    Ok(rows
+    let rows: Vec<CalendarRow> = rows
         .into_iter()
         .filter(|row| {
             records
                 .get(&row.note_id)
                 .is_some_and(|record| scope.covers_key(&folder_key_of(record)))
         })
-        .collect())
+        .collect();
+    Ok(Page::bounded(rows, limit))
 }
 
 /// `view_list`: the vault's saved views, as stored.
@@ -624,11 +824,24 @@ pub async fn vault_list(
 pub async fn vault_state(
     scope: &ConnectionScope,
     existing: &BTreeSet<String>,
+    write: Option<&super::write_scope::WriteScope>,
+    app_version: &str,
     source: &dyn McpNoteSource,
 ) -> Result<VaultState, McpToolError> {
     scope.require_granted()?;
     let records = source.records().await?;
     let live_exclusions = scope.live_exclusion_count(existing);
+    // A folder is writable only when the write grant names it AND the read scope
+    // still covers it, so the count asks the same question `covers_key` answers
+    // rather than counting stored names: a list the user has since excluded would
+    // otherwise be reported as writable and every write to it would be refused.
+    let writable = write.map(|write| {
+        write
+            .writable()
+            .iter()
+            .filter(|key| write.covers_key(key))
+            .count()
+    });
     Ok(VaultState {
         unlocked: true,
         external_access: true,
@@ -636,6 +849,10 @@ pub async fn vault_state(
         note_count: scope.note_count(&records),
         excluded_folder_count: live_exclusions,
         stale_exclusion_count: scope.excluded().len().saturating_sub(live_exclusions),
+        read_only: writable.unwrap_or(0) == 0,
+        write_folder_count: writable.unwrap_or(0),
+        disabled_verbs: scope.disabled_verbs().iter().cloned().collect(),
+        app_version: app_version.to_string(),
     })
 }
 
@@ -842,6 +1059,12 @@ pub struct CallInputs<'a> {
     /// caller. `core/` may not touch a clock directly: the task/clock seam guard
     /// holds that, and an `Instant` compiles for wasm32 and panics there.
     pub now_ms: u64,
+    /// The application's own version, supplied by the app rather than read here.
+    ///
+    /// `core/` has no version of its own that means anything to a user: this crate
+    /// says `0.1.0` however old the app that links it is, so a constant here would
+    /// be a plausible lie on the one surface whose purpose is catching version skew.
+    pub app_version: &'a str,
 }
 
 /// One decoded call, kept typed so the dispatch below cannot re-parse.
@@ -912,6 +1135,59 @@ fn parse_arguments(tool: ToolName, arguments: &Value) -> Option<Parsed> {
     }
 }
 
+/// The one place a caller's note id becomes canonical.
+///
+/// **The parse stays strict and this does not relax it.** `NoteId::parse` is the
+/// path gate: an id becomes a filename, APFS is case-insensitive by default and
+/// ext4 is not, so a non-canonical spelling must never reach a path join. What
+/// the door does instead is normalise the letter case BEFORE the parse, because a
+/// UUID is case-insensitive by its own format (RFC 4122) and an external caller
+/// cannot be expected to know which spelling this build's filenames use. The parse
+/// then sees the canonical form and applies all five of its invariants unchanged
+/// (myne-md/myne#83).
+fn canonical_note_id(raw: &str) -> Result<String, McpToolError> {
+    let lowered = raw.trim().to_ascii_lowercase();
+    match myne_format::notes::note_id::NoteId::parse(&lowered) {
+        Ok(_) => Ok(lowered),
+        Err(cause) => Err(McpToolError::InvalidNoteId {
+            cause: cause.label().to_string(),
+        }),
+    }
+}
+
+/// Rewrite every note id a decoded call carries into its canonical form, or refuse
+/// the call before the vault is touched.
+///
+/// One function for the five verbs that take an id, rather than a call per verb:
+/// a sixth by-id verb gets the rule by existing, and the refusal cannot be
+/// forgotten in one arm while it is spelled out in the others. `note_create` takes
+/// no id because it mints one, so it has nothing here to normalise.
+fn canonicalise_note_ids(parsed: Parsed) -> Result<Parsed, McpToolError> {
+    Ok(match parsed {
+        Parsed::Read(mut request) => {
+            request.note_id = canonical_note_id(&request.note_id)?;
+            Parsed::Read(request)
+        }
+        Parsed::Append(mut request) => {
+            request.note_id = canonical_note_id(&request.note_id)?;
+            Parsed::Append(request)
+        }
+        Parsed::SetField(mut request) => {
+            request.note_id = canonical_note_id(&request.note_id)?;
+            Parsed::SetField(request)
+        }
+        Parsed::Edit(mut request) => {
+            request.note_id = canonical_note_id(&request.note_id)?;
+            Parsed::Edit(request)
+        }
+        Parsed::Move(mut request) => {
+            request.note_id = canonical_note_id(&request.note_id)?;
+            Parsed::Move(request)
+        }
+        other => other,
+    })
+}
+
 /// Answer one `tools/call`: the whole host-side decision, in one function.
 ///
 /// The order of the four steps is load-bearing and each was chosen against a
@@ -944,6 +1220,14 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
     let Some(parsed) = parse_arguments(tool, call.arguments) else {
         return McpCallOutcome::Malformed;
     };
+    // Step 3.5: a caller's note id is normalised and validated HERE, before any
+    // vault read, so a value that is not a note id at all is answered from the
+    // schema rather than after a snapshot, and so the answer names the fault
+    // instead of claiming the note does not exist.
+    let parsed = match canonicalise_note_ids(parsed) {
+        Ok(parsed) => parsed,
+        Err(error) => return McpCallOutcome::Refused(error),
+    };
 
     // Snapshot #1: the folder set the grant is resolved against. The tool takes
     // its own snapshot below through the same source; both are reads of one
@@ -975,13 +1259,19 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
         });
     }
 
-    // **The read budget is checked before anything is served and charged after**
-    // (mcp external access rework, myne-md/myne#1052). The cost of a call is only
-    // known once it has run, so this asks "is anything left" and the charge below
-    // records what was actually returned. A single call can therefore overshoot by
-    // at most one call's worth (fifty notes for a search, one for a read), and a
-    // caller that is already over is refused rather than served a partial answer.
+    // **The read budget is checked before anything is served, narrowed into the
+    // answer, and charged after** (mcp external access rework, myne-md/myne#1052).
+    // The cost of a call is only known once it has run, so this reads what is LEFT
+    // and the answer is then cut to fit it, which is what makes the stated cap true:
+    // a call cannot overshoot a window by one call's worth any more, and the page
+    // says it was cut through the same `truncated` flag the cap uses
+    // (myne-md/myne#83). A caller with nothing left is refused rather than served an
+    // empty page, because an empty page reads as "your vault is empty".
     let now_ms = inputs.now_ms;
+    // What is left of the window, kept so a served call can be narrowed to it
+    // rather than overshooting it: the charge happens after the call, so only the
+    // answer's SIZE can make the stated cap true (`Page::within_budget`).
+    let mut budget_left: Option<u32> = None;
     if tool.produces_notes() {
         let left = inputs
             .budget
@@ -995,6 +1285,7 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
                 retry_after_seconds: super::budget::WINDOW_MS / 1000,
             });
         }
+        budget_left = Some(left);
     }
 
     // **A write verb resolves a SECOND scope before it touches anything.** The
@@ -1027,9 +1318,12 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
     // the call has answered (see the check above for why the charge is late).
     let mut notes_taken: u32 = 0;
     let result = match parsed {
-        Parsed::Search(request) => note_search(&scope, request, source).await.map(|rows| {
-            notes_taken = rows.len() as u32;
-            to_value(&rows)
+        Parsed::Search(request) => note_search(&scope, request, source).await.map(|page| {
+            // One row is one note here (the search de-duplicates by id), so the
+            // count is the same number either way.
+            let page = narrow(page, budget_left);
+            notes_taken = page.items.len() as u32;
+            to_value(&page)
         }),
         Parsed::Read(request) => note_read(&scope, request, source).await.map(|note| {
             notes_taken = 1;
@@ -1038,9 +1332,16 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
         Parsed::List => vault_list(&scope, source)
             .await
             .map(|folders| to_value(&folders)),
-        Parsed::State => vault_state(&scope, &existing, source)
-            .await
-            .map(|state| to_value(&state)),
+        Parsed::State => {
+            // The write scope is resolved for THIS verb on purpose: reporting the
+            // grant's shape is the whole point of `vault_state`, and it is a read of
+            // the stored grant rather than of any note. No other read verb resolves
+            // it.
+            let write = super::write_scope::resolve_write_scope(connection, inputs.grants);
+            vault_state(&scope, &existing, Some(&write), inputs.app_version, source)
+                .await
+                .map(|state| to_value(&state))
+        }
         Parsed::Create(request) => {
             let summary = one_line_summary(&request.title);
             match super::intent::note_create(
@@ -1160,16 +1461,27 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
         // for what it actually hands over: a file's text is one note's worth, and a
         // calendar or a view list is one row per note named, because a row names a
         // note and a caller can walk the ids from there.
-        Parsed::Files(request) => attachment_list(&scope, request, source)
-            .await
-            .map(|rows| to_value(&rows)),
+        Parsed::Files(request) => attachment_list(&scope, request, source).await.map(|page| {
+            // A filename and a folder are structure rather than note text, so the
+            // listing charges nothing: this verb does not produce notes.
+            to_value(&page)
+        }),
         Parsed::FileText(request) => attachment_read(&scope, request, source).await.map(|text| {
             notes_taken = 1;
             to_value(&text)
         }),
-        Parsed::Calendar(request) => calendar_read(&scope, request, source).await.map(|rows| {
-            notes_taken = rows.len() as u32;
-            to_value(&rows)
+        Parsed::Calendar(request) => calendar_read(&scope, request, source).await.map(|page| {
+            let page = narrow(page, budget_left);
+            // DISTINCT notes, not rows: a daily series is one note that the caller
+            // can walk from one id, and charging its 366 occurrences would spend a
+            // window's budget on one lookup (myne-md/myne#83).
+            notes_taken = page
+                .items
+                .iter()
+                .map(|row| row.note_id.as_str())
+                .collect::<BTreeSet<&str>>()
+                .len() as u32;
+            to_value(&page)
         }),
         Parsed::Views => view_list(&scope, source).await.map(|rows| to_value(&rows)),
     };
@@ -1277,68 +1589,198 @@ fn call_tool_result(tool: ToolName, structured: Value) -> Value {
     })
 }
 
-/// A bounded, single-line window of `body` around the first occurrence of
-/// `query`.
+/// A bounded, single-line window of `body` around the term the RANKER matched.
 ///
-/// The window is anchored at the first LINE carrying the query, then moved
-/// [`EXCERPT_LEAD_BYTES`] back so the match has context in front of it. When
-/// nothing matches (a ranked hit whose term is not literal, which a semantic
-/// ranker produces), the window is the start of the note: a caller who gets an
-/// excerpt still learns what the note opens with, which is more useful than an
-/// empty string and no less bounded.
+/// **The anchor is a fact, not a re-search.** This used to look for the raw query as
+/// one adjacent phrase and fall back to the top of the note, so a multi-term query
+/// whose terms sit on different lines returned an excerpt that began at the
+/// frontmatter and showed neither term (myne-md/myne#83). It now takes the index
+/// terms the ranker matched ([`SearchHit::matched_terms`]), which may be stems or
+/// diacritic-folded forms, so they are matched as PREFIXES of the body's own words:
+/// `şirket` for a body saying `şirketin`.
 ///
-/// Newlines and other control characters become spaces, because this string is
-/// rendered into a client's transcript and a newline in it forges a line of
-/// output. The cap is in bytes and includes the ellipsis.
+/// Three outcomes, in order. A body word matches: the window is
+/// [`EXCERPT_LEAD_BYTES`] of context before it. Nothing in the body matches but a
+/// property does: the property LINE (`title: Example`), never the raw block, since
+/// `---` explains nothing. Nothing matches: the body's first line, never the
+/// frontmatter.
 ///
-/// **One stated imprecision:** the match is located on a lower-cased copy of the
-/// line, so for a script whose lower-case form changes byte length the window
-/// can begin a few characters before the match. The bound and the single-line
-/// flattening hold either way, and the excerpt is decoration around an answer
-/// the ranker already gave.
-pub fn excerpt(body: &str, query: &str) -> String {
-    let needle = query.trim().to_lowercase();
-    let mut start = 0usize;
-    if !needle.is_empty() {
-        let mut offset = 0usize;
-        for line in body.split_inclusive('\n') {
-            if let Some(found) = line.to_lowercase().find(&needle) {
-                start = offset + found.saturating_sub(EXCERPT_LEAD_BYTES);
-                break;
-            }
-            offset += line.len();
+/// Control characters become spaces, because this string is rendered into a client's
+/// transcript and a newline in it forges a line of output. The result never exceeds
+/// [`MAX_EXCERPT_BYTES`], including both markers.
+pub fn excerpt(body: &str, matched_terms: &[String]) -> String {
+    let body_start = body_start_after_frontmatter(body);
+    if let Some(at) = earliest_matched_word(body, body_start, matched_terms) {
+        // The context in front of the match is bounded by the BODY, not by the note:
+        // a short note's first body line is fewer than `EXCERPT_LEAD_BYTES` from the
+        // fence, so leading back from the match would pull the frontmatter in and
+        // deliver the very thing this rule exists to remove.
+        let floor = at.saturating_sub(EXCERPT_LEAD_BYTES).max(body_start);
+        let start = crate::text::floor_char_boundary(body, floor);
+        let lead = if start > 0 { ELLIPSIS } else { "" };
+        return bounded_flat(&body[start..], lead);
+    }
+    // A term the tokenizer cannot find at a word START but that is present inside a
+    // word still counts: a synthetic corpus (and a pasted blob) can carry one long
+    // run of letters, and an excerpt that shows no matched term because of a word
+    // boundary would be the defect this function exists to remove. The word-start
+    // pass above is preferred because it anchors on a whole word; this one is the
+    // fallback that keeps "the excerpt shows the match" true.
+    if let Some(at) = earliest_substring(body, body_start, matched_terms) {
+        let floor = at.saturating_sub(EXCERPT_LEAD_BYTES).max(body_start);
+        let start = crate::text::floor_char_boundary(body, floor);
+        let lead = if start > 0 { ELLIPSIS } else { "" };
+        return bounded_flat(&body[start..], lead);
+    }
+    if let Some(line) = frontmatter_line_matching(&body[..body_start], matched_terms) {
+        return bounded_flat(line, "");
+    }
+    bounded_flat(&body[body_start..], "")
+}
+
+/// The earliest byte offset in `body[from..]` carrying a term as a SUBSTRING.
+///
+/// A lower-cased copy is searched, so a script whose lower-case form changes byte
+/// length can land a few bytes early: the imprecision the previous implementation
+/// carried, and it costs the window a character rather than the bound.
+fn earliest_substring(body: &str, from: usize, matched_terms: &[String]) -> Option<usize> {
+    if matched_terms.is_empty() || from >= body.len() {
+        return None;
+    }
+    let tail = &body[from..];
+    let mut offset = 0usize;
+    for line in tail.split_inclusive('\n') {
+        let lowered = line.to_lowercase();
+        let found = matched_terms
+            .iter()
+            .filter(|term| !term.is_empty())
+            .filter_map(|term| lowered.find(term.as_str()))
+            .min();
+        if let Some(found) = found {
+            return Some(from + offset + found);
+        }
+        offset += line.len();
+    }
+    None
+}
+
+/// Where the note's own text begins: past the closing `---` of a leading
+/// frontmatter block, or 0 when the note has none.
+///
+/// Deliberately narrow: a block counts only when the note OPENS with a fence line,
+/// because a `---` further down is a horizontal rule or a setext heading, and
+/// treating one as a fence would drop a note's first paragraph out of every
+/// excerpt.
+fn body_start_after_frontmatter(body: &str) -> usize {
+    let Some(rest) = body.strip_prefix("---") else {
+        return 0;
+    };
+    let after_open = if let Some(after) = rest.strip_prefix('\n') {
+        after
+    } else if let Some(after) = rest.strip_prefix("\r\n") {
+        after
+    } else {
+        return 0;
+    };
+    let opened_at = body.len() - after_open.len();
+    let mut consumed = 0usize;
+    for line in after_open.split_inclusive('\n') {
+        if line.trim_end_matches(['\r', '\n']) == "---" {
+            return opened_at + consumed + line.len();
+        }
+        consumed += line.len();
+    }
+    0
+}
+
+/// The earliest byte offset in `body[from..]` whose WORD carries one of
+/// `matched_terms`, as a prefix either as written or diacritic-folded.
+///
+/// Word boundaries come from the tokenizer's own rule (`crate::text::word_spans`),
+/// so this cannot disagree with what the index called a word.
+fn earliest_matched_word(body: &str, from: usize, matched_terms: &[String]) -> Option<usize> {
+    if matched_terms.is_empty() || from >= body.len() {
+        return None;
+    }
+    let tail = &body[from..];
+    for (start, end) in crate::text::word_spans(tail) {
+        let word = &tail[start..end];
+        let lower = crate::text::default_lower(word);
+        let folded = crate::text::fold_diacritics(word);
+        if matched_terms
+            .iter()
+            .any(|term| term_matches_word(term, &lower, &folded))
+        {
+            return Some(from + start);
         }
     }
-    // Start on a character boundary: a byte slice panics otherwise, and the
-    // subtraction above can land inside a multi-byte character.
-    if start > body.len() {
-        start = body.len();
-    }
-    while start > 0 && !body.is_char_boundary(start) {
-        start -= 1;
-    }
+    None
+}
 
-    let mut out = String::new();
-    let mut cut = false;
-    if start > 0 {
-        out.push_str(ELLIPSIS);
+/// Whether an index term names this word: equality or prefix, as written or folded.
+///
+/// Prefix rather than equality because a posting key is a STEM, and because a
+/// folded form is what an OCR-derived document carries. Equality alone would miss
+/// both, which is the defect this anchor exists to remove.
+fn term_matches_word(term: &str, lower: &str, folded: &str) -> bool {
+    if term.is_empty() {
+        return false;
     }
-    let budget = MAX_EXCERPT_BYTES - ELLIPSIS.len();
-    for ch in body[start..].chars() {
-        let ch = if ch.is_control() { ' ' } else { ch };
-        if ch == ' ' && out.ends_with(' ') {
+    lower == term || lower.starts_with(term) || folded == term || folded.starts_with(term)
+}
+
+/// The first frontmatter line carrying a matched word, trimmed, or `None`.
+///
+/// A property match is answered with the line that matched rather than with the
+/// block: `title: Example` is a reason a note ranked, and `---` is not.
+fn frontmatter_line_matching<'a>(front: &'a str, matched_terms: &[String]) -> Option<&'a str> {
+    if matched_terms.is_empty() {
+        return None;
+    }
+    for line in front.split_inclusive('\n') {
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.trim() == "---" {
             continue;
         }
-        if out.len() + ch.len_utf8() > budget {
+        if earliest_matched_word(trimmed, 0, matched_terms).is_some() {
+            return Some(trimmed.trim());
+        }
+    }
+    None
+}
+
+/// `text` flattened to one line and cut to fit, with `lead` kept in front.
+///
+/// The budget subtracts BOTH markers, so the result is at or under
+/// [`MAX_EXCERPT_BYTES`]: a bound the markers could exceed is not a bound.
+fn bounded_flat(text: &str, lead: &str) -> String {
+    let budget = MAX_EXCERPT_BYTES.saturating_sub(lead.len() + ELLIPSIS.len());
+    let mut body = String::new();
+    let mut cut = false;
+    for character in text.chars() {
+        let character = if character.is_control() {
+            ' '
+        } else {
+            character
+        };
+        // No leading space and no doubled space: the window can begin on one (the
+        // body opens with a blank line above its first paragraph) and a transcript
+        // line that starts with a space reads as indentation the note never had.
+        if character == ' ' && (body.is_empty() || body.ends_with(' ')) {
+            continue;
+        }
+        if body.len() + character.len_utf8() > budget {
             cut = true;
             break;
         }
-        out.push(ch);
+        body.push(character);
     }
+    let mut out = String::from(lead);
+    out.push_str(body.trim_end());
     if cut {
         out.push_str(ELLIPSIS);
     }
-    out.trim_end().to_string()
+    out
 }
 
 /// The twelve verbs the compiled catalog advertises, in catalog order
