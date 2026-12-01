@@ -71,7 +71,7 @@ function awaitingScope() {
       cancelled: false,
     },
     proposal: { edits: [], newNotes: [], summary: "" },
-    end: { kind: "awaitingScope", folder: "Projects", reason: "it says so" },
+    end: { kind: "awaitingScope", request: { kind: "folder", folder: "Projects" }, reason: "it says so" },
     iterations: 1,
     notesRead: 1,
     charsOffDevice: null,

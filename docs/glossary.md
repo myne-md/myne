@@ -2435,6 +2435,17 @@ Unlike the sibling `kind: drawing`, the marker does **not** change the render su
 
 Used in: `spec/markdown-dialect.md` §3.6.1; `decisions.md` 2026-07-28
 
+### **grantable note** &nbsp; 🔒 *Security*
+
+A note an agent run's approved scope may resolve to. The verdict is the note index's own, computed by the
+client's `isGrantableNote`, and it is the working-set predicate (`isLiveNote`, the one the sidebar tree
+uses) **minus the template clause**: a note in the trash, a tombstone, an archived note and a conflict
+copy are out, and a template note is in. The two questions are deliberately separate, because a template
+is hidden from the tree on purpose and is still vault content a run can be granted. A template inside an
+`ai_excluded_folders` folder is neither grantable nor referable, and the refusal that says so is the same
+one a name nobody has gets, so the exclusion keeps hiding the note's existence rather than only its text.
+See `decisions/ai/0807` and `docs/threat-model.md` §7.
+
 ### **note template** &nbsp; 📦 *Product*
 
 A reusable note skeleton the user picks at note-creation time. Stored as an ordinary AEAD-sealed [`.myn`](#myn-file) note carrying the value-strict Myne-managed `template:` flag (`spec/markdown-dialect.md` §3.6.1) — **not** a `vault.prefs` field, so it inherits the 16 MiB/note ceiling, per-note fault isolation, and a free [UUIDv7](#note_uuid) identity (rename-safe; the template's name is its `title:` field, its content is the note body). A note template is the inverse-visibility twin of [Trash](#trash): excluded from the sidebar file-tree, folder-tree, and search, surfaced **only** in the template picker and the management UI. Location-agnostic (no target-folder baked in) and minimal: no declared-variables field — the [template variable](#template-variable) engine infers `{{...}}` tokens from the body at fill time. Myne ships **none** — a fresh vault has zero templates (start-empty). See [markdown-dialect.md](spec/markdown-dialect.md) §3.6.1 (`template:` row), [decisions.md](decisions.md) 2026-06-07 (MYND-186).

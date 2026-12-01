@@ -148,11 +148,186 @@ fn set_periodic_note_setting_writes_the_composed_key_and_registers_the_folder() 
 }
 
 #[test]
+fn set_periodic_note_setting_refuses_a_template_that_is_not_a_note_id() {
+    // myne#82, the reported bug: a run wrote a line of template text into the
+    // pointer because nothing between the model and `vault.prefs` checked that a
+    // template entry holds a note id.
+    rt().block_on(async {
+        let (tmp, state) = make_temp_vault_with_unlocked_state(0x33).await;
+        let io = crate::vault_io::StdVaultIo;
+        let err = set_periodic_note_setting_with_dir(
+            tmp.path(),
+            &state,
+            &noop_hooks(),
+            "weekly".into(),
+            "template".into(),
+            Some("Weekly".into()),
+            &io,
+            &crate::host::NoopHost,
+        )
+        .await
+        .expect_err("a title is not a note id");
+        assert!(matches!(err, PrefsWriteError::InvalidValue));
+
+        let prefs = prefs_read_with_dir(tmp.path(), &state, &io)
+            .await
+            .expect("read prefs");
+        assert!(
+            !prefs.periodic_notes.contains_key("weekly.template"),
+            "the refused write must not have stored anything"
+        );
+
+        // The value a client that resolved the title would send is accepted, and
+        // the version is not checked: a v4 id is a real note id.
+        set_periodic_note_setting_with_dir(
+            tmp.path(),
+            &state,
+            &noop_hooks(),
+            "weekly".into(),
+            "template".into(),
+            Some("6f2a1b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b".into()),
+            &io,
+            &crate::host::NoopHost,
+        )
+        .await
+        .expect("a UUID is accepted whatever version it is");
+    });
+}
+
+#[test]
+fn set_daily_template_refuses_a_value_that_is_not_a_note_id() {
+    rt().block_on(async {
+        let (tmp, state) = make_temp_vault_with_unlocked_state(0x33).await;
+        let io = crate::vault_io::StdVaultIo;
+        let err = set_daily_template_with_dir(
+            tmp.path(),
+            &state,
+            &noop_hooks(),
+            Some("---\ntemplate: true\n---\n".into()),
+            &io,
+            &crate::host::NoopHost,
+        )
+        .await
+        .expect_err("a body is not a note id");
+        assert!(matches!(err, PrefsWriteError::InvalidValue));
+
+        let prefs = prefs_read_with_dir(tmp.path(), &state, &io)
+            .await
+            .expect("read prefs");
+        assert_eq!(prefs.daily_template, None);
+
+        // Clearing stays a removal, not a value.
+        set_daily_template_with_dir(
+            tmp.path(),
+            &state,
+            &noop_hooks(),
+            Some("0190a000-0000-7000-8000-0000000000bb".into()),
+            &io,
+            &crate::host::NoopHost,
+        )
+        .await
+        .expect("an id is accepted");
+        set_daily_template_with_dir(
+            tmp.path(),
+            &state,
+            &noop_hooks(),
+            None,
+            &io,
+            &crate::host::NoopHost,
+        )
+        .await
+        .expect("clearing is still allowed");
+        let prefs = prefs_read_with_dir(tmp.path(), &state, &io)
+            .await
+            .expect("read prefs");
+        assert_eq!(prefs.daily_template, None);
+    });
+}
+
+#[test]
+fn the_undo_path_restores_a_pointer_the_shape_check_would_refuse() {
+    // myne#82, review finding: the undo restores the value that was there, and the
+    // value this bug left behind is a line of template text. Refusing it here
+    // would take away the one repair the user has.
+    rt().block_on(async {
+        let (tmp, state) = make_temp_vault_with_unlocked_state(0x33).await;
+        let io = crate::vault_io::StdVaultIo;
+        restore_daily_template_with_dir(
+            tmp.path(),
+            &state,
+            &noop_hooks(),
+            Some("- [ ] pay rent".into()),
+            &io,
+            &crate::host::NoopHost,
+        )
+        .await
+        .expect("a restore writes what was recorded, shape check or not");
+        let prefs = prefs_read_with_dir(tmp.path(), &state, &io)
+            .await
+            .expect("read prefs");
+        assert_eq!(prefs.daily_template.as_deref(), Some("- [ ] pay rent"));
+
+        restore_periodic_note_setting_with_dir(
+            tmp.path(),
+            &state,
+            &noop_hooks(),
+            "weekly".into(),
+            "template".into(),
+            Some("- [ ] pay rent".into()),
+            &io,
+            &crate::host::NoopHost,
+        )
+        .await
+        .expect("same for a period entry");
+        let prefs = prefs_read_with_dir(tmp.path(), &state, &io)
+            .await
+            .expect("read prefs");
+        assert_eq!(
+            prefs
+                .periodic_notes
+                .get("weekly.template")
+                .map(String::as_str),
+            Some("- [ ] pay rent")
+        );
+    });
+}
+
+#[test]
+fn a_note_id_is_accepted_in_one_grammar_only() {
+    // The writer and the readers have to agree on what a note id looks like
+    // (review finding): `parse_str` alone also takes braces, a `urn:` prefix and
+    // the unhyphenated form, all of which both clients read as "unset".
+    assert!(crate::plugins::prefs::commands::is_note_id(
+        "0198c0de-0000-7000-8000-0000000000aa"
+    ));
+    assert!(crate::plugins::prefs::commands::is_note_id(
+        "0198C0DE-0000-7000-8000-0000000000AA"
+    ));
+    for shape in [
+        "{0198c0de-0000-7000-8000-0000000000aa}",
+        "urn:uuid:0198c0de-0000-7000-8000-0000000000aa",
+        "0198c0de00007000800000000000 00aa"
+            .replace(' ', "")
+            .as_str(),
+    ] {
+        assert!(
+            !crate::plugins::prefs::commands::is_note_id(shape),
+            "{shape} must not pass the shape check"
+        );
+    }
+}
+
+#[test]
 fn set_periodic_note_setting_clears_by_removing_the_key() {
     rt().block_on(async {
         let (tmp, state) = make_temp_vault_with_unlocked_state(0x33).await;
         let io = crate::vault_io::StdVaultIo;
-        for (setting, value) in [("folder", "Weekly/"), ("template", "0190a000-tmpl")] {
+        for (setting, value) in [
+            ("folder", "Weekly/"),
+            // A real note id: the setter refuses free text now (myne#82), and
+            // this fixture used to store `0190a000-tmpl`.
+            ("template", "0190a000-0000-7000-8000-0000000000aa"),
+        ] {
             set_periodic_note_setting_with_dir(
                 tmp.path(),
                 &state,

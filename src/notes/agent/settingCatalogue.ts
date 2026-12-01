@@ -121,6 +121,38 @@ export function currentSettingValue(
   }
 }
 
+/** Whether a setting's value is a template note id (myne#82). */
+export function isTemplateIntent(intentId: string): boolean {
+  return (
+    intentId === "editor.daily-notes-template" ||
+    intentId === "editor.weekly-notes-template" ||
+    intentId === "editor.monthly-notes-template"
+  );
+}
+
+/**
+ * A setting value as the review row should read it: a template pointer becomes
+ * the template's name.
+ *
+ * **A row the user cannot check is not an approval.** The stored value is a note
+ * id, and two of them in one sentence ("0198c0de… becomes 0198c0df…") is a change
+ * nobody can judge. The title is the thing the user knows, so it is what the line
+ * shows.
+ *
+ * **The fallback is the raw id, and it is deliberate**: the title resolves through
+ * the resident note set, and the note may be gone (a template trashed on another
+ * device, or one this window has not loaded). Showing the id then is honest;
+ * showing "not set" would claim the setting is unset, which is a different fact.
+ */
+export function displaySettingValue(
+  intentId: string,
+  value: string | null,
+  titleOf: (noteId: string) => string | null,
+): string | null {
+  if (value === null || !isTemplateIntent(intentId)) return value;
+  return titleOf(value) ?? value;
+}
+
 /**
  * Whether a setting change can be performed from THIS window (myne-md/myne#850
  * task 5).

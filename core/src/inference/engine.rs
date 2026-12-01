@@ -932,6 +932,42 @@ fn agent_script(system: &str, messages: &[ChatMessage]) -> Option<String> {
         );
     }
 
+    // **A template name that resolves to nothing** (myne#82). Checked before the
+    // branch below, because both key off the same sentence shape and this one has
+    // to win. The value is a name no note carries, so the host must refuse it
+    // BEFORE a review row exists (decision 0676): that is the half a scenario can
+    // see, and it is the half the bug got wrong.
+    if task.contains("template that does not exist")
+        && !messages
+            .iter()
+            .any(|m| m.content.contains("\"action\":\"set_setting\""))
+    {
+        return Some(
+            "{\"action\":\"set_setting\",\"intent_id\":\"editor.weekly-notes-template\",\"value\":\"No Such Template\"}\n\
+             {\"action\":\"finish\",\"summary\":\"stub template refusal run\"}"
+                .to_string(),
+        );
+    }
+
+    // **A template change, asked by the title the user would say** (myne#82).
+    // Keyed off the task text like the branches around it, so the scenario asks
+    // for what it needs in the sentence a user would type. The value is the
+    // template's TITLE, not its id: that is what a user says, and resolving it is
+    // the host's job at proposal time, which is the half this branch exists to
+    // exercise. `finish` rides the same reply because a setting-only run proposes
+    // no edits and would otherwise idle for another provider round-trip.
+    if task.contains("weekly template")
+        && !messages
+            .iter()
+            .any(|m| m.content.contains("\"action\":\"set_setting\""))
+    {
+        return Some(
+            "{\"action\":\"set_setting\",\"intent_id\":\"editor.weekly-notes-template\",\"value\":\"Weekly\"}\n\
+             {\"action\":\"finish\",\"summary\":\"stub template run\"}"
+                .to_string(),
+        );
+    }
+
     // A calendar event, and a plain note beside it (myne-md/myne#71).
     //
     // The pair is the point: an event note is one the notes tree does not list
@@ -1962,8 +1998,11 @@ mod agent_script_tests {
         let actions = parse_actions(&reply);
         assert_eq!(actions.len(), 1, "got {actions:?}");
         match &actions[0] {
-            AgentAction::RequestScope { folder, reason } => {
-                assert!(!folder.is_empty());
+            AgentAction::RequestScope { folder, reason, .. } => {
+                assert!(
+                    folder.as_deref().is_some_and(|f| !f.is_empty()),
+                    "a folder request names a folder"
+                );
                 assert!(!reason.is_empty());
             }
             other => panic!("expected a scope request, got {other:?}"),

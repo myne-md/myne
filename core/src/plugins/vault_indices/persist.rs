@@ -182,10 +182,15 @@ mod tests {
             // reset every note to LIVE after each unlock, which is the one
             // direction of this field's failure no other assertion here catches.
             live: true,
-            // myne-md/myne#81: the display markers this fixture does not exercise
-            // (except the trashed stamp below) come from the default, which is
-            // "no markers, visible".
             trashed: Some("2026-01-02T03:04:05Z".to_string()),
+            // myne#82: the same agreement, for the second verdict. `live` and
+            // `grantable` disagree on exactly one record class (a template), so a
+            // snapshot that reset one of them would still pass every other test
+            // here.
+            grantable: true,
+            // myne#82: not a template. `a` is the ordinary note in this fixture
+            // and `b` the put-away one, so neither carries the marker.
+            template: false,
             ..NoteRecord::default()
         }
     }
@@ -201,6 +206,7 @@ mod tests {
             "b".to_string(),
             NoteRecord {
                 live: false,
+                grantable: false,
                 ..record_with_property("Beta")
             },
         );

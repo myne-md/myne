@@ -74,13 +74,18 @@ pub async fn vault_indices_apply_from_host(
     // field is a deserialization failure, which the wrapper reports, rather than
     // a silent widening.
     live: bool,
-    // myne-md/myne#81: the per-note display markers, so a reader can build a full
-    // sidebar record from the index instead of decrypting the vault. `Option` for
-    // the same wire-compat reason as `block_anchors`/`tasks`: a caller that omits
-    // the block (mobile, an older desktop build) gets "no markers, visible",
-    // which is the plain list. The whole block travels as ONE parameter because
-    // this signature is already at clippy's arity limit.
     flags: Option<NoteDisplayFlags>,
+    // myne#82: whether a grant may reach this note. The producer's
+    // `isGrantableNote` verdict, computed from the same flags `isLiveNote`
+    // reads. **Also REQUIRED**, and for a stricter reason than `live`: a
+    // default of `false` would empty every scope, and a default of `true` would
+    // hand the agent the trash. There is no fail-safe value to substitute, so
+    // the only fail-closed answer is to refuse the payload.
+    grantable: bool,
+    // myne#82: whether the note carries the `template:` marker. Required for the
+    // same reason, and it is what lets a `Templates` grant resolve only real
+    // templates rather than any note the run names.
+    template: bool,
     runtime: &VaultRuntimeState,
     indices: &VaultIndicesState,
 ) -> Result<(), VaultIndicesError> {
@@ -112,13 +117,14 @@ pub async fn vault_indices_apply_from_host(
             // myne-md/myne#848: the producer's verdict, not a re-derivation. The
             // agent's scope reads this so the working set is the sidebar's.
             live,
+            grantable,
+            template,
             // myne-md/myne#81: the display markers. Absent means "no markers,
             // visible", which is the list the sidebar shows for a note carrying
             // none, so an older writer's record still renders sensibly.
             trashed: flags.as_ref().and_then(|f| f.trashed.clone()),
             deleted: flags.as_ref().and_then(|f| f.deleted.clone()),
             archived: flags.as_ref().and_then(|f| f.archived.clone()),
-            template: flags.as_ref().is_some_and(|f| f.template),
             folder_index: flags.as_ref().is_some_and(|f| f.folder_index),
             conflict: flags.as_ref().is_some_and(|f| f.conflict),
             conflict_of: flags.as_ref().and_then(|f| f.conflict_of.clone()),
@@ -164,10 +170,14 @@ pub async fn vault_indices_apply(
     // this tree sends it (the desktop and mobile wrappers both take it as
     // required), and the web dispatcher does not reach this command.
     live: bool,
-    // myne-md/myne#81: the display markers, `Option` like the three vectors
-    // above. An omission yields the plain list rather than a refusal, because
-    // these answer "how is this note shown", not "may it be read".
     flags: Option<NoteDisplayFlags>,
+    // myne#82: the producer's `isGrantableNote` verdict, required for the reason
+    // `live` is required above, and one step harder: there is no value a
+    // default could substitute without either emptying every scope or handing
+    // the agent the trash.
+    grantable: bool,
+    // myne#82: the `template:` marker, required like the two verdicts above.
+    template: bool,
     runtime: State<'_, VaultRuntimeState>,
     indices: State<'_, VaultIndicesState>,
 ) -> Result<(), VaultIndicesError> {
@@ -184,6 +194,8 @@ pub async fn vault_indices_apply(
         headings,
         live,
         flags,
+        grantable,
+        template,
         runtime.inner(),
         indices.inner(),
     )

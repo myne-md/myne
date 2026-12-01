@@ -152,6 +152,34 @@ pub enum ValueKind {
         modes: &'static [&'static str],
         folder_mode: &'static str,
     },
+    /// **A reference to a template note** (myne#82).
+    ///
+    /// The stored value is the template's note id, and the model may send the id
+    /// or the template's title. Titles are what a user says out loud, so a
+    /// `Pattern` accepted them and nothing checked that the result named a note:
+    /// a run asked to change the weekly template wrote a line of template text
+    /// into the pointer instead.
+    ///
+    /// Resolution happens at PROPOSAL time, before a review row exists, because
+    /// decision 0676 refuses a change that is offered and then denied after
+    /// approval. Zero matches, several matches, and a note that is not a template
+    /// are all refused with a sentence that names what the setting takes.
+    TemplateRef,
+}
+
+/// The wire name of a value kind, for the shared roster (myne#82).
+///
+/// **A compile-time string per arm**, so a kind added here without a name fails
+/// to compile rather than reaching the roster as a missing entry the test would
+/// have to guess about.
+pub fn kind_name(kind: ValueKind) -> &'static str {
+    match kind {
+        ValueKind::FolderPath => "folderPath",
+        ValueKind::Pattern => "pattern",
+        ValueKind::OneOf { .. } => "oneOf",
+        ValueKind::ModeWithFolder { .. } => "modeWithFolder",
+        ValueKind::TemplateRef => "templateRef",
+    }
 }
 
 /// One setting the agent may change.
@@ -221,7 +249,7 @@ pub const INTENTS: &[SettingIntent] = &[
     SettingIntent {
         id: "editor.daily-notes-template",
         target: PrefTarget::DailyTemplate,
-        kind: ValueKind::Pattern,
+        kind: ValueKind::TemplateRef,
     },
     SettingIntent {
         id: "editor.weekly-notes-template",
@@ -229,7 +257,7 @@ pub const INTENTS: &[SettingIntent] = &[
             period: "weekly",
             setting: "template",
         },
-        kind: ValueKind::Pattern,
+        kind: ValueKind::TemplateRef,
     },
     SettingIntent {
         id: "editor.monthly-notes-template",
@@ -237,7 +265,7 @@ pub const INTENTS: &[SettingIntent] = &[
             period: "monthly",
             setting: "template",
         },
-        kind: ValueKind::Pattern,
+        kind: ValueKind::TemplateRef,
     },
     SettingIntent {
         id: "editor.daily-notes-date-format",
@@ -478,6 +506,116 @@ pub fn value_error_message(err: SettingValueError) -> &'static str {
     }
 }
 
+/// Why a template value did not resolve (myne#82).
+///
+/// **One answer, because the wrong one is a disclosure** (review finding). The
+/// first draft told "nothing is named that" apart from "that note is not a
+/// template" and from "several carry that name", and each distinction confirms a
+/// fact about the vault to a run whose scope may contain none of it: a name probe
+/// then answers whether a note with that exact title exists. The sentence below
+/// covers every refusal with one shape, so a probe learns only that ITS value did
+/// not resolve. The failure is still refused BEFORE a review row exists (0676).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TemplateRefError {
+    /// The value named no single live template this run may point at.
+    Unresolved,
+}
+
+/// The refusal sentence for a template value, naming the setting and the shape
+/// it takes.
+pub fn template_ref_message(_error: TemplateRefError, intent_id: &str) -> String {
+    format!(
+        "set_setting refused for `{intent_id}`: that value does not name one live \
+         template. It takes a template note: send the template's exact title, or \
+         its note id if you have one."
+    )
+}
+
+/// The §3.7.8 title fold, as the dialect layer implements it: NFC, then
+/// lowercase.
+///
+/// **A mirror, and it is four lines on purpose.** The index ships
+/// `title_key`, which is the same fold computed TS-side; folding the model's
+/// string here is what lets the two be compared. Kept to exactly what
+/// `foldSegment` does so the mirror stays checkable by reading it, and
+/// `a_title_fold_is_nfc_then_lowercase` pins the Turkish inputs that would
+/// diverge if either half changed.
+fn fold_title(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    s.nfc().collect::<String>().to_lowercase()
+}
+
+/// Whether the value names a note id rather than a title.
+///
+/// **The same predicate the setters use** (review finding): a second copy would
+/// grow a canonicalization the other did not, which is how a write and a read end
+/// up disagreeing about what a note id looks like.
+use crate::plugins::prefs::commands::is_note_id;
+
+/// Resolve a template value to the note id that will be stored (myne#82).
+///
+/// **One rule, three answers.** A note id is taken as a claim and checked; a
+/// title is matched case- and normalization-insensitively, which is the fold a
+/// user's spelling and the note's title have in common. A note in an
+/// `ai_excluded_folders` folder is `NoSuchTemplate`, because that folder's
+/// exclusion hides the note's existence rather than only its text.
+pub fn resolve_template_ref(
+    value: &str,
+    records: &std::collections::BTreeMap<String, crate::plugins::vault_indices::state::NoteRecord>,
+    excluded_folders: &[String],
+) -> Result<String, TemplateRefError> {
+    let trimmed = value.trim();
+    let excluded = crate::folder_key::canonical_excluded(excluded_folders);
+    let in_excluded = |folder: Option<&str>| {
+        let key = crate::folder_key::canonical_folder(folder.unwrap_or(""));
+        excluded
+            .iter()
+            .any(|prefix| !prefix.is_empty() && key.starts_with(prefix.as_str()))
+    };
+
+    if is_note_id(trimmed) {
+        let Some(record) = records.get(trimmed) else {
+            return Err(TemplateRefError::Unresolved);
+        };
+        if in_excluded(record.folder.as_deref()) || !record.grantable || !record.template {
+            // A put-away note, an excluded one and a missing one answer alike.
+            return Err(TemplateRefError::Unresolved);
+        }
+        return Ok(trimmed.to_string());
+    }
+
+    let folded = fold_title(trimmed);
+    let mut matches: Vec<(&String, &crate::plugins::vault_indices::state::NoteRecord)> = records
+        .iter()
+        .filter(|(_, record)| record.grantable)
+        .filter(|(_, record)| !in_excluded(record.folder.as_deref()))
+        .filter(|(_, record)| {
+            // **The producer's folded key is the authority** (review finding).
+            // `title_key` is `foldSegment(title)` computed TS-side, so comparing
+            // against it means this side never forms a second opinion about what
+            // a title folds to. `fold_title` stays only for a record that has a
+            // title and no key.
+            match (record.title_key.as_deref(), record.title.as_deref()) {
+                (Some(key), _) => key == folded,
+                (None, Some(title)) => fold_title(title) == folded,
+                (None, None) => false,
+            }
+        })
+        .collect();
+    match matches.len() {
+        1 => {
+            let (id, record) = matches.remove(0);
+            if record.template {
+                Ok(id.clone())
+            } else {
+                Err(TemplateRefError::Unresolved)
+            }
+        }
+        // None and several alike: telling them apart is the disclosure above.
+        _ => Err(TemplateRefError::Unresolved),
+    }
+}
+
 /// The longest folder path an intent accepts.
 ///
 /// A bound rather than a guess: the prefs blob has one fixed 64 KiB budget shared
@@ -488,7 +626,7 @@ pub const MAX_FOLDER_PATH_BYTES: usize = 1024;
 
 /// The longest free string a `Pattern` intent accepts.
 ///
-/// A date format is a dozen characters and a template reference is a note path.
+/// A date format is a dozen characters and a template title is a name.
 /// 256 is generous for both and far below the point where one entry could
 /// matter against the 64 KiB prefs blob.
 pub const MAX_PATTERN_BYTES: usize = 256;
@@ -548,6 +686,16 @@ pub fn validate(
             }
             validate_pattern(value)
         }
+        // Shape only, and deliberately the same rules a free string gets: an id
+        // and a title are both short text with no control characters. WHICH
+        // template it names is not a question this module can answer, because it
+        // has no index; `resolve_template_ref` does that at proposal time.
+        ValueKind::TemplateRef => {
+            if folder.is_some() {
+                return Err(SettingValueError::UnexpectedFolder);
+            }
+            validate_pattern(value)
+        }
         ValueKind::OneOf { values } => {
             if folder.is_some() {
                 return Err(SettingValueError::UnexpectedFolder);
@@ -596,6 +744,144 @@ mod tests {
                 i.target.field()
             );
         }
+    }
+
+    // ---- template references (myne#82) -------------------------------------
+
+    use crate::plugins::vault_indices::state::NoteRecord;
+    use std::collections::BTreeMap;
+
+    fn template(id: &str, title: &str, folder: Option<&str>) -> (String, NoteRecord) {
+        (
+            id.to_string(),
+            NoteRecord {
+                title: Some(title.to_string()),
+                folder: folder.map(|f| f.to_string()),
+                live: false,
+                grantable: true,
+                template: true,
+                ..Default::default()
+            },
+        )
+    }
+
+    fn vault(pairs: Vec<(String, NoteRecord)>) -> BTreeMap<String, NoteRecord> {
+        pairs.into_iter().collect()
+    }
+
+    #[test]
+    fn the_three_template_intents_take_a_template_reference() {
+        // The bug in one assertion: these three shipped as free text, so a body
+        // was a "value" (myne#82).
+        for id in [
+            "editor.daily-notes-template",
+            "editor.weekly-notes-template",
+            "editor.monthly-notes-template",
+        ] {
+            assert_eq!(
+                intent(id).map(|i| i.kind),
+                Some(ValueKind::TemplateRef),
+                "{id} does not take a template reference"
+            );
+        }
+    }
+
+    #[test]
+    fn a_title_fold_is_nfc_then_lowercase() {
+        // The mirror of the dialect layer's `foldSegment`. If either half of
+        // this changes, a title a user typed stops matching the note it names.
+        assert_eq!(fold_title("Weekly"), "weekly");
+        assert_eq!(fold_title("  HAFTALIK  ").trim(), "haftalik");
+        // Turkish: lowercase is locale-INDEPENDENT here, so `I` becomes `i` the
+        // way `foldSegment` makes it, and the same word in two cases meets.
+        assert_eq!(fold_title("İSTANBUL"), fold_title("İstanbul"));
+        assert_eq!(fold_title("ISTANBUL"), "istanbul");
+    }
+
+    #[test]
+    fn a_title_resolves_to_its_note_id_and_so_does_an_id() {
+        let weekly = "0198c0de-0000-7000-8000-00000000000a";
+        let monthly = "0198c0de-0000-7000-8000-00000000000b";
+        let records = vault(vec![
+            template(weekly, "Weekly", Some("Templates")),
+            template(monthly, "Monthly", Some("Templates")),
+        ]);
+        assert_eq!(
+            resolve_template_ref("WEEKLY", &records, &[]),
+            Ok(weekly.to_string())
+        );
+        assert_eq!(
+            resolve_template_ref(monthly, &records, &[]),
+            Ok(monthly.to_string()),
+            "an id is taken as a claim and checked, not folded"
+        );
+    }
+
+    #[test]
+    fn every_unresolved_value_gets_the_same_answer() {
+        // **One answer on purpose** (review finding): distinguishing "nothing is
+        // named that" from "that note is not a template" from "several carry that
+        // name" hands a scoped run a title-existence oracle over the whole vault.
+        // All three refuse with one sentence, so a probe learns only that its own
+        // value did not resolve.
+        let records = vault(vec![
+            template("0198c0de-0000-7000-8000-00000000000e", "Weekly", None),
+            template("0198c0de-0000-7000-8000-00000000000f", "weekly", None),
+            (
+                "n".to_string(),
+                NoteRecord {
+                    title: Some("Journal".into()),
+                    ..Default::default()
+                },
+            ),
+        ]);
+        for value in ["Nothing", "Weekly", "Journal"] {
+            assert_eq!(
+                resolve_template_ref(value, &records, &[]),
+                Err(TemplateRefError::Unresolved),
+                "{value} must be refused without saying which way"
+            );
+        }
+    }
+
+    #[test]
+    fn a_template_in_an_excluded_folder_is_not_found_rather_than_refused() {
+        // SYNC-14 hides the note's existence, so the answer must be the same one
+        // a name nobody has gets: nothing matched.
+        let id = "0198c0de-0000-7000-8000-00000000000c";
+        let records = vault(vec![template(id, "Weekly", Some("Private"))]);
+        assert_eq!(
+            resolve_template_ref("Weekly", &records, &["Private".to_string()]),
+            Err(TemplateRefError::Unresolved)
+        );
+        assert_eq!(
+            resolve_template_ref(id, &records, &["Private".to_string()]),
+            Err(TemplateRefError::Unresolved),
+            "the id arm reads the clamp too"
+        );
+    }
+
+    #[test]
+    fn a_template_the_user_put_away_is_not_found() {
+        let id = "0198c0de-0000-7000-8000-00000000000d";
+        let records = vault(vec![(
+            id.to_string(),
+            NoteRecord {
+                title: Some("Weekly".into()),
+                live: false,
+                grantable: false,
+                template: true,
+                ..Default::default()
+            },
+        )]);
+        assert_eq!(
+            resolve_template_ref("Weekly", &records, &[]),
+            Err(TemplateRefError::Unresolved)
+        );
+        assert_eq!(
+            resolve_template_ref(id, &records, &[]),
+            Err(TemplateRefError::Unresolved)
+        );
     }
 
     /// The egress controls are refused by the table the sync layer already keeps,
@@ -813,17 +1099,32 @@ mod tests {
     #[test]
     fn the_intent_list_is_the_shared_roster_in_both_directions() {
         let raw = include_str!("../../../../scripts/agent-setting-intents.json");
-        let roster: Vec<String> = serde_json::from_str::<serde_json::Value>(raw)
+        // Each entry is `{id, kind}` since myne#82: the id alone let a template
+        // intent sit on the roster as free text, which is the bug this feature
+        // fixes, and the KIND is what the roster now has to agree about.
+        let roster: Vec<(String, String)> = serde_json::from_str::<serde_json::Value>(raw)
             .expect("the roster parses")
             .get("intents")
             .and_then(|v| v.as_array())
             .expect("the roster carries an `intents` array")
             .iter()
-            .map(|v| v.as_str().expect("each entry is a string").to_string())
+            .map(|v| {
+                (
+                    v.get("id")
+                        .and_then(|id| id.as_str())
+                        .expect("each entry carries an id")
+                        .to_string(),
+                    v.get("kind")
+                        .and_then(|k| k.as_str())
+                        .expect("each entry carries a kind")
+                        .to_string(),
+                )
+            })
             .collect();
 
         let table: std::collections::BTreeSet<&str> = INTENTS.iter().map(|i| i.id).collect();
-        let listed: std::collections::BTreeSet<&str> = roster.iter().map(String::as_str).collect();
+        let listed: std::collections::BTreeSet<&str> =
+            roster.iter().map(|(id, _)| id.as_str()).collect();
         let only_table: Vec<&&str> = table.difference(&listed).collect();
         let only_roster: Vec<&&str> = listed.difference(&table).collect();
         assert!(
@@ -837,13 +1138,35 @@ mod tests {
 
         // And every listed id is one the derivation actually allows, so a roster
         // entry naming a control is caught here rather than by a settings screen
-        // that offers nothing.
-        for id in &roster {
+        // that offers nothing. The KIND is compared here too, in both directions:
+        // a roster that says `pattern` where the table takes a `templateRef` is
+        // the wrong model written down a second time.
+        for (id, kind) in &roster {
             assert!(
                 writable(id).is_ok(),
                 "{id} is on the roster but the derivation refuses it"
             );
+            let intent = intent(id).expect("the roster id resolves");
+            assert_eq!(
+                kind_name(intent.kind),
+                kind,
+                "the roster says `{id}` takes {kind} and the table disagrees"
+            );
         }
+        let templated: Vec<&str> = INTENTS
+            .iter()
+            .filter(|i| matches!(i.kind, ValueKind::TemplateRef))
+            .map(|i| i.id)
+            .collect();
+        assert_eq!(
+            templated,
+            vec![
+                "editor.daily-notes-template",
+                "editor.weekly-notes-template",
+                "editor.monthly-notes-template"
+            ],
+            "exactly the three template intents take a template reference"
+        );
     }
 
     /// **Both directions of the table's spread**, so a family cannot be added
