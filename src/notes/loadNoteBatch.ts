@@ -62,6 +62,16 @@ export const NOTE_TITLES_BATCH_CAP = 100;
 export const NOTE_TITLES_CHUNK_SIZE = 40;
 
 /**
+ * How many chunks may be in flight at once (myne-md/myne#81).
+ *
+ * The chunk size above bounds ONE call; this bounds the calls. Without it a
+ * `Promise.all` over every chunk makes the peak scale with the vault, which is
+ * the opposite of what the chunk size is for: a 10,000-note vault would open 250
+ * calls at once, and every decrypt behind them.
+ */
+export const NOTE_TITLES_CHUNKS_IN_FLIGHT = 4;
+
+/**
  * Per-item shape returned by `loadNoteBatch`. Combines a derived
  * canonical title + `updated_at` Date, with an optional `error` field
  * carrying the per-item backend failure when the slice couldn't be
@@ -313,11 +323,38 @@ function chunk<T>(items: T[], size: number): T[][] {
 }
 
 /**
+ * Run `fn` over `items` with at most `limit` calls in flight, in input order.
+ *
+ * A worker pool rather than `Promise.all`: the peak is `limit` whatever the
+ * length of `items`, which is the property `loadNoteBatch` needs.
+ */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = next;
+      next += 1;
+      if (index >= items.length) return;
+      out[index] = await fn(items[index]!);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, () => worker()),
+  );
+  return out;
+}
+
+/**
  * Load the title + `updated_at` Date for each input note ID.
  *
- * Splits the input into ≤ `NOTE_TITLES_BATCH_CAP`-sized chunks, fires
- * them in parallel via `Promise.all`, flattens results in input order,
- * and derives `TitleRecord` per item. Per-item backend failures surface
+ * Splits the input into ≤ `NOTE_TITLES_CHUNK_SIZE`-sized chunks, runs at most
+ * `NOTE_TITLES_CHUNKS_IN_FLIGHT` of them at once, flattens results in input
+ * order, and derives `TitleRecord` per item. Per-item backend failures surface
  * as `TitleRecord { title: null, updatedAt: null, error }` keyed by the
  * input ID at that position.
  *
@@ -331,8 +368,10 @@ export async function loadNoteBatch(
   if (ids.length === 0) return [];
 
   const chunks = chunk(ids, NOTE_TITLES_CHUNK_SIZE);
-  const chunkResults = await Promise.all(
-    chunks.map((c) => noteTitlesBatch(c, caller)),
+  const chunkResults = await mapWithConcurrency(
+    chunks,
+    NOTE_TITLES_CHUNKS_IN_FLIGHT,
+    (c) => noteTitlesBatch(c, caller),
   );
   const flattened = chunkResults.flat();
 
