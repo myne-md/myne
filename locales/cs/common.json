@@ -4521,7 +4521,6 @@
       "loadFailed": "Vzpomínky nebo nastavení hlasu se nepodařilo načíst. Nic se nezměnilo.",
       "seed": {
         "rowHelper": "Vytvořit paměť z vašich poznámek jednou, se zkontrolováním každého řádku před uložením.",
-        "rowSeeded": "Vytvořeno {{date}} · {{count}} záznamů",
         "rebuild": "Znovu sestavit",
         "rebuildConfirm": "Nahradit seed z {{date}} ({{count}} záznamů)?",
         "title": "Naučit Myne váš trezor",
@@ -4578,9 +4577,6 @@
         },
         "groupTitle": "Z vašeho trezoru",
         "groupMeta": "Vytvořeno {{date}} · {{count}} záznamů",
-        "removeAll": "Odstranit vše",
-        "removeConfirm": "Odstranit všechny záznamy z tohoto seedu?",
-        "removedToast": "Záznamy z vašeho trezoru odstraněny.",
         "rowStale": "Trezor se od tohoto seedu změnil",
         "providerLocalName": "Poskytovatel: na tomto zařízení",
         "countNotes_one": "{{count}} poznámka",

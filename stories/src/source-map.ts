@@ -135,7 +135,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "MemberPasswordSettings": { file: "src/components/settings/MemberPasswordSettings.tsx", line: 68 },
   "MemberRosterPanel": { file: "src/components/sync/MemberRosterPanel.tsx", line: 145 },
   "MemberVaultUnlockCard": { file: "src/components/sync/MemberVaultUnlockCard.tsx", line: 50 },
-  "MemorySection": { file: "src/components/settings/MemorySection.tsx", line: 261 },
+  "MemorySection": { file: "src/components/settings/MemorySection.tsx", line: 366 },
   "ModalShell": { file: "src/components/primitives/ModalShell.tsx", line: 103 },
   "ModelPathButton": { file: "src/components/settings/ModelPathButton.tsx", line: 70 },
   "MultiSelectBox": { file: "src/components/primitives/MultiSelectBox.tsx", line: 93 },

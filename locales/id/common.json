@@ -4245,7 +4245,6 @@
       "loadFailed": "Tidak dapat memuat memori atau preferensi suara. Tidak ada yang diubah.",
       "seed": {
         "rowHelper": "Bangun memori dari catatan Anda sekali, dengan tinjauan setiap baris sebelum disimpan.",
-        "rowSeeded": "Dibuat pada {{date}} · {{count}} entri",
         "rebuild": "Bangun ulang",
         "rebuildConfirm": "Ganti seed dari {{date}} ({{count}} entri)?",
         "title": "Ajari Myne brankas Anda",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "Dari brankas Anda",
         "groupMeta": "Disemai {{date}} · {{count}} entri",
-        "removeAll": "Hapus semua",
-        "removeConfirm": "Hapus semua entri dari seed ini?",
-        "removedToast": "Entri dari brankas Anda dihapus.",
         "rowStale": "Brankas berubah sejak seed ini",
         "providerLocalName": "Penyedia: di perangkat ini",
         "countNotes_one": "{{count}} catatan",

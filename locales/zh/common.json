@@ -4245,7 +4245,6 @@
       "loadFailed": "无法加载记忆或语气偏好。没有任何更改。",
       "seed": {
         "rowHelper": "从你的笔记构建记忆一次，保存前审阅每一行。",
-        "rowSeeded": "创建于 {{date}} · {{count}} 条条目",
         "rebuild": "重建",
         "rebuildConfirm": "替换 {{date}} 的种子（{{count}} 条条目）？",
         "title": "教 Myne 了解你的保险库",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "来自你的保险库",
         "groupMeta": "播种于 {{date}} · {{count}} 条条目",
-        "removeAll": "全部移除",
-        "removeConfirm": "移除该种子的所有条目？",
-        "removedToast": "已移除来自保险库的条目。",
         "rowStale": "自该种子后保险库已更改",
         "providerLocalName": "服务商：在此设备上",
         "countNotes_one": "{{count}} 篇笔记",

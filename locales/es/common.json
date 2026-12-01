@@ -4383,7 +4383,6 @@
       "loadFailed": "No se pudieron cargar los recuerdos ni las preferencias de voz. No cambió nada.",
       "seed": {
         "rowHelper": "Construye memoria desde tus notas una vez, con revisión de cada línea antes de guardar.",
-        "rowSeeded": "Creada el {{date}} · {{count}} entradas",
         "rebuild": "Reconstruir",
         "rebuildConfirm": "¿Sustituir la inicialización de {{date}} ({{count}} entradas)?",
         "title": "Enseñar tu bóveda a Myne",
@@ -4439,9 +4438,6 @@
         },
         "groupTitle": "Desde tu bóveda",
         "groupMeta": "Inicializada {{date}} · {{count}} entradas",
-        "removeAll": "Quitar todo",
-        "removeConfirm": "¿Quitar todas las entradas de esta inicialización?",
-        "removedToast": "Entradas de tu bóveda eliminadas.",
         "rowStale": "La bóveda cambió desde esta inicialización",
         "providerLocalName": "Proveedor: en este dispositivo",
         "countNotes_one": "{{count}} nota",

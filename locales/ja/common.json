@@ -4245,7 +4245,6 @@
       "loadFailed": "メモリまたは音声設定を読み込めませんでした。変更はありません。",
       "seed": {
         "rowHelper": "レビュー後に保存する前提で、ノートから一度メモリを構築します。",
-        "rowSeeded": "{{date}}に作成 · {{count}}件の項目",
         "rebuild": "再構築",
         "rebuildConfirm": "{{date}}のシード({{count}}件の項目)を置き換えますか？",
         "title": "Myneに保管庫を教える",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "保管庫から",
         "groupMeta": "{{date}}にシード · {{count}}件の項目",
-        "removeAll": "すべて削除",
-        "removeConfirm": "このシードのすべての項目を削除しますか？",
-        "removedToast": "保管庫からの項目を削除しました。",
         "rowStale": "このシード以降に保管庫が変更されています",
         "providerLocalName": "プロバイダー: このデバイス",
         "countNotes_one": "{{count}}件のノート",

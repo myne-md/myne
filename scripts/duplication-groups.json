@@ -812,6 +812,13 @@
         "copies": 3,
         "verdict": "justified",
         "reason": "The catalog is a CONSTANT EXPRESSION by design: scripts/check-mcp-tool-surface.mjs refuses format!/concat!/include_str!/env! in this file, because a description a note or the environment could contribute to is the tool-poisoning path the surface exists to close. So the repeated json! envelope cannot be lifted into a helper or a constant without turning the declaration into something the guard cannot read. The group GREW with the read audit (myne-md/myne#83) and not around it: the three paged verbs carry the same three fields, `items`, `truncated` and `totalCount`, because a caller that learns 'this was cut, and there were N' once must not learn it per verb. #3 is that tail on its own, and it is the same decision as #2 seen at a smaller size."
+      },
+      {
+        "id": "mobile/src/app/flows/MemorySection.tsx + src/components/settings/MemorySection.tsx",
+        "lines": 48,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Two panels, one store, and the store path is shared: client-core/memory-roster holds the roster read and the personality draft for both clients, extracted because a fix to 'an unreadable entry is named, not dropped' otherwise had to be made twice. The mobile file's own header declares the rest of the recut (its settings primitives are file-local to SettingsSheet, so the section owns its style consts) and the touch conventions differ where the data does not: destructive confirms stack with Cancel on the bottom edge, per-row delete is an inline two-tap arm, and the list is a sheet's content rather than a dialog's. What this window measures is the two components' state plumbing and row markup. Judged permanent as a twin; it stops matching the day the phone grows the desktop's primitives."
       }
     ],
     "baseline": [

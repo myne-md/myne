@@ -4521,7 +4521,6 @@
       "loadFailed": "Nie udało się wczytać wspomnień ani preferencji głosu. Nic się nie zmieniło.",
       "seed": {
         "rowHelper": "Zbuduj pamięć z Twoich notatek raz, z przeglądem każdej linii przed zapisem.",
-        "rowSeeded": "Utworzono {{date}} · {{count}} wpisów",
         "rebuild": "Przebuduj",
         "rebuildConfirm": "Zastąpić seed z {{date}} ({{count}} wpisów)?",
         "title": "Naucz Myne swojego skarbca",
@@ -4578,9 +4577,6 @@
         },
         "groupTitle": "Z Twojego skarbca",
         "groupMeta": "Seed {{date}} · {{count}} wpisów",
-        "removeAll": "Usuń wszystkie",
-        "removeConfirm": "Usunąć wszystkie wpisy z tego seedu?",
-        "removedToast": "Usunięto wpisy z Twojego skarbca.",
         "rowStale": "Skarbiec zmienił się od tego seedu",
         "providerLocalName": "Dostawca: na tym urządzeniu",
         "countNotes_one": "{{count}} notatka",

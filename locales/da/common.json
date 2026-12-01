@@ -4245,7 +4245,6 @@
       "loadFailed": "Kunne ikke indlæse minder eller stemmepræferencer. Intet blev ændret.",
       "seed": {
         "rowHelper": "Byg hukommelse fra dine noter én gang, med gennemgang af hver linje, før den gemmes.",
-        "rowSeeded": "Oprettet {{date}} · {{count}} poster",
         "rebuild": "Genbyg",
         "rebuildConfirm": "Erstat seedet fra {{date}} ({{count}} poster)?",
         "title": "Lær Myne din boks at kende",
@@ -4300,9 +4299,6 @@
         },
         "groupTitle": "Fra din boks",
         "groupMeta": "Seedet {{date}} · {{count}} poster",
-        "removeAll": "Fjern alle",
-        "removeConfirm": "Fjern alle poster fra dette seed?",
-        "removedToast": "Poster fra din boks fjernet.",
         "rowStale": "Boksen ændrede sig, siden dette seed",
         "providerLocalName": "Udbyder: på denne enhed",
         "countNotes_one": "{{count}} note",
