@@ -2946,7 +2946,9 @@
         "writeRestore": "A write keeps a restore point you can take back.",
         "selectFolders": "Select folders",
         "editConnection": "Edit connection",
-        "pickerNote": "{{count}} folders chosen. Done applies them to this grant."
+        "pickerNote": "{{count}} folders chosen. Done applies them to this grant.",
+        "excludeCount_one": "{{count}} folder left out",
+        "excludeCount_other": "{{count}} folders left out"
       },
       "autoApplyLabel": "Apply suggested tags automatically",
       "autoApplyHelper": "Writes the tags into the note without asking, once per note each session, only after you edit it. On this device only. Undo sits under the note after it writes."
