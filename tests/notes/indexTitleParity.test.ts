@@ -118,4 +118,15 @@ describe("index and sidebar title derivations agree", () => {
     expect(index).toBeNull();
     expect(sidebar).toBeNull();
   });
+
+  it("a duplicated top-level key, which js-yaml rejects wholesale", async () => {
+    // The batch reader rescues this shape by keeping the first occurrence; the
+    // index reads the dialect parser's answer, which is `parsed: null` and used
+    // to file the note at the root as Untitled. Both must answer the same title.
+    const [index, sidebar] = await both(
+      "---\ntitle: First\ntitle: Second\nfolder: Notes/\n---\n\nbody\n",
+    );
+    expect(index).toBe("First");
+    expect(sidebar).toBe("First");
+  });
 });

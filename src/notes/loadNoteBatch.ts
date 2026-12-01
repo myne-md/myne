@@ -215,7 +215,15 @@ export async function noteTitlesBatch(
   );
 }
 
-function parseFrontmatterSlice(
+/**
+ * Parse a note's frontmatter block into its top-level keys.
+ *
+ * Shared with the index's title derivation (`deriveTitleFolder` in
+ * `vaultIndices.ts`), which sees the same block through the dialect parser and
+ * must answer the same thing: a duplicate top-level key is rescued here rather
+ * than read as "no frontmatter" (see the rescue below).
+ */
+export function parseFrontmatterSlice(
   bytes: string | null,
 ): Record<string, unknown> {
   if (bytes === null || bytes.length === 0) return {};

@@ -26,7 +26,7 @@ import {
 import { extractLineTasks, type LineTask } from "../dialect/visitors/lineTasks";
 import type { ParseResult, WikilinkRef } from "../dialect/types";
 import type { NoteKind } from "../dialect";
-import type { TitleRecord } from "./loadNoteBatch";
+import { parseFrontmatterSlice, type TitleRecord } from "./loadNoteBatch";
 import { collectFrontmatterTags } from "./frontmatterTags";
 import { bumpIndexNonce, getIndexNonce } from "./indexNonce";
 import { noteRead } from "./readNote";
@@ -438,8 +438,14 @@ function deriveTitleFolder(parsed: ParseResult): {
   title: string | null;
   folder: string | null;
 } {
-  const fm = parsed.frontmatter.parsed;
-  const titleRaw = fm !== null ? fm["title"] : undefined;
+  // **The dialect parser answers `parsed: null` for a duplicate top-level key**,
+  // and the sidebar's batch reader rescues exactly that shape by keeping the
+  // first occurrence. Share the rescue, or the index files such a note at the
+  // root as Untitled while the tree it feeds still has the on-disk title.
+  const fm =
+    parsed.frontmatter.parsed ??
+    parseFrontmatterSlice(parsed.frontmatter.raw ?? "");
+  const titleRaw = fm["title"];
   const title =
     typeof titleRaw === "string"
       ? titleRaw === ""
@@ -448,7 +454,7 @@ function deriveTitleFolder(parsed: ParseResult): {
       : titleRaw === undefined || titleRaw === null
         ? null
         : readTitleFromFmBody(parsed.frontmatter.raw ?? "");
-  const rawFolder = fm !== null ? fm["folder"] : undefined;
+  const rawFolder = fm["folder"];
   const folder = normalizeFolderPath(
     typeof rawFolder === "string" ? rawFolder : null,
   );
