@@ -467,9 +467,9 @@ export function CommandPalette({
     }
   }, [open]);
 
-  // Fetch the value-suggestion pools (tags + folders) once per open. Best-effort:
-  // a locked vault / IO failure just leaves the pools empty — operator-NAME
-  // suggestions still work, only the value dropdown goes quiet (#207/#208).
+  // The value-suggestion pools (myne-md/myne#81: the FOLDER half below loads only
+  // once a folder operator is typed). Best-effort: a locked vault leaves a pool
+  // empty, so operator-NAME suggestions still work (#207/#208).
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -479,6 +479,15 @@ export function CommandPalette({
       },
       () => {},
     );
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const wantsFolderPool = open && query.includes("folder:");
+  useEffect(() => {
+    if (!wantsFolderPool) return;
+    let cancelled = false;
     void listFolderPaths().then(
       (fs) => {
         if (!cancelled) setFolderPool(fs.map((f) => f.path));
@@ -488,7 +497,7 @@ export function CommandPalette({
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [wantsFolderPool]);
 
   // Dispatch one backend full-text search for `q`, applying its result ONLY if
   // it is still the latest (generation-guard, MYND-40) — Tauri invoke is not

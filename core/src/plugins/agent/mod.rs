@@ -97,7 +97,7 @@ pub use hide::edit_hides_note;
 pub use probe::{grade, run_probe, AttemptVerdict, ProbeThreshold, ProbeVerdict};
 pub use prompt::{AgentAction, Proposal, ProposedNote, ProposedSetting};
 pub use run::{AgentRunState, AgentRunView, GrantOrigin};
-pub use run_loop::{drive, LoopDeps, LoopEnd, LoopOutcome, MAX_ITERATIONS};
+pub use run_loop::{drive, LoopDeps, LoopEnd, LoopOutcome, ScopeRequest, MAX_ITERATIONS};
 pub use scope::{
     expand_run, is_root_grant, preview_grant, resolve_grant, start_run, ResolvedGrant, ScopeGrant,
     ScopeSource,

@@ -447,6 +447,16 @@ pub const DISPATCHED: &[&str] = &[
     // picker's trigger literally here would unbalance the brackets this file's
     // coverage guard counts to find the const body.)
     "plugin:vault-indices|vault_indices_headings",
+    // myne-md/myne#81: the index WRITE paths. A read-only index on web would
+    // freeze the note list after a create or a rename, which is a wrong list
+    // rather than a slow one, so these land with the read above rather than
+    // waiting for the rest of task 31.
+    "plugin:vault-indices|vault_indices_apply",
+    "plugin:vault-indices|vault_indices_remove",
+    // myne-md/myne#81, the metadata read every list surface uses. Named here
+    // beside the queries because a browser that cannot answer it falls back to
+    // decrypting every note, which is the cost this removed.
+    "plugin:vault-indices|vault_indices_notes",
     "plugin:vault-indices|vault_indices_orphans",
     "plugin:vault-indices|vault_indices_tag_tree",
     "plugin:vault-indices|vault_indices_property_keys",

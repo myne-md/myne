@@ -34,6 +34,7 @@ import { clearAwareness } from "../notes/collab/awarenessStore";
 import { clearBulkUndoForLock } from "../notes/views/bulkUndoJournal";
 import { clearChat } from "../notes/ai/chatStore";
 import { clearComposerSeed } from "../notes/ai/composerSeed";
+import { clearVaultMetadataMemos } from "../notes/vaultMetadataCache";
 import { clearChatPersistForLock } from "../notes/ai/chatPersist";
 import { resetDateTimeDisplayForLock } from "@myne/editor/host/lib/datetimeFormat";
 import { resetSessionIgnored } from "../editor/decorations/spell";
@@ -144,6 +145,10 @@ export async function leaveActiveVault(deps: {
   // And an unsent home-bar seed, which names the vault being left for the same
   // reason and would otherwise arrive in the next vault's composer.
   clearComposerSeed();
+  // The note-metadata memos (myne-md/myne#81), on the vault-CHANGE path: the next
+  // thing opened is a different vault, so titles from this one must not answer a
+  // list in that one.
+  clearVaultMetadataMemos();
   // The persist module's write state with it: a stash that survived a switch
   // would replay vault A's turns into vault B's store on the next unlock.
   // (`lockVault()` above clears both too; this call is asserted separately

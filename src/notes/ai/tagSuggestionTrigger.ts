@@ -37,10 +37,17 @@ import {
   tagPromptBody,
 } from "./suggestTags";
 
-/** Idle interval after the last edit before a pass fires. Long enough that a
- *  normal typing burst produces one pass, short enough that the band appears
- *  while the note is still the one being read. */
-export const TAG_SUGGESTION_DEBOUNCE_MS = 1500;
+/** Idle interval after the last edit before a pass fires (myne-md/myne#81).
+ *
+ * Nine seconds, up from 1.5. A pass costs three to four cores for thirty to eighty
+ * seconds and up to ~870 MB of model, so a pause of a second and a half is not
+ * "the user has finished a thought", it is "the user took a breath". Nine seconds
+ * still lands the band while the note is the one being read, and it turns a
+ * paragraph being typed from a queue of passes into at most one.
+ *
+ * The bound that actually matters is `one pass per editing session` below: this
+ * constant only decides when the first one fires. */
+export const TAG_SUGGESTION_DEBOUNCE_MS = 9000;
 
 /** How many times one (note, content) pair may be re-armed after the host
  *  deferred it, before the trigger gives up until the content changes again. */
@@ -225,14 +232,39 @@ export function createTagSuggestionTrigger(
     // `skipped` (excluded folder) is a real answer — no suggestions — but it is
     // not the model's, so it is not cached: the exclusion set can change without
     // the note's content changing.
-    if (!pass.skipped) remember(key, pass.suggestions);
+    if (!pass.skipped) {
+      remember(key, pass.suggestions);
+      // The session's single pass is consumed only when one actually RAN and
+      // answered (myne-md/myne#81). A refusal, a deferral or an engine failure
+      // leaves it unspent, so a transient failure costs a retry rather than the
+      // rest of the note's suggestions.
+      sessionRan = true;
+    }
     deps.onResult({ noteId: note.noteId, suggestions: pass.suggestions });
   }
+
+  /** The note whose editing session already had its pass (myne-md/myne#81). A
+   *  session ends when the open note changes, which is what the caller signals by
+   *  scheduling a DIFFERENT id; `cancel()` ends it too, because that is the caller
+   *  saying this note's session is over. */
+  let sessionNoteId: string | null = null;
+  let sessionRan = false;
 
   return {
     schedule(note: TagSuggestionNote): void {
       disarm();
       epoch += 1;
+
+      // One pass per editing session (myne-md/myne#81). The debounce alone still
+      // fired a pass on every pause of a long writing session, and each one was a
+      // 30 to 80 second, three-core inference run. A session here is the open note:
+      // the first pause earns a pass, and the rest of that note's writing is left
+      // alone until the reader opens it again or a different note takes over.
+      if (note.noteId !== sessionNoteId) {
+        sessionNoteId = note.noteId;
+        sessionRan = false;
+      }
+      if (sessionRan) return;
 
       // Defence in depth (the host refuses regardless — task 4): an excluded
       // note never arms a timer, so no prompt carrying its body is ever built.
@@ -273,6 +305,10 @@ export function createTagSuggestionTrigger(
       epoch += 1;
       deferredKey = null;
       deferredRetries = 0;
+      // The caller is saying this note's session is over, so the next one earns
+      // its own pass.
+      sessionNoteId = null;
+      sessionRan = false;
     },
   };
 }

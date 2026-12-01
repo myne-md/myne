@@ -34,6 +34,7 @@ import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
+import { scopeRequestCopy, type ScopeRequest } from "@myne/agent-protocol";
 
 /** Which provider arm is serving, which decides whether the egress line shows.
  *
@@ -66,7 +67,7 @@ const FACT: CSSProperties = {
 const FACT_MUTED: CSSProperties = { ...FACT, color: "var(--fg-2)" };
 
 export function AiScopeSheet({
-  folder,
+  request,
   noteCount,
   excludedCount,
   newTotal,
@@ -76,8 +77,10 @@ export function AiScopeSheet({
   onApprove,
   onDecline,
 }: {
-  /** The folder the model asked for. */
-  folder: string;
+  /** What the model asked to widen onto (myne#82). A template arrives already
+   *  resolved to a note id, so this sheet never names a grant the host could not
+   *  build. */
+  request: ScopeRequest;
   /** How many notes that folder holds, already clamped. `null` when the preview
    *  call FAILED. Nullable rather than defaulted to zero, because the two mean
    *  opposite things to someone deciding: zero says "this grant adds nothing",
@@ -96,7 +99,9 @@ export function AiScopeSheet({
 }) {
   const { t } = useTranslation();
   const unknown = noteCount === null || newTotal === null || excludedCount === null;
-
+  // The same mapping the desktop dialog renders, from one place, so the sheet
+  // carries the same four facts about the same grant (myne#82).
+  const copy = scopeRequestCopy(request, noteCount);
   return (
     <div
       role="dialog"
@@ -135,18 +140,18 @@ export function AiScopeSheet({
               color: "var(--fg-1)",
             }}
           >
-            {t("agent.scope.title", { folder })}
+            {t(copy.title.key, copy.title.params)}
           </h2>
 
           {unknown ? (
             <p data-testid="agentScope.countsUnavailable" style={FACT}>
-              {t("agent.scope.countsUnavailable", { folder })}
+              {t(copy.unavailable.key, copy.unavailable.params)}
             </p>
           ) : (
             <>
               {/* Fact 1 and fact 2 together: read AND change, and how many. */}
               <p data-testid="agentScope.grant" style={FACT}>
-                {t("agent.scope.grant", { folder, count: noteCount })}
+                {t(copy.grant.key, copy.grant.params)}
               </p>
               {/* Fact 3: the running total the accumulation hazard needs. */}
               <p data-testid="agentScope.total" style={FACT_MUTED}>

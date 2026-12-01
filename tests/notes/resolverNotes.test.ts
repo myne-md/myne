@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { resolverNotesFromCache } from "../../src/notes/resolverNotes";
+import { resolverNotesFromCache, templateTitleIndex } from "../../src/notes/resolverNotes";
 import type { TitleRecord } from "../../src/notes/loadNoteBatch";
 import type { NoteId } from "../../src/notes/sidebarState";
 
@@ -15,9 +15,15 @@ function rec(p: Partial<TitleRecord> & { noteUuid: string }): TitleRecord {
     folder: p.folder ?? null,
     updatedAt: null,
     trashed: p.trashed ?? null,
+    deleted: p.deleted ?? null,
+    archived: p.archived ?? null,
     template: p.template ?? false,
     kind: p.kind ?? null,
     folderIndex: p.folderIndex ?? false,
+    conflict: p.conflict ?? false,
+    conflictOf: p.conflictOf ?? null,
+    hasSource: p.hasSource ?? false,
+    done: p.done ?? null,
   };
 }
 
@@ -83,5 +89,41 @@ describe("resolverNotesFromCache", () => {
       false,
     );
     expect(out.every((n) => n.folderIndex === false)).toBe(true);
+  });
+});
+
+describe("templateTitleIndex", () => {
+  // The resolver set excludes templates on purpose, and the review card needs
+  // the complement: a template setting stores a note id (myne#82).
+  it("indexes template records and leaves ordinary notes out", () => {
+    const index = templateTitleIndex(
+      cache([
+        rec({ noteUuid: "t", title: "Weekly", template: true }),
+        rec({ noteUuid: "n", title: "Note" }),
+      ]),
+    );
+    expect(index.get("t")).toBe("Weekly");
+    expect(index.has("n")).toBe(false);
+  });
+
+  it("keeps a trashed template and drops a tombstone", () => {
+    const index = templateTitleIndex(
+      cache([
+        rec({
+          noteUuid: "trashed",
+          title: "Old",
+          template: true,
+          trashed: "2026-01-01T00:00:00Z",
+        }),
+        rec({
+          noteUuid: "gone",
+          title: "Gone",
+          template: true,
+          deleted: "2026-01-02T00:00:00Z",
+        }),
+      ]),
+    );
+    expect(index.get("trashed")).toBe("Old");
+    expect(index.has("gone")).toBe(false);
   });
 });

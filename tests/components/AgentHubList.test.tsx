@@ -952,7 +952,7 @@ describe("AgentHubList, a finished run is a thing to read (myne-md/myne#848)", (
           cancelled: false,
         },
         proposal: { edits: [], newNotes: [], summary: "" },
-        end: { kind: "awaitingScope", folder: "Projects", reason: "to find the notes" },
+        end: { kind: "awaitingScope", request: { kind: "folder", folder: "Projects" }, reason: "to find the notes" },
         iterations: 1,
         notesRead: 1,
         charsOffDevice: null,

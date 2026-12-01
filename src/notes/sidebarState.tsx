@@ -18,6 +18,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -38,6 +39,7 @@ import { createNote } from "./createNote";
 import { createDrawing } from "./createDrawing";
 import { isNoteFolderArchived } from "./archivedFolders";
 import { prefsRead, normalizeNewNoteLocation } from "../lib/prefs";
+import { recordVaultTrace } from "../perf/vaultTrace";
 import { deleteNoteRouted } from "./deleteNote";
 import {
   archiveNote,
@@ -56,10 +58,7 @@ import {
   trashNote,
   type BulkTrashResult,
 } from "./trashNote";
-import {
-  loadNoteBatch,
-  type TitleRecord,
-} from "./loadNoteBatch";
+import type { TitleRecord } from "./loadNoteBatch";
 import { noteRead } from "./readNote";
 import { renamedTitleBody } from "./renameNote";
 import { resolverNotesFromCache } from "./resolverNotes";
@@ -80,8 +79,11 @@ import { isBatchCommitted } from "../types/note-batch-error";
 import {
   hydrateVaultIndicesOnUnlock,
   reindexNote,
+  titleRecordFromSummary,
+  vaultIndicesNotes,
   vaultIndicesRemove,
 } from "./vaultIndices";
+import { useIndexNonce } from "./indexNonce";
 
 // `NoteId`, `uuidv7Ms` and `buildRankMap` moved to the shared
 // `@myne/editor/host/notes/itemOrder` module (MYND-596); re-exported here so the
@@ -852,6 +854,36 @@ export function SidebarStateProvider({
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  // The note list is DERIVED, not written (myne-md/myne#81). One read of the
+  // index per revision, feeding the lookup structure the selectors walk, and no
+  // decrypt of the vault at all. The wholesale replace is safe because every
+  // writer applies to the index BEFORE bumping the revision, which is the order
+  // the chokepoint's own comment states, so an optimistic row is only lost once
+  // the index has the real one. A row the index does not have yet is a note the
+  // reconciliation has not reached; it appears when it does, which is the
+  // progressive paint the cold-start decision asked for.
+  const indexNonce = useIndexNonce();
+  useEffect(() => {
+    let cancelled = false;
+    void vaultIndicesNotes().then(
+      (rows) => {
+        if (cancelled) return;
+        const cache = new Map<NoteId, TitleRecord>();
+        for (const row of rows) {
+          cache.set(row.noteId, titleRecordFromSummary(row));
+        }
+        setState((prev) => ({ ...prev, cache }));
+      },
+      () => {
+        // A locked slot or a transient IO failure leaves the previous list in
+        // place; the next revision retries. Nothing here is authoritative.
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [indexNonce]);
+
   const select = useCallback((id: NoteId | null) => {
     setState((prev) => ({ ...prev, selectedId: id }));
   }, []);
@@ -891,31 +923,26 @@ export function SidebarStateProvider({
     setState((prev) => ({ ...prev, renamingId: null }));
   }, []);
 
+  // myne-md/myne#81: refreshing a row means RE-INDEXING it. `reindexNote` bumps the
+  // index revision at its own chokepoint and the provider derives the cache from
+  // it, so the row lands without this function touching the cache.
   const refreshOne = useCallback(async (id: NoteId) => {
-    const [record] = await loadNoteBatch([id]);
-    if (record !== undefined) {
-      setState((prev) => applyCacheUpdate(prev, id, record));
-    }
+    await reindexNote(id);
   }, []);
 
+  // A whole-vault refresh is a whole-vault RE-INDEX (myne-md/myne#81). The path this
+  // replaces decrypted every note and rebuilt the cache Map, which is what made
+  // opening Settings five full sweeps in forty seconds. It still returns records,
+  // derived from the index the reconcile just refreshed, because the unlock boot
+  // feeds them to the deliberate-folder backfill (myne-md/myne#613).
   const refreshAll = useCallback(
     async (allIds: readonly NoteId[]) => {
-      const records = await loadNoteBatch([...allIds]);
-      setState((prev) => {
-        const cache = new Map(prev.cache);
-        for (const r of records) {
-          cache.set(r.noteUuid, r);
-        }
-        return { ...prev, cache };
-      });
-      // MYND-31 + MYND-271 Task 8: unlock sweep with the MYI1 fast path —
-      // hydrate the persisted vault.indices blob (the host populates unchanged
-      // notes + returns only the stale ids), then re-index just those. A cold /
-      // undecodable blob falls back to a full rebuild. Best-effort +
-      // fire-and-forget so it never blocks the sidebar boot; the index is a
-      // rebuildable cache.
-      void hydrateVaultIndicesOnUnlock(records.map((r) => r.noteUuid));
-      return records;
+      recordVaultTrace("vault_sweep", "sidebar.reindex-all", allIds.length);
+      // The reconcile, not the decrypt: it compares the on-disk manifest against the
+      // persisted index without decrypting anything and re-indexes only the stale set.
+      await hydrateVaultIndicesOnUnlock(allIds);
+      const rows = await vaultIndicesNotes();
+      return rows.map(titleRecordFromSummary);
     },
     [],
   );

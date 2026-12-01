@@ -27,7 +27,7 @@ function noteName(rec: TitleRecord): string {
  *  the candidate set for the startup-note picker. */
 async function listLiveNotes(): Promise<TitleRecord[]> {
   const ids = await noteList();
-  const records = await loadNoteBatch(ids);
+  const records = await loadNoteBatch(ids, "settings.startup-open");
   return records.filter(
     (r) => r.trashed === null && r.archived === null && r.template !== true,
   );

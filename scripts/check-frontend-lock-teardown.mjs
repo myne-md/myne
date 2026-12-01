@@ -170,6 +170,31 @@ export const TEARDOWN_CALLS = [
     },
   },
   {
+    call: "clearVaultMetadataMemos",
+    declaredIn: "src/notes/vaultMetadataCache.ts",
+    holds:
+      "the note-metadata memos: every note's title and folder path, the folder-path derivation and the tag tree, all plaintext-derived",
+    // myne-md/myne#81. These are keyed on the index revision, and a revision key
+    // is not a lifetime: advancing the counter makes them unreachable by KEY
+    // while the strings stay resident until the collector runs, which is not what
+    // "locking means the titles are gone" promises. Dropped on the same leg as the
+    // rest of the session's vault-derived RAM.
+    appliesTo: ["desktop-lock", "desktop-switch", "desktop-delete"],
+    skips: {
+      "desktop-create": SKIP_CREATE,
+      "mobile-lock":
+        "the memos are populated by the desktop sidebar and by the settings and palette readers under `src/notes/`; mobile reads its own index module instead and never calls this seam, so there is nothing resident to clear. Verified by searching the mobile tree for the three symbols rather than assumed from the path.",
+      "mobile-delete":
+        "same reason as mobile-lock: nothing populates these memos on mobile, so there is nothing to drop.",
+      "mobile-create":
+        "same reason as mobile-lock: nothing populates these memos on mobile, so there is nothing to drop.",
+      "mobile-join":
+        "same reason as mobile-lock: nothing populates these memos on mobile, so there is nothing to drop.",
+      "mobile-background":
+        "same reason as mobile-lock, and backgrounding is not a vault-LEAVING event in any case: the same session resumes, and dropping the memos would only cost a re-read.",
+    },
+  },
+  {
     call: "clearAgentForLock",
     declaredIn: "src/notes/agent/agentStore.ts",
     holds: "the agent run's proposal: anchors and replacements copied verbatim out of note bodies",

@@ -34,6 +34,7 @@ permissions = [
   "allow-vault-indices-calendar-range",
   "allow-vault-indices-headings",
   "allow-vault-indices-orphans",
+  "allow-vault-indices-notes",
   "allow-vault-indices-backlink-candidates",
   "allow-vault-indices-by-tag",
   "allow-vault-indices-tag-tree",
@@ -68,6 +69,11 @@ commands.allow = ["vault_indices_tasks"]
 identifier = "allow-vault-indices-headings"
 description = "Allow invoking vault-indices:vault_indices_headings (Slot::Unlocked-gated whole-vault heading dump — {noteId, text, level} per heading, for the [[## vault-wide heading picker, myne#216; defensive heading-ceiling). Replaces a full-vault re-read: the picker's set used to be derived by re-reading and re-parsing every note body on each index change. Rows carry no note title/folder because the caller must join against the resident note-set anyway — that join is where trashed/template exclusion lives (resolverNotes.ts). Returns vault-wide heading metadata (AS3/AS4-Sensitive) → main-window-only, same invariant as the prefs setters (v0.2 multi-window MUST NOT grant it to sub-windows)."
 commands.allow = ["vault_indices_headings"]
+
+[[permission]]
+identifier = "allow-vault-indices-notes"
+description = "Allow invoking vault-indices:vault_indices_notes (Slot::Unlocked-gated per-note metadata read (id, title, folder, the working-set flag and the lifecycle markers), so the sidebar, the folder pickers and the palette answer from the index instead of decrypting every note; myne-md/myne#81). Vault-wide (AS4-Sensitive) → main-window-only, same invariant as the prefs setters."
+commands.allow = ["vault_indices_notes"]
 
 [[permission]]
 identifier = "allow-vault-indices-orphans"

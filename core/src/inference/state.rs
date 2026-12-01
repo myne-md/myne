@@ -214,6 +214,51 @@ pub struct LocalInferenceState {
     /// which is the correct default for a state that cannot tell which vault it
     /// is looking at.
     active_vault_now: Option<ActiveVaultReader>,
+    /// Tag-pass bookkeeping for the idle release (myne-md/myne#81): when the last
+    /// pass touched the tag model, and how many are running right now. A pass that
+    /// is in flight must never have its model dropped underneath it, and the timer
+    /// that fires ten minutes later must be able to tell whether it is still the
+    /// last word on the subject.
+    tag_idle: std::sync::Mutex<TagIdleState>,
+}
+
+/// Ends a tag pass even when the pass does not reach its own finish line
+/// (myne-md/myne#81).
+///
+/// Returned by [`LocalInferenceState::tag_pass_started`] and consumed by
+/// [`Self::finish`]; dropping it unfinished only decrements the in-flight count,
+/// which is the half that must never leak. See `tag_pass_abandoned`.
+pub struct TagPassGuard<'a> {
+    state: &'a LocalInferenceState,
+    finished: bool,
+}
+
+impl TagPassGuard<'_> {
+    /// Close the pass normally, refreshing the idle clock.
+    pub fn finish(mut self, now_ms: u64) {
+        self.state.tag_pass_finished(now_ms);
+        self.finished = true;
+    }
+}
+
+impl Drop for TagPassGuard<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.state.tag_pass_abandoned();
+        }
+    }
+}
+
+/// See [`LocalInferenceState::tag_idle`].
+#[derive(Debug, Default)]
+struct TagIdleState {
+    /// `None` until a tag pass runs. A MONOTONIC millisecond count supplied by the
+    /// caller rather than a std clock read here: this file compiles for wasm32,
+    /// where `Instant::now()` panics, and the host seam is where the clock lives
+    /// (the same port `snapshot_store` took).
+    last_use_ms: Option<u64>,
+    /// Passes that have started and not finished. Non-zero means "do not drop".
+    in_flight: usize,
 }
 
 impl Default for LocalInferenceState {
@@ -259,6 +304,7 @@ impl LocalInferenceState {
             snapshot: Arc::new(RwLock::new(None)),
             reader: None,
             active_vault_now: None,
+            tag_idle: std::sync::Mutex::new(TagIdleState::default()),
         }
     }
 
@@ -543,6 +589,86 @@ impl LocalInferenceState {
         for b in &self.backends {
             b.engine().invalidate_models();
         }
+    }
+
+    /// Release ONLY the tag-suggestion model, on every backend (myne-md/myne#81):
+    /// the reason it exists is gone, and an open chat keeps its own model.
+    pub fn invalidate_tag_model(&self) {
+        for b in &self.backends {
+            b.engine().invalidate_tag_model();
+        }
+    }
+
+    /// Record that a tag pass is starting, and return the guard that ends it.
+    ///
+    /// `now_ms` is a monotonic millisecond count from the host seam, never a clock
+    /// read in this file.
+    ///
+    /// The guard is the whole reason this is not two calls: the in-flight count is
+    /// the ONLY thing that stops [`Self::drop_tag_model_if_idle`] releasing a model
+    /// under a running pass, and a count that is incremented but never decremented
+    /// disables the release for the life of the process. A pass that is cancelled
+    /// or panics never reaches the second call, so the decrement belongs in `Drop`.
+    pub fn tag_pass_started(&self, now_ms: u64) -> TagPassGuard<'_> {
+        if let Ok(mut state) = self.tag_idle.lock() {
+            state.in_flight = state.in_flight.saturating_add(1);
+            state.last_use_ms = Some(now_ms);
+        }
+        TagPassGuard {
+            state: self,
+            finished: false,
+        }
+    }
+
+    /// Record that a tag pass finished at `now_ms`. Called by
+    /// [`TagPassGuard::finish`]; both are cheap and never block.
+    pub fn tag_pass_finished(&self, now_ms: u64) {
+        if let Ok(mut state) = self.tag_idle.lock() {
+            state.in_flight = state.in_flight.saturating_sub(1);
+            state.last_use_ms = Some(now_ms);
+        }
+    }
+
+    /// A pass ended without reaching its normal finish (cancelled, errored out of
+    /// the task, or unwound). The count is the load-bearing half, so it drops; the
+    /// timestamp is left alone, which can only make the release happen EARLIER. A
+    /// pass that did not complete is not a session the model has to be kept warm
+    /// for, and the alternative is reading a clock this file may not read.
+    fn tag_pass_abandoned(&self) {
+        if let Ok(mut state) = self.tag_idle.lock() {
+            state.in_flight = state.in_flight.saturating_sub(1);
+        }
+    }
+
+    /// Release the tag model if it has gone unused for `idle` (myne-md/myne#81).
+    ///
+    /// Answers whether it dropped, so a caller can log a decision rather than a
+    /// guess. It refuses in two situations, and both are the point of the method:
+    /// a pass is in flight right now, or a pass ran more recently than `idle` (the
+    /// timer that called this was scheduled by an OLDER pass, and a newer one has
+    /// already taken over).
+    pub fn drop_tag_model_if_idle(&self, now_ms: u64, idle_ms: u64) -> bool {
+        let Ok(state) = self.tag_idle.lock() else {
+            return false;
+        };
+        if state.in_flight > 0 {
+            return false;
+        }
+        match state.last_use_ms {
+            // A pass ran more recently than `idle_ms`: the timer that called this
+            // was scheduled by an OLDER pass, and a newer one has taken over.
+            Some(last) if now_ms.saturating_sub(last) < idle_ms => return false,
+            // No pass has ever run: nothing to release.
+            None => return false,
+            Some(_) => {}
+        }
+        // Inside the guard on purpose: the check and the release have to be one
+        // step, or a pass could start in the window between them and have its
+        // model dropped underneath. Both calls are cheap and non-blocking.
+        for b in &self.backends {
+            b.engine().invalidate_tag_model();
+        }
+        true
     }
 
     /// The BACKEND CLASS that [`Self::engine_for`] would resolve for `class`.
@@ -1438,6 +1564,91 @@ mod selection_proof {
             put(&state, snapshot);
             assert_eq!(state.remote_refusal(), expected, "{what}");
         }
+    }
+
+    /// The tag model's idle release (myne-md/myne#81).
+    ///
+    /// What it holds: no pass ever run means nothing to release; a pass IN FLIGHT
+    /// is never dropped underneath; a recent pass outranks an older pass's timer;
+    /// and once the window has genuinely passed, only the TAG model goes, not the
+    /// chat model.
+    #[test]
+    fn the_tag_model_is_released_only_when_no_pass_is_running_and_it_is_idle() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Counting {
+            tag: Arc<AtomicUsize>,
+            all: Arc<AtomicUsize>,
+        }
+        impl Engine for Counting {
+            fn infer(&self, _p: &str) -> Result<String, EngineError> {
+                Ok(String::new())
+            }
+            fn invalidate_models(&self) {
+                self.all.fetch_add(1, Ordering::SeqCst);
+            }
+            fn invalidate_tag_model(&self) {
+                self.tag.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        let tag = Arc::new(AtomicUsize::new(0));
+        let all = Arc::new(AtomicUsize::new(0));
+        let state = LocalInferenceState::new(Arc::new(Counting {
+            tag: tag.clone(),
+            all: all.clone(),
+        }));
+        let idle_ms = 10_u64;
+
+        // No pass has ever run: there is nothing resident to release.
+        assert!(!state.drop_tag_model_if_idle(0, idle_ms));
+        assert_eq!(tag.load(Ordering::SeqCst), 0);
+
+        // A running pass may not have its model dropped underneath it, however
+        // far the clock has moved since it started.
+        let pass = state.tag_pass_started(0);
+        assert!(!state.drop_tag_model_if_idle(10_000, idle_ms));
+        assert_eq!(tag.load(Ordering::SeqCst), 0);
+
+        // Once it finishes, the new timestamp rules: an OLDER pass's timer must not
+        // release a model a newer pass is about to use.
+        pass.finish(1_000);
+        assert!(!state.drop_tag_model_if_idle(1_005, idle_ms));
+        assert_eq!(tag.load(Ordering::SeqCst), 0);
+
+        // And when the window really has passed, only the tag model goes.
+        assert!(state.drop_tag_model_if_idle(1_010, idle_ms));
+        assert_eq!(tag.load(Ordering::SeqCst), 1);
+        assert_eq!(all.load(Ordering::SeqCst), 0, "the chat model must survive");
+    }
+
+    /// A pass that is cancelled or panics never reaches its own finish line, and a
+    /// leaked in-flight count would disable the release for the whole process, so
+    /// the decrement lives in `Drop` (myne-md/myne#81).
+    #[test]
+    fn dropping_an_unfinished_pass_guard_still_releases_the_in_flight_count() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Counting(Arc<AtomicUsize>);
+        impl Engine for Counting {
+            fn infer(&self, _p: &str) -> Result<String, EngineError> {
+                Ok(String::new())
+            }
+            fn invalidate_tag_model(&self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        let drops = Arc::new(AtomicUsize::new(0));
+        let state = LocalInferenceState::new(Arc::new(Counting(drops.clone())));
+        {
+            let _abandoned = state.tag_pass_started(0);
+        }
+        assert!(
+            state.drop_tag_model_if_idle(1_000, 10),
+            "an abandoned pass must not hold the model open forever"
+        );
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
     }
 
     /// A model swap invalidates the LOCAL arm even while a provider is active

@@ -320,12 +320,30 @@ describe("createNoteFromTemplate cannot read the wall clock behind a caller's ba
     );
     expect(flow).toContain("const now = zonedNow(new Date(), prefs.timezone);");
     expect(flow).toContain("resolvePeriodNote(now,");
-    // …and the template branch takes that same binding rather than a fresh one.
-    const templateCall = flow.slice(flow.indexOf("createNoteFromTemplate("));
-    expect(templateCall.slice(0, 200)).toContain("now,");
+    // …and the create half takes that same binding rather than a fresh one.
+    // **The call moved** (myne#82): the template creation now goes through
+    // `createPeriodNote`, which is where the blank-note fallback lives, so the
+    // property is asserted across the seam instead of at one call site. What has
+    // to hold is unchanged: one instant reaches the resolve, the create, and the
+    // render inside it, and nothing on the way builds a second one.
+    const createCall = flow.slice(flow.indexOf("createPeriodNote({"));
+    expect(createCall.slice(0, 400)).toContain("now,");
     expect(
-      /createNoteFromTemplate\([^)]*new Date\(\)/s.test(flow),
+      /createPeriodNote\(\{[^}]*new Date\(\)/s.test(flow),
       "the daily branch builds a second instant for the template render",
+    ).toBe(false);
+    const seam = readSource("src/notes/periodNoteCreate.ts");
+    expect(seam).toContain("now: Date");
+    expect(
+      /now:\s*Date\s*=/.test(seam),
+      "`now` has a default in the create seam, which excuses a caller from passing one",
+    ).toBe(false);
+    expect(seam).toContain(
+      "createNoteFromTemplate(settings.template, dateTitle, folder, now, range)",
+    );
+    expect(
+      /new Date\(\)/.test(seam),
+      "the create seam builds an instant of its own",
     ).toBe(false);
   });
 

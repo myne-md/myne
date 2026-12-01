@@ -82,6 +82,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::vault_indices_calendar_range,
             commands::vault_indices_headings,
             commands::vault_indices_orphans,
+            commands::vault_indices_notes,
             commands::vault_indices_backlink_candidates,
             commands::vault_indices_by_tag,
             commands::vault_indices_tag_tree,
