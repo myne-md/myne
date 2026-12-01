@@ -49,7 +49,6 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::vault_slot_kind,
             commands::vault_active_id,
             commands::report_user_activity,
-            commands::account_number_check,
         ])
         .setup(|app, _api| {
             app.manage(state::VaultRuntimeState::default());

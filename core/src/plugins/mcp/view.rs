@@ -30,7 +30,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use protocol::{McpConnectionGrant, McpScopeModel, McpWriteRequest, PrefsView};
+use protocol::{McpConnectionGrant, McpWriteRequest, PrefsView};
 use serde::Serialize;
 
 use crate::folder_key::canonical_input_folder;
@@ -475,12 +475,4 @@ pub fn grant_preview(
         folders: candidate.readable_folders(&existing),
         excluded_folders: excluded_keys.into_iter().collect(),
     }
-}
-
-/// Whether a grant was written under the retired allow-list model.
-///
-/// Re-exported through this module for the Settings commands, which need the
-/// answer before they resolve a scope (a legacy row has no counts to resolve).
-pub fn is_legacy_model(grant: &McpConnectionGrant) -> bool {
-    matches!(grant.model, McpScopeModel::Folders)
 }
