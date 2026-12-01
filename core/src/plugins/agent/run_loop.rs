@@ -2033,6 +2033,7 @@ mod tests {
             Ok(vec![SearchHit {
                 note_id: "a".into(),
                 score: 1.0,
+                matched_terms: Vec::new(),
             }])
         }
     }

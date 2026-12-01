@@ -105,6 +105,74 @@ fn a_reversed_calendar_window_names_the_window_rather_than_the_vault() {
     );
 }
 
+/// A day that does not exist is named as a date, not as a range.
+///
+/// `2026-02-30` is between a real start and a real end, so "the start has to be on
+/// or before the end" described a window whose start already was: the caller edited
+/// the wrong argument. The calendar's own reader decides what a date is, and the
+/// door names the field that failed (myne-md/myne#83).
+#[test]
+fn an_impossible_calendar_day_names_the_field_that_is_not_a_day() {
+    let (state, rt) = unlocked_state();
+    let host = TestHost::new(std::env::temp_dir());
+    let indices = VaultIndicesState::default();
+    let search = SearchIndexState::default();
+    let source = source(&host, &state, &indices, &search);
+
+    for (from, to, field) in [
+        ("2026-02-30", "2026-03-31", "from"),
+        ("2026-01-01", "2026-02-30", "to"),
+        ("2026-13-01", "2026-12-31", "from"),
+        ("2026-01-32", "2026-12-31", "from"),
+        ("not-a-date", "2026-12-31", "from"),
+    ] {
+        let error = rt
+            .block_on(source.calendar(from, to))
+            .expect_err("an impossible day cannot be answered");
+        assert_eq!(
+            error,
+            McpToolError::InvalidDate {
+                field: field.to_string()
+            },
+            "{from}..{to} was described as the wrong fault"
+        );
+        let sentence = error.message();
+        assert!(
+            sentence.contains("not a day that exists"),
+            "the sentence must say the date is not a day: {sentence}"
+        );
+        assert!(
+            !sentence.contains("on or before"),
+            "the sentence must not describe a range order: {sentence}"
+        );
+    }
+}
+
+/// And the reversed range no longer claims a date could be unreadable: each reason
+/// now means exactly one thing, which is what lets a caller choose the right fix.
+#[test]
+fn the_reversed_range_reason_no_longer_mentions_an_unreal_day() {
+    let (state, rt) = unlocked_state();
+    let host = TestHost::new(std::env::temp_dir());
+    let indices = VaultIndicesState::default();
+    let search = SearchIndexState::default();
+    let source = source(&host, &state, &indices, &search);
+
+    let error = rt
+        .block_on(source.calendar("2026-12-31", "2026-01-01"))
+        .expect_err("a reversed window cannot be answered");
+    assert_eq!(error, McpToolError::CalendarWindowUnreadable);
+    let sentence = error.message();
+    assert!(
+        sentence.contains("backwards"),
+        "the reversed range must say it is ordered backwards: {sentence}"
+    );
+    assert!(
+        !sentence.contains("both as dates"),
+        "the sentence still claims a date could be unreadable: {sentence}"
+    );
+}
+
 /// And the window that IS too wide keeps its own reason, so the two refusals are
 /// not one refusal wearing two names.
 #[test]
@@ -326,6 +394,7 @@ fn door_call_answers_vault_locked_before_it_touches_prefs() {
                 hooks: &hooks,
                 registry: &registry,
                 io: &StdVaultIo,
+                app_version: "0.19.0-test",
             },
             super::tools::WireCall {
                 connection: "claude-desktop",

@@ -14,10 +14,17 @@
 //! **In memory, cleared by a restart.** A counter in `vault.prefs` would mean a
 //! re-encrypt and a nonce bump per read, for a number nobody reads back.
 //!
-//! **The charge comes after the call**, because the cost is only known once it has
-//! run: "is anything left" before, "what was returned" after. A single call can
-//! overshoot by at most what one call may return (fifty notes for a search, one for
-//! a read), and over-charging a caller is the one direction a budget must not err in.
+//! **The charge comes after the call, and the ANSWER is cut to what is left.** The
+//! cost is only known once a call has run, so the door reads what remains before and
+//! narrows the page to it. That is what makes the stated cap true: a call cannot take
+//! more than was left, and it says it was cut rather than returning the whole answer
+//! uncharged (myne-md/myne#83). Over-charging a caller is still the one direction a
+//! budget must not err in, so a row that was dropped costs nothing.
+//!
+//! **The unit is a NOTE, not a row.** A recurring calendar series names one note once
+//! per occurrence, and charging each occurrence would spend a window on one lookup:
+//! the ledger counts distinct note ids, which is the question the budget was always
+//! asking (myne-md/myne#83).
 //!
 //! It holds a count and a window start per connection name, and no note id, folder
 //! or body.

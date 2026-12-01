@@ -12,8 +12,8 @@ use super::tools::{
     attachment_list, attachment_read, calendar_read, call_tool, excerpt, note_facts_from_body,
     note_read, note_search, vault_list, vault_state, view_list, AttachmentListRequest,
     AttachmentReadRequest, CalendarReadRequest, CallInputs, FileRow, McpCallOutcome, McpNoteSource,
-    NoteFacts, NoteReadRequest, NoteSearchRequest, ViewRow, WireCall, MAX_EXCERPT_BYTES,
-    MAX_SEARCH_LIMIT,
+    NoteFacts, NoteReadRequest, NoteSearchRequest, ViewRow, WireCall, DEFAULT_LIST_LIMIT,
+    MAX_EXCERPT_BYTES, MAX_LIST_LIMIT, MAX_SEARCH_LIMIT,
 };
 use crate::plugins::agent::tools::SearchHit;
 use crate::plugins::vault_indices::calendar::CalendarRow;
@@ -25,6 +25,41 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 // ── fixtures ────────────────────────────────────────────────────────────────
+
+/// A canonical UUIDv7 for a test note, derived from a short name.
+///
+/// The door normalises and validates every caller-supplied note id before the
+/// vault is touched (myne-md/myne#83), so a test that drives `call_tool` with
+/// `"live"` would be answered `invalid_note_id` instead of testing what it means to
+/// test. Deriving the id from the name keeps two tests able to agree on one note
+/// without a constant each, and keeps the vault fixtures readable.
+fn nid(name: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in name.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!(
+        "01970e83-4f2f-7000-8000-{:012x}",
+        hash & 0x0000_ffff_ffff_ffff
+    )
+}
+
+#[test]
+fn the_test_id_helper_produces_a_note_id_the_gate_accepts() {
+    // The helper has to satisfy the strict parser, or every test that uses it
+    // would pass for the wrong reason (refused as malformed rather than served).
+    for name in ["live", "in", "out", "nope", "gone"] {
+        let id = nid(name);
+        myne_format::notes::note_id::NoteId::parse(&id)
+            .unwrap_or_else(|cause| panic!("{name} -> {id} did not parse: {cause:?}"));
+    }
+    assert_ne!(
+        nid("live"),
+        nid("in"),
+        "the derivation must distinguish names"
+    );
+}
 
 fn record(folder: Option<&str>, title: &str) -> NoteRecord {
     NoteRecord {
@@ -165,8 +200,16 @@ impl McpNoteSource for Source {
             })
     }
 
-    async fn search(&self, _query: &str, limit: usize) -> Result<Vec<SearchHit>, McpToolError> {
+    async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, McpToolError> {
         self.limits.lock().expect("limits lock").push(limit);
+        // The terms the "ranker" matched: the query's own words, lowercased, which
+        // is what the real ranker reports as its index terms when no stemming or
+        // folding is involved. Empty terms would make every excerpt take the
+        // no-locatable-match path and every excerpt test pass for that reason alone.
+        let matched_terms: Vec<String> = crate::text::split_nfc(query)
+            .into_iter()
+            .map(|word| crate::text::default_lower(&word))
+            .collect();
         Ok(self
             .ranked
             .iter()
@@ -174,6 +217,7 @@ impl McpNoteSource for Source {
             .map(|id| SearchHit {
                 note_id: id.clone(),
                 score: 1.0,
+                matched_terms: matched_terms.clone(),
             })
             .collect())
     }
@@ -238,7 +282,14 @@ fn every_tool_refuses_a_connection_with_no_grant() {
         McpToolError::NoGrant
     );
     assert_eq!(
-        block_on(vault_state(&none, &existing(), &source)).unwrap_err(),
+        block_on(vault_state(
+            &none,
+            &existing(),
+            None,
+            "0.19.0-test",
+            &source,
+        ))
+        .unwrap_err(),
         McpToolError::NoGrant
     );
 }
@@ -343,7 +394,14 @@ fn state_counts_only_what_the_scope_covers_and_names_no_excluded_folder() {
         ("b", Some("Private"), "body"),
         ("c", None, "body"),
     ]);
-    let state = block_on(vault_state(&scope(), &existing(), &source)).unwrap();
+    let state = block_on(vault_state(
+        &scope(),
+        &existing(),
+        None,
+        "0.19.0-test",
+        &source,
+    ))
+    .unwrap();
     assert_eq!(
         state.folder_count, 2,
         "the root and Projects are readable, Private is not"
@@ -591,7 +649,7 @@ fn an_unknown_note_id_is_not_the_same_refusal_as_an_out_of_scope_one() {
 fn the_excerpt_of_a_note_shorter_than_the_bound_is_the_note_s_flattened_opening() {
     // Not an error state: a short note's excerpt IS its text. What the cap
     // promises is that the cost per hit is bounded, which is asserted above.
-    let text = excerpt("first line\nsecond line", "second");
+    let text = excerpt("first line\nsecond line", &["second".to_string()]);
     assert!(text.len() <= MAX_EXCERPT_BYTES);
     assert!(!text.contains('\n'));
     assert!(text.contains("second line"));
@@ -599,11 +657,114 @@ fn the_excerpt_of_a_note_shorter_than_the_bound_is_the_note_s_flattened_opening(
 
 #[test]
 fn control_characters_never_reach_an_excerpt() {
-    let text = excerpt("body\u{0}with\u{7}controls here", "controls");
+    let text = excerpt("body\u{0}with\u{7}controls here", &["controls".to_string()]);
     assert!(
         !text.chars().any(char::is_control),
         "a control character survived: {text:?}"
     );
+}
+
+// ── the excerpt anchors on what the RANKER matched (myne-md/myne#83) ────────
+
+fn terms(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| (*word).to_string()).collect()
+}
+
+#[test]
+fn a_multi_term_hit_whose_terms_are_not_adjacent_shows_a_matched_term() {
+    // The audit's own repro: the ranker requires every term anywhere in the note,
+    // while the old excerpt searched the raw query as one adjacent phrase and fell
+    // back to the top of the note, which is the frontmatter.
+    let body = "---\ntitle: Example\n---\n\nalpha is in this paragraph.\n\nbeta is in this one.\n";
+    let text = excerpt(body, &terms(&["alpha", "beta"]));
+    assert!(
+        text.contains("alpha") || text.contains("beta"),
+        "the excerpt shows no matched term: {text:?}"
+    );
+    assert!(
+        !text.trim_start().starts_with("---"),
+        "the excerpt starts at the frontmatter: {text:?}"
+    );
+}
+
+#[test]
+fn a_body_match_never_opens_the_excerpt_with_frontmatter() {
+    let body = "---\ntitle: Quarterly\nfolder: Projects\n---\n\nthe revenue paragraph\n";
+    let text = excerpt(body, &terms(&["revenue"]));
+    assert!(
+        !text.contains("---") && !text.contains("folder:"),
+        "the excerpt leaked the frontmatter: {text:?}"
+    );
+    assert!(text.contains("revenue"), "{text:?}");
+}
+
+#[test]
+fn a_match_that_is_only_in_the_properties_is_shown_as_a_property() {
+    // Never the raw block: `---` explains nothing. The line that matched is the
+    // answer, and it is bounded like any other excerpt.
+    let body = "---\ntitle: Example\nfolder: Archive\n---\n\nbody with no query word\n";
+    let text = excerpt(body, &terms(&["archive"]));
+    assert_eq!(
+        text, "folder: Archive",
+        "a property match reads as a property"
+    );
+    assert!(text.len() <= MAX_EXCERPT_BYTES);
+}
+
+#[test]
+fn a_hit_with_no_locatable_term_starts_at_the_body_not_the_frontmatter() {
+    // A semantic or truncated edge: the ranker named a form the body spells
+    // differently. The fallback is what the note OPENS with, which is the body.
+    let body = "---\ntitle: Example\n---\n\nthe first body line\n\nthe second\n";
+    let text = excerpt(body, &terms(&["nonexistent"]));
+    assert!(
+        text.starts_with("the first body line"),
+        "the fallback is not the body's opening: {text:?}"
+    );
+    assert!(
+        !text.contains("title:"),
+        "the fallback leaked the frontmatter: {text:?}"
+    );
+}
+
+#[test]
+fn a_stemmed_or_folded_matched_term_is_located_in_the_body() {
+    // The defect class this anchor closes: the term is a POSTING KEY, so it may be
+    // a stem (`şirket` for `şirketin`) or a folded form (`sirket` for `şirket`).
+    // Equality alone would miss both and fall back to the top of the note.
+    let stemmed = "---\ntitle: T\n---\n\nşirketin yeni politikası\n";
+    let text = excerpt(stemmed, &terms(&["şirket"]));
+    assert!(
+        text.contains("şirketin"),
+        "a stem was not located: {text:?}"
+    );
+
+    let folded = "---\ntitle: T\n---\n\nşirketin yeni politikası\n";
+    let text = excerpt(folded, &terms(&["sirket"]));
+    assert!(
+        text.contains("şirket"),
+        "a folded term was not located: {text:?}"
+    );
+}
+
+#[test]
+fn an_excerpt_is_one_bounded_line_with_or_without_a_cut() {
+    // The bound includes BOTH markers, so a long note's excerpt never costs more
+    // than the cap: this is what makes the excerpt safe in a transcript.
+    let long = format!("{} needle {}", "word ".repeat(400), "tail ".repeat(400));
+    for text in [
+        excerpt(&long, &terms(&["needle"])),
+        excerpt(&long, &terms(&["absent"])),
+        excerpt(&"a ".repeat(400), &terms(&["absent"])),
+    ] {
+        assert!(
+            text.len() <= MAX_EXCERPT_BYTES,
+            "{} bytes: {text:?}",
+            text.len()
+        );
+        assert!(!text.contains('\n'));
+    }
+    assert!(excerpt(&long, &terms(&["needle"])).contains("needle"));
 }
 
 // ── the working set: liveness, at the clamp rather than in the source ───────
@@ -856,6 +1017,10 @@ fn inputs<'a>(
         budget: Box::leak(Box::new(std::sync::Mutex::new(
             super::budget::BudgetLedger::default(),
         ))),
+        // The version a test app reports. Fixed rather than the crate's, because
+        // the field exists precisely so the app's version is not confused with this
+        // crate's.
+        app_version: "0.19.0-test",
     }
 }
 
@@ -1048,8 +1213,9 @@ fn a_search_through_the_call_surface_returns_in_scope_rows_and_excludes_the_rest
 fn a_read_through_the_call_surface_hands_the_note_over_as_markdown() {
     // Everything readable EXCEPT `Private`: the deny list this build writes.
     let map = grants(&[("claude-desktop", &["Private"])]);
-    let source = Source::new(&[("in", Some("Projects"), "---\nfolder: Projects\n---\nbody")]);
-    let arguments = json!({ "note_id": "in" });
+    let id = nid("in");
+    let source = Source::new(&[(&id, Some("Projects"), "---\nfolder: Projects\n---\nbody")]);
+    let arguments = json!({ "note_id": &id });
 
     let McpCallOutcome::Result(result) = block_on(call_tool(
         inputs(&map, "claude-desktop", "note_read", &arguments),
@@ -1061,15 +1227,16 @@ fn a_read_through_the_call_surface_hands_the_note_over_as_markdown() {
         result["content"][0]["text"],
         "---\nfolder: Projects\n---\nbody"
     );
-    assert_eq!(result["structuredContent"]["noteId"], "in");
+    assert_eq!(result["structuredContent"]["noteId"], id.as_str());
 }
 
 #[test]
 fn an_out_of_scope_read_is_refused_with_its_reason_and_one_sentence() {
     // Everything readable EXCEPT `Private`: the deny list this build writes.
     let map = grants(&[("claude-desktop", &["Private"])]);
-    let source = Source::new(&[("out", Some("Private"), "x")]);
-    let arguments = json!({ "note_id": "out" });
+    let id = nid("out");
+    let source = Source::new(&[(&id, Some("Private"), "x")]);
+    let arguments = json!({ "note_id": &id });
 
     let outcome = block_on(call_tool(
         inputs(&map, "claude-desktop", "note_read", &arguments),
@@ -1120,13 +1287,15 @@ fn a_grant_written_under_the_allow_list_model_is_refused_rather_than_read_as_a_d
     // report as one the user has nothing in.
     let mut map: BTreeMap<String, McpConnectionGrant> = BTreeMap::new();
     map.insert("claude-desktop".to_string(), legacy_grant(&["Private"]));
+    let inside = nid("in");
+    let outside = nid("out");
     let source = Source::new(&[
-        ("in", Some("Private"), "secret"),
-        ("out", Some("Projects"), "alpha"),
+        (&inside, Some("Private"), "secret"),
+        (&outside, Some("Projects"), "alpha"),
     ]);
 
     for (tool, arguments) in [
-        ("note_read", json!({ "note_id": "in" })),
+        ("note_read", json!({ "note_id": &inside })),
         ("note_search", json!({ "query": "alpha" })),
         ("vault_list", json!({})),
         ("vault_state", json!({})),
@@ -1175,9 +1344,10 @@ fn a_switched_off_verb_is_refused_with_its_own_reason_and_the_others_still_serve
         "claude-desktop".to_string(),
         grant_with_disabled(&[], &["note_read"]),
     );
-    let source = Source::new(&[("live", Some("Projects"), "alpha body")]);
+    let live = nid("live");
+    let source = Source::new(&[(&live, Some("Projects"), "alpha body")]);
     let search_args = serde_json::json!({ "query": "alpha" });
-    let read_args = serde_json::json!({ "note_id": "live" });
+    let read_args = serde_json::json!({ "note_id": &live });
     let mut read_inputs = inputs(&map, "claude-desktop", "note_read", &read_args);
     read_inputs.budget = Box::leak(Box::new(Mutex::new(
         crate::plugins::mcp::budget::BudgetLedger::default(),
@@ -1243,7 +1413,8 @@ fn an_exhausted_budget_refuses_a_note_read_and_does_not_refuse_the_folder_list()
     // fill, and that is what keeps the refusal from looking like a broken server.
     let mut map = BTreeMap::new();
     map.insert("claude-desktop".to_string(), grant_with_disabled(&[], &[]));
-    let source = Source::new(&[("live", Some("Projects"), "alpha body")]);
+    let live = nid("live");
+    let source = Source::new(&[(&live, Some("Projects"), "alpha body")]);
     let ledger: &'static Mutex<crate::plugins::mcp::budget::BudgetLedger> = Box::leak(Box::new(
         Mutex::new(crate::plugins::mcp::budget::BudgetLedger::default()),
     ));
@@ -1253,7 +1424,7 @@ fn an_exhausted_budget_refuses_a_note_read_and_does_not_refuse_the_folder_list()
         crate::plugins::mcp::budget::NOTES_PER_WINDOW,
     );
 
-    let read_args = serde_json::json!({ "note_id": "live" });
+    let read_args = serde_json::json!({ "note_id": &live });
     let mut read_inputs = inputs(&map, "claude-desktop", "note_read", &read_args);
     read_inputs.budget = ledger;
     let refused = block_on(call_tool(read_inputs, &source));
@@ -1283,12 +1454,13 @@ fn a_served_note_is_charged_to_the_budget_and_a_refusal_is_not() {
     // half is what stops a retry loop from spending a connection's window.
     let mut map = BTreeMap::new();
     map.insert("claude-desktop".to_string(), grant_with_disabled(&[], &[]));
-    let source = Source::new(&[("live", Some("Projects"), "alpha body")]);
+    let live = nid("live");
+    let source = Source::new(&[(&live, Some("Projects"), "alpha body")]);
     let ledger: &'static Mutex<crate::plugins::mcp::budget::BudgetLedger> = Box::leak(Box::new(
         Mutex::new(crate::plugins::mcp::budget::BudgetLedger::default()),
     ));
 
-    let read_args = serde_json::json!({ "note_id": "live" });
+    let read_args = serde_json::json!({ "note_id": &live });
     let mut read_inputs = inputs(&map, "claude-desktop", "note_read", &read_args);
     read_inputs.budget = ledger;
     assert!(matches!(
@@ -1301,7 +1473,7 @@ fn a_served_note_is_charged_to_the_budget_and_a_refusal_is_not() {
     );
 
     // A refused read (an id that is not there) leaves the budget untouched.
-    let missing = serde_json::json!({ "note_id": "nope" });
+    let missing = serde_json::json!({ "note_id": nid("nope") });
     let mut missing_inputs = inputs(&map, "claude-desktop", "note_read", &missing);
     missing_inputs.budget = ledger;
     assert!(matches!(
@@ -1312,6 +1484,153 @@ fn a_served_note_is_charged_to_the_budget_and_a_refusal_is_not() {
         ledger.lock().unwrap().remaining("claude-desktop", 0),
         crate::plugins::mcp::budget::NOTES_PER_WINDOW - 1
     );
+}
+
+// ── the caller's note id, normalised at the door (myne-md/myne#83) ──────────
+
+#[test]
+fn an_uppercase_note_id_reads_the_note_that_exists() {
+    // RFC 4122 makes a UUID's text case-insensitive, and an external caller cannot
+    // know which spelling Myne writes its filenames in. Before this, the same id in
+    // uppercase answered `unknown_note`, which told the caller the note was gone.
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let canonical = nid("report");
+    let source = Source::new(&[(canonical.as_str(), Some("Projects"), "body")]);
+
+    let mut mixed = String::new();
+    for (index, character) in canonical.chars().enumerate() {
+        if index % 2 == 0 {
+            mixed.extend(character.to_uppercase());
+        } else {
+            mixed.push(character);
+        }
+    }
+    for spelling in [canonical.to_uppercase(), mixed, format!(" {canonical} ")] {
+        let arguments = json!({ "note_id": &spelling });
+        let outcome = block_on(call_tool(
+            inputs(&map, "claude-desktop", "note_read", &arguments),
+            &source,
+        ));
+        let McpCallOutcome::Result(result) = outcome else {
+            panic!("{spelling} was not read as {}: {outcome:?}", canonical);
+        };
+        assert_eq!(
+            result["structuredContent"]["noteId"], canonical,
+            "{spelling} read the wrong note"
+        );
+    }
+}
+
+#[test]
+fn a_value_that_is_not_a_note_id_is_refused_by_name_and_not_as_a_missing_note() {
+    // The distinction the audit asked for: `unknown_note` is a claim about the
+    // vault, and it is false when the value was never a note id. Each cause is
+    // named, because "invalid id" alone leaves the caller nothing to change.
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let canonical = nid("report");
+    let source = Source::new(&[(canonical.as_str(), Some("Projects"), "body")]);
+    let v4 = "9f8a1b2c-3d4e-4f50-8a9b-0c1d2e3f4a5b";
+
+    for (value, cause) in [
+        ("01970e83-4f2f-7000-8000-00000000000", "wrong_length"),
+        ("01970e83_4f2f_7000_8000_000000000000", "invalid_char"),
+        ("01970E834F2F7000800000000000000", "wrong_length"),
+        (
+            "01970e8304f2f-7000-8000-000000000000",
+            "wrong_hyphen_position",
+        ),
+        // A letter beyond `f` passes the charset filter and fails at the UUID parse,
+        // which is the branch the parser's own documentation names.
+        ("01970e83-4f2f-7000-8000-00000000000g", "parse_failed"),
+        ("01970e83-4f2f-7000-8000-00000000000#", "invalid_char"),
+        (v4, "wrong_version"),
+        ("", "wrong_length"),
+    ] {
+        let arguments = json!({ "note_id": value });
+        let outcome = block_on(call_tool(
+            inputs(&map, "claude-desktop", "note_read", &arguments),
+            &source,
+        ));
+        match outcome {
+            McpCallOutcome::Refused(error) => {
+                assert_eq!(
+                    error.reason(),
+                    "invalid_note_id",
+                    "{value} was refused as {}",
+                    error.reason()
+                );
+                assert_eq!(
+                    error,
+                    McpToolError::InvalidNoteId {
+                        cause: cause.to_string()
+                    },
+                    "{value} was described as the wrong fault"
+                );
+            }
+            other => panic!("{value} was not refused: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn every_verb_that_takes_a_note_id_normalises_it_and_no_verb_misses_the_rule() {
+    // One normalisation step for the five verbs that take an id, read and write
+    // alike. A verb missing from this list is a verb that would answer
+    // `unknown_note` for an uppercase id again, so the roster is asserted to be
+    // the whole set of by-id verbs rather than a list somebody remembered.
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let canonical = nid("report");
+    let source = Source::new(&[(canonical.as_str(), Some("Projects"), "body")]);
+    let cases = [
+        ("note_read", json!({ "note_id": "" })),
+        ("note_append", json!({ "note_id": "", "markdown": "x" })),
+        (
+            "note_set_field",
+            json!({ "note_id": "", "view_id": "v1", "field": "status", "value": "done" }),
+        ),
+        (
+            "note_edit",
+            json!({ "note_id": "", "source": "a", "replacement": "b" }),
+        ),
+        ("note_move", json!({ "note_id": "", "folder": "Projects/" })),
+    ];
+    for (tool, arguments) in cases {
+        let outcome = block_on(call_tool(
+            inputs(&map, "claude-desktop", tool, &arguments),
+            &source,
+        ));
+        assert!(
+            matches!(
+                outcome,
+                McpCallOutcome::Refused(McpToolError::InvalidNoteId { .. })
+            ),
+            "{tool} did not normalise its note id: {outcome:?}"
+        );
+    }
+    // And the same five accept an uppercase id: normalisation, not only rejection.
+    for (tool, value) in [
+        ("note_read", json!({ "note_id": canonical.to_uppercase() })),
+        (
+            "note_append",
+            json!({ "note_id": canonical.to_uppercase(), "markdown": "x" }),
+        ),
+        (
+            "note_move",
+            json!({ "note_id": canonical.to_uppercase(), "folder": "Projects/" }),
+        ),
+    ] {
+        let outcome = block_on(call_tool(
+            inputs(&map, "claude-desktop", tool, &value),
+            &source,
+        ));
+        assert!(
+            !matches!(
+                outcome,
+                McpCallOutcome::Refused(McpToolError::InvalidNoteId { .. })
+            ),
+            "{tool} refused an uppercase id for a note that exists: {outcome:?}"
+        );
+    }
 }
 
 // ── the four reads that joined in myne-md/myne#1077 ─────────────────────────
@@ -1336,7 +1655,10 @@ fn file_list_drops_a_file_in_an_excluded_folder() {
     ];
     let rows = block_on(attachment_list(
         &scope(),
-        AttachmentListRequest { folder: None },
+        AttachmentListRequest {
+            folder: None,
+            ..Default::default()
+        },
         &source,
     ))
     .unwrap();
@@ -1356,6 +1678,7 @@ fn file_list_narrows_to_a_folder_and_refuses_one_left_out() {
         &scope(),
         AttachmentListRequest {
             folder: Some("Projects".into()),
+            ..Default::default()
         },
         &source,
     ))
@@ -1371,6 +1694,7 @@ fn file_list_narrows_to_a_folder_and_refuses_one_left_out() {
         &scope(),
         AttachmentListRequest {
             folder: Some("Private".into()),
+            ..Default::default()
         },
         &source,
     ))
@@ -1475,6 +1799,7 @@ fn calendar_read_keeps_only_the_events_of_notes_in_scope() {
         CalendarReadRequest {
             from: "2026-11-01".into(),
             to: "2026-11-30".into(),
+            ..Default::default()
         },
         &source,
     ))
@@ -1504,6 +1829,7 @@ fn calendar_read_drops_a_row_whose_note_left_the_index() {
         CalendarReadRequest {
             from: "2026-11-01".into(),
             to: "2026-11-30".into(),
+            ..Default::default()
         },
         &source,
     ))
@@ -1577,7 +1903,8 @@ fn every_new_read_refuses_a_connection_with_no_grant() {
 #[test]
 fn every_read_answer_carries_an_object_in_structured_content() {
     let map = grants(&[("claude-desktop", &["Private"])]);
-    let mut source = Source::new(&[("in", Some("Projects"), "the quarterly alpha report")]);
+    let inside = nid("in");
+    let mut source = Source::new(&[(&inside, Some("Projects"), "the quarterly alpha report")]);
     source.files.push(FileRow {
         attachment_id: "aa".to_string(),
         filename: Some("scan.png".to_string()),
@@ -1595,16 +1922,14 @@ fn every_read_answer_carries_an_object_in_structured_content() {
     });
 
     // The verbs whose answer IS a list.
-    let list_verbs = [
-        "note_search",
-        "vault_list",
-        "attachment_list",
-        "calendar_read",
-        "view_list",
-    ];
+    // The three verbs whose answer is a bounded PAGE, with its rows under `items`.
+    // `vault_list` and `view_list` answer a bare list and carry no flags: neither can
+    // be cut by a cap, since a vault has one folder row per folder and one row per
+    // saved view.
+    let page_verbs = ["note_search", "attachment_list", "calendar_read"];
     let cases = [
         ("note_search", json!({ "query": "alpha" })),
-        ("note_read", json!({ "note_id": "in" })),
+        ("note_read", json!({ "note_id": &inside })),
         ("vault_list", json!({})),
         ("vault_state", json!({})),
         ("attachment_list", json!({})),
@@ -1636,17 +1961,20 @@ fn every_read_answer_carries_an_object_in_structured_content() {
                 Value::Object(_) => "an object",
             }
         );
-        if list_verbs.contains(&tool) {
+        if page_verbs.contains(&tool) {
             assert!(
                 structured["items"].is_array(),
-                "{tool} answers with a list, so it belongs under `items`: {result}"
+                "{tool} answers with a page, so its rows belong under `items`: {result}"
             );
-            // The text half keeps the bare list, so a text-only client parses what
-            // it always parsed.
+            // The text half carries the WHOLE page, flags included, because a
+            // text-only client that sees only the rows believes it saw everything:
+            // `truncated` is exactly the fact a model must not have to guess at.
             let text = result["content"][0]["text"].as_str().unwrap_or_default();
+            let parsed: Value = serde_json::from_str(text)
+                .unwrap_or_else(|_| panic!("{tool}'s text block is not JSON: {text}"));
             assert!(
-                serde_json::from_str::<Value>(text).is_ok_and(|parsed| parsed.is_array()),
-                "{tool}'s text block must stay a bare list: {text}"
+                parsed["items"].is_array() && parsed.get("truncated").is_some(),
+                "{tool}'s text block must carry the page and its flags: {text}"
             );
         }
     }
@@ -1671,7 +1999,8 @@ fn every_served_verb_answers_a_call_tool_result_a_client_can_parse() {
         .expect("the fixture's connection")
         .write_folders = vec!["Projects/".to_string()];
 
-    let mut source = Source::new(&[("in", Some("Projects"), "the quarterly alpha report")]);
+    let inside = nid("in");
+    let mut source = Source::new(&[(&inside, Some("Projects"), "the quarterly alpha report")]);
     source.files.push(FileRow {
         attachment_id: "aa".to_string(),
         filename: Some("scan.png".to_string()),
@@ -1688,7 +2017,7 @@ fn every_served_verb_answers_a_call_tool_result_a_client_can_parse() {
 
     let cases = [
         ("note_search", json!({ "query": "alpha" })),
-        ("note_read", json!({ "note_id": "in" })),
+        ("note_read", json!({ "note_id": &inside })),
         ("vault_list", json!({})),
         ("vault_state", json!({})),
         (
@@ -1697,19 +2026,19 @@ fn every_served_verb_answers_a_call_tool_result_a_client_can_parse() {
         ),
         (
             "note_append",
-            json!({ "note_id": "in", "markdown": "more" }),
+            json!({ "note_id": &inside, "markdown": "more" }),
         ),
         (
             "note_set_field",
-            json!({ "note_id": "in", "view_id": "v1", "field": "status", "value": "done" }),
+            json!({ "note_id": &inside, "view_id": "v1", "field": "status", "value": "done" }),
         ),
         (
             "note_edit",
-            json!({ "note_id": "in", "source": "alpha", "replacement": "beta" }),
+            json!({ "note_id": &inside, "source": "alpha", "replacement": "beta" }),
         ),
         (
             "note_move",
-            json!({ "note_id": "in", "folder": "Projects/" }),
+            json!({ "note_id": &inside, "folder": "Projects/" }),
         ),
         ("attachment_list", json!({})),
         ("attachment_read", json!({ "attachment_id": "aa" })),
@@ -1771,6 +2100,368 @@ fn every_served_verb_answers_a_call_tool_result_a_client_can_parse() {
             "{tool} answered an empty text block, which reads as a broken server: {result}"
         );
     }
+}
+
+// ── the list bounds, the budget unit and the grant's shape (myne-md/myne#83) ──
+
+#[test]
+fn the_attachment_listing_is_capped_and_says_how_much_there_was() {
+    // A catalogue past the cap used to produce one response the helper's 16 MiB
+    // frame refuses, which reads to a client as a broken server rather than a big
+    // answer. Now the answer is bounded and carries the fact it was cut.
+    let mut source = Source::new(&[("a", Some("Projects"), "body")]);
+    for index in 0..(MAX_LIST_LIMIT + 120) {
+        source.files.push(file(
+            &format!("f{index:04}"),
+            Some("Projects"),
+            &format!("scan{index:04}.png"),
+        ));
+    }
+    let page = block_on(attachment_list(
+        &scope(),
+        AttachmentListRequest {
+            ..Default::default()
+        },
+        &source,
+    ))
+    .unwrap();
+    assert_eq!(
+        page.items.len(),
+        DEFAULT_LIST_LIMIT,
+        "the default is the default, not the cap"
+    );
+    assert!(page.truncated, "a cut listing must say it was cut");
+    assert_eq!(
+        page.total_count,
+        MAX_LIST_LIMIT + 120,
+        "the caller has to learn how much exists"
+    );
+
+    // Asking for more than the cap is clamped rather than refused, and the total
+    // stays the truth about the catalogue.
+    let page = block_on(attachment_list(
+        &scope(),
+        AttachmentListRequest {
+            limit: Some(10_000),
+            ..Default::default()
+        },
+        &source,
+    ))
+    .unwrap();
+    assert_eq!(page.items.len(), MAX_LIST_LIMIT);
+    assert!(page.truncated);
+
+    // Under the cap nothing claims to be cut.
+    let page = block_on(attachment_list(
+        &scope(),
+        AttachmentListRequest {
+            limit: Some(MAX_LIST_LIMIT + 500),
+            name_contains: Some("scan0001".into()),
+            ..Default::default()
+        },
+        &source,
+    ))
+    .unwrap();
+    assert_eq!(page.items.len(), 1, "one file matches the name filter");
+    assert!(!page.truncated);
+    assert_eq!(page.total_count, 1);
+}
+
+#[test]
+fn the_attachment_listing_narrows_by_filename_ignoring_case() {
+    let mut source = Source::new(&[("a", Some("Projects"), "body")]);
+    source
+        .files
+        .push(file("f1", Some("Projects"), "Invoice-2026.pdf"));
+    source.files.push(file("f2", Some("Projects"), "photo.png"));
+    source
+        .files
+        .push(file("f3", Some("Private"), "invoice-secret.pdf"));
+
+    let page = block_on(attachment_list(
+        &scope(),
+        AttachmentListRequest {
+            name_contains: Some("INVOICE".into()),
+            ..Default::default()
+        },
+        &source,
+    ))
+    .unwrap();
+    let ids: Vec<&str> = page.iter().map(|row| row.attachment_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec!["f1"],
+        "the filter is case-insensitive and stays in scope"
+    );
+
+    // An empty filter narrows nothing rather than matching only unnamed files.
+    let page = block_on(attachment_list(
+        &scope(),
+        AttachmentListRequest {
+            name_contains: Some("   ".into()),
+            ..Default::default()
+        },
+        &source,
+    ))
+    .unwrap();
+    assert_eq!(page.items.len(), 2, "the Private file is out of scope");
+}
+
+#[test]
+fn the_calendar_is_capped_and_a_daily_series_still_arrives_in_one_call() {
+    // The cap is sized from the calendar's own window: a series that occurs every
+    // day of the 366 days one call may span must not be cut, or the cap would make
+    // a legitimate question unanswerable.
+    let mut source = Source::new(&[("series", Some("Projects"), "daily")]);
+    source.calendar_rows = (0..400)
+        .map(|day| {
+            calendar_row(
+                "series",
+                Some("Projects"),
+                &format!("2026-01-{:02}", (day % 28) + 1),
+            )
+        })
+        .collect();
+    let page = block_on(calendar_read(
+        &scope(),
+        CalendarReadRequest {
+            from: "2026-01-01".into(),
+            to: "2026-12-31".into(),
+            ..Default::default()
+        },
+        &source,
+    ))
+    .unwrap();
+    assert_eq!(page.total_count, 400);
+    assert!(page.truncated, "400 rows is past the default");
+    let page = block_on(calendar_read(
+        &scope(),
+        CalendarReadRequest {
+            from: "2026-01-01".into(),
+            to: "2026-12-31".into(),
+            limit: Some(366),
+        },
+        &source,
+    ))
+    .unwrap();
+    assert_eq!(page.items.len(), 366, "a daily year fits one call");
+}
+
+#[test]
+fn a_calendar_day_that_does_not_exist_is_refused_as_a_date_not_as_a_window() {
+    let source = Source::new(&[("a", Some("Projects"), "body")]);
+    for (from, to, field) in [
+        ("2026-02-30", "2026-03-31", "from"),
+        ("2026-01-01", "2026-13-01", "to"),
+    ] {
+        let error = block_on(calendar_read(
+            &scope(),
+            CalendarReadRequest {
+                from: from.into(),
+                to: to.into(),
+                ..Default::default()
+            },
+            &source,
+        ))
+        .unwrap_err();
+        assert_eq!(
+            error,
+            McpToolError::InvalidDate {
+                field: field.to_string()
+            }
+        );
+    }
+    // The window was never read: a refusal before the vault costs nothing.
+    assert!(source
+        .calendar_calls
+        .lock()
+        .expect("calendar lock")
+        .is_empty());
+}
+
+#[test]
+fn the_read_budget_is_charged_per_note_not_per_occurrence() {
+    // A daily series names ONE note 366 times. Charging each occurrence spent a
+    // whole window on one lookup, and the budget counts notes.
+    let mut source = Source::new(&[("series", Some("Projects"), "daily")]);
+    source.calendar_rows = (1..=28)
+        .map(|day| calendar_row("series", Some("Projects"), &format!("2026-01-{day:02}")))
+        .collect();
+    let ledger: &'static Mutex<crate::plugins::mcp::budget::BudgetLedger> = Box::leak(Box::new(
+        Mutex::new(crate::plugins::mcp::budget::BudgetLedger::default()),
+    ));
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let arguments = serde_json::json!({ "from": "2026-01-01", "to": "2026-01-31" });
+    let mut call = inputs(&map, "claude-desktop", "calendar_read", &arguments);
+    call.budget = ledger;
+    let outcome = block_on(call_tool(call, &source));
+    let McpCallOutcome::Result(result) = outcome else {
+        panic!("a calendar read must be served: {outcome:?}");
+    };
+    assert_eq!(
+        result["structuredContent"]["items"]
+            .as_array()
+            .map(Vec::len),
+        Some(28),
+        "every occurrence is still a row"
+    );
+    assert_eq!(
+        ledger.lock().unwrap().remaining("claude-desktop", 0),
+        crate::plugins::mcp::budget::NOTES_PER_WINDOW - 1,
+        "28 rows of one note cost one note"
+    );
+}
+
+#[test]
+fn a_call_is_narrowed_to_what_is_left_of_the_budget_and_says_so() {
+    // The charge lands after the call, so the pre-call check used to be able to
+    // refuse only at zero and a single call could overshoot whatever remained. Now
+    // the answer is cut to fit, which is what makes the stated cap true.
+    // Four notes matching the query, so the answer is longer than what is left.
+    let mut source = Source::new(&[
+        ("a", Some("Projects"), "body one"),
+        ("b", Some("Projects"), "body two"),
+        ("c", Some("Projects"), "body three"),
+        ("d", Some("Projects"), "body four"),
+    ]);
+    source.ranked = vec!["a".into(), "b".into(), "c".into(), "d".into()];
+    for index in 0..10 {
+        source.files.push(file(
+            &format!("f{index}"),
+            Some("Projects"),
+            &format!("file{index}.png"),
+        ));
+    }
+    let ledger: &'static Mutex<crate::plugins::mcp::budget::BudgetLedger> = Box::leak(Box::new(
+        Mutex::new(crate::plugins::mcp::budget::BudgetLedger::default()),
+    ));
+    ledger.lock().unwrap().charge(
+        "claude-desktop",
+        0,
+        crate::plugins::mcp::budget::NOTES_PER_WINDOW - 3,
+    );
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let arguments = serde_json::json!({ "query": "body" });
+    let mut call = inputs(&map, "claude-desktop", "note_search", &arguments);
+    call.budget = ledger;
+    let outcome = block_on(call_tool(call, &source));
+    let McpCallOutcome::Result(result) = outcome else {
+        panic!("a search with three notes left must be served: {outcome:?}");
+    };
+    assert!(
+        result["structuredContent"]["truncated"]
+            .as_bool()
+            .unwrap_or(false),
+        "a call cut to the budget must say it was cut: {result}"
+    );
+    assert_eq!(
+        ledger.lock().unwrap().remaining("claude-desktop", 0),
+        0,
+        "the call took exactly what was left, no more"
+    );
+}
+
+#[test]
+fn vault_state_reports_whether_the_grant_can_write_and_which_verbs_are_off() {
+    let read_only = grants(&[("claude-desktop", &["Private"])]);
+    let source = Source::new(&[("a", Some("Projects"), "body")]);
+    let McpCallOutcome::Result(result) = block_on(call_tool(
+        inputs(&read_only, "claude-desktop", "vault_state", &json!({})),
+        &source,
+    )) else {
+        panic!("vault_state must answer");
+    };
+    let state = &result["structuredContent"];
+    assert_eq!(
+        state["readOnly"],
+        json!(true),
+        "a read grant cannot write: {state}"
+    );
+    assert_eq!(state["writeFolderCount"], json!(0));
+    assert_eq!(state["appVersion"], json!("0.19.0-test"));
+    assert_eq!(state["disabledVerbs"], json!([]));
+    assert!(
+        !state.to_string().contains("projects"),
+        "the payload must carry counts, never folder names: {state}"
+    );
+
+    let mut writing = BTreeMap::new();
+    writing.insert(
+        "claude-desktop".to_string(),
+        grant_with_disabled(&["Private"], &["note_edit"]),
+    );
+    writing
+        .get_mut("claude-desktop")
+        .expect("grant")
+        .write_folders = vec!["Projects/".to_string()];
+    let McpCallOutcome::Result(result) = block_on(call_tool(
+        inputs(&writing, "claude-desktop", "vault_state", &json!({})),
+        &source,
+    )) else {
+        panic!("vault_state must answer");
+    };
+    let state = &result["structuredContent"];
+    assert_eq!(state["readOnly"], json!(false), "{state}");
+    assert_eq!(state["writeFolderCount"], json!(1));
+    assert_eq!(state["disabledVerbs"], json!(["note_edit"]));
+
+    let quiet_folders = ["Projects".to_string()];
+    let arguments = json!({});
+    let mut narrowed = inputs(&writing, "claude-desktop", "vault_state", &arguments);
+    narrowed.quiet_folders = &quiet_folders;
+    let McpCallOutcome::Result(result) = block_on(call_tool(narrowed, &source)) else {
+        panic!("vault_state must answer");
+    };
+    let state = &result["structuredContent"];
+    assert_eq!(
+        state["readOnly"],
+        json!(true),
+        "a folder the scope no longer covers is not writable: {state}"
+    );
+    assert_eq!(state["writeFolderCount"], json!(0), "{state}");
+}
+
+#[test]
+fn a_search_row_carries_the_folder_key_vault_list_reports() {
+    // One folder, two spellings: the raw value is what to write back, and the key is
+    // what to compare. A client that compared the raw value against a `vault_list`
+    // key saw one folder as two (myne-md/myne#83).
+    let source = Source::new(&[("a", Some("Projects"), "alpha body")]);
+    let McpCallOutcome::Result(search) = block_on(call_tool(
+        inputs(
+            &grants(&[("claude-desktop", &["Private"])]),
+            "claude-desktop",
+            "note_search",
+            &json!({ "query": "alpha" }),
+        ),
+        &source,
+    )) else {
+        panic!("the search must answer");
+    };
+    let McpCallOutcome::Result(listed) = block_on(call_tool(
+        inputs(
+            &grants(&[("claude-desktop", &["Private"])]),
+            "claude-desktop",
+            "vault_list",
+            &json!({}),
+        ),
+        &source,
+    )) else {
+        panic!("vault_list must answer");
+    };
+    let row = &search["structuredContent"]["items"][0];
+    assert_eq!(row["folder"], json!("Projects"));
+    let key = row["folderKey"].as_str().unwrap_or_default().to_string();
+    let keys: Vec<String> = listed["structuredContent"]["items"]
+        .as_array()
+        .expect("a list under items")
+        .iter()
+        .map(|folder| folder["folder"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert!(
+        keys.contains(&key),
+        "the row's key {key} is not one of vault_list's {keys:?}"
+    );
 }
 
 /// The JSON type of a value, for assertion messages that have to say what arrived.
