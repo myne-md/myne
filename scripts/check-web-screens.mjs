@@ -65,6 +65,16 @@ const VERDICTS = {
       "the phrase screen (`ProvisioningStep`), so the 24 words are never shown for an account that " +
       "does not exist. Desktop keeps display-then-commit; it has no server leg to fail.",
   },
+  // A hook, not a screen: it owns the Settings surface's panel/anchor pair so
+  // every entry point opens through one writer (myne-md/myne#97). Nothing here
+  // renders, nothing here reaches a platform API, and the modal it feeds is
+  // already `ported`, so the browser gets the same behaviour by construction.
+  "settingsSurface.ts": {
+    verdict: "ported",
+    note:
+      "A pure state hook over the shared layout: panel and anchor for the Settings modal, which is " +
+      "ported. Web runs the same pair because React state has no platform arm.",
+  },
   "VaultRecover.tsx": {
     verdict: "ported",
     note:
