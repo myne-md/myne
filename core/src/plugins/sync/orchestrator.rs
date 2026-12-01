@@ -378,7 +378,8 @@ async fn remove_singleton_blobs_from_notes(
 ) {
     let mut removed = 0usize;
     for id in non_note_ids {
-        let path = notes_dir.join(format!("{}.myn", hex(id)));
+        // `blob_path` is a hyphenated UUID; a hex probe never matches it.
+        let path = blob_path(notes_dir, id);
         if io.read_prefix(&path, 1).await.is_err() {
             continue;
         }
@@ -5665,6 +5666,23 @@ async fn sync_cycle_attempt(
     } else {
         BTreeMap::new()
     };
+    // Every singleton a phase owns, derived here because the residue sweep must
+    // run before `local_manifest`: otherwise the stray stays in `notes_manifest`,
+    // in `local` and in the push diff for one more cycle.
+    let prefs_id = shared_sync_id(shared, SubkeyRole::PrefsSyncId);
+    let non_note_ids = singleton_sync_ids(
+        cat_id,
+        prefs_id,
+        themes_id,
+        dictionary_id,
+        names_id,
+        bindings_id,
+        chats_catalog_id,
+        memory_catalog_id,
+        personality_id,
+    );
+    remove_singleton_blobs_from_notes(io, notes_dir, &non_note_ids).await;
+
     let mut notes_manifest = local_manifest(io, notes_dir).await;
     // The pre-pull union snapshot the pull-diff runs against — the dirty-skip
     // check wants each blob's state BEFORE this cycle's writes.
@@ -6340,7 +6358,6 @@ async fn sync_cycle_attempt(
     // Independent of the head/blob-manifest plane (like the catalog, the prefs
     // singleton is never head-committed); its dirty blob rides the push batch
     // below so the CAS/409 machinery covers it.
-    let prefs_id = shared_sync_id(shared, SubkeyRole::PrefsSyncId);
     let remote_prefs_rec = page
         .all_metas
         .iter()
@@ -6516,25 +6533,9 @@ async fn sync_cycle_attempt(
     // copy diverged. Its own phase had already reconciled it. The same restated
     // set feeds the reconciled-baseline map further down.
     //
-    // Membership is every singleton a phase above owns. The attachment records
-    // are excluded by `attachment_id.is_some()` rather than by id (there is no
-    // single attachment id), and the per-conversation files by `chats_scan`.
-    let non_note_ids = singleton_sync_ids(
-        cat_id,
-        prefs_id,
-        themes_id,
-        dictionary_id,
-        names_id,
-        bindings_id,
-        chats_catalog_id,
-        memory_catalog_id,
-        personality_id,
-    );
-    // A singleton that reached the note lane before the roster was one roster is
-    // on disk as `notes/<singleton-id>.myn`. Remove it: the id is DERIVED, so an
-    // exact match is proof of the mistake rather than a heuristic, and a note id
-    // is a UUIDv7 that cannot collide with one.
-    remove_singleton_blobs_from_notes(io, notes_dir, &non_note_ids).await;
+    // `non_note_ids` was derived before the manifest read, so the residue sweep
+    // has already run. Membership is every singleton a phase above owns; the
+    // attachment records by `attachment_id.is_some()`, conversations by `chats_scan`.
 
     let note_record_count = page
         .changed

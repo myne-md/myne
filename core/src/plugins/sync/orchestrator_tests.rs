@@ -10964,8 +10964,8 @@ fn a_singleton_blob_in_the_notes_directory_is_removed_and_a_note_survives() {
     let note_id = *uuid::Uuid::now_v7().as_bytes();
 
     std::fs::create_dir_all(&notes).unwrap();
-    let stray = notes.join(format!("{}.myn", hex(&singleton)));
-    let keeper = notes.join(format!("{}.myn", hex(&note_id)));
+    let stray = blob_path(&notes, &singleton);
+    let keeper = blob_path(&notes, &note_id);
     let odd = notes.join("README.txt");
     for path in [&stray, &keeper, &odd] {
         std::fs::write(path, b"x").unwrap();
@@ -10980,6 +10980,6 @@ fn a_singleton_blob_in_the_notes_directory_is_removed_and_a_note_survives() {
     assert!(keeper.exists(), "a note's own blob is never touched");
     assert!(
         odd.exists(),
-        "a name that is not a 32-hex stem is never touched"
+        "a name that is not a note-blob stem is never touched"
     );
 }
