@@ -435,7 +435,7 @@ pub fn catalog() -> Vec<Value> {
                 filename and the folder it is filed in. A file's scope is the folder it is \
                 filed in, so a file in a folder the user left out is not listed at all. \
                 The listing is capped at 500 rows and says when it was cut, so narrow it with \
-                folder and nameContains instead of walking it: there is no next page. Read-only.",
+                folder and name_contains instead of walking it: there is no next page. Read-only.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -445,7 +445,7 @@ pub fn catalog() -> Vec<Value> {
                             must be inside the granted read scope; its subfolders are not \
                             included."
                     },
-                    "nameContains": {
+                    "name_contains": {
                         "type": "string",
                         "description": "Restrict the listing to files whose filename contains \
                             this text, ignoring case. Combines with folder."
