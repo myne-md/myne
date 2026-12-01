@@ -2404,6 +2404,21 @@ fn vault_state_reports_whether_the_grant_can_write_and_which_verbs_are_off() {
     assert_eq!(state["readOnly"], json!(false), "{state}");
     assert_eq!(state["writeFolderCount"], json!(1));
     assert_eq!(state["disabledVerbs"], json!(["note_edit"]));
+
+    let quiet_folders = ["Projects".to_string()];
+    let arguments = json!({});
+    let mut narrowed = inputs(&writing, "claude-desktop", "vault_state", &arguments);
+    narrowed.quiet_folders = &quiet_folders;
+    let McpCallOutcome::Result(result) = block_on(call_tool(narrowed, &source)) else {
+        panic!("vault_state must answer");
+    };
+    let state = &result["structuredContent"];
+    assert_eq!(
+        state["readOnly"],
+        json!(true),
+        "a folder the scope no longer covers is not writable: {state}"
+    );
+    assert_eq!(state["writeFolderCount"], json!(0), "{state}");
 }
 
 #[test]
