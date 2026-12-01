@@ -72,7 +72,10 @@ pub fn folder_arg_has_control_char(raw: &str) -> bool {
 /// `title_extract::extract_title_slices` reads back.
 pub fn compose_plaintext(body: &str, folder: Option<&str>) -> String {
     match folder {
-        Some(folder) => format!("---\nfolder: {folder}\n---\n{body}"),
+        Some(folder) => format!(
+            "---\nfolder: {}\n---\n{body}",
+            myne_core::plugins::notes::frontmatter_patch::format_string_scalar(folder)
+        ),
         None => body.to_string(),
     }
 }
@@ -93,7 +96,10 @@ pub fn compose_plaintext(body: &str, folder: Option<&str>) -> String {
 pub fn compose_daily_plaintext(body: &str, title: &str, folder: Option<&str>) -> String {
     let escaped = title.replace('\\', "\\\\").replace('"', "\\\"");
     match folder {
-        Some(folder) => format!("---\ntitle: \"{escaped}\"\nfolder: {folder}\n---\n{body}"),
+        Some(folder) => format!(
+            "---\ntitle: \"{escaped}\"\nfolder: {}\n---\n{body}",
+            myne_core::plugins::notes::frontmatter_patch::format_string_scalar(folder)
+        ),
         None => format!("---\ntitle: \"{escaped}\"\n---\n{body}"),
     }
 }
@@ -146,19 +152,25 @@ mod tests {
         // The injection this guard exists for: structural normalization
         // splits on `/` only, so the newline survives into a "normalized"
         // folder string whose prefix shape no longer matches the excluded
-        // entry — and then composes into a SECOND frontmatter line.
+        // entry. The gate refuses it at the CLI boundary, and this pins the
+        // second layer too: IF a value reached the composer un-refused, the
+        // scalar renderer keeps it on one quoted line, so it cannot open a
+        // second frontmatter line and cannot name a different folder.
         assert!(folder_arg_has_control_char("Private\nx"));
-        // Left un-refused, this is what would reach the vault.
         let normalized = normalize_folder_path("Private\nx").expect("structurally non-root");
         assert_eq!(normalized, "Private\nx/");
         let smuggled = compose_plaintext("body", Some(&normalized));
-        assert_eq!(smuggled, "---\nfolder: Private\nx/\n---\nbody");
-        assert_eq!(
+        assert_eq!(smuggled, "---\nfolder: \"Private\nx/\"\n---\nbody");
+        assert!(
+            !smuggled.contains("\nfolder: Private\n"),
+            "no second frontmatter line may be openable: {smuggled}"
+        );
+        assert!(
             myne_core::plugins::notes::title_extract::extract_title_slices(smuggled.as_bytes())
                 .frontmatter_bytes
-                .and_then(myne_core::plugins::notes::title_extract::fm_folder),
-            Some("Private".to_string()),
-            "the note would land in `Private/` — the destination the scope \
+                .and_then(myne_core::plugins::notes::title_extract::fm_folder)
+                .is_some_and(|value| value != "Private"),
+            "the note must not land in `Private/`, the destination the scope \
              check was asked about was `Private\\nx/`"
         );
     }
@@ -245,5 +257,46 @@ mod tests {
         // produces something containing these characters.
         let plaintext = compose_daily_plaintext("body", "a\"b\\c", None);
         assert_eq!(plaintext, "---\ntitle: \"a\\\"b\\\\c\"\n---\nbody");
+    }
+
+    #[test]
+    fn a_folder_a_yaml_reader_would_truncate_is_written_quoted() {
+        // `Work # archive` used to compose to `folder: Work # archive/`, which a
+        // YAML reader resolves as the scalar `Work` plus a comment. The note then
+        // filed itself into a folder the user never named, silently, and the
+        // agent path had already been fixed once for exactly this value
+        // (`Private #x` walking a note into an AI-excluded folder).
+        let text = compose_plaintext("body", Some("Work # archive/"));
+        assert!(
+            text.contains("folder: \"Work # archive/\""),
+            "the folder value must be quoted: {text}"
+        );
+        assert!(
+            !text.contains("folder: Work #"),
+            "no unquoted hash may reach YAML: {text}"
+        );
+    }
+
+    #[test]
+    fn an_ordinary_folder_stays_plain() {
+        // Quoting is a repair, not a change of shape for the common case: the
+        // frontmatter a reader already accepts must stay byte-identical.
+        assert_eq!(
+            compose_plaintext("body", Some("Work/")),
+            "---\nfolder: Work/\n---\nbody"
+        );
+    }
+
+    #[test]
+    fn the_daily_composer_quotes_its_folder_too() {
+        assert_eq!(
+            compose_daily_plaintext("body", "2026-12-01", Some("Work # archive/")),
+            "---\ntitle: \"2026-12-01\"\nfolder: \"Work # archive/\"\n---\nbody"
+        );
+        // The title's own quoting is unchanged by this.
+        assert_eq!(
+            compose_daily_plaintext("body", "2026-12-01", None),
+            "---\ntitle: \"2026-12-01\"\n---\nbody"
+        );
     }
 }

@@ -65,7 +65,6 @@ pub mod device_identity;
 // with `cannot find commands in device_binding` and the web bundle never builds
 // (myne-md/myne#938 review).
 #[cfg(not(target_arch = "wasm32"))]
-pub mod device_admission;
 // Rung 3 of the device-key storage ladder (`decisions/protocol/0733` decision 4): a `0600`
 // file sealed by a user PIN, for platforms whose OS store the build does not reach. Kept
 // beside `device_identity` (same key's second resting place, not a second identity). The
