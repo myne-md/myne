@@ -2945,7 +2945,8 @@
         "scopeLineAll": "Every existing folder is readable and writable unless you leave it out below. A folder you create later is readable, but not writable until you name it.",
         "writeRestore": "A write keeps a restore point you can take back.",
         "selectFolders": "Select folders",
-        "editConnection": "Edit connection"
+        "editConnection": "Edit connection",
+        "pickerNote": "{{count}} folders chosen. Done applies them to this grant."
       },
       "autoApplyLabel": "Apply suggested tags automatically",
       "autoApplyHelper": "Writes the tags into the note without asking, once per note each session, only after you edit it. On this device only. Undo sits under the note after it writes."

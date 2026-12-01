@@ -77,6 +77,7 @@ import { SpellSettings } from "@app/components/settings/SpellSettings";
 import { StartupOpenSettings } from "@app/components/settings/StartupOpenSettings";
 import { StoragePanel } from "@app/components/settings/StoragePanel";
 import { FolderScopePicker } from "@app/components/settings/FolderScopePicker";
+import { FolderTreePicker } from "@app/components/settings/FolderTreePicker";
 import { SyncPanel } from "@app/components/settings/SyncPanel";
 import { ToolbarCustomizeSettings } from "@app/components/settings/ToolbarCustomizeSettings";
 import { TranscriptionPanel } from "@app/components/settings/TranscriptionPanel";
@@ -830,15 +831,15 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     surface: "FolderScopePicker",
     state: "chosen",
     description:
-      "The external-access dialog's folder block: the question, one line stating the scope as it stands, the chosen folders as chips you can take back, and the one control that opens the tree. The tree itself is a dialog of its own (search over the whole vault, tick, Done), so the step never carries a scroller and never shows an empty list with nothing to click.",
+      "The external-access dialog's folder block: the question, one line stating the scope as it stands, the chosen folders as chips you can take back, and the way into the tree on the far right. The tree itself is the same dialog's other view rather than a card over it, so this block never carries a scroller and never shows an empty list with nothing to click.",
     tags: ["settings", "ai", "mcp", "external-access", "folders", "picker"],
     render: () => (
       <Frame>
         <FolderScopePicker
           label="Leave out"
           summary="Nothing left out"
-          placeholder="Find a folder"
-          emptyText="No folder matches that name."
+          openLabel="Select folders"
+          onOpen={action("onOpen")}
           options={[
             { value: "Private/", label: "Private" },
             { value: "Projects/", label: "Projects" },
@@ -848,6 +849,33 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
           selected={["Private/", "Work/"]}
           onChange={action("onChange")}
           testId="settings.mcp-access-picker"
+        />
+      </Frame>
+    ),
+  },
+  {
+    id: "settings/foldertreepicker/default",
+    group: "settings",
+    surface: "FolderTreePicker",
+    state: "default",
+    description:
+      "The approval dialog with its content swapped to the folder tree: a search field, the whole vault underneath it in the vault's own order and capitalisation, ticks that add up to the footer's Done, and Cancel that leaves the grant exactly as it was. The dialog keeps its width and its own footer across the swap.",
+    tags: ["settings", "ai", "mcp", "external-access", "folders", "tree"],
+    render: () => (
+      <Frame>
+        <FolderTreePicker
+          label="Leave out"
+          placeholder="Find a folder"
+          emptyText="No folder matches that name."
+          options={[
+            { value: "Private/", label: "Private" },
+            { value: "Projects/", label: "Projects" },
+            { value: "Projects/Myne/", label: "\u2003Myne" },
+            { value: "Work/", label: "Work" },
+          ]}
+          draft={["Private/"]}
+          onToggle={action("onToggle")}
+          testId="settings.mcp-folder-tree"
         />
       </Frame>
     ),

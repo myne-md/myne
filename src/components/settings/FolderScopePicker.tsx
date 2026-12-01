@@ -1,33 +1,21 @@
-// A folder scope picker for the external-access dialog, in two parts: the block
-// that states the scope, and the tree dialog that changes it (hand test 2026-12-01).
+// The folder scope picker's BLOCK: the question, the scope as it stands, the
+// chosen folders as chips, and the way into the tree (hand test 2026-12-01).
 //
-// **Why a dialog.** Two earlier shapes failed the same test: a folded row that
-// opened into a scrolling tree (a scroller inside a dialog that already scrolls,
-// and two states that shared nothing visible), and then a search field whose list
-// only appeared once you typed. The second answered "where is this folder" and
-// never "what is there": with no query it showed one hint line, so the block read
-// as a text box rather than as a set of folders, and there was nothing to click.
-// A tree with its own search and its own Done answers both, and the step keeps
-// the summary and the chips.
+// Two earlier shapes left a scroller inside the approval dialog: a folded row
+// that opened into a tree, and a filter field whose list appeared only once you
+// typed (which answered "where is this folder" and never "what is there"). The
+// tree lives in `FolderTreePicker` now, as the dialog's OTHER view rather than a
+// card stacked over it, so this block never scrolls and never shows an empty list
+// with nothing to click.
 //
-// Deliberately NOT a general-purpose primitive: `MultiSelectBox` still serves the
+// Deliberately not a general-purpose primitive: `MultiSelectBox` still serves the
 // settings rows that want a folded picker.
 
-import { useMemo, useState, type CSSProperties } from "react";
-import { useTranslation } from "react-i18next";
+import { useMemo, type CSSProperties } from "react";
 
 import { Button } from "../primitives/Button";
-import { ModalShell } from "../primitives/ModalShell";
-import { ScrollArea } from "../primitives/ScrollArea";
 import { Icon } from "../primitives/Icon";
-import { Input } from "../primitives/Input";
 import type { SelectOption } from "../primitives/Select";
-
-const BOX_STYLE: CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: "var(--space-2)",
-};
 
 const HEADING_ROW: CSSProperties = {
   display: "flex",
@@ -64,23 +52,20 @@ const CHIP_STYLE: CSSProperties = {
   fontSize: "var(--text-sm)",
 };
 
-const RESULTS_STYLE: CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-};
+/** The picker's row labels carry the tree's indentation as leading U+2003, which
+ *  is right in the tree and wrong inside a chip or a sentence: it renders as a
+ *  gap before the name that no padding explains. */
+function withoutIndent(label: string): string {
+  return label.replace(/^[\s\u2003]+/, "");
+}
 
-const HINT_STYLE: CSSProperties = {
-  margin: 0,
-  padding: "var(--space-1) var(--space-2)",
-  fontSize: "var(--text-sm)",
-  color: "var(--fg-3)",
-};
-
+/** The block the step shows: the question, the scope as it stands, the chosen
+ *  folders as chips you can take back, and the way into the tree. */
 export function FolderScopePicker({
   label,
   summary,
-  placeholder,
-  emptyText,
+  openLabel,
+  onOpen,
   options,
   selected,
   onChange,
@@ -89,24 +74,17 @@ export function FolderScopePicker({
 }: {
   /** The question the picker answers ("Leave out"). */
   label: string;
-  /** One line stating the scope as it stands, above the field. Own line, so a
-   *  longer sentence cannot move the rows below it. */
+  /** One line stating the scope as it stands. */
   summary: string;
-  placeholder: string;
-  emptyText: string;
+  /** The control that opens the tree ("Select folders"). */
+  openLabel: string;
+  onOpen: () => void;
   options: readonly SelectOption<string>[];
   selected: readonly string[];
   onChange: (next: string[]) => void;
   disabled?: boolean;
   testId: string;
 }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  // The draft lives in the dialog: Cancel has to put back exactly what was there
-  // before it opened, and a live `onChange` per click could not do that.
-  const [draft, setDraft] = useState<string[]>([]);
-  const [query, setQuery] = useState("");
-
   const chosen = useMemo(
     () =>
       selected.map(
@@ -115,22 +93,21 @@ export function FolderScopePicker({
     [options, selected],
   );
 
-  const needle = query.trim().toLowerCase();
-  const shown = useMemo(() => {
-    if (needle.length === 0) return options;
-    return options.filter((option) => option.label.toLowerCase().includes(needle));
-  }, [needle, options]);
-
   const toggle = (value: string) => {
-    setDraft((current) =>
-      current.includes(value)
-        ? current.filter((entry) => entry !== value)
-        : [...current, value],
+    onChange(
+      selected.includes(value)
+        ? selected.filter((entry) => entry !== value)
+        : [...selected, value],
     );
   };
 
   return (
-    <div style={BOX_STYLE} role="group" aria-label={label} data-testid={testId}>
+    <div
+      role="group"
+      aria-label={label}
+      data-testid={testId}
+      style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}
+    >
       <div style={HEADING_ROW}>
         <p style={HEADING_STYLE}>{label}</p>
         <p style={SUMMARY_STYLE} data-testid={`${testId}-summary`}>
@@ -139,14 +116,13 @@ export function FolderScopePicker({
         <Button
           variant="secondary"
           disabled={disabled}
-          onClick={() => {
-            setDraft([...selected]);
-            setQuery("");
-            setOpen(true);
-          }}
+          // Far right of the row: it is the row's one action, and next to the
+          // summary it read as part of the sentence.
+          style={{ marginInlineStart: "auto" }}
+          onClick={onOpen}
           data-testid={`${testId}-open`}
         >
-          {t("settings.ai.externalAccess.selectFolders")}
+          {openLabel}
         </Button>
       </div>
 
@@ -161,95 +137,12 @@ export function FolderScopePicker({
               onClick={() => toggle(option.value)}
               data-testid={`${testId}-chip`}
             >
-              {option.label}
+              {withoutIndent(option.label)}
               <Icon name="circle-x" size={12} />
             </Button>
           ))}
         </div>
       )}
-
-      {/* **The choosing happens in a dialog of its own** (hand test 2026-12-01).
-          A field that filters in place answers "which folder is this" but never
-          "what is there": with no query it showed a hint and nothing to click, so
-          the block read as a text box rather than a set of folders. A tree with
-          its own search and its own Done states both, and the step keeps the
-          summary and the chips. */}
-      <ModalShell
-        open={open}
-        title={label}
-        onClose={() => setOpen(false)}
-        labelId="mcp-folder-picker-title"
-        width={520}
-        testId={`${testId}-dialog`}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)", minHeight: 0 }}>
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={placeholder}
-            aria-label={placeholder}
-            data-testid={`${testId}-search`}
-          />
-          <ScrollArea style={{ maxHeight: "46vh", minHeight: 120 }}>
-            <div
-              role="listbox"
-              aria-multiselectable="true"
-              aria-label={label}
-              style={RESULTS_STYLE}
-              data-testid={`${testId}-results`}
-            >
-              {shown.length === 0 ? (
-                <p style={HINT_STYLE} data-testid={`${testId}-empty`}>
-                  {emptyText}
-                </p>
-              ) : (
-                shown.map((option) => {
-                  const isSelected = draft.includes(option.value);
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      className="myne-select-option"
-                      data-active={isSelected ? "true" : "false"}
-                      data-selected={isSelected ? "true" : "false"}
-                      disabled={disabled}
-                      onClick={() => toggle(option.value)}
-                      data-testid={`${testId}-option`}
-                      data-value={option.value}
-                    >
-                      <span className="myne-select-option__check" aria-hidden="true">
-                        {isSelected && <Icon name="check" size={14} />}
-                      </span>
-                      <span className="myne-select-option__label">{option.label}</span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </ScrollArea>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "var(--space-2)" }}>
-            <Button
-              variant="secondary"
-              onClick={() => setOpen(false)}
-              data-testid={`${testId}-cancel`}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                onChange(draft);
-                setOpen(false);
-              }}
-              data-testid={`${testId}-done`}
-            >
-              {t("common.done")}
-            </Button>
-          </div>
-        </div>
-      </ModalShell>
     </div>
   );
 }

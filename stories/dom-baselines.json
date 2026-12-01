@@ -351,5 +351,6 @@
   "settings/customizelist/default": "d71d4f231243d5be",
   "ai-panel/scopexpansiondialog/template": "2197127acf45f8f9",
   "ai-panel/scopexpansiondialog/all-templates": "c44e91e850471502",
-  "settings/folderscopepicker/chosen": "0efebf431a3e8f58"
+  "settings/folderscopepicker/chosen": "173ba63317662e3c",
+  "settings/foldertreepicker/default": "fda2e1306fa6d3d8"
 }
