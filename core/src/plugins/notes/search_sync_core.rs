@@ -397,6 +397,16 @@ pub struct SearchResult {
     /// **Always `None` on a browser**, and structurally so: that client's index
     /// carries no `att:` documents because the producer does not exist there.
     pub attachment_id: Option<String>,
+    /// The index terms the ranker matched on this note, best first.
+    ///
+    /// `#[serde(skip)]` because the palette does not read it: it exists so a
+    /// consumer that anchors an excerpt on the match can ask the ranker instead of
+    /// re-searching the note body for the raw query, which misses the moment the
+    /// query is more than one adjacent word or matched through a stem
+    /// (myne-md/myne#83). Keeping it off the wire also keeps the palette's payload
+    /// exactly as large as it was.
+    #[serde(skip)]
+    pub matched_terms: Vec<String>,
 }
 
 /// Upper bound on results returned per query.
@@ -442,6 +452,7 @@ pub async fn note_search_core(
                 title: hit.title,
                 score: hit.score,
                 matched_in: hit.matched_in,
+                matched_terms: hit.matched_terms,
                 attachment_id,
             }
         })

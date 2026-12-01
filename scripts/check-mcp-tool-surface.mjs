@@ -83,6 +83,33 @@ const EXPECTED_TOOLS = [
 ];
 
 /**
+ * The verbs whose results a caller can TYPE, i.e. those that must declare an
+ * `outputSchema` beside their `inputSchema`.
+ *
+ * Every one of these answers with `structuredContent`, so a client that validates
+ * against the declared schema can read the answer as fields rather than by eye. The
+ * two that were missing it (`note_read`, `vault_state`) were the audit's own finding
+ * (myne-md/myne#83): their results carried structured content and declared nothing,
+ * so a validating client could not type them at all.
+ *
+ * Written out here rather than derived, for the reason EXPECTED_TOOLS is: a roster
+ * compared against a second copy of itself cannot fail on the drift it exists for.
+ * The five WRITE verbs are deliberately absent: their results are typed by
+ * myne-md/myne#86, which audits the write surface, and enshrining a guess about
+ * their shapes here would be the same defect in the other direction.
+ */
+const STRUCTURED_RESULT_VERBS = [
+  "note_search",
+  "note_read",
+  "vault_list",
+  "vault_state",
+  "attachment_list",
+  "attachment_read",
+  "calendar_read",
+  "view_list",
+];
+
+/**
  * The nouns this surface is allowed to point at, each one owned by the vault: a
  * note, the vault itself, an attached file, the calendar derived from note
  * frontmatter, a saved view. A new noun is a decision rather than a naming
@@ -317,6 +344,71 @@ for (const [name, schema] of schemasByName(toolList)) {
       `${TOOL_LIST_FILE}: \`${name}\` declares a \`${property}\` argument, which is the one ` +
         `argument shape that can name something outside the vault. A verb reads a file by id; ` +
         `a verb that needs a path is a decision that adds a rule here, not an exception.`,
+    );
+  }
+}
+
+// ── bounds and types, which are part of the contract ────────────────────────
+//
+// Two rules, both of them classes the read audit found rather than one-off slips:
+// a list verb that could return everything, and a result that carried structured
+// content while declaring no schema. Neither is visible in a description, so both
+// are checked against the declaration itself.
+
+/** The body of one `properties` entry, brace-matched, or `""` when absent. */
+function propertyBody(schema, name) {
+  const at = schema.indexOf(`"${name}"`);
+  if (at < 0) return "";
+  const colon = schema.indexOf(":", at);
+  const open = schema.indexOf("{", colon);
+  if (colon < 0 || open < 0) return "";
+  let depth = 0;
+  for (let i = open; i < schema.length; i += 1) {
+    if (schema[i] === "{") depth += 1;
+    else if (schema[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return schema.slice(open, i + 1);
+    }
+  }
+  return "";
+}
+
+for (const [name, schema] of schemasByName(toolList)) {
+  // A declared limit is a promise about the worst case, and a limit with no
+  // maximum is a promise the server silently breaks: the caller asks for a
+  // thousand and receives fifty with nothing saying so.
+  if (propertyNames(schema).includes("limit")) {
+    const limit = propertyBody(schema, "limit");
+    if (!/"maximum"\s*:/.test(limit)) {
+      fail(
+        `${TOOL_LIST_FILE}: \`${name}\` takes a \`limit\` and does not declare its \`maximum\`, ` +
+          `so a caller asking for a thousand is silently clamped and cannot know it.`,
+      );
+    }
+  }
+}
+
+/**
+ * One tool's declaration, from its `"name"` to the next tool's.
+ *
+ * Bounded rather than "from here to the end of the file": the unbounded version
+ * found the NEXT tool's `outputSchema` and passed a tool that declared none, which
+ * is the injection test's whole point (removing `note_read`'s schema kept the guard
+ * green until this was fixed).
+ */
+function toolBlock(source, name) {
+  const at = source.indexOf(`"name": "${name}"`);
+  if (at < 0) return "";
+  const next = source.indexOf('"name": "', at + 1);
+  return next < 0 ? source.slice(at) : source.slice(at, next);
+}
+
+for (const name of STRUCTURED_RESULT_VERBS) {
+  if (schemasByName(toolList).get(name) === undefined) continue; // a missing verb is the roster's
+  if (!/"outputSchema"\s*:/.test(toolBlock(toolList, name))) {
+    fail(
+      `${TOOL_LIST_FILE}: \`${name}\` returns structured content and declares no \`outputSchema\`, ` +
+        `so a client that validates its results cannot type them.`,
     );
   }
 }

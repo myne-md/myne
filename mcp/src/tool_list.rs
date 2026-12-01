@@ -55,10 +55,17 @@ pub fn catalog() -> Vec<Value> {
         json!({
             "name": "note_search",
             "description": "Search the notes inside the folders this connection may read. \
-                Returns each match with its note id, title, folder and a short excerpt around \
-                the match, never the whole note. A folder argument outside the granted scope is \
-                refused; a folder that does not exist is not, and answers an empty list, so an \
-                empty result and a mistyped folder look the same. Read-only.",
+                Returns each match with its note id, its title, its folder as the note spells it \
+                and that folder as a canonical key, plus a short excerpt that contains a matched \
+                term, never the whole note. The excerpt can carry a property line instead of \
+                body text when the match is in the note's frontmatter. A folder argument names \
+                exactly ONE folder and not its subfolders, so a caller that wants a subtree asks \
+                for each folder. An argument outside the granted scope is refused; a folder that \
+                does not exist is not, and answers an empty list, so an empty result and a \
+                mistyped folder look the same. Note bodies are matched as they were typed: an \
+                ASCII query does not reach a note typed with Turkish diacritics, while text \
+                extracted from a file is reachable from both spellings. At most 50 matches per \
+                call, and the answer says when it was cut. Read-only.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -68,13 +75,15 @@ pub fn catalog() -> Vec<Value> {
                     },
                     "folder": {
                         "type": "string",
-                        "description": "Restrict the search to this folder path. It must be inside \
-                            the granted read scope."
+                        "description": "Restrict the search to exactly this folder path, its \
+                            subfolders NOT included. It must be inside the granted read scope."
                     },
                     "limit": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "Maximum number of matches to return."
+                        "maximum": 50,
+                        "description": "Maximum number of matches to return. A larger value is \
+                            clamped to 50 rather than refused."
                     }
                 },
                 "required": ["query"],
@@ -100,35 +109,65 @@ pub fn catalog() -> Vec<Value> {
                                 },
                                 "folder": {
                                     "type": ["string", "null"],
-                                    "description": "The note's folder as the note carries it, or null at the vault root."
+                                    "description": "The note's folder as the note carries it, or null at the vault root. This is the value to pass back as a folder argument."
+                                },
+                                "folderKey": {
+                                    "type": ["string", "null"],
+                                    "description": "The same folder as vault_list reports it: lowercase and canonical, or null at the vault root. Compare with vault_list using this field."
                                 },
                                 "excerpt": {
                                     "type": "string",
-                                    "description": "A bounded window of the note around the match."
+                                    "description": "A bounded, single-line window of the note around a matched term."
                                 }
                             },
                             "required": ["noteId", "excerpt"]
                         }
+                    },
+                    "truncated": {
+                        "type": "boolean",
+                        "description": "Whether matches were left out by the 50 cap or by the connection's read budget."
+                    },
+                    "totalCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "How many matches this call reached before it was cut."
                     }
                 },
-                "required": ["items"]
+                "required": ["items", "truncated", "totalCount"]
             }
         }),
         json!({
             "name": "note_read",
             "description": "Read one note in full by its id: its frontmatter and its markdown \
-                body. A note outside the folders this connection may read is refused rather \
-                than returned. Read-only.",
+                body. The id is accepted in any letter case, and the value to use is the noteId a \
+                search result reports; a value that is not a UUIDv7 is refused as an invalid id \
+                rather than as a missing note. A note outside the folders this connection may read \
+                is refused rather than returned. Read-only.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "note_id": {
                         "type": "string",
-                        "description": "The id of the note to read."
+                        "description": "The id of the note to read, as a search result or a \
+                            write result returned it."
                     }
                 },
                 "required": ["note_id"],
                 "additionalProperties": false
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {
+                    "noteId": {
+                        "type": "string",
+                        "description": "The note's id, lowercase."
+                    },
+                    "body": {
+                        "type": "string",
+                        "description": "The note's frontmatter and markdown body, exactly as stored."
+                    }
+                },
+                "required": ["noteId", "body"]
             }
         }),
         json!({
@@ -172,14 +211,80 @@ pub fn catalog() -> Vec<Value> {
         json!({
             "name": "vault_state",
             "description": "Report whether the vault is unlocked, whether external access is \
-                enabled, how many notes and folders this connection may read, and how many \
-                folders the user left out. The folder count includes folders that exist and hold \
-                no notes, so it is larger than the number of rows `vault_list` returns. Read-only, \
-                and safe to call before any other tool.",
+                enabled, how many LIVE notes and how many folders this connection may read, how \
+                many folders the user left out, whether it may write anywhere and how many folders \
+                it may write in, which verbs the user switched off, and the version of the app \
+                answering. The folder count includes folders that exist and hold no notes, so it \
+                is larger than the number of rows `vault_list` returns. Compare appVersion with \
+                this helper's own version: a stale helper describes a surface the app may no \
+                longer have, and restarting it is the fix. Safe to call before any other tool.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
                 "additionalProperties": false
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {
+                    "unlocked": {
+                        "type": "boolean",
+                        "description": "True, by construction: a call only reaches an unlocked vault."
+                    },
+                    "externalAccess": {
+                        "type": "boolean",
+                        "description": "True, by construction: the local door exists only while external access is on."
+                    },
+                    "folderCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Folders of the vault this connection may read right now."
+                    },
+                    "noteCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Live notes those folders hold right now."
+                    },
+                    "excludedFolderCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Stored exclusions that name a folder existing right now. The count only, never the names."
+                    },
+                    "staleExclusionCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Stored exclusions that name nothing any more, so they exclude nothing."
+                    },
+                    "readOnly": {
+                        "type": "boolean",
+                        "description": "True when this connection may write nowhere, so a write verb will be refused."
+                    },
+                    "writeFolderCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Folders it may write in right now. The count only, never the names."
+                    },
+                    "disabledVerbs": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Verbs the user switched off for this connection: calling one is refused."
+                    },
+                    "appVersion": {
+                        "type": "string",
+                        "description": "The version of the app answering this call, to compare with this helper's own serverInfo version."
+                    }
+                },
+                "required": [
+                    "unlocked",
+                    "externalAccess",
+                    "folderCount",
+                    "noteCount",
+                    "excludedFolderCount",
+                    "staleExclusionCount",
+                    "readOnly",
+                    "writeFolderCount",
+                    "disabledVerbs",
+                    "appVersion"
+                ]
             }
         }),
         json!({
@@ -329,7 +434,8 @@ pub fn catalog() -> Vec<Value> {
             "description": "List the files this connection may read: each file's id, its \
                 filename and the folder it is filed in. A file's scope is the folder it is \
                 filed in, so a file in a folder the user left out is not listed at all. \
-                Read-only.",
+                The listing is capped at 500 rows and says when it was cut, so narrow it with \
+                folder and nameContains instead of walking it: there is no next page. Read-only.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -338,6 +444,18 @@ pub fn catalog() -> Vec<Value> {
                         "description": "Restrict the listing to exactly this folder path. It \
                             must be inside the granted read scope; its subfolders are not \
                             included."
+                    },
+                    "nameContains": {
+                        "type": "string",
+                        "description": "Restrict the listing to files whose filename contains \
+                            this text, ignoring case. Combines with folder."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500,
+                        "description": "Maximum number of rows to return. A larger value is \
+                            clamped to 500 rather than refused."
                     }
                 },
                 "additionalProperties": false
@@ -350,9 +468,18 @@ pub fn catalog() -> Vec<Value> {
                     "items": {
                         "type": "array",
                         "description": "One entry per file in the read scope: its id, its filename and the folder it is filed in."
+                    },
+                    "truncated": {
+                        "type": "boolean",
+                        "description": "Whether files were left out by the 500 cap."
+                    },
+                    "totalCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "How many files matched before the cap."
                     }
                 },
-                "required": ["items"]
+                "required": ["items", "truncated", "totalCount"]
             }
         }),
         json!({
@@ -387,7 +514,9 @@ pub fn catalog() -> Vec<Value> {
             "description": "Read the calendar between two days, inclusive, bounded to at most \
                 366 days. Each row names the note the event lives in, its start, its end and \
                 whether it repeats, and rows for notes outside the granted read scope are \
-                dropped. Read-only.",
+                dropped. A repeating event is one row per occurrence, so one note can fill many \
+                rows: the answer is capped at 500 rows and says when it was cut. A date that is \
+                not a real day is refused as an invalid date naming the field. Read-only.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -399,6 +528,13 @@ pub fn catalog() -> Vec<Value> {
                         "type": "string",
                         "description": "Last day of the window, as YYYY-MM-DD. At most 366 \
                             days after from."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500,
+                        "description": "Maximum number of rows to return. A larger value is \
+                            clamped to 500 rather than refused."
                     }
                 },
                 "required": ["from", "to"],
@@ -414,9 +550,18 @@ pub fn catalog() -> Vec<Value> {
                     "items": {
                         "type": "array",
                         "description": "One entry per calendar occurrence inside the window, each naming the note it lives in."
+                    },
+                    "truncated": {
+                        "type": "boolean",
+                        "description": "Whether rows were left out by the 500 cap or by the connection's read budget."
+                    },
+                    "totalCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "How many rows the window held before the cap."
                     }
                 },
-                "required": ["items"]
+                "required": ["items", "truncated", "totalCount"]
             }
         }),
         json!({
