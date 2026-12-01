@@ -31,6 +31,7 @@ vi.mock("../src/lib/app-window", () => ({ HAS_TAURI: true }));
 vi.mock("../src/lib/prefs", () => ({ prefsRead: host.prefsRead }));
 vi.mock("../src/lib/themes", () => ({ listCustomThemes: host.listCustomThemes }));
 
+import { applyThemeChoice, type ThemeChoice } from "../src/formfactor/theme";
 import { clearCustomTheme, hasCustomTheme, paintSelectedCustomTheme } from "../src/lib/customTheme";
 
 /** Longer than the module's own deadline, so advancing by it always crosses it. */
@@ -53,7 +54,7 @@ afterEach(() => {
 
 describe("paintSelectedCustomTheme", () => {
   it("paints the selected palette when both reads answer", async () => {
-    host.prefsRead.mockResolvedValue({ custom_theme: "Zinc" });
+    host.prefsRead.mockResolvedValue({ theme: null, custom_theme: "Zinc" });
     host.listCustomThemes.mockResolvedValue([ZINC]);
 
     await paintSelectedCustomTheme();
@@ -104,11 +105,74 @@ describe("paintSelectedCustomTheme", () => {
     expect(hasCustomTheme()).toBe(false);
   });
 
+  // ── the built-in choice is a vault preference, the cache is its mirror ────
+  //
+  // The defect this closes: the phone painted `localStorage` at editor mount and
+  // nothing ever wrote that cache from `vault.prefs.theme`, so a stale copy (a
+  // restore, a second device, a cleared site store) outlived every unlock and
+  // the vault's own answer was never on screen at all.
+
+  it("applies the vault's theme over a disagreeing cache, and rewrites the cache", async () => {
+    localStorage.setItem("myne.theme", "light");
+    host.prefsRead.mockResolvedValue({ theme: "dark", custom_theme: null });
+
+    await paintSelectedCustomTheme();
+
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(localStorage.getItem("myne.theme")).toBe("dark");
+  });
+
+  it("reads a null preference as system and clears the attribute", async () => {
+    localStorage.setItem("myne.theme", "amoled");
+    document.documentElement.setAttribute("data-theme", "amoled");
+    host.prefsRead.mockResolvedValue({ theme: null, custom_theme: null });
+
+    await paintSelectedCustomTheme();
+
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+    expect(localStorage.getItem("myne.theme")).toBe("system");
+  });
+
+  it("a stale copy cannot outlive a reboot: the next boot paints the vault's answer", async () => {
+    // Two boots. Boot 1 leaves the cache as the vault's choice because the
+    // unlock stage mirrored it; boot 2's PRE-unlock paint reads that cache before
+    // the vault is open, which is the only job the cache has. Asserting the
+    // second boot is the point: rewriting the cache on unlock is worthless if the
+    // next paint ignores it, and reading preferences on unlock is worthless if
+    // the cache keeps the old value.
+    localStorage.setItem("myne.theme", "light");
+    host.prefsRead.mockResolvedValue({ theme: "dark", custom_theme: null });
+    await paintSelectedCustomTheme();
+    expect(localStorage.getItem("myne.theme")).toBe("dark");
+
+    // Boot 2, before the vault opens: the paint has nothing but the cache.
+    document.documentElement.removeAttribute("data-theme");
+    const cached = localStorage.getItem("myne.theme") as ThemeChoice;
+    applyThemeChoice(cached);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
+
+  it("keeps the cache when the read was abandoned, rather than forgetting the appearance", async () => {
+    localStorage.setItem("myne.theme", "dark");
+    host.prefsRead.mockReturnValue(new Promise(() => {}));
+
+    const painting = paintSelectedCustomTheme();
+    await vi.advanceTimersByTimeAsync(PAST_DEADLINE_MS);
+    await painting;
+
+    expect(localStorage.getItem("myne.theme")).toBe("dark");
+  });
+
   it("does not fire the deadline after a read that answered in time", async () => {
-    host.prefsRead.mockResolvedValue({ custom_theme: "Zinc" });
+    host.prefsRead.mockResolvedValue({ theme: null, custom_theme: "Zinc" });
     host.listCustomThemes.mockResolvedValue([ZINC]);
 
     await paintSelectedCustomTheme();
+    // jsdom schedules its own task for the storage event a `setItem` fires, and
+    // this path now mirrors the choice into that cache. Flushing one zero-length
+    // tick clears that task and cannot fire the deadline (5000 ms away), so a
+    // leftover deadline timer would still be counted below.
+    await vi.advanceTimersByTimeAsync(0);
     // The timer is cleared on the way out; a leftover one would sit in the
     // queue holding a reference to a resolve nobody is listening to.
     expect(vi.getTimerCount()).toBe(0);
