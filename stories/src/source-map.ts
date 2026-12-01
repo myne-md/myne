@@ -69,7 +69,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "ConnectionsPanel": { file: "src/components/settings/ConnectionsPanel.tsx", line: 41 },
   "ContextMenu": { file: "src/notes/components/ContextMenu.tsx", line: 254 },
   "ControlBlock": { file: "src/components/settings/ControlBlock.tsx", line: 32 },
-  "CoverPicker": { file: "src/components/attachments/CoverPicker.tsx", line: 141 },
+  "CoverPicker": { file: "src/components/attachments/CoverPicker.tsx", line: 145 },
   "CreateVault": { file: "src/screens/CreateVault.tsx", line: 114 },
   "CredentialField": { file: "src/components/primitives/CredentialField.tsx", line: 94 },
   "CustomizeList": { file: "src/components/settings/CustomizeList.tsx", line: 1 },

@@ -558,7 +558,7 @@
     "src/components/attachments/AttachmentThumbnail.tsx": 41,
     "src/components/attachments/AttachmentsLibrary.tsx": 436,
     "src/components/attachments/CleanUnusedAttachmentsDialog.tsx": 29,
-    "src/components/attachments/CoverPicker.tsx": 50,
+    "src/components/attachments/CoverPicker.tsx": 57,
     "src/components/attachments/DeleteAttachmentDialog.tsx": 12,
     "src/components/attachments/TranscriptionModal.tsx": 16,
     "src/components/attachments/UsedInNotesPopover.tsx": 24,
