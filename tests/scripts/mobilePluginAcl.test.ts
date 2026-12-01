@@ -288,15 +288,21 @@ describe("the discovery: a grant that resolves to an empty permission set", () =
     expect(messages(files)).toContain("names `set-everything`");
   });
 
-  it("does not fire on an auto-generated allow- name with no block", () => {
-    // The other direction: Tauri generates `allow-<command>` from the
-    // InlinedPlugin command list, so those legitimately have no block.
+  it("fails when an auto-generated allow- name has no handler behind it", () => {
+    // The other shape a grant takes: Tauri generates `allow-<command>` from the
+    // InlinedPlugin command list, so the identifier legitimately has no block.
+    // That made it invisible to the registration rule for one round, which left
+    // the inert-command class open for exactly the grants this repo writes most.
+    // `note_delete` is in no handler list, so the grant names a command the
+    // router refuses.
     const files = healthyFiles();
     files[`${PERMISSIONS_ROOT}/notes/default.toml`] = NOTES_TOML.replace(
       '"allow-note-read"]',
       '"allow-note-read", "allow-note-delete"]',
     );
-    expect(run(files).failures).toEqual([]);
+    const out = messages(files);
+    expect(out).toContain('names "note_delete"');
+    expect(out).toContain("refused at the router");
   });
 });
 

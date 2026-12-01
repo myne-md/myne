@@ -1000,26 +1000,6 @@ pub(crate) async fn suggest_tags_with_engine(
     Ok(out)
 }
 
-/// Whether this build ships an auto-tag model (MYND-651). Cheap, synchronous,
-/// and deliberately UNGATED: the answer is a property of the binary, not of the
-/// vault — no prefs read, no note decrypt, nothing an unlocked slot is needed
-/// for. A locked or absent vault answers the same as an unlocked one.
-///
-/// The settings surface calls it so the auto-tag switch can say "no tag model
-/// installed yet" instead of persisting `true` against a host that will answer
-/// [`EngineError::NotReady`] forever. Since myne-md/myne#805 the tag role is
-/// selectable: the user can download it or side-load it, and this probe
-/// re-resolves the stored override at call time, so a `false` here is something
-/// the UI tells the user how to fix rather than a permanent state.
-///
-/// This is NOT the enforcement point for anything: [`suggest_tags`] re-reads
-/// both prefs switches and the folder gate host-side regardless of what any
-/// caller learned here.
-#[tauri::command]
-pub fn tag_model_available(engine_state: State<'_, LocalInferenceState>) -> bool {
-    engine_state.engine_unclassified().tag_model_available()
-}
-
 /// Record a user-picked model path for `role` device-locally (ai-ux-surface
 /// task 4 / SYNC-1). Rejects a path inside the vault tree; returns the accepted
 /// (normalized) path. Records where the user's file lives — does not copy it.

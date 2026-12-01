@@ -86,11 +86,6 @@ permissions = [
     # because the ceremony is ONE surface: a device can be either side, and a client that
     # had only three of the five would show a button that fails. Each gate is stated on its
     # own permission below, so the grant is not where the guarantee lives.
-    "allow-sync-device-admission-start",
-    "allow-sync-device-admission-confirm",
-    "allow-sync-device-admission-preview",
-    "allow-sync-device-admission-accept",
-    "allow-sync-device-admission-cancel",
     "allow-sync-remove-device",
     "allow-sync-pending-conflicts",
     "allow-sync-awareness-stats",
@@ -324,31 +319,6 @@ commands.allow = ["sync_account_status"]
 identifier = "allow-sync-approve-device"
 description = "Allow invoking sync:sync_approve_device (authed: approve a pending device, POST /auth/devices/approve). Requires an unlocked active vault."
 commands.allow = ["sync_approve_device"]
-
-[[permission]]
-identifier = "allow-sync-device-admission-start"
-description = "Allow invoking sync:sync_device_admission_start (JOINING side, step 1 of 2: mint a device-admission code + its SAS for the other device to read). Writes NO CREDENTIAL and sends NOTHING: the secret waits in RAM for the user's own confirm, which is the two-sided rule (decisions/protocol/0735). It may create this device's own signing key at rest on first use, which every sync action does. No vault access, no network."
-commands.allow = ["sync_device_admission_start"]
-
-[[permission]]
-identifier = "allow-sync-device-admission-confirm"
-description = "Allow invoking sync:sync_device_admission_confirm (JOINING side, step 2 of 2: persist this device's own SCRAM secret, but only for the SAS the user confirmed, then attempt its device login). Writes person-auth; reaches the server only to try that login. No vault content, no key material."
-commands.allow = ["sync_device_admission_confirm"]
-
-[[permission]]
-identifier = "allow-sync-device-admission-preview"
-description = "Allow invoking sync:sync_device_admission_preview (ADMITTING side, step 1 of 2: decode a code another device showed and derive its SAS for the human to compare). Read-only by construction: it takes no IO handle, so it cannot write or send anything."
-commands.allow = ["sync_device_admission_preview"]
-
-[[permission]]
-identifier = "allow-sync-device-admission-accept"
-description = "Allow invoking sync:sync_device_admission_accept (ADMITTING side, step 2 of 2: install the joining device's credential, POST /auth/devices/credential, then write its MYU5 binding row). Refused for any SAS other than the one derived from the code in hand. Requires an unlocked active vault and a person session."
-commands.allow = ["sync_device_admission_accept"]
-
-[[permission]]
-identifier = "allow-sync-device-admission-cancel"
-description = "Allow invoking sync:sync_device_admission_cancel (either side: forget the minted admission). Nothing was written before this, so it only drops the RAM copy."
-commands.allow = ["sync_device_admission_cancel"]
 
 [[permission]]
 identifier = "allow-sync-remove-device"

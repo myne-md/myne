@@ -381,11 +381,11 @@ export function analyse(io) {
     // command a permission allows and no `generate_handler!` registers is not a
     // widened surface, it is an inert one.
     //
-    // Sources are `commands.allow` blocks only. An `allow-<kebab>` identifier
-    // with no block names a command `build.rs` declares, which rule 1b already
-    // reconciles against the grant, so including those here would only restate
-    // it. Measured on the tree before the rule landed: one violation, and it was
-    // the one reported by hand.
+    // Both shapes a grant takes are compared: a `commands.allow` block, and an
+    // `allow-<kebab>` identifier with no block, which Tauri generates from the
+    // `build.rs` command list. The second shape was the hole. It named a command
+    // the router never registered, and this rule read blocks only, so the
+    // original class of defect stayed green whenever the grant was auto-shaped.
     const registered = io.registeredCommands ? io.registeredCommands() : new Set();
     if (registered.size === 0) {
       fail(
@@ -394,19 +394,25 @@ export function analyse(io) {
           `written to prevent.`,
       );
     }
+    const claimed = new Set();
     for (const { header, body } of tables) {
       if (header !== "[[permission]]") continue;
       const allow = body.match(/commands\.allow\s*=\s*\[([^\]]*)\]/);
       if (!allow) continue;
-      for (const m of allow[1].matchAll(/"([^"]+)"/g)) {
-        const command = m[1];
-        if (registered.has(command)) continue;
-        fail(
-          `${file}: \`commands.allow\` names "${command}" and no \`generate_handler!\` in ` +
-            `${HANDLER_ROOTS.join(" or ")} registers it, so \`plugin:${plugin}|${command}\` is ` +
-            `refused at the router. Add it to the plugin's handler list, or drop the permission.`,
-        );
+      for (const m of allow[1].matchAll(/"([^"]+)"/g)) claimed.add(m[1]);
+    }
+    for (const id of ids) {
+      if (id.startsWith("allow-") && !defined.has(id)) {
+        claimed.add(id.slice("allow-".length).replaceAll("-", "_"));
       }
+    }
+    for (const command of claimed) {
+      if (registered.has(command)) continue;
+      fail(
+        `${file}: a granted permission names "${command}" and no \`generate_handler!\` in ` +
+          `${HANDLER_ROOTS.join(" or ")} registers it, so \`plugin:${plugin}|${command}\` is ` +
+          `refused at the router. Add it to the plugin's handler list, or drop the permission.`,
+      );
     }
   }
 
