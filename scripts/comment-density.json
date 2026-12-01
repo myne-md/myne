@@ -912,7 +912,7 @@
     "src/notes/useLocalToday.ts": 60,
     "src/notes/useTagSuggestions.ts": 84,
     "src/notes/useTaskQueryResults.ts": 58,
-    "src/notes/vaultIndices.ts": 433,
+    "src/notes/vaultIndices.ts": 440,
     "src/notes/views/boardBulk.ts": 79,
     "src/notes/views/boardDrag.ts": 89,
     "src/notes/views/boardView.tsx": 165,
