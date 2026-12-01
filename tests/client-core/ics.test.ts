@@ -15,6 +15,7 @@ import {
   ICS_BYTE_CAP,
   exportEvents,
   importEvents,
+  rulesIcsCannotState,
   type IcsEvent,
   type IcsImport,
 } from "@myne/client-core/ics";
@@ -234,6 +235,73 @@ describe("exporting", () => {
     const back = importEvents(text, { zone: "UTC" });
     if (back.kind !== "ok") throw new Error(`refused: ${back.kind}`);
     expect(back.events).toEqual(sample);
+  });
+
+  /** One series, with the rule and the start anchor the clamp question turns on. */
+  function series(start: string, repeat: string): IcsEvent {
+    return {
+      uid: "series-1",
+      title: "Series",
+      start,
+      end: null,
+      allDay: true,
+      repeat,
+      description: null,
+      remind: null,
+      calendar: null,
+      skip: [],
+    };
+  }
+
+  it("writes a day-31 monthly series as the last day, which is the same dates", () => {
+    // No month holds a 32nd, so this dialect's clamp lands on the last day in every
+    // month, and that is exactly `BYMONTHDAY=-1`. Writing `BYMONTHDAY=31` would make
+    // RFC 5545 SKIP February, April, June, September and November.
+    const text = exportEvents([series("2026-01-31", "day 31 of every month")]);
+    expect(text).toContain("RRULE:FREQ=MONTHLY;BYMONTHDAY=-1");
+    const back = importEvents(text, { zone: "UTC" });
+    if (back.kind !== "ok") throw new Error(`refused: ${back.kind}`);
+    expect(back.events[0]?.repeat).toBe("last day of every month");
+  });
+
+  it("refuses a month rule whose clamp the format would read as a skip", () => {
+    // The two vocabularies disagree here and the file must not pick a winner: the
+    // dialect clamps a `day 30` series into February, RFC 5545 skips that month.
+    const cases = [
+      series("2026-01-30", "day 30 of every month"),
+      series("2026-01-29", "day 29 of every month"),
+      series("2026-01-31", "every month"),
+      series("2026-01-31", "every 3 months"),
+      series("2024-02-29", "every year"),
+      // 29 February clamps to the 28th and stays there, so a monthly series
+      // anchored on it drifts exactly as the yearly one does.
+      series("2024-02-29", "every month"),
+    ];
+    for (const one of cases) {
+      const text = exportEvents([one]);
+      expect(text, one.repeat ?? "").not.toContain("RRULE:");
+      expect(rulesIcsCannotState([one]), one.repeat ?? "").toBe(1);
+    }
+  });
+
+  it("keeps the rules whose projection both vocabularies agree on", () => {
+    // The refusal is narrow on purpose: every rule below expands identically in the
+    // dialect and in RFC 5545, so refusing them would lose a schedule for nothing.
+    const cases: [string, string][] = [
+      ["2026-01-15", "day 15 of every month"],
+      ["2026-01-31", "last day of every month"],
+      ["2026-01-28", "every month"],
+      ["2026-01-28", "every 2 months"],
+      ["2026-01-31", "every week"],
+      ["2026-01-31", "every day"],
+      ["2024-02-29", "every day"],
+      ["2026-01-31", "fourth monday of every month"],
+    ];
+    for (const [start, repeat] of cases) {
+      const text = exportEvents([series(start, repeat)]);
+      expect(text, repeat).toContain("RRULE:");
+      expect(rulesIcsCannotState([series(start, repeat)]), repeat).toBe(0);
+    }
   });
 
   it("writes a cancellation as EXDATE and reads it back as the same list", () => {

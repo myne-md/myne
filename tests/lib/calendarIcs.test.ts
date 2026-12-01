@@ -42,6 +42,13 @@ vi.mock("../../src/platform/filePicker", () => ({
   pickFiles: async () => null,
 }));
 
+const toasted: { message: string }[] = [];
+vi.mock("../../src/components/toast/toastStore", () => ({
+  toast: (entry: { message: string }) => {
+    toasted.push({ message: entry.message });
+  },
+}));
+
 import { exportIcsFile, writeIcsFile } from "../../src/lib/calendarIcs";
 import type { CalendarRow } from "../../src/notes/vaultIndices";
 
@@ -65,11 +72,18 @@ function row(overrides: Partial<CalendarRow>): CalendarRow {
   };
 }
 
-beforeEach(() => {
+/** The export's toast arrives through dynamic imports, so it lands a tick later. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+beforeEach(async () => {
+  // Drain the previous case's pending toasts BEFORE clearing, so an assertion about
+  // `toasted[0]` reads this case's message rather than the one before it.
+  await settle();
   invoked.length = 0;
   saved.path = "/tmp/calendar.ics";
   host.series = { rows: [], unreadable: [] };
   host.refuse = false;
+  toasted.length = 0;
 });
 
 describe("exportIcsFile", () => {
@@ -107,6 +121,29 @@ describe("exportIcsFile", () => {
     expect(invoked.map((call) => call.command)).not.toContain(
       "plugin:text-file|export_text_file",
     );
+  });
+
+  it("reports a series whose rule the file cannot state, instead of dropping it quietly", async () => {
+    // The dialect clamps a `day 31` series into February; RFC 5545 skips that month.
+    // The series is written once with no rule, and the toast says so (myne-md/myne#104
+    // review).
+    host.series = {
+      rows: [row({ noteId: "month-end", repeat: "day 30 of every month", start: "2026-01-30" })],
+      unreadable: [],
+    };
+    const outcome = await exportIcsFile("2026-11-07");
+    expect(outcome).toBe("saved");
+    const content = (invoked[1]?.args as { content: string }).content;
+    expect(content).not.toContain("RRULE:");
+    await settle();
+    expect(toasted[0]?.message).toContain("carry a rule this file cannot state");
+  });
+
+  it("says nothing about rules when every one of them travelled", async () => {
+    host.series = { rows: [row({ noteId: "weekly", repeat: "every week" })], unreadable: [] };
+    await exportIcsFile("2026-11-07");
+    await settle();
+    expect(toasted[0]?.message).toBe("Wrote 1 events to calendar.ics");
   });
 
   it("writes nothing when the vault holds no event", async () => {
