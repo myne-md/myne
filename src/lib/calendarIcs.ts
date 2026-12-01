@@ -32,6 +32,7 @@
 import {
   exportEvents,
   importEvents,
+  rulesIcsCannotState,
   type IcsEvent,
   type IcsImport,
 } from "@myne/client-core";
@@ -151,6 +152,10 @@ export async function writeIcsFile(
     return "failed";
   }
   const text = exportEvents(events);
+  // A series whose rule the file cannot state appears in it ONCE, so the count is
+  // reported beside the written-file toast rather than left for the reader to find
+  // missing (myne-md/myne#104 review).
+  const withoutRule = rulesIcsCannotState(events);
   const name = icsFilename(day);
 
   if (!has("nativeSaveAs")) {
@@ -161,7 +166,7 @@ export async function writeIcsFile(
       toastFailed();
       return "failed";
     }
-    toastSaved(name, events.length);
+    toastSaved(name, events.length, withoutRule);
     return "saved";
   }
 
@@ -183,7 +188,7 @@ export async function writeIcsFile(
     return "failed";
   }
   const basename = target.split(/[/\\]/).pop() ?? target;
-  toastSaved(basename, events.length);
+  toastSaved(basename, events.length, withoutRule);
   return "saved";
 }
 
@@ -217,11 +222,14 @@ export async function readIcsFile(): Promise<{
 
 /** The read cap, so a caller can say what the bound is rather than "too large". */
 
-function toastSaved(filename: string, count: number): void {
+function toastSaved(filename: string, count: number, withoutRule: number): void {
   void import("../i18n").then(({ default: i18n }) => {
     void import("../components/toast/toastStore").then(({ toast }) => {
       toast({
-        message: i18n.t("calendar.exported", { filename, count }),
+        message:
+          withoutRule === 0
+            ? i18n.t("calendar.exported", { filename, count })
+            : i18n.t("calendar.exportedSkipped", { filename, count, skipped: withoutRule }),
         variant: "success",
         testId: "calendar.ics-toast",
       });
