@@ -29,11 +29,14 @@ import { describeE2E, scenario } from "./support/scenario";
 import { seedVault } from "./support/fixtures";
 import {
   clickByTestId,
+  closeSettings,
   createNote,
   dismissImporterOffer,
   enableAi,
+  openSettings,
   pageSeatInvoke,
   runPaletteAction,
+  selectSettingsTopic,
   typeIntoEditor,
   unlockToEditor,
   waitForSaved,
@@ -77,7 +80,17 @@ async function createTemplate(session: Session, name: string): Promise<void> {
   await field.click();
   await field.sendKeys(name);
   await clickByTestId(session, "templates.new-create");
-  await session.waitForElement(testIdSelector("templates.row"), { timeoutMs: 10_000 });
+  // **A successful create opens the new note and takes the manager with it**, so
+  // there is no `templates.row` to wait for: that row exists only while the
+  // manager is mounted, which on the success path it no longer is. The manager
+  // disappearing is the success signal.
+  await session.waitUntil(
+    async () => {
+      const panes = await session.byTestIdAll("templates.pane");
+      return panes.length === 0 ? true : null;
+    },
+    { label: "the templates manager to close after create", timeoutMs: 10_000 },
+  );
 }
 
 aiDescribe("ag10 template setting → review → approve → the note id is stored", () => {
@@ -96,7 +109,6 @@ aiDescribe("ag10 template setting → review → approve → the note id is stor
         // The template has to exist before a run can be pointed at it, and it
         // has to be created the way a user creates one.
         await createTemplate(s, "Weekly");
-        await runPaletteAction(s, "templates.manage", "template");
 
         // A note open, so the AI tab has a pane to live in.
         await createNote(s, "ag10notebeta3k8m1q7w5e9r2t6yz");
@@ -133,16 +145,18 @@ aiDescribe("ag10 template setting → review → approve → the note id is stor
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
         );
         // The Settings surface renders the same pointer, so a build that stored
-        // some other note's id fails here rather than looking plausible.
-        const options = await s.execute<string>(`
-          const select = document.querySelector('[data-testid="settings.weekly-template-select"] select, [data-testid="settings.weekly-template-select"]');
-          if (!select) return "no select";
-          const chosen = select.options?.[select.selectedIndex];
-          return chosen ? chosen.textContent : "no option";
-        `);
-        expect(options, "the picker shows the template the pointer names").toContain(
-          "Weekly",
-        );
+        // some other note's id fails here rather than looking plausible. The
+        // control is a `SearchableSelect`: the testid sits on its trigger button
+        // and the trigger's text is the selected option's label, so a native
+        // `options` read is not available here.
+        await openSettings(s, "editor");
+        await selectSettingsTopic(s, "editor", "periodic");
+        const picker = await s.byTestId("settings.weekly-template-select");
+        expect(
+          await picker.textContent(),
+          "the picker shows the template the pointer names",
+        ).toContain("Weekly");
+        await closeSettings(s);
 
         // ── the refusal half, in the same scenario ──────────────────────────
         // A name nothing carries must be refused BEFORE the card. The refusal
