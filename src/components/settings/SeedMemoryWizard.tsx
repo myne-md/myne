@@ -477,9 +477,6 @@ export function SeedMemoryWizard(props: {
                 <span data-testid="settings.memory.seed.count-tags" style={FACT_CHIP}>
                   {t("settings.memory.seed.countTags", { count: payload.tags })}
                 </span>
-                <span data-testid="settings.memory.seed.estimatedChars" style={FACT_CHIP}>
-                  {t("settings.memory.seed.estimatedChars", { chars: payload.chars })}
-                </span>
                 {/* The exclusion is a CONTROL statement rather than a count, and
                     it is the one number here a user may need to act on, so it
                     keeps its own sentence instead of becoming a fourth chip. */}
@@ -515,7 +512,6 @@ export function SeedMemoryWizard(props: {
                   >
                     {t("settings.memory.seed.consentLabel", {
                       provider: providerName,
-                      chars: payload.chars,
                     })}
                   </Checkbox>
                 </div>
