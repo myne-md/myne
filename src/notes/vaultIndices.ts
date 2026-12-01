@@ -18,6 +18,7 @@ import {
   readTrashedFromFmBody,
 } from "../dialect";
 import {
+  isGrantableNote,
   isLiveNote,
   type NoteFlags,
 } from "@myne/editor/host/notes/selectors";
@@ -147,6 +148,20 @@ export function liveNote(parsed: ParseResult): boolean {
   return isLiveNote(noteFlagsFromParsed(parsed));
 }
 
+/**
+ * Whether a GRANT may reach this note (myne#82): still in the vault, whatever
+ * the sidebar does with it.
+ *
+ * `isLiveNote` minus the template clause, over the same flags, so the tree and
+ * the agent's scope stay one producer answering two questions rather than two
+ * readers disagreeing about one. A template is hidden from the tree and is still
+ * vault content a run can be granted; the four classes `isLiveNote` reads as
+ * "put away" stay out of a grant too.
+ */
+function grantableNote(parsed: ParseResult): boolean {
+  return isGrantableNote(noteFlagsFromParsed(parsed));
+}
+
 /** Upsert a note's index contribution (title + folder + wikilink edges + tags
  *  + typed frontmatter properties + line-tasks). */
 export async function vaultIndicesApply(
@@ -165,6 +180,26 @@ export async function vaultIndicesApply(
    * sidebar's own verdict rather than deriving one.
    */
   live: boolean,
+  /**
+   * Whether a GRANT may reach this note (myne#82), from the same
+   * `noteFlagsFromParsed` answer `live` comes from.
+   *
+   * A separate wire field rather than something Rust derives: the flags that
+   * tell a template from a trashed note are parsed TS-side only, so this layer
+   * carries one verdict per question and re-derives neither.
+   */
+  grantable: boolean,
+  /**
+   * Whether the note carries the `template:` marker (myne#82).
+   *
+   * The RAW marker, not a verdict, and required for the same reason as its two
+   * neighbours: the host refuses the whole payload without it, and a `Templates`
+   * grant cannot tell a template from a note without this field. That cost a
+   * working index to learn: the field was added to the command and not to this
+   * payload, so every apply failed inside `reindexNoteFromBody`'s try/catch and
+   * the index quietly stopped updating.
+   */
+  template: boolean,
 ): Promise<void> {
   await invoke<void>("plugin:vault-indices|vault_indices_apply", {
     noteId,
@@ -194,6 +229,12 @@ export async function vaultIndicesApply(
     // resolves against what the tree shows instead of re-deriving liveness from
     // the markers in Rust.
     live,
+    // myne#82: the second verdict over the same parse. The agent's scope reads
+    // THIS one, because a template is in the vault and out of the tree at once.
+    grantable,
+    // And the raw marker beside it, which is what lets a template grant resolve
+    // only templates.
+    template,
   });
   // SYNC-5: bump the index-changed nonce AFTER the slice updated (single
   // post-mutation chokepoint) so reader surfaces re-query.
@@ -452,6 +493,13 @@ export async function reindexNoteFromBody(
       // already in hand. This is what lets the agent's scope be the set the tree
       // shows, rather than a second reader of the marker set.
       liveNote(parsed),
+      // myne#82: the vault's verdict over the same parse, which is what a grant
+      // resolves against.
+      grantableNote(parsed),
+      // myne#82: the raw `template:` marker, off the same parse. `=== true`
+      // because the flag is optional in the shared type, and a missing one is
+      // not a template.
+      noteFlagsFromParsed(parsed).template === true,
     );
   } catch {
     // Best-effort — self-healed by a later apply / the next reconcile.

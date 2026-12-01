@@ -488,13 +488,48 @@ pub struct NoteRecord {
     /// scope, not a wrong heading list. The load path falls to a full TS rebuild
     /// (§9.8.4), the intended rebuild-on-format-change, paid once.
     pub live: bool,
+    /// Whether a GRANT may reach this note (myne#82).
+    ///
+    /// **A second question, answered by the same producer.** `live` is the
+    /// sidebar's answer, "does the tree show it". This is the vault's, "is it
+    /// still in the vault". The two differ by exactly one class: a `template:`
+    /// note is hidden from the tree on purpose and is still vault content a run
+    /// can be granted, while trash, a tombstone, the archive and a conflict copy
+    /// are a note the user put away. Resolving grants against `live` is what
+    /// made a template unreachable, so a run asked to edit one read the request
+    /// as a setting change and wrote note text into the pointer (myne#82).
+    ///
+    /// Computed TS-side by `isGrantableNote` from the same flags `isLiveNote`
+    /// reads, so this layer still carries the producer's verdict rather than
+    /// forming a second opinion. Required on the wire for `live`'s reason: it is
+    /// a PERMISSION input, and a default would fail open. Appended after `live`,
+    /// so a snapshot written before it does not load as a complete index either
+    /// (see the paragraph on `live` above); the same one-off rebuild pays it.
+    pub grantable: bool,
+    /// Whether the note carries the `template:` marker (myne#82).
+    ///
+    /// **The raw marker, not a verdict**, so it does not duplicate
+    /// `grantable`: a template a user put in the trash is `template: true` and
+    /// `grantable: false`, and a grant that names templates filters on both.
+    /// Resolution needs this because a `Templates` grant must resolve only real
+    /// templates: without it, a pick list would reach any note the run names and
+    /// the approval card would label it a template. Read by
+    /// `resolve_grant`'s template arms and by nothing else.
+    ///
+    /// Required on the wire like its two neighbours. A default of `false` fails
+    /// closed (a template stops being recognizable as one), which is the safe
+    /// direction but a silent one, and this row already pays for the strict
+    /// posture.
+    pub template: bool,
 }
 
 /// `live: true` by hand rather than by derive, and the difference is the whole
 /// reason this impl exists: `#[derive(Default)]` would make a bare
 /// `NoteRecord::default()` NON-live, so every test and fixture that builds one
 /// with `..Default::default()` would quietly drop out of the agent's working
-/// set. A record with nothing in it is not a hidden one.
+/// set. A record with nothing in it is not a hidden one. `grantable` follows it
+/// for the same reason and more loudly: a default of `false` would empty every
+/// scope in the product.
 impl Default for NoteRecord {
     fn default() -> Self {
         Self {
@@ -508,6 +543,8 @@ impl Default for NoteRecord {
             tasks: Vec::new(),
             headings: Vec::new(),
             live: true,
+            grantable: true,
+            template: false,
         }
     }
 }
@@ -1725,7 +1762,7 @@ mod tests {
         // Mobile has its own extractor and an older desktop build has none; both
         // must keep working against this command. `#[serde(default)]` plus the
         // `Option` invoke argument is what makes the wire compatible both ways.
-        let json = r#"{"title":"Alpha","folder":null,"title_key":null,"edges":[],"tags":[],"properties":[],"live":true}"#;
+        let json = r#"{"title":"Alpha","folder":null,"title_key":null,"edges":[],"tags":[],"properties":[],"live":true,"grantable":true,"template":false}"#;
         let parsed: NoteRecord = serde_json::from_str(json).expect("deserializes without tasks");
         assert!(parsed.tasks.is_empty());
         assert!(parsed.block_anchors.is_empty());
@@ -1737,6 +1774,15 @@ mod tests {
         assert!(
             serde_json::from_str::<NoteRecord>(no_live).is_err(),
             "a record with no `live` deserialized; a permission field must refuse rather than default"
+        );
+        // myne#82: the second permission field takes the same posture, and it is
+        // the stricter of the two. There is no value a default could carry:
+        // `false` empties every scope and `true` hands the agent the trash, so
+        // the payload is refused instead.
+        let no_grantable = r#"{"title":"Alpha","folder":null,"title_key":null,"edges":[],"tags":[],"properties":[],"live":true,"template":false}"#;
+        assert!(
+            serde_json::from_str::<NoteRecord>(no_grantable).is_err(),
+            "a record with no `grantable` deserialized; a permission field must refuse rather than default"
         );
     }
 

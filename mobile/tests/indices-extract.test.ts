@@ -197,5 +197,33 @@ describe("vaultIndicesApply puts the whole record on the wire", () => {
     await vaultIndicesApply(extractRecord("n4", "Ev", null, "sade bir not\n"));
     const [, args] = invoke.mock.calls[0] as [string, Record<string, unknown>];
     expect(args.live).toBe(true);
+    expect(args.grantable).toBe(true);
+  });
+
+  // myne#82: the phone sends the grant verdict too, and a template is the one
+  // class where it disagrees with the working-set one. Without this the phone's
+  // records would fail the command's deserialization, and a run on the phone
+  // would lose the ability to reach any template at all.
+  it("sends the template marker, which the host requires", async () => {
+    // myne#82, review finding: a required wire field the phone did not send made
+    // every apply on the phone fail. The key is asserted, not only the value.
+    invoke.mockReset();
+    invoke.mockResolvedValue(undefined);
+    await vaultIndicesApply(extractRecord("n6", "Ev", null, "sade bir not\n"));
+    const [, args] = invoke.mock.calls[0] as [string, Record<string, unknown>];
+    expect(Object.keys(args)).toContain("template");
+    expect(args.template).toBe(false);
+  });
+
+  it("sends grantable: true for a template, and live: false beside it", async () => {
+    invoke.mockReset();
+    invoke.mockResolvedValue(undefined);
+    await vaultIndicesApply(
+      extractRecord("n5", "Weekly", null, "---\ntemplate: true\n---\nbody\n"),
+    );
+    const [, args] = invoke.mock.calls[0] as [string, Record<string, unknown>];
+    expect(args.live).toBe(false);
+    expect(args.grantable).toBe(true);
+    expect(args.template).toBe(true);
   });
 });

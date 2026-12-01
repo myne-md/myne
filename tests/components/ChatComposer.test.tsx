@@ -503,7 +503,7 @@ describe("ChatComposer", () => {
     agentStart.mockResolvedValue({
       ...STEP,
       proposal: { edits: [], newNotes: [], summary: "" },
-      end: { kind: "awaitingScope", folder: "Projects", reason: "why" },
+      end: { kind: "awaitingScope", request: { kind: "folder", folder: "Projects" }, reason: "why" },
     });
     mount();
     type("tidy the headings");

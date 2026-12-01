@@ -140,7 +140,22 @@ pub enum AgentAction {
     },
     /// Ask the user to widen the scope. Not a tool: it produces an approval
     /// request, and the run pauses until the user answers.
-    RequestScope { folder: String, reason: String },
+    ///
+    /// **Three spellings, exactly one per request** (myne#82): `folder` widens
+    /// onto a folder, `template` onto one template named by its note id, and
+    /// `all_templates` onto every template. A request naming none or two is
+    /// refused with a model-readable sentence rather than resolved by a guess,
+    /// because the card the user approves has to be the thing that was asked
+    /// for.
+    RequestScope {
+        #[serde(default)]
+        folder: Option<String>,
+        #[serde(default)]
+        template: Option<String>,
+        #[serde(default)]
+        all_templates: bool,
+        reason: String,
+    },
     /// Done. Everything proposed so far goes to review.
     Finish { summary: String },
 }
@@ -362,6 +377,14 @@ const BASE_INSTRUCTIONS: &str = concat!(
         "not listed among the user's notes, so say where it went.\n",
         "{\"action\":\"remember\",\"entry_id\":\"...\",\"text\":\"...\"}\n",
         "{\"action\":\"request_scope\",\"folder\":\"...\",\"reason\":\"...\"}\n",
+        // **The other two spellings, on a line of their own so the vocabulary
+        // scan above still sees ONE advertised `request_scope`** (myne#82): the
+        // scan counts `{"action":"` occurrences against `AgentAction::ALL`, and a
+        // second prefixed line would read as a second verb.
+        "that action also takes \"template\":\"...\" (the id of ONE template, as ",
+        "list_scope or search_vault returned it) or \"all_templates\":true (every ",
+        "template), in place of \"folder\". Send exactly one of the three, with a ",
+        "reason.\n",
         "{\"action\":\"finish\",\"summary\":\"...\"}\n\n",
         // **The shape of the exchange, which the instructions never described**
         // (myne-md/myne#574). They listed the actions and stopped, so nothing
@@ -492,7 +515,25 @@ const BASE_INSTRUCTIONS: &str = concat!(
         "note, and it never touches note content. Omit `entry_id` to add a ",
         "new entry; pass the id from the memory block to overwrite one.\n\n",
         "You can only touch notes in the user's approved scope. To reach ",
-        "outside it, use request_scope and wait; you cannot widen it yourself.\n\n",
+        "outside it, use request_scope and wait; you cannot widen it yourself. ",
+        "Send exactly one of `folder`, `template` or `all_templates` with it.\n\n",
+        // **The note class that is out of the tree and in the vault** (myne#82).
+        // A run asked to add a line to every day of a weekly template could not
+        // reach the template, read the request as a change to the setting that
+        // points at one, and wrote the template's text into that pointer. One
+        // paragraph says the class exists, that a setting is not the note, and
+        // how to ask for one.
+        "Template notes are notes the user creates new notes from. They are not ",
+        "listed with the rest of the vault, and a template in your scope is read ",
+        "and edited exactly like any other note. To reach a template that is not ",
+        "in your scope, use request_scope: `template` takes the id of one, as a ",
+        "listing or a search returned it, and `all_templates` asks for every ",
+        "template at once. An id you do not have is not a reason to guess: ask ",
+        "for `all_templates`, or for the folder the template lives in. ",
+        "**A template setting is a pointer, not the note.** A request to add or ",
+        "change text in a template is an edit to that note, never a change to the ",
+        "setting that names it, and a request to point a setting at a template is ",
+        "a setting change whose value is the template's title.\n\n",
         // **The other half of the truncation marker** (myne-md/myne#617). The
         // seed carries a marker on any earlier message it had to shorten; this
         // is what makes the marker mean something. Without it a model asked to
@@ -554,6 +595,15 @@ pub fn render_settings_block(offered: &[&'static str]) -> String {
                     out.push_str("; ");
                     out.push_str(folder_mode);
                     out.push_str(" also needs a folder)");
+                }
+                // **The one kind whose value is a NAME** (myne#82). A model
+                // given a bare `editor.weekly-notes-template` guessed what it
+                // took, wrote the template's body into it, and had the write
+                // refused as "too long" rather than as the wrong kind of value.
+                // The hint names both accepted spellings, because an id it does
+                // not have is not a reason to guess a title.
+                super::setting::ValueKind::TemplateRef => {
+                    out.push_str(" (a template note: its exact title, or its note id)");
                 }
                 super::setting::ValueKind::FolderPath | super::setting::ValueKind::Pattern => {}
             }
