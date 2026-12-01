@@ -3869,7 +3869,7 @@
       "hideVaultNamesErrorSave": "Ayar kaydedilemedi, bu yüzden değişmedi. Açmaya çalışıyorduysanız saklanan bazı adlar çoktan yok edilmiş olabilir; tamamlamak için yeniden açın.",
       "hideVaultNamesErrorErase": "Saklanan bir ad yok edilemedi; gerçekleşmemiş bir silme iddia edilmesin diye ayar kapalı bırakıldı. Tekrar deneyin.",
       "screenCaptureHelperOff": "Bu cihazda kapalı; kasanın kilidini açmadan önce de sonra da. Buradan ya da kilit ekranında klavyeyle geri açabilirsiniz.",
-      "screenCaptureHelperOn": "Windows 10’da (Mayıs 2020 Güncellemesi) ve sonrasında etkilidir. macOS ve Linux bunun için bir sistem API’si sunmaz, bu yüzden orada yakalamayı engelleyemez.",
+      "screenCaptureHelperOn": "Bu pencerenin ekran görüntüsünü ve ekran kaydını engeller. macOS ya da Windows 10 (Mayıs 2020 Güncellemesi) ve sonrası gerekir.",
       "screenCaptureLabel": "Ekran görüntüsü koruması",
       "screenCaptureSubtitle": "Ekran görüntülerini ve ekran kaydını engelle",
       "screenshotBlocked": "Ekran koruması açık: Myne’in ekran görüntüleri boş çıkar.",
@@ -3959,7 +3959,7 @@
     "spell": {
       "errorSaveLanguages": "Yazım denetimi dilleri kaydedilemedi.",
       "errorSaveSetting": "Yazım denetimi ayarı kaydedilemedi.",
-      "helper": "Siz yazarken yanlış yazılmış sözcüklerin altını çizer. Tamamen çevrimdışı: notlarınız cihazdan asla çıkmaz.",
+      "helper": "Yazarken yanlış yazılmış kelimelerin altını çizer.",
       "label": "Yazım denetimi",
       "languagesAriaLabel": "Yazım denetimi dilleri",
       "languagesHelper": "Bir sözcük, seçili dillerden herhangi birinde geçerliyse doğru kabul edilir. Başka dildeki notlara İngilizce terimler karıştırmak için kullanışlıdır.",

@@ -208,7 +208,22 @@ export function AnchoredPanel({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
-    const onReflow = () => onClose();
+    // **A scroll INSIDE the panel is not a reflow** (hand test 2026-12-01). The
+    // listener is on the window in the capture phase, so it also saw the panel's
+    // own list scrolling and closed the menu the moment a long folder list was
+    // scrolled: the one gesture a list of any length needs dismissed it. Only a
+    // scroll outside the panel and its trigger moves the anchor.
+    const onReflow = (event: Event) => {
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        (panelRef.current?.contains(target) === true ||
+          anchorRef.current?.contains(target) === true)
+      ) {
+        return;
+      }
+      onClose();
+    };
     document.addEventListener("mousedown", onPointer, true);
     document.addEventListener("keydown", onKey, true);
     window.addEventListener("scroll", onReflow, true);

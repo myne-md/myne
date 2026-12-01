@@ -43,6 +43,17 @@ pub struct ScreenCaptureOverrideView {
     pub via_flag: bool,
     /// Whether protection is suppressed at all, from either source.
     pub effective: bool,
+    /// **Whether this operating system can exclude a window from capture at
+    /// all.** macOS and Windows can; Linux has no portable API, so the call
+    /// there returns success and protects nothing (the same arm logs
+    /// `screen_capture_protection_unsupported`).
+    ///
+    /// The surface reads this to OMIT itself rather than to explain a no-op: a
+    /// switch that cannot change what happens is an offer the platform cannot
+    /// honour, which `decisions.md` 2026-07-26 makes normative. Without it the
+    /// row appeared on every client with a sentence claiming macOS could not
+    /// block capture, which was exactly backwards.
+    pub supported: bool,
 }
 
 impl ScreenCaptureOverrideView {
@@ -51,6 +62,7 @@ impl ScreenCaptureOverrideView {
             disabled: state.file_disabled(),
             via_flag: state.via_flag(),
             effective: state.override_disabled(),
+            supported: cfg!(any(target_os = "macos", target_os = "windows")),
         }
     }
 }
@@ -207,6 +219,7 @@ mod tests {
                 disabled: true,
                 via_flag: false,
                 effective: true,
+                supported: cfg!(any(target_os = "macos", target_os = "windows")),
             }
         );
 
@@ -219,6 +232,7 @@ mod tests {
                 disabled: false,
                 via_flag: true,
                 effective: true,
+                supported: cfg!(any(target_os = "macos", target_os = "windows")),
             }
         );
     }

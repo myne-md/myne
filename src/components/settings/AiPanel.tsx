@@ -69,6 +69,10 @@ import type {
 } from "../../lib/ai-model-store";
 import { usePrefs } from "../../hooks/usePrefs";
 import {
+  MEETING_SECTION_HEADINGS,
+  MEETING_SECTION_IDS,
+} from "../../notes/ai/meetingSections";
+import {
   endpointRejectionOf,
   listProviderModels,
   loadAiEndpoint,
@@ -1077,6 +1081,13 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
         }}
         disabled={!aiEnabled}
         aria-label={t("settings.ai.meetingPromptLabel")}
+        // **The built-in default, shown rather than described.** An empty field
+        // is not "nothing to say": it means the default below, and the helper can
+        // only name it in prose. Derived from the section model the pass actually
+        // asks for, so the two cannot drift.
+        placeholder={MEETING_SECTION_IDS.map(
+          (id) => `## ${MEETING_SECTION_HEADINGS[id]}`,
+        ).join("\n")}
         data-testid="ai.meeting-prompt-input"
         // **`MULTILINE_STYLE`, which exists for exactly this**
         // (myne-md/myne#848). An unstyled `<textarea>` falls back to the

@@ -108,7 +108,8 @@ const toggleSpellCheckAction: CommandAction = {
   },
   visibility: editorOnly,
   run: (ctx) => {
-    void setSpellEnabled(!(ctx.prefs.spell_enabled ?? true));
+    // Unset means OFF, the same policy the settings toggle applies.
+    void setSpellEnabled(!(ctx.prefs.spell_enabled ?? false));
   },
 };
 
