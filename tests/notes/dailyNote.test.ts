@@ -249,13 +249,18 @@ describe("periodRange", () => {
 });
 
 describe("periodSettings", () => {
+  // Real note ids: a template pointer holds one, and the reader treats anything
+  // else as unset (myne#82). These fixtures used to read `tmpl-daily` and
+  // `tmpl-weekly`, which is the wrong model the bug shipped with.
+  const DAILY_TEMPLATE = "0198c0de-0000-7000-8000-0000000000d1";
+  const WEEKLY_TEMPLATE = "0198c0de-0000-7000-8000-0000000000d2";
   const PREFS = {
     daily_folder: "Journal/",
     daily_date_format: "YYYY/MM/DD",
-    daily_template: "tmpl-daily",
+    daily_template: DAILY_TEMPLATE,
     periodic_notes: {
       "weekly.folder": "Weekly/",
-      "weekly.template": "tmpl-weekly",
+      "weekly.template": WEEKLY_TEMPLATE,
       "monthly.format": "YYYY-MM",
       // A period this build has no UI for must be ignored, not crash.
       "quarterly.folder": "Quarterly/",
@@ -269,7 +274,7 @@ describe("periodSettings", () => {
     expect(periodSettings(PREFS, "daily")).toEqual({
       folder: "Journal/",
       format: "YYYY/MM/DD",
-      template: "tmpl-daily",
+      template: DAILY_TEMPLATE,
     });
   });
 
@@ -277,13 +282,39 @@ describe("periodSettings", () => {
     expect(periodSettings(PREFS, "weekly")).toEqual({
       folder: "Weekly/",
       format: null,
-      template: "tmpl-weekly",
+      template: WEEKLY_TEMPLATE,
     });
     expect(periodSettings(PREFS, "monthly")).toEqual({
       folder: null,
       format: "YYYY-MM",
       template: null,
     });
+  });
+
+  // myne#82: the value the bug wrote. A run that could not reach the weekly
+  // template wrote a task line into the pointer, and the period command then
+  // threw instead of opening a note.
+  it("reads a template pointer that is not a note id as unset, and keeps the rest", () => {
+    const broken = {
+      ...PREFS,
+      daily_template: "   ",
+      periodic_notes: { ...PREFS.periodic_notes, "weekly.template": "- [ ] pay rent" },
+    };
+    expect(periodSettings(broken, "daily")).toEqual({
+      folder: "Journal/",
+      format: "YYYY/MM/DD",
+      template: null,
+    });
+    const weekly = periodSettings(broken, "weekly");
+    expect(weekly.template).toBeNull();
+    expect(weekly.folder).toBe("Weekly/");
+  });
+
+  it("accepts any UUID version, not only v7", () => {
+    const v4 = { ...PREFS, daily_template: "6f2a1b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b" };
+    expect(periodSettings(v4, "daily").template).toBe(
+      "6f2a1b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b",
+    );
   });
 });
 

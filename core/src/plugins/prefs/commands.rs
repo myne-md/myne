@@ -4255,6 +4255,31 @@ pub(crate) async fn clear_daily_date_format_with_dir(
 /// UUIDv7 of the template to instantiate today's note from. `Some(id)` sets it;
 /// `None` clears it (the canonical "blank daily note" state). Read-modify-write
 /// under the write mutex; no native side-effect; disk-first. Non-load-bearing.
+/// Whether a template pointer's value is a note id (myne#82).
+///
+/// **The codec validates nothing by design**, so this is the one place the shape
+/// is enforced, and it covers the Settings screen and any future writer at once.
+/// Version is NOT checked: the generator writes v7 and `docs/spec/protocol.md`
+/// says so, but a validator that re-checked the generator would refuse to rewrite
+/// a pointer the read half happily accepts, which is the defect this whole
+/// change removes. Its job is to stop free text.
+///
+/// A run asked to add a line to every day of a template could not reach the
+/// template, read the request as a change to this setting, and stored a line of
+/// template text where a note id belongs: the body was refused as too long, a
+/// single task line was accepted.
+pub(crate) fn is_note_id(value: &str) -> bool {
+    // **One grammar, the strict hyphenated one** (review finding). `parse_str`
+    // alone also accepts `{…}`, `urn:uuid:…` and the unhyphenated form, while both
+    // readers test a strict hyphenated regex, so a pointer the writer took would
+    // be read as unset. Thirty-six characters, four hyphens, a UUID by parse,
+    // version unchecked (see above).
+    let trimmed = value.trim();
+    trimmed.len() == 36
+        && trimmed.chars().filter(|c| *c == '-').count() == 4
+        && uuid::Uuid::parse_str(trimmed).is_ok()
+}
+
 pub async fn set_daily_template_from_host(
     host: &dyn HostCtx,
     state: &VaultRuntimeState,
@@ -4285,6 +4310,21 @@ pub async fn set_daily_template<R: Runtime>(
     .await
 }
 
+/// The undo path's entry point (myne#82). Deliberately NOT a Tauri command: an
+/// IPC surface that skips the shape check would be a way around it, and the one
+/// caller inside the host already has the value in hand.
+pub(crate) async fn restore_daily_template_from_host(
+    host: &dyn HostCtx,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    template_id: Option<String>,
+    io: &dyn crate::vault_io::VaultIo,
+) -> Result<(), PrefsWriteError> {
+    let dir =
+        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
+    restore_daily_template_with_dir(&dir, state, hooks, template_id, io, host).await
+}
+
 /// Testable core of [`set_daily_template`].
 pub(crate) async fn set_daily_template_with_dir(
     vault_dir: &Path,
@@ -4294,6 +4334,42 @@ pub(crate) async fn set_daily_template_with_dir(
     io: &dyn crate::vault_io::VaultIo,
     host: &dyn HostCtx,
 ) -> Result<(), PrefsWriteError> {
+    write_daily_template(vault_dir, state, hooks, template_id, io, host, true).await
+}
+
+/// The UNDO path's setter (myne#82).
+///
+/// Same write, without the note-id shape check. A restore puts back the value that
+/// was there, and the value myne#82 left behind is a line of template text: a
+/// shape check here would refuse the one repair the user has. Nothing else about
+/// the write differs, and no client calls this directly.
+pub(crate) async fn restore_daily_template_with_dir(
+    vault_dir: &Path,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    template_id: Option<String>,
+    io: &dyn crate::vault_io::VaultIo,
+    host: &dyn HostCtx,
+) -> Result<(), PrefsWriteError> {
+    write_daily_template(vault_dir, state, hooks, template_id, io, host, false).await
+}
+
+async fn write_daily_template(
+    vault_dir: &Path,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    template_id: Option<String>,
+    io: &dyn crate::vault_io::VaultIo,
+    host: &dyn HostCtx,
+    check_shape: bool,
+) -> Result<(), PrefsWriteError> {
+    if check_shape && template_id.as_deref().is_some_and(|id| !is_note_id(id)) {
+        return Err(PrefsWriteError::InvalidValue);
+    }
+    // Stored trimmed, because the readers test the stored value as it stands: a
+    // writer that accepted surrounding whitespace would produce a pointer both
+    // clients read as unset.
+    let template_id = template_id.map(|id| id.trim().to_string());
     let cleared = template_id.is_none();
     update_prefs_with_dir(
         vault_dir,
@@ -4640,6 +4716,23 @@ pub async fn set_periodic_note_setting<R: Runtime>(
     .await
 }
 
+/// The undo path's entry point for a period setting (myne#82). Not a command,
+/// for the reason [`restore_daily_template_from_host`] gives.
+pub(crate) async fn restore_periodic_note_setting_from_host(
+    host: &dyn HostCtx,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    period: String,
+    setting: String,
+    value: Option<String>,
+    io: &dyn crate::vault_io::VaultIo,
+) -> Result<(), PrefsWriteError> {
+    let dir =
+        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
+    restore_periodic_note_setting_with_dir(&dir, state, hooks, period, setting, value, io, host)
+        .await
+}
+
 /// Testable core of [`set_periodic_note_setting`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn set_periodic_note_setting_with_dir(
@@ -4651,6 +4744,43 @@ pub(crate) async fn set_periodic_note_setting_with_dir(
     value: Option<String>,
     io: &dyn crate::vault_io::VaultIo,
     host: &dyn HostCtx,
+) -> Result<(), PrefsWriteError> {
+    write_periodic_note_setting(
+        vault_dir, state, hooks, period, setting, value, io, host, true,
+    )
+    .await
+}
+
+/// The UNDO path's setter (myne#82). See [`restore_daily_template_with_dir`] for
+/// why the shape check is skipped and why nothing else is.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn restore_periodic_note_setting_with_dir(
+    vault_dir: &Path,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    period: String,
+    setting: String,
+    value: Option<String>,
+    io: &dyn crate::vault_io::VaultIo,
+    host: &dyn HostCtx,
+) -> Result<(), PrefsWriteError> {
+    write_periodic_note_setting(
+        vault_dir, state, hooks, period, setting, value, io, host, false,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn write_periodic_note_setting(
+    vault_dir: &Path,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    period: String,
+    setting: String,
+    value: Option<String>,
+    io: &dyn crate::vault_io::VaultIo,
+    host: &dyn HostCtx,
+    check_shape: bool,
 ) -> Result<(), PrefsWriteError> {
     if !PERIOD_SETTINGS.contains(&setting.as_str()) {
         return Err(PrefsWriteError::InvalidValue);
@@ -4668,6 +4798,18 @@ pub(crate) async fn set_periodic_note_setting_with_dir(
     if period == "daily" {
         return Err(PrefsWriteError::InvalidValue);
     }
+    // myne#82: a template entry is a note id, and refusing it here rather than
+    // in the codec keeps the blob's no-validation stance while covering every
+    // writer.
+    if check_shape && setting == "template" && value.as_deref().is_some_and(|v| !is_note_id(v)) {
+        return Err(PrefsWriteError::InvalidValue);
+    }
+    // Trimmed on the way in, for the reason `write_daily_template` states.
+    let value = if setting == "template" {
+        value.map(|v| v.trim().to_string())
+    } else {
+        value
+    };
     let key = format!("{period}.{setting}");
     let cleared = value.is_none();
 

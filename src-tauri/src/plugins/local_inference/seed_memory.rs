@@ -808,6 +808,14 @@ mod tests {
             tasks: Vec::new(),
             headings: Vec::new(),
             live,
+            // The memory seed reads the same records the scope does, so this
+            // helper's verdict is the grant verdict too (myne#82): a template is
+            // in the vault. Every caller here passes a plain note, so the two
+            // flags agree.
+            grantable: live,
+            // Not a template: this helper builds the plain notes the memory seed
+            // reads (myne#82).
+            template: false,
             ..NoteRecord::default()
         }
     }

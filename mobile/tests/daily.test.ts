@@ -229,10 +229,10 @@ describe("periodSettings", () => {
   const PREFS = {
     daily_folder: "Journal/",
     daily_date_format: "YYYY/MM/DD",
-    daily_template: "tmpl-daily",
+    daily_template: "0198c0de-0000-7000-8000-0000000010d1",
     periodic_notes: {
       "weekly.folder": "Weekly/",
-      "weekly.template": "tmpl-weekly",
+      "weekly.template": "0198c0de-0000-7000-8000-0000000010d2",
       "monthly.format": "YYYY-MM",
       "quarterly.folder": "Quarterly/",
       "daily.folder": "Wrong/",
@@ -243,7 +243,7 @@ describe("periodSettings", () => {
     expect(periodSettings(PREFS, "daily")).toEqual({
       folder: "Journal/",
       format: "YYYY/MM/DD",
-      template: "tmpl-daily",
+      template: "0198c0de-0000-7000-8000-0000000010d1",
     });
   });
 
@@ -251,7 +251,7 @@ describe("periodSettings", () => {
     expect(periodSettings(PREFS, "weekly")).toEqual({
       folder: "Weekly/",
       format: null,
-      template: "tmpl-weekly",
+      template: "0198c0de-0000-7000-8000-0000000010d2",
     });
     expect(periodSettings(PREFS, "monthly")).toEqual({
       folder: null,
