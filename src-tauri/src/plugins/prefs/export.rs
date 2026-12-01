@@ -37,12 +37,15 @@
 //! Logging: stage tags and a closed error kind only, never a view name, an id or
 //! a path (`src-tauri/AGENTS.md` "Secret-handling logging discipline").
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use myne_core::io_failure_kind::{from_io_error_kind, IoFailureKind};
 use protocol::{canonical_encode_saved_view, SavedView, MAX_MANIFEST_BYTES};
 use serde::Serialize;
+use tauri::{AppHandle, Runtime};
 use thiserror::Error;
+
+use crate::plugins::export_guard::{guard_destination, guarded_roots};
 
 /// Bounded failure surface, `#[serde(tag="kind")]` like every sibling export so
 /// the WebView matches on `kind`.
@@ -90,12 +93,23 @@ pub(crate) fn write_manifest_to(
     target_path: &Path,
     view: &SavedView,
     overwrite: bool,
+    guarded_roots: &[Result<PathBuf, ()>],
 ) -> Result<(), ViewManifestExportError> {
     let bytes = canonical_encode_saved_view(view);
     if bytes.len() > MAX_MANIFEST_BYTES {
         return Err(ViewManifestExportError::TooLarge);
     }
-    if !crate::paths::parent_dir_ok(target_path) {
+    // The parent must exist and the destination must stay out of the app's own
+    // data, log and config trees: one predicate, both arms. A manifest is not a
+    // note, but it is plaintext the WebView asked for at a path the WebView named,
+    // so the destination rule is the same rule.
+    if let Err(refusal) = guard_destination(target_path, guarded_roots) {
+        tracing::error!(
+            event = "view_manifest_export_failed",
+            stage = "dest_check",
+            error_kind = ?refusal,
+            "view manifest destination refused"
+        );
         return Err(ViewManifestExportError::InvalidDestination);
     }
     crate::atomic_write::atomic_write_unclobbered(target_path, &bytes, overwrite).map_err(|e| {
@@ -109,16 +123,25 @@ pub(crate) fn write_manifest_to(
 }
 
 /// Write `view` as a `.myneview` manifest to `target_path`.
+///
+/// The containment refusal is NOT a vault gate: it needs no key and no slot, and
+/// what it answers is where a page may write. A destination inside the app's own
+/// data, log or config tree is refused before the encode, so a caller with window
+/// authority cannot replace `vault.meta`, a `.myn` blob or the diagnostic log with
+/// a manifest.
 #[tauri::command]
-pub async fn export_view_manifest(
+pub async fn export_view_manifest<R: Runtime>(
+    app: AppHandle<R>,
     view: SavedView,
     target_path: String,
     overwrite: bool,
 ) -> Result<(), ViewManifestExportError> {
     let target = std::path::PathBuf::from(target_path);
-    let result = tokio::task::spawn_blocking(move || write_manifest_to(&target, &view, overwrite))
-        .await
-        .map_err(|_| ViewManifestExportError::JoinFailure)?;
+    let guarded = guarded_roots(&app);
+    let result =
+        tokio::task::spawn_blocking(move || write_manifest_to(&target, &view, overwrite, &guarded))
+            .await
+            .map_err(|_| ViewManifestExportError::JoinFailure)?;
     if let Err(e) = &result {
         tracing::error!(
             event = "view_manifest_export_failed",
@@ -170,7 +193,7 @@ mod tests {
     fn writes_the_canonical_bytes_verbatim() {
         let dir = crate::test_support::ScopedTempDir::new("view-manifest-export").unwrap();
         let target = dir.path().join("unread.myneview");
-        write_manifest_to(&target, &sample(), false).expect("write");
+        write_manifest_to(&target, &sample(), false, &[]).expect("write");
         let written = std::fs::read(&target).unwrap();
         assert_eq!(written, canonical_encode_saved_view(&sample()));
     }
@@ -189,16 +212,16 @@ mod tests {
     fn honors_the_overwrite_consent() {
         let dir = crate::test_support::ScopedTempDir::new("view-manifest-clobber").unwrap();
         let target = dir.path().join("v.myneview");
-        write_manifest_to(&target, &sample(), false).expect("first write");
+        write_manifest_to(&target, &sample(), false, &[]).expect("first write");
         let first = std::fs::read(&target).unwrap();
         // No dialog consent on an existing target → refused, file untouched.
         assert!(matches!(
-            write_manifest_to(&target, &sample(), false),
+            write_manifest_to(&target, &sample(), false, &[]),
             Err(ViewManifestExportError::TargetAlreadyExists)
         ));
         assert_eq!(std::fs::read(&target).unwrap(), first);
         // With consent → replaced (same bytes here, so the file simply stays).
-        write_manifest_to(&target, &sample(), true).expect("overwrite");
+        write_manifest_to(&target, &sample(), true, &[]).expect("overwrite");
     }
 
     #[test]
@@ -206,9 +229,30 @@ mod tests {
         let dir = crate::test_support::ScopedTempDir::new("view-manifest-noparent").unwrap();
         let target = dir.path().join("missing").join("v.myneview");
         assert!(matches!(
-            write_manifest_to(&target, &sample(), false),
+            write_manifest_to(&target, &sample(), false, &[]),
             Err(ViewManifestExportError::InvalidDestination)
         ));
+    }
+
+    /// A destination inside the app's own tree is refused, and nothing appears at
+    /// it. The plaintext a manifest carries is not note content, so this test is
+    /// about the file it could replace (`vault.meta`, a `.myn` blob, the log)
+    /// rather than about disclosure.
+    #[test]
+    fn refuses_a_destination_inside_a_guarded_root_and_writes_nothing() {
+        let dir = crate::test_support::ScopedTempDir::new("view-manifest-guarded").unwrap();
+        let target = dir.path().join("vaults").join("v").join("vault.meta");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        let roots: Vec<Result<PathBuf, ()>> = vec![Ok(dir.path().to_path_buf())];
+
+        let err = write_manifest_to(&target, &sample(), true, &roots)
+            .expect_err("a destination inside a guarded root must be refused");
+
+        assert!(matches!(err, ViewManifestExportError::InvalidDestination));
+        assert!(
+            !target.exists(),
+            "the refused destination must not be created"
+        );
     }
 
     #[test]
@@ -218,7 +262,7 @@ mod tests {
         let mut view = sample();
         view.name = "x".repeat(MAX_MANIFEST_BYTES + 1);
         assert!(matches!(
-            write_manifest_to(&target, &view, false),
+            write_manifest_to(&target, &view, false, &[]),
             Err(ViewManifestExportError::TooLarge)
         ));
         assert!(

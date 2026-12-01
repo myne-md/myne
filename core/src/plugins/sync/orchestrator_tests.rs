@@ -10916,3 +10916,70 @@ mod ntv6_epoch {
         });
     }
 }
+
+// ---- the note-record roster, and the residue it left behind ---------------
+
+/// The roster names every singleton family a phase owns, and it never names a
+/// note. A family missing from it is a record that enters the note lane and is
+/// counted as a skipped note; a note id inside it is a note the cleanup deletes.
+#[test]
+fn the_note_record_roster_names_every_singleton_family() {
+    let ids: Vec<[u8; 16]> = (1u8..=9).map(|n| [n; 16]).collect();
+    let roster = singleton_sync_ids(
+        Some(ids[0]),
+        ids[1],
+        ids[2],
+        ids[3],
+        Some(ids[4]),
+        Some(ids[5]),
+        Some(ids[6]),
+        Some(ids[7]),
+        Some(ids[8]),
+    );
+    assert_eq!(
+        roster, ids,
+        "catalog, prefs, themes, dictionary, names, bindings, chats catalog, memory catalog, personality"
+    );
+
+    // A member holds no `root_key`, so the chats, memory and personality
+    // families have no id at all, and an AI-opted-out device derives no memory
+    // family. A missing family contributes NOTHING: a zeroed entry would match
+    // no record and quietly read as covered.
+    let member = singleton_sync_ids(None, ids[1], ids[2], ids[3], None, None, None, None, None);
+    assert_eq!(member, vec![ids[1], ids[2], ids[3]]);
+}
+
+/// The residue rule: a `notes/<singleton-id>.myn` file is removed by EXACT id,
+/// and nothing else in the directory is touched. Deleting a file is the one part
+/// of this change that can destroy user work, so the keeper half is asserted as
+/// hard as the removal half.
+#[test]
+fn a_singleton_blob_in_the_notes_directory_is_removed_and_a_note_survives() {
+    let (_dir, notes) = fresh_vault("stray-singleton");
+    let root_key = [0x42u8; 32];
+    let shared = SharedSingletonKey::OwnerRoot(zeroize::Zeroizing::new(root_key));
+    // The prefs id is present on every tier, unlike the bindings family, which
+    // exists only on a group-tier session.
+    let singleton = shared_sync_id(&shared, SubkeyRole::PrefsSyncId);
+    let note_id = *uuid::Uuid::now_v7().as_bytes();
+
+    std::fs::create_dir_all(&notes).unwrap();
+    let stray = blob_path(&notes, &singleton);
+    let keeper = blob_path(&notes, &note_id);
+    let odd = notes.join("README.txt");
+    for path in [&stray, &keeper, &odd] {
+        std::fs::write(path, b"x").unwrap();
+    }
+
+    blocking(remove_singleton_blobs_from_notes(&IO, &notes, &[singleton]));
+
+    assert!(
+        !stray.exists(),
+        "the singleton blob filed as a note is removed"
+    );
+    assert!(keeper.exists(), "a note's own blob is never touched");
+    assert!(
+        odd.exists(),
+        "a name that is not a note-blob stem is never touched"
+    );
+}
