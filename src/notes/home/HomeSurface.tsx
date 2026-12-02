@@ -430,9 +430,9 @@ export function HomeSurface() {
   );
 
   // ── Drag to resize: a ghost, never a re-layout ──────────────────────────
-  // The GRID DOES NOT MOVE while the corner is dragged: a ghost follows the pointer
-  // in pixels over a column guide, and the span is written once on release.
-  // Re-flowing on every move threw the board around (owner, 2026-12-02).
+  // The GRID DOES NOT MOVE: a ghost follows the pointer over a column guide and the
+  // span is written once on release. Re-flowing on every move threw the board
+  // around (owner, 2026-12-02).
   const [resize, setResize] = useState<{
     cardRect: { left: number; top: number; width: number; height: number };
     guide: { left: number; top: number; width: number; height: number; step: number };
@@ -450,11 +450,12 @@ export function HomeSurface() {
     guide: { left: number; top: number; width: number; height: number; step: number };
   } | null>(null);
 
-  /** One column is `(grid - gaps) / columns`; a span is `3s` of them plus gaps. */
+  /** A stored span in pixels here: `spanFor` is the grid's own mapping. */
   const spanWidth = useCallback(
     (grid: { width: number }, gap: number, span: number): number => {
       const column = (grid.width - gap * (columns - 1)) / columns;
-      return column * SPAN_UNIT * span + gap * (SPAN_UNIT * span - 1);
+      const rendered = spanFor(span, columns);
+      return column * rendered + gap * (rendered - 1);
     },
     [columns],
   );
@@ -696,7 +697,7 @@ export function HomeSurface() {
         style={{ height: "100%", overflowY: "auto" }}
       >
         {/* A COLUMN, like a note: uncapped, four widgets spread over two metres
-            of screen (owner, 2026-12-02). The measure is the board's own. */}
+            of screen (owner, 2026-12-02). */}
         <div
           style={{
             maxWidth: "min(100%, 1120px)",

@@ -810,7 +810,9 @@ function WritingStatsBody({ card }: { card: HomeCard }) {
   const { t } = useTranslation();
   const { prefs } = usePrefs();
   const titles = useTitles();
-  if (titles.size === 0) return <RowsSkeleton lines={2} />;
+  // No skeleton gate here: `titles.size === 0` is also the permanent truth of a
+  // vault with no notes, and a widget that never resolves is worse than one that
+  // counts up once while the cache lands.
   return (
     <Metric
       value={String(titles.size)}
