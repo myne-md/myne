@@ -619,19 +619,6 @@ export async function reindexNote(noteId: string): Promise<void> {
 }
 
 /**
- * Rebuild-on-unlock sweep (Build-B). Re-indexes every note (`note_read` +
- * `parse` + `apply`) — the reconcile + self-heal path. Best-effort per
- * note; boot is never blocked (fire-and-forget at the call site).
- */
-export async function rebuildVaultIndices(
-  noteIds: readonly string[],
-): Promise<void> {
-  for (const id of noteIds) {
-    await reindexNote(id);
-  }
-}
-
-/**
  * Unlock sweep with the `MYI1` fast path (Task 8 / MYND-271). Loads the
  * persisted `vault.indices` blob via {@link vaultIndicesHydrate} — the host
  * populates the store with the unchanged-note records and returns only the

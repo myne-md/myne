@@ -318,6 +318,46 @@ describe("MemberRosterPanel roles", () => {
     }
   });
 
+  // ── which dialogs the shell is told about (myne-md/myne#97) ──────────────
+  //
+  // `onDialogOpenChange` is the flag the Settings shell reads to stand its own
+  // Escape handler down. A dialog missing from it closes WITH the panel on one
+  // keystroke, and both dialogs below are full-surface: the share confirmation
+  // and the identity unlock door.
+
+  it("reports the share confirmation to the shell as a child dialog", async () => {
+    const saved = mockGroupKeyEpoch;
+    // Not shared: the invite control raises the generation-widening confirmation
+    // instead of the invite form, which is the dialog under test.
+    mockGroupKeyEpoch = null;
+    // The invite control is gated on a ready person identity, so the dialog can
+    // only be reached from the unlocked state a real owner is in.
+    setPersonIdentityState({ ready: true, ownerCode: "MYNE-PERSON-1:owner" });
+    const onDialogOpenChange = vi.fn();
+    render(<MemberRosterPanel onDialogOpenChange={onDialogOpenChange} />);
+    try {
+      fireEvent.click(screen.getByTestId("member-roster.invite-button"));
+      await waitFor(() => expect(onDialogOpenChange).toHaveBeenLastCalledWith(true));
+      expect(screen.getByTestId("sync.memberRoster.shareConfirmBody")).toBeDefined();
+    } finally {
+      mockGroupKeyEpoch = saved;
+      cleanup();
+    }
+  });
+
+  it("reports the identity unlock dialog to the shell as a child dialog", async () => {
+    resetPersonIdentityState();
+    const onDialogOpenChange = vi.fn();
+    render(<MemberRosterPanel onDialogOpenChange={onDialogOpenChange} />);
+    try {
+      fireEvent.click(screen.getByTestId("sync.panel.identity-unlock.open"));
+      await waitFor(() => expect(onDialogOpenChange).toHaveBeenLastCalledWith(true));
+    } finally {
+      cleanup();
+      resetPersonIdentityState();
+    }
+  });
+
   it("puts the invite control inside the empty members state, not under it", () => {
     // myne-md/myne#867: with no members the zero state says "invite someone",
     // so the button sits under that sentence, centred, and nowhere else.

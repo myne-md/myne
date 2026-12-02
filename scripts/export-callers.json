@@ -38,7 +38,7 @@
   "src/notes/import/sources/html.ts": 2,
   "src/notes/meetingSession.ts": 2,
   "src/notes/taskView.ts": 1,
-  "src/notes/vaultIndices.ts": 2,
+  "src/notes/vaultIndices.ts": 1,
   "src/notes/views/activeHeadingSignal.ts": 3,
   "src/notes/views/revealHeadingSignal.ts": 3,
   "src/notes/views/revealMatchSignal.ts": 3,
