@@ -1151,7 +1151,7 @@
     "mobile/src/screens/workspace/index.tsx": 10,
     "client-core/src/capabilities.ts": 111,
     "client-core/src/emptyState.tsx": 92,
-    "client-core/src/ics.ts": 174,
+    "client-core/src/ics.ts": 177,
     "client-core/src/live-note.ts": 181,
     "client-core/src/pref-value.ts": 65,
     "client-core/src/stage-decision.ts": 117,
