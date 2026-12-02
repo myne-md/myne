@@ -95,7 +95,11 @@ import {
   toggleSetting,
   useAgent,
 } from "../notes/agent/agentStore";
-import { currentSettingValue, settingChangeLine } from "../notes/agent/settingCatalogue";
+import {
+  currentSettingValue,
+  displaySettingValue,
+  settingChangeLine,
+} from "../notes/agent/settingCatalogue";
 import { SETTINGS_SEARCH_INDEX } from "../components/settings/search/settingsSearchIndex";
 import { usePrefs } from "../hooks/usePrefs";
 
@@ -650,6 +654,7 @@ export function AgentReview({
 
         {(agent.proposal.settings?.length ?? 0) > 0 ? (
           <SettingsGroup
+            titleOf={titleOf}
             settings={agent.proposal.settings ?? []}
             rejected={agent.rejectedSettings}
             applied={agent.appliedSettings}
@@ -1132,6 +1137,7 @@ function SettingsGroup({
   busy,
   onToggle,
   onApplyOne,
+  titleOf,
 }: {
   settings: ProposedSetting[];
   rejected: ReadonlySet<number>;
@@ -1142,6 +1148,9 @@ function SettingsGroup({
   busy: boolean;
   onToggle: (index: number) => void;
   onApplyOne: (setting: ProposedSetting) => void;
+  /** Resolve a note id to its title, so a template change reads as two names
+   *  rather than two ids (myne#82). The same prop the note rows already use. */
+  titleOf: (noteId: string) => string | null;
 }) {
   const { t } = useTranslation();
   const { prefs } = usePrefs();
@@ -1247,7 +1256,17 @@ function SettingsGroup({
                   overflowWrap: "anywhere",
                 }}
               >
-                {settingChangeLine(setting, from, (key, opts) => t(key, opts))}
+                {settingChangeLine(
+                  // A template pointer reads as its name here, for the current
+                  // value and the proposed one alike (myne#82): two note ids in
+                  // one sentence is a change nobody can check.
+                  {
+                    ...setting,
+                    value: displaySettingValue(setting.intentId, setting.value, titleOf),
+                  },
+                  displaySettingValue(setting.intentId, from, titleOf),
+                  (key, opts) => t(key, opts),
+                )}
               </span>
               {setting.folder != null ? (
                 <span

@@ -81,7 +81,13 @@
       "reasonLabel": "Şöyle diyor:",
       "approve": "İzin ver",
       "decline": "Bu sefer değil",
-      "countsUnavailable": "Yapay zeka {{folder}} klasörünü de okumak istedi. Bunun kaç not eklediği şu anda denetlenemedi."
+      "countsUnavailable": "Yapay zeka {{folder}} klasörünü de okumak istedi. Bunun kaç not eklediği şu anda denetlenemedi.",
+      "templateTitle": "{{template}} şablonu dahil edilsin mi?",
+      "templateGrant": "Yapay zeka, {{template}} şablonunu okuyabilir ve değiştirebilir.",
+      "allTemplatesTitle": "Tüm şablonlar dahil edilsin mi?",
+      "allTemplatesGrant_one": "Yapay zeka, {{count}} şablonu okuyabilir ve değiştirebilir.",
+      "allTemplatesGrant_other": "Yapay zeka, {{count}} şablonu okuyabilir ve değiştirebilir.",
+      "countsUnavailableTemplates": "Yapay zeka şablonları da okumak istedi. Bunun kaç not eklediği şu anda denetlenemedi."
     },
     "review": {
       "title": "Değişiklikleri gözden geçir",
@@ -1807,7 +1813,8 @@
         "daily": "Bugünün notu açılamadı.",
         "weekly": "Bu haftanın notu açılamadı.",
         "monthly": "Bu ayın notu açılamadı."
-      }
+      },
+      "templateMissing": "Bu notun kullandığı şablon bulunamadı, bu yüzden boş bir not açıldı. Ayarlar'dan başka bir şablon seç."
     },
     "a11y": {
       "noteBody": "Not gövdesi: {{title}}",
@@ -3562,7 +3569,7 @@
       "moveUp": "Yukarı taşı"
     },
     "ai": {
-      "autoTagHelper": "Yazmayı duraklattığınızda, cihazınızdaki küçük bir model notu okur ve üstünde etiket önerir. Bir öneri kabul edene kadar hiçbir şey eklenmez, alttaki satırı açmadıkça.",
+      "autoTagHelper": "Yazmayı duraklattığınızda, cihazınızdaki küçük bir model notu okur ve üstünde etiket önerir; her düzenleme oturumunda en fazla bir kez. Bir öneri kabul edene kadar hiçbir şey eklenmez, alttaki satırı açmadıkça.",
       "autoTagLabel": "Etiketleri otomatik öner",
       "autoTagUnavailable": "Henüz etiket modeli kurulu değil. Kurulduğunda Ayarlar, Yapay zeka bölümünden anahtarı açın.",
       "consent": {

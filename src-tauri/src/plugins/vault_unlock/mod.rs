@@ -49,7 +49,6 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::vault_slot_kind,
             commands::vault_active_id,
             commands::report_user_activity,
-            commands::account_number_check,
         ])
         .setup(|app, _api| {
             app.manage(state::VaultRuntimeState::default());
@@ -105,6 +104,12 @@ mod desktop_tests {
                 tasks: Vec::new(),
                 headings: Vec::new(),
                 live: true,
+                // The spread fills the display markers; the two permission
+                // verdicts are named because they are the values this fixture
+                // asserts.
+                grantable: true,
+                template: false,
+                ..NoteRecord::default()
             },
         );
         assert_eq!(

@@ -759,10 +759,10 @@
       },
       {
         "id": "mcp/src/tool_list.rs #2",
-        "lines": 35,
+        "lines": 38,
         "copies": 3,
         "verdict": "justified",
-        "reason": "The catalog is a CONSTANT EXPRESSION by design: scripts/check-mcp-tool-surface.mjs refuses format!/concat!/include_str!/env! in this file, because a description a note or the environment could contribute to is the tool-poisoning path the surface exists to close. So the repeated json! envelope cannot be factored into a builder, and what the detector sees is one hand-written literal per verb, which is what makes a verb reviewable in one place. myne-md/myne#1232."
+        "reason": "The catalog is a CONSTANT EXPRESSION by design: scripts/check-mcp-tool-surface.mjs refuses format!/concat!/include_str!/env! in this file, because a description a note or the environment could contribute to is the tool-poisoning path the surface exists to close. So the repeated json! envelope cannot be lifted into a helper or a constant without turning the declaration into something the guard cannot read. The group GREW with the read audit (myne-md/myne#83) and not around it: the three paged verbs carry the same three fields, `items`, `truncated` and `totalCount`, because a caller that learns 'this was cut, and there were N' once must not learn it per verb. #3 is that tail on its own, and it is the same decision as #2 seen at a smaller size."
       },
       {
         "id": "src/notes/home/homeCards.ts",
@@ -805,6 +805,13 @@
         "copies": 2,
         "verdict": "justified",
         "reason": "Two effects over the same scroll element, and the ten lines they share are the ref-null guard and the teardown. They cannot be one effect: one measures the viewport because the windowing maths needs the height, the other resets the position when the view or the query changes. Factoring the guard out costs a hook per effect and hides which element each one owns."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #3",
+        "lines": 32,
+        "copies": 3,
+        "verdict": "justified",
+        "reason": "The catalog is a CONSTANT EXPRESSION by design: scripts/check-mcp-tool-surface.mjs refuses format!/concat!/include_str!/env! in this file, because a description a note or the environment could contribute to is the tool-poisoning path the surface exists to close. So the repeated json! envelope cannot be lifted into a helper or a constant without turning the declaration into something the guard cannot read. The group GREW with the read audit (myne-md/myne#83) and not around it: the three paged verbs carry the same three fields, `items`, `truncated` and `totalCount`, because a caller that learns 'this was cut, and there were N' once must not learn it per verb. #3 is that tail on its own, and it is the same decision as #2 seen at a smaller size."
       }
     ],
     "baseline": [

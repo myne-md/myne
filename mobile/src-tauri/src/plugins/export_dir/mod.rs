@@ -13,8 +13,10 @@
 //! literal absolute path needs no `plugin:path` grant, so dropping
 //! `core:path:default` does not close that route. The fourth writer does not go
 //! through a command at all: the note PDF reaches the host as an event payload
-//! (`emit("export-note-pdf", { title, html, path })` to `pdf_export::present`)
-//! with no containment check anywhere on the path. The fifth is a READ rather
+//! (`emit("export-note-pdf", { title, html, path })` to `pdf_export::present`),
+//! and since myne-md/myne#97 that writer refuses a destination whose canonical
+//! parent resolves inside the app data, log or config tree, the same three
+//! stores the desktop exporters guard. The fifth is a READ rather
 //! than a write: `attachments|attachment_import`'s `ImportSource::Path` arm
 //! (`core/src/plugins/attachments/commands.rs:473`, granted at
 //! `mobile/src-tauri/permissions/attachments/default.toml:39`) takes a
@@ -31,7 +33,8 @@
 //! rather than bulleted. `core:event:default` is granted, so the WebView can still
 //! emit an arbitrary path to either of the two event-driven surfaces: the sixth
 //! item above, which now refuses anything outside the export directory, and
-//! `pdf_export::present`, which writes wherever the payload says. What this command IS: the
+//! `pdf_export::present`, whose destination is refused the same way when it
+//! resolves inside the app's own three stores. What this command IS: the
 //! only way to obtain an export directory that is guaranteed to exist and to be
 //! excluded from platform backup, and the only destination the four export flows
 //! compose. Containment stays with the writers, and

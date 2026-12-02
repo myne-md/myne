@@ -447,7 +447,7 @@ export function McpSection({
   }, [flow]);
 
   const pending = view?.writeRequests ?? [];
-  const folderLabels = useFolderLabels();
+  const folderLabels = useFolderLabels(flow !== null);
 
   const startNew = () => {
     setPreview(null);
@@ -1156,9 +1156,10 @@ function toolRoster(
   }));
 }
 
-function useFolderLabels(): ReadonlyMap<string, string> {
+function useFolderLabels(enabled: boolean): ReadonlyMap<string, string> {
   const [labels, setLabels] = useState<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     void listFolderPaths()
       .then((paths) => {
@@ -1182,7 +1183,7 @@ function useFolderLabels(): ReadonlyMap<string, string> {
     return () => {
       live = false;
     };
-  }, []);
+  }, [enabled]);
   return labels;
 }
 

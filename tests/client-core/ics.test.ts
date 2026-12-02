@@ -15,6 +15,7 @@ import {
   ICS_BYTE_CAP,
   exportEvents,
   importEvents,
+  rulesIcsCannotState,
   type IcsEvent,
   type IcsImport,
 } from "@myne/client-core/ics";
@@ -236,6 +237,73 @@ describe("exporting", () => {
     expect(back.events).toEqual(sample);
   });
 
+  /** One series, with the rule and the start anchor the clamp question turns on. */
+  function series(start: string, repeat: string): IcsEvent {
+    return {
+      uid: "series-1",
+      title: "Series",
+      start,
+      end: null,
+      allDay: true,
+      repeat,
+      description: null,
+      remind: null,
+      calendar: null,
+      skip: [],
+    };
+  }
+
+  it("writes a day-31 monthly series as the last day, which is the same dates", () => {
+    // No month holds a 32nd, so this dialect's clamp lands on the last day in every
+    // month, and that is exactly `BYMONTHDAY=-1`. Writing `BYMONTHDAY=31` would make
+    // RFC 5545 SKIP February, April, June, September and November.
+    const text = exportEvents([series("2026-01-31", "day 31 of every month")]);
+    expect(text).toContain("RRULE:FREQ=MONTHLY;BYMONTHDAY=-1");
+    const back = importEvents(text, { zone: "UTC" });
+    if (back.kind !== "ok") throw new Error(`refused: ${back.kind}`);
+    expect(back.events[0]?.repeat).toBe("last day of every month");
+  });
+
+  it("refuses a month rule whose clamp the format would read as a skip", () => {
+    // The two vocabularies disagree here and the file must not pick a winner: the
+    // dialect clamps a `day 30` series into February, RFC 5545 skips that month.
+    const cases = [
+      series("2026-01-30", "day 30 of every month"),
+      series("2026-01-29", "day 29 of every month"),
+      series("2026-01-31", "every month"),
+      series("2026-01-31", "every 3 months"),
+      series("2024-02-29", "every year"),
+      // 29 February clamps to the 28th and stays there, so a monthly series
+      // anchored on it drifts exactly as the yearly one does.
+      series("2024-02-29", "every month"),
+    ];
+    for (const one of cases) {
+      const text = exportEvents([one]);
+      expect(text, one.repeat ?? "").not.toContain("RRULE:");
+      expect(rulesIcsCannotState([one]), one.repeat ?? "").toBe(1);
+    }
+  });
+
+  it("keeps the rules whose projection both vocabularies agree on", () => {
+    // The refusal is narrow on purpose: every rule below expands identically in the
+    // dialect and in RFC 5545, so refusing them would lose a schedule for nothing.
+    const cases: [string, string][] = [
+      ["2026-01-15", "day 15 of every month"],
+      ["2026-01-31", "last day of every month"],
+      ["2026-01-28", "every month"],
+      ["2026-01-28", "every 2 months"],
+      ["2026-01-31", "every week"],
+      ["2026-01-31", "every day"],
+      ["2024-02-29", "every day"],
+      ["2026-01-31", "fourth monday of every month"],
+    ];
+    for (const [start, repeat] of cases) {
+      const text = exportEvents([series(start, repeat)]);
+      expect(text, repeat).toContain("RRULE:");
+      expect(rulesIcsCannotState([series(start, repeat)]), repeat).toBe(0);
+    }
+  });
+
   it("writes a cancellation as EXDATE and reads it back as the same list", () => {
     // Found by review: `skip:` had no `.ics` arm in either direction, so an export of a
     // series asserted the weeks the user had cancelled, which is the one thing a
@@ -255,10 +323,18 @@ describe("exporting", () => {
       },
     ];
     const text = exportEvents(series);
-    expect(text).toContain("EXDATE:20261110,20261117");
+    // Same value type as DTSTART (RFC 5545 3.8.5.1): a bare date here is dropped by a
+    // conforming reader, which restores the weeks the user cancelled on import.
+    expect(text).toContain("EXDATE:20261110T091500,20261117T091500");
     const back = importEvents(text, { zone: "UTC" });
     if (back.kind !== "ok") throw new Error(`refused: ${back.kind}`);
     expect(back.events[0]?.skip).toEqual(["2026-11-10", "2026-11-17"]);
+    // An all-day series is the other value type: a DATE DTSTART gets a DATE EXDATE.
+    const allDay = exportEvents([
+      { ...series[0]!, allDay: true, start: "2026-12-25", end: "2026-12-25", skip: ["2027-01-01"] },
+    ]);
+    expect(allDay).toContain("DTSTART;VALUE=DATE:20261225");
+    expect(allDay).toContain("EXDATE;VALUE=DATE:20270101");
     // And a one-off carries none: a cancellation on an event with no rule describes a
     // note that simply does not exist.
     const oneOff = exportEvents([{ ...series[0]!, repeat: null, skip: ["2026-11-10"] }]);

@@ -164,6 +164,7 @@ impl NoteLister for FixtureDoor {
                 hooks: &self.hooks,
                 registry: &self.registry,
                 io: &StdVaultIo,
+                app_version: "0.19.0-test",
             },
             WireCall {
                 connection: &request.connection,

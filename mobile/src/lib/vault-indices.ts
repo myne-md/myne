@@ -75,6 +75,15 @@ export interface IndexRecord {
    *  a trashed/template/archived note is outside a run's reach here exactly as
    *  it is on desktop. */
   live: boolean;
+  /** Whether a GRANT may reach this note (myne#82): `isGrantableNote`, the same
+   *  flags `live` comes from. Differs from `live` in one class only, a template
+   *  note, which is hidden from the tree and is still vault content a run can be
+   *  granted. */
+  grantable: boolean;
+  /** Whether the note carries the `template:` marker (myne#82). Required by the
+   *  host: the same field the desktop payload sends, so a template grant can
+   *  resolve only templates on the phone too. */
+  template: boolean;
 }
 
 /** Replace-semantics upsert of a note's index contribution. */
@@ -101,6 +110,10 @@ export function vaultIndicesApply(r: IndexRecord): Promise<void> {
     // myne-md/myne#848: the working-set verdict, so a run's scope on the phone
     // is the list the phone shows.
     live: r.live,
+    // myne#82: and the vault's verdict, which is what a grant resolves against.
+    grantable: r.grantable,
+    // Plus the raw marker, for the template grant's own predicate.
+    template: r.template,
   });
 }
 

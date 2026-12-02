@@ -49,7 +49,7 @@ import {
   getAgent,
   setProbeVerdict,
 } from "@myne/agent-store";
-import { scopeKey } from "@myne/agent-protocol";
+import { grantForScopeRequest, scopeKey } from "@myne/agent-protocol";
 import type { GrantPreview, ProbeVerdict, ScopeGrant } from "@myne/agent-protocol";
 import { lineDiff } from "@myne/dialect";
 import { undoResultText, useUndoLastRun } from "@myne/undo-last-run";
@@ -437,7 +437,7 @@ export function AiChatFlow({
       return;
     }
     let live = true;
-    void agentPreviewGrant({ kind: "folder", value: awaiting.folder }, runId)
+    void agentPreviewGrant(grantForScopeRequest(awaiting.request), runId)
       .then((p) => {
         if (live) setExpansion(p);
       })
@@ -447,7 +447,9 @@ export function AiChatFlow({
     return () => {
       live = false;
     };
-  }, [awaiting?.folder, runId]);
+    // Keyed on the grant the request maps to rather than on the request object,
+    // which is rebuilt on every render (myne#82).
+  }, [awaiting === null ? "" : scopeKey(grantForScopeRequest(awaiting.request)), runId]);
 
   /** The refusals that mean "this device is not configured to send", as opposed
  *  to "this model cannot hold the edit format".
@@ -1196,7 +1198,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           way to give. */}
       {awaiting !== null && runId !== null && (
         <AiScopeSheet
-          folder={awaiting.folder}
+          request={awaiting.request}
           noteCount={expansion?.noteCount ?? null}
           excludedCount={expansion?.excludedCount ?? null}
           newTotal={expansion?.newTotal ?? null}
@@ -1210,7 +1212,9 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
             const epoch = currentRunEpoch();
             void agentApproveScope(
               runId,
-              { kind: "folder", value: awaiting.folder },
+              // The same mapping the preview used, so the number the user read
+              // is the set that gets frozen.
+              grantForScopeRequest(awaiting.request),
               // The approved leg reports its cost too, or the figures would
               // freeze the moment a run widened its scope, which is precisely
               // when a user most wants to see them moving: widening is what

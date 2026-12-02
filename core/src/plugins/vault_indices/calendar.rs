@@ -888,31 +888,128 @@ pub fn range(
         }
     }
 
-    // Stable, so the pane and the tool agree on order: by start, then title, then
-    // note id. Without it a BTreeMap iteration order decides what "the first row"
-    // means, which is a difference nobody can see and everybody debugs.
-    answer.rows.sort_by(|a, b| {
+    sort_rows(&mut answer.rows);
+    if let Some(max) = bound.max_rows {
+        // Truncate BEFORE the conflict pass. It is quadratic on purpose (a second
+        // implementation of "overlap" would save nothing a person can measure), so it
+        // runs only on the rows somebody will actually see. The export path used to
+        // hand it a 110-year window of expanded series, which was tens of thousands
+        // of rows and about a billion comparisons on the command's thread; it reads
+        // [`series`] now, which expands nothing and marks no overlaps.
+        answer.rows.truncate(max);
+    }
+    mark_conflicts(&mut answer.rows);
+    sort_unreadable(&mut answer.unreadable);
+
+    answer
+}
+
+/// One row per EVENT NOTE, carrying the series as the note wrote it: the export's
+/// read (myne-md/myne#104).
+///
+/// [`range`] cannot stand in for it. It marks every row of a series
+/// `occurrence_of: Some(..)` so a surface can tell an appearance from the note, so a
+/// caller that filters its rows for the unprojected one drops every repeating event,
+/// which is what the `.ics` export used to do. Nothing here expands a rule.
+///
+/// A series is answered whenever it began at or before the window closes (a rule
+/// carries no end), because anchoring at the first in-window appearance would move
+/// the phase of an `every 2 weeks` series older than the window. `conflicts` stays
+/// false: overlap is what a surface draws, and this path pays for no overlap pass.
+pub fn series(
+    indices: &VaultIndicesState,
+    window_start: EventInstant,
+    window_end: EventInstant,
+) -> CalendarRange {
+    let mut answer = CalendarRange::default();
+    let window_minutes_start = window_start.scale();
+    let window_minutes_end = window_end.scale();
+
+    let snapshot = indices.snapshot();
+    for (note_id, record) in snapshot.iter() {
+        if !record.live {
+            continue;
+        }
+        let Some(parsed) = read_event(record) else {
+            continue;
+        };
+        let event = match parsed {
+            Ok(event) => event,
+            Err(reason) => {
+                answer.unreadable.push(UnreadableEvent {
+                    note_id: note_id.clone(),
+                    title: record.title.clone(),
+                    reason,
+                });
+                continue;
+            }
+        };
+
+        let duration = duration_minutes(event.start, event.end);
+        let occurs_at = event.start.scale();
+        let occurs_end = occurs_at + duration;
+        let reaches_window = if event.rule.is_some() {
+            event.start.days <= window_end.days
+        } else {
+            occurs_end > window_minutes_start && occurs_at <= window_minutes_end
+        };
+        if !reaches_window {
+            continue;
+        }
+
+        let start_instant = instant_from_scale(occurs_at, event.start.minutes.is_some());
+        let end_instant = event
+            .end
+            .map(|_| instant_from_scale(occurs_end, event.start.minutes.is_some()));
+        answer.rows.push(CalendarRow {
+            note_id: note_id.clone(),
+            title: record.title.clone(),
+            folder: record.folder.clone(),
+            calendar: event.calendar.clone(),
+            start: start_instant.to_canonical(),
+            end: end_instant.map(EventInstant::to_canonical),
+            all_day: event.start.minutes.is_none(),
+            // Never projected: this row IS the note, which is the whole point.
+            occurrence_of: None,
+            occurrence_date: None,
+            conflicts: false,
+            repeat: event.repeat_raw.clone(),
+            remind: event.remind.clone(),
+            repeat_unrecognized: event.repeat_unrecognized,
+            uid: event.uid.clone(),
+            skip: event
+                .skip
+                .iter()
+                .map(|day| {
+                    let (y, m, d) = civil_from_days(*day);
+                    format!("{y:04}-{m:02}-{d:02}")
+                })
+                .collect(),
+        });
+    }
+
+    sort_rows(&mut answer.rows);
+    sort_unreadable(&mut answer.unreadable);
+    answer
+}
+
+/// Stable, so the pane, the tool and the file agree on order: by start, then
+/// title, then note id. Without it a BTreeMap iteration order decides what "the
+/// first row" means, which is a difference nobody can see and everybody debugs.
+fn sort_rows(rows: &mut [CalendarRow]) {
+    rows.sort_by(|a, b| {
         a.start
             .cmp(&b.start)
             .then_with(|| a.title.cmp(&b.title))
             .then_with(|| a.note_id.cmp(&b.note_id))
     });
+}
 
-    if let Some(max) = bound.max_rows {
-        // Truncate BEFORE the conflict pass. It is quadratic on purpose (a second
-        // implementation of "overlap" would save nothing a person can measure), so it
-        // may only run on the rows somebody will actually see: the export path used
-        // to hand it a 300-year window of expanded series, which is tens of thousands
-        // of rows and about a billion comparisons on the command's thread.
-        answer.rows.truncate(max);
-    }
-    mark_conflicts(&mut answer.rows);
-    // Deterministic for the same reason the rows are: the unreadable group is a
-    // list a person reads, and BTreeMap iteration order is not a promise anybody
-    // should have to know.
-    answer.unreadable.sort_by(|a, b| a.note_id.cmp(&b.note_id));
-
-    answer
+/// Deterministic for the same reason the rows are: the unreadable group is a list
+/// a person reads, and BTreeMap iteration order is not a promise anybody should
+/// have to know.
+fn sort_unreadable(unreadable: &mut [UnreadableEvent]) {
+    unreadable.sort_by(|a, b| a.note_id.cmp(&b.note_id));
 }
 
 impl EventInstant {
@@ -923,9 +1020,10 @@ impl EventInstant {
 }
 
 /// Mark every row that overlaps another. Quadratic on purpose: the answers this
-/// runs on are bounded (the tool at [`MAX_ROWS`], the pane at what a person can
-/// look at), and an interval tree would be a second implementation of "overlap"
-/// for a saving nobody can measure.
+/// runs on are bounded (the tool at [`MAX_ROWS`], the pane at one window of what a
+/// person can look at), and an interval tree would be a second implementation of
+/// "overlap" for a saving nobody can measure. [`series`] does not call it: a file
+/// carries no conflict field, so the export pays for none of this.
 fn mark_conflicts(rows: &mut [CalendarRow]) {
     let spans: Vec<(i64, i64)> = rows
         .iter()
@@ -1824,5 +1922,111 @@ mod tests {
         let dates = occurrences_from(days(2026, 1, 26), &rule, days(2026, 3, 31));
         let feb = dates[1];
         assert_eq!(civil_from_days(feb), (2026, 2, 23));
+    }
+
+    // ── the series read (myne-md/myne#104) ───────────────────────────────────
+    //
+    // The export writes the SERIES once with its rule, and `range` marks every row
+    // of a series as projected, so these cases pin the read that answers the note.
+
+    #[test]
+    fn the_series_read_answers_the_note_rather_than_its_projection() {
+        let state = state_with(&[(
+            "standup",
+            &[
+                ("kind", "event"),
+                ("start", "2026-11-03 09:15"),
+                ("end", "2026-11-03 09:45"),
+                ("repeat", "every tuesday"),
+                ("calendar", "Work"),
+                ("uid", "standup@example.com"),
+            ],
+        )]);
+        let answer = series(&state, instant("1990-01-01"), instant("2100-12-31"));
+        assert_eq!(
+            answer.rows.len(),
+            1,
+            "one row per event note, never one per occurrence"
+        );
+        let row = &answer.rows[0];
+        assert_eq!(row.occurrence_of, None);
+        assert_eq!(row.occurrence_date, None);
+        assert_eq!(row.start, "2026-11-03 09:15");
+        assert_eq!(row.end.as_deref(), Some("2026-11-03 09:45"));
+        assert_eq!(row.repeat.as_deref(), Some("every tuesday"));
+        assert_eq!(row.calendar.as_deref(), Some("Work"));
+        assert_eq!(row.uid.as_deref(), Some("standup@example.com"));
+    }
+
+    #[test]
+    fn a_series_that_began_before_the_window_keeps_its_own_anchor() {
+        // The phase of an `every 2 weeks` series is its origin, so a window that
+        // opens decades later must not re-anchor it.
+        let state = state_with(&[(
+            "biweekly",
+            &[
+                ("kind", "event"),
+                ("start", "1974-01-07 09:15"),
+                ("repeat", "every 2 weeks"),
+            ],
+        )]);
+        let answer = series(&state, instant("2026-11-01"), instant("2026-11-30"));
+        assert_eq!(answer.rows.len(), 1);
+        assert_eq!(answer.rows[0].start, "1974-01-07 09:15");
+    }
+
+    #[test]
+    fn the_series_read_answers_only_what_touches_the_window() {
+        let state = state_with(&[
+            ("in", &[("kind", "event"), ("start", "2026-11-05 10:00")]),
+            (
+                "before",
+                &[("kind", "event"), ("start", "2026-11-01 10:00")],
+            ),
+            ("after", &[("kind", "event"), ("start", "2026-11-20 10:00")]),
+        ]);
+        let answer = series(&state, instant("2026-11-04"), instant("2026-11-10 23:59"));
+        let titles: Vec<&str> = answer
+            .rows
+            .iter()
+            .map(|r| r.title.as_deref().unwrap_or_default())
+            .collect();
+        assert_eq!(titles, vec!["event in"]);
+    }
+
+    #[test]
+    fn the_series_read_carries_the_cancelled_dates_and_marks_no_conflicts() {
+        // `skip` rides on the row because the export cannot recompute it
+        // (`decisions/storage/0795`); overlap marking is a rendering fact.
+        let state = state_with(&[
+            (
+                "standup",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-03 09:15"),
+                    ("repeat", "every tuesday"),
+                    ("skip", "2026-11-10"),
+                ],
+            ),
+            (
+                "clash",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-03 09:15"),
+                    ("end", "2026-11-03 09:45"),
+                ],
+            ),
+        ]);
+        let answer = series(&state, instant("1990-01-01"), instant("2100-12-31"));
+        let standup = answer
+            .rows
+            .iter()
+            .find(|r| r.note_id == "standup")
+            .expect("the series is answered");
+        assert_eq!(standup.skip, vec!["2026-11-10".to_string()]);
+        assert!(
+            answer.rows.iter().all(|r| !r.conflicts),
+            "this read answers what the notes say, so no overlap pass runs"
+        );
     }
 }

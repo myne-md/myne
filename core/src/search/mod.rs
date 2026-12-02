@@ -68,8 +68,16 @@ pub struct MatchedIn {
     pub body: bool,
 }
 
+/// How many matched index terms a hit carries.
+///
+/// Bounded because the LAST query term matches by prefix, and a one-letter
+/// prefix can hit a large slice of the index vocabulary inside a single document.
+/// Eight is more than any display or excerpt needs: the excerpt anchors on the
+/// earliest of them, and a count nobody reads is a cost with no benefit.
+pub const MAX_MATCHED_TERMS: usize = 8;
+
 /// A ranked search result: the document id, its display title, the BM25 score,
-/// and which field(s) the query matched in.
+/// which field(s) the query matched in, and WHICH index terms matched.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchHit {
     pub id: String,
@@ -77,6 +85,17 @@ pub struct SearchHit {
     pub score: f32,
     /// Which field(s) the query matched in — drives the UI body-match badge.
     pub matched_in: MatchedIn,
+    /// The index terms that matched THIS document, best contribution first, at
+    /// most [`MAX_MATCHED_TERMS`].
+    ///
+    /// **The ranker's own answer, so nothing downstream has to guess it.** A
+    /// caller that highlights or excerpts a hit used to re-search the note body
+    /// for the raw query string, which fails the moment the query is more than one
+    /// adjacent word or matched through a stem: an excerpt then starts at the top
+    /// of the note and shows no matched term at all (myne-md/myne#83). These are
+    /// posting keys, so a stem or a diacritic-folded form can appear here where
+    /// the document spells something longer; a consumer matches them as prefixes.
+    pub matched_terms: Vec<String>,
 }
 
 /// Engine-agnostic search-index surface. The v0.1 implementation is
@@ -618,25 +637,50 @@ impl SearchIndex for InvertedIndex {
                 // form like "prog" is not a posting key — "programming" is).
                 let mut matched_in = MatchedIn::default();
                 let mut score = 0.0_f32;
+                // Every form that actually contributed, so the hit can say what
+                // matched rather than leaving a consumer to re-derive it.
+                let mut contributed: Vec<(&str, f32)> = Vec::new();
                 for forms in exact_terms {
                     let mut best = 0.0_f32;
                     for f in forms {
-                        best = best.max(self.score_term(f, docid, dl, avgdl, n, &mut matched_in));
+                        let term_score = self.score_term(f, docid, dl, avgdl, n, &mut matched_in);
+                        if term_score > 0.0 {
+                            contributed.push((f.as_str(), term_score));
+                        }
+                        best = best.max(term_score);
                     }
                     score += best;
                 }
                 let mut last_best = 0.0_f32;
                 for t in &last_terms {
-                    last_best =
-                        last_best.max(self.score_term(t, docid, dl, avgdl, n, &mut matched_in));
+                    let term_score = self.score_term(t, docid, dl, avgdl, n, &mut matched_in);
+                    if term_score > 0.0 {
+                        contributed.push((t.as_str(), term_score));
+                    }
+                    last_best = last_best.max(term_score);
                 }
                 score += last_best;
+
+                // Best contribution first, then alphabetically so two equally good
+                // forms on one document rank in a stable order: a hit that named
+                // its terms differently run to run would make an excerpt jump.
+                contributed.sort_by(|a, b| {
+                    b.1.partial_cmp(&a.1)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| a.0.cmp(b.0))
+                });
+                contributed.truncate(MAX_MATCHED_TERMS);
+                let matched_terms: Vec<String> = contributed
+                    .into_iter()
+                    .map(|(term, _)| term.to_string())
+                    .collect();
 
                 SearchHit {
                     id: entry.id.clone(),
                     title: entry.title.clone(),
                     score,
                     matched_in,
+                    matched_terms,
                 }
             })
             .collect();
@@ -678,6 +722,18 @@ impl SearchIndex for InvertedIndex {
 #[derive(Default)]
 pub struct SearchIndexState {
     index: std::sync::Mutex<InvertedIndex>,
+    /// Bumped by every mutation (myne-md/myne#81). The persistence side compares
+    /// it against [`Self::persisted_revision`] so a flush with nothing behind it
+    /// writes nothing: the periodic timer used to re-encode and rewrite the whole
+    /// blob every two minutes on a vault nobody had touched.
+    ///
+    /// Deliberately NOT part of `InvertedIndex`: it answers "has this state moved
+    /// since the last write", which is a fact about persistence, and keeping it
+    /// outside the index means the mutators cannot forget it by going through
+    /// `InvertedIndex` rather than the state.
+    revision: std::sync::atomic::AtomicU64,
+    /// The revision the last successful persist observed.
+    persisted_revision: std::sync::atomic::AtomicU64,
 }
 
 impl SearchIndexState {
@@ -691,6 +747,7 @@ impl SearchIndexState {
                 title: title.to_string(),
                 body: body.to_string(),
             });
+            self.bump_revision();
         }
     }
 
@@ -698,6 +755,7 @@ impl SearchIndexState {
     pub fn remove(&self, id: &str) {
         if let Ok(mut index) = self.index.lock() {
             index.remove(id);
+            self.bump_revision();
         }
     }
 
@@ -708,6 +766,7 @@ impl SearchIndexState {
     pub fn set_note_attachments(&self, note_id: &str, atts: &[(String, String, String)]) {
         if let Ok(mut index) = self.index.lock() {
             index.set_note_attachments(note_id, atts);
+            self.bump_revision();
         }
     }
 
@@ -718,6 +777,7 @@ impl SearchIndexState {
         if let Ok(mut index) = self.index.lock() {
             index.remove(note_id);
             index.remove_note_attachments(note_id);
+            self.bump_revision();
         }
     }
 
@@ -727,6 +787,43 @@ impl SearchIndexState {
             .lock()
             .map(|index| index.query(query))
             .unwrap_or_default()
+    }
+
+    /// The current mutation revision (myne-md/myne#81).
+    pub fn revision(&self) -> u64 {
+        self.revision.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// The revision the last successful persist recorded.
+    pub fn persisted_revision(&self) -> u64 {
+        self.persisted_revision
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// True when nothing has changed since the last persist, so a flush has
+    /// nothing to write.
+    pub fn is_clean(&self) -> bool {
+        self.revision() == self.persisted_revision()
+    }
+
+    /// Record that the index just reached `revision` on disk. Called AFTER a
+    /// successful write, never before: a write that fails must leave the state
+    /// dirty so the next flush retries instead of skipping.
+    pub fn mark_persisted(&self, revision: u64) {
+        self.persisted_revision
+            .store(revision, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Bump AFTER the mutation, while the index lock is held.
+    ///
+    /// A flush reads this revision BEFORE it takes the snapshot, so a bump that
+    /// lands before the lock lets the flush record a revision its snapshot does
+    /// not contain; `is_clean` then skips the retry and a crash keeps stale
+    /// search content (review). Bumping under the same lock makes "revision R"
+    /// mean "a snapshot taken under this lock holds everything up to R".
+    fn bump_revision(&self) {
+        self.revision
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }
 
     /// Zeroize + reset the index — the lock path uses this to wipe the
@@ -749,6 +846,11 @@ impl SearchIndexState {
         if let Ok(mut guard) = self.index.lock() {
             *guard = index;
         }
+        // A hydrated index is content RELATIVE TO WHAT IS ON DISK, so the dirty
+        // gate has to see it: a session that unlocks, reindexes and then only reads
+        // would otherwise never persist the reconcile, and every unlock would pay
+        // the same work again (myne-md/myne#81).
+        self.bump_revision();
     }
 
     /// Clone the current index out for persistence (`persist::persist_*`,
@@ -761,6 +863,57 @@ impl SearchIndexState {
             .lock()
             .map(|guard| guard.clone())
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod revision_tests {
+    use super::SearchIndexState;
+
+    /// myne-md/myne#81: the flush is worth nothing without this. A vault nobody
+    /// touched must report clean (so the timer writes nothing), every mutation must
+    /// dirty it, and a FAILED write must leave it dirty rather than pretending the
+    /// work landed.
+    #[test]
+    fn the_index_is_clean_only_after_its_revision_was_persisted() {
+        let state = SearchIndexState::default();
+        // A fresh index has nothing to write.
+        assert!(state.is_clean());
+
+        state.upsert("a", "Alpha", "body");
+        assert!(!state.is_clean());
+        let after_upsert = state.revision();
+        assert!(after_upsert > 0);
+
+        // The write records the revision it covered.
+        state.mark_persisted(after_upsert);
+        assert!(state.is_clean());
+
+        // Every mutator dirties it, including the attachment ones, because all
+        // four change what the snapshot would contain.
+        state.remove("a");
+        assert!(!state.is_clean());
+        state.mark_persisted(state.revision());
+        state.set_note_attachments("a", &[("att1".into(), "T".into(), "b".into())]);
+        assert!(!state.is_clean());
+        state.mark_persisted(state.revision());
+        state.remove_note_and_attachments("a");
+        assert!(!state.is_clean());
+
+        // A mutation that lands during a write leaves the newer revision marked
+        // clean-relative-to-the-OLDER one: the next flush still runs.
+        let covered = state.revision();
+        state.upsert("b", "Beta", "body");
+        state.mark_persisted(covered);
+        assert!(!state.is_clean());
+        state.mark_persisted(state.revision());
+        assert!(state.is_clean());
+
+        // The load path's `replace` is a mutation too: a hydrated index is
+        // content relative to what is on disk, so a session that only reads must
+        // still write the reconcile out (myne-md/myne#81).
+        state.replace(crate::search::InvertedIndex::default());
+        assert!(!state.is_clean());
     }
 }
 

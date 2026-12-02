@@ -212,6 +212,6 @@ describe("loadExistingIdentity", () => {
     expect(set.has(noteIdentityKey("Work/", "Alpha"))).toBe(true);
     // trashed + template are excluded.
     expect(set.size).toBe(1);
-    expect(loadNoteBatch).toHaveBeenCalledWith(["u1", "u2", "u3"]);
+    expect(loadNoteBatch).toHaveBeenCalledWith(["u1", "u2", "u3"], "import.existing-identity");
   });
 });

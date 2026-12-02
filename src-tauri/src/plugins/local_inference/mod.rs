@@ -117,7 +117,7 @@ const LOCAL_INFERENCE_CAPABILITY: &str = r#"{
   "identifier": "local-inference",
   "description": "On-device AI inference commands (infer) for the main window; no core/fs/dialog/clipboard. This grant confers no network capability, but that is a property of the ACL entry, not of the AI path: since decisions.md 2026-08-09 the path may open a socket to a user-named provider, and since myne-md/myne#805 it may also fetch a model on explicit user action from the compiled-in origin downloads.myne.md (no note content, digest-verified before registration; decisions/ai/0627, threat-model TB14).",
   "windows": ["main"],
-  "permissions": ["local-inference:allow-infer", "local-inference:allow-infer-ambient", "local-inference:allow-infer-batch", "local-inference:allow-chat-stop", "local-inference:allow-transcribe", "local-inference:allow-read-transcript", "local-inference:allow-suggest-tags", "local-inference:allow-tag-model-available", "local-inference:allow-set-model-path", "local-inference:allow-get-model-path", "local-inference:allow-ai-capability-report", "local-inference:allow-get-ai-endpoint", "local-inference:allow-set-ai-endpoint", "local-inference:allow-list-provider-models", "local-inference:allow-download-model", "local-inference:allow-cancel-model-download", "local-inference:allow-remove-model", "local-inference:allow-seed-memory-status", "local-inference:allow-seed-memory-payload", "local-inference:allow-seed-memory-generate", "local-inference:allow-seed-memory-cancel"]
+  "permissions": ["local-inference:allow-infer", "local-inference:allow-infer-ambient", "local-inference:allow-infer-batch", "local-inference:allow-chat-stop", "local-inference:allow-transcribe", "local-inference:allow-read-transcript", "local-inference:allow-suggest-tags", "local-inference:allow-set-model-path", "local-inference:allow-get-model-path", "local-inference:allow-ai-capability-report", "local-inference:allow-get-ai-endpoint", "local-inference:allow-set-ai-endpoint", "local-inference:allow-list-provider-models", "local-inference:allow-download-model", "local-inference:allow-cancel-model-download", "local-inference:allow-remove-model", "local-inference:allow-seed-memory-status", "local-inference:allow-seed-memory-payload", "local-inference:allow-seed-memory-generate", "local-inference:allow-seed-memory-cancel"]
 }"#;
 
 /// Best-effort teardown of the plugin's vault-derived RAM state on lock
@@ -147,6 +147,21 @@ pub fn teardown_on_lock<R: Runtime>(app: &tauri::AppHandle<R>) {
     // and the spell dictionary.
     if let Some(state) = app.try_state::<state::LocalInferenceState>() {
         state.invalidate();
+        // myne-md/myne#81: the MODELS, not only the provider snapshot. This used
+        // to be the one teardown that left them resident: locking the vault or
+        // turning automatic tagging off kept roughly 870 MB of tag model alive
+        // until the process exited, which is half of the memory complaint that
+        // opened the issue.
+        //
+        // OFF THE LOCK PATH: dropping a model takes the engine's compute lock, whose
+        // holder can be a full generation, and this body runs inside the vault-lock
+        // command. Waiting would let a generation postpone the lock itself.
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Some(state) = app.try_state::<state::LocalInferenceState>() {
+                state.invalidate_all_models();
+            }
+        });
     }
 }
 
@@ -166,7 +181,6 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::transcribe,
             commands::read_transcript,
             commands::suggest_tags,
-            commands::tag_model_available,
             commands::set_model_path,
             commands::get_model_path,
             commands::ai_capability_report,

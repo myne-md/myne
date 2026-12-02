@@ -23,7 +23,7 @@ import { isNoteAiExcluded } from "../../lib/aiExcludedFolders";
 import { rankTagCandidates, type TagSuggestion } from "./tagRanker";
 
 /** Max notes-body characters fed to the tag prompt (a token proxy budget). */
-export const TAG_PROMPT_BODY_CHARS = 2000;
+export const TAG_PROMPT_BODY_CHARS = 700;
 
 /** Max tags offered to the model as reusable vocabulary (myne-md/myne#908 item
  *  8). A hint list is context, not a taxonomy dump: a 0.5B model given a hundred

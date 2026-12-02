@@ -31,8 +31,12 @@ const MIN_PIN_LEN = 6;
 import { AttachmentOcrBlock } from "../../components";
 import { AiConsentScreen } from "../../components";
 import { MemorySection } from "./MemorySection";
-import { applyTheme } from "../../formfactor/theme";
-import type { ThemeName } from "../../formfactor/PlatformContext";
+import {
+  THEME_STORAGE_KEY,
+  applyThemeChoice,
+  themeChoiceOf,
+  type ThemeChoice,
+} from "../../formfactor/theme";
 import { HAS_TAURI } from "../../lib/app-window";
 import { isRtl } from "../../lib/util";
 import { changePassword } from "../../lib/vault-change-password";
@@ -117,18 +121,17 @@ import { FieldLabel, SectionLabel } from "@myne/field-label";
  * Settings sheet — the wired counterpart to the static workspace `11 · Settings`
  * + `settings/` ST screens, rendered as a bottom <Sheet> over the editor.
  *
- * Theme (System/Light/Dark/AMOLED) is a UI-only preference: `applyTheme()` flips
- * the `data-theme` attribute and the choice persists to localStorage (NOT a
- * backend pref). Change-password + Delete-vault + Lock are the real wired
- * actions. All three password fields are component-local and wiped on every exit
- * path + on unmount per the secret-handling discipline.
+ * Theme (System/Light/Dark/AMOLED) is a VAULT preference — `vault.prefs.theme`,
+ * `null` meaning system — painted onto the `data-theme` attribute. The device
+ * also keeps a copy under {@link THEME_STORAGE_KEY}, but that copy exists only so
+ * the boot path can paint before the vault is open: the unlock stage rewrites it
+ * from the preference, so the preference is the source and the cache is the
+ * mirror. Change-password + Delete-vault + Lock are the real wired actions. All
+ * three password fields are component-local and wiped on every exit path + on
+ * unmount per the secret-handling discipline.
  */
 
-// ── Theme preference (UI-only, localStorage-persisted) ───────────────────────
-
-type ThemeChoice = "system" | ThemeName;
-
-export const THEME_STORAGE_KEY = "myne.theme";
+// ── Theme preference (vault-backed, with a device cache for the boot paint) ──
 
 const THEME_CHOICES: { key: ThemeChoice; labelKey: string }[] = [
   { key: "system", labelKey: "settings.appearance.theme.system" },
@@ -139,15 +142,6 @@ const THEME_CHOICES: { key: ThemeChoice; labelKey: string }[] = [
 
 function isThemeChoice(v: string | null): v is ThemeChoice {
   return v === "system" || v === "light" || v === "dark" || v === "amoled";
-}
-
-function applyThemeChoice(choice: ThemeChoice): void {
-  if (choice === "system") {
-    // Bare :root default — follow the OS via prefers-color-scheme.
-    document.documentElement.removeAttribute("data-theme");
-  } else {
-    applyTheme(choice);
-  }
 }
 
 /** Read the persisted theme choice (default "system") and apply it. Called on
@@ -1619,6 +1613,8 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
   const { t, i18n } = useTranslation();
   const { biometric, isAndroid } = usePlatform();
   const [panel, setPanel] = useState<Panel>(initialPanel ?? "root");
+  // The boot cache is what the pre-unlock paint had, so it is the initial value;
+  // the effect beside `eff` below replaces it with the vault's answer.
   const [choice, setChoice] = useState<ThemeChoice>(() => readStoredChoice());
   const [toast, setToast] = useState<string | null>(null);
   // Phase-2 sync (MYND-459): honest enrollment status for the Sync section, plus
@@ -1745,6 +1741,16 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
   const hiddenHomeTiles = useHiddenHomeTiles();
   const [draft, setDraft] = useState<Partial<PrefsView>>({});
   const eff: PrefsView = { ...prefs, ...draft };
+
+  // The vault preference is the source of the selected row, and the boot cache is
+  // only its mirror. Without this, a phone whose cache disagreed with the vault
+  // (a restore, a second device, a cleared site store) opened Settings showing a
+  // choice the vault does not hold — and picking the row again would have
+  // written that stale value over the real one.
+  const vaultThemeChoice = themeChoiceOf(eff.theme);
+  useEffect(() => {
+    setChoice(vaultThemeChoice);
+  }, [vaultThemeChoice]);
   // Whether the editor on this device can underline anything at all
   // (myne-md/myne#880). Read once per render so the row's gate and its helper
   // sentence cannot disagree; the predicate's own module says why.

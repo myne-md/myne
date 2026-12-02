@@ -119,7 +119,7 @@ describe("resumeRun", () => {
       {
         view: VIEW,
         proposal: { edits: [], newNotes: [], summary: "" },
-        end: { kind: "awaitingScope", folder: "Personal", reason: "needs it" },
+        end: { kind: "awaitingScope", request: { kind: "folder", folder: "Personal" }, reason: "needs it" },
         iterations: 2,
         notesRead: 1,
         charsOffDevice: null,

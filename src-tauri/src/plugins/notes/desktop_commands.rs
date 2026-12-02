@@ -29,6 +29,7 @@ use crate::export_naming::{
 };
 use crate::io_failure_kind::from_io_error_kind;
 use crate::paths;
+use crate::plugins::export_guard::{guard_destination, guarded_roots};
 use crate::search::SearchIndexState;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -113,6 +114,7 @@ pub async fn note_export_as_markdown<R: Runtime>(
         note_id,
         PathBuf::from(target_path),
         overwrite,
+        guarded_roots(&app),
     )
     .await
 }
@@ -127,6 +129,7 @@ pub(crate) async fn note_export_with_dir(
     note_id: String,
     target_path: PathBuf,
     overwrite: bool,
+    guarded: Vec<Result<PathBuf, ()>>,
 ) -> Result<(), NoteExportError> {
     // Strict-parse FIRST — before any path concatenation or fs touch.
     // Sub-cause emits to `tracing::debug!(stage = ?cause)`; IPC sees only
@@ -165,15 +168,17 @@ pub(crate) async fn note_export_with_dir(
     // crosses IPC.
     let started = Instant::now();
     let join_result = tokio::task::spawn_blocking(move || -> Result<(), NoteExportError> {
-        // Destination validation per the backup precedent
-        // (`backup::commands::export_phase_one`): parent must exist and
-        // be a directory. The OS save dialog normally guarantees this;
-        // it fires when the directory vanished between confirm and write.
-        if !paths::parent_dir_ok(&target_path) {
+        // Destination validation: the parent must exist and be a directory
+        // (the OS save dialog normally guarantees it, and this fires when the
+        // directory vanished between confirm and write) AND the path must not
+        // resolve inside the app's own data, log or config tree. The containment
+        // predicate carries both arms, so there is one answer per destination
+        // rather than a usable/unusable split the second arm could contradict.
+        if let Err(refusal) = guard_destination(&target_path, &guarded) {
             tracing::error!(
                 stage = "dest_check",
-                error_kind = "InvalidDestination",
-                "note_export destination parent missing or not a directory"
+                error_kind = ?refusal,
+                "note_export destination refused"
             );
             return Err(NoteExportError::InvalidDestination);
         }
@@ -315,13 +320,21 @@ pub(crate) async fn note_export_with_dir(
 /// with the existing target untouched; `overwrite=true` (the OS dialog's
 /// "Replace") replaces.
 #[tauri::command]
-pub async fn note_export_html(
+pub async fn note_export_html<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, VaultRuntimeState>,
     html: String,
     target_path: String,
     overwrite: bool,
 ) -> Result<(), NoteExportError> {
-    note_export_text_to_path(state.inner(), html, PathBuf::from(target_path), overwrite).await
+    note_export_text_to_path(
+        state.inner(),
+        html,
+        PathBuf::from(target_path),
+        overwrite,
+        guarded_roots(&app),
+    )
+    .await
 }
 
 /// Inner — pure-and-testable helper of [`note_export_html`]. Writes an
@@ -334,6 +347,7 @@ pub(crate) async fn note_export_text_to_path(
     document: String,
     target_path: PathBuf,
     overwrite: bool,
+    guarded: Vec<Result<PathBuf, ()>>,
 ) -> Result<(), NoteExportError> {
     // Slot gate: export is an unlocked-session operation. The HTML body
     // was composed from a decrypted note, so a locked slot means a
@@ -355,11 +369,11 @@ pub(crate) async fn note_export_text_to_path(
     let document = Zeroizing::new(document);
     let started = Instant::now();
     let join_result = tokio::task::spawn_blocking(move || -> Result<(), NoteExportError> {
-        if !paths::parent_dir_ok(&target_path) {
+        if let Err(refusal) = guard_destination(&target_path, &guarded) {
             tracing::error!(
                 stage = "dest_check",
-                error_kind = "InvalidDestination",
-                "note_export_html destination parent missing or not a directory"
+                error_kind = ?refusal,
+                "note_export_html destination refused"
             );
             return Err(NoteExportError::InvalidDestination);
         }
@@ -489,6 +503,7 @@ pub async fn note_export_attachments<R: Runtime>(
         PathBuf::from(target_dir),
         note_filename,
         overwrite,
+        guarded_roots(&app),
     )
     .await
 }
@@ -515,6 +530,7 @@ pub(crate) async fn note_export_attachments_with_root(
     target_dir: PathBuf,
     note_filename: String,
     overwrite: bool,
+    guarded: Vec<Result<PathBuf, ()>>,
 ) -> Result<usize, NoteExportAttachmentsError> {
     // Strict-parse FIRST — before any path concatenation or fs touch
     // (same discipline as `note_export_with_dir`).
@@ -563,13 +579,25 @@ pub(crate) async fn note_export_attachments_with_root(
     let started = Instant::now();
     let join_result =
         tokio::task::spawn_blocking(move || -> Result<usize, NoteExportAttachmentsError> {
-            // (1) Destination validation — the directory the OS dialog
-            //     produced must still exist.
+            // (1) Destination validation, and it is TWO questions rather than
+            //     one. The directory must still exist, because these exporters
+            //     write INTO it and never create it, and the containment
+            //     predicate answers a different question (whose parent is it
+            //     inside), so it accepts a directory that does not exist yet the
+            //     way the vault-tree export does. Keep both arms.
             if !target_dir.is_dir() {
                 tracing::error!(
                     stage = "dest_check",
                     error_kind = "InvalidDestination",
                     "note_export_attachments destination missing or not a directory"
+                );
+                return Err(NoteExportAttachmentsError::InvalidDestination);
+            }
+            if let Err(refusal) = guard_destination(&target_dir, &guarded) {
+                tracing::error!(
+                    stage = "dest_check",
+                    error_kind = ?refusal,
+                    "note_export_attachments destination refused"
                 );
                 return Err(NoteExportAttachmentsError::InvalidDestination);
             }
@@ -938,6 +966,7 @@ pub async fn note_export_html_attachments<R: Runtime>(
         PathBuf::from(target_dir),
         note_filename,
         overwrite,
+        guarded_roots(&app),
     )
     .await
 }
@@ -992,6 +1021,11 @@ fn html_referenced_attachment_ids(html: &str) -> Vec<String> {
 /// Takes the vault root + destination directly so tests exercise the
 /// full pipeline under a `ScopedTempDir` without a Tauri runtime
 /// (mirror of [`note_export_attachments_with_root`]).
+// Eight arguments because the eighth is the destination roster: the guard is a
+// parameter of the WRITE rather than a check above it, and threading the whole
+// export request through a struct to satisfy a lint would hide the one argument
+// that decides where plaintext may land.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn note_export_html_attachments_with_root(
     vault_root: PathBuf,
     state: &VaultRuntimeState,
@@ -1000,6 +1034,7 @@ pub(crate) async fn note_export_html_attachments_with_root(
     target_dir: PathBuf,
     note_filename: String,
     overwrite: bool,
+    guarded: Vec<Result<PathBuf, ()>>,
 ) -> Result<usize, NoteExportAttachmentsError> {
     let note_id = NoteId::parse(&note_id).map_err(|cause| {
         tracing::debug!(stage = ?cause, "note_export_html_attachments note_id strict-parse failed");
@@ -1043,12 +1078,22 @@ pub(crate) async fn note_export_html_attachments_with_root(
     let started = Instant::now();
     let join_result =
         tokio::task::spawn_blocking(move || -> Result<usize, NoteExportAttachmentsError> {
-            // (1) Destination validation.
+            // (1) Destination validation, both questions: the directory must
+            //     exist (these exporters write into it, never create it) and it
+            //     must not resolve inside the app's own data, log or config tree.
             if !target_dir.is_dir() {
                 tracing::error!(
                     stage = "dest_check",
                     error_kind = "InvalidDestination",
                     "note_export_html_attachments destination missing or not a directory"
+                );
+                return Err(NoteExportAttachmentsError::InvalidDestination);
+            }
+            if let Err(refusal) = guard_destination(&target_dir, &guarded) {
+                tracing::error!(
+                    stage = "dest_check",
+                    error_kind = ?refusal,
+                    "note_export_html_attachments destination refused"
                 );
                 return Err(NoteExportAttachmentsError::InvalidDestination);
             }
@@ -4826,6 +4871,129 @@ mod tests {
         (scratch, notes_dir, state, note_id_str)
     }
 
+    // ---- containment: a destination inside the app's own tree -----------
+    //
+    // The hazard TB3 records: `target_path` comes from the WebView, so a page
+    // that skipped the save dialog could name `vault.meta` or the diagnostic log
+    // and have note plaintext replace it. Each writer refuses, and the proof that
+    // matters is that the destination does not exist afterwards.
+
+    /// `vaults/<id>/vault.meta` under a scratch root, plus that root as the ONLY
+    /// guarded store, which is the shape the host passes in for the real three.
+    fn a_guarded_vault_meta() -> (ScopedTempDir, PathBuf, Vec<Result<PathBuf, ()>>) {
+        let guarded = ScopedTempDir::new("guarded-export").unwrap();
+        let target = guarded.path().join("vaults").join("v").join("vault.meta");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        let roots: Vec<Result<PathBuf, ()>> = vec![Ok(guarded.path().to_path_buf())];
+        (guarded, target, roots)
+    }
+
+    #[test]
+    fn note_export_refuses_a_destination_inside_a_guarded_root() {
+        rt().block_on(async {
+            let (_scratch, notes_dir, state, note_id_str) = export_fixture().await;
+            let (_guarded, target, roots) = a_guarded_vault_meta();
+
+            let err =
+                note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), true, roots)
+                    .await
+                    .expect_err("a destination inside a guarded root must be refused");
+
+            assert!(matches!(err, NoteExportError::InvalidDestination));
+            assert!(
+                !target.exists(),
+                "the refused destination must not be created"
+            );
+        });
+    }
+
+    #[test]
+    fn html_export_refuses_a_destination_inside_a_guarded_root() {
+        rt().block_on(async {
+            let (_scratch, _notes_dir, state, _note_id) = export_fixture().await;
+            let (_guarded, target, roots) = a_guarded_vault_meta();
+
+            let err = note_export_text_to_path(
+                &state,
+                "<p>x</p>".to_string(),
+                target.clone(),
+                true,
+                roots,
+            )
+            .await
+            .expect_err("a destination inside a guarded root must be refused");
+
+            assert!(matches!(err, NoteExportError::InvalidDestination));
+            assert!(
+                !target.exists(),
+                "the refused destination must not be created"
+            );
+        });
+    }
+
+    #[test]
+    fn attachment_export_refuses_a_directory_inside_a_guarded_root() {
+        rt().block_on(async {
+            let (scratch, _notes_dir, state, note_id_str) = export_fixture().await;
+            let (_guarded, target, roots) = a_guarded_vault_meta();
+            let dir = target.parent().unwrap().to_path_buf();
+
+            let err = note_export_attachments_with_root(
+                scratch.path().to_path_buf(),
+                &state,
+                note_id_str,
+                dir.clone(),
+                "note.md".to_string(),
+                true,
+                roots,
+            )
+            .await
+            .expect_err("a directory inside a guarded root must be refused");
+
+            assert!(matches!(
+                err,
+                NoteExportAttachmentsError::InvalidDestination
+            ));
+            assert_eq!(
+                std::fs::read_dir(&dir).unwrap().count(),
+                0,
+                "the refused export wrote nothing into the guarded directory"
+            );
+        });
+    }
+
+    #[test]
+    fn html_attachment_export_refuses_a_directory_inside_a_guarded_root() {
+        rt().block_on(async {
+            let (scratch, _notes_dir, state, note_id_str) = export_fixture().await;
+            let (_guarded, target, roots) = a_guarded_vault_meta();
+            let dir = target.parent().unwrap().to_path_buf();
+
+            let err = note_export_html_attachments_with_root(
+                scratch.path().to_path_buf(),
+                &state,
+                note_id_str,
+                "<p>x</p>".to_string(),
+                dir.clone(),
+                "note.html".to_string(),
+                true,
+                roots,
+            )
+            .await
+            .expect_err("a directory inside a guarded root must be refused");
+
+            assert!(matches!(
+                err,
+                NoteExportAttachmentsError::InvalidDestination
+            ));
+            assert_eq!(
+                std::fs::read_dir(&dir).unwrap().count(),
+                0,
+                "the refused export wrote nothing into the guarded directory"
+            );
+        });
+    }
+
     // ---- happy path: verbatim byte identity -----------------------------
 
     #[test]
@@ -4836,9 +5004,16 @@ mod tests {
             // arm of the overwrite matrix rides the happy path).
             let target = scratch.path().join("exported.md");
 
-            note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), false)
-                .await
-                .expect("export to an absent target must succeed");
+            note_export_with_dir(
+                notes_dir,
+                &state,
+                note_id_str,
+                target.clone(),
+                false,
+                vec![],
+            )
+            .await
+            .expect("export to an absent target must succeed");
 
             let on_disk = std::fs::read(&target).unwrap();
             assert_eq!(
@@ -4873,8 +5048,15 @@ mod tests {
             let target = scratch.path().join("exported.md");
             std::fs::write(&target, b"sentinel: pre-existing bytes").unwrap();
 
-            let result =
-                note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), false).await;
+            let result = note_export_with_dir(
+                notes_dir,
+                &state,
+                note_id_str,
+                target.clone(),
+                false,
+                vec![],
+            )
+            .await;
             assert!(matches!(result, Err(NoteExportError::TargetAlreadyExists)));
 
             // Target untouched (replace=false rejects BEFORE creating
@@ -4894,7 +5076,7 @@ mod tests {
             let target = scratch.path().join("exported.md");
             std::fs::write(&target, b"sentinel: pre-existing bytes").unwrap();
 
-            note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), true)
+            note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), true, vec![])
                 .await
                 .expect("export with overwrite=true must replace");
             assert_eq!(
@@ -4926,6 +5108,7 @@ mod tests {
                 note_id_str.clone(),
                 target.clone(),
                 false,
+                vec![],
             )
             .await
             .expect("export must succeed");
@@ -4937,7 +5120,7 @@ mod tests {
 
             // overwrite=true over the existing target: user file STILL
             // untouched.
-            note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), true)
+            note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), true, vec![])
                 .await
                 .expect("export with overwrite=true must succeed");
             assert_eq!(
@@ -4964,6 +5147,7 @@ mod tests {
                 "01970e83-4f2f-7000-8000-000000000000".to_string(),
                 target.clone(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(result, Err(NoteExportError::VaultNotUnlocked)));
@@ -4991,6 +5175,7 @@ mod tests {
                 "01970e83-4f2f-7000-8000-000000000000".to_string(),
                 target.clone(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(result, Err(NoteExportError::VaultNotUnlocked)));
@@ -5015,6 +5200,7 @@ mod tests {
                 "not-a-note-id".to_string(),
                 target.clone(),
                 true,
+                vec![],
             )
             .await;
             assert!(matches!(result, Err(NoteExportError::InvalidNoteId)));
@@ -5031,8 +5217,15 @@ mod tests {
             let (scratch, notes_dir, state, note_id_str) = export_fixture().await;
             let target = scratch.path().join("no-such-dir").join("exported.md");
 
-            let result =
-                note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), false).await;
+            let result = note_export_with_dir(
+                notes_dir,
+                &state,
+                note_id_str,
+                target.clone(),
+                false,
+                vec![],
+            )
+            .await;
             assert!(matches!(result, Err(NoteExportError::InvalidDestination)));
             assert!(!target.exists());
         });
@@ -5046,7 +5239,8 @@ mod tests {
             std::fs::write(&not_a_dir, b"regular file").unwrap();
             let target = not_a_dir.join("exported.md");
 
-            let result = note_export_with_dir(notes_dir, &state, note_id_str, target, false).await;
+            let result =
+                note_export_with_dir(notes_dir, &state, note_id_str, target, false, vec![]).await;
             assert!(matches!(result, Err(NoteExportError::InvalidDestination)));
         });
     }
@@ -5065,6 +5259,7 @@ mod tests {
                 "01970e83-4f2f-7000-8000-000000000000".to_string(),
                 target.clone(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(result, Err(NoteExportError::NoteNotFound)));
@@ -5111,6 +5306,7 @@ mod tests {
                 note_id.to_string(),
                 target.clone(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(
@@ -5138,8 +5334,15 @@ mod tests {
             std::fs::write(&blob_path, &blob).unwrap();
             let target = scratch.path().join("exported.md");
 
-            let result =
-                note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), false).await;
+            let result = note_export_with_dir(
+                notes_dir,
+                &state,
+                note_id_str,
+                target.clone(),
+                false,
+                vec![],
+            )
+            .await;
             assert!(matches!(result, Err(NoteExportError::CannotDecrypt)));
             assert!(!target.exists());
         });
@@ -5164,8 +5367,15 @@ mod tests {
             std::fs::set_permissions(&ro_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
             let target = ro_dir.join("exported.md");
 
-            let result =
-                note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), false).await;
+            let result = note_export_with_dir(
+                notes_dir,
+                &state,
+                note_id_str,
+                target.clone(),
+                false,
+                vec![],
+            )
+            .await;
 
             // Restore perms BEFORE asserting so ScopedTempDir cleanup works
             // even if an assert fails.
@@ -5212,9 +5422,16 @@ mod tests {
             let (scratch, notes_dir, state, note_id_str) = export_fixture().await;
             let target = scratch.path().join("exported.md");
 
-            note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), false)
-                .await
-                .expect("export must succeed");
+            note_export_with_dir(
+                notes_dir,
+                &state,
+                note_id_str,
+                target.clone(),
+                false,
+                vec![],
+            )
+            .await
+            .expect("export must succeed");
 
             // ±5 s tolerance for coarse-mtime filesystems (FAT's 2 s
             // granularity etc.); `set_modified` itself is exact.
@@ -5254,9 +5471,16 @@ mod tests {
             .unwrap();
             let target = scratch.path().join("exported.md");
 
-            note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), false)
-                .await
-                .unwrap();
+            note_export_with_dir(
+                notes_dir,
+                &state,
+                note_id_str,
+                target.clone(),
+                false,
+                vec![],
+            )
+            .await
+            .unwrap();
 
             let mtime = mtime_epoch_secs(&target);
             assert!(
@@ -5293,9 +5517,16 @@ mod tests {
             .unwrap();
             let target = scratch.path().join("exported.md");
 
-            note_export_with_dir(notes_dir, &state, note_id_str, target.clone(), false)
-                .await
-                .unwrap();
+            note_export_with_dir(
+                notes_dir,
+                &state,
+                note_id_str,
+                target.clone(),
+                false,
+                vec![],
+            )
+            .await
+            .unwrap();
 
             let mtime = mtime_epoch_secs(&target);
             assert!(
@@ -5438,7 +5669,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 false,
-            )
+            vec![])
             .await
             .expect("attachments-included export must succeed");
             assert_eq!(count, 2);
@@ -5518,6 +5749,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await
             .unwrap();
@@ -5572,6 +5804,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await
             .expect("export with a .tmp-shaped attachment name must succeed");
@@ -5615,6 +5848,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await
             .unwrap();
@@ -5655,7 +5889,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 false,
-            )
+            vec![])
             .await
             .unwrap();
 
@@ -5700,6 +5934,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(
@@ -5742,6 +5977,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(
@@ -5780,6 +6016,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(
@@ -5819,6 +6056,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(
@@ -5862,6 +6100,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 true,
+                vec![],
             )
             .await
             .expect("overwrite=true must replace the note file");
@@ -5905,6 +6144,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await
             .unwrap();
@@ -5935,6 +6175,7 @@ mod tests {
                 scratch.path().join("out"),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(
@@ -5956,6 +6197,7 @@ mod tests {
                 scratch.path().join("no-such-dir"),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await;
             // InvalidNoteId, NOT InvalidDestination — the parse runs first.
@@ -5979,6 +6221,7 @@ mod tests {
                     out.clone(),
                     bad.to_string(),
                     false,
+                    vec![],
                 )
                 .await;
                 assert!(
@@ -6011,6 +6254,7 @@ mod tests {
                 scratch.path().join("no-such-dir"),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(
@@ -6032,6 +6276,7 @@ mod tests {
                 out.clone(),
                 "note.md".to_string(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(
@@ -6106,7 +6351,7 @@ mod tests {
             let dest = out.join("doc.html");
             let document = "<!DOCTYPE html>\n<html><body><p>x</p></body></html>\n";
 
-            note_export_text_to_path(&state, document.to_string(), dest.clone(), false)
+            note_export_text_to_path(&state, document.to_string(), dest.clone(), false, vec![])
                 .await
                 .expect("html write must succeed under an unlocked slot");
 
@@ -6115,16 +6360,27 @@ mod tests {
             assert_eq!(dir_names(&out), vec!["doc.html"]);
 
             // overwrite=false against an existing target rejects, untouched.
-            let again =
-                note_export_text_to_path(&state, "REPLACEMENT".to_string(), dest.clone(), false)
-                    .await;
+            let again = note_export_text_to_path(
+                &state,
+                "REPLACEMENT".to_string(),
+                dest.clone(),
+                false,
+                vec![],
+            )
+            .await;
             assert!(matches!(again, Err(NoteExportError::TargetAlreadyExists)));
             assert_eq!(std::fs::read(&dest).unwrap(), document.as_bytes());
 
             // overwrite=true replaces.
-            note_export_text_to_path(&state, "REPLACEMENT".to_string(), dest.clone(), true)
-                .await
-                .unwrap();
+            note_export_text_to_path(
+                &state,
+                "REPLACEMENT".to_string(),
+                dest.clone(),
+                true,
+                vec![],
+            )
+            .await
+            .unwrap();
             assert_eq!(std::fs::read(&dest).unwrap(), b"REPLACEMENT");
         });
     }
@@ -6140,6 +6396,7 @@ mod tests {
                 "<html></html>".to_string(),
                 scratch.path().join("out").join("x.html"),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(res, Err(NoteExportError::VaultNotUnlocked)));
@@ -6183,6 +6440,7 @@ mod tests {
                 out.clone(),
                 "page.html".to_string(),
                 false,
+                vec![],
             )
             .await
             .expect("html attachments export must succeed");
@@ -6230,6 +6488,7 @@ mod tests {
                 out.clone(),
                 "page.html".to_string(),
                 false,
+                vec![],
             )
             .await
             .unwrap();
@@ -6267,6 +6526,7 @@ mod tests {
                 vault_root.join("out"),
                 "../escape.html".to_string(),
                 false,
+                vec![],
             )
             .await;
             assert!(matches!(
