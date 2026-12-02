@@ -150,6 +150,9 @@ describeE2E("sc1 the escape is keyboard-reachable and consented (myne#482)", () 
         effective: false,
         // This lane runs on Linux, which has no client-requestable exclusion, so
         // the flag is false here and the Privacy row is omitted on this host.
+        // Every assertion in this file carries it: the view is compared with
+        // `toEqual`, and an added field is a mismatch even when the value under
+        // test is unchanged.
         supported: false,
       });
       expect(fileOnDisk(app.appConfigDir)).toBeNull();
@@ -262,6 +265,7 @@ describeE2E("sc2 the override survives a restart (myne#482)", () => {
           disabled: true,
           via_flag: false,
           effective: true,
+          supported: false,
         });
 
         expect(
@@ -282,6 +286,7 @@ describeE2E("sc2 the override survives a restart (myne#482)", () => {
           disabled: false,
           via_flag: false,
           effective: false,
+          supported: false,
         });
       },
     );
@@ -306,6 +311,7 @@ describeE2E("sc3 the process flag is reported apart from the file (myne#482)", (
           disabled: false,
           via_flag: true,
           effective: true,
+          supported: false,
         });
 
         // The dialog says so, so the offer is not misread as "protection is on",
@@ -328,7 +334,12 @@ describeE2E("sc3 the process flag is reported apart from the file (myne#482)", (
         // nothing about this one. The failure this rules out is a control that
         // reports success and leaves the window exactly as capturable.
         const after = (await ipcOk(s, SET, { disabled: false })) as OverrideView;
-        expect(after).toEqual({ disabled: false, via_flag: true, effective: true });
+        expect(after).toEqual({
+          disabled: false,
+          via_flag: true,
+          effective: true,
+          supported: false,
+        });
         expect(fileOnDisk(app.appConfigDir)).toEqual({ disabled: false });
       },
     );
@@ -364,6 +375,7 @@ describeE2E("sc4 a flag-launched run honours what the file already said (myne#48
           disabled: true,
           via_flag: true,
           effective: true,
+          supported: false,
         });
         expect(
           await (await s.byTestId(TRIGGER)).attribute("data-override"),
