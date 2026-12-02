@@ -39,7 +39,6 @@ import { usePlatform } from "../../formfactor/PlatformContext";
 import { ioBanner } from "../../lib/io-banner";
 import {
   UNLOCK_NON_DISTINGUISHING_BANNER,
-  LOST_BOTH_SECRETS_SENTENCE,
   MEMBER_VAULT_REMOVAL_DISCLOSURE,
 } from "../../lib/load-bearing-copy";
 import type { SuspicionReason } from "../../lib/stage";
@@ -235,6 +234,8 @@ function PasswordInput({
   numeric = false,
   ariaLabel,
   testId = "unlock-password",
+  id,
+  describedBy,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -243,6 +244,8 @@ function PasswordInput({
   numeric?: boolean;
   ariaLabel?: string;
   testId?: string;
+  id?: string;
+  describedBy?: string;
 }) {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(true);
@@ -278,6 +281,8 @@ function PasswordInput({
         spellCheck={false}
         inputMode={numeric ? "numeric" : undefined}
         aria-label={ariaLabel ?? t("unlock.passwordLabel")}
+        aria-describedby={describedBy}
+        id={id}
         data-testid={testId}
         style={{
           flex: 1,
@@ -790,7 +795,7 @@ export function UnlockFlow(props: UnlockFlowProps) {
         <>
           <div style={{ marginTop: showSuspicion && suspicion ? 18 : 30, width: "100%" }}>
             {memberMode === null || memberMode === "none" ? null : (
-              <FieldLabel>
+              <FieldLabel id="unlock-member-label" htmlFor="unlock-member-field">
                 {memberMode === "pin"
                   ? t("unlock.memberPinLabel")
                   : t("unlock.memberPasswordLabel")}
@@ -817,6 +822,8 @@ export function UnlockFlow(props: UnlockFlowProps) {
                 onSubmit={handleMemberUnlock}
                 error={memberError}
                 numeric={memberMode === "pin"}
+                id="unlock-member-field"
+                describedBy={memberError ? "unlock-member-error" : undefined}
                 ariaLabel={
                   memberMode === "pin" ? t("unlock.memberPinLabel") : t("unlock.memberPasswordLabel")
                 }
@@ -824,7 +831,11 @@ export function UnlockFlow(props: UnlockFlowProps) {
               />
             )}
             {memberError && (
-              <div data-testid="unlock-member-error" style={{ marginTop: "var(--space-2)" }}>
+              <div
+                id="unlock-member-error"
+                data-testid="unlock-member-error"
+                style={{ marginTop: "var(--space-2)" }}
+              >
                 <Banner kind="danger">{t("unlock.memberPasswordError")}</Banner>
               </div>
             )}
@@ -903,10 +914,12 @@ export function UnlockFlow(props: UnlockFlowProps) {
       ) : pinMode && qu?.available ? (
         <>
           <div style={{ marginTop: showSuspicion && suspicion ? 18 : 30, width: "100%" }}>
-            <FieldLabel>{t("unlock.quickUnlock.pinPlaceholder")}</FieldLabel>
-            <PasswordInput value={pin} onChange={setPinValue} onSubmit={handlePinUnlock} error={!!pinErr} numeric ariaLabel={t("unlock.quickUnlock.pinPlaceholder")} testId="unlock-pin" />
+            <FieldLabel id="unlock-pin-label" htmlFor="unlock-pin-field">
+              {t("unlock.quickUnlock.pinPlaceholder")}
+            </FieldLabel>
+            <PasswordInput value={pin} onChange={setPinValue} onSubmit={handlePinUnlock} error={!!pinErr} numeric id="unlock-pin-field" describedBy={pinErr ? "unlock-pin-error" : undefined} ariaLabel={t("unlock.quickUnlock.pinPlaceholder")} testId="unlock-pin" />
             {pinErr && (
-              <div data-testid="unlock-pin-error" style={{ marginTop: 10 }}>
+              <div id="unlock-pin-error" data-testid="unlock-pin-error" style={{ marginTop: 10 }}>
                 <Banner kind="danger">{pinErr}</Banner>
               </div>
             )}
@@ -936,10 +949,12 @@ export function UnlockFlow(props: UnlockFlowProps) {
       ) : (
         <>
           <div style={{ marginTop: showSuspicion && suspicion ? 18 : 30, width: "100%" }}>
-            <FieldLabel>{t("unlock.passwordLabel")}</FieldLabel>
-            <PasswordInput value={password} onChange={setPw} onSubmit={handleUnlock} error={!!errorBanner} />
+            <FieldLabel id="unlock-password-label" htmlFor="unlock-password-field">
+              {t("unlock.passwordLabel")}
+            </FieldLabel>
+            <PasswordInput value={password} onChange={setPw} onSubmit={handleUnlock} error={!!errorBanner} id="unlock-password-field" describedBy={errorBanner ? "unlock-error" : undefined} />
             {errorBanner && (
-              <div data-testid="unlock-error" style={{ marginTop: 10 }}>
+              <div id="unlock-error" data-testid="unlock-error" style={{ marginTop: 10 }}>
                 <Banner kind="danger">{errorBanner}</Banner>
               </div>
             )}
@@ -1037,7 +1052,12 @@ export function UnlockFlow(props: UnlockFlowProps) {
           ) : (
             <>
               <div style={CONFIRM_HEADING_STYLE}>{t("unlock.deleteConfirmTitle")}</div>
-              <p style={CONFIRM_BODY_STYLE}>{LOST_BOTH_SECRETS_SENTENCE}</p>
+              {/* The sentence is a catalog key now (owner decision, 2026-12-03):
+                  one sentence here said "your notes are unrecoverable" in English
+                  inside every localised confirm sheet. The en value is byte-
+                  identical to the constant this used to print, so the wording and
+                  the E2E literal did not move - only who owns the string did. */}
+              <p style={CONFIRM_BODY_STYLE}>{t("common.lostBothSecrets")}</p>
             </>
           )}
           {/* myne-md/myne#761: iOS destroys the per-vault keychain item, Android

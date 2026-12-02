@@ -148,6 +148,14 @@ function StageSwitch() {
    */
   const enterStage = useCallback(async (next: Stage | null) => {
     if (next?.name === "editor") await paintSelectedCustomTheme();
+    // Drop the focused field on the way out (defect K52). A stage change unmounts
+    // the input that held focus, and on iOS the WKWebView edit menu is bound to
+    // the WKContentView's first responder rather than to the element: one tester
+    // saw an autocorrect bubble survive three screens, covering content and
+    // eating taps. Blurring before the unmount gives the responder nothing to
+    // outlive. Cheap and harmless on both platforms.
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) active.blur();
     stageRef.current = next;
     setStage(next);
   }, []);

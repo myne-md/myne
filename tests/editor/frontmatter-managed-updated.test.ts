@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { frontmatterDecorations } from "../../src/editor/decorations/frontmatter";
+import i18n from "../../src/i18n";
 import {
   __resetDateTimeDisplayForTest,
   setDateTimeDisplay,
@@ -79,12 +80,35 @@ describe("K10: the `updated` value is human, the key is not re-invented", () => 
     expect(row!.getAttribute("aria-label")).toContain("2026-08-05");
   });
 
-  it("leaves the key raw, because no per-field label exists to route it to", () => {
-    mounted = mount(["updated: 2026-08-05T10:00:00Z"]);
-    expect(
+  it("routes the key through the managed-label path, and falls back to the key", () => {
+    const keyCell = () =>
       managedRow("updated")?.querySelector(".cm-fm-properties-key-static")
-        ?.textContent,
-    ).toBe("updated");
+        ?.textContent;
+    // The catalog carries `editor.frontmatter.managedLabel.updated` ("Updated"),
+    // so the cell must read it: proof the code addresses that key rather than
+    // re-deriving a label of its own.
+    mounted = mount(["updated: 2026-08-05T10:00:00Z"]);
+    expect(keyCell()).toBe("Updated");
+    expect(managedRow("updated")?.getAttribute("aria-label")).toContain(
+      "Updated:",
+    );
+    mounted.view.destroy();
+    mounted.host.remove();
+    // And with the entry absent, a locale that has not translated it yet falls
+    // back to the key instead of rendering nothing: the state 31 catalogs are in
+    // until the localisation owner fills them. The bundle is captured and put
+    // back, because the runtime's resources are module-global and blanking them
+    // would leave every later test in this file rendering raw keys.
+    const saved = i18n.getResourceBundle("en", "common");
+    try {
+      i18n.removeResourceBundle("en", "common");
+      i18n.addResourceBundle("en", "common", {}, true, true);
+      mounted = mount(["updated: 2026-08-05T10:00:00Z"]);
+      expect(keyCell()).toBe("updated");
+    } finally {
+      i18n.removeResourceBundle("en", "common");
+      i18n.addResourceBundle("en", "common", saved, true, true);
+    }
   });
 
   it("decodes a quoted stamp through the field's own reader before formatting", () => {
@@ -120,10 +144,11 @@ describe("K11: a tall Properties block is bounded and scrolls", () => {
     expect(list!.tabIndex).toBe(0);
     expect(list!.getAttribute("role")).toBe("region");
     expect(list!.getAttribute("aria-label")).toBe("Properties");
-    // All rows stay in the DOM: the cap is a scroll, not a deletion.
+    // All rows stay in the DOM: the cap is a scroll, not a deletion. Plus the
+    // always-present `tags` row, which no property line in this fixture draws.
     expect(
       list!.querySelectorAll(".cm-fm-properties-row"),
-    ).toHaveLength(many.length);
+    ).toHaveLength(many.length + 1);
   });
 
   it("does not turn a short note's list into a focus target", () => {

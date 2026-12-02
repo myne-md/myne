@@ -408,6 +408,11 @@ export function AttachmentsSheet({
               <div style={{ flex: 1, minWidth: 0 }}>
                 {renaming === e.id ? (
                   <input
+                    // Named for its NAME, not its value (defect K22): the field
+                    // replaces the row's title, so "rename" is what a reader needs
+                    // announced, reusing the attachment rename key that already
+                    // exists for the row action.
+                    aria-label={t("editor.attachment.rename.title")}
                     value={renameText}
                     onChange={(ev) => setRenameText(ev.target.value)}
                     onBlur={() => void commitRename(e.id)}

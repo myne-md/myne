@@ -9,6 +9,7 @@ import { showToast } from "../../components/ToastHost";
 import { buildMentionTargets } from "@myne/note-mentions";
 import { writeText as clipboardWriteText } from "../../lib/clipboardTransport";
 import { useEdgeSwipeBack } from "../../lib/edgeSwipeBack";
+import { formatNumber } from "../../lib/format-number";
 import { CMEditor } from "@myne/editor/CMEditor";
 import { typographyStyle } from "@myne/editor/typography";
 import { REVEAL_ATTACHMENT_EVENT } from "@myne/editor/attachments/fileCardActions";
@@ -4846,6 +4847,9 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                 <input
                   ref={folderPromptInputRef}
                   data-testid="notes.folder-prompt-input"
+                  aria-label={
+                    folderPrompt.mode === "rename" ? t("common.rename") : t("common.newfolder")
+                  }
                   value={folderPromptInput}
                   onChange={(e) => setFolderPromptInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") void submitFolderPrompt(); }}
@@ -4923,6 +4927,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         ref={attachInputRef}
         type="file"
         accept={ATTACHMENT_ACCEPT}
+        aria-label={t("editor.formatBar.attachFile")}
         style={{ display: "none" }}
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -4941,6 +4946,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         ref={photoInputRef}
         type="file"
         accept="image/*"
+        aria-label={t("editor.formatBar.photoToNote")}
         style={{ display: "none" }}
         data-testid="editor.photo-input"
         onChange={(e) => {
@@ -5200,7 +5206,13 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         <NoteActionsSheet
           stat={(() => {
             const s = countWords(editorText);
-            return s.words === 0 ? t("editor.noteMenu.emptyNote") : t("editor.noteMenu.wordCount", { count: s.words, minutes: s.readingMinutes });
+            return s.words === 0
+              ? t("editor.noteMenu.emptyNote")
+              : t("editor.noteMenu.wordCount", {
+                  count: s.words,
+                  // Formatted (K19): not the `count` that picks the plural form.
+                  minutes: formatNumber(s.readingMinutes),
+                });
           })()}
           copied={copied}
           busy={editorBusy}
@@ -5494,15 +5506,15 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                 </div>
               )}
               <input
+                id="editor-move-path"
+                aria-label={t("editor.move.title")}
                 value={moveInput}
                 onChange={(e) => setMoveInput(e.target.value)}
                 placeholder={t("editor.move.placeholder")}
-                // No `autoFocus` (defect K05, same file): the comment above
-                // `folderPromptInputRef` records that focusing an input inside a
-                // sheet that is still animating "shrank the whole screen", and
-                // defers that one by 280ms. This sheet opens from a long-press, so
-                // the keyboard also covered the sheet before it had finished
-                // sliding in.
+                // No `autoFocus` (defect K05): focusing an input inside a sheet
+                // that is still animating "shrank the whole screen" (see
+                // `folderPromptInputRef`), and this one opens from a long-press, so
+                // the keyboard covered it before it finished sliding in.
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
