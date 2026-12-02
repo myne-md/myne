@@ -86,12 +86,6 @@
         "reason": "Attribution, not authority: the caller needs the id to stamp what this device wrote. `device_actor` owns that question (scripts/check-device-actor.mjs)."
       }
     },
-    "core/src/plugins/sync/device_admission.rs": {
-      "let public = match crate::plugins::sync::device_identity::load_or_create() {": {
-        "count": 1,
-        "reason": "Admission mints the key BEFORE any vault or person session exists (a device joins by proving itself to the server first), so there is no roster and no binding map for a resolver to read yet; the claim that follows is what records it."
-      }
-    },
     "core/src/plugins/sync/devices.rs": {
       "let device_id_hex = super::device_actor::durable_device_id(host, io, &dir)": {
         "count": 1,

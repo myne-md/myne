@@ -52,6 +52,7 @@
 // Re-exported so existing `crate::plugins::prefs::{commands,error}::…` paths
 // keep resolving. The `init()` wiring stays desktop-side.
 // `Manager` is what puts `try_state` on the app handle (myne-md/myne#81).
+#[cfg(feature = "local-inference")]
 use tauri::Manager;
 
 pub use myne_core::plugins::prefs::{commands, error};

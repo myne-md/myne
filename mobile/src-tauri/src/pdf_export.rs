@@ -52,6 +52,46 @@ pub struct ExportPayload {
     pub path: String,
 }
 
+/// The verdict for a destination against a resolved roster.
+///
+/// Split from [`guard_destination`] so a test can hold the decision without a
+/// Tauri app: this crate has no mock-app harness by convention, and the roster
+/// resolution is three `app.path()` calls with nothing to decide.
+pub(crate) fn destination_refusal(
+    path: &std::path::Path,
+    guarded_roots: &[Result<std::path::PathBuf, ()>],
+) -> Result<(), myne_core::paths::ContainmentRefusal> {
+    myne_core::paths::containment_refused(path, guarded_roots)
+}
+
+/// Refuse a rendered PDF whose destination resolves inside the app's own data,
+/// log or config tree.
+///
+/// **Why the payload needs this at all.** `path` arrives in a `core:event`
+/// payload, and `threat-model.md` TB3 records this writer as the one that reached
+/// the host with no containment check: a page with window authority could point
+/// it at the vault it was rendering from. The roster is the same three stores
+/// desktop's export writers guard, resolved here rather than shared, because this
+/// crate cannot reach the desktop helper. The next reader of this rule should
+/// move the roster into `myne_core`; two copies is one too many, and the reason
+/// it was not done in the change that added this one is that it would have had to
+/// touch four working desktop writers at the same time.
+pub(crate) fn guard_destination<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    path: &str,
+) -> Result<(), myne_core::paths::ContainmentRefusal> {
+    use tauri::Manager;
+    let guarded_roots = [
+        app.path().app_data_dir(),
+        app.path().app_log_dir(),
+        app.path().app_config_dir(),
+    ]
+    .into_iter()
+    .map(|resolved| resolved.map_err(|_| ()))
+    .collect::<Vec<_>>();
+    destination_refusal(std::path::Path::new(path), &guarded_roots)
+}
+
 /// Render `html` (titled `title`) to a PDF at `path`, then present the native
 /// share sheet for it. Must run on the UI/main thread — the caller dispatches
 /// via `run_on_main_thread`.
@@ -193,5 +233,33 @@ mod ios {
         }
         UIGraphicsEndPDFContext();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use myne_core::test_support::ScopedTempDir;
+
+    /// TB3's row for this writer, at the decision level: an app-data destination
+    /// is refused, a Documents one is accepted. The two paths are the two arms of
+    /// the defect rather than a synthetic pair — the payload is emitted from the
+    /// WebView, so both were reachable.
+    #[test]
+    fn a_pdf_destination_inside_the_app_tree_is_refused_and_documents_is_not() {
+        let app_data = ScopedTempDir::new("pdf-app-data").unwrap();
+        let documents = ScopedTempDir::new("pdf-documents").unwrap();
+        let roots: Vec<Result<std::path::PathBuf, ()>> = vec![Ok(app_data.path().to_path_buf())];
+
+        let inside = app_data.path().join("vaults").join("v").join("vault.meta");
+        std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
+        assert_eq!(
+            destination_refusal(&inside, &roots),
+            Err(myne_core::paths::ContainmentRefusal::InsideRoot),
+            "a page must not be able to point the renderer at the vault it renders from"
+        );
+
+        let exported = documents.path().join("note.pdf");
+        assert_eq!(destination_refusal(&exported, &roots), Ok(()));
     }
 }
