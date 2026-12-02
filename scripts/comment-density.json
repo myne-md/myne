@@ -449,7 +449,7 @@
     "src-tauri/src/plugins/plain_file/ingest.rs": 59,
     "src-tauri/src/plugins/prefs/export.rs": 75,
     "src-tauri/src/plugins/prefs/import.rs": 36,
-    "src-tauri/src/plugins/prefs/mod.rs": 166,
+    "src-tauri/src/plugins/prefs/mod.rs": 169,
     "src-tauri/src/plugins/reminders/macos.rs": 63,
     "src-tauri/src/plugins/reminders/mod.rs": 119,
     "src-tauri/src/plugins/screen_capture/acl_parity.rs": 46,
