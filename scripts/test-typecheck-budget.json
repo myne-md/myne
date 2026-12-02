@@ -42,7 +42,6 @@
     "tests/notes/import/mapBase.test.ts": 1,
     "tests/notes/noteExportModal.test.tsx": 6,
     "tests/notes/noteRow.test.tsx": 2,
-    "tests/notes/resolverNotes.test.ts": 1,
     "tests/notes/setNoteCover.test.ts": 1,
     "tests/notes/sidebarState.test.ts": 4,
     "tests/notes/sidebarStateConflicts.test.ts": 1,
@@ -59,5 +58,5 @@
     "tests/stage/editor-mount-guard.test.tsx": 4,
     "tests/web/opfs-error-classification.test.ts": 1
   },
-  "total": 155
+  "total": 154
 }

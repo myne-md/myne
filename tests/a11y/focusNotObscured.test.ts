@@ -47,11 +47,6 @@ const STICKY_VERDICTS: Record<string, Verdict> = {
     kind: "not-applicable",
     why: "The sticky is a right-hand preview COLUMN, a flex sibling of the controls column rather than an overlay on it, so it is never between the viewport and a focused control.",
   },
-  "src/components/settings/McpSection.tsx": {
-    kind: "fixed",
-    edge: "bottom",
-    why: "The wizard's action row is pinned to the bottom of the step scroller, and the scroller carries scroll-padding-bottom so a focused switch stops above the row rather than behind it.",
-  },
   "src/notes/components/DiffView.tsx": {
     kind: "not-applicable",
     why: "Sticky column labels over read-only diff cells. The view contains no focusable element at all, so there is no focus to obscure.",

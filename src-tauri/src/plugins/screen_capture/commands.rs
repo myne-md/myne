@@ -43,6 +43,27 @@ pub struct ScreenCaptureOverrideView {
     pub via_flag: bool,
     /// Whether protection is suppressed at all, from either source.
     pub effective: bool,
+    /// **Whether this operating system makes the capture-exclusion call at
+    /// all.** `true` on macOS and Windows, where startup applies
+    /// `set_content_protected(true)`; `false` on Linux, which has no
+    /// client-requestable exclusion, so the call there returns success and
+    /// protects nothing (the same arm logs
+    /// `screen_capture_protection_unsupported`).
+    ///
+    /// **It does not mean "the window is guaranteed to be excluded".** Only
+    /// Windows delivers that, and `threat-model.md` §7 says so per platform: the
+    /// macOS call is retained because it has an observable effect on some capture
+    /// paths, and nothing beyond that is claimed for it (`decisions.md`
+    /// 2026-08-15). This flag is the runtime half of the row's gate, so it must
+    /// not be read as the claim itself — the helper sentence is where the claim
+    /// lives, and it names Windows.
+    ///
+    /// The surface reads this to OMIT itself rather than to explain a no-op: a
+    /// switch that cannot change what happens is an offer the platform cannot
+    /// honour, which `decisions.md` 2026-07-26 makes normative. Without it the
+    /// row appeared on every client with a sentence claiming macOS could not
+    /// block capture, which was exactly backwards.
+    pub supported: bool,
 }
 
 impl ScreenCaptureOverrideView {
@@ -51,6 +72,7 @@ impl ScreenCaptureOverrideView {
             disabled: state.file_disabled(),
             via_flag: state.via_flag(),
             effective: state.override_disabled(),
+            supported: cfg!(any(target_os = "macos", target_os = "windows")),
         }
     }
 }
@@ -207,6 +229,7 @@ mod tests {
                 disabled: true,
                 via_flag: false,
                 effective: true,
+                supported: cfg!(any(target_os = "macos", target_os = "windows")),
             }
         );
 
@@ -219,6 +242,7 @@ mod tests {
                 disabled: false,
                 via_flag: true,
                 effective: true,
+                supported: cfg!(any(target_os = "macos", target_os = "windows")),
             }
         );
     }

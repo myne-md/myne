@@ -76,6 +76,8 @@ import { AI_PANEL_TOPICS } from "@app/components/settings/settingsTopics";
 import { SpellSettings } from "@app/components/settings/SpellSettings";
 import { StartupOpenSettings } from "@app/components/settings/StartupOpenSettings";
 import { StoragePanel } from "@app/components/settings/StoragePanel";
+import { FolderScopePicker } from "@app/components/settings/FolderScopePicker";
+import { FolderTreePicker } from "@app/components/settings/FolderTreePicker";
 import { SyncPanel } from "@app/components/settings/SyncPanel";
 import { ToolbarCustomizeSettings } from "@app/components/settings/ToolbarCustomizeSettings";
 import { TranscriptionPanel } from "@app/components/settings/TranscriptionPanel";
@@ -123,6 +125,25 @@ const PREFS_FIXTURE: Fixture = {
     // `role="switch"`, which axe reports as a missing required attribute. The
     // real command returns a bool, so the fixture answers one (myne-md/myne#845).
     "plugin:update|update_get_auto_check": () => true,
+  },
+};
+
+/** Two calendars carrying colours, so the "with colours" state actually has
+ *  some: both calendar stories used the plain prefs fixture, whose read answers
+ *  no `calendar_settings` at all, and the two baselines came out identical —
+ *  the state the story exists for was never on screen (found while reworking
+ *  the row's actions, 2026-12-01). */
+const CALENDAR_COLOURS_FIXTURE: Fixture = {
+  description: "prefs with two calendar colours",
+  handlers: {
+    ...PREFS_FIXTURE.handlers,
+    "plugin:prefs|prefs_read": () => ({
+      ...DEFAULT_PREFS,
+      calendar_settings: {
+        "colours.Hangout": "group-violet",
+        "colours.Work": "group-teal",
+      },
+    }),
   },
 };
 
@@ -241,8 +262,8 @@ const SEED_FIXTURE: Fixture = {
   },
 };
 
-/** The same vault after a reviewed seed: three seed rows and one user row, so
- *  the `From your vault` group and its Remove all are visible. */
+/** The same vault after a reviewed seed: seven seed rows and one user row, so
+ *  the `From your vault` group, its size and the reveal link are all visible. */
 const SEEDED_FIXTURE: Fixture = {
   description: "AI on, a seeded memory group and one user row",
   handlers: {
@@ -253,6 +274,10 @@ const SEEDED_FIXTURE: Fixture = {
         { id: "seed1", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_000, version: 1, quarantined: false, origin: "seed" },
         { id: "seed2", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_001, version: 1, quarantined: false, origin: "seed" },
         { id: "seed3", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_002, version: 1, quarantined: false, origin: "seed" },
+        { id: "seed4", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_003, version: 1, quarantined: false, origin: "seed" },
+        { id: "seed5", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_004, version: 1, quarantined: false, origin: "seed" },
+        { id: "seed6", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_005, version: 1, quarantined: false, origin: "seed" },
+        { id: "seed7", created_at: 1_700_000_000_000, updated_at: 1_700_000_100_006, version: 1, quarantined: false, origin: "seed" },
         { id: "user1", created_at: 1_700_000_200_000, updated_at: 1_700_000_200_000, version: 1, quarantined: false },
       ],
     }),
@@ -712,6 +737,7 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
       </Frame>
     ),
   },
+
   {
     id: "settings/calendarsettings/default",
     group: "settings",
@@ -735,7 +761,7 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     description:
       "The same block once two calendars carry colours: one row per name with the shared eight-token swatch picker and a remove control, and the add row underneath. Each swatch paints through var(--group-*), so this is the specimen that shows a theme switch repainting the calendar's colours with everything else.",
     tags: ["settings", "editor", "calendar", "colours", "tokens", "theme"],
-    fixture: PREFS_FIXTURE,
+    fixture: CALENDAR_COLOURS_FIXTURE,
     render: () => (
       <Frame>
         <CalendarSettings />
@@ -815,6 +841,61 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
           onSetEnabled={action("onSetEnabled")}
           onSetExcludedFolders={action("onSetExcludedFolders")}
           onSetRateLimitDisabled={action("onSetRateLimitDisabled")}
+        />
+      </Frame>
+    ),
+  },
+  {
+    id: "settings/folderscopepicker/chosen",
+    group: "settings",
+    surface: "FolderScopePicker",
+    state: "chosen",
+    description:
+      "The external-access dialog's folder block: the question, one line stating the scope as it stands, the chosen folders as chips you can take back, and the way into the tree on the far right. The tree itself is the same dialog's other view rather than a card over it, so this block never carries a scroller and never shows an empty list with nothing to click.",
+    tags: ["settings", "ai", "mcp", "external-access", "folders", "picker"],
+    render: () => (
+      <Frame>
+        <FolderScopePicker
+          label="Leave out"
+          summary="Nothing left out"
+          openLabel="Select folders"
+          onOpen={action("onOpen")}
+          options={[
+            { value: "Private/", label: "Private" },
+            { value: "Projects/", label: "Projects" },
+            { value: "Projects/Myne/", label: "Myne" },
+            { value: "Work/", label: "Work" },
+          ]}
+          selected={["Private/", "Work/"]}
+          onChange={action("onChange")}
+          testId="settings.mcp-access-picker"
+        />
+      </Frame>
+    ),
+  },
+  {
+    id: "settings/foldertreepicker/default",
+    group: "settings",
+    surface: "FolderTreePicker",
+    state: "default",
+    description:
+      "The approval dialog with its content swapped to the folder tree: a search field, the whole vault underneath it in the vault's own order and capitalisation, ticks that add up to the footer's Done, and Cancel that leaves the grant exactly as it was. The dialog keeps its width and its own footer across the swap.",
+    tags: ["settings", "ai", "mcp", "external-access", "folders", "tree"],
+    render: () => (
+      <Frame>
+        <FolderTreePicker
+          label="Leave out"
+          placeholder="Find a folder"
+          emptyText="No folder matches that name."
+          options={[
+            { value: "Private/", label: "Private" },
+            { value: "Projects/", label: "Projects" },
+            { value: "Projects/Myne/", label: "\u2003Myne" },
+            { value: "Work/", label: "Work" },
+          ]}
+          draft={["Private/"]}
+          onToggle={action("onToggle")}
+          testId="settings.mcp-folder-tree"
         />
       </Frame>
     ),
@@ -1188,7 +1269,7 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     surface: "MemorySection",
     state: "default",
     description:
-      "The agent-memory and personality management surface: the complete list, edit, delete, clear-all-with-confirm and the personality editor, sharing one store and one set of commands with the chat header's discoverable popover. Rendered here with `aiEnabled={false}`, so look for the disabled or empty treatment.",
+      "The agent-memory and personality management surface: the one total, one size per group, a roster that reveals the rest behind a link instead of scrolling inside the panel, the seed row as a setting rather than a card, edit, delete, clear-all-with-confirm and the personality editor, sharing one store and one set of commands with the chat header's discoverable popover. Rendered here with `aiEnabled={false}`, so look for the disabled or empty treatment.",
     tags: ["settings", "ai", "agent", "memory", "personality", "management"],
     fixture: SEED_FIXTURE,
     render: () => (
@@ -1203,8 +1284,8 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     surface: "MemorySection",
     state: "seeded",
     description:
-      "The same panel after a reviewed seed: the seed entries in their own From your vault group with the seed date and Remove all, the ordinary rows above them, and the user row untouched.",
-    tags: ["settings", "ai", "memory", "seed", "group", "remove-all"],
+      "The same panel after a reviewed seed: the seed entries in their own From your vault group under the row that produced them, the learned entries above it with their own size, and the roster's reveal link doing the job the inner scrollbar used to do.",
+    tags: ["settings", "ai", "memory", "seed", "group", "reveal"],
     fixture: SEEDED_FIXTURE,
     render: () => (
       <Frame>

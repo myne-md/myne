@@ -42,6 +42,14 @@ vi.mock("@myne/editor/host/lib/spell", () => ({
   ignoreWordInVault: vi.fn(() => Promise.resolve()),
 }));
 
+// The editor applies the persisted gate at mount, and an unset pref is OFF now
+// (review of hand-test sweep, 2026-12-01), so the pref has to say ON for a
+// squiggle to exist at all in these cases.
+vi.mock("@myne/editor/host/lib/prefs", () => ({
+  prefsRead: () => Promise.resolve({ spell_enabled: true, spell_languages: ["en-US"] }),
+  prefsWrite: vi.fn(() => Promise.resolve()),
+}));
+
 import { EditorState } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";

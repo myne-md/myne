@@ -234,8 +234,9 @@ export interface PrefsView {
    */
   transcription_enabled: boolean;
   /**
-   * Spell-check enabled toggle (MYND-267). `null` ≡ unset → the host applies
-   * the default-ON policy (SYNC-15).
+   * Spell-check enabled toggle (MYND-267). `null` ≡ unset → every surface reads
+   * it as OFF (owner, 2026-12-01: an English dictionary underlining every Turkish
+   * or German name is noise a new install should not have to switch off).
    */
   spell_enabled: boolean | null;
   /**
@@ -1828,9 +1829,8 @@ export async function setVaultIcon(icon: string | null): Promise<void> {
 }
 
 /**
- * Set the spell-check enabled toggle (MYND-267). Persists an explicit choice;
- * the default-ON policy (SYNC-15) is applied host-side at read time when the
- * field is unset. Disk-first, no native side-effect; a rejected promise means
+ * Set the spell-check enabled toggle (MYND-267). Persists an explicit choice; an
+ * unset field reads as OFF at every surface (owner, 2026-12-01). Disk-first, no native side-effect; a rejected promise means
  * the write failed and the caller's optimistic UI must revert.
  */
 export async function setSpellEnabled(enabled: boolean): Promise<void> {

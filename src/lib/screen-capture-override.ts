@@ -40,6 +40,17 @@ export interface ScreenCaptureOverrideView {
   via_flag: boolean;
   /** Whether protection is suppressed at all, from either source. */
   effective: boolean;
+  /**
+   * Whether this operating system makes the capture-exclusion call at all:
+   * `true` on macOS and Windows, `false` on Linux, which has no
+   * client-requestable exclusion. The row is omitted where it is `false` rather
+   * than offering a switch that changes nothing.
+   *
+   * **Not a promise that the window is excluded.** Only Windows delivers that;
+   * `threat-model.md` §7 keeps the macOS call with no coverage claimed for it,
+   * and the helper sentence is where the claim lives.
+   */
+  supported: boolean;
 }
 
 // There is deliberately no `…ErrorKind` narrower here, unlike `vault-label.ts`.

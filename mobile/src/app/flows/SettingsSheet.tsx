@@ -2700,8 +2700,10 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                 title={t("settings.spell.label")}
                 subtitle={t(spellAvailable ? "settings.spell.helper" : "settings.spell.mobileUnavailable")}
                 disabled={!spellAvailable}
-                on={eff.spell_enabled ?? true}
-                onToggle={() => writeDraftPref("spell_enabled", !(eff.spell_enabled ?? true), () => setSpellEnabled(!(eff.spell_enabled ?? true)))}
+                // Unset is OFF here too, matching the desktop row and the
+                // editor gate (review of hand-test sweep, 2026-12-01).
+                on={eff.spell_enabled ?? false}
+                onToggle={() => writeDraftPref("spell_enabled", !(eff.spell_enabled ?? false), () => setSpellEnabled(!(eff.spell_enabled ?? false)))}
               />
               <ToggleRow
                 title={t("settings.lineNumbers.label")}

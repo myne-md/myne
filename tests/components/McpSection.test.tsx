@@ -177,23 +177,64 @@ describe("the external-access section", () => {
     );
   });
 
-  it("names the folders a connection may write in, and never implies the rest", async () => {
-    // The write grant is an ALLOW list, so the row has to name it. "May write in
-    // projects/" and a bare "may write" are different promises: the second reads
+  it("states the write scope as a count, and never implies the rest", async () => {
+    // The write grant is an ALLOW list, so the row has to state it. "May write in
+    // 2 folders" and a bare "may write" are different promises: the second reads
     // as the whole vault to anyone who has just read the read-scope line.
     readMcpExternalAccess.mockResolvedValue(
-      view([connection({ writeFolders: ["Projects/", "Work/"] })]),
+      view([connection({ writeFolders: ["Projects/", "Work/"], folderCount: 4 })]),
     );
     renderSection();
     await screen.findByTestId("settings.mcp-connection");
     const line = screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
-    // Names, not canonical paths (2026-11-27): the row reads "Writes in
-    // Projects, Work." — the trailing-slash form is what the vault stores, not
-    // what a person reads.
-    expect(line).toContain("Projects");
-    expect(line).toContain("Work");
-    expect(line).not.toContain("Projects/");
+    // A count, not an inventory (hand test 2026-12-01): naming every writable
+    // folder printed a paragraph longer than the panel, and the panel is where
+    // the list is edited.
+    expect(line).toContain("2");
+    expect(line).not.toContain("Projects");
     expect(line).not.toContain("nowhere");
+  });
+
+  it("says whole vault only when the root is writable too", async () => {
+    // **The root is one folder, not a prefix** (core/src/plugins/mcp/write_scope.rs),
+    // so a grant that leaves nothing out still cannot write a top-level note
+    // unless the root itself is named for writing. An empty exclusion list alone
+    // therefore does not make the sentence true, and the row says the count
+    // instead (review of hand-test sweep, 2026-12-02).
+    readMcpExternalAccess.mockResolvedValue(
+      view([
+        connection({
+          excludedFolders: [],
+          writeFolders: ["", "Private/", "Projects/", "Projects/New/", "Work/"],
+          folderCount: 5,
+        }),
+      ]),
+    );
+    renderSection();
+    await screen.findByTestId("settings.mcp-connection");
+    const line = screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
+    expect(line).toContain("whole vault");
+    expect(line).not.toContain("Private/");
+  });
+
+  it("states the count for a whole-vault grant that cannot write the root", async () => {
+    // The ordinary shape: the approval step derives writes from the readable
+    // folders minus the root, so "no folder is left out" is true of the folders
+    // and false of the vault.
+    readMcpExternalAccess.mockResolvedValue(
+      view([
+        connection({
+          excludedFolders: [],
+          writeFolders: ["Private/", "Projects/", "Projects/New/", "Work/"],
+          folderCount: 5,
+        }),
+      ]),
+    );
+    renderSection();
+    await screen.findByTestId("settings.mcp-connection");
+    const line = screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
+    expect(line).not.toContain("whole vault");
+    expect(line).toContain("4");
   });
 
   it("disambiguates two same-named folders via their full paths", async () => {
@@ -210,10 +251,22 @@ describe("the external-access section", () => {
     renderSection();
     const card = await screen.findByTestId("settings.mcp-request");
     expect(card.textContent).toContain("Work/Projects");
-    const line =
-      screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
-    expect(line).toContain("Work/Projects");
-    expect(line).toContain("Home/Projects");
+  });
+
+  it("prints the vault's own capitalisation, not the grant's stored form", async () => {
+    // The grant states a folder in the form the host compares by; the vault states
+    // it as the person typed it. A row that printed the first form showed a folder
+    // the person has never seen spelled that way (hand test 2026-12-01).
+    listFolderPathsMock.mockResolvedValue([{ path: "Work/Projects/", label: "  Projects" }]);
+    readMcpExternalAccess.mockResolvedValue(
+      view([], [request({ folder: "work/projects/" })]),
+    );
+    renderSection();
+    const card = await screen.findByTestId("settings.mcp-request");
+    // The label map is a read of its own, so the row prints the grant's form for
+    // one tick before the vault's arrives.
+    await waitFor(() => expect(card.textContent).toContain("Work/Projects"));
+    expect(card.textContent).not.toContain("work/projects");
   });
 
   it("offers a queued out-of-scope write with what it wanted, and accepts it", async () => {
@@ -408,7 +461,8 @@ describe("the approval dialog", () => {
       ),
     );
     fireEvent.click(screen.getByTestId("settings.mcp-whole-vault-toggle"));
-    expect(screen.getByTestId("settings.mcp-access-picker-toggle")).toBeTruthy();
+    // The picker is in the flow, not folded behind a row (hand test 2026-12-01).
+    expect(screen.getByTestId("settings.mcp-access-picker")).toBeTruthy();
     // The switches are the host's catalog, and every one of them is a verb this
     // build serves. The bank once carried a row that could be turned on and then
     // answered version skew, which `mcp/src/surface_test.rs` now makes impossible.
@@ -424,12 +478,28 @@ describe("the approval dialog", () => {
       ).toBe(false);
     }
 
-    // Leave one folder out, which under this reading is the exclusion list.
-    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-toggle"));
+    // Leave one folder out, which under this reading is the exclusion list. The
+    // choosing happens in the picker's own dialog (hand test 2026-12-01): open it,
+    // narrow it, tick, Done.
+    // **The summary describes the set the chips do** (review of hand-test sweep,
+    // 2026-12-01): whole-vault mode means the list is the EXCLUSION set, so the
+    // sentence has to count it. A fixed "None left out" approved a grant that
+    // withheld a folder under the words of a grant that withheld none.
+    expect(
+      screen.getByTestId("settings.mcp-access-picker-summary").textContent,
+    ).toContain("None left out");
+    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
+    fireEvent.change(screen.getByTestId("settings.mcp-folder-tree-search"), {
+      target: { value: "Private" },
+    });
     const leaveOut = screen
-      .getAllByTestId("settings.mcp-access-picker-option")
+      .getAllByTestId("settings.mcp-folder-tree-option")
       .find((node) => node.getAttribute("data-value") === "Private/");
     fireEvent.click(leaveOut!);
+    fireEvent.click(screen.getByTestId("settings.mcp-folder-tree-done"));
+    expect(
+      screen.getByTestId("settings.mcp-access-picker-summary").textContent,
+    ).toContain("1 folder left out");
     fireEvent.click(screen.getByTestId("settings.mcp-tool-note_edit"));
     await waitFor(() =>
       expect(
@@ -489,7 +559,7 @@ describe("the approval dialog", () => {
     await screen.findByTestId("settings.mcp-step-clients");
   });
 
-  it("picks folders in place, as chips over a scrolling list", async () => {
+  it("picks folders in the picker's own tree, and holds the chosen set as chips", async () => {
     readMcpExternalAccess.mockResolvedValue(view([]));
     renderSection();
     await screen.findByTestId("settings.mcp-add");
@@ -500,23 +570,55 @@ describe("the approval dialog", () => {
     fireEvent.click(screen.getByTestId("settings.mcp-flow-next"));
     await screen.findByTestId("settings.mcp-step-scope");
 
-    // One access list, folded: the rectangle states its count and opens in place.
-    expect(screen.queryByTestId("settings.mcp-access-picker")).toBeNull();
-    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-toggle"));
+    // The step states the scope and holds the chips; the tree is one click away.
     const box = await screen.findByTestId("settings.mcp-access-picker");
+    expect(box.querySelector('[data-testid="settings.mcp-access-picker-chips"]')).toBeNull();
+    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
+    // The SAME dialog swaps its content: the step's fields are gone, the tree is
+    // here, and no second card is stacked over the first.
+    expect(screen.queryByTestId("settings.mcp-step-scope")).toBeNull();
+    expect(screen.queryByTestId("settings.mcp-flow-modal-dialog")).toBeNull();
+    // The whole tree is there before anything is typed, which is what a bare
+    // filter field could not offer.
+    expect(screen.getAllByTestId("settings.mcp-folder-tree-option").length).toBeGreaterThan(1);
 
+    fireEvent.change(screen.getByTestId("settings.mcp-folder-tree-search"), {
+      target: { value: "Priv" },
+    });
     const option = screen
-      .getAllByTestId("settings.mcp-access-picker-option")
+      .getAllByTestId("settings.mcp-folder-tree-option")
       .find((node) => node.getAttribute("data-value") === "Private/");
     expect(option).toBeTruthy();
     fireEvent.click(option!);
+    fireEvent.click(screen.getByTestId("settings.mcp-folder-tree-done"));
 
-    // Choosing one turns it into a chip inside the same rectangle, and the options
-    // stay there rather than a panel closing over the form.
-    expect(box.getAttribute("data-testid")).toBe("settings.mcp-access-picker");
+    // Back on the step, with the choice held as a chip you can take back.
     expect(screen.getByTestId("settings.mcp-access-picker-chip").textContent).toContain(
       "Private",
     );
+    expect(screen.queryByTestId("settings.mcp-folder-tree-results")).toBeNull();
+  });
+
+  it("puts the tree back when the picker is cancelled", async () => {
+    readMcpExternalAccess.mockResolvedValue(view([]));
+    renderSection();
+    await screen.findByTestId("settings.mcp-add");
+    fireEvent.click(screen.getByTestId("settings.mcp-add"));
+    await screen.findByTestId("settings.mcp-step-clients");
+    fireEvent.click(screen.getAllByTestId("settings.mcp-client")[0]);
+    await screen.findByTestId("settings.mcp-step-config");
+    fireEvent.click(screen.getByTestId("settings.mcp-flow-next"));
+    await screen.findByTestId("settings.mcp-step-scope");
+
+    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
+    const option = (
+      await screen.findAllByTestId("settings.mcp-folder-tree-option")
+    ).find((node) => node.getAttribute("data-value") === "Private/");
+    fireEvent.click(option!);
+    fireEvent.click(screen.getByTestId("settings.mcp-folder-tree-cancel"));
+
+    // Cancelled means nothing changed: the draft is the dialog's, not the step's.
+    expect(screen.queryByTestId("settings.mcp-access-picker-chip")).toBeNull();
   });
 
   it("keeps the longer account behind the row's question mark", async () => {
@@ -783,11 +885,14 @@ describe("the approval dialog", () => {
     );
     fireEvent.click(screen.getByTestId("settings.mcp-edit"));
     await screen.findByTestId("settings.mcp-step-scope");
-    // The one list opens holding exactly what that grant could read, with the rest
-    // of the vault excluded from reads by derivation.
-    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-toggle"));
-    const options = screen.getAllByTestId("settings.mcp-access-picker-option");
-    const selected = options
+    // The picker holds exactly what that grant could read, with the rest of the
+    // vault excluded from reads by derivation.
+    fireEvent.click(screen.getByTestId("settings.mcp-access-picker-open"));
+    fireEvent.change(screen.getByTestId("settings.mcp-folder-tree-search"), {
+      target: { value: "Project" },
+    });
+    const selected = screen
+      .getAllByTestId("settings.mcp-folder-tree-option")
       .filter((node) => node.getAttribute("data-selected") === "true")
       .map((node) => node.getAttribute("data-value"));
     expect(selected).toEqual(["Projects/"]);

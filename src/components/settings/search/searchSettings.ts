@@ -30,16 +30,26 @@ export function panelLabelKey(panelId: SettingsIndexEntry["panelId"]): string {
  * `memberVault` gates the entries tagged `memberVaultGated` (myne-md/myne#885):
  * the shared-vault-unlock row renders only while a member vault is active, so a
  * search must not send a single-account user to an anchor that is not there.
- * Both runtime gates default closed, so a caller that has not resolved the value
- * hides the entry rather than offering a setting that does not render.
+ *
+ * `hostSupportsGated` gates the entries tagged `hostSupportedGated` (hand test
+ * 2026-12-01): the screen-capture row is omitted by its panel where the host
+ * reports it cannot honour the setting, so the search must not offer it either.
+ * Unlike the two above this one defaults OPEN, because the value is `false` only
+ * when the host says so and an unresolved read must not hide a row that is
+ * there.
  */
 export function searchSettings(
   query: string,
   t: Translate,
   developerModeEnabled: boolean,
   memberVault = false,
+  hostSupportsGated = true,
 ): SettingsIndexEntry[] {
-  const candidates = visibleSettingsIndex(developerModeEnabled, memberVault).map((entry) => ({
+  const candidates = visibleSettingsIndex(
+    developerModeEnabled,
+    memberVault,
+    hostSupportsGated,
+  ).map((entry) => ({
     item: entry,
     haystacks: [
       t(entry.titleKey),

@@ -178,9 +178,14 @@ describe("SeedMemoryWizard", () => {
       "4 folders",
     );
     expect(screen.getByTestId("settings.memory.seed.count-tags").textContent).toBe("7 tags");
-    expect(screen.getByTestId("settings.memory.seed.estimatedChars").textContent).toContain(
-      "412",
-    );
+    // **No character estimate** (owner, 2026-12-01): it appeared three times on one
+    // screen (a chip, the consent line, and neither of them something a person can
+    // act on) and none of the three answered a question the outline itself does not
+    // answer better. The counts that stay are the ones that describe the vault.
+    expect(screen.queryByTestId("settings.memory.seed.estimatedChars")).toBeNull();
+    expect(
+      screen.queryByText(/characters/i),
+    ).toBeNull();
   });
 
   it("does not restate the payload truncation the payload itself shows", async () => {
