@@ -4163,6 +4163,7 @@
       "addWidget": "Add a widget",
       "openSettings": "Open this on start…",
       "resetBoard": "Reset this board",
+      "resetDone": "Board reset",
       "spanWide": "Wide",
       "removeCard": "Remove {{name}}",
       "a11y": {
