@@ -18,15 +18,13 @@
 // client DROPS, and a card that vanishes is worse than a coarse width step.
 //
 // ── Editing happens in place ───────────────────────────────────────────────
-// There is no "arrange" screen. A drag handle appears on the card you point at,
-// the corner handle resizes it, the header's menu widens or removes it, and a
-// trailing tile adds a widget. All of it writes the same array through
-// `HomeLayoutContext`, and the keyboard gets the same operations (Space to pick
-// up, arrows to move, Shift+arrows to resize, Delete to remove).
+// No "arrange" screen: a drag handle, a corner to resize, a header menu and the
+// keyboard (Space, arrows, Shift+arrows, Delete) all write the same array through
+// `HomeLayoutContext`.
 //
 // ── No page title ──────────────────────────────────────────────────────────
-// The surface had an `<h1>Home</h1>` above cards that are themselves titled: a
-// label on a label, costing the first 64 pixels of the board.
+// The `<h1>Home</h1>` above cards that are themselves titled was a label on a
+// label, and it cost the first 64 pixels of the board.
 
 import {
   useCallback,
@@ -123,14 +121,10 @@ export function HomeSurface() {
     [stored, prefs.ai_enabled],
   );
 
-  // **Writes are a queue of OPERATIONS, not of precomputed lists.**
-  //
-  // A list captured when the edit was made goes stale the moment another write
-  // lands, and a second edit inside one round trip would then write the first
-  // away. An operation (a pure `cards => cards` function) has no base to go
-  // stale: each one is applied to the freshest list when its turn comes, so two
-  // quick edits compose instead of overwriting each other, and a card the host
-  // synced in meanwhile is carried rather than dropped.
+  // **Writes are a queue of OPERATIONS, not of precomputed lists.** A captured
+  // list goes stale the moment another write lands; an operation (`cards => cards`)
+  // has no base to go stale, so two quick edits compose instead of overwriting each
+  // other and a card the host synced in meanwhile is carried rather than dropped.
   const host = useRef<readonly HomeCard[]>(stored);
   const live = useRef<readonly HomeCard[]>(stored);
   const confirmed = useRef<readonly HomeCard[]>(stored);
@@ -340,11 +334,18 @@ export function HomeSurface() {
 
   // Reset destroys typed text in every options object.
   const resetWithUndo = useCallback(() => {
+    // An emptied board is what reset exists to recover from: no early return, and
+    // the undo's snapshot is then the empty list.
     const snapshot = merge().map((card) => ({ ...card }));
-    if (snapshot.length === 0) return;
-    removed.current.clear();
-    restored.current.clear();
-    patch(() => [...DEFAULT_HOME_CARDS]);
+    // The reset can restore the id a removal undid a moment ago, and that undo
+    // would write a duplicate id: its outcome is already on the board.
+    for (const id of undoToasts.current) dismissToast(id);
+    undoToasts.current.clear();
+    patch(() => {
+      removed.current.clear();
+      restored.current.clear();
+      return [...DEFAULT_HOME_CARDS];
+    });
     undoToasts.current.add(
       toast({
         message: t("notes.home.resetDone"),
