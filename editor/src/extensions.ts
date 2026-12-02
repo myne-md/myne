@@ -162,7 +162,7 @@ import { spellDecorations } from "./decorations/spell";
 import { spellCorrectionMenu } from "./spell/correction-menu";
 import { buildMyneKeymap, collapseMultiSelection } from "./keymap";
 import { continueListMarkup } from "./list-continuation";
-import { floorCaretInsideListItems } from "./list-indent";
+import { floorCaretInsideListItems, keepTypedTextInsideListItems } from "./list-indent";
 import { vimExtension } from "./vim";
 import { selectionCountObserver } from "./selection-count";
 import { focusModeExtension } from "./focus-mode";
@@ -434,6 +434,7 @@ export function myneExtensions(opts?: {
     // wins), exactly as the old inline `myneKeyBindings` did.
     editorKeymapCompartment.of(editorKeymapSurface(opts?.keymapOverrides ?? {})),
     floorCaretInsideListItems,
+    keepTypedTextInsideListItems, // myne#94, and only after the floor above
     keymap.of([
       // Fixed (never listed / rebindable): Escape collapses a multi-selection
       // (widget-nav, guarded so it falls through when not multi), and Mod-u is
