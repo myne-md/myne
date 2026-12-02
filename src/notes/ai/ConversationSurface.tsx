@@ -76,8 +76,8 @@ import { undoResultText, useUndoLastRun } from "../agent/useUndoLastRun";
 import { AnsweredByIndicator } from "../../components/AnsweredByIndicator";
 import { CAPTION_STYLE } from "../components/sharedStyles";
 import { ChatComposer } from "../components/ChatComposer";
-import { ProposalDiffBody } from "../components/ProposalDiffBody";
 import { AgentReview, RefusalBlock } from "../../screens/AgentReview";
+import { ProposalDiffBody } from "../components/ProposalDiffBody";
 
 /** The translation function shape every helper here takes. */
 type TFn = (key: string, opts?: Record<string, unknown>) => string;
@@ -356,10 +356,6 @@ function AgentTurnView({
 }) {
   const working = live !== null;
   const s = turn.agentSummary;
-  const hasProposal =
-    s !== undefined &&
-    s.proposal !== undefined &&
-    (s.proposal.edits.length > 0 || s.proposal.newNotes.length > 0);
   /** Whether this turn is holding an unapproved proposal, i.e. the counts line
    *  below is describing an ACTION rather than a record (myne-md/myne#894).
    *
@@ -370,19 +366,13 @@ function AgentTurnView({
     reviewing &&
     s !== undefined &&
     (s.edits > 0 || s.newNotes > 0 || (s.settings ?? 0) > 0);
-  /**
-   * **The frozen proposal's diff opens HERE, under its own turn**
-   * (myne-md/myne#913). The state used to live on the surface and the diff in a
-   * full-width modal, so pressing the turn's own diff control painted it
-   * somewhere the user had not come from, over the conversation that explains
-   * it. Local state is what makes "under this turn" true rather than a
-   * coincidence of there being one open conversation.
-   *
-   * Closed by default: the trigger is one line, and a settled proposal is a
-   * record the user consults rather than a decision waiting on them (the live
-   * one is the review card, which is not collapsible).
-   */
-  const [diffOpen, setDiffOpen] = useState(false);
+  /** **One way to read what a run changed, not two** (hand test 2026-12-01).
+   *  The turn header carried its own diff control beside the answer's copy
+   *  button, while the run card right below it already expands every change in
+   *  place — the same `DiffView`, or the created note's whole body, per change.
+   *  Two controls opening near-identical surfaces in one card is a choice the
+   *  reader has to make before they can read anything, so the header's copy
+   *  button and the run card's row chevrons are what is left. */
   return (
     <div
       data-testid="ai.turn"
@@ -406,20 +396,6 @@ function AgentTurnView({
                 label={t("editor.chrome.rightPanel.aiChat.copyAnswer")}
                 testId="ai.turn-copy"
                 t={t}
-              />
-            ) : null}
-            {hasProposal ? (
-              <IconButton
-                icon="columns-2"
-                label={t("editor.chrome.rightPanel.aiChat.viewDiff")}
-                testId="ai.turn-diff"
-                iconSize={14}
-                // A disclosure, so it says whether it is open. The modal it
-                // replaced had nothing to report: it covered the screen or it
-                // did not.
-                expanded={diffOpen}
-                active={diffOpen}
-                onClick={() => setDiffOpen((open) => !open)}
               />
             ) : null}
             {canRevert ? (
@@ -649,14 +625,14 @@ function AgentTurnView({
           />
         </div>
       ) : null}
-      {/* **The frozen proposal, in place** (myne-md/myne#913). Below the card
-          rather than above it: the card is the live decision, and this is the
-          record of what was proposed, which is what the card is asking about. */}
-      {diffOpen && s?.proposal !== undefined ? (
-        <ProposalDiffBody
-          proposal={s.proposal}
-          titleOf={titleOf}
-        />
+      {/* **The record, where the card was** (hand test 2026-12-01). While a run is
+          still in the store the card above is the way in, and its row chevrons
+          reveal each change. After a reload or a lock the store is gone, the card
+          cannot render, and this stands in its place — no control between the
+          reader and what the run proposed. */}
+      {!reviewing && !working && s?.proposal !== undefined &&
+      (s.proposal.edits.length > 0 || s.proposal.newNotes.length > 0) ? (
+        <ProposalDiffBody proposal={s.proposal} titleOf={titleOf} />
       ) : null}
     </div>
   );

@@ -56,6 +56,7 @@ import {
   searchAndOpenNote,
   selectSettingsTopic,
   setFolderNotesEnabled,
+  setSpellCheckEnabled,
   setViewsEnabled,
   waitForSaved,
   runPaletteAction,
@@ -798,6 +799,10 @@ runner(
       );
 
       // ---- Frame: spell check (a misspelled word with the red squiggle) ----
+      // Unset is OFF (2026-12-01), so this frame turns the layer on first: it is
+      // capturing what a reader gets after they switch it on, and a frame waiting
+      // on a layer that never mounts records a failed capture instead.
+      await safe("enable spell-check", () => setSpellCheckEnabled(s, true));
       // spell.e2e.ts: spell errors carry data-testid="editor.spell-error";
       // poll the set and match a known typo by textContent.
       await frame(
@@ -814,7 +819,10 @@ runner(
               }
               return null;
             },
-            { label: 'squiggle for "raddiator"', timeoutMs: 15000 },
+            // The same budget the dedicated spell suite allows: enabling the
+            // switch reloads the bundled en-US dictionary and re-tokenizes
+            // asynchronously, and this frame now pays for that inside itself.
+            { label: 'squiggle for "raddiator"', timeoutMs: 45000 },
           );
           // Best-effort: open the suggestion menu so the frame shows the fix UI.
           await safe("open spell suggestion menu", async () => {

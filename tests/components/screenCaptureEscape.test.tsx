@@ -71,9 +71,10 @@ interface View {
   disabled: boolean;
   via_flag: boolean;
   effective: boolean;
+  supported: boolean;
 }
 
-const OFF: View = { disabled: false, via_flag: false, effective: false };
+const OFF: View = { disabled: false, via_flag: false, effective: false, supported: true };
 
 /** Drive IPC by command name; anything unstubbed rejects loudly, so a renamed
  *  command fails here instead of quietly resolving `undefined`. */
@@ -164,7 +165,7 @@ describe("pre-unlock escape: reachable without being visible", () => {
   it("offers the way back when the override is already on", async () => {
     stub({
       [GET]: () =>
-        Promise.resolve({ disabled: true, via_flag: false, effective: true }),
+        Promise.resolve({ disabled: true, via_flag: false, effective: true, supported: true }),
     });
     render(<ScreenCaptureEscape />);
     const trigger = await screen.findByTestId("screen-capture-escape.trigger");
@@ -186,7 +187,7 @@ describe("pre-unlock escape: reachable without being visible", () => {
     // already capturable.
     stub({
       [GET]: () =>
-        Promise.resolve({ disabled: false, via_flag: true, effective: true }),
+        Promise.resolve({ disabled: false, via_flag: true, effective: true, supported: true }),
     });
     render(<ScreenCaptureEscape />);
     fireEvent.click(await screen.findByTestId("screen-capture-escape.trigger"));
@@ -223,7 +224,7 @@ describe("pre-unlock escape: reachable without being visible", () => {
     // in front of the account number and the recovery-phrase ceremony.
     stub({
       [GET]: () =>
-        Promise.resolve({ disabled: true, via_flag: true, effective: true }),
+        Promise.resolve({ disabled: true, via_flag: true, effective: true, supported: true }),
     });
     render(<ScreenCaptureEscape />);
     const trigger = await screen.findByTestId("screen-capture-escape.trigger");
@@ -239,7 +240,7 @@ describe("pre-unlock escape: reachable without being visible", () => {
     // flag on every launch forever.
     stub({
       [GET]: () =>
-        Promise.resolve({ disabled: false, via_flag: true, effective: true }),
+        Promise.resolve({ disabled: false, via_flag: true, effective: true, supported: true }),
     });
     render(<ScreenCaptureEscape />);
     const trigger = await screen.findByTestId("screen-capture-escape.trigger");
@@ -259,9 +260,9 @@ describe("pre-unlock escape: reachable without being visible", () => {
     // capturable for the rest of the session.
     stub({
       [GET]: () =>
-        Promise.resolve({ disabled: true, via_flag: true, effective: true }),
+        Promise.resolve({ disabled: true, via_flag: true, effective: true, supported: true }),
       [SET]: () =>
-        Promise.resolve({ disabled: false, via_flag: true, effective: true }),
+        Promise.resolve({ disabled: false, via_flag: true, effective: true, supported: true }),
     });
     render(<ScreenCaptureEscape />);
     fireEvent.click(await screen.findByTestId("screen-capture-escape.trigger"));
@@ -286,9 +287,9 @@ describe("pre-unlock escape: reachable without being visible", () => {
     // button that still fires `apply(true)` is the same defect.
     stub({
       [GET]: () =>
-        Promise.resolve({ disabled: true, via_flag: true, effective: true }),
+        Promise.resolve({ disabled: true, via_flag: true, effective: true, supported: true }),
       [SET]: () =>
-        Promise.resolve({ disabled: false, via_flag: true, effective: true }),
+        Promise.resolve({ disabled: false, via_flag: true, effective: true, supported: true }),
     });
     render(<ScreenCaptureEscape />);
     fireEvent.click(await screen.findByTestId("screen-capture-escape.trigger"));
@@ -333,6 +334,21 @@ describe("Privacy panel: one switch, two stores (myne-md/myne#482)", () => {
     return invokeMock.mock.calls.findIndex(([c]) => c === cmd);
   }
 
+  it("omits the row on a system with no capture API", async () => {
+    // The capability says this CLIENT has the command, not that the OS can block
+    // anything: on Linux the call succeeds and protects nothing. The host says
+    // which side it is on, and the row is gone rather than offering a switch that
+    // cannot change what happens (hand test 2026-12-01).
+    stub({
+      [GET]: () =>
+        Promise.resolve({ disabled: false, via_flag: false, effective: false, supported: false }),
+    });
+    render(<PrivacyPanel />);
+    await waitFor(() =>
+      expect(screen.queryByTestId("settings.screen-capture")).toBeNull(),
+    );
+  });
+
   it("turns BOTH halves off, device file first", async () => {
     // The merge this spec exists for: the setting used to render as two peer
     // rows, which read as one setting duplicated. ORDER is asserted rather than
@@ -341,7 +357,7 @@ describe("Privacy panel: one switch, two stores (myne-md/myne#482)", () => {
     // failure there writes nothing anywhere.
     stub({
       [SET]: () =>
-        Promise.resolve({ disabled: true, via_flag: false, effective: true }),
+        Promise.resolve({ disabled: true, via_flag: false, effective: true, supported: true }),
       [PREFS_SET]: () => Promise.resolve(undefined),
     });
     render(<PrivacyPanel />);
@@ -366,9 +382,9 @@ describe("Privacy panel: one switch, two stores (myne-md/myne#482)", () => {
     // a switch reading the preference would claim protection that is not there.
     stub({
       [GET]: () =>
-        Promise.resolve({ disabled: true, via_flag: false, effective: true }),
+        Promise.resolve({ disabled: true, via_flag: false, effective: true, supported: true }),
       [SET]: () =>
-        Promise.resolve({ disabled: false, via_flag: false, effective: false }),
+        Promise.resolve({ disabled: false, via_flag: false, effective: false, supported: true }),
       [PREFS_SET]: () => Promise.resolve(undefined),
     });
     render(<PrivacyPanel />);
@@ -433,14 +449,14 @@ describe("Privacy panel: one switch, two stores (myne-md/myne#482)", () => {
   });
 
   it("names the process flag and stays locked when only the flag holds", async () => {
-    // `{disabled: false, via_flag: true, effective: true}`. The flag is an argv,
+    // `{disabled: false, via_flag: true, effective: true, supported: true}`. The flag is an argv,
     // so it cannot be un-passed from here: a click could only write a preference
     // the window will not follow, which is a report of a change that did not
     // happen. Locked as a STATE rather than as an attribute, so a switch that
     // renders disabled and still fires fails here.
     stub({
       [GET]: () =>
-        Promise.resolve({ disabled: false, via_flag: true, effective: true }),
+        Promise.resolve({ disabled: false, via_flag: true, effective: true, supported: true }),
       [PREFS_SET]: () => Promise.resolve(undefined),
     });
     render(<PrivacyPanel />);
@@ -513,7 +529,7 @@ describe("Privacy panel: one switch, two stores (myne-md/myne#482)", () => {
     // module header says is real.
     stub({
       [SET]: () =>
-        Promise.resolve({ disabled: true, via_flag: false, effective: true }),
+        Promise.resolve({ disabled: true, via_flag: false, effective: true, supported: true }),
       [PREFS_SET]: () => Promise.resolve(undefined),
     });
     render(

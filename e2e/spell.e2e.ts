@@ -29,6 +29,7 @@ import {
   openSettings,
   reopenNoteAfterReload,
   selectSettingsTopic,
+  setSpellCheckEnabled,
   typeIntoEditor,
   unlockToEditor,
   waitForSaved,
@@ -76,6 +77,20 @@ function squiggleGoneFor(s: Session, word: string, timeoutMs = 10_000): Promise<
   );
 }
 
+/**
+ * Turn spell-check ON through the Settings surface.
+ *
+ * **Unset is OFF since 2026-12-01**, so a freshly seeded vault starts with the
+ * layer unmounted and every scenario here needs this before it can wait for a
+ * squiggle. It is done through the UI rather than by seeding the pref because the
+ * prefs blob is inside the vault and the seeded generator writes none: going
+ * through Settings is also the path a user takes, and it exercises the same
+ * toggle SP-4 drives by hand.
+ */
+async function enableSpellCheck(s: Session): Promise<void> {
+  await setSpellCheckEnabled(s, true);
+}
+
 // A guaranteed-misspelled prose word, followed by a real word + trailing space
 // so the cursor leaves it (the active word is suppressed, SYNC-9) and it sits in
 // plain prose (not code / tag / wikilink — the SYNC-3 skip set).
@@ -94,6 +109,7 @@ describeE2E("SP-1 misspelling is flagged with a squiggle (MYND-264)", () => {
         await unlockToEditor(s, password);
         await dismissImporterOffer(s);
         await createNote(s, "Spell Defteri");
+        await enableSpellCheck(s);
         await typeIntoEditor(s, SENTENCE);
 
         // The squiggle appears once the engine (bundled en-US dict, loaded on
@@ -117,6 +133,7 @@ describeE2E("SP-2 correction menu applies a suggestion (MYND-265)", () => {
         await unlockToEditor(s, password);
         await dismissImporterOffer(s);
         await createNote(s, "Correction Defteri");
+        await enableSpellCheck(s);
         await typeIntoEditor(s, `please ${TYPO} this `);
 
         const squiggle = await squiggleFor(s, TYPO);
@@ -151,6 +168,7 @@ describeE2E("SP-3 add-to-dictionary clears the squiggle (MYND-265/266)", () => {
         await unlockToEditor(s, password);
         await dismissImporterOffer(s);
         await createNote(s, "Dictionary Defteri");
+        await enableSpellCheck(s);
         await typeIntoEditor(s, `the ${NAME} term here `);
 
         const squiggle = await squiggleFor(s, NAME);
@@ -172,7 +190,7 @@ describeE2E("SP-4 settings toggle gates squiggles + persists (MYND-267)", () => 
   // gates the squiggle layer live AND across a WebView reload (the `spell_enabled`
   // pref rides MYP1, re-read on editor entry — the prefs.e2e.ts theme template),
   // and the language picker reads back the persisted active set.
-  it("toggling spell-check off/on mounts/unmounts squiggles and survives a reload", async () => {
+  it("toggling spell-check on/off mounts/unmounts squiggles and survives a reload", async () => {
     const WORD = "wrxnggg"; // guaranteed non-word, placed SECOND so the
     // typeIntoEditor "q" probe fuses with "the", never with WORD.
     let password = "";
@@ -188,42 +206,51 @@ describeE2E("SP-4 settings toggle gates squiggles + persists (MYND-267)", () => 
         // Settle the autosave so the note content survives the reloads below.
         await waitForSaved(s);
 
-        // Default-on (SYNC-15): the squiggle is present out of the box.
-        await squiggleFor(s, WORD);
-
-        // Settings → Editor → toggle spell-check OFF. The control
-        // live-updates the open editor (setSpellConfig window event), so the
-        // squiggle clears without a reload.
+        // **Unset is OFF (2026-12-01), so the layer is absent out of the box**:
+        // an English dictionary underlining Turkish and German names is noise a
+        // new install should not have to switch off. This is the assertion that
+        // pins the default, and it reads the toggle and the absence of the mark
+        // in the same breath, because the two are the same fact.
         await openSettings(s, "editor");
-        // The spell controls live in the Editor panel's `writing` topic since
-        // myne-md/myne#885; only the active topic's body is mounted.
         await selectSettingsTopic(s, "editor", "writing");
         const toggle = await s.byTestId("settings.spell-check");
-        if ((await toggle.attribute("aria-checked")) !== "true") {
-          throw new Error("spell toggle did not start On (default-on, SYNC-15)");
+        if ((await toggle.attribute("aria-checked")) !== "false") {
+          throw new Error("spell toggle did not start Off (unset is OFF)");
         }
-        await toggle.click(); // → Off
         await closeSettings(s);
-        await squiggleGoneFor(s, WORD);
+        // No mark on the text already typed: the layer never mounted.
+        await s.waitUntil(
+          async () => {
+            for (const el of await s.byTestIdAll("editor.spell-error")) {
+              if ((await el.textContent()).trim() === WORD) return null;
+            }
+            return true;
+          },
+          { label: `no squiggle for "${WORD}" before spell-check is turned on` },
+        );
 
-        // Persistence: a reload re-reads MYP1; the layer stays unmounted.
+        // Turn it ON: the control live-updates the open editor (setSpellConfig
+        // window event), so the existing text is re-flagged with no reload.
+        await openSettings(s, "editor");
+        await selectSettingsTopic(s, "editor", "writing");
+        await (await s.byTestId("settings.spell-check")).click(); // → On
+        await closeSettings(s);
+        await squiggleFor(s, WORD);
+
+        // ON persists across a reload, and the toggle reads back On.
         await s.refresh();
         await s.byTestId("editor.root", { timeoutMs: 30_000 });
         await reopenNoteAfterReload(s); // reopen post-reload (load-robust)
-        await squiggleGoneFor(s, WORD);
+        await squiggleFor(s, WORD);
 
-        // The toggle itself reads back Off (mount effect reads the pref).
         await openSettings(s, "editor");
         await selectSettingsTopic(s, "editor", "writing");
         await s.waitUntil(
           async () =>
             (await (await s.byTestId("settings.spell-check")).attribute("aria-checked")) ===
-              "false" || null,
-          { label: "spell toggle reads back Off after reload" },
+              "true" || null,
+          { label: "spell toggle reads back On after reload" },
         );
-
-        // Toggle back ON → the squiggle layer remounts and re-flags WORD.
-        await (await s.byTestId("settings.spell-check")).click(); // → On
 
         // The language control (enabled again) reads back the active set: it is
         // now a searchable multi-select dropdown whose trigger summarises the
@@ -236,14 +263,12 @@ describeE2E("SP-4 settings toggle gates squiggles + persists (MYND-267)", () => 
             ).includes("English (US)") || null,
           { label: "en-US language reads back as active" },
         );
-        await closeSettings(s);
-        await squiggleFor(s, WORD);
 
-        // And the On state persists across a reload too.
-        await s.refresh();
-        await s.byTestId("editor.root", { timeoutMs: 30_000 });
-        await reopenNoteAfterReload(s); // reopen post-reload (load-robust)
-        await squiggleFor(s, WORD);
+        // And OFF is live too: toggling off clears the mark without a reload,
+        // which is the half that proves the toggle still gates the layer.
+        await (await s.byTestId("settings.spell-check")).click(); // → Off
+        await closeSettings(s);
+        await squiggleGoneFor(s, WORD);
       },
     );
   });
@@ -288,6 +313,7 @@ describeE2E("SP-5 the native context menu is suppressed only where Myne replaces
         await unlockToEditor(s, password);
         await dismissImporterOffer(s);
         await createNote(s, "Contextmenu Defteri");
+        await enableSpellCheck(s);
         await typeIntoEditor(s, `please ${TYPO} the parcel `);
 
         // Wait for the squiggle so the "over a squiggle" case really is one.

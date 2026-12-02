@@ -192,7 +192,7 @@ function stubPrivacyIpc() {
       case "plugin:quick-unlock|quick_unlock_status":
         return Promise.resolve({ configured: false, method: null, available: true });
       case "plugin:screen-capture|screen_capture_override_get":
-        return Promise.resolve({ disabled: false, via_flag: false, effective: false });
+        return Promise.resolve({ disabled: false, via_flag: false, effective: false, supported: true });
       default:
         return Promise.reject(new Error(`unstubbed command: ${cmd}`));
     }

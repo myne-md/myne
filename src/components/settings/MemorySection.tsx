@@ -29,24 +29,23 @@ import {
   type MemoryListRow,
   type PersonalityDirective,
 } from "../../lib/memory";
+import { loadMemoryRoster, personalityDraftToDirectives } from "@myne/client-core/memory-roster";
 import { EmptyState } from "../primitives/EmptyState";
 import { SettingRow } from "./SettingRow";
-import { SeedMemoryRow } from "./SeedMemoryWizard";
-import { Button } from "../primitives/Button";
+import { SeedMemoryWizard, useSeedMemory } from "./SeedMemoryWizard";
 import { IconButton } from "../primitives/IconButton";
+import { Button } from "../primitives/Button";
 import {
   BLOCK_STYLE,
   HELPER_STYLE,
   LABEL_STYLE,
 } from "./panel-styles";
 
-/**
- * **The roster is a bounded, scrolling region** (myne-md/myne#867). Up to
- * `MAX_MEMORY_ENTRIES` rows (100) each carrying up to 2000 characters, in a
- * settings panel that is itself a scroll container: unbounded, the list pushed
- * the personality editor and the clear-all control off the end of the panel, so
- * the controls a full list makes you need were the ones it hid.
- */
+/** The roster shows this many rows and reveals the rest on request (#867 asked
+ *  for a bound; a `maxHeight` list answered with a scrollbar inside the panel's
+ *  own, and the panel is the scroll surface). */
+const VISIBLE_MEMORY_ROWS = 5;
+
 const LIST_STYLE: CSSProperties = {
   display: "flex",
   flexDirection: "column",
@@ -54,8 +53,64 @@ const LIST_STYLE: CSSProperties = {
   margin: 0,
   padding: 0,
   listStyle: "none",
-  maxHeight: 360,
-  overflowY: "auto",
+};
+
+/** Full width and centred: under a column of cards an inline link read as the
+ *  last row's stray caption rather than the list continuing. */
+const SHOW_MORE_STYLE: CSSProperties = {
+  width: "100%",
+  justifyContent: "center",
+  marginTop: "var(--space-1)",
+};
+
+/** The panel's memory-wide controls sit beside the name of what they act on. */
+const HEADING_ROW: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  flexWrap: "wrap",
+  gap: "var(--space-3)",
+};
+
+const HEADING_ACTIONS: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "var(--space-2)",
+  flexShrink: 0,
+};
+
+/** A confirmation takes the width: its question is a sentence, its buttons are
+ *  labels. */
+const CONFIRM_ROW: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "var(--space-2)",
+  padding: "var(--space-3)",
+  borderRadius: "var(--radius-2)",
+  border: "1px solid var(--line-1)",
+  background: "var(--paper-2)",
+};
+
+const CONFIRM_ACTIONS: CSSProperties = {
+  display: "flex",
+  gap: "var(--space-2)",
+};
+
+/** A group states its size beside its own name. */
+const GROUP_HEADING_ROW: CSSProperties = {
+  display: "flex",
+  alignItems: "baseline",
+  gap: "var(--space-2)",
+};
+
+const GROUP_TITLE: CSSProperties = {
+  ...LABEL_STYLE,
+  margin: 0,
+};
+
+const GROUP_COUNT: CSSProperties = {
+  fontSize: "var(--text-sm)",
+  color: "var(--fg-3)",
 };
 
 /** The `N / cap` readout and, at the cap, the sentence that says what to do
@@ -250,6 +305,56 @@ function MemoryRow(props: {
   );
 }
 
+/** One roster list: `VISIBLE_MEMORY_ROWS` rows and a control that reveals the
+ *  rest. Both groups use it, so the rule lives in one place. */
+function MemoryRosterList(props: {
+  rows: MemoryListRow[];
+  texts: Record<string, string>;
+  failedIds: ReadonlySet<string>;
+  disabled: boolean;
+  listTestId: string;
+  rowTestId?: string;
+  onSaved: () => void;
+  onDeleted: () => void;
+  onShowToast: (message: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? props.rows : props.rows.slice(0, VISIBLE_MEMORY_ROWS);
+  const hidden = props.rows.length - visible.length;
+
+  return (
+    <>
+      <ul style={LIST_STYLE} data-testid={props.listTestId}>
+        {visible.map((row) => (
+          <MemoryRow
+            key={row.id}
+            row={row}
+            text={props.texts[row.id] ?? null}
+            unreadable={props.failedIds.has(row.id)}
+            disabled={props.disabled}
+            onSaved={props.onSaved}
+            onDeleted={props.onDeleted}
+            onShowToast={props.onShowToast}
+            testId={props.rowTestId}
+          />
+        ))}
+      </ul>
+      {/* The count the link does not repeat is stated once, above the list. */}
+      {hidden > 0 || expanded ? (
+        <Button
+          variant="ghost"
+          data-testid={`${props.listTestId}-toggle`}
+          onClick={() => setExpanded((v) => !v)}
+          style={SHOW_MORE_STYLE}
+        >
+          {expanded ? t("settings.memory.showFewer") : t("settings.memory.showAll")}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
 /** The memory + personality section, rendered inside AiPanel (the AI rail).
  *
  *  `layout` places the two halves (myne-md/myne#867, on the user's read: the
@@ -270,33 +375,24 @@ export function MemorySection(props: {
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [personalityDraft, setPersonalityDraft] = useState("");
   const [confirmingClear, setConfirmingClear] = useState(false);
-  const [confirmingSeedClear, setConfirmingSeedClear] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const [loadFailed, setLoadFailed] = useState(false);
   const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set());
+  // The seed status, because the panel heading hosts the seed action; a run that
+  // applies re-reads the roster, which otherwise updates a mount later.
+  const seed = useSeedMemory({ onApplied: () => void reload() });
 
   const reload = useCallback(async () => {
     try {
-      const view = await memoryList();
-      const list = view.rows;
-      setRows(list);
+      // One read, shared with the phone's sheet: `client-core/memory-roster`
+      // owns the loop that names an unreadable entry instead of dropping it.
+      const view = await loadMemoryRoster({ memoryList, memoryRead, personalityRead });
+      setRows(view.rows);
       setCap(view.cap);
-      const nextTexts: Record<string, string> = {};
-      const failed = new Set<string>();
-      for (const row of list) {
-        try {
-          nextTexts[row.id] = await memoryRead(row.id);
-        } catch {
-          failed.add(row.id);
-        }
-      }
-      setTexts(nextTexts);
-      setFailedIds(failed);
-      const nextDirectives = await personalityRead();
-      setPersonalityDraft(
-        nextDirectives.map((d) => d.text).join("\n"),
-      );
+      setTexts(view.texts);
+      setFailedIds(view.failedIds);
+      setPersonalityDraft(view.personalityDraft);
       setLoadFailed(false);
     } catch {
       // Report, never collapse to empty: an unreadable store read as empty
@@ -331,31 +427,12 @@ export function MemorySection(props: {
 
 
 
-  const removeSeedRows = useCallback(async () => {
-    if (rows === null) return;
-    setBusy(true);
-    try {
-      for (const row of rows.filter((r) => r.origin === "seed")) {
-        await memoryDelete(row.id);
-      }
-      props.onShowToast(t("settings.memory.seed.removedToast"));
-      setConfirmingSeedClear(false);
-      void reload();
-    } catch {
-      props.onShowToast(t("settings.memory.deleteFailed"));
-    } finally {
-      setBusy(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, reload]);
-
   const savePersonality = useCallback(async () => {
     setBusy(true);
-    const nextDirectives: PersonalityDirective[] = personalityDraft
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0)
-      .map((line) => ({ text: line, updated_at: Date.now() }));
+    const nextDirectives: PersonalityDirective[] = personalityDraftToDirectives(
+      personalityDraft,
+      Date.now(),
+    );
     try {
       await personalityWrite(nextDirectives);
       props.onShowToast(t("settings.memory.personalitySavedToast"));
@@ -370,21 +447,129 @@ export function MemorySection(props: {
 
   const disabled = !props.aiEnabled || busy;
 
+  const seedRows = rows === null ? [] : rows.filter((row) => row.origin === "seed");
+  const learnedRows = rows === null ? [] : rows.filter((row) => row.origin !== "seed");
+
   const memory = (
     <div style={BLOCK_STYLE} data-testid="settings.memory-section">
       {/* `data-setting-anchor` here because the settings-search registry carries
           an `ai.memory` entry whose `id` IS the anchor a hit scrolls to, and it
           had none: search found "memory", navigated to the panel and scrolled
-          to nothing (myne-md/myne#867). The personality block below already
-          rendered its anchor through `ControlBlock`. */}
-      <h3
-        data-setting-anchor="ai.memory"
-        style={{ ...LABEL_STYLE, fontSize: "var(--text-md)", margin: "var(--space-3) 0 0" }}
-      >
-        {t("settings.memory.heading")}
-      </h3>
+          to nothing (myne-md/myne#867). */}
+      <div style={HEADING_ROW}>
+        <h3
+          data-setting-anchor="ai.memory"
+          style={{ ...LABEL_STYLE, fontSize: "var(--text-md)", margin: 0 }}
+        >
+          {t("settings.memory.heading")}
+        </h3>
+        {/* Both memory-wide actions live on the heading: at the foot of the
+            section they read as leftovers of the last list. */}
+        <div style={HEADING_ACTIONS}>
+          {confirmingClear ? null : (
+            <Button
+              variant="danger"
+              data-testid="settings.memory.clear-all"
+              disabled={disabled || rows === null || rows.length === 0}
+              onClick={() => setConfirmingClear(true)}
+            >
+              {t("settings.memory.clearAllLabel")}
+            </Button>
+          )}
+          <span
+            data-testid="settings.memory.seed-row"
+            data-setting-anchor="ai.memorySeed"
+            data-seeded={seed.seeded ? "true" : "false"}
+          >
+            {seed.confirming ? null : (
+              <Button
+                variant={seed.seeded ? "secondary" : "primary"}
+                data-testid="settings.memory.seed.open"
+                disabled={!props.aiEnabled}
+                onClick={seed.ask}
+              >
+                {seed.seeded
+                  ? t("settings.memory.seed.rebuild")
+                  : t("settings.memory.seed.title")}
+              </Button>
+            )}
+          </span>
+        </div>
+      </div>
+
+      {confirmingClear ? (
+        <div style={CONFIRM_ROW} data-testid="settings.memory.clear-confirm-row">
+          <p style={{ ...HELPER_STYLE, margin: 0 }}>{t("settings.memory.clearConfirm")}</p>
+          <div style={CONFIRM_ACTIONS}>
+            <Button
+              variant="danger"
+              data-testid="settings.memory.clear-confirm"
+              disabled={disabled}
+              onClick={() => void clearAll()}
+            >
+              {t("settings.memory.clearConfirmAction")}
+            </Button>
+            <Button
+              variant="ghost"
+              data-testid="settings.memory.clear-cancel"
+              onClick={() => setConfirmingClear(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {seed.confirming ? (
+        <div style={CONFIRM_ROW} data-testid="settings.memory.seed.rebuild-confirm-row">
+          <p style={{ ...HELPER_STYLE, margin: 0 }}>
+            {t("settings.memory.seed.rebuildConfirm", {
+              date: seed.created ?? "",
+              count: seed.count,
+            })}
+          </p>
+          <div style={CONFIRM_ACTIONS}>
+            <Button
+              data-testid="settings.memory.seed.rebuild-confirm"
+              disabled={!props.aiEnabled}
+              onClick={seed.confirm}
+            >
+              {t("settings.memory.seed.rebuild")}
+            </Button>
+            <Button
+              variant="ghost"
+              data-testid="settings.memory.seed.rebuild-cancel"
+              onClick={seed.cancel}
+            >
+              {t("common.cancel")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       <p style={HELPER_STYLE}>{t("settings.memory.helper")}</p>
-      <SeedMemoryRow onShowToast={props.onShowToast} onApplied={() => void reload()} />
+      {/* The offer's one line of explanation, while there is no group below to
+          name what the button builds. */}
+      {seed.seeded ? null : <p style={HELPER_STYLE}>{t("settings.memory.seed.rowHelper")}</p>}
+
+      {/* A limit owes the count and, at the cap, the action that unblocks it
+          (#867). It counts BOTH groups and sits above them so their sizes add
+          up to it: beside one list it read as that list's own length. */}
+      {rows !== null && rows.length > 0 ? (
+        <div style={COUNT_STYLE}>
+          <span data-testid="settings.memory.count" style={HELPER_STYLE}>
+            {t("settings.memory.count", { used: rows.length, cap: cap ?? rows.length })}
+          </span>
+          {cap !== null && rows.length >= cap ? (
+            <span
+              data-testid="settings.memory.at-cap"
+              style={{ ...HELPER_STYLE, color: "var(--fg-1)" }}
+            >
+              {t("settings.memory.atCap")}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {loadFailed ? (
         <div style={HELPER_STYLE}>
@@ -404,141 +589,59 @@ export function MemorySection(props: {
         />
       ) : (
         <>
-          {/* **What a limit owes the person it limits** (myne-md/myne#867): the
-              count, and at the cap the one action that unblocks it. The write
-              refusal itself belongs to the path that writes (the agent's
-              `remember`, which is not this surface), so saying it HERE is what
-              turns a limit into a job the user can do in advance rather than a
-              dead end discovered mid-run. */}
-          <div style={COUNT_STYLE}>
-            <span data-testid="settings.memory.count" style={HELPER_STYLE}>
-              {t("settings.memory.count", { used: rows.length, cap: cap ?? rows.length })}
-            </span>
-            {cap !== null && rows.length >= cap ? (
-              <span
-                data-testid="settings.memory.at-cap"
-                style={{ ...HELPER_STYLE, color: "var(--fg-1)" }}
-              >
-                {t("settings.memory.atCap")}
-              </span>
-            ) : null}
-          </div>
-          <ul style={LIST_STYLE} data-testid="settings.memory.list">
-          {rows
-            .filter((row) => row.origin !== "seed")
-            .map((row) => (
-              <MemoryRow
-                key={row.id}
-                row={row}
-                text={texts[row.id] ?? null}
-                unreadable={failedIds.has(row.id)}
+          {learnedRows.length > 0 ? (
+            <div data-testid="settings.memory.learned-group" style={BLOCK_STYLE}>
+              <div style={GROUP_HEADING_ROW}>
+                <h4 style={GROUP_TITLE}>{t("settings.memory.learnedTitle")}</h4>
+                <span style={GROUP_COUNT} data-testid="settings.memory.learned-group-meta">
+                  {t("settings.memory.learnedCount", { count: learnedRows.length })}
+                </span>
+              </div>
+              <MemoryRosterList
+                rows={learnedRows}
+                texts={texts}
+                failedIds={failedIds}
                 disabled={disabled}
+                listTestId="settings.memory.list"
                 onSaved={() => void reload()}
                 onDeleted={() => void reload()}
                 onShowToast={props.onShowToast}
               />
-            ))}
-          </ul>
-          {rows.some((row) => row.origin === "seed") ? (
-            <div data-testid="settings.memory.seed-group" style={{ ...BLOCK_STYLE, marginTop: "var(--space-3)" }}>
-              <h4 style={{ ...LABEL_STYLE, margin: 0 }}>
-                {t("settings.memory.seed.groupTitle")}
-              </h4>
-              <p style={HELPER_STYLE} data-testid="settings.memory.seed-group-meta">
-                {t("settings.memory.seed.groupMeta", {
-                  date: new Date(
-                    Math.max(
-                      ...rows
-                        .filter((row) => row.origin === "seed")
-                        .map((row) => row.created_at),
-                    ),
-                  ).toLocaleDateString(),
-                  count: rows.filter((row) => row.origin === "seed").length,
-                })}
-              </p>
-              <ul style={LIST_STYLE} data-testid="settings.memory.seed-list">
-                {rows
-                  .filter((row) => row.origin === "seed")
-                  .map((row) => (
-                    <MemoryRow
-                      key={row.id}
-                      row={row}
-                      text={texts[row.id] ?? null}
-                      unreadable={failedIds.has(row.id)}
-                      disabled={disabled}
-                      onSaved={() => void reload()}
-                      onDeleted={() => void reload()}
-                      onShowToast={props.onShowToast}
-                      testId="settings.memory.seed-entry"
-                    />
-                  ))}
-              </ul>
-              {confirmingSeedClear ? (
-                <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                  <Button
-                    variant="ghost"
-                    data-testid="settings.memory.seed.remove-confirm"
-                    disabled={disabled}
-                    onClick={() => void removeSeedRows()}
-                  >
-                    {t("settings.memory.seed.removeConfirm")}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    data-testid="settings.memory.seed.remove-cancel"
-                    onClick={() => setConfirmingSeedClear(false)}
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  variant="ghost"
-                  data-testid="settings.memory.seed.remove-all"
-                  disabled={disabled}
-                  onClick={() => setConfirmingSeedClear(true)}
-                >
-                  {t("settings.memory.seed.removeAll")}
-                </Button>
-              )}
+            </div>
+          ) : null}
+          {seedRows.length > 0 ? (
+            <div
+              data-testid="settings.memory.seed-group"
+              style={{ ...BLOCK_STYLE, marginTop: "var(--space-4)" }}
+            >
+              <div style={GROUP_HEADING_ROW}>
+                <h4 style={GROUP_TITLE}>{t("settings.memory.seed.groupTitle")}</h4>
+                <span style={GROUP_COUNT} data-testid="settings.memory.seed-group-meta">
+                  {t("settings.memory.learnedCount", { count: seedRows.length })}
+                </span>
+              </div>
+              {seed.stale ? (
+                <p data-testid="settings.memory.seed.stale" style={HELPER_STYLE}>
+                  {t("settings.memory.seed.rowStale")}
+                </p>
+              ) : null}
+              <MemoryRosterList
+                rows={seedRows}
+                texts={texts}
+                failedIds={failedIds}
+                disabled={disabled}
+                listTestId="settings.memory.seed-list"
+                rowTestId="settings.memory.seed-entry"
+                onSaved={() => void reload()}
+                onDeleted={() => void reload()}
+                onShowToast={props.onShowToast}
+              />
             </div>
           ) : null}
         </>
       )}
 
-      <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
-        {confirmingClear ? (
-          <>
-            <button
-              type="button"
-              data-testid="settings.memory.clear-confirm"
-              disabled={disabled}
-              onClick={() => void clearAll()}
-              style={LINK_BUTTON_STYLE}
-            >
-              {t("settings.memory.clearConfirm")}
-            </button>
-            <button
-              type="button"
-              data-testid="settings.memory.clear-cancel"
-              onClick={() => setConfirmingClear(false)}
-              style={LINK_BUTTON_STYLE}
-            >
-              {t("common.cancel")}
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            data-testid="settings.memory.clear-all"
-            disabled={disabled || (rows !== null && rows.length === 0)}
-            onClick={() => setConfirmingClear(true)}
-            style={LINK_BUTTON_STYLE}
-          >
-            {t("settings.memory.clearAllLabel")}
-          </button>
-        )}
-      </div>
+      <SeedMemoryWizard open={seed.open} onClose={seed.close} onApplied={seed.applied} />
     </div>
   );
   const personality = (

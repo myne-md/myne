@@ -29,6 +29,14 @@ vi.mock("@myne/editor/host/lib/spell", () => ({
   ignoreWordInVault: vi.fn(() => Promise.resolve()),
 }));
 
+// The editor applies the persisted gate at mount, and an unset pref is OFF
+// (review of hand-test sweep, 2026-12-01). These cases are about the field, not
+// about that default, so the pref says ON rather than leaving it unanswered.
+vi.mock("@myne/editor/host/lib/prefs", () => ({
+  prefsRead: () => Promise.resolve({ spell_enabled: true, spell_languages: ["en-US"] }),
+  prefsWrite: vi.fn(() => Promise.resolve()),
+}));
+
 import { EditorState, EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
