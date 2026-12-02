@@ -30,8 +30,25 @@ export interface GraphStage {
   colors: GraphOverlay["colors"];
 }
 
-/** One stage per vault generation; see the header comment. */
-const cache = new Map<number, GraphStage>();
+/**
+ * One MODEL per vault generation, and the colour layer built on top of it.
+ *
+ * Two caches, not one, because the two inputs change on different events: the
+ * model changes when the index moves (an edit), the colours change when the rules
+ * change (a preference). One cache keyed on the nonce alone served the previous
+ * palette after a rule edit, which is a board that lies about the colours the
+ * graph pane is showing.
+ */
+const models = new Map<number, { model: NonNullable<GraphOverlay["model"]>; tags: readonly GraphTag[] }>();
+const stages = new Map<string, GraphStage>();
+
+/** Drop every memo here: the model carries note titles, folders and tag names,
+ *  all plaintext-derived, and none of it may outlive the vault that produced it.
+ *  Called from `clearVaultMetadataMemos`, which every vault-leaving path runs. */
+export function forgetHomeGraphStages(): void {
+  models.clear();
+  stages.clear();
+}
 
 /**
  * The tag memberships the colour overlay asks for.
@@ -67,16 +84,14 @@ export function useGraphStage(): GraphStage | null {
   const nonce = useIndexNonce();
   const notes = useLiveResolverNotes();
   const { prefs } = usePrefs();
-  const colorRules = prefs.color_groups;
-  const [stage, setStage] = useState<GraphStage | null>(() => cache.get(nonce) ?? null);
-
-  // Content, not identity: a prefs reload replaces the array wholesale.
   // `?? []` because a host that answers without the field (a story fixture, an
   // older build) is a vault with no authored rules, not a crash.
-  const rulesKey = useMemo(() => JSON.stringify(colorRules ?? []), [colorRules]);
+  const rulesKey = useMemo(() => JSON.stringify(prefs.color_groups ?? []), [prefs.color_groups]);
+  const stageKey = `${nonce}|${rulesKey}`;
+  const [stage, setStage] = useState<GraphStage | null>(() => stages.get(stageKey) ?? null);
 
   useEffect(() => {
-    const hit = cache.get(nonce);
+    const hit = stages.get(stageKey);
     if (hit !== undefined) {
       setStage(hit);
       return;
@@ -84,34 +99,33 @@ export function useGraphStage(): GraphStage | null {
     let cancelled = false;
     setStage(null);
     void (async () => {
-      const [model, tags] = await Promise.all([
-        loadWholeVaultGraph(notes),
-        // The tag tree only matters for the DERIVED default grouping; a vault with
-        // authored rules still gets the tree, because the panel's count uses it.
+      const loaded = await Promise.all([
+        modelFor(nonce, notes),
         tagTree().then(
           (tree) => tree,
           () => [],
         ),
       ]);
+      const [model, tags] = loaded;
       if (cancelled) return;
       const graphTags: GraphTag[] = tags.map((tag) => ({
         key: tag.key,
         display: tag.display,
         subtreeCount: tag.subtreeCount,
       }));
+      const rules = JSON.parse(rulesKey) as NonNullable<typeof prefs.color_groups>;
       const liveIds = new Set(notes.map((note) => note.noteUuid));
-      const parsedRules = JSON.parse(rulesKey) as typeof colorRules;
       // The same set the graph pane asks for: every tag the enabled rules name,
       // plus every tag when the derived default grouping is what paints.
       const wanted = new Set([
-        ...collectRuleTags(parsedRules),
-        ...(parsedRules.length === 0 ? graphTags.map((tag) => tag.key) : []),
+        ...collectRuleTags(rules),
+        ...(rules.length === 0 ? graphTags.map((tag) => tag.key) : []),
       ]);
       const members = await tagMemberships([...wanted], liveIds);
       if (cancelled) return;
       const overlay = buildGraphOverlay({
         model,
-        colorGroups: parsedRules,
+        colorGroups: rules,
         tags: graphTags,
         members,
         folderById: new Map(notes.map((note) => [note.noteUuid, note.folder])),
@@ -121,7 +135,7 @@ export function useGraphStage(): GraphStage | null {
       });
       if (overlay.model === null) return;
       const built: GraphStage = { model: overlay.model, colors: overlay.colors };
-      cache.set(nonce, built);
+      stages.set(stageKey, built);
       setStage(built);
     })().catch(() => {
       // A host that cannot answer leaves the widget empty; it never rejects into
@@ -131,7 +145,19 @@ export function useGraphStage(): GraphStage | null {
     return () => {
       cancelled = true;
     };
-  }, [nonce, notes, rulesKey]);
+  }, [nonce, notes, rulesKey, stageKey]);
 
   return stage;
+}
+
+/** The index dump for this vault generation, or the one already read. */
+async function modelFor(
+  nonce: number,
+  notes: readonly { noteUuid: string }[],
+): Promise<NonNullable<GraphOverlay["model"]>> {
+  const hit = models.get(nonce);
+  if (hit !== undefined) return hit.model;
+  const model = await loadWholeVaultGraph(notes as never);
+  models.set(nonce, { model, tags: [] });
+  return model;
 }
