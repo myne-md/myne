@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motionDurationMs, motionEasing } from "@myne/client-core/motion";
 import { useTranslation } from "react-i18next";
+import i18n from "@myne/i18n";
 import { ornamentRole } from "@myne/ornaments";
 import { copyText } from "@myne/clipboard";
 import { EmptyState } from "@myne/client-core/emptyState";
@@ -381,7 +382,12 @@ const DEV_SEED: string[] = [
 
 function entryFrom(id: string, text: string): NoteEntry {
   const { title, snippet } = deriveTitleSnippet(text);
-  return { id, title: title || "Untitled note", snippet };
+  // `common.untitlednote`, not a literal (defect K08). This line was the reason
+  // every note read "Untitled note" in all 32 languages while the editor showed
+  // the translated title: the key already existed and was translated everywhere,
+  // and only this fallback bypassed it. The i18n instance rather than `t`,
+  // because `entryFrom` is module scope and also runs from list-building helpers.
+  return { id, title: title || i18n.t("common.untitlednote"), snippet };
 }
 
 /** Next unused "Drawing N" title among existing drawing notes, so an inline
@@ -1456,6 +1462,26 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     () => deriveTree(folderOf, prefs.deliberate_folders, []),
     [folderOf, prefs.deliberate_folders],
   );
+
+  // Every folder a move can target, flattened (defect K44). The Move sheet used
+  // to offer only a free-text path box, so moving a note meant recalling and
+  // typing the folder's exact spelling: a typo produced a NEW folder rather than
+  // an error, and a user who could see the folder in the sidebar could not pick
+  // it. The set is the folders notes actually live in plus the deliberate (empty)
+  // ones, with every ancestor path, which is exactly what the sidebar tree shows.
+  const moveFolderPaths = useMemo(() => {
+    const paths = new Set<string>();
+    const add = (raw: string | null) => {
+      if (!raw) return;
+      const canonical = normalizeFolderPath(raw);
+      if (!canonical) return;
+      for (const a of ancestorPaths(canonical)) paths.add(a);
+      paths.add(canonical);
+    };
+    for (const f of folderOfAll.values()) add(f);
+    for (const f of prefs.deliberate_folders ?? []) add(f);
+    return [...paths].sort((a, b) => a.localeCompare(b));
+  }, [folderOfAll, prefs.deliberate_folders]);
 
   // Folder-archive (MYND-470): the synced `archived_folders` set decluttered from
   // the working tree. A note under an archived folder keeps NO note-level flag
@@ -2602,6 +2628,19 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     setView("list");
   }, []);
 
+  // Focusing a note the user just created (defect K43). `newNote` replaces the
+  // buffer and switches to the editor but never focused it, so the keyboard did
+  // not open and the first keystrokes went nowhere: on the one screen whose whole
+  // point is typing immediately. Two frames, because the pane can REMOUNT on the
+  // same tick (a new note replaces the value outright, and the fold/remount path
+  // hands over a fresh view), so a single frame can focus a view that is about to
+  // be discarded. Kept as a ref rather than state so it cannot re-render the flow.
+  const focusEditorSoon = useCallback(() => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => editorViewRef.current?.focus());
+    });
+  }, []);
+
   const newNote = useCallback(async () => {
     // Flush first: the autosave is a debounce a tap can beat, and this control
     // replaces the buffer outright, so the line typed a moment ago would be gone.
@@ -2612,7 +2651,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     setEditorError(null);
     setReadingMode(false);
     setView("editor");
-  }, [currentFolder, persistOpenBuffer]);
+    focusEditorSoon();
+  }, [currentFolder, persistOpenBuffer, focusEditorSoon]);
 
   const newDrawing = useCallback(async () => {
     if (!(await persistOpenBuffer())) return;
@@ -2850,6 +2890,13 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         if (!HAS_TAURI) devStore().set(newId, stamped);
         applyOne(newId, stamped);
         loadedTextRef.current = { id: newId, text: editorText };
+        // Seed the session mirror for a freshly created note, exactly as
+        // `openNote` does (defect K09). Without it the drain below runs with no
+        // base for the id, takes the RESYNC arm, rebuilds the buffer and reports
+        // "This note was updated elsewhere and reloaded" on the first autosave of
+        // a note the user just made - in a local-only vault, with no second
+        // device and sync switched off.
+        sessionMirrorRef.current = { id: newId, text: editorText };
         setEditing({ id: newId });
         return true;
       }
@@ -3022,6 +3069,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     setEditorError(null);
     setReadingMode(false);
     setView("editor");
+    focusEditorSoon();
   }
 
   /** New drawing note directly in `path` (folder long-press → "New drawing").
@@ -3964,8 +4012,13 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                   <Icon name="chevron-left" size={18} color="var(--accent)" strokeWidth={2} flip /> {t("notes.list.notesHeading")}
                 </button>
               )}
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                <h1 style={{ margin: 0, fontSize: 32, fontWeight: 700, letterSpacing: "-0.025em", color: "var(--fg-display)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, minWidth: 0 }}>
+                {/* The title yields, the action does not (defect K07). Both were
+                    `flexShrink: 0`, so at 200% text the heading's own width pushed
+                    the "+ New note" button past the right screen edge - the primary
+                    action on the screen, and the only control that creates a note.
+                    The heading now shrinks and ellipsises instead. */}
+                <h1 style={{ margin: 0, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 32, fontWeight: 700, letterSpacing: "-0.025em", color: "var(--fg-display)" }}>
                   {viewTitle}
                 </h1>
                 <div style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 8 }}>
@@ -4904,7 +4957,18 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       )}
       {editorNotice && (
         <div style={{ padding: "var(--space-3) var(--space-4) 0" }}>
-          <Banner kind="info" testID="editor.live-notice">{editorNotice}</Banner>
+          <Banner
+            kind="info"
+            testID="editor.live-notice"
+            // Dismissible (defect K09b). The banner said "updated elsewhere and
+            // reloaded" and stayed for the rest of the session with no way to
+            // clear it, including the false-positive case this change also fixes.
+            // A notice that cannot be closed is read as an alarm.
+            onDismiss={() => setEditorNotice(null)}
+            dismissLabel={t("common.dismiss")}
+          >
+            {editorNotice}
+          </Banner>
         </div>
       )}
 
@@ -5409,11 +5473,36 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             <>
               <div style={SHEET_TITLE}>{t("editor.move.title")}</div>
               <div style={SHEET_BODY}>{t("editor.move.body")}</div>
+              {/* An existing folder is a TAP, not a transcription (defect K44).
+                  Bounded height with its own scroll so a vault with fifty folders
+                  cannot push the Move button off the sheet. */}
+              {moveFolderPaths.length > 0 && (
+                <div
+                  data-testid="editor.move.folders"
+                  style={{ marginTop: "var(--space-3)", maxHeight: "calc(var(--space-9) * 2 + var(--space-4))", overflowY: "auto", display: "flex", flexDirection: "column", gap: "var(--space-1)" }}
+                >
+                  {moveFolderPaths.map((path) => (
+                    <Button
+                      key={path}
+                      variant={path === normalizeFolderPath(moveInput.trim()) ? "primary" : "secondary"}
+                      onClick={() => setMoveInput(path)}
+                      style={{ justifyContent: "flex-start", fontFamily: "var(--font-mono)", fontSize: "var(--text-sm)" }}
+                    >
+                      {path}
+                    </Button>
+                  ))}
+                </div>
+              )}
               <input
                 value={moveInput}
                 onChange={(e) => setMoveInput(e.target.value)}
                 placeholder={t("editor.move.placeholder")}
-                autoFocus
+                // No `autoFocus` (defect K05, same file): the comment above
+                // `folderPromptInputRef` records that focusing an input inside a
+                // sheet that is still animating "shrank the whole screen", and
+                // defers that one by 280ms. This sheet opens from a long-press, so
+                // the keyboard also covered the sheet before it had finished
+                // sliding in.
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}

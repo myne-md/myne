@@ -35,12 +35,16 @@ import {
   Sheet,
 } from "../../components";
 import { HAS_TAURI } from "../../lib/app-window";
+// Card K20: the identity code is PUBLIC material, so it takes the ordinary write
+// rather than the OS-confined one, through the shared copy policy.
+import { copyText } from "@myne/clipboard";
+import { canHoldSecretOnClipboard, writeText as clipboardWriteText } from "../../lib/clipboardTransport";
+import { showToast } from "../../components/ToastHost";
 import {
   copySecretToClipboard,
   saveSecretToDocuments,
   secretSaveMessage,
 } from "../../lib/secret-export";
-import { canHoldSecretOnClipboard } from "../../lib/clipboardTransport";
 // The kit's file format, ALIASED to the desktop implementation rather than
 // re-derived here, for the reason `CreateVaultFlow` gives: a document saved on a
 // phone is read back by a person on a computer, so it has to be one function.
@@ -295,6 +299,20 @@ const OWNER_CODE_STYLE = {
   color: "var(--fg-1)",
 } as const;
 
+/** Announced, never drawn: the copy tick's screen-reader half (card K20).
+ *  Clipped rather than `display: none`, which drops the announcement too. */
+const SR_ONLY = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  margin: -1,
+  padding: 0,
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap",
+  border: 0,
+} as const;
+
 /** The two-column recovery-phrase grid. Two columns is what the phone can hold
  *  without a horizontal scroll; `RecoverFlow` uses the same shape. */
 const PHRASE_GRID_STYLE = {
@@ -538,6 +556,18 @@ export function IdentityFlow({
   // review): derived from the phrase, so it needs no network and cannot be
   // lost, and it is the one value support or a server operator reads back.
   const [accountNumber, setAccountNumber] = useState<string | null>(null);
+  /** The identity code's copy tick (card K20), and the timer that clears it. The
+   *  report belongs on the control that was pressed, and the live region beside
+   *  the field is how a screen reader hears it. */
+  const [copiedCode, setCopiedCode] = useState(false);
+  const copyCodeTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (copyCodeTimer.current !== null) window.clearTimeout(copyCodeTimer.current);
+      copyCodeTimer.current = null;
+    },
+    [],
+  );
   /**
    * The identity's lifecycle state (myne-md/myne#911 task 12): `reserved` means
    * this identity was created with no server account, so the home offers the
@@ -1374,18 +1404,28 @@ export function IdentityFlow({
     setError(null);
   }, []);
 
-  /** Open the recover step from the gate. Everything the step collects is RESET
-   *  here rather than on the way out, so a second attempt can never inherit the
-   *  first one's words — the same ordering `openAccept` and `openJoin` keep. */
+  /** Where the recover step's Back returns. The step is reachable from the gate
+   *  and from the join fork, so leaving it for a hardcoded gate dropped a user
+   *  who came from "I already have an identity" onto the create menu instead.
+   *  A direct mount at `initialStep === "recover"` has no menu behind it, so it
+   *  falls back to the gate. */
+  const recoverReturnStep = useRef<Step>(initialStep === "join-fork" ? "join-fork" : "gate");
+
+  /** Open the recover step from whichever door offered it. Everything the step
+   *  collects is RESET here rather than on the way out, so a second attempt can
+   *  never inherit the first one's words — the same ordering `openAccept` and
+   *  `openJoin` keep. */
   const openRecover = useCallback(() => {
+    recoverReturnStep.current = step === "join-fork" ? "join-fork" : "gate";
     clearRecoverSecrets();
     setStep("recover");
-  }, [clearRecoverSecrets]);
+  }, [clearRecoverSecrets, step]);
 
-  /** Leave the recover step for the gate, dropping what it collected. */
+  /** Leave the recover step for the step the user entered from, dropping what
+   *  it collected. */
   const leaveRecover = useCallback(() => {
     clearRecoverSecrets();
-    setStep("gate");
+    setStep(recoverReturnStep.current);
   }, [clearRecoverSecrets]);
 
 
@@ -1728,6 +1768,17 @@ export function IdentityFlow({
             </div>
           </>
         ) : null}
+        {/* The third door the fork was missing: a device with no identity that
+            reached "I already have an identity" could get back to the create
+            step only by leaving the flow and starting over. It reuses the
+            gate's own label, so the two doors to the same step read alike. */}
+        <Button
+          variant="ghost"
+          onClick={() => setStep("create")}
+          data-testid="identity-flow.fork-create"
+        >
+          {t("common.createanidentity")}
+        </Button>
       </FooterBar>
     </Screen>
   );
@@ -2493,6 +2544,31 @@ export function IdentityFlow({
     </div>
   );
 
+  /** Copy the home's identity code (card K20). Before this control the code was
+   *  one clipped line, so the only way to move it was to retype it off screen. */
+  const copyIdentityCode = () => {
+    if (identityCode === null) return;
+    void copyText(clipboardWriteText, identityCode, {
+      onSuccess: {
+        kind: "inline-icon",
+        run: () => {
+          setCopiedCode(true);
+          if (copyCodeTimer.current !== null) window.clearTimeout(copyCodeTimer.current);
+          copyCodeTimer.current = window.setTimeout(() => {
+            setCopiedCode(false);
+            copyCodeTimer.current = null;
+          }, 1600);
+        },
+      },
+      onFailure: {
+        // A tick cannot report a refusal by looking happy, and a silent failure is
+        // the one report this app never makes.
+        kind: "toast",
+        run: () => showToast(t("personIdentityCode.copyFailed")),
+      },
+    });
+  };
+
   const renderHome = () => {
     // The invite list is recipient-scoped and carries CLAIMED rows too, and a
     // claimed row is not an invitation to accept: the accept claims the invite and
@@ -2609,7 +2685,43 @@ export function IdentityFlow({
               >
                 {identityCode !== null ? (
                   <div style={{ padding: "14px 16px" }}>
-                    <MonoBox value={identityCode} testId="identity-flow.home-code" />
+                    {/* A WRAPPING field rather than `MonoBox` (card K20), which is
+                        one 52px line and cut this code mid-string; the accept step
+                        one branch over already renders it this way. `dir="ltr"`
+                        is mandatory: the order of the halves is the value. */}
+                    <textarea
+                      readOnly
+                      value={identityCode}
+                      data-testid="identity-flow.home-code"
+                      aria-label={t("common.youridentitycode")}
+                      dir="ltr"
+                      rows={4}
+                      style={{ ...OWNER_CODE_STYLE, width: "auto" }}
+                    />
+                    {/* The copy control is the shared `Button`, not a hand-rolled
+                        square: `DiagnosticsBlock` already answers this exact need
+                        (confirm on the pressed control, failure to a toast) and one
+                        copy control is the pattern the owner asked for everywhere.
+                        `inline` puts the tick and the label change on the button for
+                        1.6s; the `role="status"` line below is its screen-reader
+                        half, saying the OUTCOME and never the value. */}
+                    <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "var(--space-2)" }}>
+                      <Button
+                        variant="secondary"
+                        full={false}
+                        onClick={copyIdentityCode}
+                        aria-label={t("personIdentityCode.copy")}
+                        data-testid="identity-flow.home-copy-code"
+                        data-confirmed={copiedCode ? "true" : undefined}
+                        style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}
+                      >
+                        <Icon name={copiedCode ? "check" : "copy"} size={16} strokeWidth={1.5} />
+                        {copiedCode ? t("personIdentityCode.copied") : t("personIdentityCode.copy")}
+                      </Button>
+                    </div>
+                    <p role="status" aria-live="polite" data-testid="identity-flow.home-code-status" style={SR_ONLY}>
+                      {copiedCode ? t("personIdentityCode.copied") : ""}
+                    </p>
                   </div>
                 ) : null}
                 {accountNumber !== null ? (

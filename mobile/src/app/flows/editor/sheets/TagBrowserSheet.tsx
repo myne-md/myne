@@ -88,10 +88,14 @@ export function TagBrowserSheet({
     }
   }
 
+  // `nowrap` + `minWidth: max-content` (defect K47): these are the two longest
+  // segment labels in the app ("Uno qualsiasi" / "Qualsiasi tag"), and with a
+  // bare `flex: 1` a wrapped label made its segment TALLER than its sibling and
+  // pushed the control above the search field. The row scrolls instead.
   const modeBtn = (m: "all" | "any", txt: string): ReactNode => (
     <button
       onClick={() => setMode(m)}
-      style={{ flex: 1, padding: "6px 0", borderRadius: 6, border: "none", background: mode === m ? "var(--bg-1)" : "transparent", color: mode === m ? "var(--fg-1)" : "var(--fg-3)", fontSize: 13, fontWeight: mode === m ? 600 : 500, fontFamily: "var(--font-sans)", cursor: "pointer" }}
+      style={{ flex: 1, minWidth: "max-content", padding: "6px 10px", borderRadius: 6, border: "none", background: mode === m ? "var(--bg-1)" : "transparent", color: mode === m ? "var(--fg-1)" : "var(--fg-3)", fontSize: 13, fontWeight: mode === m ? 600 : 500, fontFamily: "var(--font-sans)", cursor: "pointer", whiteSpace: "nowrap" }}
     >
       {txt}
     </button>
@@ -121,7 +125,13 @@ export function TagBrowserSheet({
                 style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontFamily: "var(--font-sans)", fontSize: 15, color: "var(--fg-1)" }}
               />
             </div>
-            <div style={{ flex: "none", display: "flex", gap: 3, background: "var(--bg-2)", border: "1px solid var(--line-2)", borderRadius: 8, padding: 3, width: 110 }}>
+            {/* `minWidth`, not `width` (defect K47): a fixed 110px split two ways
+                is 52px per label, which no translation of "Any"/"All" fits, so the
+                longest one wrapped and made its segment taller than its sibling -
+                which in turn pushed the whole control above the search field. The
+                control now takes the width its labels need and the field keeps the
+                rest. */}
+            <div style={{ flex: "none", display: "flex", gap: 3, background: "var(--bg-2)", border: "1px solid var(--line-2)", borderRadius: 8, padding: 3, minWidth: 110 }}>
               {modeBtn("all", t("notes.tagBrowser.modeAll"))}
               {modeBtn("any", t("notes.tagBrowser.modeAny"))}
             </div>

@@ -130,7 +130,13 @@ export function TabBar({
         // Height matched to the editor FormatBar (~52px + safe-area) so the two
         // bottom bars line up on the tablet split — was taller via an 8px top +
         // 30px floor.
-        padding: "6px 0 calc(6px + env(safe-area-inset-bottom, 0px))",
+        //
+        // The bottom edge does not trust `env()` alone: the Android WebView
+        // reports this inset as 0 while running edge-to-edge, so a bare
+        // `6px + env(...)` put the labels under the gesture area. 34px is the
+        // FLOOR `FooterBar` (components/layout.tsx) already applies; where a
+        // real inset exists the sum exceeds it and the metric is unchanged.
+        padding: "6px 0 max(34px, calc(6px + env(safe-area-inset-bottom, 0px)))",
       }}
     >
       <button data-testid="workspace.tab-notes" onClick={onNotes} aria-label={t("notes.list.notesHeading")} style={tab}>

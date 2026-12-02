@@ -740,6 +740,77 @@ export function transition(prev: Stage, action: Action): Stage {
 }
 
 /**
+ * The in-app back stack (K04): the stages a Back press can return to, oldest
+ * first. A stack of `Stage`s rather than a second router — `transition` still
+ * decides where a forward move goes, and the entries here are exactly the stages
+ * it left behind.
+ */
+export type BackStack = readonly Stage[];
+
+/** Depth cap. Reached only by cycling picker → unlock → recover → cancel. */
+export const BACK_STACK_LIMIT = 8;
+
+/**
+ * Actions that move the UI one screen FORWARD, and therefore record the stage
+ * they left. A whitelist rather than "push everything", because a committing
+ * action is not undoable: `create-vault.commit-success` lands on `unlock`, and
+ * Back from there must reach the picker (or first-run) the flow was entered
+ * from, not the half-filled form the vault was just created from.
+ * `editor.awaiting-approval` is out for a different reason: it is a verdict the
+ * shell dispatches after unlock, so popping back to `editor` would re-run the
+ * verdict effect and dispatch the same entry into the wait again.
+ */
+const BACK_PUSHING_ACTIONS: ReadonlySet<Action["type"]> = new Set<Action["type"]>([
+  "create-vault.start",
+  "picker.create-vault",
+  "editor.create-vault",
+  "picker.select-vault",
+  "unlock.start-recovery",
+  "unlock.resume-recovery",
+  "unlock.restore-backup",
+  "picker.restore-backup",
+  "editor.restore-backup",
+  "welcome.restore-backup",
+]);
+
+/**
+ * Stages with nothing behind them: Back there finishes the activity, which is
+ * Android's own behaviour. `editor` is the unlocked client's home (the notes
+ * list), and `welcome` is the first-run home of a device with no vault.
+ */
+export function isBackRoot(stage: Stage): boolean {
+  return stage.name === "welcome" || stage.name === "editor";
+}
+
+/**
+ * The stack after a move from `prev` to `next` on `action`. Pure: the caller owns
+ * the state and passes the value it holds.
+ */
+export function recordBackStep(
+  stack: BackStack,
+  prev: Stage,
+  next: Stage,
+  action: Action,
+): BackStack {
+  if (isBackRoot(next)) return [];
+  if (prev.name === next.name) return stack;
+  if (!BACK_PUSHING_ACTIONS.has(action.type)) return stack;
+  return [...stack, prev].slice(-BACK_STACK_LIMIT);
+}
+
+/**
+ * The stage a Back press returns to, plus the stack it leaves behind. `null`
+ * means the stack is empty and the caller decides what an empty stack means.
+ */
+export function popBackStep(
+  stack: BackStack,
+): { stage: Stage; stack: BackStack } | null {
+  const last = stack.length - 1;
+  if (last < 0) return null;
+  return { stage: stack[last], stack: stack.slice(0, last) };
+}
+
+/**
  * Per-vault runtime-slot view consumed by `initialStageFromProbe`
  * (MYND-204, multi-vault sub-feature 3 — SYNC-4 boot-routing rework).
  *

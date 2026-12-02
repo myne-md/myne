@@ -90,6 +90,7 @@ import {
   type SimpleProperty,
 } from "../frontmatter-properties";
 import i18n from "@myne/editor/i18n";
+import { dateTimeDisplay, formatInstant } from "../host/lib/datetimeFormat";
 
 /** Testid for the promoted note-title field (myne#653). Exported so the desktop
  *  E2E helper and the pane's focus-on-create effect name it once. */
@@ -141,6 +142,12 @@ function displayYamlScalar(raw: string): string {
 
 /** Testid for a read-only row the app owns (myne-md/myne#872). */
 export const MANAGED_ROW_TESTID = "editor.frontmatter-managed-row";
+
+/** How many property rows the block shows before its list becomes a bounded,
+ *  internally scrolling region (K11). A block widget with twenty properties used
+ *  to cost its full height and push the note body off screen; the cap is in ROWS
+ *  rather than pixels so it follows Settings > Editor > text size. */
+const MAX_VISIBLE_PROPERTY_ROWS = 10;
 
 /**
  * Whether YAML resolves this raw scalar to a STRING, which is exactly the
@@ -302,6 +309,30 @@ function hasTaskClassMarker(rows: readonly PropertyRow[]): boolean {
   return readKindFromFmBody(`kind: ${first.value}\n`) === TASK_KIND_VALUE;
 }
 
+/**
+ * What a managed row prints in its value cell.
+ *
+ * Almost every managed field is printed VERBATIM, because the row is the only
+ * representation of that line anywhere in the app (see `renderManagedRow`).
+ * `updated:` is the exception: the app stamps it from `new Date().toISOString()`
+ * (mobile `note-organize.ts` and the desktop save path), so the bytes are an
+ * absolute UTC instant rather than a line a reader authored. Through
+ * {@link formatInstant} it reads as a date in the user's own format and zone;
+ * a value the formatter cannot parse falls back to the raw bytes, never to an
+ * empty cell. The key itself stays raw: there is no per-field label in the
+ * catalog, and inventing one belongs to the localisation owner.
+ */
+function managedValueText(
+  prop: Extract<PropertyRow, { kind: "scalar" }>,
+): string {
+  if (prop.key !== "updated") return prop.value;
+  // The field's own value-strict reader, so a quoted or commented stamp is
+  // decoded the same way the app reads it before the formatter sees it.
+  const raw = readUpdatedFromFmBody(`updated: ${prop.value}\n`);
+  const ms = raw === null ? NaN : Date.parse(raw);
+  return Number.isNaN(ms) ? prop.value : formatInstant(ms, dateTimeDisplay());
+}
+
 class PropertiesWidget extends LineHeightWidget {
   constructor(
     private readonly properties: readonly PropertyRow[],
@@ -355,6 +386,26 @@ class PropertiesWidget extends LineHeightWidget {
 
     const list = document.createElement("div");
     list.className = "cm-fm-properties-list";
+    // Bound the list once it can push the body down. The count mirrors the row
+    // loop below (title is promoted; a shown cover is promoted to the banner)
+    // so "rows" means rows the user can actually see. The region stays a tab
+    // stop only when it really scrolls, so a short note does not gain a focus
+    // target it never needed.
+    const visibleRowCount = this.properties.reduce((count, prop) => {
+      if (prop.key === "title") return count;
+      if (prop.key === "cover" && this.coverShown) return count;
+      return count + 1;
+    }, 0);
+    if (visibleRowCount > MAX_VISIBLE_PROPERTY_ROWS) {
+      list.style.maxHeight = `${MAX_VISIBLE_PROPERTY_ROWS * 1.8}em`;
+      list.style.overflowY = "auto";
+      list.style.overflowX = "hidden";
+      list.style.overscrollBehavior = "contain";
+      list.tabIndex = 0;
+      list.setAttribute("role", "region");
+      list.setAttribute("aria-label", title.textContent ?? "");
+      list.dataset["scrollable"] = "true";
+    }
     container.appendChild(list);
 
     for (const prop of this.properties) {
@@ -675,7 +726,10 @@ class PropertiesWidget extends LineHeightWidget {
    * The value is printed VERBATIM from the row's own value bytes, quotes and
    * trailing comment included, because this row is the only representation of
    * that line anywhere in the app. A display-normalised value would show
-   * something that matches neither the file nor what the reader saw.
+   * something that matches neither the file nor what the reader saw. The ONE
+   * exception is `updated:`: it is an absolute instant written by the app as
+   * ISO-8601 UTC, not a line the user authored, so it is printed through the
+   * shared instant formatter (see `managedValueText`).
    *
    * Static text rather than a `disabled` input: a disabled control still reads
    * as "this is where you edit this, later", and the user has no way to learn
@@ -695,8 +749,12 @@ class PropertiesWidget extends LineHeightWidget {
     // folder_index row" has to be able to say so.
     row.dataset.managedKey = prop.key;
     row.setAttribute("data-testid", MANAGED_ROW_TESTID);
+    const displayValue = managedValueText(prop);
     row.setAttribute("role", "group");
-    row.setAttribute("aria-label", `${prop.key}: ${prop.value}. ${managedNote}`);
+    row.setAttribute(
+      "aria-label",
+      `${prop.key}: ${displayValue}. ${managedNote}`,
+    );
     row.title = managedNote;
 
     row.appendChild(this.makeIcon(coerceSourceScalar(prop.value).type));
@@ -708,7 +766,7 @@ class PropertiesWidget extends LineHeightWidget {
 
     const value = document.createElement("span");
     value.className = "cm-fm-properties-value-static";
-    value.textContent = prop.value;
+    value.textContent = displayValue;
     row.appendChild(value);
 
     return row;

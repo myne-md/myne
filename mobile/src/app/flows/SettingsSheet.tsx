@@ -2265,9 +2265,13 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
     <Sheet onClose={onClose} style={{ maxHeight: "88%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       {(close) => (
         <>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "2px 2px 12px" }}>
+      {/* Header: back, title, Done. A GRID with equal side columns, so the
+          title stays centred once a label is wider than the old hard `width: 60`
+          — 60px is not a width a localised label has, and Portuguese
+          "Concluído" overran it. Each slot is a MINIMUM of 60 that grows. */}
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(60px, 1fr) minmax(0, auto) minmax(60px, 1fr)", alignItems: "center", padding: "2px 2px 12px" }}>
         {panel === "root" ? (
-          <span style={{ width: 60 }} />
+          <span />
         ) : (
           <button
             onClick={goBack}
@@ -2277,6 +2281,7 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
             // 4.1.2, which `PRODUCT.md` commits to.
             aria-label={t("common.back")}
             style={{
+              justifySelf: "start",
               display: "flex",
               alignItems: "center",
               gap: 3,
@@ -2287,17 +2292,21 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
               fontWeight: 500,
               cursor: "pointer",
               padding: 0,
-              width: 60,
+              minWidth: 60,
             }}
           >
             <Icon name="chevron-left" size={18} color="var(--accent)" strokeWidth={2} flip />
           </button>
         )}
-        <div data-testid="settings.panel-title" style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)" }}>{headerTitle}</div>
+        <div data-testid="settings.panel-title" style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)", textAlign: "center", overflowWrap: "anywhere" }}>{headerTitle}</div>
         <button
           onClick={close}
           style={{
-            width: 60,
+            justifySelf: "end",
+            // Sized to the label, floored at the old 60px; `nowrap` so the fix
+            // cannot turn into two lines.
+            minWidth: 60,
+            whiteSpace: "nowrap",
             textAlign: "end",
             border: "none",
             background: "transparent",
@@ -2576,7 +2585,12 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
           <div style={PANEL_STACK}>
             <div style={{ padding: "12px 14px", border: "1px solid var(--line-1)", borderRadius: 10, background: "var(--bg-1)" }}>
               <div style={{ fontSize: 16, marginBottom: 10, color: "var(--fg-1)" }}>{t("settings.appearance.themeLabel")}</div>
-              <div style={{ display: "flex", gap: 4, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8, padding: 3 }}>
+              {/* A segmented control: localisation owns the labels, so a long
+                  one is handled by LAYOUT. `flex: 1` without `nowrap` let one
+                  label wrap and tower over its siblings; now every label stays
+                  on one line, no segment shrinks below it (`minWidth`), and the
+                  row scrolls instead of stacking. */}
+              <div style={{ display: "flex", gap: 4, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8, padding: 3, overflowX: "auto" }}>
                 {THEME_CHOICES.map((c) => {
                   const on = choice === c.key;
                   return (
@@ -2585,8 +2599,10 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                       {...tappable({ onActivate: () => void pickTheme(c.key), pressed: on })}
                       style={{
                         flex: 1,
+                        minWidth: "max-content",
+                        whiteSpace: "nowrap",
                         textAlign: "center",
-                        padding: "8px 0",
+                        padding: "8px 6px",
                         borderRadius: 6,
                         fontSize: 13,
                         cursor: "pointer",
