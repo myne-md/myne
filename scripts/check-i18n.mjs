@@ -222,10 +222,23 @@ function exportedLiterals(file) {
   return out;
 }
 
+// One literal has LEFT the "absent from all catalogs" set, by owner decision:
+// the "lost both secrets" sentence is translatable now. It ships as
+// `common.lostBothSecrets` in `locales/en/common.json`, byte-identical to the
+// English in `@myne/copy`, and the mobile creation flow renders the key so a
+// locale can carry it. The sentence therefore has to be ALLOWED as a catalog
+// value, which is what this named exception does.
+//
+// It is deliberately not a widened check: the entry is one name, it is checked
+// in the same place as the rest, and it is deleted the day the desktop stops
+// rendering the constant. Every other literal above stays banned from every
+// catalog.
+const TRANSLATABLE_BY_OWNER_DECISION = new Set(["LOST_BOTH_SECRETS_SENTENCE"]);
+
 const literals = [
   ...exportedLiterals(join(REPO, "copy/src/index.ts")),
   ...exportedLiterals(join(REPO, "src/lib/load-bearing-copy.ts")),
-];
+].filter((lit) => !TRANSLATABLE_BY_OWNER_DECISION.has(lit.name));
 
 function everyValue(node, acc = []) {
   if (typeof node === "string") acc.push(node);

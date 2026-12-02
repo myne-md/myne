@@ -26,7 +26,6 @@
 import { useTranslation } from "react-i18next";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { PasswordCreateForm } from "../../components/PasswordCreateForm";
-import { LOST_BOTH_SECRETS_SENTENCE } from "../../lib/load-bearing-copy";
 import { StepCounter, StepHeading, StepLayout } from "./step-shell";
 import type { ErrorState } from "./reducer";
 
@@ -79,7 +78,7 @@ export function PasswordStep({ error, onBack, onSubmit }: PasswordStepProps) {
           >
             {t("vaultCreation.password.helperLead")}{" "}
             <strong style={{ color: "var(--fg-1)", fontWeight: "var(--weight-medium)" }}>
-              {LOST_BOTH_SECRETS_SENTENCE}
+              {t("common.lostBothSecrets")}
             </strong>
           </div>
         }

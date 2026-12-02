@@ -2,6 +2,7 @@ import { type ChangeEvent, type CSSProperties, type KeyboardEvent, type ReactNod
 import { motionDurationMs, motionEasing } from "@myne/client-core/motion";
 import { useTranslation } from "react-i18next";
 import { strengthLevel } from "../../lib/password-strength";
+import { crashRecordClear, crashRecordState, type CrashState } from "../../lib/crashRecord";
 import type { TFunction } from "i18next";
 import { syncStatusView } from "@myne/sync-status-view";
 import { DiagnosticsBlock } from "../../components/DiagnosticsBlock";
@@ -271,6 +272,86 @@ function RowChevron() {
     <svg width="8" height="13" viewBox="0 0 8 14" style={{ flex: "none" }}>
       <path d="M1 1l6 6-6 6" stroke="var(--line-2)" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+function formatCrashDate(epochSeconds: number, language: string): string | null {
+  if (!Number.isFinite(epochSeconds) || epochSeconds <= 0) return null;
+  return new Intl.DateTimeFormat(language, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(epochSeconds * 1000));
+}
+
+function CrashRecordRow({
+  onToast,
+  onOpenDiagnostics,
+}: {
+  onToast: (message: string) => void;
+  onOpenDiagnostics: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [record, setRecord] = useState<CrashState | null | "failed" | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    void crashRecordState()
+      .then((state) => {
+        if (!cancelled) setRecord(state);
+      })
+      .catch(() => {
+        if (!cancelled) setRecord("failed");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (record === undefined) return null;
+
+  if (record === "failed") {
+    return (
+      <Group>
+        <Row first testId="settings.about.crash-record-read-failed">
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <span style={rowLabel}>{t("settings.about.crashRecordLabel")}</span>
+            <span style={HINT_STYLE}>{t("settings.about.crashRecordReadFailed")}</span>
+          </div>
+        </Row>
+      </Group>
+    );
+  }
+
+  if (record === null) return null;
+
+  const date =
+    formatCrashDate(record.at_epoch_seconds, i18n.language) ??
+    t("settings.about.crashRecordDateUnknown");
+
+  return (
+    <Group>
+      <Row first onClick={onOpenDiagnostics} testId="settings.about.crash-record-row">
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <span style={rowLabel}>{t("settings.about.crashRecordLabel")}</span>
+          <span style={HINT_STYLE} data-testid="settings.about.crash-record-helper">
+            {t("settings.about.crashRecordHelper", { date })}
+          </span>
+        </div>
+        <Button
+          variant="secondary"
+          full={false}
+          data-testid="settings.about.crash-record-clear"
+          onClick={(event) => {
+            event.stopPropagation();
+            void crashRecordClear()
+              .then(() => setRecord(null))
+              .catch(() => onToast(t("settings.about.crashRecordClearFailed")));
+          }}
+        >
+          {t("settings.about.crashRecordClear")}
+        </Button>
+      </Row>
+    </Group>
   );
 }
 
@@ -3091,6 +3172,11 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                 <span style={{ fontSize: 16, color: "var(--fg-3)" }}>AGPL-3.0</span>
               </Row>
             </Group>
+
+            <CrashRecordRow
+              onToast={(message) => setToast(message)}
+              onOpenDiagnostics={() => setPanel("diagnostics")}
+            />
 
             {/* The published legal documents (operations#15). They open on
                 myne.md in the phone's browser rather than being embedded, so

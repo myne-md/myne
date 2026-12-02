@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { applyPastedPhrase, PHRASE_CELL_COUNT, phrasePasteTokens } from "@myne/client-core/phrase-cells";
+import { formatNumber } from "../lib/format-number";
 import { Icon } from "./Icon";
 
 /**
@@ -228,6 +229,8 @@ export function RecoveryGrid({
               flexShrink: 0,
             }}
           >
+            {/* ASCII: inside `dir="ltr"` with the words it numbers, so the
+                locale's numerals do not split the run (defect K19). */}
             {i + 1}
           </span>
           <span
@@ -496,14 +499,24 @@ export function MonoField({
   value,
   onChange,
   placeholder,
+  label,
   testId,
+  id,
+  describedBy,
   inputMode,
   dir,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
+  /** The accessible name. Required: a placeholder is announced instead of the
+   *  field's purpose and vanishes on the first keystroke (defect K22). */
+  label: string;
   testId: string;
+  /** The id its `<FieldLabel htmlFor>` points at, and the id of the help text
+   *  already on screen. */
+  id?: string;
+  describedBy?: string;
   inputMode?: "url";
   /** Pin the field left-to-right where the content is frozen English (the
    *  recovery-phrase type-back), so an RTL locale does not put the caret on the
@@ -530,6 +543,9 @@ export function MonoField({
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         placeholder={placeholder}
+        id={id}
+        aria-label={label}
+        aria-describedby={describedBy}
         inputMode={inputMode}
         dir={dir}
         spellCheck={false}
@@ -561,21 +577,21 @@ export function MonoField({
  *  letter-spacing in a way a general field should not.
  *
  *  This exists because `IdentityFlow` had grown three hand-rolled copies of one
- *  envelope, each re-deriving the border, the focus ring, the inner `<input>`'s
- *  `border: none / outline: none / background: transparent` reset and the token
- *  padding — and one of them a third border state the other two did not have.
- *  Three copies is how an app acquires three field designs, which is the thing
+ *  envelope, each re-deriving the border, the focus ring, the input reset and the
+ *  token padding, one of them with a third border state. Three copies is how an
+ *  app acquires three field designs, which is what
  *  `check-primitive-adoption.mjs` counts (myne-md/myne#788).
  *
- *  The reveal toggle on a password stays at the CALL SITE rather than becoming
- *  field state: `type` is a prop here, so the caller's `trailing` button owns the
- *  toggle, and the field itself stays stateless apart from focus.
+ *  The reveal toggle on a password stays at the CALL SITE: `type` is a prop, so
+ *  the caller's `trailing` button owns it and the field stays stateless.
  */
 export function TextField({
   value,
   onChange,
   testId,
   label,
+  id,
+  describedBy,
   type = "text",
   leading,
   trailing,
@@ -599,6 +615,10 @@ export function TextField({
    *  visible `<label>`: every caller of this one is a bare input with no label
    *  of its own, so an omitted name is a field a screen reader cannot announce. */
   label: string;
+  /** Pairs with `<FieldLabel htmlFor>`; `describedBy` names help text already
+   *  on screen (defect K22). */
+  id?: string;
+  describedBy?: string;
   /**
    * The input's own type. `time` and `date` are here because a phone's native
    * pickers are the ONLY way to pick a clock value with a thumb: a bare text field
@@ -651,7 +671,9 @@ export function TextField({
         type={type}
         value={value}
         data-testid={testId}
+        id={id}
         aria-label={label}
+        aria-describedby={describedBy}
         disabled={disabled}
         dir={dir}
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
@@ -702,13 +724,26 @@ export function TextField({
  *  it renders in a single-line read-only input that scrolls, exactly as the
  *  desktop `IdentityHome` shows it. A wrapping box turns it into an unreadable
  *  wall and pushes everything below it off screen. */
-export function MonoBox({ value, testId }: { value: string; testId: string }) {
+export function MonoBox({
+  value,
+  testId,
+  label,
+  id,
+}: {
+  value: string;
+  testId: string;
+  /** The accessible name; defaults to `testId`, which is a specimen's answer and
+   *  not a real account number's. */
+  label?: string;
+  id?: string;
+}) {
   return (
     <input
       readOnly
       value={value}
       data-testid={testId}
-      aria-label={testId}
+      id={id}
+      aria-label={label ?? testId}
       style={{
         display: "block",
         width: "100%",
@@ -725,7 +760,8 @@ export function MonoBox({ value, testId }: { value: string; testId: string }) {
   );
 }
 
-/** The `01` index a phrase cell renders before its input. */
+/** The `01` index a phrase cell renders before its input. ASCII and zero-padded
+ *  to match the `dir="ltr"` run it sits in. */
 const PHRASE_INDEX_STYLE: CSSProperties = {
   fontFamily: "var(--font-mono)",
   fontSize: "var(--text-xs)",
@@ -740,36 +776,31 @@ const PHRASE_INDEX_STYLE: CSSProperties = {
  *
  * # One primitive, because the alternative was six
  *
- * `IdentityFlow` had already factored its own `PhraseCell`, and the other three
- * files each carried a copy of the same envelope: the grid template, the `01`
- * index, the paste-to-distribute arithmetic and the field reset. Six copies of
- * one credential surface is six chances for a phrase to be typed into a grid
- * that behaves differently from the one beside it, and `recovery-flow.md` §3.2
- * binds every surface rather than the recovery screen alone.
+ * `IdentityFlow` had its own `PhraseCell` and three other files carried a copy of
+ * the same envelope: grid template, `01` index, paste-to-distribute arithmetic,
+ * field reset. Six copies is six chances for a phrase to be typed into a grid
+ * that behaves differently, and `recovery-flow.md` §3.2 binds every surface.
  *
  * # The anatomy
  *
- * A `TextField` per cell, which is where the field envelope already lives (its
- * own header records the three hand-rolled copies it replaced). The index is
- * `leading`, so it is a sibling of the input rather than inside it, and
- * `filled` draws the stronger border on a cell that has content.
+ * A `TextField` per cell (where the field envelope already lives), with the index
+ * as `leading` — a sibling of the input, not inside it — and `filled` drawing the
+ * stronger border on a cell that has content.
  *
- * `dir="ltr"` on the GRID, and it is a correctness fix rather than typography
- * (myne-md/myne#468): the ORDER of the words is part of the secret,
- * `recovery-flow.md` §2.4 commits to never showing them again, and BIP-39's
- * checksum does not catch a permutation — so a grid laid out in an RTL locale's
- * direction hands the user a transcription whose wrongness is undiscoverable
+ * `dir="ltr"` on the GRID is a correctness fix (myne-md/myne#468): the ORDER of
+ * the words is part of the secret, `recovery-flow.md` §2.4 commits to never
+ * showing them again, and BIP-39's checksum does not catch a permutation, so an
+ * RTL-laid grid hands the user a transcription whose wrongness is undiscoverable
  * until the phrase fails to open the vault.
  *
- * `minmax(0, 1fr)` rather than `1fr`: a `1fr` track is `minmax(auto, 1fr)`, and
- * that `auto` floor is the input's intrinsic width, which pushes the last column
- * off a narrow screen (the desktop equivalent is myne-md/myne#764).
+ * `minmax(0, 1fr)` rather than `1fr`, whose `auto` floor is the input's intrinsic
+ * width and pushes the last column off a narrow screen (myne-md/myne#764).
  *
  * # What stays in the caller
  *
- * What a phrase is FOR — the submit gate, normalisation, the error banner, and
- * whether an edit clears one. `onCellEdited` exists for that last one, because
- * the copy this replaced each cleared its own error on the first keystroke.
+ * What a phrase is FOR: the submit gate, normalisation, the error banner, and
+ * whether an edit clears one — what `onCellEdited` is for, because the copies each
+ * cleared their own error on the first keystroke.
  */
 export function PhraseEntryGrid({
   cells,
@@ -852,13 +883,11 @@ export function PhraseEntryGrid({
     onCells(next);
   };
   // `index` is deliberately unused: §3.2 distributes from the FIRST cell whatever
-  // cell the paste landed on, and the shared helper below is what enforces that
-  // (myne-md/myne#932). Distributing from the landing cell shifted the phrase and
-  // dropped its tail without a word.
+  // cell the paste landed on (myne-md/myne#932), because distributing from the
+  // landing cell shifted the phrase and dropped its tail without a word.
   const paste = (_index: number, event: ClipboardEvent<HTMLInputElement>): void => {
-    // §3.2 paste-to-distribute: a phrase kept as one string in a password
-    // manager is the common case, and asking the user to split it by hand is 24
-    // chances to put a word in the wrong cell.
+    // §3.2 paste-to-distribute: a phrase kept as one string in a password manager
+    // is the common case, and splitting it by hand is 24 chances to misplace one.
     const tokens = phrasePasteTokens(event.clipboardData.getData("text"));
     if (tokens.length < 2) return;
     event.preventDefault();
@@ -910,30 +939,26 @@ export function PhraseEntryGrid({
  * words back to the user. See `PhraseEntryGrid`'s `layout` prop for why the grid
  * is the wrong shape when the phrase arrives from another device.
  *
- * # Why it holds the raw text as state instead of deriving it from `cells`
+ * # Why it holds the raw text, not just the cells
  *
- * A derived value cannot keep the SPACE between two words. The caller stores
- * words, so the text "ribbon " (the user has typed a space and is reaching for
- * the next word) and "ribbon" are the same cells - and rendering the cells back
- * deletes the separator on every keystroke, so the second word concatenates onto
- * the first ("ribbonkernel"). So the field owns what is in the box and reports
- * UP; when the caller replaces the cells from outside (a step re-entry, an error
- * reset) the two stop agreeing, and the field adopts the caller's value.
+ * A derived value cannot keep the SPACE between two words: "ribbon " (a space
+ * typed, the next word not begun) and "ribbon" are the same cells, so rendering
+ * the cells back deletes the separator on every keystroke and concatenates the
+ * second word onto the first ("ribbonkernel"). The field therefore owns the text
+ * and reports UP, adopting the caller's words only when they are a replacement
+ * rather than the echo of what it just reported.
  *
  * # The caller echoes
  *
- * Both callers store the words in state and pass them straight back
- * (`setPersonWords`), which is what the grid expected too. What the field adds is
- * a way to tell an ECHO from a REPLACEMENT: it remembers the words it last
- * reported, and adopts the caller's words only when they are something else
- * (a step re-entry, an error reset). Without that distinction the trailing space
- * and the outside reset are the same event, and one of them has to be wrong.
+ * Both callers store the words and pass them straight back, so the field has to
+ * tell an ECHO from a REPLACEMENT: it remembers what it last reported and adopts
+ * the caller's words only when they differ. Without that, a trailing space and an
+ * outside reset are the same event and one of them has to be wrong.
  *
  * # Why a textarea and not `TextField`
  *
- * `TextField` is one line by construction. 24 words do not fit on one line of a
- * phone, and a field that scrolls a phrase sideways shows the user nothing about
- * how much of it landed.
+ * `TextField` is one line by construction, and 24 words do not fit on a phone
+ * line: a field that scrolls sideways shows nothing about how much landed.
  */
 function PhraseWordField({
   cells,
@@ -1030,7 +1055,12 @@ function PhraseWordField({
           textAlign: "end",
         }}
       >
-        {t("common.phraseWordsProgress", { filled, total: count })}
+        {t("common.phraseWordsProgress", {
+          // Through the shared formatter (defect K19); these are not `count`,
+          // so a string here selects no plural form.
+          filled: formatNumber(filled),
+          total: formatNumber(count),
+        })}
       </div>
     </div>
   );

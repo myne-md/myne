@@ -27,7 +27,6 @@ import {
 } from "../../lib/commands";
 import { HAS_TAURI } from "../../lib/app-window";
 import { seedExampleVault } from "../../lib/exampleVault";
-import { LOST_BOTH_SECRETS_SENTENCE } from "../../lib/load-bearing-copy";
 import {
   copySecretToClipboard,
   saveSecretToDocuments,
@@ -132,12 +131,15 @@ function PasswordRow({
   onChange,
   revealed,
   onToggleReveal,
+  fieldId,
   autoFocus = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   revealed: boolean;
   onToggleReveal: () => void;
+  /** The input's own id, which the `<label htmlFor>` beside it names (K22). */
+  fieldId: string;
   autoFocus?: boolean;
 }) {
   const { t } = useTranslation();
@@ -145,6 +147,7 @@ function PasswordRow({
   return (
     <FieldShell focused={focused}>
       <input
+        id={fieldId}
         type={revealed ? "text" : "password"}
         value={value}
         autoFocus={autoFocus}
@@ -183,15 +186,19 @@ function ConfirmRow({
   value,
   onChange,
   match,
+  fieldId,
 }: {
   value: string;
   onChange: (v: string) => void;
   match: boolean;
+  /** The input's own id, which the `<label htmlFor>` beside it names (K22). */
+  fieldId: string;
 }) {
   const [focused, setFocused] = useState(false);
   return (
     <FieldShell focused={focused}>
       <input
+        id={fieldId}
         type="password"
         value={value}
         autoCapitalize="none"
@@ -282,13 +289,28 @@ function WordEntry({
 }) {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
+  // K22: the "WORD #n" line above the field IS this input's label, so it is a real
+  // `<label htmlFor>` rather than a div the input has to point at. `useId` per
+  // instance, because four of these mount on the type-back step and a shared id
+  // would name all four with the first word's number.
+  const fieldId = useId();
   return (
     <div>
-      <div style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--line-3)", marginBottom: 6 }}>
+      <label
+        htmlFor={fieldId}
+        style={{
+          display: "block",
+          fontFamily: "var(--font-mono)",
+          fontSize: 11,
+          color: "var(--line-3)",
+          marginBottom: 6,
+        }}
+      >
         {t("createVault.wordNumber", { position })}
-      </div>
+      </label>
       <FieldShell focused={focused} error={!!error} height={50}>
         <input
+          id={fieldId}
           // Pinned left-to-right for the same reason `RecoveryGrid` is: the words
           // are frozen English (`protocol.md` §7), and under an RTL locale a
           // logical-direction field puts the caret and the typed word on the
@@ -611,6 +633,17 @@ export function CreateVaultFlow({
 }: CreateVaultFlowProps) {
   const { t, i18n } = useTranslation();
   const [step, setStep] = useState<Step>(briefing ? "briefing" : "name");
+
+  // Accessible names for the two password fields (defect K22). `FieldLabel` takes
+  // `htmlFor` and renders a real `<label>`, so each input gets an `id` and the
+  // caption beside it names it: no `aria-labelledby` to keep in step beside it.
+  // `useId` rather than a literal for the reason the acknowledgement rows already
+  // carry — the flow can mount twice (the picker's "create another" entry) and a
+  // duplicated id names the wrong field. AN EMPTY STRING IS NOT AN OPTION: an
+  // `id=""` would make every `htmlFor=""` label point at the first unnamed
+  // control on the page.
+  const passwordFieldId = useId();
+  const confirmFieldId = useId();
 
   /**
    * How many numbered steps this vault's path actually has.
@@ -970,8 +1003,13 @@ export function CreateVaultFlow({
           <Lead>
             {t("createVault.briefingLead")}
           </Lead>
+          {/* The irreversibility sentence, resolved from the catalog (owner
+              decision: it is translatable now). Its English value is
+              byte-identical to `LOST_BOTH_SECRETS_SENTENCE` in `@myne/copy`,
+              which the desktop twin and `scripts/check-i18n.mjs` still own;
+              mobile renders the key so a locale can carry it. */}
           <Banner kind="danger" icon={false} style={{ marginTop: 16 }}>
-            {LOST_BOTH_SECRETS_SENTENCE}
+            {t("common.lostBothSecrets")}
           </Banner>
           {/* One source for the three statements: the desktop briefing's own keys
               (`vaultCreation.briefing.statements.*`), each with the `why` its row
@@ -993,7 +1031,7 @@ export function CreateVaultFlow({
                   why={
                     id === "phrase-backup"
                       ? t(`vaultCreation.briefing.statements.${id}.why`, {
-                          lostBothSecrets: LOST_BOTH_SECRETS_SENTENCE,
+                          lostBothSecrets: t("common.lostBothSecrets"),
                         })
                       : t(`vaultCreation.briefing.statements.${id}.why`)
                   }
@@ -1093,8 +1131,17 @@ export function CreateVaultFlow({
             </Banner>
           )}
           <div style={{ marginTop: 22 }}>
-            <FieldLabel>{t("sync.enroll.passwordLabel")}</FieldLabel>
-            <PasswordRow value={pwd} onChange={setPassword} revealed={reveal} onToggleReveal={() => setReveal((v) => !v)} autoFocus />
+            <FieldLabel id={`${passwordFieldId}-label`} htmlFor={passwordFieldId}>
+              {t("sync.enroll.passwordLabel")}
+            </FieldLabel>
+            <PasswordRow
+              value={pwd}
+              onChange={setPassword}
+              revealed={reveal}
+              onToggleReveal={() => setReveal((v) => !v)}
+              fieldId={passwordFieldId}
+              autoFocus
+            />
           </div>
           {pwd.length > 0 && (
             <div style={{ marginTop: 10 }}>
@@ -1102,8 +1149,15 @@ export function CreateVaultFlow({
             </div>
           )}
           <div style={{ marginTop: 20 }}>
-            <FieldLabel>{t("createVault.confirmPasswordLabel")}</FieldLabel>
-            <ConfirmRow value={confirm} onChange={setConfirm} match={confirmMatch} />
+            <FieldLabel id={`${confirmFieldId}-label`} htmlFor={confirmFieldId}>
+              {t("createVault.confirmPasswordLabel")}
+            </FieldLabel>
+            <ConfirmRow
+              value={confirm}
+              onChange={setConfirm}
+              match={confirmMatch}
+              fieldId={confirmFieldId}
+            />
           </div>
           <div style={{ marginTop: 10, fontSize: 13, lineHeight: 1.5, color: "var(--fg-3)" }}>
             {t("createVault.passwordHelper")}
