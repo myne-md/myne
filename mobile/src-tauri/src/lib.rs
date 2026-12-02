@@ -527,6 +527,20 @@ pub fn run() {
                     else {
                         return;
                     };
+                    // Containment FIRST (myne-md/myne#97, TB3): the path came
+                    // from the WebView, so a page that skipped the export sheet
+                    // could point the renderer at the vault it was rendering
+                    // from. Refused before the main-thread dispatch, so a refused
+                    // export never reaches the renderer at all.
+                    if let Err(refusal) = pdf_export::guard_destination(&handle, &payload.path) {
+                        tracing::error!(
+                            event = "pdf_export_failed",
+                            stage = "dest_check",
+                            error_kind = ?refusal,
+                            "PDF export destination refused by containment"
+                        );
+                        return;
+                    }
                     let _ = handle.run_on_main_thread(move || {
                         pdf_export::present(&payload.title, &payload.html, &payload.path)
                     });
