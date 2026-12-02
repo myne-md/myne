@@ -39,6 +39,7 @@
 // editor's unit and every other language keeps its own indentation service.
 
 import { indentLess, indentMore } from "@codemirror/commands";
+import { syntaxTree } from "@codemirror/language";
 import {
   EditorSelection,
   EditorState,
@@ -46,6 +47,7 @@ import {
   type Extension,
   type StateCommand,
 } from "@codemirror/state";
+import type { SyntaxNode } from "@lezer/common";
 
 /** Leading-whitespace width of `text`, counting a tab as the next multiple of 4. */
 function indentWidth(text: string): number {
@@ -333,6 +335,21 @@ export const floorCaretInsideListItems: Extension = EditorState.transactionFilte
   },
 );
 
+/** True when `pos` sits inside a fenced or indented code block (myne-md/myne#94).
+ *
+ *  `- item` inside a fence is literal text the note shows as code, so a keystroke
+ *  there edits the example rather than the note's list. */
+function insideCodeBlock(state: EditorState, pos: number): boolean {
+  for (
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
+    node;
+    node = node.parent
+  ) {
+    if (node.name === "FencedCode" || node.name === "CodeBlock") return true;
+  }
+  return false;
+}
+
 /** A character typed in FRONT of a list marker lands in the item's text instead,
  *  so the line keeps parsing and the todo keeps its checkbox (myne-md/myne#94).
  *
@@ -351,15 +368,20 @@ function redirectInsertionOutOfMarker(tr: Transaction): Transaction {
 
   let at: number | null = null;
   let text = "";
+  let changes = 0;
   tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
-    if (at !== null || fromA !== toA) {
-      at = null; // more than one change, or not a pure insertion
+    changes += 1;
+    // TWO changes are a multi-cursor keystroke, and rebuilding it would keep only
+    // the last insertion (myne-md/myne#94 review). Leave every cursor alone.
+    if (changes > 1 || fromA !== toA) {
+      at = null;
       return;
     }
     at = fromA;
     text = inserted.toString();
   });
-  if (at === null || text.trim() === "") return tr;
+  if (changes !== 1 || at === null || text.trim() === "") return tr;
+  if (insideCodeBlock(tr.startState, at)) return tr;
 
   const line = tr.startState.doc.lineAt(at);
   const content = line.from + itemContentColumn(line.text);

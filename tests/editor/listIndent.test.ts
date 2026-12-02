@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { indentLess } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import {
   floorCaretInsideListItems,
@@ -484,5 +484,30 @@ describe("keepTypedTextInsideListItems", () => {
     }).state;
     expect(replaced.doc.toString()).toBe("1. [ ] item");
     expect(tasksIn(replaced)).toBe(1);
+  });
+
+  it("leaves a multi-cursor keystroke alone instead of keeping only its last edit", () => {
+    // Found by review: a transaction with three changes re-armed the redirect on
+    // the last one and rebuilt it with that change only, so a three-cursor
+    // keystroke silently dropped the other two characters.
+    const doc = "- [ ] one\n- [ ] two\n- [ ] three";
+    const s = state(doc, doc.length);
+    const lines = [s.doc.line(1), s.doc.line(2), s.doc.line(3)];
+    const typed = s.update({
+      changes: lines.map((line) => ({ from: line.from, insert: "x" })),
+      selection: EditorSelection.create(
+        lines.map((line) => EditorSelection.cursor(line.from + 1)),
+      ),
+      userEvent: "input.type",
+    }).state;
+    expect(typed.doc.toString()).toBe("x- [ ] one\nx- [ ] two\nx- [ ] three");
+  });
+
+  it("leaves a keystroke in front of a marker inside a code fence alone", () => {
+    // `- item` inside a fence is literal text, so the key edits the example.
+    const doc = "```\n- item\n```";
+    const s = state(doc, doc.length);
+    const typed = typeAt(s, s.doc.line(2).from, "x");
+    expect(typed.doc.toString()).toBe("```\nx- item\n```");
   });
 });
