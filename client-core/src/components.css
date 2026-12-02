@@ -2261,3 +2261,593 @@
   padding-top: var(--space-4);
   border-top: 1px solid var(--line-1);
 }
+
+
+/* =========================================================================
+   Home surface — widgets on a page, not cards on a board
+   ========================================================================= */
+
+/* A widget is a REGION with a surface, not a box with a border. No `1px solid`
+   anywhere: what separates two widgets is a soft tonal panel plus air, and what
+   says a widget is interactive is the panel deepening and lifting under the
+   pointer. A borderless page of unfilled regions was indistinguishable - the owner
+   could not tell where one widget ended (2026-12-02: "componentlar border olmayınca
+   birbirine çok girmiş") - and a page of bordered boxes read as a form. The tone
+   is the third answer, and it is the one Notion and Linear use. */
+
+.myne-home__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  /* Geometry for the panel's shape; the skin stays here, per the #773 rule. */
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-radius: var(--radius-3);
+  /* NO fill at rest (owner, 2026-12-02: "asla böyle bir background istemiyorum").
+     A widget is a region of the page; what separates two of them is air and the
+     weight of the title, and what proves one is interactive is the wash that
+     arrives under the pointer. */
+  background: transparent;
+  transition:
+    background var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard),
+    transform var(--duration-base) var(--ease-standard);
+}
+
+/* The lift is what makes the board feel alive without a single line of chrome:
+   the panel you are over rises a pixel and takes the app's smallest shadow. */
+.myne-home__card:hover {
+  background: color-mix(in srgb, var(--bg-2) 70%, transparent);
+  box-shadow: var(--shadow-1);
+}
+
+/* The widget's own hue, carried by its glyph only. Six groups, six hues the
+   palette already publishes, so no new colour is invented for a header. */
+.myne-home__card[data-group="capture"] { --home-hue: var(--label-clay); }
+.myne-home__card[data-group="navigate"] { --home-hue: var(--label-slate); }
+.myne-home__card[data-group="time"] { --home-hue: var(--label-ochre); }
+.myne-home__card[data-group="files"] { --home-hue: var(--label-moss); }
+.myne-home__card[data-group="state"] { --home-hue: var(--label-stone); }
+.myne-home__card[data-group="ai"] { --home-hue: var(--label-plum); }
+
+/* The controls live in the widget's CORNER, not on the widget. A 96×40 zone in
+   the top-right reveals them; the rest of the card is content and stays still
+   (owner, 2026-12-02: "kontroller kartın tamamı hover olurken değil de o köşenin
+   çevresi hover olurken gelmeli"). The zone is part of the card in the DOM, so
+   pointing at the controls does not leave it. */
+.myne-home__zone {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: calc(var(--target-min) + var(--space-1));
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-2);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.myne-home__zone:hover,
+.myne-home__zone:focus-within {
+  opacity: 1;
+  background: var(--bg-1);
+  box-shadow: var(--shadow-1);
+}
+
+/* The resize corner is the other corner, with its own zone. `nwse-resize` is the
+   cursor every grid editor uses, because the pointer travels the way the edge
+   does. */
+.myne-home__corner {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  width: calc(var(--target-min) + var(--space-2));
+  height: calc(var(--target-min) + var(--space-2));
+  padding: var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--fg-3);
+  opacity: 0;
+  cursor: nwse-resize;
+  touch-action: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.myne-home__card:hover .myne-home__corner,
+.myne-home__corner:focus-visible {
+  opacity: 1;
+}
+
+/* A card being resized floats over its neighbours instead of shoving them: the
+   width follows the pointer in pixels and is written as a quarter-span on
+   release, which is what makes the drag smooth rather than stepped. */
+.myne-home__card[data-resizing="true"] {
+  z-index: 3;
+  box-shadow: var(--shadow-2);
+}
+
+.myne-home__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+  /* Room for the corner controls, so a long title never runs under them. */
+  padding-inline-end: var(--space-6);
+}
+
+/* The title, and the whole drag affordance. `grab` is the cursor a movable thing
+   gets; the glyph that says so appears with the rest of the chrome. */
+.myne-home__grip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-1);
+  /* Sentence case, and our own voice: the title carries the separation now that
+     nothing else does. A 13px dim caption per widget read as a form label, and a
+     form label says "the important thing is below me" (owner, 2026-12-02). */
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  text-align: start;
+  cursor: grab;
+  touch-action: none;
+}
+
+.myne-home__grip:active {
+  cursor: grabbing;
+}
+
+/* The group's hue, on the glyph only. */
+.myne-home__grip > svg:first-child {
+  color: var(--home-hue, var(--fg-3));
+  transition: color var(--duration-base) var(--ease-standard);
+}
+
+/* The hue brightens with the pointer: one accent per widget group, alive on
+   hover, and the only colour the board carries. */
+.myne-home__card:hover .myne-home__grip > svg:first-child {
+  color: color-mix(in srgb, var(--home-hue, var(--fg-3)) 80%, var(--fg-1));
+}
+
+/* One row of a list widget: a target with a wash on hover, and nothing at rest.
+   The wash is on the ROW, so it reads as "this row, if you use it" rather than as
+   a second box inside the widget (owner, 2026-12-02: rows looked hovered without a
+   pointer anywhere near them, because every row was a ghost button and a ghost
+   button carries a permanent fill). */
+.myne-home__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--target-min);
+  /* The negative inline margin lets the wash bleed past the text to the widget's
+     own edge, so the highlight is a band and not a ragged tag around the words. */
+  margin-inline: calc(var(--space-2) * -1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-1);
+  font-size: var(--text-sm);
+  color: var(--fg-1);
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.myne-home__row[data-clickable="true"]:hover,
+.myne-home__row[data-clickable="true"]:focus-within {
+  background: var(--bg-3);
+}
+
+/* A finished task, dimmed and struck: the row stays where it was, because a list
+   that reorders itself under the pointer is a list you cannot tick twice. */
+.myne-home__row[data-done="true"] .myne-home__row-label {
+  color: var(--fg-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--line-3);
+}
+
+/* The label is the button that opens the thing; the row around it is the wash. */
+.myne-home__row-label {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: inherit;
+}
+
+/* What the row is, on the trailing edge: a date, a note title, a count. */
+.myne-home__note {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+}
+
+/* The chat bar: the classic centred composer, not a card with a Start button.
+   One field, and the recent conversations as plain rows below. */
+.myne-home__composer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) 0 var(--space-1);
+}
+
+.myne-home__composer-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(560px, 100%);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  /* The field is the one thing on the board that may carry a hairline: it is an
+     input, and an input with no edge is a paragraph. It reads as a field because
+     of the fill, and the border only appears when it has focus. */
+  /* The one thing on the board that keeps its hairline, at rest: a field with no
+     edge stopped reading as a field at all (owner, 2026-12-02: "bunun önceki
+     borderlı hali iyiydi"). */
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius-pill);
+  /* One step off the page, in both palettes: a field the page's own colour is an
+     input nobody can find. */
+  background: var(--bg-2);
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard);
+}
+
+.myne-home__composer-field:hover {
+  border-color: var(--line-2);
+}
+
+.myne-home__composer-field:focus-within {
+  border-color: var(--line-2);
+  background: var(--bg-1);
+}
+
+/* The send affordance is a glyph that stays quiet until there is something to
+   send: a permanently filled circle at the end of an empty field was the loudest
+   thing on the page (owner, 2026-12-02). */
+.myne-home__send {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--fg-3);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.myne-home__send[data-ready="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.myne-home__send:disabled {
+  cursor: default;
+}
+
+/* File previews: squares that the image FILLS. `cover` is the point - a preview
+   that letterboxes is a preview of the frame, not of the picture - and the name
+   rides on the image instead of taking a line under it, which is what stacked
+   two rows of wrapped filenames through each other. */
+.myne-home__files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: var(--space-2);
+}
+
+.myne-home__file {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-2);
+  background: var(--bg-3);
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.myne-home__file:hover {
+  transform: translateY(-1px);
+}
+
+.myne-home__file-name {
+  position: absolute;
+  inset-inline: var(--space-1);
+  inset-block-end: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  /* A chip in the theme's own surface rather than white text on a scrim: the
+     picture under it can be anything, including a white screenshot, and a
+     theme-adjusted chip is legible on every one of them. */
+  background: var(--bg-1);
+  border-radius: var(--radius-1);
+  box-shadow: var(--shadow-1);
+  color: var(--fg-2);
+  font-size: var(--text-xs);
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.myne-home__file:hover .myne-home__file-name,
+.myne-home__file:focus-visible .myne-home__file-name {
+  opacity: 1;
+}
+
+/* The graph fills a fixed box, so the widget's height never depends on how many
+   nodes the layout happened to place. */
+.myne-home__graph {
+  position: relative;
+  height: 220px;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+  /* NO background of its own: the canvas draws straight onto the board's own
+     surface, so the graph reads as part of the page rather than as a grey panel
+     floating on it (owner, 2026-12-02). The canvas clears to transparent. */
+}
+
+.myne-home__graph canvas {
+  display: block;
+}
+
+/* The page's own line above the board: the date, and the one menu that adds a
+   widget. Deliberately not a title - the tab already says "Home". */
+.myne-home__page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--target-min);
+  margin-bottom: var(--space-2);
+}
+
+/* The page's anchor, since it carries no title: the tab says "Home", so the date
+   is the one line that says WHEN this page is. */
+.myne-home__date {
+  font-size: var(--text-md);
+  color: var(--fg-2);
+}
+
+/* The empty board states what to do with the surface it is showing, because the
+   trailing "add a card" tile is gone: adding is a right-click, and a right-click
+   is not discoverable on its own. */
+.myne-home__empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-6) var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--fg-3);
+}
+
+/* The note-to-self block: a quote, and the click target that turns it into a
+   textarea. A ghost button here carried a permanent fill, which put a grey band
+   behind text that is supposed to read as part of the page. */
+.myne-home__quote {
+  display: block;
+  width: 100%;
+  padding: 0 0 0 var(--space-3);
+  border: 0;
+  border-inline-start: 2px solid var(--line-2);
+  background: transparent;
+  color: var(--fg-1);
+  font-family: var(--font-serif, var(--font-sans));
+  font-size: var(--text-lg);
+  line-height: var(--leading-relaxed);
+  text-align: start;
+  white-space: pre-wrap;
+  cursor: text;
+}
+
+/* Nothing written yet: no rule, no indent, and the prompt sits on the page at the
+   same origin the text will. */
+.myne-home__quote[data-empty="true"] {
+  padding-inline-start: 0;
+  border-inline-start-color: transparent;
+  color: var(--fg-3);
+}
+
+/* A row's own action, on the trailing edge of a row: invisible until the row is
+   under the pointer, so the resting state is one fact rather than a fact and a
+   button competing for the same line. */
+.myne-home__row-action {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.myne-home__row:hover .myne-home__row-action,
+.myne-home__row:focus-within .myne-home__row-action {
+  opacity: 1;
+}
+
+.myne-home__row-action:disabled {
+  color: var(--fg-3);
+  cursor: default;
+}
+
+/* A one-line editor on the board (quick capture, and the markdown block's view).
+   The hover is what proves the line is editable: with no box at rest, a reader had
+   no way to tell a writable line from a caption (owner, 2026-12-02: "widget'ın
+   içinde hover ederken bi hissiyat yok"). */
+.myne-home__field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline: calc(var(--space-2) * -1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-1);
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.myne-home__field:hover,
+.myne-home__field:focus-within {
+  background: var(--bg-3);
+}
+
+.myne-home__quote:hover {
+  background: color-mix(in srgb, var(--bg-3) 60%, transparent);
+}
+
+.myne-home__quote:hover[data-empty="true"] {
+  background: transparent;
+}
+
+/* A field that belongs to its container, not to the form system: the input keeps
+   no chrome of its own and the ROW around it carries the focus state. Without
+   this a bare field inside a board row drew the primitive's own border and the
+   blue `--ring` box in the middle of a line (owner, 2026-12-02). */
+.myne-home__field .myne-input,
+.myne-home__composer-field .myne-input {
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.myne-home__field .myne-input:focus,
+.myne-home__composer-field .myne-input:focus {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.myne-home__field:focus-within {
+  /* The focus indication moves to the container, which is the thing with a shape
+     here. It is a wash rather than a ring so the board does not grow boxes. */
+  background: var(--bg-3);
+}
+
+/* ── A metric: one number, its unit, and a second fact ──────────────────────
+   The state widgets are dashboards, not sentences. A 28px figure with its unit on
+   the baseline is read at a glance; "536 notes · 0 starred" in the body size is
+   read as prose, which is what made the two of them look like leftovers (owner,
+   2026-12-02: "daha kaliteli duran metrik kartları gibi olabilir"). */
+
+.myne-home__metric {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.myne-home__metric-value {
+  font-family: var(--font-sans);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+  color: var(--fg-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.myne-home__metric-unit {
+  font-size: var(--text-xs);
+  color: var(--fg-3);
+}
+
+.myne-home__metric-note {
+  font-size: var(--text-xs);
+  color: var(--fg-3);
+}
+
+/* ── Resizing ───────────────────────────────────────────────────────────────
+   The drag draws a GHOST, never a re-layout: the grid keeps its arrangement while
+   the pointer moves, the ghost follows the pointer in pixels, and the columns are
+   shown behind it so the snap is predictable. Re-flowing the grid on every move
+   was what made a resize throw the whole board around (owner, 2026-12-02). */
+
+.myne-home__resize-ghost {
+  position: fixed;
+  z-index: var(--z-floating);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-3);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+  transition: none;
+}
+
+.myne-home__resize-guide {
+  position: fixed;
+  z-index: var(--z-local);
+  pointer-events: none;
+  border-radius: var(--radius-2);
+  /* One hairline per column, drawn as a repeating gradient so there is no DOM per
+     line. The track colour is the theme's own lightest rule. */
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--line-1) 0 1px,
+    transparent 1px calc(var(--home-column-step, 1px) - 1px)
+  );
+  opacity: 0.9;
+}
+
+/* The card being resized takes a hairline: it is the one moment a border earns
+   its place, because the ghost is drawn over other cards and the source of the
+   drag has to stay identifiable. */
+.myne-home__card[data-resizing="true"] {
+  border-radius: var(--radius-3);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* The note-to-self block while it is being edited: the SAME box as the quote it
+   replaces, so clicking it does not grow the block and shove the board down (owner,
+   2026-12-02). No border, no ring, no minimum height - the textarea is the quote,
+   with a caret in it. */
+.myne-home__quote-input {
+  display: block;
+  width: 100%;
+  padding: 0 0 0 var(--space-3);
+  border: 0;
+  border-inline-start: 2px solid var(--line-2);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg-1);
+  font-family: var(--font-serif, var(--font-sans));
+  font-size: var(--text-lg);
+  line-height: var(--leading-relaxed);
+  resize: none;
+  outline: none;
+  overflow: hidden;
+  field-sizing: content;
+}
+
+/* Over the codec's bound: the block says so in words underneath, and the quote's
+   rule turns to the danger colour rather than the textarea growing a border. */
+.myne-home__quote-input[data-over-limit="true"] {
+  border-inline-start-color: var(--danger);
+}

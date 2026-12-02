@@ -56,6 +56,10 @@ vi.mock("../../src/hooks/usePrefs", () => ({
 vi.mock("../../src/lib/prefs", () => ({
   setHomeCards,
   setHomeOpenOnStart: vi.fn(),
+  // The task rows write through the shared task writer, which reads the prefs
+  // module at import time (`conflictCopy` does), so the mock has to carry it
+  // even though no test asserts on it.
+  prefsRead: vi.fn(),
 }));
 
 // The widgets read the modules that own their data; the board's own contract is
@@ -74,9 +78,30 @@ vi.mock("../../src/notes/workspaceContext", () => ({
 }));
 vi.mock("../../src/notes/sidebarState", () => ({
   useSelectedNoteOptional: () => null,
+  // `useLiveVaultTasks` reads the live-note cache through this one, and the task
+  // widget is in the default board, so the mock carries it.
+  useSelectedNote: () => ({ cache: new Map() }),
 }));
 vi.mock("../../src/notes/taskIndex", () => ({
   useLiveVaultTasks: () => [],
+}));
+vi.mock("../../src/notes/toggleTask", () => ({
+  toggleTaskSwallowingRefusal: vi.fn(),
+}));
+vi.mock("../../src/notes/indexNonce", () => ({ useIndexNonce: () => 0 }));
+vi.mock("../../src/notes/resolverNotes", () => ({
+  useResolverNotes: () => [],
+  useLiveResolverNotes: () => [],
+}));
+vi.mock("../../src/notes/vaultIndices", () => ({
+  byTag: () => Promise.resolve([]),
+  tagTree: () => Promise.resolve([]),
+}));
+vi.mock("../../src/notes/graphAdapter", () => ({
+  loadWholeVaultGraph: () => Promise.resolve({ nodes: [], edges: [] }),
+}));
+vi.mock("../../src/notes/graphAdapter", () => ({
+  loadWholeVaultGraph: () => Promise.resolve({ nodes: [], edges: [] }),
 }));
 vi.mock("../../src/hooks/useLiveCalendarEvents", () => ({
   useLiveCalendarEvents: () => [],
@@ -98,6 +123,15 @@ vi.mock("../../src/notes/createNote", () => ({
 import { HomeSurface } from "../../src/notes/home/HomeSurface";
 import { DEFAULT_HOME_CARDS, HOME_CARD_SPECS } from "../../src/notes/home/homeCards";
 import { HOME_CARD_DEFS } from "../../src/notes/home/cardBodies";
+
+/** A row of the board's own context menu, by `data-item-id`. */
+function menuRow(id: string): HTMLElement {
+  const found = screen
+    .getAllByTestId("notes.context-menu-item")
+    .find((el) => el.getAttribute("data-item-id") === id);
+  if (found === undefined) throw new Error(`no menu row ${id}`);
+  return found;
+}
 
 const EMPTY_PREFS: PrefsStub = {
   home_cards: null,
@@ -149,7 +183,10 @@ describe("the board", () => {
   it("keeps a real empty state when the board has no cards, with a way back", () => {
     prefsState.current = { ...EMPTY_PREFS, home_cards: [] };
     render(<HomeSurface />);
-    expect(screen.getByTestId("home.empty.add")).toBeTruthy();
+    // The empty state says how to fill the page, because the trailing add tile is
+    // gone: a surface that only says "empty" teaches nobody the right-click.
+    const empty = screen.getByTestId("home.empty");
+    expect(empty.textContent).toContain("notes.home.emptyHint");
   });
 
   it("hides a widget that needs the AI opt-in without touching the stored row", () => {
@@ -189,7 +226,7 @@ describe("in-place editing", () => {
     };
     render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
-    fireEvent.click(screen.getByTestId("home.card.menu.favorites.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     expect((setHomeCards.mock.calls[0][0] as { span: number }[])[0].span).toBe(2);
   });
@@ -201,21 +238,35 @@ describe("in-place editing", () => {
     };
     render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
-    fireEvent.click(screen.getByTestId("home.card.menu.favorites.remove"));
+    fireEvent.click(menuRow("remove"));
     // The write is the assertion: the mock store does not re-render, and the
     // empty board itself is covered by its own case above.
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledWith([]));
   });
 
-  it("adds a widget from the picker", async () => {
+  it("adds a widget from the right-click menu, on the surface itself", async () => {
     prefsState.current = { ...EMPTY_PREFS, home_cards: [] };
     render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.empty.add"));
-    fireEvent.click(screen.getByTestId("home.picker.add.storage"));
+    fireEvent.contextMenu(screen.getByTestId("home.surface"), { clientX: 12, clientY: 12 });
+    fireEvent.mouseEnter(menuRow("add-widget"));
+    fireEvent.mouseEnter(menuRow("group-state"));
+    fireEvent.click(menuRow("add-storage"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     const written = setHomeCards.mock.calls[0][0] as { kind: string; id: string }[];
     expect(written).toHaveLength(1);
     expect(written[0]?.kind).toBe("storage");
+  });
+
+  it("adds a widget from the page menu, so the keyboard can reach it too", async () => {
+    prefsState.current = { ...EMPTY_PREFS, home_cards: [] };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.page-menu"));
+    fireEvent.mouseEnter(menuRow("add-widget"));
+    fireEvent.mouseEnter(menuRow("group-capture"));
+    fireEvent.click(menuRow("add-quick-capture"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const written = setHomeCards.mock.calls[0][0] as { kind: string }[];
+    expect(written[0]?.kind).toBe("quick-capture");
   });
 
   it("writes the gated row back when the board is edited with the opt-in off", async () => {
@@ -232,7 +283,7 @@ describe("in-place editing", () => {
     };
     render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
-    fireEvent.click(screen.getByTestId("home.card.menu.favorites.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     const written = setHomeCards.mock.calls[0][0] as { id: string; span: number }[];
     expect(written.map((c) => c.id)).toEqual(["agent-prompt", "favorites"]);
@@ -283,7 +334,7 @@ describe("in-place editing", () => {
     };
     const view = render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     // The peer's arrangement: the same card plus one they added.
     prefsState.current = {
@@ -295,7 +346,7 @@ describe("in-place editing", () => {
     };
     view.rerender(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.peer"));
-    fireEvent.click(screen.getByTestId("home.card.menu.peer.wider"));
+    fireEvent.click(menuRow("wider"));
     release();
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
     const written = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
@@ -320,7 +371,7 @@ describe("in-place editing", () => {
     };
     const view = render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     prefsState.current = {
       ...EMPTY_PREFS,
@@ -331,7 +382,7 @@ describe("in-place editing", () => {
     };
     view.rerender(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.peer"));
-    fireEvent.click(screen.getByTestId("home.card.menu.peer.remove"));
+    fireEvent.click(menuRow("remove"));
     release();
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
     const written = setHomeCards.mock.calls[1]![0] as { id: string }[];
@@ -358,7 +409,7 @@ describe("in-place editing", () => {
     };
     const view = render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     prefsState.current = {
       ...EMPTY_PREFS,
@@ -366,7 +417,7 @@ describe("in-place editing", () => {
     };
     view.rerender(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    fireEvent.click(menuRow("wider"));
     release();
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
     const written = setHomeCards.mock.calls[1]![0] as { id: string }[];
@@ -393,7 +444,7 @@ describe("in-place editing", () => {
     };
     const view = render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     prefsState.current = {
       ...EMPTY_PREFS,
@@ -424,7 +475,7 @@ describe("in-place editing", () => {
     };
     const view = render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     prefsState.current = {
       ...EMPTY_PREFS,
@@ -454,7 +505,7 @@ describe("in-place editing", () => {
     };
     const view = render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.b"));
-    fireEvent.click(screen.getByTestId("home.card.menu.b.remove"));
+    fireEvent.click(menuRow("remove"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     getToasts()
       .filter((item) => item.testId === "home.card-removed")
@@ -470,7 +521,7 @@ describe("in-place editing", () => {
     };
     view.rerender(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
     const written = setHomeCards.mock.calls[2]![0] as { id: string }[];
     expect(written.map((card) => card.id)).toContain("b");
@@ -496,7 +547,7 @@ describe("in-place editing", () => {
     };
     const view = render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     prefsState.current = {
       ...EMPTY_PREFS,
@@ -526,7 +577,7 @@ describe("in-place editing", () => {
     };
     const view = render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.b"));
-    fireEvent.click(screen.getByTestId("home.card.menu.b.remove"));
+    fireEvent.click(menuRow("remove"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     getToasts()
       .filter((item) => item.testId === "home.card-removed")
@@ -539,7 +590,7 @@ describe("in-place editing", () => {
     };
     view.rerender(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
     const written = setHomeCards.mock.calls[2]![0] as { id: string }[];
     expect(written.map((card) => card.id)).toContain("b");
@@ -560,7 +611,7 @@ describe("in-place editing", () => {
     fireEvent.keyDown(screen.getByTestId("home.card.handle.a"), { key: "ArrowRight" });
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
     const second = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
     // Built on the STORED order, not on the refused move, and carrying the resize.
@@ -582,7 +633,7 @@ describe("in-place editing", () => {
     render(<HomeSurface />);
     fireEvent.keyDown(screen.getByTestId("home.card.handle.a"), { key: "ArrowRight" });
     fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(screen.getByTestId("home.card.menu.a.wider"));
+    fireEvent.click(menuRow("wider"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
     const written = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
     expect(written.map((card) => card.id)).toEqual(["b", "a"]);
@@ -702,7 +753,7 @@ describe("in-place editing", () => {
     };
     const { unmount } = render(<HomeSurface />);
     fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
-    fireEvent.click(screen.getByTestId("home.card.menu.favorites.remove"));
+    fireEvent.click(menuRow("remove"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(true);
     unmount();
@@ -722,7 +773,7 @@ describe("in-place editing", () => {
     const { unmount } = render(<HomeSurface />);
     for (const id of ["a", "b"]) {
       fireEvent.click(screen.getByTestId(`home.card.menu.${id}`));
-      fireEvent.click(screen.getByTestId(`home.card.menu.${id}.remove`));
+      fireEvent.click(menuRow("remove"));
     }
     await waitFor(() =>
       expect(getToasts().filter((item) => item.testId === "home.card-removed")).toHaveLength(2),
@@ -743,7 +794,7 @@ describe("in-place editing", () => {
     fireEvent.blur(input);
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByTestId("home.card.menu.markdown"));
-    fireEvent.click(screen.getByTestId("home.card.menu.markdown.remove"));
+    fireEvent.click(menuRow("remove"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
     // The undo row is the toast's action; the snapshot must carry the draft.
     const removed = getToasts()
@@ -775,11 +826,15 @@ describe("in-place editing", () => {
     expect(written[0]?.options?.markdown).toBe("Be water.");
   });
 
-  it("offers no AI widget in the picker while the opt-in is off", () => {
+  it("offers no AI widget in the add menu while the opt-in is off", () => {
     prefsState.current = { ...EMPTY_PREFS, home_cards: [] };
     render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.empty.add"));
-    expect(screen.queryByTestId("home.picker.add.agent-prompt")).toBeNull();
+    fireEvent.contextMenu(screen.getByTestId("home.surface"), { clientX: 8, clientY: 8 });
+    fireEvent.mouseEnter(menuRow("add-widget"));
+    // The group with nothing left in it is not offered at all, rather than offered
+    // empty: a widget behind the consent gate is not a widget you can pick.
+    expect(screen.queryByText("notes.home.groups.ai")).toBeNull();
+    expect(menuRow("group-state")).toBeTruthy();
   });
 });
 

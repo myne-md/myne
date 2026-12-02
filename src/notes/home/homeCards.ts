@@ -241,11 +241,9 @@ export const HOME_CARD_SPECS: readonly HomeCardSpec[] = [
 ];
 
 /**
- * The codec's per-option value bound (`MAX_HOME_CARD_OPTION_VALUE_LEN`), in bytes.
- *
- * Mirrored because the host refuses the WHOLE batch for one oversized value, so a
- * widget that lets text run past it loses the edit with no clue which block did
- * it. Anything accepting free text into a card's `options` checks this first.
+ * The codec's per-option value bound (`MAX_HOME_CARD_OPTION_VALUE_LEN`), in bytes:
+ * the host refuses the WHOLE batch for one oversized value, so free text going into
+ * a card's `options` checks this first or loses the edit with no clue why.
  */
 export const HOME_CARD_OPTION_VALUE_MAX_BYTES = 1024;
 
@@ -287,27 +285,30 @@ export function minSpanOf(kind: string): number {
 }
 
 /**
- * The default surface: what a vault that has never arranged one gets.
+ * The default surface, resolved at render and written nowhere until the first
+ * edit (`prefs.home_cards === null` means this list).
  *
- * **Written nowhere until the first edit.** `prefs.home_cards === null` means this
- * list, and it is resolved at render rather than persisted, so a vault that never
- * touched its home is byte-identical to one written before the surface existed.
+ * The order is the argument: the composer opens the page, then what you were doing
+ * beside what is due, then the vault's own picture, then the small facts. Rows fill
+ * quarters, so the board reads as a page rather than as a grid with holes in it.
  *
- * The order is the argument: capture first (the chat bar is the top of the page),
- * then what you were doing, then what is due, then the vault's own numbers. Graphs
- * and files earn their place lower because they are looked at, not worked in.
+ * Temporary: this arrangement is under review on the owner's vault and goes back
+ * to the previous default once the review lands.
  */
 export const DEFAULT_HOME_CARDS: readonly HomeCard[] = [
   { id: "start-chat", kind: "start-chat", span: 4, options: {} },
   { id: "recent-notes", kind: "recent-notes", span: 2, options: {} },
   { id: "todays-tasks", kind: "todays-tasks", span: 2, options: {} },
-  { id: "quick-capture", kind: "quick-capture", span: 2, options: {} },
-  { id: "calendar-agenda", kind: "calendar-agenda", span: 2, options: {} },
+  { id: "graph", kind: "graph", span: 2, options: {} },
   { id: "files-preview", kind: "files-preview", span: 2, options: {} },
+  { id: "quick-capture", kind: "quick-capture", span: 1, options: {} },
+  { id: "calendar-agenda", kind: "calendar-agenda", span: 2, options: {} },
   { id: "favorites", kind: "favorites", span: 1, options: {} },
-  { id: "saved-views", kind: "saved-views", span: 1, options: {} },
-  { id: "writing-stats", kind: "writing-stats", span: 1, options: {} },
   { id: "markdown", kind: "markdown", span: 2, options: { markdown: "" } },
+  { id: "folders", kind: "folders", span: 1, options: {} },
+  { id: "writing-stats", kind: "writing-stats", span: 1, options: {} },
+  { id: "storage", kind: "storage", span: 1, options: {} },
+  { id: "sync-status", kind: "sync-status", span: 1, options: {} },
 ];
 
 /**
@@ -353,4 +354,30 @@ export function newHomeCard(kind: string, taken: readonly HomeCard[]): HomeCard 
     span: spec?.defaultSpan ?? 1,
     options: { ...(spec?.defaultOptions ?? {}) },
   };
+}
+
+/** Body height reserved before the first read; a floor (owner, 2026-12-02). */
+const BODY_FLOOR_PX: Readonly<Record<string, number>> = {
+  "start-chat": 112,
+  "quick-capture": 28,
+  markdown: 44,
+  templates: 28,
+  "recent-notes": 60,
+  favorites: 60,
+  "saved-views": 60,
+  folders: 60,
+  graph: 148,
+  "todays-tasks": 60,
+  "calendar-agenda": 60,
+  "files-preview": 84,
+  "unused-files": 40,
+  "writing-stats": 28,
+  storage: 28,
+  "sync-status": 44,
+  "agent-prompt": 28,
+};
+
+/** The reserved height for a widget body, or 0 for a kind this build cannot draw. */
+export function bodyFloorOf(kind: string): number {
+  return BODY_FLOOR_PX[kind] ?? 0;
 }
