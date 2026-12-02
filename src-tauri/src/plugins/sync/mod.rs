@@ -89,11 +89,6 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::sync_list_devices,
             commands::sync_account_status,
             commands::sync_approve_device,
-            commands::sync_device_admission_start,
-            commands::sync_device_admission_confirm,
-            commands::sync_device_admission_preview,
-            commands::sync_device_admission_accept,
-            commands::sync_device_admission_cancel,
             commands::sync_remove_device,
             commands::sync_pending_conflicts,
             // Read-only awareness transport counters for the leak budget

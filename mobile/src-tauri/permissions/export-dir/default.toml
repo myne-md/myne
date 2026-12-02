@@ -31,8 +31,9 @@
 # vault directory. `attachments:attachment_export` checks only that the parent
 # directory exists and that the destination is not itself a directory, with no
 # app-data or vault-root check at all. The fourth writer is not a command: the
-# note PDF arrives as a `core:event` payload that `pdf_export::present` writes
-# unvalidated.
+# note PDF arrives as a `core:event` payload, and its writer refuses a
+# destination whose canonical parent resolves inside app-data, the log
+# directory or the config directory.
 #
 # The asymmetry is pre-existing and is not this grant's to close. It is written
 # down because this file sits next to the `secret-export` case that genuinely
