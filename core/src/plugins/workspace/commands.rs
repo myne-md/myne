@@ -424,6 +424,12 @@ mod tests {
     const ROOT_BYTE: u8 = 0x42;
     const HASH_BYTE: u8 = 0x7c;
 
+    /// The staging slot is ONE process-global and `cargo test` runs this module
+    /// in threads: without this, one test stages and another drains the slot
+    /// between its own stage and take, which is how ci-full read `None` where it
+    /// expected the descriptor it had just staged.
+    static DESCRIPTOR_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     fn rt() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -545,6 +551,7 @@ mod tests {
         // tabs. A staging call that wrote through would defeat the design
         // silently, and nothing else in the system would notice.
         rt().block_on(async {
+            let _serial = DESCRIPTOR_LOCK.lock().await;
             let (tmp, _state) = unlocked_vault().await;
             clear_staged_descriptor();
             stage_descriptor("{\"slots\":[]}".to_string());
@@ -561,6 +568,7 @@ mod tests {
         // Lock teardown (A6): the open-tab set must not outlive the slot, and a
         // vault switch must not leave vault A's layout staged to flush into
         // vault B.
+        let _serial = DESCRIPTOR_LOCK.blocking_lock();
         clear_staged_descriptor();
         stage_descriptor("{\"slots\":[\"a\"]}".to_string());
         clear_staged_descriptor();
@@ -570,6 +578,7 @@ mod tests {
     #[test]
     fn the_exit_flush_writes_the_staged_descriptor_and_empties_the_slot() {
         rt().block_on(async {
+            let _serial = DESCRIPTOR_LOCK.lock().await;
             let (tmp, state) = unlocked_vault().await;
             clear_staged_descriptor();
             let descriptor = r#"{"slots":[{"id":"z"}],"activeId":"z"}"#;

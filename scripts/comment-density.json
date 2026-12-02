@@ -217,7 +217,7 @@
     "core/src/plugins/vault_unlock/recovering_ttl.rs": 85,
     "core/src/plugins/vault_unlock/state.rs": 1449,
     "core/src/plugins/vault_unlock/storage_health.rs": 99,
-    "core/src/plugins/workspace/commands.rs": 125,
+    "core/src/plugins/workspace/commands.rs": 129,
     "core/src/plugins/workspace/error.rs": 35,
     "core/src/rng.rs": 36,
     "core/src/screen_capture_override.rs": 157,
