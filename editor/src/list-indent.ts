@@ -277,13 +277,18 @@ function leadingWhitespaceChars(text: string): number {
   return n;
 }
 
-/** Where an item's CONTENT starts, past the bullet AND the `[ ] ` marker: a caret
- *  between the two is the same defect one character along. */
-function itemContentColumn(text: string): number {
-  const base = contentColumn(text);
-  if (base === null) return 0;
-  const rest = text.slice(base);
-  const task = /^\[[ xX]\]([ \t]+)/.exec(rest);
+/** Where an item's CONTENT starts, as a character offset into `text`: past the
+ *  bullet AND the `[ ] ` marker, because a caret between the two is the same
+ *  defect one character along.
+ *
+ *  Characters, not the column `contentColumn` measures: a leading tab is one
+ *  character and four columns, and every caller adds this to a document position
+ *  (myne-md/myne#94 review). */
+function itemContentStart(text: string): number {
+  const match = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)/.exec(text);
+  if (match === null) return 0;
+  const base = match[1]!.length + match[2]!.length + match[3]!.length;
+  const task = /^\[[ xX]\]([ \t]+)/.exec(text.slice(base));
   return task === null ? base : base + 3 + task[1]!.length;
 }
 
@@ -295,7 +300,7 @@ function floorSelection(
   head: number,
   anchor: number,
 ): { anchor: number; head: number } {
-  const floor = lineFrom + itemContentColumn(text);
+  const floor = lineFrom + itemContentStart(text);
   return {
     anchor: Math.max(anchor, floor),
     head: Math.max(head, floor),
@@ -313,7 +318,7 @@ export const floorCaretInsideListItems: Extension = EditorState.transactionFilte
     if (!tr.docChanged) return tr;
     const floored = (pos: number): number => {
       const line = tr.newDoc.lineAt(pos);
-      const at = line.from + itemContentColumn(line.text);
+      const at = line.from + itemContentStart(line.text);
       return at === line.from ? pos : Math.max(pos, at);
     };
     let moved = false;
@@ -384,7 +389,7 @@ function redirectInsertionOutOfMarker(tr: Transaction): Transaction {
   if (insideCodeBlock(tr.startState, at)) return tr;
 
   const line = tr.startState.doc.lineAt(at);
-  const content = line.from + itemContentColumn(line.text);
+  const content = line.from + itemContentStart(line.text);
   if (at >= content) return tr; // already inside the item, the ordinary case
 
   return tr.startState.update({

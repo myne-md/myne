@@ -510,4 +510,14 @@ describe("keepTypedTextInsideListItems", () => {
     const typed = typeAt(s, s.doc.line(2).from, "x");
     expect(typed.doc.toString()).toBe("```\nx- item\n```");
   });
+
+  it("keeps a tab-indented task a task when a character is typed at its line start", () => {
+    // Found by review: the content offset was a COLUMN and a leading tab is four
+    // columns but one character, so the key landed after `]` and broke the task.
+    const doc = "- parent\n\t- [ ] item";
+    const s = state(doc, doc.length);
+    const typed = typeAt(s, s.doc.line(2).from, "x");
+    expect(typed.doc.line(2).text).toBe("\t- [ ] xitem");
+    expect(tasksIn(typed)).toBe(1);
+  });
 });
