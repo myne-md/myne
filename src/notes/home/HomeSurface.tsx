@@ -18,15 +18,12 @@
 // client DROPS, and a card that vanishes is worse than a coarse width step.
 //
 // ── Editing happens in place ───────────────────────────────────────────────
-// There is no "arrange" screen. A drag handle appears on the card you point at,
-// the corner handle resizes it, the header's menu widens or removes it, and a
-// trailing tile adds a widget. All of it writes the same array through
-// `HomeLayoutContext`, and the keyboard gets the same operations (Space to pick
-// up, arrows to move, Shift+arrows to resize, Delete to remove).
+// No "arrange" screen: a drag handle, a corner to resize, a header menu and the
+// keyboard (Space, arrows, Shift+arrows, Delete) all write the same array through
+// `HomeLayoutContext`.
 //
 // ── No page title ──────────────────────────────────────────────────────────
-// The surface had an `<h1>Home</h1>` above a row of cards that are themselves
-// titled. The tab already says where you are, so the heading was a label on a
+// The `<h1>Home</h1>` above cards that are themselves titled was a label on a
 // label, and it cost the first 64 pixels of the board.
 
 import {
@@ -39,9 +36,11 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "../../components/primitives/Button";
-import { MIN_TARGET } from "../../components/primitives/targetSize";
 import { Icon } from "../../components/primitives/Icon";
+import { IconButton } from "../../components/primitives/IconButton";
+import { ContextMenu, type ContextMenuItem } from "../components/ContextMenu";
+import { dateTimeDisplay, formatCivilDate, todayIn } from "../../lib/datetimeFormat";
+import { ribbonCommands } from "../ribbonCommands";
 import { setHomeCards, type HomeCard } from "../../lib/prefs";
 import { usePrefs } from "../../hooks/usePrefs";
 import {
@@ -53,6 +52,7 @@ import {
   normalizeHomeCards,
   HOME_CARD_SPECS,
   DEFAULT_HOME_CARDS,
+  bodyFloorOf,
 } from "./homeCards";
 import { HOME_CARD_DEFS } from "./cardBodies";
 import { HomeLayoutContext, type HomeLayoutApi } from "./HomeLayoutContext";
@@ -65,7 +65,6 @@ import {
   sameArrangement,
   sameOptions,
   setCardOptions,
-  spanStepPx,
 } from "./homeLayout";
 import { dismissToast, toast } from "../../components/toast/toastStore";
 
@@ -98,8 +97,7 @@ function columnsFor(width: number): number {
 function spanFor(stored: number, columns: number): number {
   if (columns === COLUMNS) return Math.min(stored, 4) * SPAN_UNIT;
   if (columns === 6) {
-    // 1..4 quarters become 1..6 of six columns: half steps land on odd counts so
-    // the row still reads as bento rather than as a binary wide/narrow.
+    // Quarters become 1..6 of six, on odd counts so it reads bento, not binary.
     const mapped = [2, 3, 5, 6];
     return mapped[Math.min(Math.max(stored, 1), 4) - 1] ?? 6;
   }
@@ -123,30 +121,23 @@ export function HomeSurface() {
     [stored, prefs.ai_enabled],
   );
 
-  // **Writes are a queue of OPERATIONS, not of precomputed lists.**
-  //
-  // A list captured when the edit was made goes stale the moment another write
-  // lands, and a second edit inside one round trip would then write the first
-  // away. An operation (a pure `cards => cards` function) has no base to go
-  // stale: each one is applied to the freshest list when its turn comes, so two
-  // quick edits compose instead of overwriting each other, and a card the host
-  // synced in meanwhile is carried rather than dropped.
+  // **Writes are a queue of OPERATIONS, not of precomputed lists.** A captured
+  // list goes stale the moment another write lands; an operation (`cards => cards`)
+  // has no base to go stale, so two quick edits compose instead of overwriting each
+  // other and a card the host synced in meanwhile is carried rather than dropped.
   const host = useRef<readonly HomeCard[]>(stored);
   const live = useRef<readonly HomeCard[]>(stored);
   const confirmed = useRef<readonly HomeCard[]>(stored);
-  // The list the host had before the write now in flight. `confirmed` moves to the
-  // list we SENT, which would hide our own delta from the merge, so the delta is
-  // measured against this: what the peer's list is being compared with.
+  // What the host had before the write in flight: the baseline the peer's list is
+  // compared against (see `merge`).
   const sentFrom = useRef<readonly HomeCard[]>(stored);
   const queue = useRef<Array<(cards: readonly HomeCard[]) => HomeCard[]>>([]);
   const draining = useRef(false);
-  // Ids this session removed. A peer's arrangement can still carry one of them
-  // (their write predates ours), and putting it back would reverse a removal the
-  // person made on purpose.
+  // Ids this session removed: a peer's list can still carry one (its write
+  // predates ours) and putting it back would reverse a deliberate removal.
   const removed = useRef<Set<string>>(new Set());
-  // Cards this session put back with an undo. Their removal never happened, so a
-  // peer snapshot that predates the undo must not filter them out again. The entry
-  // goes once the host reports the card, which is the write landing.
+  // Cards put back with an undo: a peer snapshot that predates the undo must not
+  // filter them out again. The entry goes once the host reports the card.
   const restored = useRef<Set<string>>(new Set());
   // Set when `stored` moves while a batch is running: that value did not come
   // from the list the batch started on, so it is another device's answer.
@@ -155,12 +146,10 @@ export function HomeSurface() {
   // **Three-way merge of our unacknowledged edits onto the host's list.**
   //
   // `confirmed` is the last list the host took from us and `live` is that plus
-  // every edit made since, so a card in both is a chance to see exactly which
-  // fields this session touched. The host's answer can move underneath that, and
-  // a whole-list field must not answer it by writing our older view back: so each
-  // field we changed is replayed onto the peer's card, each field we did NOT
-  // change keeps the peer's newer value, a card the peer removed stays removed,
-  // and a card the peer added is carried.
+  // every edit since, so a card in both shows which fields this session touched.
+  // Each field we changed is replayed onto the peer's card, each field we did not
+  // keeps the peer's newer value, a card the peer removed stays removed, and a
+  // card the peer added is carried.
   const merge = (): readonly HomeCard[] => {
     // `host` differs from `confirmed` for one of two reasons: another device's
     // list arrived (`peer` is set), or our own write has not echoed back yet and
@@ -290,10 +279,11 @@ export function HomeSurface() {
     return from < 0 || to < 0 ? [...current] : moveCard(current, from, to);
   }, []);
 
-  // Every removal undo this surface has raised. A removal keeps its own undo for
-  // six seconds, so two removals leave TWO live actions, and both close over this
-  // vault's cards.
-  const undoToasts = useRef<Set<number>>(new Set());
+  // Every removal undo raised here, by the card it would put back: two removals
+  // leave TWO live actions, both closing over this vault's cards.
+  const undoToasts = useRef<Map<number, string>>(new Map());
+  // The cards those undos would restore, so a reset can carry typed options.
+  const removedCards = useRef<Map<string, HomeCard>>(new Map());
 
   // Removal is reversible rather than confirmed: the card may hold text the user
   // typed, and an undo carries that text back without a dialog in the way.
@@ -310,8 +300,9 @@ export function HomeSurface() {
       const removing = source[at];
       if (at < 0 || removing === undefined) return;
       removed.current.add(removing.id);
+      removedCards.current.set(removing.id, removing);
       patch((current) => removeCard(current, card.id));
-      undoToasts.current.add(toast({
+      undoToasts.current.set(toast({
         message: t("notes.home.a11y.removed", {
           name: t(homeCardSpec(removing.kind)?.labelKey ?? "notes.home.cards.unknown"),
         }),
@@ -322,28 +313,75 @@ export function HomeSurface() {
             // register would let the next peer snapshot filter the card straight
             // back out, so the restored card and its text would vanish on save.
             removed.current.delete(removing.id);
+            removedCards.current.delete(removing.id);
             restored.current.add(removing.id);
             patch((current) => insertCard(current, removing, at));
           },
           testId: "home.card-undo",
         },
         testId: "home.card-removed",
-      }));
+      }), removing.id);
     },
     [patch, t],
   );
 
-  // **The undo does not outlive the surface.** The toast store is app-wide and
-  // its action closes over THIS vault's cards, so an Undo pressed after another
-  // vault unlocked would write them into it. Dismissing on unmount takes the
-  // action with it, and the lock and vault-switch paths both unmount here.
+  // **The undo does not outlive the surface.** The toast store is app-wide and its
+  // action closes over THIS vault's cards, so an Undo pressed after another vault
+  // unlocked would write them into it. Both leaving paths unmount here.
   useEffect(() => {
     const raised = undoToasts.current;
     return () => {
-      for (const id of raised) dismissToast(id);
+      for (const id of raised.keys()) dismissToast(id);
       raised.clear();
     };
   }, []);
+
+  // Reset destroys typed text in every options object.
+  const resetWithUndo = useCallback(() => {
+    // An emptied board is what reset exists to recover from: no early return, and
+    // the undo's snapshot is then the empty list.
+    const snapshot = merge().map((card) => ({ ...card }));
+    patch(() => {
+      removed.current.clear();
+      restored.current.clear();
+      // A reset restores the arrangement; text in a card it brings back is the user's.
+      const before = removedCards.current;
+      removedCards.current = new Map();
+      return DEFAULT_HOME_CARDS.map((card) => {
+        const mine = before.get(card.id);
+        return mine?.options === undefined ? { ...card } : { ...card, options: mine.options };
+      });
+    });
+    undoToasts.current.set(
+      toast({
+        message: t("notes.home.resetDone"),
+        action: {
+          label: t("notes.list.undo"),
+          onAction: () => patch(() => snapshot),
+          testId: "home.board-reset-undo",
+        },
+        testId: "home.board-reset",
+      }),
+      "",
+    );
+  }, [merge, patch, t]);
+
+  // A re-added card must leave the removal register or later writes drop it.
+  const addWithRegister = useCallback(
+    (kind: string) => {
+      patch((current) => {
+        const next = addCard(current, kind);
+        const added = next.find((card) => !current.some((before) => before.id === card.id));
+        if (added !== undefined) {
+          removed.current.delete(added.id);
+          restored.current.delete(added.id);
+          removedCards.current.delete(added.id);
+        }
+        return next;
+      });
+    },
+    [patch],
+  );
 
   const setOptions = useCallback(
     (id: string, options: Readonly<Record<string, string>>) => {
@@ -434,56 +472,121 @@ export function HomeSurface() {
     [indexAt, patch],
   );
 
-  // ── Drag to resize ──────────────────────────────────────────────────────
-  const resizeRef = useRef<{ id: string; startX: number; startSpan: number; columnWidth: number } | null>(null);
-  const [resizing, setResizing] = useState<{ id: string; span: number } | null>(null);
+  // ── Drag to resize: a ghost, never a re-layout ──────────────────────────
+  // The GRID DOES NOT MOVE: a ghost follows the pointer over a column guide and the
+  // span is written once on release. Re-flowing on every move threw the board
+  // around (owner, 2026-12-02).
+  const [resize, setResize] = useState<{
+    cardRect: { left: number; top: number; width: number; height: number };
+    guide: { left: number; top: number; width: number; height: number; step: number };
+    id: string;
+  } | null>(null);
+  const resizeRef = useRef<{
+    id: string;
+    startX: number;
+    startWidth: number;
+    minWidth: number;
+    maxWidth: number;
+    quarters: readonly number[];
+    pointerId: number;
+    cardRect: { left: number; top: number; width: number; height: number };
+    guide: { left: number; top: number; width: number; height: number; step: number };
+  } | null>(null);
 
-  const onResizeDown = useCallback(
-    (card: HomeCard) => (event: ReactPointerEvent<HTMLElement>) => {
-      event.preventDefault();
-      event.stopPropagation();
-      const el = cardRefs.current.get(card.id);
-      if (el === undefined) return;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      resizeRef.current = {
-        id: card.id,
-        startX: event.clientX,
-        startSpan: card.span,
-        // The column width is what turns pixels into a stored span; read it from
-        // the grid itself rather than recomputing what the CSS already decided.
-        // One stored step at THIS breakpoint, read off the card's own width.
-        columnWidth: spanStepPx(el.getBoundingClientRect().width, columns, card.span, spanFor),
-      };
-      setResizing({ id: card.id, span: card.span });
+  /** A stored span in pixels here: `spanFor` is the grid's mapping. */
+  const spanWidth = useCallback(
+    (grid: { width: number }, gap: number, span: number): number => {
+      const column = (grid.width - gap * (columns - 1)) / columns;
+      const rendered = spanFor(span, columns);
+      return column * rendered + gap * (rendered - 1);
     },
     [columns],
   );
 
-  const onResizeMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    const resize = resizeRef.current;
-    if (resize === null) return;
-    const quarters = Math.round((event.clientX - resize.startX) / resize.columnWidth);
-    const span = Math.max(1, Math.min(4, resize.startSpan + quarters));
-    setResizing({ id: resize.id, span });
+  const onCornerDown = useCallback(
+    (card: HomeCard) => (event: ReactPointerEvent<HTMLElement>) => {
+      const el = cardRefs.current.get(card.id);
+      const gridEl = el?.parentElement ?? null;
+      if (el === undefined || gridEl === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const cardRect = el.getBoundingClientRect();
+      const grid = gridEl.getBoundingClientRect();
+      const gap = Number.parseFloat(getComputedStyle(gridEl).columnGap) || 0;
+      const quarters = [1, 2, 3, 4].map((span) => spanWidth(grid, gap, span));
+      const minSpan = minSpanOf(card.kind);
+      const at = {
+        id: card.id,
+        startX: event.clientX,
+        startWidth: cardRect.width,
+        minWidth: quarters[minSpan - 1] ?? cardRect.width,
+        maxWidth: quarters[3] ?? cardRect.width,
+        quarters,
+        pointerId: event.pointerId,
+        cardRect: {
+          left: cardRect.left,
+          top: cardRect.top,
+          width: cardRect.width,
+          height: cardRect.height,
+        },
+        guide: {
+          left: grid.left,
+          top: grid.top,
+          width: grid.width,
+          height: grid.height,
+          step: (grid.width + gap) / columns,
+        },
+      };
+      resizeRef.current = at;
+      setResize({ cardRect: at.cardRect, guide: at.guide, id: card.id });
+    },
+    [spanWidth],
+  );
+
+  const onCornerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    const drag = resizeRef.current;
+    if (drag === null) return;
+    const width = Math.max(
+      drag.minWidth,
+      Math.min(drag.maxWidth, drag.startWidth + (event.clientX - drag.startX)),
+    );
+    setResize({
+      cardRect: { ...drag.cardRect, width },
+      guide: drag.guide,
+      id: drag.id,
+    });
   }, []);
 
-  const onResizeUp = useCallback(
+  const onCornerUp = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
-      const resize = resizeRef.current;
+      const drag = resizeRef.current;
       resizeRef.current = null;
-      if (resize === null) {
-        setResizing(null);
-        return;
+      const preview = resize;
+      setResize(null);
+      if (drag === null) return;
+      if (event.currentTarget.hasPointerCapture(drag.pointerId)) {
+        event.currentTarget.releasePointerCapture(drag.pointerId);
       }
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
+      if (preview === null) return;
+      // The nearest quarter to where the pointer left it, inside the wire's range.
+      const card = cards.find((candidate) => candidate.id === drag.id);
+      if (card === undefined) return;
+      const width = preview.cardRect.width;
+      const floor = minSpanOf(card.kind);
+      let span = floor;
+      let best = Math.abs((drag.quarters[floor - 1] ?? 0) - width);
+      for (let candidate = floor + 1; candidate <= 4; candidate += 1) {
+        const delta = Math.abs((drag.quarters[candidate - 1] ?? 0) - width);
+        if (delta < best) {
+          best = delta;
+          span = candidate;
+        }
       }
-      const pending = resizing;
-      setResizing(null);
-      if (pending === null || pending.span === resize.startSpan) return;
-      patch((current) => resizeCard(current, resize.id, pending.span));
+      if (span === card.span) return;
+      patch((current) => resizeCard(current, card.id, span));
     },
-    [patch, resizing],
+    [cards, patch, resize],
   );
 
   // ── The keyboard gets the same operations ───────────────────────────────
@@ -517,24 +620,148 @@ export function HomeSurface() {
     [cards, moveTo, patch, removeWithUndo, t],
   );
 
-  // ── Add a widget ────────────────────────────────────────────────────────
-  const [pickerOpen, setPickerOpen] = useState(false);
+  // ── Adding a widget: a right-click, and the page menu ──────────────────
+  // The trailing "add a card" tile is gone (owner, 2026-12-02); the page menu
+  // carries the same list, which keeps this reachable from the keyboard.
   const available = useMemo(
     () => HOME_CARD_SPECS.filter((spec) => spec.requiresAi !== true || prefs.ai_enabled),
     [prefs.ai_enabled],
   );
+
+  const [menu, setMenu] = useState<{ x: number; y: number; cardId: string | null } | null>(null);
+  const pageMenuAnchor = useRef<HTMLSpanElement | null>(null);
+
+  const widgetItems = useMemo(
+    (): ContextMenuItem[] =>
+      HOME_CARD_GROUPS.map((group) => ({
+        id: `group-${group}`,
+        label: t(HOME_GROUP_LABEL_KEY[group]),
+        // A group with nothing left in it (the AI widgets, with the opt-in off) is
+        // not offered: an empty submenu is a dead end that says nothing.
+        onSelect: () => {},
+        children: available
+          .filter((spec) => spec.group === group)
+          .map((spec) => ({
+            id: `add-${spec.kind}`,
+            label: t(spec.labelKey),
+            icon: spec.icon,
+            onSelect: () => addWithRegister(spec.kind),
+          })),
+      })).filter((group) => group.children.length > 0),
+    [addWithRegister, available, t],
+  );
+
+  const surfaceItems = useMemo(
+    (): ContextMenuItem[] => [
+      { id: "add-widget", label: t("notes.home.addWidget"), children: widgetItems, onSelect: () => {} },
+      {
+        id: "reset-board",
+        label: t("notes.home.resetBoard"),
+        destructive: true,
+        onSelect: resetWithUndo,
+      },
+      {
+        id: "settings",
+        label: t("notes.home.openSettings"),
+        group: "settings",
+        icon: "settings",
+        // The switch that decides whether "+" lands here left the board in #1074,
+        // so the board points at it rather than pretending the setting is gone.
+        onSelect: () => ribbonCommands.openHomeStart?.(),
+      },
+    ],
+    [resetWithUndo, t, widgetItems],
+  );
+
+  const cardItems = useCallback(
+    (card: HomeCard): ContextMenuItem[] => {
+      const name = t(homeCardSpec(card.kind)?.labelKey ?? "notes.home.cards.unknown");
+      const narrowest = minSpanOf(card.kind);
+      return [
+        {
+          id: "wider",
+          label: t("notes.home.cardMenu.wider"),
+          group: "size",
+          onSelect: () =>
+            patch((current) => resizeCard(current, card.id, Math.min(4, card.span + 1))),
+        },
+        {
+          id: "narrower",
+          label: t("notes.home.cardMenu.narrower"),
+          group: "size",
+          onSelect: () =>
+            patch((current) => resizeCard(current, card.id, Math.max(narrowest, card.span - 1))),
+        },
+        { id: "add-widget", label: t("notes.home.addWidget"), children: widgetItems, onSelect: () => {} },
+        {
+          id: "remove",
+          label: t("notes.home.removeCard", { name }),
+          destructive: true,
+          onSelect: () => removeWithUndo(card),
+        },
+        {
+          id: "settings",
+          label: t("notes.home.openSettings"),
+          group: "settings",
+          icon: "settings",
+          onSelect: () => ribbonCommands.openHomeStart?.(),
+        },
+      ];
+    },
+    [patch, removeWithUndo, t, widgetItems],
+  );
+
+  const openPageMenu = useCallback(() => {
+    const rect = pageMenuAnchor.current?.getBoundingClientRect();
+    if (rect === undefined) return;
+    setMenu({ x: rect.left, y: rect.bottom + 4, cardId: null });
+  }, []);
+
+  const onSurfaceContextMenu = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    // A field keeps its own menu: cut/copy/paste is not the board's business.
+    if (target.closest("input, textarea, [contenteditable='true']") !== null) return;
+    event.preventDefault();
+    const owner = target.closest<HTMLElement>("[data-card-id]");
+    setMenu({ x: event.clientX, y: event.clientY, cardId: owner?.dataset.cardId ?? null });
+  }, []);
+
+  const display = dateTimeDisplay(); // the reader's own `date_format`
+  const today = formatCivilDate(todayIn(display), display);
 
   return (
     <HomeLayoutContext.Provider value={layout}>
       <div
         ref={rootRef}
         data-testid="home.surface"
-        // The board scrolls; the add tile is part of the flow so it sits after the
-        // last card rather than floating over one.
-        style={{ height: "100%", overflowY: "auto", padding: "var(--space-4) var(--space-5) var(--space-6)" }}
+        onContextMenu={onSurfaceContextMenu}
+        // No padding: the page's margin lives inside, so the scrollbar sits
+        // against the pane's edge (owner, 2026-12-02).
+        style={{ height: "100%", overflowY: "auto" }}
       >
+        {/* A COLUMN, like a note: uncapped, four widgets spread over two metres
+            of screen (owner, 2026-12-02). */}
+        <div
+          style={{
+            maxWidth: "min(100%, 1120px)",
+            marginInline: "auto",
+            padding: "var(--space-4) var(--space-5) var(--space-6)",
+          }}
+        >
+        <div className="myne-home__page-head">
+          <span className="myne-home__date">{today}</span>
+          <span ref={pageMenuAnchor} style={{ display: "flex" }}>
+            <IconButton
+              icon="more-horizontal"
+              label={t("notes.home.pageMenu")}
+              onClick={openPageMenu}
+              testId="home.page-menu"
+            />
+          </span>
+        </div>
+
         {cards.length === 0 ? (
-          <EmptyBoard onAdd={() => setPickerOpen(true)} />
+          <EmptyBoard />
         ) : (
           <div
             data-testid="home.cards"
@@ -545,24 +772,22 @@ export function HomeSurface() {
               // columns left over in a row is filled by the next card instead of
               // leaving a gap, which is what the old independent column stacks did.
               gridAutoFlow: "row dense",
-              // **Equal heights across a row** (owner, 2026-11-27). Stretch is the
-              // grid's default and it is the honest one: two cards side by side at
-              // different heights read as a layout accident, and a row is the unit
-              // the eye scans. `start` sized every card to its own content, which is
-              // right for masonry and wrong for a board.
-              gap: "var(--space-3)",
+              // Each widget is its own height: stretching a two-tile files widget
+              // to the graph's height leaves a void inside it.
+              alignItems: "start",
+              // With no fill and no border, the gap is half the separation.
+              gap: "var(--space-5) var(--space-4)",
             }}
           >
             {cards.map((card, index) => {
               const isDragging = dragging?.id === card.id;
               const targetIndex = dragging === null ? -1 : dragging.to;
-              const span = resizing?.id === card.id ? resizing.span : card.span;
               return (
                 <CardFrame
                   key={card.id}
                   card={card}
                   index={index}
-                  span={spanFor(span, columns)}
+                  span={spanFor(card.span, columns)}
                   dragging={isDragging}
                   // The card being dragged dims and lifts; the rest stay put so the
                   // target position is readable while the pointer moves.
@@ -573,48 +798,67 @@ export function HomeSurface() {
                   }}
                   onHandleDown={onHandleDown(card, index)}
                   onHandleKey={onHandleKey(card, index)}
-                  onPointerMove={(event) => {
-                    onPointerMove(event);
-                    onResizeMove(event);
-                  }}
-                  onPointerUp={(event) => {
-                    onPointerUp(event);
-                    onResizeUp(event);
-                  }}
-                  onResizeDown={onResizeDown(card)}
-                  onWiden={() =>
-                    patch((current) => resizeCard(current, card.id, card.span >= 4 ? minSpanOf(card.kind) : card.span + 1))
-                  }
-                  onNarrow={() =>
-                    patch((current) => resizeCard(current, card.id, card.span - 1))
-                  }
-                  onRemove={() => removeWithUndo(card)}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={onPointerUp}
+                  onCornerDown={onCornerDown(card)}
+                  onCornerMove={onCornerMove}
+                  onCornerUp={onCornerUp}
+                  resizing={resize?.id === card.id}
+                  onOpenMenu={(x, y) => setMenu({ x, y, cardId: card.id })}
                 />
               );
             })}
           </div>
         )}
 
-        {cards.length > 0 && (
-          <div style={{ marginTop: "var(--space-3)" }}>
-            <AddTile onOpen={() => setPickerOpen(true)} />
-          </div>
+        {/* The guide and the ghost, over the board: nothing under them re-flows. */}
+        {resize !== null && (
+          <>
+            <div
+              className="myne-home__resize-guide"
+              aria-hidden="true"
+              data-testid="home.resize-guide"
+              style={{
+                left: resize.guide.left,
+                top: resize.guide.top,
+                width: resize.guide.width,
+                height: resize.guide.height,
+                ["--home-column-step" as string]: `${resize.guide.step}px`,
+              }}
+            />
+            <div
+              className="myne-home__resize-ghost"
+              aria-hidden="true"
+              data-testid="home.resize-ghost"
+              style={{
+                left: resize.cardRect.left,
+                top: resize.cardRect.top,
+                width: resize.cardRect.width,
+                height: resize.cardRect.height,
+              }}
+            />
+          </>
         )}
 
-        {pickerOpen && (
-          <WidgetPicker
-            available={available}
-            onClose={() => setPickerOpen(false)}
-            onAdd={(kind) => {
-              patch((current) => addCard(current, kind));
-              setPickerOpen(false);
-            }}
+        {menu !== null && (
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            items={
+              menu.cardId === null
+                ? surfaceItems
+                : (() => {
+                    const owner = cards.find((card) => card.id === menu.cardId);
+                    return owner === undefined ? surfaceItems : cardItems(owner);
+                  })()
+            }
+            onClose={() => setMenu(null)}
           />
         )}
 
-        {/* Reorder and resize are not visible events, so they are announced. */}
         <div aria-live="polite" style={VISUALLY_HIDDEN}>
           {announcement}
+        </div>
         </div>
       </div>
     </HomeLayoutContext.Provider>
@@ -630,42 +874,48 @@ const VISUALLY_HIDDEN: CSSProperties = {
   whiteSpace: "nowrap",
 };
 
-/** One widget: header, body, and the controls that only appear on the card you point at. */
+/**
+ * One widget: a title you can drag by, the body, and two corner affordances that
+ * appear only when the pointer is IN that corner (owner, 2026-12-02).
+ */
 function CardFrame({
   card,
   index,
   span,
   dragging,
   dropBefore,
+  resizing,
   refCallback,
   onHandleDown,
   onHandleKey,
   onPointerMove,
   onPointerUp,
-  onResizeDown,
-  onWiden,
-  onNarrow,
-  onRemove,
+  onCornerDown,
+  onCornerMove,
+  onCornerUp,
+  onOpenMenu,
 }: {
   card: HomeCard;
   index: number;
   span: number;
   dragging: boolean;
   dropBefore: boolean;
+  resizing: boolean;
   refCallback: (el: HTMLDivElement | null) => void;
   onHandleDown: (event: ReactPointerEvent<HTMLElement>) => void;
   onHandleKey: (event: React.KeyboardEvent<HTMLElement>) => void;
   onPointerMove: (event: ReactPointerEvent<HTMLElement>) => void;
   onPointerUp: (event: ReactPointerEvent<HTMLElement>) => void;
-  onResizeDown: (event: ReactPointerEvent<HTMLElement>) => void;
-  onWiden: () => void;
-  onNarrow: () => void;
-  onRemove: () => void;
+  onCornerDown: (event: ReactPointerEvent<HTMLElement>) => void;
+  onCornerMove: (event: ReactPointerEvent<HTMLElement>) => void;
+  onCornerUp: (event: ReactPointerEvent<HTMLElement>) => void;
+  onOpenMenu: (x: number, y: number) => void;
 }) {
   const { t } = useTranslation();
   const def = HOME_CARD_DEFS[card.kind];
   const spec = homeCardSpec(card.kind);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const name = t(spec?.labelKey ?? "notes.home.cards.unknown");
+  const menuAnchor = useRef<HTMLSpanElement | null>(null);
   void index;
 
   return (
@@ -673,349 +923,98 @@ function CardFrame({
       ref={refCallback}
       data-testid={`home.card.${card.id}`}
       data-kind={card.kind}
+      data-group={spec?.group}
+      // The right-click walks up to this: which widget is under the pointer.
+      data-card-id={card.id}
+      data-resizing={resizing ? "true" : undefined}
+      className="myne-home__card"
       style={{
         gridColumn: `span ${span}`,
-        position: "relative",
-        display: "flex",
-        flexDirection: "column",
-        gap: "var(--space-1)",
-        padding: "var(--space-2) var(--space-3)",
-        border: "1px solid var(--line-1)",
-        borderRadius: "var(--radius-2)",
-        background: "var(--bg-1)",
         opacity: dragging ? 0.6 : 1,
-        // A ring rather than a shift while dragging: moving the card under the
+        // A ring rather than a shift while dragging: moving the widget under the
         // pointer is what the commit does, and doing both doubles the motion.
         boxShadow: dropBefore ? "0 0 0 1px var(--accent)" : undefined,
-        transition: "opacity var(--duration-fast) var(--ease-standard)",
       }}
     >
-      <header
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "var(--space-2)",
-          minHeight: 24,
-          fontSize: "var(--text-sm)",
-          color: "var(--fg-2)",
-        }}
-      >
-        {/* The drag handle is a real button: the keyboard path and the pointer path
-            are the same element, so there is no invisible third affordance. */}
-        <Button
-          variant="ghost"
+      <header className="myne-home__head">
+        <button
+          type="button"
+          className="myne-home__grip"
           onPointerDown={onHandleDown}
-          // The handle CAPTURES the pointer, so move and up arrive here whether
-          // or not the pointer ever touches the resize corner. Binding them on
-          // the corner alone lost every reorder: capture retargets the events to
-          // the capturing element, which had no handler.
+          // The grip CAPTURES the pointer, so move and up arrive here whether or
+          // not the pointer stays over it.
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onKeyDown={onHandleKey}
-          aria-label={t("notes.home.a11y.moveHandle", {
-            name: t(spec?.labelKey ?? "notes.home.cards.unknown"),
-          })}
+          aria-label={t("notes.home.a11y.moveHandle", { name })}
           data-testid={`home.card.handle.${card.id}`}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            // The FLOOR, not a style: the glyph inside stays 14, the target is the
-            // published minimum (WCAG 2.2 AA SC 2.5.8, which PRODUCT.md commits to).
-            ...MIN_TARGET,
-            marginInlineStart: "calc(var(--space-2) * -1)",
-            padding: 0,
-            cursor: "grab",
-            touchAction: "none",
-            // Present but quiet: a handle at full contrast on every card turns the
-            // board into a form. `:focus-visible` keeps it reachable by keyboard.
-            opacity: 0.45,
-          }}
         >
-          <Icon name="more-vertical" size={14} />
-        </Button>
-        {spec !== undefined && <Icon name={spec.icon} size={14} />}
-        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {t(spec?.labelKey ?? "notes.home.cards.unknown")}
-        </span>
-        {def?.HeaderAction !== undefined && <def.HeaderAction card={card} />}
-        <CardMenu
-          open={menuOpen}
-          onToggle={() => setMenuOpen((open) => !open)}
-          card={card}
-          onWiden={onWiden}
-          onNarrow={onNarrow}
-          onRemove={onRemove}
-        />
+          {spec !== undefined && <Icon name={spec.icon} size={13} />}
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
+        </button>
       </header>
-      <div style={{ fontSize: "var(--text-sm)", color: "var(--fg-1)", minWidth: 0 }}>
+      <div
+        style={{
+          fontSize: "var(--text-sm)",
+          color: "var(--fg-1)",
+          minWidth: 0,
+          // The box the first read lands in; see `bodyFloorOf`.
+          minHeight: bodyFloorOf(card.kind),
+        }}
+      >
         {def === undefined ? (
           <div style={{ color: "var(--fg-3)" }}>{t("notes.home.cards.pending")}</div>
         ) : (
           <def.Body card={card} />
         )}
       </div>
-      {/* The resize handle sits on the corner, which is where every grid editor
-          puts it: the pointer travels the same direction as the edge it moves. */}
-      <Button
-        variant="ghost"
-        onPointerDown={onResizeDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        aria-label={t("notes.home.a11y.resizeHandle", {
-          name: t(spec?.labelKey ?? "notes.home.cards.unknown"),
-        })}
+
+      {/* One reveal per corner: pointing at content never lights them up. */}
+      <span ref={menuAnchor} className="myne-home__zone">
+        {def?.HeaderAction !== undefined && <def.HeaderAction card={card} />}
+        <IconButton
+          icon="more-horizontal"
+          label={t("notes.home.cardMenu.label")}
+          iconSize={14}
+          testId={`home.card.menu.${card.id}`}
+          onClick={() => {
+            const rect = menuAnchor.current?.getBoundingClientRect();
+            if (rect === undefined) return;
+            onOpenMenu(rect.right, rect.bottom + 4);
+          }}
+        />
+      </span>
+      <button
+        type="button"
+        className="myne-home__corner"
+        onPointerDown={onCornerDown}
+        onPointerMove={onCornerMove}
+        onPointerUp={onCornerUp}
+        aria-label={t("notes.home.a11y.resizeHandle", { name })}
         data-testid={`home.card.resize.${card.id}`}
-        style={{
-          position: "absolute",
-          insetInlineEnd: 0,
-          insetBlockEnd: 0,
-          ...MIN_TARGET,
-          cursor: "nwse-resize",
-          touchAction: "none",
-          display: "flex",
-          alignItems: "flex-end",
-          justifyContent: "flex-end",
-          padding: "var(--space-1)",
-        }}
       >
         <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
           <path d="M7 1 1 7M7 4.5 4.5 7" stroke="currentColor" strokeWidth="1" fill="none" />
         </svg>
-      </Button>
+      </button>
     </section>
   );
 }
 
-function CardMenu({
-  open,
-  onToggle,
-  card,
-  onWiden,
-  onNarrow,
-  onRemove,
-}: {
-  open: boolean;
-  onToggle: () => void;
-  card: HomeCard;
-  onWiden: () => void;
-  onNarrow: () => void;
-  onRemove: () => void;
-}) {
-  const { t } = useTranslation();
-  const floor = minSpanOf(card.kind);
-  const menuRef = useRef<HTMLSpanElement | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: PointerEvent): void => {
-      if (menuRef.current !== null && !menuRef.current.contains(event.target as Node)) onToggle();
-    };
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") onToggle();
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open, onToggle]);
-  // A deliberately small menu: two sizes above and below, and remove. Anything
-  // else a widget wants to change belongs to the widget, not to the arrangement.
-  const item = (label: string, run: () => void, testId: string, disabled = false) => (
-    <Button
-      variant="ghost"
-      disabled={disabled}
-      onClick={() => {
-        run();
-        onToggle();
-      }}
-      data-testid={testId}
-      style={{
-        display: "block",
-        width: "100%",
-        textAlign: "start",
-        padding: "var(--space-1) var(--space-2)",
-        fontSize: "var(--text-sm)",
-      }}
-    >
-      {label}
-    </Button>
-  );
-
-  return (
-    <span ref={menuRef} style={{ position: "relative", flexShrink: 0 }}>
-      <Button
-        variant="ghost"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        aria-label={t("notes.home.cardMenu.label")}
-        data-testid={`home.card.menu.${card.id}`}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: 24,
-          height: 24,
-          padding: 0,
-        }}
-      >
-        <Icon name="more-horizontal" size={14} />
-      </Button>
-      {open && (
-        <div
-          role="menu"
-          data-testid={`home.card.menu-list.${card.id}`}
-          style={{
-            position: "absolute",
-            insetInlineEnd: 0,
-            insetBlockStart: 26,
-            zIndex: 2,
-            minWidth: 160,
-            padding: "var(--space-1) 0",
-            border: "1px solid var(--line-1)",
-            borderRadius: "var(--radius-2)",
-            background: "var(--bg-1)",
-            boxShadow: "var(--shadow-3)",
-          }}
-        >
-          {item(t("notes.home.cardMenu.wider"), onWiden, `home.card.menu.${card.id}.wider`, card.span >= 4)}
-          {item(t("notes.home.cardMenu.narrower"), onNarrow, `home.card.menu.${card.id}.narrower`, card.span <= floor)}
-          {item(t("common.remove"), onRemove, `home.card.menu.${card.id}.remove`)}
-        </div>
-      )}
-    </span>
-  );
-}
-
-/** The trailing tile: the way a widget gets onto the board. */
-function AddTile({ onOpen }: { onOpen: () => void }) {
+/**
+ * An emptied board: one sentence, and how to put something on it.
+ *
+ * This is the one place the right-click has to be spelled out, because an empty
+ * page has no widget to right-click and no trailing tile to press: a surface that
+ * only says "empty" teaches nobody how to fill it.
+ */
+function EmptyBoard() {
   const { t } = useTranslation();
   return (
-    <Button
-      variant="ghost"
-      onClick={onOpen}
-      data-testid="home.add"
-      style={{
-        minHeight: 72,
-        width: "100%",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: "var(--space-2)",
-        // The dashed outline is what says "a place to add one", so it stays.
-        border: "1px dashed var(--line-2)",
-        background: "transparent",
-        color: "var(--fg-3)",
-        fontSize: "var(--text-sm)",
-      }}
-    >
-      <Icon name="plus" size={14} />
-      {t("notes.home.addCard")}
-    </Button>
-  );
-}
-
-function WidgetPicker({
-  available,
-  onAdd,
-  onClose,
-}: {
-  available: readonly (typeof HOME_CARD_SPECS)[number][];
-  onAdd: (kind: string) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div style={{ marginTop: "var(--space-3)" }}>
-      <div
-        data-testid="home.picker"
-        style={{
-          border: "1px solid var(--line-1)",
-          borderRadius: "var(--radius-2)",
-          background: "var(--bg-1)",
-          padding: "var(--space-3) var(--space-4)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--space-3)" }}>
-          <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--weight-semibold)" as unknown as number }}>
-            {t("notes.home.addCard")}
-          </span>
-          <Button variant="ghost" onClick={onClose} data-testid="home.picker.close">
-            {t("common.close")}
-          </Button>
-        </div>
-        {HOME_CARD_GROUPS.map((group) => {
-          const specs = available.filter((spec) => spec.group === group);
-          if (specs.length === 0) return null;
-          return (
-            <div key={group} style={{ marginTop: "var(--space-3)" }}>
-              <div
-                style={{
-                  fontSize: "var(--text-xs)",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.06em",
-                  color: "var(--fg-3)",
-                  marginBottom: "var(--space-1)",
-                }}
-              >
-                {t(HOME_GROUP_LABEL_KEY[group])}
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "var(--space-1)" }}>
-                {specs.map((spec) => (
-                  <Button
-                    key={spec.kind}
-                    variant="ghost"
-                    onClick={() => onAdd(spec.kind)}
-                    data-testid={`home.picker.add.${spec.kind}`}
-                    style={{
-                      display: "flex",
-                      alignItems: "flex-start",
-                      gap: "var(--space-2)",
-                      textAlign: "start",
-                      padding: "var(--space-2)",
-                    }}
-                  >
-                    <span style={{ display: "flex", color: "var(--fg-2)", marginTop: "var(--hairline)" }}>
-                      <Icon name={spec.icon} size={14} />
-                    </span>
-                    <span style={{ minWidth: 0 }}>
-                      <span style={{ display: "block", fontSize: "var(--text-sm)" }}>{t(spec.labelKey)}</span>
-                      <span style={{ display: "block", fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>
-                        {t(spec.descriptionKey)}
-                      </span>
-                    </span>
-                  </Button>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-/** An emptied board: one sentence and the only control that helps. */
-function EmptyBoard({ onAdd }: { onAdd: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: "var(--space-3)",
-        minHeight: 240,
-        textAlign: "center",
-      }}
-    >
+    <div className="myne-home__empty" data-testid="home.empty">
       <div style={{ fontSize: "var(--text-md)", color: "var(--fg-1)" }}>{t("notes.home.emptyTitle")}</div>
-      <Button variant="primary" onClick={onAdd} data-testid="home.empty.add">
-        {t("notes.home.addCard")}
-      </Button>
+      <div>{t("notes.home.emptyBody")}</div>
+      <div>{t("notes.home.emptyHint")}</div>
     </div>
   );
 }

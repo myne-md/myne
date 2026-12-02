@@ -768,11 +768,11 @@ export function AppearancePanel({ onOpenGraph, onDialogOpenChange }: AppearanceP
       </SettingsSection>
       </SettingsTopicPanel>
 
-      {/* **Interface**: how the chrome is arranged. The graph row leads it and
-          is the one row here that is not a control - it names where the graph's
-          own appearance and physics settings live and opens the graph
-          (MYND-604) - so it sits with the two customisation lists, which are the
-          other two answers to "what is on screen and in what order". */}
+      {/* **Interface**: how the chrome is arranged. The graph row leads it, and
+          the home switch follows it ungrouped: which surface a new tab opens on
+          is the same kind of answer as where another surface's settings live. It
+          led the customisation list before, which read as a bottom-bar checkbox
+          (owner, 2026-12-02). */}
       <SettingsTopicPanel panelId="appearance" topicId="interface">
       <SettingRow
         label={t("settings.appearance.graphSettingsLabel")}
@@ -789,13 +789,13 @@ export function AppearancePanel({ onOpenGraph, onDialogOpenChange }: AppearanceP
         }
       />
 
-      {/* The graph row above leads ungrouped: it is a pointer to another
-          surface, not a control this panel draws. The seam groups the two
-          lists that decide what the chrome shows and in what order. */}
+      <HomeStartSettings />
+
+      {/* The seam groups the two lists that decide what the chrome shows and in
+          what order. */}
       <SettingsSection title={t("settings.appearance.sections.customisation")}>
       <RibbonCustomizeSettings />
       <BarCustomizeSettings />
-      <HomeStartSettings />
       </SettingsSection>
       </SettingsTopicPanel>
     </div>
@@ -819,22 +819,19 @@ function HomeStartSettings() {
   const { t } = useTranslation();
   const { prefs } = usePrefs();
   return (
-    <label
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "var(--space-2)",
-        fontSize: "var(--text-sm)",
-        color: "var(--fg-2)",
-      }}
-    >
-      <Switch
-        checked={prefs.home_open_on_start}
-        onChange={(next) => void setHomeOpenOnStart(next)}
-        ariaLabel={t("notes.home.onStart")}
-        testId="settings.home.open-on-start"
-      />
-      {t("notes.home.onStartHint")}
-    </label>
+    <SettingRow
+      anchorId="appearance.home-on-start"
+      testId="settings.home.open-on-start.row"
+      label={t("notes.home.onStart")}
+      helper={t("notes.home.onStartHint")}
+      control={
+        <Switch
+          checked={prefs.home_open_on_start}
+          onChange={(next) => void setHomeOpenOnStart(next)}
+          ariaLabel={t("notes.home.onStart")}
+          testId="settings.home.open-on-start"
+        />
+      }
+    />
   );
 }

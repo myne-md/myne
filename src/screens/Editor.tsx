@@ -874,9 +874,16 @@ function EditorChrome({
       root.removeAttribute("data-task-chip-icon-only");
     };
   }, [ws.taskDisplay.chipColor, ws.taskDisplay.iconOnly]);
-  // Panel + anchor live in one hook beside the open flag, so every entry point
-  // opens through the same pair and closing clears both (myne-md/myne#97).
+  // Panel + anchor live in one hook beside the open flag (#97).
   const settings = useSettingsSurface(setSettingsOpen);
+  // The home board is a sibling subtree; its menu points at the "+ lands here" one
+  useEffect(() => {
+    ribbonCommands.openHomeStart = () =>
+      settings.open("appearance", "appearance.home-on-start");
+    return () => {
+      ribbonCommands.openHomeStart = undefined;
+    };
+  }, [settings.open]);
   // The rail is a sibling subtree, so its right-click entry reaches Settings
   // through the service locator.
   useEffect(() => {
