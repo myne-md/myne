@@ -71,6 +71,10 @@ interface OverrideView {
   disabled: boolean;
   via_flag: boolean;
   effective: boolean;
+  /** Whether this operating system can exclude a window from capture at all.
+   *  Serialized since 2026-12-01 and asserted below, because it is what the
+   *  Privacy row is gated on: `supported: false` is why Linux omits the row. */
+  supported: boolean;
 }
 
 /** Read the override through the production command, on a locked screen. This
@@ -144,6 +148,9 @@ describeE2E("sc1 the escape is keyboard-reachable and consented (myne#482)", () 
         disabled: false,
         via_flag: false,
         effective: false,
+        // This lane runs on Linux, which has no client-requestable exclusion, so
+        // the flag is false here and the Privacy row is omitted on this host.
+        supported: false,
       });
       expect(fileOnDisk(app.appConfigDir)).toBeNull();
 
@@ -196,6 +203,7 @@ describeE2E("sc1 the escape is keyboard-reachable and consented (myne#482)", () 
         disabled: true,
         via_flag: false,
         effective: true,
+        supported: false,
       });
 
       // Device-local: under app_config_dir, beside the other three

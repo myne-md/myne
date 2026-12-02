@@ -1401,7 +1401,14 @@ function writeScopeLabel(
   }
   // A sentence, not an inventory: naming every folder printed a paragraph longer
   // than the panel, which is where the list is edited anyway.
-  if (row.writeFolders.length >= row.folderCount) {
+  //
+  // **"Whole vault" is the ABSENCE of an exclusion, not a count comparison.** The
+  // write set is resolved as "the readable folders a write may land in", so for a
+  // grant that excludes one folder the two counts are equal and the comparison
+  // said "no folder is left out" about a grant that left one out (review of
+  // hand-test sweep, 2026-12-02). The exclusion set is the only fact that answers
+  // it.
+  if (row.excludedFolders.length === 0) {
     return t("settings.ai.externalAccess.writeWholeVault");
   }
   return t("settings.ai.externalAccess.writeScopeCount", { count: row.writeFolders.length });

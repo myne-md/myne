@@ -41,9 +41,14 @@ export interface ScreenCaptureOverrideView {
   /** Whether protection is suppressed at all, from either source. */
   effective: boolean;
   /**
-   * Whether this operating system can exclude a window from capture at all.
-   * macOS and Windows can; Linux has no portable API, so the row is omitted
-   * there instead of offering a switch that changes nothing.
+   * Whether this operating system makes the capture-exclusion call at all:
+   * `true` on macOS and Windows, `false` on Linux, which has no
+   * client-requestable exclusion. The row is omitted where it is `false` rather
+   * than offering a switch that changes nothing.
+   *
+   * **Not a promise that the window is excluded.** Only Windows delivers that;
+   * `threat-model.md` §7 keeps the macOS call with no coverage claimed for it,
+   * and the helper sentence is where the claim lives.
    */
   supported: boolean;
 }
