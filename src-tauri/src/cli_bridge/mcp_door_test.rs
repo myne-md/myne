@@ -610,7 +610,7 @@ fn a_real_client_searches_inside_the_grant_and_never_outside_it() {
     let reply = session.call(2, "note_search", json!({ "query": "secret" }));
     assert_eq!(
         reply["result"]["structuredContent"],
-        json!({ "items": [] }),
+        json!({ "items": [], "totalCount": 0, "truncated": false }),
         "an out-of-scope hit must not come back: {reply}"
     );
 
