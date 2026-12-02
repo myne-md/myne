@@ -121,10 +121,59 @@ export function tomlTables(toml) {
 }
 
 /** The default world: the real repository on disk. */
+/**
+ * The crates whose `generate_handler!` lists can register a mobile command.
+ *
+ * `mobile` is the obvious one. `core` is not optional: a plugin whose commands
+ * the phone registers through a core `init()` builder (vault-creation is the
+ * example) has its handler list in the shared crate and nowhere in the mobile
+ * tree, so a harvest that read only `mobile/` would report those three commands
+ * as unregistered. That is the shape of a guard that fails on a correct tree,
+ * which is worse than one that misses: it gets silenced.
+ */
+export const HANDLER_ROOTS = ["mobile/src-tauri/src", "core/src"];
+
+/** Every command name registered by a `generate_handler![…]` under `roots`. */
+export function harvestRegisteredCommands(io, roots = HANDLER_ROOTS) {
+  const commands = new Set();
+  for (const rel of io.rustSources(roots)) {
+    // Comments stripped FIRST: a commented-out registration is one of the two
+    // shapes this rule exists for, and `// commands::x,` inside a live macro
+    // would otherwise read as a registration.
+    const source = stripRustLineComments(io.read(rel));
+    for (const macro of source.matchAll(/generate_handler!\[([\s\S]*?)\]/g)) {
+      for (const hit of macro[1].matchAll(/([A-Za-z_][A-Za-z0-9_:]*)\s*(?:,|\s|$)/g)) {
+        const name = hit[1].split("::").pop();
+        if (name) commands.add(name);
+      }
+    }
+  }
+  return commands;
+}
+
 export function diskIo(root = repoRoot) {
-  return {
+  const io = {
     exists: (rel) => existsSync(join(root, rel)),
     read: (rel) => readFileSync(join(root, rel), "utf8"),
+    // Below, once `io` exists: the harvest reads through this same object, so a
+    // test can substitute the read half in one place.
+    registeredCommands: () => harvestRegisteredCommands(io),
+    // Relative paths under the handler roots, so `harvestRegisteredCommands`
+    // can go through the same `read` a test substitutes.
+    rustSources: (roots) => {
+      const out = [];
+      const walk = (rel) => {
+        const abs = join(root, rel);
+        if (!existsSync(abs)) return;
+        for (const entry of readdirSync(abs, { withFileTypes: true })) {
+          const child = `${rel}/${entry.name}`;
+          if (entry.isDirectory()) walk(child);
+          else if (entry.name.endsWith(".rs")) out.push(child);
+        }
+      };
+      for (const rel of roots) walk(rel);
+      return out.sort();
+    },
     listPermissionDirs: () => {
       const abs = join(root, PERMISSIONS_ROOT);
       if (!existsSync(abs)) return [];
@@ -134,6 +183,7 @@ export function diskIo(root = repoRoot) {
         .sort();
     },
   };
+  return io;
 }
 
 /** Run every rule against `io`. */
@@ -320,6 +370,48 @@ export function analyse(io) {
           `the \`[default]\` set allows it, so \`plugin:${plugin}|${command}\` is refused at ` +
           `runtime. A one-character typo in a \`commands.allow\` entry produces exactly this, and ` +
           `it passes every other check in this file.`,
+      );
+    }
+    // ── 1c. A permission that names a command the app never REGISTERS ──────
+    // Every rule above reconciles the permission files against `build.rs`.
+    // None of them asks whether a handler exists, and that is the direction the
+    // real defect lived in: `attachment_set_folders` had a permission block, a
+    // grant in `[default]` and a TypeScript caller, and the phone registered no
+    // handler for it, so the tap failed at the router with nothing to read. A
+    // command a permission allows and no `generate_handler!` registers is not a
+    // widened surface, it is an inert one.
+    //
+    // Both shapes a grant takes are compared: a `commands.allow` block, and an
+    // `allow-<kebab>` identifier with no block, which Tauri generates from the
+    // `build.rs` command list. The second shape was the hole. It named a command
+    // the router never registered, and this rule read blocks only, so the
+    // original class of defect stayed green whenever the grant was auto-shaped.
+    const registered = io.registeredCommands ? io.registeredCommands() : new Set();
+    if (registered.size === 0) {
+      fail(
+        `no \`generate_handler!\` command was parsed from ${HANDLER_ROOTS.join(" or ")}, so this ` +
+          `rule compared nothing. A guard that passes over an empty harvest is the failure it is ` +
+          `written to prevent.`,
+      );
+    }
+    const claimed = new Set();
+    for (const { header, body } of tables) {
+      if (header !== "[[permission]]") continue;
+      const allow = body.match(/commands\.allow\s*=\s*\[([^\]]*)\]/);
+      if (!allow) continue;
+      for (const m of allow[1].matchAll(/"([^"]+)"/g)) claimed.add(m[1]);
+    }
+    for (const id of ids) {
+      if (id.startsWith("allow-") && !defined.has(id)) {
+        claimed.add(id.slice("allow-".length).replaceAll("-", "_"));
+      }
+    }
+    for (const command of claimed) {
+      if (registered.has(command)) continue;
+      fail(
+        `${file}: a granted permission names "${command}" and no \`generate_handler!\` in ` +
+          `${HANDLER_ROOTS.join(" or ")} registers it, so \`plugin:${plugin}|${command}\` is ` +
+          `refused at the router. Add it to the plugin's handler list, or drop the permission.`,
       );
     }
   }

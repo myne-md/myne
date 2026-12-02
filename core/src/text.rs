@@ -13,16 +13,46 @@
 
 use unicode_normalization::UnicodeNormalization;
 
+/// Byte spans of the WORD runs in `text`: every maximal run of alphanumeric
+/// characters, as `(start, end)` byte offsets into `text` itself.
+///
+/// **One home for the word boundary.** This is the same rule [`split_nfc`] splits
+/// on, expressed as offsets rather than as copied strings, so a caller that needs
+/// to know WHERE a word sits (the search excerpt, myne-md/myne#83) does not grow a
+/// second, subtly different notion of a word. Offsets are into the caller's own
+/// bytes: NFC normalisation can change a string's length, so a caller that
+/// normalises first must tokenise the normalised copy.
+pub fn word_spans(text: &str) -> Vec<(usize, usize)> {
+    use unicode_normalization::char::is_combining_mark;
+
+    let mut spans = Vec::new();
+    let mut start: Option<usize> = None;
+    for (index, character) in text.char_indices() {
+        // A combining mark belongs to the word it sits on: in a decomposed string
+        // the accent arrives as its own character, and treating it as a boundary
+        // would split `şirket` into two words the tokenizer never produced (it
+        // composes first, so its own tokens are whole).
+        if character.is_alphanumeric() || is_combining_mark(character) {
+            start.get_or_insert(index);
+        } else if let Some(from) = start.take() {
+            spans.push((from, index));
+        }
+    }
+    if let Some(from) = start {
+        spans.push((from, text.len()));
+    }
+    spans
+}
+
 /// NFC-normalize `text` and split into raw tokens on any non-alphanumeric
 /// character (whitespace, punctuation), **preserving original case**. Empty
 /// tokens are dropped. Casefolding is a separate step so the caller can pick
 /// per-language lowercasing (e.g. Turkish) before stemming / dictionary lookup.
 pub fn split_nfc(text: &str) -> Vec<String> {
-    text.nfc()
-        .collect::<String>()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|t| !t.is_empty())
-        .map(str::to_string)
+    let normalized: String = text.nfc().collect();
+    word_spans(&normalized)
+        .into_iter()
+        .map(|(from, to)| normalized[from..to].to_string())
         .collect()
 }
 
@@ -120,6 +150,37 @@ pub fn floor_char_boundary(s: &str, at: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn word_spans_and_split_nfc_agree_on_the_boundary() {
+        // The excerpt anchors on these offsets, so a span that disagreed with the
+        // tokenizer would put the window in the wrong place. Two cases: plain
+        // text, and a decomposed string, where NFC changes the byte length and
+        // therefore the offsets a caller may use.
+        for text in [
+            "alpha is in this paragraph",
+            "  spaced, punctuation!  ",
+            "a",
+        ] {
+            let spans = word_spans(text);
+            let words = split_nfc(text);
+            assert_eq!(spans.len(), words.len(), "{text:?} split differently");
+            for ((from, to), word) in spans.iter().zip(words.iter()) {
+                assert_eq!(
+                    &text[*from..*to],
+                    word.as_str(),
+                    "{text:?} span disagrees with the tokenizer"
+                );
+            }
+        }
+        let decomposed = "s\u{030C}irket"; // s + combining caron
+        let composed = "\u{0161}irket";
+        assert_eq!(split_nfc(decomposed), split_nfc(composed));
+        // The raw spans index the RAW text, which is why they differ in length
+        // here: that is the contract, stated rather than discovered.
+        assert_eq!(word_spans(decomposed).len(), 1);
+        assert_eq!(word_spans(composed).len(), 1);
+    }
 
     #[test]
     fn fold_diacritics_strips_turkish_marks() {

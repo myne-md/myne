@@ -175,7 +175,7 @@
     "src/components/settings/AccountPanel.tsx": 1203,
     "src/components/settings/AiModelCatalogue.tsx": 410,
     "src/components/settings/AiOnboardingSurface.tsx": 511,
-    "src/components/settings/AiPanel.tsx": 3808,
+    "src/components/settings/AiPanel.tsx": 3834,
     "src/components/settings/AiProviderConsent.tsx": 227,
     "src/components/settings/AppearancePanel.tsx": 961,
     "src/components/settings/ArchiveSettings.tsx": 284,

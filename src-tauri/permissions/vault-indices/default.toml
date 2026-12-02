@@ -32,8 +32,10 @@ permissions = [
   "allow-vault-indices-block-anchors",
   "allow-vault-indices-tasks",
   "allow-vault-indices-calendar-range",
+  "allow-vault-indices-calendar-series",
   "allow-vault-indices-headings",
   "allow-vault-indices-orphans",
+  "allow-vault-indices-notes",
   "allow-vault-indices-backlink-candidates",
   "allow-vault-indices-by-tag",
   "allow-vault-indices-tag-tree",
@@ -68,6 +70,11 @@ commands.allow = ["vault_indices_tasks"]
 identifier = "allow-vault-indices-headings"
 description = "Allow invoking vault-indices:vault_indices_headings (Slot::Unlocked-gated whole-vault heading dump — {noteId, text, level} per heading, for the [[## vault-wide heading picker, myne#216; defensive heading-ceiling). Replaces a full-vault re-read: the picker's set used to be derived by re-reading and re-parsing every note body on each index change. Rows carry no note title/folder because the caller must join against the resident note-set anyway — that join is where trashed/template exclusion lives (resolverNotes.ts). Returns vault-wide heading metadata (AS3/AS4-Sensitive) → main-window-only, same invariant as the prefs setters (v0.2 multi-window MUST NOT grant it to sub-windows)."
 commands.allow = ["vault_indices_headings"]
+
+[[permission]]
+identifier = "allow-vault-indices-notes"
+description = "Allow invoking vault-indices:vault_indices_notes (Slot::Unlocked-gated per-note metadata read (id, title, folder, the working-set flag and the lifecycle markers), so the sidebar, the folder pickers and the palette answer from the index instead of decrypting every note; myne-md/myne#81). Vault-wide (AS4-Sensitive) → main-window-only, same invariant as the prefs setters."
+commands.allow = ["vault_indices_notes"]
 
 [[permission]]
 identifier = "allow-vault-indices-orphans"
@@ -128,3 +135,8 @@ commands.allow = ["vault_indices_hydrate"]
 identifier = "allow-vault-indices-calendar-range"
 description = "Allow invoking vault-indices:vault_indices_calendar_range, the calendar's windowed read (myne-md/myne#1037). Slot::Unlocked-gated. The window is parsed from the same wall-clock shape the event fields carry (markdown-dialect.md §3.10.2), so no offset or zone can enter a query, and the caller-supplied `bounded` flag decides whether the host applies its 366-day / 500-row ceiling: the user's own pane asks unbounded, the agent tool asks bounded, so 'the whole calendar in one call' is unreachable from a model. Returns event metadata (titles, times, calendar names) that the vault's own pane already shows. Granted to the main window and to the detached `note-*` window, which reads the same in-RAM index (SYNC-12)."
 commands.allow = ["vault_indices_calendar_range"]
+
+[[permission]]
+identifier = "allow-vault-indices-calendar-series"
+description = "Allow invoking vault-indices:vault_indices_calendar_series, the calendar's series read (myne-md/myne#104). Slot::Unlocked-gated. Answers ONE row per event note with the note's own start, end, repeat, skip, uid and calendar, and expands no rule, so its size is the number of event notes rather than the number of occurrences a window spans. This is the `.ics` export's read: the windowed read above answers appearances, and a file records a series once, so an export built on that read cannot reach a repeating event. Returns event metadata (titles, times, calendar names) the vault's own pane already shows. Granted to the main window and to the detached `note-*` window, which reads the same in-RAM index (SYNC-12)."
+commands.allow = ["vault_indices_calendar_series"]

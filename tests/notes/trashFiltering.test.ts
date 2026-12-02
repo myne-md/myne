@@ -45,25 +45,25 @@ const TS = "2026-06-03T11:00:00Z";
 describe("loadNoteBatch — trashed field population (value-strict)", () => {
   it("marks a note with a valid RFC 3339 trashed: as trashed", async () => {
     invokeMock.mockResolvedValueOnce([okSlice("a", `trashed: ${TS}\n`)]);
-    const [r] = await loadNoteBatch(["a"]);
+    const [r] = await loadNoteBatch(["a"], "test");
     expect(r?.trashed).toBe(TS);
   });
 
   it("leaves a note with a non-timestamp trashed: value live", async () => {
     invokeMock.mockResolvedValueOnce([okSlice("b", "trashed: true\n")]);
-    const [r] = await loadNoteBatch(["b"]);
+    const [r] = await loadNoteBatch(["b"], "test");
     expect(r?.trashed).toBeNull();
   });
 
   it("leaves a note with no trashed: field live", async () => {
     invokeMock.mockResolvedValueOnce([okSlice("c", "title: Foo\n")]);
-    const [r] = await loadNoteBatch(["c"]);
+    const [r] = await loadNoteBatch(["c"], "test");
     expect(r?.trashed).toBeNull();
   });
 
   it("error-fallback records are live (trashed null)", async () => {
     invokeMock.mockResolvedValueOnce([{ Err: { kind: "CannotDecrypt" } }]);
-    const [r] = await loadNoteBatch(["d"]);
+    const [r] = await loadNoteBatch(["d"], "test");
     expect(r?.trashed).toBeNull();
     expect(r?.error).toMatchObject({ kind: "CannotDecrypt" });
   });

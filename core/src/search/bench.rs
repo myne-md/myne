@@ -157,6 +157,10 @@ struct Metrics {
     query_p95_us: u128,
     index_ram_bytes: usize,
     blob_bytes: usize,
+    /// Wall time to encode + seal the whole snapshot (myne-md/myne#81). This is
+    /// the number the flush cadence has to be chosen against: every write pays it,
+    /// and it grows with vault size rather than with what changed.
+    blob_encode_ms: u128,
     text_bytes: usize,
 }
 
@@ -197,7 +201,9 @@ fn measure(n: usize) -> Metrics {
         .collect();
     drop(corpus2);
 
+    let encode_started = Instant::now();
     let blob = encode_snapshot(&KEY, &ACCT, &manifest, &index).expect("encode snapshot");
+    let blob_encode_ms = encode_started.elapsed().as_millis();
     let blob_bytes = blob.len();
     let load_started = Instant::now();
     let _ = decode_snapshot(&KEY, &ACCT, &blob).expect("decode snapshot");
@@ -210,6 +216,7 @@ fn measure(n: usize) -> Metrics {
         query_p95_us,
         index_ram_bytes,
         blob_bytes,
+        blob_encode_ms,
         text_bytes,
     }
 }
@@ -384,6 +391,14 @@ mod tests {
             BUDGET_BLOB_LOAD_MS,
             m.blob_load_ms,
             pass(m.blob_load_ms <= BUDGET_BLOB_LOAD_MS)
+        );
+        // myne-md/myne#81: the ENCODE side, which the flush cadence is chosen
+        // against. Reported without a PASS/FAIL budget on purpose: the number is
+        // recorded and quoted in the decision, and a threshold invented before the
+        // first run would be exactly the placeholder constant this replaces.
+        println!(
+            "  blob-encode        : {:>6}ms  (the flush pays this per write)",
+            m.blob_encode_ms
         );
         println!(
             "  query p95 <{:>5}µs : {:>6}µs  {}",

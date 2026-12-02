@@ -14,12 +14,6 @@
 # Task 3 of `vault-registry-and-disk-layout` (multi-vault, MYND-202) adds
 # `allow-vault-list` (read-only multi-vault enumeration: one VaultSummary per
 # discovered `vaults/<id>/`, the SYNC-4 generalization of `vault_status`).
-# Task 30 of `phase3-web-client` adds `allow-account-number-check`: a pure,
-# network-free predicate over a user-typed account number (no IO, no state, no
-# vault access, and a single non-distinguishing boolean out — `account-number.md`
-# §5). It is listed here rather than left out because the ACL is fail-closed:
-# an unlisted command is refused, and the web-side screen shares the `src/` tree
-# with desktop.
 
 "$schema" = "../../gen/schemas/desktop-schema.json"
 
@@ -37,7 +31,6 @@ permissions = [
     "allow-vault-slot-kind",
     "allow-vault-active-id",
     "allow-report-user-activity",
-    "allow-account-number-check",
 ]
 
 [[permission]]

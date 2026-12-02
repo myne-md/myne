@@ -67,15 +67,6 @@ fn main() {
                 // the TS-side `resolveActiveVaultId()`, which ordered a
                 // best-effort disk cache only the password path ever stamped.
                 "vault_active_id",
-                // phase3-web-client task 30 adds `account_number_check` — a
-                // LOCAL, network-free well-formedness check of an account
-                // number (Crockford alphabet + length + the frozen Damm-32
-                // check character). Registered on desktop too, even though the
-                // screen that calls it is the web client's first-run identity
-                // step: a command name that reaches an unregistered handler
-                // fails at the ACL, and a shared `src/` tree can call it from
-                // either client.
-                "account_number_check",
                 // myne-md/myne#911: the identity phrase as a vault credential. The
                 // sealed `NTV7` person wrap is opened by the person phrase, and the
                 // probe decides whether an unlock screen offers that door at all.
@@ -378,6 +369,8 @@ fn main() {
                 "vault_indices_property_keys",
                 "vault_indices_persist",
                 "vault_indices_hydrate",
+                // myne-md/myne#81, the metadata read every list surface uses.
+                "vault_indices_notes",
             ]),
         )
         .plugin(
@@ -739,11 +732,6 @@ fn main() {
                 "sync_list_devices",
                 "sync_account_status",
                 "sync_approve_device",
-                "sync_device_admission_start",
-                "sync_device_admission_confirm",
-                "sync_device_admission_preview",
-                "sync_device_admission_accept",
-                "sync_device_admission_cancel",
                 "sync_remove_device",
                 "sync_pending_conflicts",
                 "sync_awareness_stats",
@@ -937,7 +925,6 @@ fn main() {
                 "transcribe",
                 "read_transcript",
                 "suggest_tags",
-                "tag_model_available",
                 "set_model_path",
                 "get_model_path",
                 "ai_capability_report",

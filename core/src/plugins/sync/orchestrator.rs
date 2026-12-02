@@ -300,6 +300,106 @@ fn from_hex16(s: &str) -> Option<[u8; 16]> {
     protocol::hex::decode_lower(s)
 }
 
+/// Whether one changed record belongs in the NOTE lane.
+///
+/// The one answer all three readers ask: the progress denominator, the candidate
+/// list and the reconciled-baseline map. They used to restate the identity set
+/// inline, in three spellings that disagree in the ways the comment above records.
+/// A single function makes disagreement impossible rather than unlikely, which is
+/// the property that has to hold: the reads that used to drift all fed the
+/// accounting the user watches.
+fn counts_as_note_record(
+    record: &engine::ChangedBlob,
+    non_note_ids: &[[u8; 16]],
+    chats_scan: &BTreeMap<[u8; 16], [u8; 24]>,
+) -> bool {
+    record.attachment_id.is_none()
+        && !non_note_ids.contains(&record.id)
+        && !chats_scan.contains_key(&record.id)
+}
+
+/// Every sync-plane id that is NOT a note record, in one roster.
+///
+/// A free function so a test can hold the roster against every reader without
+/// constructing a cycle. `None` means "this vault has no such family": a member
+/// holds no `root_key`, so the chats, memory and personality singletons have no
+/// id at all, and an opted-out device derives no memory family either. A missing
+/// family contributes no entry rather than a zeroed one, because a zeroed entry
+/// would match nothing and quietly read as "covered".
+#[allow(clippy::too_many_arguments)]
+fn singleton_sync_ids(
+    catalog: Option<[u8; 16]>,
+    prefs: [u8; 16],
+    themes: [u8; 16],
+    dictionary: [u8; 16],
+    names: Option<[u8; 16]>,
+    bindings: Option<[u8; 16]>,
+    chats_catalog: Option<[u8; 16]>,
+    memory_catalog: Option<[u8; 16]>,
+    personality: Option<[u8; 16]>,
+) -> Vec<[u8; 16]> {
+    [
+        catalog,
+        Some(prefs),
+        Some(themes),
+        Some(dictionary),
+        names,
+        bindings,
+        chats_catalog,
+        memory_catalog,
+        personality,
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// Remove `notes/<singleton-id>.myn` files left by a cycle that treated a
+/// singleton as a note.
+///
+/// **Exact ids, and probed rather than listed.** Every candidate is a derived
+/// singleton id, so a file is removed only when its name is one of those sixteen
+/// bytes in hex: a note's id is a UUIDv7 and the derived ids come from HKDF, so a
+/// collision is not "unlikely", it is impossible. That is what makes deleting
+/// safe rather than a heuristic.
+///
+/// It probes the at most nine possible names instead of listing the notes
+/// directory. A `read_dir` on a vault with ten thousand notes, once per sync
+/// cycle, is exactly the full-vault sweep myne-md/myne#81 exists to cut, and the
+/// answer this needs is "does this one name exist".
+///
+/// A failed removal is not an error the cycle raises: the next cycle tries again,
+/// and refusing to sync because a stray file would not unlink is worse than the
+/// stray.
+async fn remove_singleton_blobs_from_notes(
+    io: &dyn crate::vault_io::VaultIo,
+    notes_dir: &Path,
+    non_note_ids: &[[u8; 16]],
+) {
+    let mut removed = 0usize;
+    for id in non_note_ids {
+        // `blob_path` is a hyphenated UUID; a hex probe never matches it.
+        let path = blob_path(notes_dir, id);
+        if io.read_prefix(&path, 1).await.is_err() {
+            continue;
+        }
+        if io.remove_file(&path).await.is_ok() {
+            removed += 1;
+        }
+    }
+    if removed > 0 {
+        // A COUNT rather than the ids: an id is a derived 16-byte value, and a
+        // log line is never the place to spell one out (`scripts/check-tracing-discipline.mjs`
+        // refuses a `%` Display on an unbounded value, and the count is what a
+        // reader can act on anyway).
+        tracing::warn!(
+            event = "sync_stray_singleton_note",
+            removed,
+            "removed singleton blobs that a past cycle filed as notes"
+        );
+    }
+}
+
 /// The `<vault>/notes/<uuid>.myn` path for a 16-byte blob id.
 fn blob_path(notes_dir: &Path, id: &[u8; 16]) -> std::path::PathBuf {
     let uuid = uuid::Uuid::from_bytes(*id);
@@ -5566,6 +5666,23 @@ async fn sync_cycle_attempt(
     } else {
         BTreeMap::new()
     };
+    // Every singleton a phase owns, derived here because the residue sweep must
+    // run before `local_manifest`: otherwise the stray stays in `notes_manifest`,
+    // in `local` and in the push diff for one more cycle.
+    let prefs_id = shared_sync_id(shared, SubkeyRole::PrefsSyncId);
+    let non_note_ids = singleton_sync_ids(
+        cat_id,
+        prefs_id,
+        themes_id,
+        dictionary_id,
+        names_id,
+        bindings_id,
+        chats_catalog_id,
+        memory_catalog_id,
+        personality_id,
+    );
+    remove_singleton_blobs_from_notes(io, notes_dir, &non_note_ids).await;
+
     let mut notes_manifest = local_manifest(io, notes_dir).await;
     // The pre-pull union snapshot the pull-diff runs against — the dirty-skip
     // check wants each blob's state BEFORE this cycle's writes.
@@ -6241,7 +6358,6 @@ async fn sync_cycle_attempt(
     // Independent of the head/blob-manifest plane (like the catalog, the prefs
     // singleton is never head-committed); its dirty blob rides the push batch
     // below so the CAS/409 machinery covers it.
-    let prefs_id = shared_sync_id(shared, SubkeyRole::PrefsSyncId);
     let remote_prefs_rec = page
         .all_metas
         .iter()
@@ -6407,20 +6523,24 @@ async fn sync_cycle_attempt(
     // them would make the denominator drift from what the user watches appear in
     // the sidebar. `begin(0)` is a no-op, so an ordinary idle cycle with nothing
     // to pull does not register as a run.
+    // --- which of the changed records are NOT notes -----------------------
+    //
+    // ONE roster, because three filters used to restate it and they drifted: the
+    // progress denominator excluded the device-binding singleton while the
+    // candidate filter did not, so a changed bindings record entered the note
+    // lane, was compared against a cycle-start baseline the bindings phase had
+    // already replaced, and was counted in `pull_skipped` as a note whose local
+    // copy diverged. Its own phase had already reconciled it. The same restated
+    // set feeds the reconciled-baseline map further down.
+    //
+    // `non_note_ids` was derived before the manifest read, so the residue sweep
+    // has already run. Membership is every singleton a phase above owns; the
+    // attachment records by `attachment_id.is_some()`, conversations by `chats_scan`.
+
     let note_record_count = page
         .changed
         .iter()
-        .filter(|c| {
-            c.attachment_id.is_none()
-                && Some(c.id) != cat_id
-                && c.id != prefs_id
-                && c.id != themes_id
-                && c.id != dictionary_id
-                && Some(c.id) != names_id
-                && Some(c.id) != bindings_id
-                && Some(c.id) != chats_catalog_id
-                && !chats_scan.contains_key(&c.id)
-        })
+        .filter(|c| counts_as_note_record(c, &non_note_ids, &chats_scan))
         .count() as u32;
     super::progress::begin(note_record_count);
     let mut pulled = 0;
@@ -6456,16 +6576,7 @@ async fn sync_cycle_attempt(
     let candidates: Vec<&engine::ChangedBlob> = page
         .changed
         .iter()
-        .filter(|c| {
-            !(c.attachment_id.is_some()
-                || Some(c.id) == cat_id
-                || c.id == prefs_id
-                || c.id == themes_id
-                || c.id == dictionary_id
-                || Some(c.id) == names_id
-                || Some(c.id) == chats_catalog_id
-                || chats_scan.contains_key(&c.id))
-        })
+        .filter(|c| counts_as_note_record(c, &non_note_ids, &chats_scan))
         .filter(|c| {
             // A live-session note is ALWAYS a candidate (task 7): the session's own
             // flushes make the disk nonce diverge from the synced baseline, so the
@@ -6680,16 +6791,7 @@ async fn sync_cycle_attempt(
         let authoritative: HashMap<[u8; 16], [u8; 24]> = page
             .all_metas
             .iter()
-            .filter(|m| {
-                m.attachment_id.is_none()
-                    && Some(m.id) != cat_id
-                    && m.id != prefs_id
-                    && m.id != themes_id
-                    && m.id != dictionary_id
-                    && Some(m.id) != names_id
-                    && Some(m.id) != chats_catalog_id
-                    && !chats_scan.contains_key(&m.id)
-            })
+            .filter(|m| counts_as_note_record(m, &non_note_ids, &chats_scan))
             .map(|m| (m.id, m.content_nonce))
             .collect();
         let previously_synced: HashSet<[u8; 16]> =

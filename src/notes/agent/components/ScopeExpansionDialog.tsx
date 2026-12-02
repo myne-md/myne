@@ -25,14 +25,17 @@
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../../components/primitives/Button";
+import { scopeRequestCopy, type ScopeRequest } from "../../../lib/agent-protocol";
 
 /** Which provider arm is serving, which decides whether the egress line shows.
  *  Mirrors the backend's backend-class vocabulary rather than inventing one. */
 export type ProviderArm = "none" | "local" | "remote";
 
 export interface ScopeExpansionDialogProps {
-  /** The folder the model asked for. */
-  folder: string;
+  /** What the model asked for (myne#82): a folder, one template, or every
+   *  template. A template request arrives already resolved to a note id, so
+   *  this dialog never renders a name the host could not turn into a grant. */
+  request: ScopeRequest;
   /** How many notes that folder holds, already clamped. `null` when the
    *  preview call FAILED.
    *
@@ -57,7 +60,7 @@ export interface ScopeExpansionDialogProps {
 }
 
 export function ScopeExpansionDialog({
-  folder,
+  request,
   noteCount,
   excludedCount,
   newTotal,
@@ -68,6 +71,9 @@ export function ScopeExpansionDialog({
   onDecline,
 }: ScopeExpansionDialogProps) {
   const { t } = useTranslation();
+  // One mapping for both surfaces (`scopeRequestCopy`), so the card and the
+  // phone's sheet cannot describe different grants (myne#82).
+  const copy = scopeRequestCopy(request, noteCount);
   return (
     <div
       role="dialog"
@@ -95,7 +101,7 @@ export function ScopeExpansionDialog({
           color: "var(--fg-1)",
         }}
       >
-        {t("agent.scope.title", { folder })}
+        {t(copy.title.key, copy.title.params)}
       </h2>
 
       {/* Fact 1: read AND change, in those words. */}
@@ -110,7 +116,7 @@ export function ScopeExpansionDialog({
           data-testid="agentScope.countsUnavailable"
           style={{ margin: 0, color: "var(--fg-1)" }}
         >
-          {t("agent.scope.countsUnavailable", { folder })}
+          {t(copy.unavailable.key, copy.unavailable.params)}
         </p>
       ) : (
         <>
@@ -118,7 +124,7 @@ export function ScopeExpansionDialog({
             data-testid="agentScope.grant"
             style={{ margin: 0, color: "var(--fg-1)" }}
           >
-            {t("agent.scope.grant", { folder, count: noteCount })}
+            {t(copy.grant.key, copy.grant.params)}
           </p>
 
           {/* Fact 3: the running total the accumulation hazard needs. */}

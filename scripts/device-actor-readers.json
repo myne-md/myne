@@ -22,20 +22,6 @@
         "reason": "THE reader, source 2: the person credential, consulted only when the enrolment record answered nothing."
       }
     },
-    "core/src/plugins/sync/device_admission.rs": {
-      "assert_eq!(preview.device_id_hex, minted.device_id_hex);": {
-        "count": 1,
-        "reason": "Test fixture asserting the admission preview carries the id that was minted; no identity is being decided."
-      },
-      "assert_eq!(stored.device_id_hex, minted.device_id_hex);": {
-        "count": 1,
-        "reason": "Test fixture asserting the stored credential keeps the minted id after admission."
-      },
-      "auth.device_id_hex = hex(&admission.device_id);": {
-        "count": 1,
-        "reason": "WRITE: device admission stores the id the server handed this device, which is the act that creates the record rather than a second reading of it."
-      }
-    },
     "core/src/plugins/sync/devices.rs": {
       ".map(|d| d.device_id_hex)": {
         "count": 1,

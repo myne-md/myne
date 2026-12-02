@@ -547,6 +547,9 @@ function healthyFiles(): Record<string, string> {
     // view-manifests: the bulk field action's journal (ids only, still cleared on
     // every leaving path).
     "src/notes/views/bulkUndoJournal.ts": `export function clearBulkUndoForLock(): void {}\n`,
+    // myne-md/myne#81: the note-metadata memos. Keyed on the index revision, which
+    // is not a lifetime, so they are dropped on each desktop leaving path.
+    "src/notes/vaultMetadataCache.ts": `export function clearVaultMetadataMemos(): void {}\n`,
 
     // The two DELETE paths. Only the display store is asserted on them: what it
     // holds describes the READER, so erasing the vault erases the source of the
@@ -557,6 +560,7 @@ function healthyFiles(): Record<string, string> {
   resetPersonIdentityState();
   clearAwareness();
   clearBulkUndoForLock();
+  clearVaultMetadataMemos();
   clearComposerSeed();
   await invoke("plugin:vault-unlock|vault_delete");
 }
@@ -594,6 +598,7 @@ export function resetMermaidZoom(): void {}\n`,
   resetDateTimeDisplayForLock();
   resetPersonIdentityState();
   clearBulkUndoForLock();
+  clearVaultMetadataMemos();
   clearComposerSeed();
 }
 `,
@@ -617,6 +622,7 @@ export function resetMermaidZoom(): void {}\n`,
   resetMermaidZoom();
   resetDateTimeDisplayForLock();
   clearBulkUndoForLock();
+  clearVaultMetadataMemos();
   clearComposerSeed();
 }
 `,

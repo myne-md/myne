@@ -1873,7 +1873,8 @@
         "daily": "Could not open today's note.",
         "weekly": "Could not open this week's note.",
         "monthly": "Could not open this month's note."
-      }
+      },
+      "templateMissing": "The template this note uses could not be found, so an empty note was opened. Pick another template in Settings."
     }
   },
   "export": {
@@ -2703,7 +2704,7 @@
       "moveUp": "Move up"
     },
     "ai": {
-      "autoTagHelper": "When you pause typing, a small model on your device reads the note and suggests tags at the top of it. Nothing is added until you accept a suggestion, unless you turn on the row below.",
+      "autoTagHelper": "When you pause typing, a small model on your device reads the note and suggests tags at the top of it, once per editing session. Nothing is added until you accept a suggestion, unless you turn on the row below.",
       "historyBudgetInline": "How much of the recent conversation each request carries, in characters.",
       "historyBudgetHelper": "Leave empty for the default. A larger number lets the AI follow longer conversations and sends more of them: with a provider that is not on this device, that is more of your text leaving it, on every step of a run.",
       "historyBudgetLabel": "Conversation carried into each request",
@@ -5021,7 +5022,13 @@
       "reasonLabel": "It says:",
       "approve": "Allow",
       "decline": "Not this time",
-      "countsUnavailable": "The AI asked to also read {{folder}}. How many notes that adds could not be checked just now."
+      "countsUnavailable": "The AI asked to also read {{folder}}. How many notes that adds could not be checked just now.",
+      "templateTitle": "Include the template {{template}}?",
+      "templateGrant": "The AI would be able to read and change {{template}}.",
+      "allTemplatesTitle": "Include every template?",
+      "allTemplatesGrant_one": "The AI would be able to read and change {{count}} template.",
+      "allTemplatesGrant_other": "The AI would be able to read and change {{count}} templates.",
+      "countsUnavailableTemplates": "The AI asked to also read templates. How many that adds could not be checked just now."
     },
     "review": {
       "title": "Review changes",
@@ -5229,6 +5236,7 @@
       "badDate": "Use YYYY-MM-DD."
     },
     "exported": "Wrote {{count}} events to {{filename}}",
+    "exportedSkipped": "Wrote {{count}} events to {{filename}}. {{skipped}} repeating events carry a rule this file cannot state, so they appear once.",
     "today": "Today",
     "form": {
       "startTime": "Start time, or all day",

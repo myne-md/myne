@@ -399,6 +399,57 @@ pub struct VaultHeadingRow {
     pub level: u8,
 }
 
+/// Metadata-only projection of one indexed note: the fields a surface needs to
+/// draw a list, answer a picker or filter by liveness, and nothing else.
+///
+/// # Why this exists next to `NoteRecord`
+///
+/// `snapshot()` clones whole records (edges, tags, headings, tasks, properties)
+/// because the persistence projection needs all of it. A reader that wants a
+/// folder list or the sidebar's note set needs three fields, and shipping the
+/// rest of a `NoteRecord` for every note in the vault would cost the same
+/// megabyte whatever the reader asked for (`myne-md/myne#81`).
+///
+/// # Plaintext
+///
+/// `title` and `folder` are plaintext-derived, exactly like the record they are
+/// copied from, and they cross the IPC seam into the webview as strings. That is
+/// the same posture the note batch already has (`threat-model.md` AS1, with the
+/// recorded A6/A7/A10 forensic-RAM limitation); the reader that caches them owes
+/// the lock teardown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteSummary {
+    /// The note's id (the store key, which `NoteRecord` deliberately does not
+    /// carry).
+    pub note_id: String,
+    /// The note's `title:` frontmatter value, if any.
+    pub title: Option<String>,
+    /// The note's virtual `folder:` (frontmatter), if any.
+    pub folder: Option<String>,
+    /// The note's membership in the user's working set, computed TS-side by the
+    /// same predicate the sidebar applies (`isLiveNote`) and shipped by the
+    /// producer. See `NoteRecord::live` for why this is a permission input
+    /// rather than display data.
+    pub live: bool,
+    /// The per-note lifecycle markers the sidebar's own record carries, so a
+    /// reader can build a full note record from this summary without decrypting
+    /// anything (myne-md/myne#81). Same shapes and same value-strict reading as
+    /// `NoteRecord`'s.
+    pub trashed: Option<String>,
+    pub deleted: Option<String>,
+    pub archived: Option<String>,
+    pub template: bool,
+    pub folder_index: bool,
+    pub conflict: bool,
+    pub conflict_of: Option<String>,
+    pub has_source: bool,
+    pub kind: Option<String>,
+    pub done: Option<String>,
+    /// The note's `updated:` stamp in Unix milliseconds.
+    pub updated: Option<i64>,
+}
+
 /// Per-note record in the index.
 ///
 /// Holds the note's `title` + `folder` (the inputs the TS resolver —
@@ -488,13 +539,126 @@ pub struct NoteRecord {
     /// scope, not a wrong heading list. The load path falls to a full TS rebuild
     /// (§9.8.4), the intended rebuild-on-format-change, paid once.
     pub live: bool,
+    /// Whether a GRANT may reach this note (myne#82).
+    ///
+    /// **A second question, answered by the same producer.** `live` is the
+    /// sidebar's answer, "does the tree show it". This is the vault's, "is it
+    /// still in the vault". The two differ by exactly one class: a `template:`
+    /// note is hidden from the tree on purpose and is still vault content a run
+    /// can be granted, while trash, a tombstone, the archive and a conflict copy
+    /// are a note the user put away. Resolving grants against `live` is what
+    /// made a template unreachable, so a run asked to edit one read the request
+    /// as a setting change and wrote note text into the pointer (myne#82).
+    ///
+    /// Computed TS-side by `isGrantableNote` from the same flags `isLiveNote`
+    /// reads, so this layer still carries the producer's verdict rather than
+    /// forming a second opinion. Required on the wire for `live`'s reason: it is
+    /// a PERMISSION input, and a default would fail open. Appended after `live`,
+    /// so a snapshot written before it does not load as a complete index either
+    /// (see the paragraph on `live` above); the same one-off rebuild pays it.
+    pub grantable: bool,
+    /// The note's per-note lifecycle markers, as the sidebar's record carries
+    /// them (myne-md/myne#81). `live` above is the AGGREGATE verdict the agent's
+    /// scope needs; these are the individual markers every other reader needs, so
+    /// the sidebar can draw its tree, its trash, its archive, its template list
+    /// and its conflict groups without decrypting the vault.
+    ///
+    /// Additive and trailing, which `docs/spec/protocol.md` §9.8.2 explicitly
+    /// carves OUT of the `index_format_version` bump: postcard is
+    /// non-self-describing, so a snapshot written before these fields existed
+    /// fails to decode and takes the §9.8.4 fall-to-rebuild path, paid once.
+    ///
+    /// Each is `Option` (or a bare `bool`) with a `serde(default)`, so a caller
+    /// that omits the whole block (mobile's own wrapper, an older desktop build)
+    /// deserializes to "no markers, visible". That direction is deliberate for
+    /// DISPLAY data: a caller that says nothing gets the plain list rather than a
+    /// crash, and the index is device-local, so no client ever reads another
+    /// client's omission.
+    #[serde(default)]
+    pub trashed: Option<String>,
+    /// The `deleted:` sync tombstone (MYND-426), same RFC 3339 shape.
+    #[serde(default)]
+    pub deleted: Option<String>,
+    /// The `archived:` per-note archive stamp.
+    #[serde(default)]
+    pub archived: Option<String>,
+    /// Value-strict `template: true` (MYND-186): a reusable skeleton, never part
+    /// of the working set.
+    #[serde(default)]
+    pub template: bool,
+    /// Value-strict `folder_index: true` (MYND-370): the folder's own index note,
+    /// pinned to the top of its folder by the tree derivation.
+    #[serde(default)]
+    pub folder_index: bool,
+    /// Value-strict `conflict: true` (MYND-427): a sync conflict copy.
+    #[serde(default)]
+    pub conflict: bool,
+    /// The original note a conflict copy forked from (`conflict_of:`).
+    #[serde(default)]
+    pub conflict_of: Option<String>,
+    /// Presence of an unmanaged `source:` key (url-bookmark / SYNC-16), which
+    /// drives the bookmark glyph. Presence, not value.
+    #[serde(default)]
+    pub has_source: bool,
+    /// Value-strict `kind:` (drawing-notes SF2, MYND-499). `"event"` is the one
+    /// value the SIDEBAR acts on: an event is read in the calendar, so the tree
+    /// keeps it out. It is deliberately NOT folded into `live`, because
+    /// `calendar.rs` skips a record whose `live` is false (decisions/clients/0800).
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Value-strict `done:` completion stamp (MYND-613), RFC 3339.
+    #[serde(default)]
+    pub done: Option<String>,
+    /// The note's `updated:` frontmatter stamp as Unix milliseconds, which is
+    /// what the sidebar's timestamp column renders and sorts by.
+    #[serde(default)]
+    pub updated: Option<i64>,
+}
+
+/// The display-marker block a producer sends with an index apply
+/// (myne-md/myne#81).
+///
+/// One struct rather than nine parameters: `vault_indices_apply` already sits at
+/// clippy's arity limit and the neighbouring comment says the limit is pointing
+/// at something real, so these travel together as the one concept they are.
+///
+/// Every field is optional with a default, and the whole block is optional at the
+/// call site. A caller that omits it (mobile's own wrapper, an older desktop
+/// build) deserializes to "no markers, visible", which is the same list the
+/// sidebar shows for a note with none. That direction is safe because the index
+/// is device-local: no client ever reads a record another client left blank.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NoteDisplayFlags {
+    /// Value-strict `trashed:` stamp, RFC 3339.
+    pub trashed: Option<String>,
+    /// The `deleted:` sync tombstone (MYND-426).
+    pub deleted: Option<String>,
+    /// The per-note `archived:` stamp.
+    pub archived: Option<String>,
+    /// Value-strict `folder_index: true` (MYND-370).
+    pub folder_index: bool,
+    /// Value-strict `conflict: true` (MYND-427).
+    pub conflict: bool,
+    /// The original a conflict copy forked from (`conflict_of:`).
+    pub conflict_of: Option<String>,
+    /// Presence of an unmanaged `source:` key (SYNC-16).
+    pub has_source: bool,
+    /// Value-strict `kind:` (MYND-499).
+    pub kind: Option<String>,
+    /// Value-strict `done:` stamp (MYND-613).
+    pub done: Option<String>,
+    /// `updated:` in Unix milliseconds.
+    pub updated: Option<i64>,
 }
 
 /// `live: true` by hand rather than by derive, and the difference is the whole
 /// reason this impl exists: `#[derive(Default)]` would make a bare
 /// `NoteRecord::default()` NON-live, so every test and fixture that builds one
 /// with `..Default::default()` would quietly drop out of the agent's working
-/// set. A record with nothing in it is not a hidden one.
+/// set. A record with nothing in it is not a hidden one. `grantable` follows it
+/// for the same reason and more loudly: a default of `false` would empty every
+/// scope in the product.
 impl Default for NoteRecord {
     fn default() -> Self {
         Self {
@@ -508,6 +672,18 @@ impl Default for NoteRecord {
             tasks: Vec::new(),
             headings: Vec::new(),
             live: true,
+            grantable: true,
+            trashed: None,
+            deleted: None,
+            archived: None,
+            template: false,
+            folder_index: false,
+            conflict: false,
+            conflict_of: None,
+            has_source: false,
+            kind: None,
+            done: None,
+            updated: None,
         }
     }
 }
@@ -548,6 +724,19 @@ impl NoteRecord {
             heading.zeroize_in_place();
         }
         self.headings.clear();
+        for marker in [
+            self.trashed.as_mut(),
+            self.deleted.as_mut(),
+            self.archived.as_mut(),
+            self.conflict_of.as_mut(),
+            self.kind.as_mut(),
+            self.done.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            marker.zeroize();
+        }
     }
 }
 
@@ -635,8 +824,8 @@ impl VaultIndicesState {
             .and_then(|idx| idx.notes.get(note_id).cloned())
     }
 
-    /// Snapshot the whole index as a sorted `note_id → NoteRecord` map (Task 8
-    /// / MYND-271 — the MYI1 persistence projection). `BTreeMap` for a
+    /// Snapshot the whole index as a sorted `note_id -> NoteRecord` map (Task 8,
+    /// MYND-271: the MYI1 persistence projection). `BTreeMap` for a
     /// deterministic serialization order. Empty on a poisoned lock. The caller
     /// pairs this with a freshly-scanned `content_nonce` manifest and encrypts
     /// it into the `vault.indices` blob.
@@ -648,6 +837,49 @@ impl VaultIndicesState {
                     .iter()
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Metadata for every indexed note, sorted by note id (myne-md/myne#81).
+    ///
+    /// The one read every surface that needs titles, folders or liveness goes
+    /// through, so a folder picker, the palette, the sidebar and the agent pane
+    /// cost one call per index revision instead of one decrypt of every note
+    /// each. Sorted so two calls on the same index compare equal and the answer
+    /// can be memoized on the revision alone.
+    ///
+    /// Trash-blind in the same sense every accessor here is: trashed, template
+    /// and conflict records are returned with their `live` flag false, so the
+    /// caller filters with the one predicate the sidebar already applies rather
+    /// than re-deriving liveness from markers. Empty on a poisoned lock.
+    pub fn note_summaries(&self) -> Vec<NoteSummary> {
+        self.inner
+            .lock()
+            .map(|idx| {
+                let mut out: Vec<NoteSummary> = idx
+                    .notes
+                    .iter()
+                    .map(|(note_id, record)| NoteSummary {
+                        note_id: note_id.clone(),
+                        title: record.title.clone(),
+                        folder: record.folder.clone(),
+                        live: record.live,
+                        trashed: record.trashed.clone(),
+                        deleted: record.deleted.clone(),
+                        archived: record.archived.clone(),
+                        template: record.template,
+                        folder_index: record.folder_index,
+                        conflict: record.conflict,
+                        conflict_of: record.conflict_of.clone(),
+                        has_source: record.has_source,
+                        kind: record.kind.clone(),
+                        done: record.done.clone(),
+                        updated: record.updated,
+                    })
+                    .collect();
+                out.sort_by(|a, b| a.note_id.cmp(&b.note_id));
+                out
             })
             .unwrap_or_default()
     }
@@ -1070,6 +1302,36 @@ mod tests {
         let r = state.note_record("a").expect("present");
         assert_eq!(r.title.as_deref(), Some("Alpha Renamed"));
         assert_eq!(r.folder.as_deref(), Some("X/"));
+    }
+
+    #[test]
+    fn note_summaries_carry_id_title_folder_and_liveness() {
+        let state = VaultIndicesState::default();
+        state.apply("b", rec("Beta", Some("X/")));
+        state.apply("a", rec("Alpha", None));
+        let mut hidden = rec("Hidden", Some("X/"));
+        hidden.live = false;
+        state.apply("c", hidden);
+        let rows = state.note_summaries();
+        // Sorted by id, so two reads on one index compare equal and the answer
+        // can be memoized on the revision alone.
+        assert_eq!(
+            rows.iter().map(|r| r.note_id.as_str()).collect::<Vec<_>>(),
+            vec!["a", "b", "c"]
+        );
+        assert_eq!(rows[0].title.as_deref(), Some("Alpha"));
+        assert_eq!(rows[0].folder, None);
+        assert_eq!(rows[1].folder.as_deref(), Some("X/"));
+        // Trash-blind: a non-live record is RETURNED with the flag false rather
+        // than filtered, because the caller owns the liveness predicate.
+        assert!(!rows[2].live);
+        assert!(rows[..2].iter().all(|r| r.live));
+    }
+
+    #[test]
+    fn note_summaries_answer_empty_before_any_apply() {
+        let state = VaultIndicesState::default();
+        assert!(state.note_summaries().is_empty());
     }
 
     #[test]
@@ -1725,7 +1987,7 @@ mod tests {
         // Mobile has its own extractor and an older desktop build has none; both
         // must keep working against this command. `#[serde(default)]` plus the
         // `Option` invoke argument is what makes the wire compatible both ways.
-        let json = r#"{"title":"Alpha","folder":null,"title_key":null,"edges":[],"tags":[],"properties":[],"live":true}"#;
+        let json = r#"{"title":"Alpha","folder":null,"title_key":null,"edges":[],"tags":[],"properties":[],"live":true,"grantable":true,"template":false}"#;
         let parsed: NoteRecord = serde_json::from_str(json).expect("deserializes without tasks");
         assert!(parsed.tasks.is_empty());
         assert!(parsed.block_anchors.is_empty());
@@ -1737,6 +1999,15 @@ mod tests {
         assert!(
             serde_json::from_str::<NoteRecord>(no_live).is_err(),
             "a record with no `live` deserialized; a permission field must refuse rather than default"
+        );
+        // myne#82: the second permission field takes the same posture, and it is
+        // the stricter of the two. There is no value a default could carry:
+        // `false` empties every scope and `true` hands the agent the trash, so
+        // the payload is refused instead.
+        let no_grantable = r#"{"title":"Alpha","folder":null,"title_key":null,"edges":[],"tags":[],"properties":[],"live":true,"template":false}"#;
+        assert!(
+            serde_json::from_str::<NoteRecord>(no_grantable).is_err(),
+            "a record with no `grantable` deserialized; a permission field must refuse rather than default"
         );
     }
 

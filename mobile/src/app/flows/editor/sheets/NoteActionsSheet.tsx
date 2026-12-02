@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Sheet } from "../../../../components";
+import { usePlatform } from "../../../../formfactor/PlatformContext";
 import { ActionRow, ActionRowSeparator } from "./ActionRow";
 
 /** Note-actions sheet (the ⋯ menu): Copy / Move / History / Export / Archive /
@@ -47,6 +48,7 @@ export function NoteActionsSheet({
   drawing?: DrawingMenuActions;
 }) {
   const { t } = useTranslation();
+  const { isAndroid } = usePlatform();
   return (
     <Sheet onClose={onClose} padded={false}>
       {() => (
@@ -73,7 +75,20 @@ export function NoteActionsSheet({
             onClick={onHistory}
             disabled={busy}
           />
-          <ActionRow icon="download" label={t("export.pdf.title")} onClick={onExport} disabled={busy} />
+          {/* myne-md/myne#98: Android has no HTML-to-PDF renderer, so the row
+              could only ever be a no-op there. It was offered anyway, and the
+              tap did nothing visible: `pdf_export::present`'s Android arm logs
+              and returns. The row appears on the platforms that can deliver a
+              file, and returns the day the renderer lands. */}
+          {!isAndroid && (
+            <ActionRow
+              icon="download"
+              label={t("export.pdf.title")}
+              onClick={onExport}
+              disabled={busy}
+              testId="editor.note-menu-export-pdf"
+            />
+          )}
           {drawing && (
             <>
               <ActionRowSeparator />

@@ -39,6 +39,11 @@ pub mod detached_window;
 // subscriber at all (`decisions/ops/0366`), so both other clients carry
 // `Unsupported` verdicts for the whole plugin.
 pub mod diagnostics;
+// The one containment gate every export writer on this host goes through:
+// a destination inside the app data, log or config tree is refused before the
+// write. Not a plugin (it registers no command); it lives here because the
+// roster it reads lives in `diagnostics`.
+pub mod export_guard;
 // B2B device-to-person bindings (`vault.device-bindings`, `MYU5`; protocol.md §9.30,
 // the `member-devices` feature). Core in `myne-core::plugins::device_binding`; this
 // shim registers the two commands.

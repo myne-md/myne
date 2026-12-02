@@ -107,6 +107,7 @@ import {
 } from "../components/primitives/hoverSurface";
 import { interactiveSurface } from "../components/primitives/interactiveSurface";
 import { SettingsModal, type PanelId } from "../components/SettingsModal";
+import { useSettingsSurface } from "./settingsSurface";
 import { MeetingAiDialog } from "../components/meeting/MeetingAiDialog";
 import { offerMeetingAi } from "../components/meeting/meetingAiStore";
 import { extractMeetingTranscript } from "../notes/ai/meetingTranscript";
@@ -141,6 +142,7 @@ import { onExitIntent, setUnsavedGuard } from "../platform/exit-signals";
 import { takeDeepLinkNoteId, useNoteRoute } from "../lib/routing";
 import { takeRequestedNoteOpen } from "../notes/pendingNoteOpen";
 import type { StageVaultStatus, SuspicionReason, VaultId } from "../lib/stage";
+import { createPeriodNote } from "../notes/periodNoteCreate";
 import {
   noteList,
   loadNoteBatch,
@@ -872,29 +874,18 @@ function EditorChrome({
       root.removeAttribute("data-task-chip-icon-only");
     };
   }, [ws.taskDisplay.chipColor, ws.taskDisplay.iconOnly]);
-  // Panel Settings should open on (myne-md/myne#699): the left ribbon's
-  // "Customize ribbon…" asks for Appearance; every other entry point clears it.
-  const [settingsPanel, setSettingsPanel] = useState<PanelId | null>(null);
-  // The setting to land ON, not merely the panel it lives in. A panel is nine
-  // blocks tall and "Customize ribbon…" used to drop the user at the top of it.
-  const [settingsAnchor, setSettingsAnchor] = useState<string | null>(null);
-  const openSettings = useCallback(
-    (panel: PanelId | null = null, anchor: string | null = null) => {
-      setSettingsPanel(panel);
-      setSettingsAnchor(anchor);
-      setSettingsOpen(true);
-    },
-    [setSettingsOpen],
-  );
+  // Panel + anchor live in one hook beside the open flag, so every entry point
+  // opens through the same pair and closing clears both (myne-md/myne#97).
+  const settings = useSettingsSurface(setSettingsOpen);
   // The rail is a sibling subtree, so its right-click entry reaches Settings
   // through the service locator.
   useEffect(() => {
     ribbonCommands.customizeRibbon = () =>
-      openSettings("appearance", "appearance.ribbon");
+      settings.open("appearance", "appearance.ribbon");
     return () => {
       ribbonCommands.customizeRibbon = undefined;
     };
-  }, [openSettings]);
+  }, [settings.open]);
   // myne#681 task 2 (SYNC-11): in a detached (pop-out) window, set when the note
   // this window holds is deleted from ANOTHER surface (a `notes://deleted` event
   // whose payload matches `detachedNoteId`). The window then shows a terminal
@@ -2680,7 +2671,7 @@ function EditorChrome({
               notes={resolverNotes}
               notesWritten={notesWritten}
               onOpenSettings={(panel, anchor) =>
-                openSettings(
+                settings.open(
                   (panel as PanelId | undefined) ?? null,
                   anchor ?? null,
                 )
@@ -2748,7 +2739,7 @@ function EditorChrome({
         </div>
       )}
       <BottomBar
-        onOpenSettings={() => openSettings()}
+        onOpenSettings={() => settings.open()}
         onShowTags={() => {
           setTagsSeed(null);
           setTagsOpen(true);
@@ -2865,9 +2856,9 @@ function EditorChrome({
       <SettingsModal
         vaultId={vaultId}
         open={settingsOpen}
-        initialPanel={settingsPanel ?? undefined}
-        initialAnchor={settingsAnchor ?? undefined}
-        onClose={() => setSettingsOpen(false)}
+        initialPanel={settings.panel ?? undefined}
+        initialAnchor={settings.anchor ?? undefined}
+        onClose={settings.close}
         onShowToast={showToastMessage}
         onForceRelock={onForceRelock}
         onDeleteVaultSuccess={onDeleteVaultSuccess}
@@ -2879,19 +2870,19 @@ function EditorChrome({
           setImporterOpen(true);
         }}
         onOpenGraph={() => {
-          setSettingsOpen(false);
+          settings.close();
           ws.openGraph();
         }}
         onBackupVault={() => {
-          setSettingsOpen(false);
+          settings.close();
           setBackupExportOpen(true);
         }}
         onRestoreBackup={() => {
-          setSettingsOpen(false);
+          settings.close();
           onRestoreBackup();
         }}
         onExportVault={() => {
-          setSettingsOpen(false);
+          settings.close();
           setVaultExportOpen(true);
         }}
       />
@@ -2908,7 +2899,7 @@ function EditorChrome({
       {/* Meeting AI: the opt-in pass, self-driving from the offer store, so it
           needs no state from Editor and renders nothing until an offer exists. */}
       <MeetingAiDialog
-        onOpenAiSettings={() => openSettings("ai")}
+        onOpenAiSettings={() => settings.open("ai")}
         settle={{
           reloadOpenNote: () => ctx.reloadOpenNote(),
           refreshOne: (id) => ctx.refreshOne(id),
@@ -2957,8 +2948,7 @@ function EditorChrome({
           downloads={true}
           onOpenProviderSetup={() => {
             closeAiOnboarding();
-            setSettingsPanel("ai");
-            setSettingsOpen(true);
+            settings.open("ai");
           }}
         />
       ) : null}
@@ -3042,7 +3032,7 @@ function EditorChrome({
         }}
         onOpenSettings={() => {
           setPaletteOpen(false);
-          openSettings();
+          settings.open();
         }}
         onManageTemplates={() => {
           setPaletteOpen(false);
@@ -3211,7 +3201,7 @@ function EditorChrome({
         onToggleFocus={toggleFocus}
         onExitFocus={exitFocus}
         onTogglePalette={() => setPaletteOpen((v) => !v)}
-        onToggleSettings={() => setSettingsOpen((s) => !s)}
+        onToggleSettings={() => (settingsOpen ? settings.close() : settings.open())}
       />
       <NoteExportModal
         open={exportPreflight !== null}
@@ -3677,7 +3667,7 @@ function CommandPaletteHost({
       try {
         const prefs = await prefsRead();
         const ids = await noteList();
-        const notes = await loadNoteBatch(ids);
+        const notes = await loadNoteBatch(ids, "editor.period-note");
         const settings = periodSettings(prefs, period);
         // ONE instant, read once, in the DISPLAY timezone (myne#177). It
         // anchors the period AND renders the template's `{{date}}`/`{{time}}`:
@@ -3693,13 +3683,24 @@ function CommandPaletteHost({
           // Template set → instantiate from it (the period title as eager
           // title, the period's own bounds behind
           // {{period_start}}/{{period_end}}).
-          id = (await createNoteFromTemplate(
-            settings.template,
-            res.dateTitle,
-            res.folder,
+          //
+          // **A template that no longer resolves opens a blank note instead of
+          // failing the command** (myne#82); the rule and its reason live in
+          // `createPeriodNote`, and this half is the toast that states it.
+          const created = await createPeriodNote({
+            settings,
+            dateTitle: res.dateTitle,
+            folder: res.folder,
             now,
-            { start: res.range.start, end: res.range.end },
-          )) as NoteId;
+            range: { start: res.range.start, end: res.range.end },
+          });
+          id = created.id as NoteId;
+          if (created.templateMissing) {
+            setToast({
+              message: t("editor.periodicNotes.templateMissing"),
+              variant: "error",
+            });
+          }
         } else {
           // No template → a blank note titled with the period.
           id = (await createBlankNamedNote(res.dateTitle, res.folder)) as NoteId;
@@ -3734,7 +3735,7 @@ function CommandPaletteHost({
   const onOpenRandomNote = useCallback(async () => {
     try {
       const ids = await noteList();
-      const records = await loadNoteBatch(ids);
+      const records = await loadNoteBatch(ids, "editor.random-note");
       let candidates = records
         .filter((r) => r.trashed === null && r.template !== true)
         .map((r) => r.noteUuid);

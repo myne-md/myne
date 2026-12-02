@@ -57,15 +57,6 @@ pub mod crdt_doc;
 /// readers of "which device is this" had already diverged twice.
 pub mod device_actor;
 pub mod device_identity;
-// The two-sided device admission ceremony (`decisions/protocol/0762`).
-//
-// NATIVE-ONLY, and it must stay that way: it borrows `plugins::device_binding::commands`,
-// itself `#[cfg(not(target_arch = "wasm32"))]` because the person account plane it reads
-// has no browser meaning. Left ungated, `cargo clippy --target wasm32-unknown-unknown` fails
-// with `cannot find commands in device_binding` and the web bundle never builds
-// (myne-md/myne#938 review).
-#[cfg(not(target_arch = "wasm32"))]
-pub mod device_admission;
 // Rung 3 of the device-key storage ladder (`decisions/protocol/0733` decision 4): a `0600`
 // file sealed by a user PIN, for platforms whose OS store the build does not reach. Kept
 // beside `device_identity` (same key's second resting place, not a second identity). The

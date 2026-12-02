@@ -345,6 +345,80 @@ fn record_body_edit(
 }
 
 /// Why the loop stopped.
+/// What a run asked to widen onto (myne#82).
+///
+/// **One shape per request**, so the card the user approves and the grant the
+/// caller builds cannot describe different things. The approval screen renders
+/// it and hands back a [`super::scope::ScopeGrant`]; nothing here carries an id
+/// the user did not see a name for, which is why a template request travels as
+/// the title the model was given rather than as a resolved id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ScopeRequest {
+    /// A folder, equal-or-nested.
+    Folder { folder: String },
+    /// One template, resolved before the card exists.
+    ///
+    /// **The id, not the title, and the loop is where that is decided.** A card
+    /// must never offer a grant that cannot be built, so the request is resolved
+    /// against the index before it is returned (decision 0676's rule for a
+    /// setting value, applied to a widening). Resolution takes the id the model
+    /// named: matching a title would mean folding it Rust-side, and folding is
+    /// the dialect layer's job on the TS side (`record.title_key` arrives
+    /// pre-folded), so a second implementation here is the drift the twin guards
+    /// exist to catch. A model that has no id asks for `all_templates` or for
+    /// the folder the template lives in.
+    Template {
+        /// The note id the model named, resolved and confirmed to be a
+        /// grantable template.
+        id: String,
+        /// Its title, for the card. `None` when the record has none.
+        title: Option<String>,
+    },
+    /// Every template in the vault.
+    AllTemplates,
+}
+
+/// Turn the id a run named into a template request, or say why not.
+///
+/// **Host-side, and before the card**, so the user is never asked to approve a
+/// grant that resolves to nothing. The refusal is model-readable and names the
+/// two spellings that do resolve: a template the vault carries, or
+/// `all_templates`.
+///
+/// `excluded` is deliberately NOT consulted here. The exclusion clamp is applied
+/// when the grant is resolved for approval, which is the same clamp every other
+/// shape goes through; refusing here as well would need the exclusion set twice
+/// and could disagree with the resolution that actually runs.
+fn resolve_template_request(
+    named: &str,
+    records: &BTreeMap<String, NoteRecord>,
+) -> Result<ScopeRequest, &'static str> {
+    let Some(record) = records.get(named) else {
+        return Err(
+            "request_scope: no note in the vault carries that id. Copy the id from \
+             search_vault or list_scope, or send `all_templates`: true to ask for \
+             every template.",
+        );
+    };
+    if !record.grantable {
+        return Err(
+            "request_scope: that note is not in the vault any more (it is in the \
+             trash, the archive, or is a conflict copy), so it cannot be granted.",
+        );
+    }
+    if !record.template {
+        return Err(
+            "request_scope: that note is not a template. Send the id of a template, \
+             or `all_templates`: true.",
+        );
+    }
+    Ok(ScopeRequest::Template {
+        id: named.to_string(),
+        title: record.title.clone(),
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LoopEnd {
@@ -353,8 +427,9 @@ pub enum LoopEnd {
     /// The model asked for a wider scope. The run is paused, not over: the user
     /// answers and the caller resumes with the same transcript.
     AwaitingScope {
-        /// The folder it asked for.
-        folder: String,
+        /// What it asked to widen onto. A widening is ONE grant, so this is a
+        /// single shape rather than three optional fields (myne#82).
+        request: ScopeRequest,
         /// Why it says it needs it, shown on the approval screen. Note content
         /// can steer this string, so the surface presents it as the model's
         /// claim rather than as a fact.
@@ -387,9 +462,9 @@ pub enum LoopEnd {
 impl LoopEnd {
     /// The end's name, as a compile-time string.
     ///
-    /// For logging. `AwaitingScope` carries a folder name and a model-written
-    /// reason, both of which come out of note content, so a `Debug` format of
-    /// this value has no place in a log line.
+    /// For logging. `AwaitingScope` carries a folder or template name and a
+    /// model-written reason, and the template half can come out of note content,
+    /// so a `Debug` format of this value has no place in a log line.
     pub fn tag(&self) -> &'static str {
         match self {
             Self::Finished => "finished",
@@ -1574,10 +1649,40 @@ async fn drive_inner(
                                     continue;
                                 }
                                 Ok(()) => {
+                                    // **A template value resolves here, before
+                                    // the row exists** (myne#82, decision 0676's
+                                    // rule): a title becomes the note id that
+                                    // will be stored, and a name that resolves to
+                                    // nothing, to several, or to a note that is
+                                    // not a template is refused now rather than
+                                    // after the user approves it.
+                                    let value = match intent.kind {
+                                        super::setting::ValueKind::TemplateRef => {
+                                            let excluded = deps.exclusions.excluded_now().await?;
+                                            match super::setting::resolve_template_ref(
+                                                &value,
+                                                deps.records,
+                                                &excluded,
+                                            ) {
+                                                Ok(id) => id,
+                                                Err(err) => {
+                                                    productive = true;
+                                                    transcript.push(tool_result(
+                                                        super::setting::template_ref_message(
+                                                            err, intent.id,
+                                                        ),
+                                                        None,
+                                                    ));
+                                                    continue;
+                                                }
+                                            }
+                                        }
+                                        _ => value.trim().to_string(),
+                                    };
                                     productive = true;
                                     proposal.settings.push(ProposedSetting {
                                         intent_id: intent.id.to_string(),
-                                        value: Some(value.trim().to_string()),
+                                        value: Some(value),
                                         // The sub-step rides the proposal
                                         // (myne-md/myne#850 task 4), trimmed
                                         // like the value and absent when the
@@ -1821,15 +1926,56 @@ async fn drive_inner(
                         }
                     }
                 }
-                AgentAction::RequestScope { folder, reason } => {
-                    return Ok(LoopOutcome {
-                        proposal,
-                        end: LoopEnd::AwaitingScope { folder, reason },
-                        iterations,
-                        notes_read,
-                        chars_off_device,
-                        memory_writes,
-                    });
+                AgentAction::RequestScope {
+                    folder,
+                    template,
+                    all_templates,
+                    reason,
+                } => {
+                    // Exactly one spelling resolves. `all_templates` wins when
+                    // set alone; a request that names one shape resolves to it,
+                    // and one that names none or two is answered rather than
+                    // guessed at, because the card has to be the request.
+                    let request = match (all_templates, template, folder) {
+                        (true, None, None) => Some(ScopeRequest::AllTemplates),
+                        (false, Some(id), None) => {
+                            match resolve_template_request(&id, deps.records) {
+                                Ok(request) => Some(request),
+                                Err(refusal) => {
+                                    // Refused BEFORE a card exists, and the
+                                    // sentence names the fix (0676).
+                                    transcript.push(Message {
+                                        role: Role::User,
+                                        content: vec![Content::Trusted(refusal.into())],
+                                    });
+                                    None
+                                }
+                            }
+                        }
+                        (false, None, Some(folder)) => Some(ScopeRequest::Folder { folder }),
+                        _ => None,
+                    };
+                    match request {
+                        Some(request) => {
+                            return Ok(LoopOutcome {
+                                proposal,
+                                end: LoopEnd::AwaitingScope { request, reason },
+                                iterations,
+                                notes_read,
+                                chars_off_device,
+                                memory_writes,
+                            });
+                        }
+                        None => transcript.push(Message {
+                            role: Role::User,
+                            content: vec![Content::Trusted(
+                                "request_scope needs exactly one of `folder`, `template` or \
+                                 `all_templates`. Send one of them, with a reason, and \
+                                 nothing else."
+                                    .into(),
+                            )],
+                        }),
+                    }
                 }
                 AgentAction::Finish { summary } => {
                     proposal.summary = summary;
@@ -2033,6 +2179,7 @@ mod tests {
             Ok(vec![SearchHit {
                 note_id: "a".into(),
                 score: 1.0,
+                matched_terms: Vec::new(),
             }])
         }
     }
@@ -3223,6 +3370,86 @@ mod tests {
         assert_eq!(out.proposal.settings[0].value.as_deref(), Some("J/Weekly"));
     }
 
+    #[test]
+    fn a_template_setting_stores_the_note_id_the_title_resolved_to() {
+        // myne#82: the value a user says out loud is a title, and the value the
+        // prefs field takes is a note id. The swap happens at proposal time, so
+        // the row the user approves already holds the id.
+        let runs = AgentRunState::default();
+        runs.start("r".into(), ids(&["a"]));
+        let engine = ScriptEngine::new(&[
+            r#"{"action":"set_setting","intent_id":"editor.weekly-notes-template","value":"WEEKLY"}"#,
+            r#"{"action":"finish","summary":"done"}"#,
+        ]);
+        let recs = template_records();
+        let offered = vec!["editor.weekly-notes-template".to_string()];
+        let mut t = Vec::new();
+        let out = block_on(drive(
+            &runs,
+            "r",
+            "point my weekly notes at the Weekly template",
+            &mut t,
+            &deps_with(&engine, &recs, &offered),
+            &mut BTreeSet::new(),
+        ))
+        .unwrap();
+        assert_eq!(out.proposal.settings.len(), 1);
+        assert_eq!(
+            out.proposal.settings[0].value.as_deref(),
+            Some("t"),
+            "the row carries the id, not the title the model sent"
+        );
+    }
+
+    #[test]
+    fn an_ambiguous_template_title_is_refused_before_the_row_exists() {
+        // Decision 0676: a change offered and then denied after approval is a
+        // broken approval. Two templates named the same thing resolve to
+        // neither, and the sentence names the fix (send the id).
+        let runs = AgentRunState::default();
+        runs.start("r".into(), ids(&["a"]));
+        let engine = ScriptEngine::new(&[
+            r#"{"action":"set_setting","intent_id":"editor.weekly-notes-template","value":"Weekly"}"#,
+            r#"{"action":"finish","summary":"done"}"#,
+        ]);
+        let mut recs = template_records();
+        recs.insert(
+            "t2".to_string(),
+            NoteRecord {
+                title: Some("weekly".into()),
+                live: false,
+                grantable: true,
+                template: true,
+                ..Default::default()
+            },
+        );
+        let offered = vec!["editor.weekly-notes-template".to_string()];
+        let mut t = Vec::new();
+        let out = block_on(drive(
+            &runs,
+            "r",
+            "point my weekly notes at a template",
+            &mut t,
+            &deps_with(&engine, &recs, &offered),
+            &mut BTreeSet::new(),
+        ))
+        .unwrap();
+        assert!(
+            out.proposal.settings.is_empty(),
+            "no row may be offered for a value that cannot be resolved"
+        );
+        assert!(
+            t.iter().any(|m| m
+                .content
+                .iter()
+                // One sentence for every unresolved value (review finding): the
+                // answer must not say WHICH way it failed, or a scoped run gets a
+                // title-existence oracle over the whole vault.
+                .any(|c| c.text().contains("does not name one live template"))),
+            "the refusal names the ambiguity and the fix"
+        );
+    }
+
     /// **The gate.** The verb exists and the table accepts it, and a client that
     /// has built no catalogue still cannot get a setting into a proposal,
     /// because that proposal would have no surface to render it. This is the
@@ -3498,6 +3725,87 @@ mod tests {
     /// And the mode that needs a folder is refused without one, BEFORE the user
     /// is asked to approve it: `specific` alone is a state the settings panel
     /// would render as a desync.
+    /// A template record: out of the tree, in the vault (myne#82).
+    fn template_records() -> BTreeMap<String, NoteRecord> {
+        let mut recs = records_of(&[("a", "A")]);
+        recs.insert(
+            "t".to_string(),
+            NoteRecord {
+                title: Some("Weekly".into()),
+                live: false,
+                grantable: true,
+                template: true,
+                ..Default::default()
+            },
+        );
+        recs
+    }
+
+    #[test]
+    fn a_scope_request_for_a_template_resolves_before_the_card_exists() {
+        // myne#82, and the rule is decision 0676's: a change that is offered and
+        // then denied after approval is a broken approval, so the id is resolved
+        // HERE and the end carries what the card will show.
+        let runs = AgentRunState::default();
+        runs.start("r".into(), ids(&["a"]));
+        let engine = ScriptEngine::new(&[
+            r#"{"action":"request_scope","template":"t","reason":"the weekly template"}"#,
+        ]);
+        let recs = template_records();
+        let mut t = Vec::new();
+        let out = block_on(drive(
+            &runs,
+            "r",
+            "add a line to every day of my weekly template",
+            &mut t,
+            &deps_with(&engine, &recs, &[]),
+            &mut BTreeSet::new(),
+        ))
+        .unwrap();
+        assert_eq!(
+            out.end,
+            LoopEnd::AwaitingScope {
+                request: ScopeRequest::Template {
+                    id: "t".into(),
+                    title: Some("Weekly".into()),
+                },
+                reason: "the weekly template".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_scope_request_naming_a_note_that_is_not_a_template_is_refused_without_a_card() {
+        // The other direction, and the one that matters: a `templates` grant
+        // resolves only templates, so offering the card for an ordinary note
+        // would promise a grant that reaches nothing.
+        let runs = AgentRunState::default();
+        runs.start("r".into(), ids(&["a"]));
+        let engine = ScriptEngine::new(&[
+            r#"{"action":"request_scope","template":"a","reason":"it looks like one"}"#,
+            r#"{"action":"finish","summary":"could not"}"#,
+        ]);
+        let recs = template_records();
+        let mut t = Vec::new();
+        let out = block_on(drive(
+            &runs,
+            "r",
+            "widen",
+            &mut t,
+            &deps_with(&engine, &recs, &[]),
+            &mut BTreeSet::new(),
+        ))
+        .unwrap();
+        assert_eq!(out.end, LoopEnd::Finished, "no card is offered");
+        assert!(
+            t.iter().any(|m| m
+                .content
+                .iter()
+                .any(|c| c.text().contains("is not a template"))),
+            "the refusal says what the value must be"
+        );
+    }
+
     #[test]
     fn a_mode_that_needs_a_folder_is_refused_without_one() {
         let runs = AgentRunState::default();
@@ -3640,7 +3948,9 @@ mod tests {
         assert_eq!(
             out.end,
             LoopEnd::AwaitingScope {
-                folder: "Archive".into(),
+                request: ScopeRequest::Folder {
+                    folder: "Archive".into()
+                },
                 reason: "need it".into()
             }
         );

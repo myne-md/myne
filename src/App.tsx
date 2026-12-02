@@ -49,6 +49,7 @@ import { unclaimedInvites } from "./hooks/usePendingInvites";
 import { usePendingInvites } from "./hooks/usePendingInvites";
 import { resetPersonIdentityState, setPersonIdentityState } from "./components/sync/personIdentityState";
 import { has } from "./platform/capabilities";
+import { WebReloadNotice } from "./components/WebReloadNotice";
 import { listVaults } from "./lib/vault-list";
 import { personAccountNumber, personStatus } from "./lib/personAccount";
 import { probeSlotKind } from "./lib/vault-slot-kind";
@@ -1049,6 +1050,20 @@ function App() {
           editor. Renders nothing where the capability is absent (web has no
           capture affinity to lose). */}
       <ScreenCaptureEscape />
+      {/* A reload costs the password again on a client that cannot keep the
+          credential across one (phase3-web-client task 42). This surface was
+          written, documented and unit-tested and then never mounted: the only
+          thing that rendered it was its own test, so the fact it exists to state
+          was never shown by any build. Gated on the capability rather than on a
+          platform probe, because the seam's rule is that every surface consults
+          `has()` and none re-derives the answer. Editor stage only: the moment to
+          say it is while the user is IN the vault and before they reload, and a
+          reload lands on `unlock`, so on a pre-unlock stage it would speak of a
+          vault that is not open and be dismissed before the user ever saw it in
+          one. */}
+      {stage.name === "editor" && !has("personCredentialPersisted") && (
+        <WebReloadNotice />
+      )}
       {/* Skip to content (myne#728, WCAG 2.4.1). SECOND, deliberately: the
           capture escape above keeps the first slot because on Windows that
           window can be a black rectangle whose only way out is that control.
