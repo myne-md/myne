@@ -21,6 +21,11 @@
 //!   Reading needs no pref gate, so it stays available with OCR switched off.
 //! - `catalog_list` / `attachment_delete` / `attachment_rename` /
 //!   `attachment_export` / `attachment_unused_list` / `attachment_clean_unused`.
+//! - `attachment_set_folders`: the library's multi-select move and the
+//!   folder-rename re-root (myne-md/myne#1075). The permission and the
+//!   TypeScript caller shipped while the handler did not, so the tap failed at
+//!   the router with nothing in the tree reporting it; `scripts/check-mobile-plugin-acl.mjs`
+//!   now compares every granted permission against the handler lists.
 //! - the reconcile trio (`attachment_refs_apply` / `_remove` / `_referencing`).
 //!
 //! NOT registered on mobile: the `voice_record_*` commands (native `cpal` mic —
@@ -87,6 +92,9 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::catalog_list,
             commands::attachment_delete,
             commands::attachment_rename,
+            // myne-md/myne#1075: the batch placement write. Registered here as
+            // well as on desktop because the grant already existed on this host.
+            commands::attachment_set_folders,
             commands::attachment_export,
             commands::attachment_unused_list,
             commands::attachment_clean_unused,
