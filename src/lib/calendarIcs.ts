@@ -32,6 +32,7 @@
 import {
   exportEvents,
   importEvents,
+  rulesIcsCannotState,
   type IcsEvent,
   type IcsImport,
 } from "@myne/client-core";
@@ -41,7 +42,7 @@ import { save as saveFileDialog } from "../platform/dialog";
 import { pickFiles } from "../platform/filePicker";
 import { deliverFile } from "../platform/download";
 import { pathOf } from "./picked-file";
-import type { CalendarRow } from "../notes/vaultIndices";
+import { vaultIndicesCalendarSeries, type CalendarRow } from "../notes/vaultIndices";
 
 /** What a file read or written through the host answers. */
 type ImportedText = { readonly name: string; readonly content: string };
@@ -115,12 +116,33 @@ function icsFilename(day: string): string {
 }
 
 /**
- * Write `rows` as one `.ics` file.
+ * Write the vault's calendar as one `.ics` file.
  *
  * Resolves `"saved"` (reported in a toast by basename only), `"cancelled"` when
  * the dialog was dismissed, which writes nothing and says nothing, or `"failed"`.
+ *
+ * The read lives HERE because the file records a series once with its rule, and a
+ * caller free to hand this function occurrence rows is a caller free to write a file
+ * that omits every repeating event (myne-md/myne#104).
  */
 export async function exportIcsFile(
+  day: string,
+): Promise<"saved" | "cancelled" | "failed"> {
+  let rows: readonly CalendarRow[];
+  try {
+    rows = (
+      await vaultIndicesCalendarSeries(ICS_EXPORT_WINDOW.start, ICS_EXPORT_WINDOW.end)
+    ).rows;
+  } catch {
+    // Was a promise with no catch at all, so a refused read did nothing visible.
+    toastFailed();
+    return "failed";
+  }
+  return await writeIcsFile(rows, day);
+}
+
+/** The write half: rows in, one file out. Split so the codec is testable without IPC. */
+export async function writeIcsFile(
   rows: readonly CalendarRow[],
   day: string,
 ): Promise<"saved" | "cancelled" | "failed"> {
@@ -130,6 +152,10 @@ export async function exportIcsFile(
     return "failed";
   }
   const text = exportEvents(events);
+  // A series whose rule the file cannot state appears in it ONCE, so the count is
+  // reported beside the written-file toast rather than left for the reader to find
+  // missing (myne-md/myne#104 review).
+  const withoutRule = rulesIcsCannotState(events);
   const name = icsFilename(day);
 
   if (!has("nativeSaveAs")) {
@@ -140,7 +166,7 @@ export async function exportIcsFile(
       toastFailed();
       return "failed";
     }
-    toastSaved(name, events.length);
+    toastSaved(name, events.length, withoutRule);
     return "saved";
   }
 
@@ -162,7 +188,7 @@ export async function exportIcsFile(
     return "failed";
   }
   const basename = target.split(/[/\\]/).pop() ?? target;
-  toastSaved(basename, events.length);
+  toastSaved(basename, events.length, withoutRule);
   return "saved";
 }
 
@@ -196,11 +222,14 @@ export async function readIcsFile(): Promise<{
 
 /** The read cap, so a caller can say what the bound is rather than "too large". */
 
-function toastSaved(filename: string, count: number): void {
+function toastSaved(filename: string, count: number, withoutRule: number): void {
   void import("../i18n").then(({ default: i18n }) => {
     void import("../components/toast/toastStore").then(({ toast }) => {
       toast({
-        message: i18n.t("calendar.exported", { filename, count }),
+        message:
+          withoutRule === 0
+            ? i18n.t("calendar.exported", { filename, count })
+            : i18n.t("calendar.exportedSkipped", { filename, count, skipped: withoutRule }),
         variant: "success",
         testId: "calendar.ics-toast",
       });
