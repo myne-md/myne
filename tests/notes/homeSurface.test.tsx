@@ -847,25 +847,40 @@ describe("in-place editing", () => {
     ).toBeDefined();
   });
 
-  it("takes the removal undos away when the board is reset", async () => {
-    // The reset can restore the id a removal undid a moment before, and that undo
-    // would then write a second card with the same id: the affordance has to go.
+  it("retires only the removal undos the reset restores the card for", async () => {
+    // A reset restoring an id a removal undid would leave that undo writing a
+    // duplicate row, but the undo for a widget the default board has not got is
+    // still the only way back to its typed text.
     prefsState.current = {
       ...EMPTY_PREFS,
       home_cards: [
-        { id: "a", kind: "favorites", span: 1 },
         { id: "storage", kind: "storage", span: 1 },
+        { id: "custom", kind: "markdown", span: 1, options: { markdown: "Be water." } },
       ],
     };
     render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.storage"));
+    fireEvent.click(screen.getByTestId("home.card.menu.custom"));
     fireEvent.click(menuRow("remove"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
-    expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(true);
+    fireEvent.click(screen.getByTestId("home.card.menu.storage"));
+    fireEvent.click(menuRow("remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    expect(getToasts().filter((item) => item.testId === "home.card-removed")).toHaveLength(2);
     fireEvent.click(screen.getByTestId("home.page-menu"));
     fireEvent.click(menuRow("reset-board"));
-    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
-    expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(false);
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
+    // `storage` comes back with the default board, so its undo is gone; `custom`
+    // does not, so its undo survives with the text it carries.
+    const live = getToasts().filter((item) => item.testId === "home.card-removed");
+    expect(live).toHaveLength(1);
+    live[0]?.action?.onAction();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(4));
+    const written = setHomeCards.mock.calls[3]![0] as {
+      id: string;
+      options?: Record<string, string>;
+    }[];
+    expect(written.map((card) => card.id)).toContain("custom");
+    expect(written.find((card) => card.id === "custom")?.options?.markdown).toBe("Be water.");
   });
 
   it("keeps a widget that was removed and then added back", async () => {
