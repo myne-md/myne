@@ -1408,7 +1408,17 @@ function writeScopeLabel(
   // said "no folder is left out" about a grant that left one out (review of
   // hand-test sweep, 2026-12-02). The exclusion set is the only fact that answers
   // it.
-  if (row.excludedFolders.length === 0) {
+  // **"Whole vault" needs the ROOT in the write set as well as no exclusion.** The
+  // root is one folder, not a prefix (core/src/plugins/mcp/write_scope.rs), so a
+  // grant that leaves nothing out still cannot write a note filed at the top
+  // level unless the root itself is named for writing — and the approval step
+  // derives writes from the readable folders minus the root, which means the
+  // ordinary whole-vault grant is exactly this case. The comparison against
+  // `folderCount` that stood here could not see it either way: the readable count
+  // includes the root and the write set never does, so the sentence was reachable
+  // only for a grant that in fact withheld folders (review of hand-test sweep,
+  // 2026-12-02).
+  if (row.excludedFolders.length === 0 && row.writeFolders.includes("")) {
     return t("settings.ai.externalAccess.writeWholeVault");
   }
   return t("settings.ai.externalAccess.writeScopeCount", { count: row.writeFolders.length });

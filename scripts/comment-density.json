@@ -614,7 +614,7 @@
     "src/components/settings/FolderTreePicker.tsx": 12,
     "src/components/settings/HelperDisclosure.tsx": 192,
     "src/components/settings/HotkeysPanel.tsx": 76,
-    "src/components/settings/McpSection.tsx": 174,
+    "src/components/settings/McpSection.tsx": 184,
     "src/components/settings/MemberPasswordSettings.tsx": 29,
     "src/components/settings/MemorySection.tsx": 73,
     "src/components/settings/ModelPathButton.tsx": 39,

@@ -195,13 +195,18 @@ describe("the external-access section", () => {
     expect(line).not.toContain("nowhere");
   });
 
-  it("says whole vault when the grant writes every folder it can read", async () => {
+  it("says whole vault only when the root is writable too", async () => {
+    // **The root is one folder, not a prefix** (core/src/plugins/mcp/write_scope.rs),
+    // so a grant that leaves nothing out still cannot write a top-level note
+    // unless the root itself is named for writing. An empty exclusion list alone
+    // therefore does not make the sentence true, and the row says the count
+    // instead (review of hand-test sweep, 2026-12-02).
     readMcpExternalAccess.mockResolvedValue(
       view([
         connection({
           excludedFolders: [],
-          writeFolders: ["Private/", "Projects/", "Projects/New/", "Work/"],
-          folderCount: 4,
+          writeFolders: ["", "Private/", "Projects/", "Projects/New/", "Work/"],
+          folderCount: 5,
         }),
       ]),
     );
@@ -210,6 +215,26 @@ describe("the external-access section", () => {
     const line = screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
     expect(line).toContain("whole vault");
     expect(line).not.toContain("Private/");
+  });
+
+  it("states the count for a whole-vault grant that cannot write the root", async () => {
+    // The ordinary shape: the approval step derives writes from the readable
+    // folders minus the root, so "no folder is left out" is true of the folders
+    // and false of the vault.
+    readMcpExternalAccess.mockResolvedValue(
+      view([
+        connection({
+          excludedFolders: [],
+          writeFolders: ["Private/", "Projects/", "Projects/New/", "Work/"],
+          folderCount: 5,
+        }),
+      ]),
+    );
+    renderSection();
+    await screen.findByTestId("settings.mcp-connection");
+    const line = screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
+    expect(line).not.toContain("whole vault");
+    expect(line).toContain("4");
   });
 
   it("disambiguates two same-named folders via their full paths", async () => {
