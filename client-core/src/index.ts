@@ -32,6 +32,7 @@ export {
   ICS_BYTE_CAP,
   exportEvents,
   importEvents,
+  rulesIcsCannotState,
   type IcsEvent,
   type IcsImport,
   type IcsRefusal,

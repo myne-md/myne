@@ -442,6 +442,10 @@ pub const DISPATCHED: &[&str] = &[
     // myne-md/myne#1037: the calendar pane reads its window from the index on
     // every client, so the web build answers this or the pane is empty there.
     "plugin:vault-indices|vault_indices_calendar_range",
+    // myne-md/myne#104: the `.ics` export reads the SERIES, one row per event note,
+    // because the windowed read above answers appearances and a file records a
+    // series once. Without this arm the browser export writes nothing.
+    "plugin:vault-indices|vault_indices_calendar_series",
     // myne#216 — the vault-wide heading set behind the wikilink heading picker,
     // moved off a full-vault `note_read` sweep and onto the index. (Spelling the
     // picker's trigger literally here would unbalance the brackets this file's
