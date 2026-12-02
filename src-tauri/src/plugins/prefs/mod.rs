@@ -534,17 +534,21 @@ mod acl_registration_guard {
             + shim[gh_start..]
                 .find(']')
                 .expect("unterminated generate_handler!");
+        let gh_body = &shim[gh_start + "generate_handler![".len()..gh_end];
         // The LAST path segment, not a `commands::` prefix. This extraction was
         // blind to any command that lives in another module of the same plugin:
         // it saw `commands::set_theme` and skipped `export::export_view_manifest`
         // entirely, so the "permitted but not registered" comparison could not
         // name the two commands that genuinely were registered. The prefix was
         // never the subject; the command NAME is, and `::` is just the path to it.
-        let mut registered: Vec<String> = shim[gh_start..gh_end]
+        let mut registered: Vec<String> = gh_body
             .lines()
             .filter_map(|l| {
                 let line = l.trim().trim_end_matches(',').trim();
-                if line.is_empty() || !line.contains("::") {
+                // A comment is not an entry, and a bare name is one: this shim
+                // wraps `set_auto_tag_enabled` itself, so requiring `::` dropped
+                // a wired command and reported it as dead.
+                if line.is_empty() || line.starts_with("//") {
                     return None;
                 }
                 Some(line.rsplit("::").next().unwrap_or(line).to_string())
