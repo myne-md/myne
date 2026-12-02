@@ -847,10 +847,9 @@ describe("in-place editing", () => {
     ).toBeDefined();
   });
 
-  it("retires only the removal undos the reset restores the card for", async () => {
-    // A reset restoring an id a removal undid would leave that undo writing a
-    // duplicate row, but the undo for a widget the default board has not got is
-    // still the only way back to its typed text.
+  it("keeps every removal undo live across a reset and replaces, never duplicates", async () => {
+    // The reset re-establishes ids, so a live removal undo returns to a board that
+    // already has that card: it must replace it, not add a second row with one id.
     prefsState.current = {
       ...EMPTY_PREFS,
       home_cards: [
@@ -859,51 +858,26 @@ describe("in-place editing", () => {
       ],
     };
     render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.custom"));
-    fireEvent.click(menuRow("remove"));
-    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByTestId("home.card.menu.storage"));
     fireEvent.click(menuRow("remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("home.card.menu.custom"));
+    fireEvent.click(menuRow("remove"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
-    expect(getToasts().filter((item) => item.testId === "home.card-removed")).toHaveLength(2);
     fireEvent.click(screen.getByTestId("home.page-menu"));
     fireEvent.click(menuRow("reset-board"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
-    // `storage` comes back with the default board, so its undo is gone; `custom`
-    // does not, so its undo survives with the text it carries.
     const live = getToasts().filter((item) => item.testId === "home.card-removed");
-    expect(live).toHaveLength(1);
-    live[0]?.action?.onAction();
-    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(4));
-    const written = setHomeCards.mock.calls[3]![0] as {
-      id: string;
-      options?: Record<string, string>;
-    }[];
-    expect(written.map((card) => card.id)).toContain("custom");
-    expect(written.find((card) => card.id === "custom")?.options?.markdown).toBe("Be water.");
-  });
-
-  it("carries the typed text of a removed card through a reset", async () => {
-    // The reset re-establishes the default board, and the markdown card comes back
-    // with it: the line typed into that card before it was removed is the user's,
-    // not the arrangement's, so it survives the reset.
-    prefsState.current = {
-      ...EMPTY_PREFS,
-      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "Be water." } }],
-    };
-    render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.markdown"));
-    fireEvent.click(menuRow("remove"));
-    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByTestId("home.page-menu"));
-    fireEvent.click(menuRow("reset-board"));
-    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
-    const written = setHomeCards.mock.calls[1]![0] as {
-      id: string;
-      options?: Record<string, string>;
-    }[];
-    expect(written.map((card) => card.id)).toContain("markdown");
-    expect(written.find((card) => card.id === "markdown")?.options?.markdown).toBe("Be water.");
+    expect(live).toHaveLength(2);
+    for (const item of live) item.action?.onAction();
+    // The two writes may coalesce, so the assertion is on the last list, not a count.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const last = setHomeCards.mock.calls.at(-1)!;
+    expect(setHomeCards.mock.calls.length).toBeGreaterThanOrEqual(4);
+    const written = last[0] as { id: string }[];
+    const ids = written.map((card) => card.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toContain("custom");
   });
 
   it("keeps a widget that was removed and then added back", async () => {

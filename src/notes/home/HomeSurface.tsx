@@ -341,14 +341,6 @@ export function HomeSurface() {
     // An emptied board is what reset exists to recover from: no early return, and
     // the undo's snapshot is then the empty list.
     const snapshot = merge().map((card) => ({ ...card }));
-    // The undo for a card the reset restores would write a duplicate id, so it
-    // goes; the one for a widget the default board has not got stays live.
-    const restoredByReset = new Set(DEFAULT_HOME_CARDS.map((card) => card.id));
-    for (const [toastId, cardId] of undoToasts.current) {
-      if (!restoredByReset.has(cardId)) continue;
-      dismissToast(toastId);
-      undoToasts.current.delete(toastId);
-    }
     patch(() => {
       removed.current.clear();
       restored.current.clear();
