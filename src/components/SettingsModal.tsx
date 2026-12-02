@@ -85,6 +85,7 @@ import { PrivacyPanel } from "./settings/PrivacyPanel";
 import { StoragePanel } from "./settings/StoragePanel";
 import { SyncPanel } from "./settings/SyncPanel";
 import { usePrefs } from "../hooks/usePrefs";
+import { useScreenCaptureOverride } from "../hooks/useScreenCaptureOverride";
 import { memberVaultStatus } from "../lib/personAccount";
 import type { StageVaultStatus, SuspicionReason } from "../lib/stage";
 
@@ -531,6 +532,11 @@ export function SettingsModal({
   // rather than by mounting a panel to look. `false` while unresolved and on any
   // failure, which HIDES the entry: a hidden setting is a smaller failure than
   // one the user is sent to and cannot find.
+  // The RUNTIME half of the screen-capture row's gate (hand test 2026-12-01).
+  // The Privacy panel omits that row where the host reports it cannot honour the
+  // setting, so a search hit would land on an anchor that never renders. `true`
+  // while unresolved: the panel omits only on an explicit `false`.
+  const { view: captureOverride } = useScreenCaptureOverride();
   const [memberVault, setMemberVault] = useState(false);
   useEffect(() => {
     if (!open || vaultId === null) {
@@ -652,11 +658,17 @@ export function SettingsModal({
       searching
         ? flattenGroups(
             groupResultsByPanel(
-              searchSettings(query, t, prefs.developer_mode, memberVault),
+              searchSettings(
+                query,
+                t,
+                prefs.developer_mode,
+                memberVault,
+                captureOverride?.supported !== false,
+              ),
             ),
           )
         : [],
-    [searching, query, t, prefs.developer_mode, memberVault],
+    [searching, query, t, prefs.developer_mode, memberVault, captureOverride?.supported],
   );
   // Keyboard-highlighted result (arrow keys move it; Enter opens it). Reset to
   // the top whenever the query changes so the highlight never points past the

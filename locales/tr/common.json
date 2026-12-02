@@ -3871,7 +3871,7 @@
       "hideVaultNamesErrorSave": "Ayar kaydedilemedi, bu yüzden değişmedi. Açmaya çalışıyorduysanız saklanan bazı adlar çoktan yok edilmiş olabilir; tamamlamak için yeniden açın.",
       "hideVaultNamesErrorErase": "Saklanan bir ad yok edilemedi; gerçekleşmemiş bir silme iddia edilmesin diye ayar kapalı bırakıldı. Tekrar deneyin.",
       "screenCaptureHelperOff": "Bu cihazda kapalı; kasanın kilidini açmadan önce de sonra da. Buradan ya da kilit ekranında klavyeyle geri açabilirsiniz.",
-      "screenCaptureHelperOn": "Bu pencerenin ekran görüntüsünü ve ekran kaydını engeller. macOS ya da Windows 10 (Mayıs 2020 Güncellemesi) ve sonrası gerekir.",
+      "screenCaptureHelperOn": "Bu pencerenin ekran görüntüsünü ve ekran kaydını Windows 10 (Mayıs 2020 Güncellemesi) ve sonrasında engeller. macOS ta çağrı yapılır, ama sistem bir dışlama garanti etmez.",
       "screenCaptureLabel": "Ekran görüntüsü koruması",
       "screenCaptureSubtitle": "Ekran görüntülerini ve ekran kaydını engelle",
       "screenshotBlocked": "Ekran koruması açık: Myne’in ekran görüntüleri boş çıkar.",

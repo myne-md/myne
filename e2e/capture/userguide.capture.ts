@@ -819,7 +819,10 @@ runner(
               }
               return null;
             },
-            { label: 'squiggle for "raddiator"', timeoutMs: 15000 },
+            // The same budget the dedicated spell suite allows: enabling the
+            // switch reloads the bundled en-US dictionary and re-tokenizes
+            // asynchronously, and this frame now pays for that inside itself.
+            { label: 'squiggle for "raddiator"', timeoutMs: 45000 },
           );
           // Best-effort: open the suggestion menu so the frame shows the fix UI.
           await safe("open spell suggestion menu", async () => {

@@ -121,6 +121,25 @@ export interface SettingsIndexEntry {
    */
   memberVaultGated?: boolean;
   /**
+   * Whether this entry additionally requires the HOST to be able to honour the
+   * setting (hand test 2026-12-01).
+   *
+   * **The fourth gate axis, and the second runtime one.** `capability` says this
+   * build ships the command; it cannot say whether the kernel can act on it. The
+   * Privacy panel omits the screen-capture row where the host reports
+   * `supported: false`, because Linux has no client-requestable capture exclusion
+   * and a switch there would be an offer the platform cannot keep. The entry kept
+   * offering it anyway, which sent a Linux user to an anchor that never rendered:
+   * the same defect `capability` and `memberVaultGated` each exist to prevent, on
+   * the axis neither of them can answer.
+   *
+   * Absent ⇒ the setting renders wherever its capability does. Present ⇒ the entry
+   * is filtered out unless the host says it can honour it, and the value is
+   * threaded through {@link visibleSettingsIndex} exactly as the two gates above
+   * are.
+   */
+  hostSupportedGated?: boolean;
+  /**
    * Whether the in-app agent may change this setting. See
    * {@link AgentWritability} for why this is required rather than optional.
    */
@@ -312,6 +331,9 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsIndexEntry[] = [
     // that does not exist there). `src/AGENTS.md` states the rule: an entry
     // carries the capability its row renders behind.
     capability: "screenCaptureProtection",
+    // And the RUNTIME half of the same gate: the host says whether this kernel
+    // can exclude a window from capture at all.
+    hostSupportedGated: true,
     panelId: "privacy",
     topic: "access",
     titleKey: "settings.privacy.screenCaptureLabel",
@@ -1317,11 +1339,13 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsIndexEntry[] = [
 export function visibleSettingsIndex(
   developerModeEnabled: boolean,
   memberVault = false,
+  hostSupportsGated = true,
 ): readonly SettingsIndexEntry[] {
   return SETTINGS_SEARCH_INDEX.filter(
     (e) =>
       (e.capability === undefined || has(e.capability)) &&
       (!e.developerGated || developerModeEnabled) &&
-      (!e.memberVaultGated || memberVault),
+      (!e.memberVaultGated || memberVault) &&
+      (!e.hostSupportedGated || hostSupportsGated),
   );
 }

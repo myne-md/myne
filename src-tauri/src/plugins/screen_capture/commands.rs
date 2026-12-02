@@ -43,10 +43,20 @@ pub struct ScreenCaptureOverrideView {
     pub via_flag: bool,
     /// Whether protection is suppressed at all, from either source.
     pub effective: bool,
-    /// **Whether this operating system can exclude a window from capture at
-    /// all.** macOS and Windows can; Linux has no portable API, so the call
-    /// there returns success and protects nothing (the same arm logs
+    /// **Whether this operating system makes the capture-exclusion call at
+    /// all.** `true` on macOS and Windows, where startup applies
+    /// `set_content_protected(true)`; `false` on Linux, which has no
+    /// client-requestable exclusion, so the call there returns success and
+    /// protects nothing (the same arm logs
     /// `screen_capture_protection_unsupported`).
+    ///
+    /// **It does not mean "the window is guaranteed to be excluded".** Only
+    /// Windows delivers that, and `threat-model.md` §7 says so per platform: the
+    /// macOS call is retained because it has an observable effect on some capture
+    /// paths, and nothing beyond that is claimed for it (`decisions.md`
+    /// 2026-08-15). This flag is the runtime half of the row's gate, so it must
+    /// not be read as the claim itself — the helper sentence is where the claim
+    /// lives, and it names Windows.
     ///
     /// The surface reads this to OMIT itself rather than to explain a no-op: a
     /// switch that cannot change what happens is an offer the platform cannot
