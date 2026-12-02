@@ -282,6 +282,8 @@ export function HomeSurface() {
   // Every removal undo raised here, by the card it would put back: two removals
   // leave TWO live actions, both closing over this vault's cards.
   const undoToasts = useRef<Map<number, string>>(new Map());
+  // The cards those undos would restore, so a reset can carry typed options.
+  const removedCards = useRef<Map<string, HomeCard>>(new Map());
 
   // Removal is reversible rather than confirmed: the card may hold text the user
   // typed, and an undo carries that text back without a dialog in the way.
@@ -298,6 +300,7 @@ export function HomeSurface() {
       const removing = source[at];
       if (at < 0 || removing === undefined) return;
       removed.current.add(removing.id);
+      removedCards.current.set(removing.id, removing);
       patch((current) => removeCard(current, card.id));
       undoToasts.current.set(toast({
         message: t("notes.home.a11y.removed", {
@@ -310,6 +313,7 @@ export function HomeSurface() {
             // register would let the next peer snapshot filter the card straight
             // back out, so the restored card and its text would vanish on save.
             removed.current.delete(removing.id);
+            removedCards.current.delete(removing.id);
             restored.current.add(removing.id);
             patch((current) => insertCard(current, removing, at));
           },
@@ -337,8 +341,8 @@ export function HomeSurface() {
     // An emptied board is what reset exists to recover from: no early return, and
     // the undo's snapshot is then the empty list.
     const snapshot = merge().map((card) => ({ ...card }));
-    // A removal undo for a card the reset restores would write a duplicate id, so
-    // it goes; the one for a widget the default board has not got stays live.
+    // The undo for a card the reset restores would write a duplicate id, so it
+    // goes; the one for a widget the default board has not got stays live.
     const restoredByReset = new Set(DEFAULT_HOME_CARDS.map((card) => card.id));
     for (const [toastId, cardId] of undoToasts.current) {
       if (!restoredByReset.has(cardId)) continue;
@@ -348,7 +352,13 @@ export function HomeSurface() {
     patch(() => {
       removed.current.clear();
       restored.current.clear();
-      return [...DEFAULT_HOME_CARDS];
+      // A reset restores the arrangement; text in a card it brings back is the user's.
+      const before = removedCards.current;
+      removedCards.current = new Map();
+      return DEFAULT_HOME_CARDS.map((card) => {
+        const mine = before.get(card.id);
+        return mine?.options === undefined ? { ...card } : { ...card, options: mine.options };
+      });
     });
     undoToasts.current.set(
       toast({
@@ -373,6 +383,7 @@ export function HomeSurface() {
         if (added !== undefined) {
           removed.current.delete(added.id);
           restored.current.delete(added.id);
+          removedCards.current.delete(added.id);
         }
         return next;
       });

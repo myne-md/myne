@@ -883,6 +883,29 @@ describe("in-place editing", () => {
     expect(written.find((card) => card.id === "custom")?.options?.markdown).toBe("Be water.");
   });
 
+  it("carries the typed text of a removed card through a reset", async () => {
+    // The reset re-establishes the default board, and the markdown card comes back
+    // with it: the line typed into that card before it was removed is the user's,
+    // not the arrangement's, so it survives the reset.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "Be water." } }],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.markdown"));
+    fireEvent.click(menuRow("remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("home.page-menu"));
+    fireEvent.click(menuRow("reset-board"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const written = setHomeCards.mock.calls[1]![0] as {
+      id: string;
+      options?: Record<string, string>;
+    }[];
+    expect(written.map((card) => card.id)).toContain("markdown");
+    expect(written.find((card) => card.id === "markdown")?.options?.markdown).toBe("Be water.");
+  });
+
   it("keeps a widget that was removed and then added back", async () => {
     // The removal register filtered the id out of every later write, so adding the
     // same kind back minted the same id and the card silently went away on save.
