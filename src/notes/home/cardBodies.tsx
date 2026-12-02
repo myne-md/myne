@@ -8,8 +8,7 @@
 //
 // ── Density is the design ───────────────────────────────────────────────────
 // A widget is scanned, not read: no sentence explaining what it is, no footer
-// button repeating the header, and no empty state longer than its fact. An empty
-// vault gets one line saying what WOULD be there, never nothing.
+// button repeating the header, and an empty state no longer than its fact.
 
 import {
   lazy,
@@ -41,7 +40,7 @@ import { usePrefs } from "../../hooks/usePrefs";
 import { HOME_CARD_OPTION_VALUE_MAX_BYTES } from "./homeCards";
 import { useSyncStatus } from "../../hooks/useSyncStatus";
 import { useLiveCalendarEvents } from "../../hooks/useLiveCalendarEvents";
-import { useSelectedNoteOptional } from "../sidebarState";
+import { liveCache, useSelectedNoteOptional } from "../sidebarState";
 import { toggleTaskSwallowingRefusal } from "../toggleTask";
 import { displayTaskText } from "../taskDisplayText";
 import { useLiveVaultTasks, type VaultTask } from "../taskIndex";
@@ -184,12 +183,11 @@ function formatBytes(bytes: number): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
 
-/**
- * Titles from the sidebar's resolver cache, plus whether that cache has answered:
- * untitled notes carry no `title:`, so an empty map is not an unloaded one.
- */
-function useTitles(): { titles: ReadonlyMap<string, string>; ready: boolean } {
+/** Titles, the live note count and whether the cache answered: an empty title map
+ *  is not an unloaded one, because untitled notes carry no `title:`. */
+function useTitles(): { titles: ReadonlyMap<string, string>; notes: number; ready: boolean } {
   const ctx = useSelectedNoteOptional();
+  const { prefs } = usePrefs();
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
     if (ctx === null) return;
@@ -199,8 +197,11 @@ function useTitles(): { titles: ReadonlyMap<string, string>; ready: boolean } {
     }
     setTitles(next);
   }, [ctx]);
+  // The live working set, not the title map: trashed, archived and template rows
+  // are not note counts.
+  const notes = ctx === null ? 0 : liveCache(ctx.cache, prefs.archived_folders ?? []).size;
   // No context at all (a story host, a plain surface) is ready: it will never fill.
-  return { titles, ready: ctx === null || ctx.cache.size > 0 };
+  return { titles, notes, ready: ctx === null || ctx.cache.size > 0 };
 }
 
 /**
@@ -811,11 +812,11 @@ function WritingStatsBody({ card }: { card: HomeCard }) {
   void card;
   const { t } = useTranslation();
   const { prefs } = usePrefs();
-  const { titles } = useTitles();
-  // No skeleton gate: an empty title map is also a vault with no notes.
+  const { notes } = useTitles();
+  // No skeleton gate: an empty vault is also a vault with no notes.
   return (
     <Metric
-      value={String(titles.size)}
+      value={String(notes)}
       unit={t("notes.home.cards.notesShort")}
       note={t("notes.home.cards.statFavorites", { count: prefs.favorites.length })}
     />
