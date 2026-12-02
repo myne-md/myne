@@ -52,11 +52,7 @@ import { importIcsIntoVault } from "../calendar/icsImport";
 import { TimeField } from "../calendar/fields";
 import { applyEventEdit, editFromPlan } from "../calendar/updateEvent";
 import { reindexNote } from "../vaultIndices";
-import {
-  canImportIcs,
-  exportIcsFile,
-  ICS_EXPORT_WINDOW,
-} from "../../lib/calendarIcs";
+import { canImportIcs, exportIcsFile } from "../../lib/calendarIcs";
 import { toast } from "../../components/toast/toastStore";
 import { noteRead } from "../readNote";
 import { noteUpdate } from "../updateNote";
@@ -1237,11 +1233,8 @@ export function CalendarPane({
           label={t("calendar.export")}
           iconSize={14}
           onClick={() => {
-            void vaultIndicesCalendarRange(
-              ICS_EXPORT_WINDOW.start,
-              ICS_EXPORT_WINDOW.end,
-              false,
-            ).then((wide) => exportIcsFile(wide.rows, formatCivilDate(anchor)));
+            // The export owns its read: the series, not a window of occurrences.
+            void exportIcsFile(formatCivilDate(anchor));
           }}
         />
         {occurrence === null && writeRefusal}

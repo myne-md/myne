@@ -5236,6 +5236,7 @@
       "badDate": "Use YYYY-MM-DD."
     },
     "exported": "Wrote {{count}} events to {{filename}}",
+    "exportedSkipped": "Wrote {{count}} events to {{filename}}. {{skipped}} repeating events carry a rule this file cannot state, so they appear once.",
     "today": "Today",
     "form": {
       "startTime": "Start time, or all day",

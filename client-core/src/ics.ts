@@ -584,13 +584,31 @@ function foldLine(line: string): string[] {
   return out;
 }
 
-/** The `RRULE` an internal rule becomes, or `null` when it has none. */
-function ruleToIcs(rule: string): string | null {
+/**
+ * The `RRULE` an internal rule becomes, or `null` when this file cannot state it.
+ *
+ * Two vocabularies disagree about short months, and the disagreement is not
+ * cosmetic: `markdown-dialect.md` §3.8.7 CLAMPS (a `day 31 of every month` series
+ * occurs in February, on the 28th, and an `every month` series whose start is the
+ * 31st moves to the 28th and stays there), while RFC 5545 SKIPS a month that has no
+ * such date. Writing an RRULE the reader will expand differently would put a
+ * schedule in the file that the vault does not hold, so the cases that disagree are
+ * refused rather than translated: the series is then written once, with no rule, and
+ * the caller reports the count. `null` therefore means "no rule this file can state",
+ * covering both an unrecognised rule and a clamping one.
+ */
+function ruleToIcs(rule: string, start: string): string | null {
+  const dayOfMonth = (text: string): number => Number(text.slice(8, 10));
   const interval = /^every (\d+) (day|week|month|year)s?$/.exec(rule);
   if (interval !== null) {
     const unit = { day: "DAILY", week: "WEEKLY", month: "MONTHLY", year: "YEARLY" }[
       interval[2] as "day" | "week" | "month" | "year"
     ];
+    // A monthly series anchored on 29-31 clamps into the short month and then stays
+    // there, and a yearly one anchored on 29 February does the same: RFC would skip
+    // those years instead, so neither has an RRULE that means what the vault means.
+    if (unit === "MONTHLY" && dayOfMonth(start) >= 29) return null;
+    if (unit === "YEARLY" && start.slice(5, 10) === "02-29") return null;
     const count = Number(interval[1]);
     return count === 1 ? `FREQ=${unit}` : `FREQ=${unit};INTERVAL=${count}`;
   }
@@ -599,6 +617,8 @@ function ruleToIcs(rule: string): string | null {
     const unit = { day: "DAILY", week: "WEEKLY", month: "MONTHLY", year: "YEARLY" }[
       plain[1] as "day" | "week" | "month" | "year"
     ];
+    if (unit === "MONTHLY" && dayOfMonth(start) >= 29) return null;
+    if (unit === "YEARLY" && start.slice(5, 10) === "02-29") return null;
     return `FREQ=${unit}`;
   }
   const weekdays = /^every ((?:[a-z]+(?:, )?(?:and )?)+)$/.exec(rule);
@@ -607,8 +627,15 @@ function ruleToIcs(rule: string): string | null {
     const codes = days.map((day) => ICS_CODE_BY_WEEKDAY.get(day) ?? "");
     if (codes.every((code) => code !== "")) return `FREQ=WEEKLY;BYDAY=${codes.join(",")}`;
   }
-  const dayOfMonth = /^day (\d{1,2}) of every month$/.exec(rule);
-  if (dayOfMonth !== null) return `FREQ=MONTHLY;BYMONTHDAY=${dayOfMonth[1]}`;
+  const clampedDay = /^day (\d{1,2}) of every month$/.exec(rule);
+  if (clampedDay !== null) {
+    const day = Number(clampedDay[1]);
+    // 31 is "the last day of every month" by another name, because no month holds a
+    // 32nd: the clamp lands on the last day in every one, which is `BYMONTHDAY=-1`.
+    // 29 and 30 do NOT translate: RFC skips February where this dialect clamps.
+    if (day === 31) return "FREQ=MONTHLY;BYMONTHDAY=-1";
+    return day >= 29 ? null : `FREQ=MONTHLY;BYMONTHDAY=${day}`;
+  }
   if (rule === "last day of every month") return "FREQ=MONTHLY;BYMONTHDAY=-1";
   const ordinal = /^(first|second|third|fourth|last) ([a-z]+) of every month$/.exec(rule);
   if (ordinal !== null) {
@@ -643,6 +670,20 @@ function nextDay(date: string): string {
 }
 
 /**
+ * How many of these events carry a rule this file cannot state, for the caller's
+ * toast: a series written without its rule appears ONCE wherever the file is read,
+ * and an unreported one would look like a full export (myne-md/myne#104 review).
+ */
+export function rulesIcsCannotState(events: readonly IcsEvent[]): number {
+  let refused = 0;
+  for (const event of events) {
+    if (event.repeat === null) continue;
+    if (ruleToIcs(event.repeat, event.start) === null) refused += 1;
+  }
+  return refused;
+}
+
+/**
  * Emit events as one `.ics` calendar.
  *
  * Deterministic: the same records produce byte-identical text, so a re-export is not
@@ -671,13 +712,22 @@ export function exportEvents(events: readonly IcsEvent[]): string {
       lines.push(end.isDate ? `DTEND;VALUE=DATE:${value}` : `DTEND:${value}`);
     }
     if (event.repeat !== null) {
-      const rule = ruleToIcs(event.repeat);
+      const rule = ruleToIcs(event.repeat, event.start);
       if (rule !== null) lines.push(`RRULE:${rule}`);
       // `EXDATE` belongs beside the rule it narrows, and only a series can carry one:
       // a non-recurring event with a cancellation is a note that simply does not
       // exist, so an empty or orphaned list is dropped rather than written.
       if (rule !== null && (event.skip ?? []).length > 0) {
-        lines.push(`EXDATE:${[...(event.skip ?? [])].sort().map((date) => date.split("-").join("")).join(",")}`);
+        // RFC 5545 3.8.5.1: EXDATE must carry DTSTART's value type, or a conforming
+        // reader restores the weeks the user cancelled (myne-md/myne#104).
+        const days = [...(event.skip ?? [])].sort().map((date) => date.split("-").join(""));
+        if (start.isDate) {
+          lines.push(`EXDATE;VALUE=DATE:${days.join(",")}`);
+        } else {
+          // DTSTART's own time of day: a wall-clock series keeps its hour.
+          const time = start.value.slice(start.value.indexOf("T"));
+          lines.push(`EXDATE:${days.map((day) => day + time).join(",")}`);
+        }
       }
     }
     if (event.description !== null) lines.push(`DESCRIPTION:${escapeText(event.description)}`);

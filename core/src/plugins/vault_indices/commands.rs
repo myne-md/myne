@@ -398,6 +398,50 @@ pub async fn vault_indices_calendar_range(
     .await
 }
 
+/// The calendar's SERIES read (myne-md/myne#104): one row per event note, with that
+/// note's own `start`, `end`, `repeat`, `skip`, `uid` and `calendar`. An `.ics` file
+/// records a series once, while the windowed read above answers appearances, so an
+/// export built on that read cannot reach a repeating event. No `bounded` flag:
+/// nothing here expands a rule.
+pub async fn vault_indices_calendar_series_from_host(
+    runtime: &VaultRuntimeState,
+    indices: &VaultIndicesState,
+    window_start: String,
+    window_end: String,
+) -> Result<CalendarRange, VaultIndicesError> {
+    if runtime.slot_kind_active().await != SlotKind::Unlocked {
+        return Err(VaultIndicesError::SlotNotUnlocked);
+    }
+    let start = crate::plugins::vault_indices::calendar::EventInstant::parse(&window_start)
+        .ok_or(VaultIndicesError::CalendarWindowUnreadable)?;
+    let end = crate::plugins::vault_indices::calendar::EventInstant::parse(&window_end)
+        .ok_or(VaultIndicesError::CalendarWindowUnreadable)?;
+    if end < start {
+        return Err(VaultIndicesError::CalendarWindowUnreadable);
+    }
+    Ok(crate::plugins::vault_indices::calendar::series(
+        indices, start, end,
+    ))
+}
+
+/// IPC wrapper.
+#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
+#[tauri::command]
+pub async fn vault_indices_calendar_series(
+    runtime: State<'_, VaultRuntimeState>,
+    indices: State<'_, VaultIndicesState>,
+    window_start: String,
+    window_end: String,
+) -> Result<CalendarRange, VaultIndicesError> {
+    vault_indices_calendar_series_from_host(
+        runtime.inner(),
+        indices.inner(),
+        window_start,
+        window_end,
+    )
+    .await
+}
+
 /// Structurally-isolated ("orphan") note ids — zero in+out raw edges
 /// (MYND-197 / SYNC-13). A degree-0 index query, so the orphans-only graph
 /// view works at any vault size without an edge dump. Rejected with
