@@ -56,6 +56,7 @@ import {
   searchAndOpenNote,
   selectSettingsTopic,
   setFolderNotesEnabled,
+  setSpellCheckEnabled,
   setViewsEnabled,
   waitForSaved,
   runPaletteAction,
@@ -798,6 +799,10 @@ runner(
       );
 
       // ---- Frame: spell check (a misspelled word with the red squiggle) ----
+      // Unset is OFF (2026-12-01), so this frame turns the layer on first: it is
+      // capturing what a reader gets after they switch it on, and a frame waiting
+      // on a layer that never mounts records a failed capture instead.
+      await safe("enable spell-check", () => setSpellCheckEnabled(s, true));
       // spell.e2e.ts: spell errors carry data-testid="editor.spell-error";
       // poll the set and match a known typo by textContent.
       await frame(

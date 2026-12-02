@@ -29,6 +29,7 @@ import {
   openSettings,
   reopenNoteAfterReload,
   selectSettingsTopic,
+  setSpellCheckEnabled,
   typeIntoEditor,
   unlockToEditor,
   waitForSaved,
@@ -87,17 +88,7 @@ function squiggleGoneFor(s: Session, word: string, timeoutMs = 10_000): Promise<
  * toggle SP-4 drives by hand.
  */
 async function enableSpellCheck(s: Session): Promise<void> {
-  await openSettings(s, "editor");
-  await selectSettingsTopic(s, "editor", "writing");
-  const toggle = await s.byTestId("settings.spell-check");
-  if ((await toggle.attribute("aria-checked")) !== "true") await toggle.click();
-  await s.waitUntil(
-    async () =>
-      (await (await s.byTestId("settings.spell-check")).attribute("aria-checked")) ===
-        "true" || null,
-    { label: "spell-check reads On before leaving Settings" },
-  );
-  await closeSettings(s);
+  await setSpellCheckEnabled(s, true);
 }
 
 // A guaranteed-misspelled prose word, followed by a real word + trailing space

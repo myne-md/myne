@@ -899,6 +899,27 @@ export async function setViewsEnabled(
   });
 }
 
+/** Turn spell-check on or off via Settings → Editor (hand test 2026-12-01).
+ *  **Unset is OFF**, so a freshly seeded vault starts with the squiggle layer
+ *  unmounted and anything that waits for a mark has to turn it on first — which
+ *  is what a user with a Turkish or German vault does, since it was flipped for
+ *  them. On the shared idempotent switch driver, so it also waits for the pref to
+ *  land before the caller types. */
+export async function setSpellCheckEnabled(
+  session: Session,
+  enabled: boolean,
+): Promise<void> {
+  await setSettingsSwitch(session, {
+    tab: "editor",
+    // The spell controls live in the Editor panel's `writing` topic since
+    // myne-md/myne#885; only the active topic's body is mounted.
+    topicId: "writing",
+    toggleTestId: "settings.spell-check",
+    enabled,
+    label: "spell_enabled",
+  });
+}
+
 /** Toggle the folder-notes feature via Settings → Files (myne-md/myne#661).
  *  Folder notes are OFF by default, so a scenario that drives the folder-index
  *  entry points must enable them first. On the shared idempotent switch driver,
