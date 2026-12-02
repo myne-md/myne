@@ -319,8 +319,18 @@ export function MemberRosterPanel({
     });
   };
 
-  // removal confirm are the two child dialogs.
-  const childDialogOpen = inviteOpen || removeTarget !== null || nameEdit !== null;
+  // EVERY child dialog this panel can raise, in one flag, because the shell
+  // stands its own Escape handler down on it. The share confirmation and the
+  // identity unlock door were missing from this list, and both are full-surface
+  // dialogs: pressing Escape with either up closed the DIALOG and the Settings
+  // panel behind it in one keystroke, losing the roster's context. `inviteOpen`,
+  // the removal confirm and the name editor were the three that reported.
+  const childDialogOpen =
+    inviteOpen ||
+    removeTarget !== null ||
+    nameEdit !== null ||
+    shareConfirmOpen ||
+    identityUnlockOpen;
   useEffect(() => {
     onDialogOpenChange?.(childDialogOpen);
     return () => onDialogOpenChange?.(false);
