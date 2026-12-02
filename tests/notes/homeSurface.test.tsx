@@ -832,6 +832,42 @@ describe("in-place editing", () => {
     expect(restored[0]?.options?.markdown).toBe("Be water.");
   });
 
+  it("resets an emptied board back to the default arrangement", async () => {
+    // The empty board is the state reset exists to recover from, so the command
+    // must still write the defaults and still offer its undo.
+    prefsState.current = { ...EMPTY_PREFS, home_cards: [] };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.page-menu"));
+    fireEvent.click(menuRow("reset-board"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const written = setHomeCards.mock.calls[0]![0] as unknown[];
+    expect(written.length).toBeGreaterThan(0);
+    expect(
+      getToasts().filter((item) => item.testId === "home.board-reset").at(-1)?.action,
+    ).toBeDefined();
+  });
+
+  it("takes the removal undos away when the board is reset", async () => {
+    // The reset can restore the id a removal undid a moment before, and that undo
+    // would then write a second card with the same id: the affordance has to go.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "storage", kind: "storage", span: 1 },
+      ],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.storage"));
+    fireEvent.click(menuRow("remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(true);
+    fireEvent.click(screen.getByTestId("home.page-menu"));
+    fireEvent.click(menuRow("reset-board"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    expect(getToasts().some((item) => item.testId === "home.card-removed")).toBe(false);
+  });
+
   it("keeps a widget that was removed and then added back", async () => {
     // The removal register filtered the id out of every later write, so adding the
     // same kind back minted the same id and the card silently went away on save.

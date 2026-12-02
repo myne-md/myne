@@ -113,7 +113,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "GraphView": { file: "src/notes/components/GraphView.tsx", line: 1 },
   "HelperDisclosure": { file: "src/components/settings/HelperDisclosure.tsx", line: 201 },
   "HomeLayoutContext": { file: "src/notes/home/HomeLayoutContext.tsx", line: 31 },
-  "HomeSurface": { file: "src/notes/home/HomeSurface.tsx", line: 110 },
+  "HomeSurface": { file: "src/notes/home/HomeSurface.tsx", line: 108 },
   "HotkeysPanel": { file: "src/components/settings/HotkeysPanel.tsx", line: 184 },
   "Icon": { file: "src/components/primitives/Icon.tsx", line: 71 },
   "IconButton": { file: "src/components/primitives/IconButton.tsx", line: 83 },
