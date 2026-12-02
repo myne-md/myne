@@ -155,9 +155,25 @@ i18n.use(initReactI18next).init({
   react: { useSuspense: false },
 });
 
-// Now the active locale, if it is not the one already installed. This is the
-// module's only await, and `main.tsx` mounts React after it settles.
-if (initialLng !== FALLBACK_LANGUAGE) {
+// Now the active locale, if it is not the one already installed.
+//
+// NO top-level await here, deliberately. The active-locale load used to be one,
+// and the reason it cannot stay is the mobile bundle's engine floor: top-level
+// await is ES2022 (Chrome 89), while the Android app declares `minSdk = 24` and
+// therefore ships to WebView 74-era engines. A top-level await cannot be
+// downlevelled by any bundler — there is no syntax to lower it to — so it stays
+// in the emitted module and the whole bundle fails to PARSE on those devices,
+// before a single line runs. (That was the blank-screen defect: the only
+// reported parse error was `Unexpected token .` from optional chaining, which
+// hid this second, harder one behind it.)
+//
+// The ordering guarantee is kept, explicitly rather than transitively: this
+// module exports `i18nReady`, and a client's entry point waits on it before it
+// mounts its UI. Desktop does `await i18nReady` at its own top level (its
+// bundle has no such floor); mobile awaits it inside a boot function, because
+// mobile cannot use top-level await at all.
+const i18nReady: Promise<void> = (async () => {
+  if (initialLng === FALLBACK_LANGUAGE) return;
   const initialCatalog = await loadCatalog(initialLng);
   if (initialCatalog) {
     i18n.addResourceBundle(initialLng, "common", initialCatalog, true, true);
@@ -172,7 +188,12 @@ if (initialLng !== FALLBACK_LANGUAGE) {
     // is untouched, so the next launch retries.
     applyDocumentDirection(FALLBACK_LANGUAGE);
   }
-}
+})();
+
+/** Resolves once the stored/OS language's catalog is installed (or the load has
+ *  failed and English is the answer). A client entry point awaits this before it
+ *  mounts its UI, so the first paint is already in the user's language. */
+export { i18nReady };
 
 export default i18n;
 

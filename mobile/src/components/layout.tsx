@@ -235,6 +235,12 @@ export function FooterBar({
         padding: "14px 20px",
         display: "flex",
         gap: 10,
+        // A footer button that does not fit wraps to a SECOND ROW rather than
+        // squeezing its label (defect K07). At large text on ko/zh the two-character
+        // label "뒤로" / "返回" was narrower than two glyphs and stacked vertically,
+        // reading as a broken icon. Callers that want a column pass flexDirection
+        // themselves, which the spread below preserves.
+        flexWrap: "wrap",
         borderTop: "1px solid var(--line-1)",
         background: "var(--bg-1)",
         ...style,

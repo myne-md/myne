@@ -121,6 +121,12 @@ export function CommandPalette({
       >
         <div style={{ display: "flex", alignItems: "center", gap: 9, padding: "12px 14px", borderBottom: "1px solid var(--line-1)", flex: "none" }}>
           <Icon name="search" size={18} color="var(--fg-3)" strokeWidth={1.7} />
+          {/* The SHORT placeholder key (defect K37). The field used
+              `commandPalette.searchPlaceholder`, which is a sentence plus a
+              `tag: · path: · task:` syntax hint - unwrappable in a one-line
+              input, so every locale showed it cut mid-word. The short key already
+              exists and is translated in all 32 catalogs; the syntax hint is what
+              the empty-state list is for. */}
           <input
             ref={paletteInputRef}
             autoFocus

@@ -203,7 +203,7 @@ export function RecoveryGrid({
     <div
       dir="ltr"
       data-testid="recovery-grid"
-      style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, 1fr)`, gap: 8 }}
+      style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: 8 }}
     >
       {words.map((w, i) => (
         <div

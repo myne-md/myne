@@ -216,6 +216,7 @@ export const CLOSURE_NAMES = {
   choose: "a picker's onClick body, named for the choice not the choice's values",
   close: "the dismiss verb of a dialog or sheet",
   commit: "the write verb of an editor or form body",
+  copyIdentityCode: "a copy-to-clipboard handler for the public identity code: the mechanism (copyText + FeedbackArm) has one owner, and each surface only picks its own success arm and its own local tick state",
   el: "a DOM element local in a render or measure routine",
   emit: "an event bus publish, named for its one call",
   field: "a generic form field accessor",
