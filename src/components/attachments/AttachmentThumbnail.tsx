@@ -30,6 +30,7 @@ interface AttachmentThumbnailProps {
   filename: string;
   /** Square edge length in px. */
   size: number;
+  fit?: "contain" | "cover"; // `contain` shows the whole picture; `cover` crops
 }
 
 const ICON_WRAP_STYLE: CSSProperties = {
@@ -190,7 +191,9 @@ export function AttachmentThumbnail({
   contentType,
   filename,
   size,
+  fit = "contain",
 }: AttachmentThumbnailProps) {
+  const imageStyle: CSSProperties = fit === "contain" ? IMG_STYLE : { ...IMG_STYLE, objectFit: "cover" };
   const { t } = useTranslation();
   const kind = kindOf(contentType);
   const [imageFailed, setImageFailed] = useState(false);
@@ -209,7 +212,7 @@ export function AttachmentThumbnail({
         src={attachmentUrl(id)}
         alt={filename}
         onError={() => setImageFailed(true)}
-        style={IMG_STYLE}
+        style={imageStyle}
         data-testid="attachments.thumbnail"
         data-id={id}
       />

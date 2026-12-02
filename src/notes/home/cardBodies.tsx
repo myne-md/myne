@@ -2,30 +2,31 @@
 //
 // ── The one rule ────────────────────────────────────────────────────────────
 // **A widget never owns its data.** Every body here reads the module that already
-// answers its question: `recentNoteIds`, `prefs.favorites`, `useLiveVaultTasks`,
-// `useLiveCalendarEvents`, the attachment catalog, the chats roster, the shared
-// sync-status mapping, and renders a bounded summary plus one way deeper. A
-// widget with its own query is a second answer to a question the app already
-// answers, and the two drift the first time only one of them is touched.
+// answers its question and renders a bounded summary plus one way deeper. A widget
+// with its own query is a second answer, and the two drift the first time only one
+// of them is touched.
 //
 // ── Density is the design ───────────────────────────────────────────────────
-// A widget on a home surface is scanned, not read. So: no sentence that explains
-// what the widget is (the picker says that once, where it is needed), no footer
-// button repeating what the header already offers, and no empty state longer than
-// the fact it reports. "Nothing is starred yet" is a fact; "Star a note and it
-// lands here" is onboarding, and onboarding text on a permanent surface is
-// furniture that never leaves.
-//
-// ── Empty is a state, not a bug ─────────────────────────────────────────────
-// A widget on an empty vault says what it WOULD show in one line. That is
-// different from saying nothing, which reads as the widget being broken.
+// A widget is scanned, not read: no sentence explaining what it is, no footer
+// button repeating the header, and an empty state no longer than its fact.
 
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "../../components/primitives/Button";
+import { Checkbox } from "../../components/primitives/Checkbox";
 import { Icon } from "../../components/primitives/Icon";
 import { IconButton } from "../../components/primitives/IconButton";
 import { Input } from "../../components/primitives/Input";
+import { Skeleton } from "../../components/primitives/Skeleton";
+import { Tooltip } from "../../components/primitives/Tooltip";
 import { AttachmentThumbnail } from "../../components/attachments/AttachmentThumbnail";
 import {
   attachmentUnusedList,
@@ -39,14 +40,24 @@ import { usePrefs } from "../../hooks/usePrefs";
 import { HOME_CARD_OPTION_VALUE_MAX_BYTES } from "./homeCards";
 import { useSyncStatus } from "../../hooks/useSyncStatus";
 import { useLiveCalendarEvents } from "../../hooks/useLiveCalendarEvents";
-import { useSelectedNoteOptional } from "../sidebarState";
-import { useLiveVaultTasks } from "../taskIndex";
+import { liveCache, useSelectedNoteOptional } from "../sidebarState";
+import { toggleTaskSwallowingRefusal } from "../toggleTask";
+import { displayTaskText } from "../taskDisplayText";
+import { useLiveVaultTasks, type VaultTask } from "../taskIndex";
 import { useWorkspace } from "../workspaceContext";
 import { createNote } from "../createNote";
 import { recentNoteIds } from "../recentNotes";
 import type { HomeCard } from "../../lib/prefs";
 
 import { useHomeLayout } from "./HomeLayoutContext";
+import { useGraphStage } from "./graphPreview";
+import { showAttachmentLightbox } from "../../editor/attachments/lightbox";
+import { attachmentUrl } from "../attachmentRef";
+import { kindOf } from "../../components/attachments/format";
+
+// The graph's own canvas, loaded on demand: it carries d3 and the layout worker,
+// and a board that is never scrolled this far should not pay for them.
+const GraphCanvas = lazy(() => import("../components/GraphCanvas"));
 
 /** How many rows a widget shows before it stops being a summary. */
 const MAX_ROWS = 5;
@@ -55,58 +66,75 @@ const MAX_ROWS = 5;
 export interface HomeCardDef {
   /** The body: everything under the widget's header. */
   Body: (props: { card: HomeCard }) => ReactElement;
-  /**
-   * The header's trailing control, when the widget has somewhere deeper to go.
-   *
-   * Rendered in the HEADER rather than as a footer button: four cards in the old
-   * layout each ended in an "Open the …" button, which turned every widget into a
-   * box with a link under it. Same fact, one line higher, no box.
-   */
+  /** The header's trailing control, for a widget with somewhere deeper to go: in
+   *  the header, not in a footer button under the content. */
   HeaderAction?: (props: { card: HomeCard }) => ReactElement | null;
 }
 
-/** A row: the label, and optionally what it is, in the app's voice. */
+/**
+ * A row: the label, and optionally what it is, in the app's voice.
+ *
+ * Not a ghost button: that variant carries a permanent fill, so a column of rows
+ * read as a column of hovered boxes (owner, 2026-12-02). The wash is the row's
+ * own, on `:hover` only. The label is the button and the row is the band.
+ */
 function Row({
   label,
   note,
   onClick,
   testId,
-  icon,
+  leading,
 }: {
   label: string;
   note?: string;
   onClick?: () => void;
   testId?: string;
-  icon?: ReactElement;
+  leading?: ReactNode;
 }) {
   return (
-    <Button
-      variant="ghost"
-      onClick={onClick}
-      disabled={onClick === undefined}
-      data-testid={testId}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: "var(--space-2)",
-        width: "100%",
-        // A row is a hit target, not a paragraph: the vertical padding is the
-        // touch floor's share, and the row list owns the gap between rows.
-        padding: "var(--space-1) 0",
-        textAlign: "start",
-        fontSize: "var(--text-sm)",
-        cursor: onClick === undefined ? "default" : "pointer",
-      }}
-    >
-      <span style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", minWidth: 0 }}>
-        {icon}
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
-      </span>
-      {note !== undefined && (
-        <span style={{ flexShrink: 0, color: "var(--fg-3)", fontSize: "var(--text-xs)" }}>{note}</span>
+    <div className="myne-home__row" data-clickable={onClick === undefined ? undefined : "true"}>
+      {leading}
+      {onClick === undefined ? (
+        <span className="myne-home__row-label">{label}</span>
+      ) : (
+        <button
+          type="button"
+          className="myne-home__row-label"
+          onClick={onClick}
+          data-testid={testId}
+        >
+          {label}
+        </button>
       )}
-    </Button>
+      {note !== undefined && <span className="myne-home__note">{note}</span>}
+    </div>
+  );
+}
+
+/**
+ * One task: a box you can tick, the sentence, and when it is due. The box is what
+ * makes it a task list; it writes through the same toggle the Tasks screen uses.
+ */
+function TaskRow({ task }: { task: VaultTask }) {
+  const ws = useWorkspace();
+  const text = task.lineIndex === null ? (task.noteTitle ?? "") : displayTaskText(task.rawLine);
+  return (
+    <div
+      className="myne-home__row"
+      data-clickable="true"
+      data-done={task.completed ? "true" : undefined}
+      data-testid={`home.card.task.${task.noteId}.${task.lineIndex ?? "note"}`}
+    >
+      <Checkbox
+        checked={task.completed}
+        onChange={() => void toggleTaskSwallowingRefusal(task, ws.flushAll)}
+        ariaLabel={text}
+      />
+      <button type="button" className="myne-home__row-label" onClick={() => ws.openInFocused(task.noteId)}>
+        {text}
+      </button>
+      {task.due !== undefined && <span className="myne-home__note">{task.due}</span>}
+    </div>
   );
 }
 
@@ -115,6 +143,11 @@ function Empty({ text }: { text: string }) {
   return (
     <div style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)", lineHeight: 1.5 }}>{text}</div>
   );
+}
+
+/** Rows are on their way: draw their shape rather than an "empty" that lies. */
+function RowsSkeleton({ lines }: { lines: number }) {
+  return <Skeleton lines={lines} testId="home.card.loading" />;
 }
 
 /** A number and its noun: the shape most of the state widgets reduce to. */
@@ -150,9 +183,11 @@ function formatBytes(bytes: number): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
 
-/** Titles from the sidebar's resolver cache, the same source a tab label uses. */
-function useTitles(): ReadonlyMap<string, string> {
+/** Titles, the live note count and whether the cache answered: an empty title map
+ *  is not an unloaded one, because untitled notes carry no `title:`. */
+function useTitles(): { titles: ReadonlyMap<string, string>; notes: number; ready: boolean } {
   const ctx = useSelectedNoteOptional();
+  const { prefs } = usePrefs();
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
     if (ctx === null) return;
@@ -162,16 +197,17 @@ function useTitles(): ReadonlyMap<string, string> {
     }
     setTitles(next);
   }, [ctx]);
-  return titles;
+  // The live working set, not the title map: trashed, archived and template rows
+  // are not note counts.
+  const notes = ctx === null ? 0 : liveCache(ctx.cache, prefs.archived_folders ?? []).size;
+  // No context at all (a story host, a plain surface) is ready: it will never fill.
+  return { titles, notes, ready: ctx === null || ctx.cache.size > 0 };
 }
 
 /**
- * A read that ends in an answer, a refusal, or nothing yet.
- *
- * "Not read yet", "nothing there" and "the vault would not tell us" are three
- * facts, and rendering the third as the second states something the host
- * declined to establish: a membership-bearing vault refuses the unused list
- * outright, and a board showing "0 files" for that is wrong rather than empty.
+ * A read that ends in an answer, a refusal, or nothing yet. "Nothing there" and
+ * "the vault would not tell us" are different facts: a membership-bearing vault
+ * refuses the unused list outright, and "0 files" would state what it declined.
  */
 type CatalogRead =
   | { kind: "loading" }
@@ -211,7 +247,9 @@ function CatalogBody({
   children: (rows: readonly CatalogEntry[]) => ReactElement;
 }) {
   const { t } = useTranslation();
-  if (read.kind === "loading") return <Empty text={t("notes.home.cards.loading")} />;
+  // A skeleton rather than the word "Loading": the rows arrive into an outline
+  // instead of pushing the widgets below them down the page.
+  if (read.kind === "loading") return <RowsSkeleton lines={3} />;
   // A membership-bearing or `NTV6` vault refuses these reads by design, and
   // "nothing here" is then a claim the host declined to make.
   if (read.kind === "refused") return <Empty text={t("notes.home.cards.unavailable")} />;
@@ -221,16 +259,11 @@ function CatalogBody({
 // ── Capture ─────────────────────────────────────────────────────────────────
 
 /**
- * The chat bar: type a line, press Enter, land in the conversation.
+ * The chat bar as the centred composer (owner, 2026-12-02): widest field in the
+ * widget, Enter sends, past conversations as plain rows underneath.
  *
- * **A bar, not a card**: one line, a leading glyph, a trailing action, Enter to
- * submit, and the recent conversations as a flat list underneath. That is the
- * shape every command surface converges on, and the difference from a chat bubble
- * is height and placement, not decoration.
- *
- * It seeds the composer instead of sending: the composer owns the consent gates
- * (which provider, which scope, what leaves the device), and a home widget that
- * sent on its own would be a second path around them.
+ * It seeds the composer rather than sending: the composer owns the consent gates,
+ * and a widget that sent on its own would be a second path around them.
  */
 function StartChatBody({ card }: { card: HomeCard }) {
   void card;
@@ -269,14 +302,14 @@ function StartChatBody({ card }: { card: HomeCard }) {
   return (
     <>
       <form
+        className="myne-home__composer"
         onSubmit={(event) => {
           event.preventDefault();
           start();
         }}
-        style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}
       >
-        <span style={{ display: "flex", alignItems: "center", flex: 1, minWidth: 0, gap: "var(--space-2)" }}>
-          <span style={{ display: "flex", color: "var(--fg-3)" }}>
+        <span className="myne-home__composer-field">
+          <span style={{ display: "flex", color: "var(--fg-3)", flexShrink: 0 }}>
             <Icon name="bot" size={16} />
           </span>
           <Input
@@ -287,19 +320,30 @@ function StartChatBody({ card }: { card: HomeCard }) {
             data-testid="home.card.start-chat.input"
             style={{ flex: 1, minWidth: 0, border: "none", background: "transparent" }}
           />
+          {/* A glyph, quiet until there is something to send. */}
+          <button
+            type="submit"
+            className="myne-home__send"
+            data-ready={text.trim() === "" ? undefined : "true"}
+            disabled={text.trim() === ""}
+            aria-label={t("notes.home.cards.startChatGo")}
+            data-testid="home.card.start-chat.go"
+          >
+            <Icon name="arrow-right" size={15} />
+          </button>
         </span>
-        <Button
-          type="submit"
-          variant="secondary"
-          data-testid="home.card.start-chat.go"
-          disabled={text.trim() === "" && recent !== null && recent.length === 0}
-        >
-          {t("notes.home.cards.startChatGo")}
-        </Button>
       </form>
-      {recent === null ? null : recent.length === 0 ? null : (
-        <div style={{ marginTop: "var(--space-1)" }}>
-          <div style={{ fontSize: "var(--text-xs)", color: "var(--fg-3)", marginBottom: "var(--space-1)" }}>
+      {recent === null ? (
+        <RowsSkeleton lines={2} />
+      ) : recent.length === 0 ? null : (
+        <div style={{ marginTop: "var(--space-2)" }}>
+          <div
+            style={{
+              fontSize: "var(--text-xs)",
+              color: "var(--fg-3)",
+              marginBottom: "var(--space-1)",
+            }}
+          >
             {t("notes.home.cards.recentChats")}
           </div>
           {recent.map((row) => (
@@ -317,9 +361,10 @@ function StartChatBody({ card }: { card: HomeCard }) {
   );
 }
 
-/** "today" / "yesterday" / a date, from a Unix-seconds stamp. */
-function relativeDay(seconds: number, t: (key: string) => string): string {
-  const then = new Date(seconds * 1000);
+/** "today" / "yesterday" / a date. The stamp is Unix MILLISECONDS
+ *  (`now_unix_millis`); scaling it again dated every row in the year 58868. */
+function relativeDay(millis: number, t: (key: string) => string): string {
+  const then = new Date(millis);
   const now = new Date();
   const day = 24 * 60 * 60 * 1000;
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -362,8 +407,13 @@ function QuickCaptureBody({ card }: { card: HomeCard }) {
         event.preventDefault();
         capture();
       }}
-      style={{ display: "flex", gap: "var(--space-2)", alignItems: "center" }}
+      className="myne-home__field"
     >
+      {/* A line on the page: glyph, field, Enter. The "Capture" button said what
+          the placeholder already says. */}
+      <span style={{ display: "flex", color: "var(--fg-3)", flexShrink: 0 }}>
+        <Icon name="plus" size={14} />
+      </span>
       <Input
         value={text}
         onChange={(event) => setText(event.target.value)}
@@ -372,20 +422,14 @@ function QuickCaptureBody({ card }: { card: HomeCard }) {
         data-testid="home.card.quick-capture.input"
         style={{ flex: 1, minWidth: 0, border: "none", background: "transparent" }}
       />
-      <Button type="submit" variant="secondary" disabled={busy || text.trim() === ""}>
-        {t("notes.home.cards.quickCaptureGo")}
-      </Button>
     </form>
   );
 }
 
 /**
- * The markdown block: a line, a quote, a reminder.
- *
- * **Plain text with a quote treatment, not a note editor.** The content lives in
- * the card's own `options.markdown` (encrypted, synced, bounded at 1 KiB), which
- * is what makes a home block editable without a second write path into the vault:
- * nothing here can corrupt a note, and nothing here appears in the note tree.
+ * The markdown block: a line, a quote, a reminder. Plain text in the card's own
+ * `options.markdown` (encrypted, synced, bounded at 1 KiB), so a block is editable
+ * without a second write path into the vault.
  */
 function MarkdownBody({ card }: { card: HomeCard }) {
   const { t } = useTranslation();
@@ -394,10 +438,8 @@ function MarkdownBody({ card }: { card: HomeCard }) {
   const [draft, setDraft] = useState(stored);
   const [editing, setEditing] = useState(false);
 
-  // The value this card has dispatched and not yet seen come back. While it is
-  // set, `stored` describes an OLDER write (a save's reload can land after the
-  // next draft was typed, or never land at all when the write is refused), so
-  // adopting it would put older text in the textarea.
+  // The value dispatched and not yet echoed back: while it is set, `stored` is an
+  // OLDER write, so adopting it would put older text in the textarea.
   const awaiting = useRef<string | null>(null);
 
   const dispatch = useCallback(
@@ -438,10 +480,8 @@ function MarkdownBody({ card }: { card: HomeCard }) {
     dispatch(draft);
   }, [dispatch, draft, overLimit, stored]);
 
-  // **Saved while typing, not only on blur.** The leaving paths drop the slot
-  // BEFORE the surface unmounts, so a write started from the cleanup is refused
-  // and a removed focused element emits no `blur` anyway: a short debounce is what
-  // makes the text durable while the session is open.
+  // Saved while typing, not only on blur: the leaving paths drop the slot before
+  // the surface unmounts, so a cleanup-started write is refused.
   useEffect(() => {
     if (!editing || draft.normalize("NFC") === stored || overLimit) return;
     const timer = setTimeout(() => dispatch(draft), 500);
@@ -454,31 +494,15 @@ function MarkdownBody({ card }: { card: HomeCard }) {
 
   if (!editing) {
     return (
-      <Button
-        variant="ghost"
+      <button
+        type="button"
+        className="myne-home__quote"
+        data-empty={stored === "" ? "true" : undefined}
         onClick={() => setEditing(true)}
         data-testid="home.card.markdown.view"
-        style={{
-          display: "block",
-          width: "100%",
-          textAlign: "start",
-          padding: 0,
-          cursor: "text",
-          borderInlineStart: stored === "" ? "none" : "2px solid var(--line-2)",
-          paddingInlineStart: stored === "" ? 0 : "var(--space-3)",
-          fontFamily: "var(--font-serif, var(--font-sans))",
-          fontSize: "var(--text-lg)",
-          lineHeight: 1.5,
-          color: stored === "" ? "var(--fg-3)" : "var(--fg-1)",
-          whiteSpace: "pre-wrap",
-        }}
       >
-        {stored === "" ? (
-          <span style={{ color: "var(--fg-3)" }}>{t("notes.home.cards.markdownPlaceholder")}</span>
-        ) : (
-          stored
-        )}
-      </Button>
+        {stored === "" ? t("notes.home.cards.markdownPlaceholder") : stored}
+      </button>
     );
   }
 
@@ -489,23 +513,13 @@ function MarkdownBody({ card }: { card: HomeCard }) {
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         autoFocus
+        rows={Math.max(1, draft.split("\n").length)}
         placeholder={t("notes.home.cards.markdownPlaceholder")}
         aria-label={t("notes.home.cards.markdown")}
         aria-describedby={overLimit ? "home.card.markdown.limit" : undefined}
         data-testid="home.card.markdown.input"
-        style={{
-          width: "100%",
-          minHeight: 72,
-          resize: "vertical",
-          border: `1px solid ${overLimit ? "var(--danger-1, var(--accent))" : "var(--line-1)"}`,
-          borderRadius: "var(--radius-1)",
-          background: "var(--bg-1)",
-          color: "var(--fg-1)",
-          fontFamily: "var(--font-serif, var(--font-sans))",
-          fontSize: "var(--text-md)",
-          lineHeight: 1.6,
-          padding: "var(--space-2)",
-        }}
+        data-over-limit={overLimit ? "true" : undefined}
+        className="myne-home__quote-input"
       />
       {overLimit && (
         <div
@@ -543,7 +557,10 @@ function TemplatesBody({ card }: { card: HomeCard }) {
 function NoteRows({ ids }: { ids: readonly string[] }) {
   const { t } = useTranslation();
   const ws = useWorkspace();
-  const titles = useTitles();
+  const { titles, ready } = useTitles();
+  // Titles resolve a tick after mount; drawing "Untitled" first is a pop-in, and
+  // the outline keeps the rows from changing height when the names land.
+  if (!ready) return <RowsSkeleton lines={Math.min(ids.length, MAX_ROWS)} />;
   return (
     <>
       {ids.map((id) => (
@@ -626,11 +643,37 @@ function FolderRows({ rows }: { rows: readonly CatalogEntry[] }) {
 function GraphBody({ card }: { card: HomeCard }) {
   void card;
   const { t } = useTranslation();
-  const titles = useTitles();
+  const ws = useWorkspace();
+  const stage = useGraphStage();
+  if (stage === null) {
+    return <Skeleton style={{ height: 220 }} testId="home.card.graph.loading" />;
+  }
+  const notes = stage.model.nodes.filter((node) => node.kind !== "tag").length;
+  if (notes === 0) return <Empty text={t("notes.home.cards.graphHint")} />;
   return (
     <>
-      <Stat value={String(titles.size)} label={t("notes.home.cards.notesShort")} />
-      <Empty text={t("notes.home.cards.graphHint")} />
+      {/* The graph pane's own renderer, at board size, with the pane's colours. A
+          click opens the pane, where the camera and the filters live. */}
+      <div className="myne-home__graph">
+        <Suspense fallback={<Skeleton style={{ height: 220 }} />}>
+          <GraphCanvas
+            model={stage.model}
+            nodeColors={stage.colors}
+            ariaLabel={t("notes.home.cards.graphLabel", { count: notes })}
+            onNodeClick={() => ws.openGraph()}
+            nodeSize={ws.graphSettings.nodeSize}
+            nodeSizeStrength={ws.graphSettings.nodeSizeStrength}
+            lineThickness={ws.graphSettings.lineThickness}
+            forceCenterStrength={ws.graphSettings.forceCenterStrength}
+            forceRepelStrength={ws.graphSettings.forceRepelStrength}
+            forceLinkStrength={ws.graphSettings.forceLinkStrength}
+            forceLinkDistance={ws.graphSettings.forceLinkDistance}
+          />
+        </Suspense>
+      </div>
+      <div style={{ fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>
+        {t("notes.home.cards.graphCount", { count: notes })}
+      </div>
     </>
   );
 }
@@ -640,19 +683,13 @@ function GraphBody({ card }: { card: HomeCard }) {
 function TodaysTasksBody({ card }: { card: HomeCard }) {
   void card;
   const { t } = useTranslation();
-  const ws = useWorkspace();
   const tasks = useLiveVaultTasks();
   const open = tasks.filter((task) => !task.completed);
   if (open.length === 0) return <Empty text={t("notes.home.cards.todaysTasksEmpty")} />;
   return (
     <>
       {open.slice(0, MAX_ROWS).map((task) => (
-        <Row
-          key={`${task.noteId}:${task.lineIndex ?? "note"}`}
-          label={task.rawLine.replace(/^[-*]\s*\[.\]\s*/, "").slice(0, 80)}
-          note={task.due ?? task.noteTitle ?? undefined}
-          onClick={() => ws.openInFocused(task.noteId)}
-        />
+        <TaskRow key={`${task.noteId}:${task.lineIndex ?? "note"}`} task={task} />
       ))}
     </>
   );
@@ -662,11 +699,12 @@ function CalendarAgendaBody({ card }: { card: HomeCard }) {
   void card;
   const { t } = useTranslation();
   const ws = useWorkspace();
-  const titles = useTitles();
-  // An occurrence carries the note it belongs to and when it starts, not a title:
-  // the title lives in the cache, the same place a tab label reads it.
+  const { titles, ready } = useTitles();
+  // An occurrence carries its note and start, not a title: titles live in the
+  // cache, the same place a tab label reads them.
   const events = useLiveCalendarEvents(7).slice(0, MAX_ROWS);
   if (events.length === 0) return <Empty text={t("notes.home.cards.calendarAgendaEmpty")} />;
+  if (!ready) return <RowsSkeleton lines={events.length} />;
   return (
     <>
       {events.map((event) => (
@@ -692,64 +730,54 @@ function FileThumbnails({ rows }: { rows: readonly CatalogEntry[] }) {
   const { t } = useTranslation();
   const ws = useWorkspace();
   if (rows.length === 0) return <Empty text={t("notes.home.cards.recentFilesEmpty")} />;
-  const newest = [...rows].sort((a, b) => b.created_at - a.created_at).slice(0, 6);
+  // Images first, then the rest: a board of previews is read by looking, and a
+  // pdf or a zip crowds out the pictures it sits beside.
+  const newest = [...rows]
+    .sort((a, b) => {
+      const image = Number(b.content_type.startsWith("image/")) - Number(a.content_type.startsWith("image/"));
+      return image !== 0 ? image : b.created_at - a.created_at;
+    })
+    .slice(0, 6);
   return (
-    <div
-      data-testid="home.card.files-preview.grid"
-      style={{
-        display: "grid",
-        // A thumbnail is a fixed square, so `auto-fill` is the honest column rule:
-        // the widget widens by gaining a column, never by stretching one image.
-        gridTemplateColumns: "repeat(auto-fill, 64px)",
-        gap: "var(--space-2)",
-      }}
-    >
-      {newest.map((row) => (
-        <Button
-          key={row.id}
-          variant="ghost"
-          onClick={() => ws.openAttachments()}
-          title={row.filename}
+    <div data-testid="home.card.files-preview.grid" className="myne-home__files">
+      {newest.map((row) => {
+        const kind = kindOf(row.content_type);
+        const previewable = kind === "image" || kind === "pdf";
+        return (
+        <Tooltip key={row.id} label={row.filename}>
+        <button
+          type="button"
+          className="myne-home__file"
+          // Clicking a picture opens THE PICTURE: the library is where a file
+          // lives, not what a person asked for when they pointed at it (owner,
+          // 2026-12-02). A type with no viewer falls back to the library, which is
+          // the only place it can be acted on.
+          onClick={() =>
+            previewable
+              ? showAttachmentLightbox({
+                  url: attachmentUrl(row.id),
+                  alt: row.filename,
+                  kind: kind === "pdf" ? "pdf" : "image",
+                  id: row.id,
+                })
+              : ws.openAttachments()
+          }
           aria-label={row.filename}
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "var(--space-1)",
-            width: 64,
-            padding: 0,
-            cursor: "pointer",
-          }}
         >
-          <span
-            style={{
-              width: 64,
-              height: 64,
-              overflow: "hidden",
-              borderRadius: "var(--radius-1)",
-              border: "1px solid var(--line-1)",
-              background: "var(--bg-2)",
-            }}
-          >
-            <AttachmentThumbnail
-              id={row.id}
-              contentType={row.content_type}
-              filename={row.filename}
-              size={64}
-            />
-          </span>
-          <span
-            style={{
-              fontSize: "var(--text-xs)",
-              color: "var(--fg-3)",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {row.filename}
-          </span>
-        </Button>
-      ))}
+          {/* `cover`: the picture fills the square, and the name rides on it on
+              hover rather than in a caption that wraps through the next tile. */}
+          <AttachmentThumbnail
+            id={row.id}
+            contentType={row.content_type}
+            filename={row.filename}
+            size={72}
+            fit="cover"
+          />
+          <span className="myne-home__file-name">{row.filename}</span>
+        </button>
+        </Tooltip>
+        );
+      })}
     </div>
   );
 }
@@ -784,11 +812,26 @@ function WritingStatsBody({ card }: { card: HomeCard }) {
   void card;
   const { t } = useTranslation();
   const { prefs } = usePrefs();
-  const titles = useTitles();
+  const { notes } = useTitles();
+  // No skeleton gate: an empty vault is also a vault with no notes.
+  return (
+    <Metric
+      value={String(notes)}
+      unit={t("notes.home.cards.notesShort")}
+      note={t("notes.home.cards.statFavorites", { count: prefs.favorites.length })}
+    />
+  );
+}
+
+/** One number read at a glance: figure, unit, and a second fact under it. */
+function Metric({ value, unit, note }: { value: string; unit?: string; note?: string }) {
   return (
     <>
-      <Stat value={String(titles.size)} label={t("notes.home.cards.notesShort")} />
-      <Stat value={String(prefs.favorites.length)} label={t("notes.home.cards.favoritesShort")} />
+      <div className="myne-home__metric">
+        <span className="myne-home__metric-value">{value}</span>
+        {unit !== undefined && <span className="myne-home__metric-unit">{unit}</span>}
+      </div>
+      {note !== undefined && <div className="myne-home__metric-note">{note}</div>}
     </>
   );
 }
@@ -800,15 +843,15 @@ function StorageBody({ card }: { card: HomeCard }) {
 
 function Storage({ rows }: { rows: readonly CatalogEntry[] }) {
   const { t } = useTranslation();
-  // The catalog's `size` is what the vault carries, which is the only storage
-  // figure this surface can state without asking the filesystem a question it
-  // does not own.
+  // The catalog's `size` is what the vault carries: the only storage figure this
+  // surface can state without asking the filesystem what it does not own.
   const bytes = rows.reduce((sum, row) => sum + (row.size ?? 0), 0);
   return (
-    <>
-      <Stat value={formatBytes(bytes)} label={t("notes.home.cards.filesShort")} />
-      <Empty text={t("notes.home.cards.storageHint", { count: rows.length })} />
-    </>
+    <Metric
+      value={formatBytes(bytes)}
+      unit={t("notes.home.cards.filesShort")}
+      note={t("notes.home.cards.fileCount", { count: rows.length })}
+    />
   );
 }
 
@@ -816,41 +859,37 @@ function SyncStatusBody({ card }: { card: HomeCard }) {
   void card;
   const { t } = useTranslation();
   const { status, syncNow, busy } = useSyncStatus();
-  // One mapping for every client: the sentence a home widget shows is the same
-  // one the sync panel shows (myne-md/myne#1027).
-  // `status` is null until the first read resolves, and a story host that never
-  // answers leaves it undefined: the shared mapping takes null, so normalise
-  // rather than letting a missing field crash the widget.
-  // A status SHAPE this build does not know (a newer host, or a host that answers
-  // with nothing) leaves the shared mapping with no arm to take and no view to
-  // return, and a card that crashes the board over that is worse than one that
-  // says nothing. Normalised here rather than in the mapping, because every other
-  // consumer renders the mapping's own answer and this one has to survive a host.
+  // One mapping for every client: the sentence the sync panel shows (#1027). A
+  // missing or unknown status is normalised to null: a widget that crashes the
+  // board over a shape it does not know is worse than one that says nothing.
   const view = syncStatusView(status ?? null, t) ?? null;
+  if (view === null) return <Empty text={t("notes.home.cards.syncStatusHint")} />;
   return (
-    <>
-      {view === null ? (
-        <Empty text={t("notes.home.cards.syncStatusHint")} />
-      ) : (
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-        <span
-          style={{
-            width: 8,
-            height: 8,
-            borderRadius: "50%",
-            background: view.dotColor,
-            flexShrink: 0,
-          }}
-        />
-        <span style={{ fontSize: "var(--text-sm)", color: "var(--fg-1)" }}>{view.label}</span>
-      </div>
-      )}
-      {view !== null && view.syncNowUseful && (
-        <Button variant="ghost" disabled={busy} onClick={() => void syncNow()}>
+    <div className="myne-home__row" data-clickable="true">
+      <span
+        style={{
+          width: 8,
+          height: 8,
+          borderRadius: "50%",
+          background: view.dotColor,
+          flexShrink: 0,
+        }}
+      />
+      <span className="myne-home__row-label">{view.label}</span>
+      {view.syncNowUseful && (
+        // Revealed by the row's hover, so the resting state is one fact rather
+        // than a fact and a button competing for the same line.
+        <button
+          type="button"
+          className="myne-home__row-action"
+          onClick={() => void syncNow()}
+          disabled={busy}
+          data-testid="home.card.sync-status.now"
+        >
           {t("notes.home.cards.syncNow")}
-        </Button>
+        </button>
       )}
-    </>
+    </div>
   );
 }
 
@@ -928,7 +967,9 @@ function CardHeaderAction({ card }: { card: HomeCard }) {
 
 /** The renderer for a card kind, or `undefined` for a kind this build cannot draw. */
 export const HOME_CARD_DEFS: Readonly<Record<string, HomeCardDef>> = {
-  "start-chat": { Body: StartChatBody, HeaderAction: CardHeaderAction },
+  // No header action on the chat widget: the composer sends to the agent, and a
+  // chevron beside it repeated that (owner, 2026-12-02).
+  "start-chat": { Body: StartChatBody },
   "quick-capture": { Body: QuickCaptureBody },
   markdown: { Body: MarkdownBody },
   templates: { Body: TemplatesBody },

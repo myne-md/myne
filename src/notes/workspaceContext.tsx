@@ -188,8 +188,8 @@ export type WorkspaceApi = {
   // ── empty "new tab" chooser ────────────────────────────────────
   /** The pane currently showing the empty new-tab chooser, or `null`. */
   pendingNewTabPaneId: PaneId | null;
-  /** Open an empty "new tab" (chooser) in `paneId` and focus it. */
-  beginNewTab: (paneId: PaneId) => void;
+  /** The chooser, or `item` in a new tab when the caller knows what belongs there. */
+  beginNewTab: (paneId: PaneId, item?: WorkspaceItem) => void;
   /** Dismiss the empty new-tab chooser. */
   cancelNewTab: () => void;
 
@@ -642,8 +642,13 @@ export function WorkspaceProvider({
   );
   // Begin an empty "new tab" in `paneId` (focuses it + shows the chooser).
   const beginNewTab = useCallback(
-    (paneId: PaneId) => {
+    (paneId: PaneId, item?: WorkspaceItem) => {
       setState((s) => setFocusedPane(s, paneId));
+      if (item !== undefined) {
+        setPending(null);
+        setState((s) => openInNewTab(s, item));
+        return;
+      }
       setPending(paneId);
     },
     [setPending],

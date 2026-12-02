@@ -2,14 +2,10 @@
 //
 // ── Why an operations module ────────────────────────────────────────────────
 // The surface, the card headers and the widget bodies all edit the SAME arranged
-// list (reorder, resize, remove, add, and a widget writing back its own text).
-// Every one of those is "replace the whole array and write it", so the shape is
-// the same five times over, and a widget that wrote its own array would be a
-// second writer racing the surface's.
-//
-// So: the surface owns the array and hands down `patch`; the widgets call it.
-// The pure functions below are what `patch` is built from, which is also what
-// makes them testable without a React tree.
+// list, always as "replace the whole array and write it": a widget that wrote its
+// own array would be a second writer racing the surface's. So the surface owns the
+// array and hands down `patch`, and the pure functions below are what `patch` is
+// built from, which is also what makes them testable without a React tree.
 
 import type { HomeCard } from "../../lib/prefs";
 import { homeCardSpec, minSpanOf, newHomeCard } from "./homeCards";
@@ -34,8 +30,12 @@ export function resizeCard(cards: readonly HomeCard[], id: string, span: number)
   });
 }
 
-/** Put a card back at `index`, clamped to the list's own bounds (the undo path). */
+/** Put a card back at `index`, clamped to the list's own bounds (the undo path). A
+ *  card already carrying that id is REPLACED: a reset can re-establish the id while
+ *  the undo lives, and two rows with one id is a card every edit acts on twice. */
 export function insertCard(cards: readonly HomeCard[], card: HomeCard, index: number): HomeCard[] {
+  const existing = cards.findIndex((candidate) => candidate.id === card.id);
+  if (existing >= 0) return cards.map((candidate) => (candidate.id === card.id ? card : candidate));
   const at = Math.max(0, Math.min(index, cards.length));
   return [...cards.slice(0, at), card, ...cards.slice(at)];
 }

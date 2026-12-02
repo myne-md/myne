@@ -26,6 +26,7 @@
 
 import { clearTagTreeCache, forgetVaultIndicesNotes } from "./vaultIndices";
 import { forgetFolderPaths } from "./listFolderPaths";
+import { forgetHomeGraphStages } from "./home/graphPreview";
 
 /** Drop every note-metadata memo. Idempotent, never throws, and safe to call on
  *  a vault that was never unlocked. */
@@ -33,4 +34,7 @@ export function clearVaultMetadataMemos(): void {
   forgetVaultIndicesNotes();
   forgetFolderPaths();
   clearTagTreeCache();
+  // The home board's graph: a full model, so it carries every note title, folder
+  // and tag name the vault has.
+  forgetHomeGraphStages();
 }

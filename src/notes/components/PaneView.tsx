@@ -100,6 +100,7 @@ import { dispatchNoteRemoved, isRemovedFromLiveTree } from "../noteRemoved";
 import { computeDocStats, statsOfPlain, type DocStats } from "../documentStats";
 import { refreshThenOpen } from "../openFreshNote";
 import {
+  homeItem,
   itemKey,
   parseItemKey,
   type LeafPane,
@@ -2245,16 +2246,8 @@ export function PaneView({
         ),
       };
     }
-    // The template library (myne-md/myne#779). Gutters STAY: unlike the graph
-    // and the attachment grid, this is a text list, and a text list 8px from
-    // the edge of a full-width pane is the compact this product says it is not.
-    if (isHome) {
-      return {
-        fill: true,
-        gutters: true,
-        el: <HomeSurface />,
-      };
-    }
+    // Home: no gutters - it is its own scroll container and carries its own margin.
+    if (isHome) return { fill: true, gutters: false, el: <HomeSurface /> };
     if (isTemplates) {
       return {
         fill: true,
@@ -2727,7 +2720,10 @@ export function PaneView({
         pendingNewTab={pendingNewTab}
         onActivate={(key) => ws.activateItemInPane(leaf.id, parseItemKey(key))}
         onClose={(key) => ws.closeItemInPane(leaf.id, parseItemKey(key))}
-        onNewTab={() => ws.beginNewTab(leaf.id)}
+        onNewTab={() =>
+          // With "Use Home as the new tab" on, "+" opens the board, not the chooser.
+          ws.beginNewTab(leaf.id, prefs.home_open_on_start ? homeItem() : undefined)
+        }
         onCloseNewTab={leaf.tabs.length > 0 ? clearPending : undefined}
         onMoveTab={(_fromPaneId, key, toIndex) =>
           ws.dropItemOnPane(leaf.id, parseItemKey(key), toIndex)

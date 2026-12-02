@@ -15,6 +15,11 @@ export type RibbonCommandHandlers = {
   /** Open Settings on the Appearance panel, where the rail roster lives
    *  (myne-md/myne#699). The rail's right-click menu calls this. */
   customizeRibbon?: () => void;
+  /** Open Settings on the appearance panel AT the home surface's one setting,
+   *  "open this on start". The home board's own menu calls this: the switch left
+   *  the board in #1074, so the surface can only point at it (owner,
+   *  2026-12-02: "+ basınca hala home açılmıyor, nereden gideceğim?"). */
+  openHomeStart?: () => void;
 };
 
 export const ribbonCommands: RibbonCommandHandlers = {};

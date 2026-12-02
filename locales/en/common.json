@@ -4156,8 +4156,14 @@
     },
     "home": {
       "arrange": "Arrange",
-      "emptyBody": "Cards for recent notes, today's tasks and the files you keep reaching for land here. Nothing is arranged yet.",
+      "emptyBody": "Widgets for recent notes, today's tasks and the files you keep reaching for land here. Nothing is arranged yet.",
       "emptyTitle": "Your home surface",
+      "emptyHint": "Right-click anywhere on the page to add a widget.",
+      "pageMenu": "Home options",
+      "addWidget": "Add a widget",
+      "openSettings": "Open this on start…",
+      "resetBoard": "Reset this board",
+      "resetDone": "Board reset",
       "spanWide": "Wide",
       "removeCard": "Remove {{name}}",
       "a11y": {
@@ -4169,7 +4175,6 @@
       },
       "spanNarrow": "Narrow",
       "arrangeTitle": "Arrange your home",
-      "onStartHint": "Open this home surface on start, on this device only.",
       "groups": {
         "capture": "Write",
         "navigate": "Find",
@@ -4240,6 +4245,7 @@
         "todaysTasksEmpty": "Nothing is due today.",
         "openAgent": "Open the agent",
         "graphCount": "{{count}} notes in the graph",
+        "graphLabel": "Your vault's link graph, {{count}} notes",
         "pending": "Not available yet.",
         "unavailable": "This vault did not answer. Nothing is known about it here.",
         "favoritesShort": "starred",
@@ -4272,7 +4278,8 @@
         "startChatHint": "A line you type here opens a conversation with it already written.",
         "manageViews": "Manage views"
       },
-      "onStart": "When the app opens",
+      "onStart": "New tabs open Home",
+      "onStartHint": "Also opens at start. This device only.",
       "title": "Home"
     },
     "graph": {
