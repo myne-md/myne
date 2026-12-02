@@ -379,6 +379,24 @@ export async function vaultIndicesCalendarRange(
   );
 }
 
+/**
+ * The calendar's SERIES read (myne-md/myne#104): one row per event note, with the
+ * note's own `start`, `end`, `repeat`, `skip`, `uid` and `calendar`.
+ *
+ * The export's read, because a file records a series once and every row the windowed
+ * read returns for one is projected. Nothing expands a rule, so there is no `bounded`
+ * flag: the row count is the number of event notes.
+ */
+export async function vaultIndicesCalendarSeries(
+  windowStart: string,
+  windowEnd: string,
+): Promise<CalendarRange> {
+  return await invoke<CalendarRange>(
+    "plugin:vault-indices|vault_indices_calendar_series",
+    { windowStart, windowEnd },
+  );
+}
+
 export async function vaultIndicesOrphans(): Promise<string[]> {
   return await invoke<string[]>("plugin:vault-indices|vault_indices_orphans");
 }
