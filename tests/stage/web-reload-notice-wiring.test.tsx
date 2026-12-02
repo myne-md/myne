@@ -52,13 +52,14 @@ vi.mock("../../src/screens/Editor", () => ({
 import App from "../../src/App";
 
 /** One healthy vault with its slot unlocked, so boot routes to `editor`. */
+let locked = false;
 function wire(): void {
   invokeMock.mockImplementation(async (cmd) => {
     switch (cmd) {
       case "plugin:vault-unlock|vault_list":
         return [{ id: "v1", status: { kind: "Exists" } }];
       case "plugin:vault-unlock|vault_slot_kind":
-        return "Unlocked";
+        return locked ? "Locked" : "Unlocked";
       case "plugin:prefs|prefs_read":
         return {};
       case "plugin:sync|sync_person_status":
@@ -85,6 +86,7 @@ async function settle(): Promise<void> {
 
 beforeEach(() => {
   caps.absent = ["personCredentialPersisted"];
+  locked = false;
   wire();
   try {
     window.localStorage.clear();
@@ -111,6 +113,17 @@ describe("the reload notice, wired through App", () => {
     render(<App />);
     await settle();
     expect(screen.getByTestId("stub.editor")).toBeTruthy();
+    expect(screen.queryByTestId("web.reload-notice")).toBeNull();
+  });
+
+  it("is absent before the vault is unlocked, where there is no vault to reload into", async () => {
+    // A reload lands on `unlock`, so the notice belongs to the editor stage only:
+    // said pre-unlock it would name a vault that is not open and be dismissed
+    // before the user ever saw it in one (myne-md/myne#97 review).
+    locked = true;
+    render(<App />);
+    await settle();
+    expect(screen.getByTestId("unlock.form")).toBeTruthy();
     expect(screen.queryByTestId("web.reload-notice")).toBeNull();
   });
 });

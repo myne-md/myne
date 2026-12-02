@@ -1056,11 +1056,14 @@ function App() {
           thing that rendered it was its own test, so the fact it exists to state
           was never shown by any build. Gated on the capability rather than on a
           platform probe, because the seam's rule is that every surface consults
-          `has()` and none re-derives the answer. Mounted without a stage
-          predicate on purpose: the moment to say it is while the user is IN the
-          vault and before they reload, which is the opposite of a pre-unlock
-          screen. */}
-      {!has("personCredentialPersisted") && <WebReloadNotice />}
+          `has()` and none re-derives the answer. Editor stage only: the moment to
+          say it is while the user is IN the vault and before they reload, and a
+          reload lands on `unlock`, so on a pre-unlock stage it would speak of a
+          vault that is not open and be dismissed before the user ever saw it in
+          one. */}
+      {stage.name === "editor" && !has("personCredentialPersisted") && (
+        <WebReloadNotice />
+      )}
       {/* Skip to content (myne#728, WCAG 2.4.1). SECOND, deliberately: the
           capture escape above keeps the first slot because on Windows that
           window can be a black rectangle whose only way out is that control.
