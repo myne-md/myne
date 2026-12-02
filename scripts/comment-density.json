@@ -509,7 +509,7 @@
     "mobile/src-tauri/src/plugins/vault_repair/commands.rs": 121,
     "mobile/src-tauri/src/screen_guard.rs": 149,
     "mobile/src-tauri/src/share_file.rs": 155,
-    "src/App.tsx": 618,
+    "src/App.tsx": 619,
     "src/clip/ClipDispatchListener.tsx": 115,
     "src/clip/assembleClip.ts": 233,
     "src/clip/buildClipNotice.ts": 56,
