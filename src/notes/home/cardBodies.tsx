@@ -2,11 +2,9 @@
 //
 // ── The one rule ────────────────────────────────────────────────────────────
 // **A widget never owns its data.** Every body here reads the module that already
-// answers its question: `recentNoteIds`, `prefs.favorites`, `useLiveVaultTasks`,
-// `useLiveCalendarEvents`, the attachment catalog, the chats roster, the shared
-// sync-status mapping, and renders a bounded summary plus one way deeper. A
-// widget with its own query is a second answer to a question the app already
-// answers, and the two drift the first time only one of them is touched.
+// answers its question and renders a bounded summary plus one way deeper. A widget
+// with its own query is a second answer, and the two drift the first time only one
+// of them is touched.
 //
 // ── Density is the design ───────────────────────────────────────────────────
 // A widget is scanned, not read: no sentence explaining what it is, no footer
@@ -186,8 +184,11 @@ function formatBytes(bytes: number): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
 
-/** Titles from the sidebar's resolver cache, the same source a tab label uses. */
-function useTitles(): ReadonlyMap<string, string> {
+/**
+ * Titles from the sidebar's resolver cache, plus whether that cache has answered:
+ * untitled notes carry no `title:`, so an empty map is not an unloaded one.
+ */
+function useTitles(): { titles: ReadonlyMap<string, string>; ready: boolean } {
   const ctx = useSelectedNoteOptional();
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
@@ -198,7 +199,8 @@ function useTitles(): ReadonlyMap<string, string> {
     }
     setTitles(next);
   }, [ctx]);
-  return titles;
+  // No context at all (a story host, a plain surface) is ready: it will never fill.
+  return { titles, ready: ctx === null || ctx.cache.size > 0 };
 }
 
 /**
@@ -554,10 +556,10 @@ function TemplatesBody({ card }: { card: HomeCard }) {
 function NoteRows({ ids }: { ids: readonly string[] }) {
   const { t } = useTranslation();
   const ws = useWorkspace();
-  const titles = useTitles();
+  const { titles, ready } = useTitles();
   // Titles resolve a tick after mount; drawing "Untitled" first is a pop-in, and
   // the outline keeps the rows from changing height when the names land.
-  if (titles.size === 0) return <RowsSkeleton lines={Math.min(ids.length, MAX_ROWS)} />;
+  if (!ready) return <RowsSkeleton lines={Math.min(ids.length, MAX_ROWS)} />;
   return (
     <>
       {ids.map((id) => (
@@ -696,12 +698,12 @@ function CalendarAgendaBody({ card }: { card: HomeCard }) {
   void card;
   const { t } = useTranslation();
   const ws = useWorkspace();
-  const titles = useTitles();
+  const { titles, ready } = useTitles();
   // An occurrence carries its note and start, not a title: titles live in the
   // cache, the same place a tab label reads them.
   const events = useLiveCalendarEvents(7).slice(0, MAX_ROWS);
   if (events.length === 0) return <Empty text={t("notes.home.cards.calendarAgendaEmpty")} />;
-  if (titles.size === 0) return <RowsSkeleton lines={events.length} />;
+  if (!ready) return <RowsSkeleton lines={events.length} />;
   return (
     <>
       {events.map((event) => (
@@ -809,10 +811,8 @@ function WritingStatsBody({ card }: { card: HomeCard }) {
   void card;
   const { t } = useTranslation();
   const { prefs } = usePrefs();
-  const titles = useTitles();
-  // No skeleton gate here: `titles.size === 0` is also the permanent truth of a
-  // vault with no notes, and a widget that never resolves is worse than one that
-  // counts up once while the cache lands.
+  const { titles } = useTitles();
+  // No skeleton gate: an empty title map is also a vault with no notes.
   return (
     <Metric
       value={String(titles.size)}

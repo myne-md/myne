@@ -25,9 +25,8 @@
 // up, arrows to move, Shift+arrows to resize, Delete to remove).
 //
 // ── No page title ──────────────────────────────────────────────────────────
-// The surface had an `<h1>Home</h1>` above a row of cards that are themselves
-// titled. The tab already says where you are, so the heading was a label on a
-// label, and it cost the first 64 pixels of the board.
+// The surface had an `<h1>Home</h1>` above cards that are themselves titled: a
+// label on a label, costing the first 64 pixels of the board.
 
 import {
   useCallback,
@@ -100,8 +99,7 @@ function columnsFor(width: number): number {
 function spanFor(stored: number, columns: number): number {
   if (columns === COLUMNS) return Math.min(stored, 4) * SPAN_UNIT;
   if (columns === 6) {
-    // 1..4 quarters become 1..6 of six columns: half steps land on odd counts so
-    // the row still reads as bento rather than as a binary wide/narrow.
+    // Quarters become 1..6 of six, on odd counts so it reads bento, not binary.
     const mapped = [2, 3, 5, 6];
     return mapped[Math.min(Math.max(stored, 1), 4) - 1] ?? 6;
   }
@@ -340,6 +338,42 @@ export function HomeSurface() {
     };
   }, []);
 
+  // Reset destroys typed text in every options object.
+  const resetWithUndo = useCallback(() => {
+    const snapshot = merge().map((card) => ({ ...card }));
+    if (snapshot.length === 0) return;
+    removed.current.clear();
+    restored.current.clear();
+    patch(() => [...DEFAULT_HOME_CARDS]);
+    undoToasts.current.add(
+      toast({
+        message: t("notes.home.resetDone"),
+        action: {
+          label: t("notes.list.undo"),
+          onAction: () => patch(() => snapshot),
+          testId: "home.board-reset-undo",
+        },
+        testId: "home.board-reset",
+      }),
+    );
+  }, [merge, patch, t]);
+
+  // A re-added card must leave the removal register or later writes drop it.
+  const addWithRegister = useCallback(
+    (kind: string) => {
+      patch((current) => {
+        const next = addCard(current, kind);
+        const added = next.find((card) => !current.some((before) => before.id === card.id));
+        if (added !== undefined) {
+          removed.current.delete(added.id);
+          restored.current.delete(added.id);
+        }
+        return next;
+      });
+    },
+    [patch],
+  );
+
   const setOptions = useCallback(
     (id: string, options: Readonly<Record<string, string>>) => {
       patch((current) => setCardOptions(current, id, options));
@@ -450,7 +484,7 @@ export function HomeSurface() {
     guide: { left: number; top: number; width: number; height: number; step: number };
   } | null>(null);
 
-  /** A stored span in pixels here: `spanFor` is the grid's own mapping. */
+  /** A stored span in pixels here: `spanFor` is the grid's mapping. */
   const spanWidth = useCallback(
     (grid: { width: number }, gap: number, span: number): number => {
       const column = (grid.width - gap * (columns - 1)) / columns;
@@ -602,10 +636,10 @@ export function HomeSurface() {
             id: `add-${spec.kind}`,
             label: t(spec.labelKey),
             icon: spec.icon,
-            onSelect: () => patch((current) => addCard(current, spec.kind)),
+            onSelect: () => addWithRegister(spec.kind),
           })),
       })).filter((group) => group.children.length > 0),
-    [available, patch, t],
+    [addWithRegister, available, t],
   );
 
   const surfaceItems = useMemo(
@@ -615,7 +649,7 @@ export function HomeSurface() {
         id: "reset-board",
         label: t("notes.home.resetBoard"),
         destructive: true,
-        onSelect: () => patch(() => [...DEFAULT_HOME_CARDS]),
+        onSelect: resetWithUndo,
       },
       {
         id: "settings",
@@ -627,7 +661,7 @@ export function HomeSurface() {
         onSelect: () => ribbonCommands.openHomeStart?.(),
       },
     ],
-    [patch, t, widgetItems],
+    [resetWithUndo, t, widgetItems],
   );
 
   const cardItems = useCallback(

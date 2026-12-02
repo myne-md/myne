@@ -807,6 +807,58 @@ describe("in-place editing", () => {
     expect(restored[0]?.options?.markdown).toBe("Be water.");
   });
 
+  it("resets the board under an undo that restores the typed text", async () => {
+    // Reset replaces every card in one write, and text lives in a card's options:
+    // one menu click must not be able to destroy what a removal cannot.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "markdown", kind: "markdown", span: 2, options: { markdown: "Be water." } }],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.page-menu"));
+    fireEvent.click(menuRow("reset-board"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const reset = getToasts()
+      .filter((item) => item.testId === "home.board-reset")
+      .at(-1);
+    expect(reset?.action).toBeDefined();
+    reset?.action?.onAction();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const restored = setHomeCards.mock.calls[1]![0] as {
+      id: string;
+      options?: Record<string, string>;
+    }[];
+    expect(restored.map((card) => card.id)).toEqual(["markdown"]);
+    expect(restored[0]?.options?.markdown).toBe("Be water.");
+  });
+
+  it("keeps a widget that was removed and then added back", async () => {
+    // The removal register filtered the id out of every later write, so adding the
+    // same kind back minted the same id and the card silently went away on save.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "storage", kind: "storage", span: 1 },
+      ],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.storage"));
+    fireEvent.click(menuRow("remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("home.page-menu"));
+    fireEvent.mouseEnter(menuRow("add-widget"));
+    fireEvent.mouseEnter(menuRow("group-state"));
+    fireEvent.click(menuRow("add-storage"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    // Any later write reads the register too: a move is the cheapest one to drive.
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    fireEvent.click(menuRow("wider"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
+    const written = setHomeCards.mock.calls[2]![0] as { kind: string }[];
+    expect(written.map((card) => card.kind)).toContain("storage");
+  });
+
   it("commits a markdown draft when the card unmounts with the textarea focused", async () => {
     // A lock, a vault switch or a quit unmounts the surface while the textarea is
     // focused, and a focused element that is removed emits no `blur`: without a

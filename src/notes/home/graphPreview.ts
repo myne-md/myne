@@ -135,6 +135,8 @@ export function useGraphStage(): GraphStage | null {
       });
       if (overlay.model === null) return;
       const built: GraphStage = { model: overlay.model, colors: overlay.colors };
+      // Same rule as the model above: the current stage only.
+      stages.clear();
       stages.set(stageKey, built);
       setStage(built);
     })().catch(() => {
@@ -150,7 +152,11 @@ export function useGraphStage(): GraphStage | null {
   return stage;
 }
 
-/** The index dump for this vault generation, or the one already read. */
+/** The index dump for this vault generation, or the one already read.
+ *
+ *  **One entry, replaced.** The nonce advances on every note mutation, so a map
+ *  keyed on it would retain a complete plaintext graph per edit for the life of the
+ *  session: the memo is the CURRENT answer, not a history of them. */
 async function modelFor(
   nonce: number,
   notes: readonly { noteUuid: string }[],
@@ -158,6 +164,7 @@ async function modelFor(
   const hit = models.get(nonce);
   if (hit !== undefined) return hit.model;
   const model = await loadWholeVaultGraph(notes as never);
+  models.clear();
   models.set(nonce, { model, tags: [] });
   return model;
 }
