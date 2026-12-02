@@ -718,7 +718,16 @@ export function exportEvents(events: readonly IcsEvent[]): string {
       // a non-recurring event with a cancellation is a note that simply does not
       // exist, so an empty or orphaned list is dropped rather than written.
       if (rule !== null && (event.skip ?? []).length > 0) {
-        lines.push(`EXDATE:${[...(event.skip ?? [])].sort().map((date) => date.split("-").join("")).join(",")}`);
+        // RFC 5545 3.8.5.1: EXDATE must carry DTSTART's value type, or a conforming
+        // reader restores the weeks the user cancelled (myne-md/myne#104).
+        const days = [...(event.skip ?? [])].sort().map((date) => date.split("-").join(""));
+        if (start.isDate) {
+          lines.push(`EXDATE;VALUE=DATE:${days.join(",")}`);
+        } else {
+          // DTSTART's own time of day: a wall-clock series keeps its hour.
+          const time = start.value.slice(start.value.indexOf("T"));
+          lines.push(`EXDATE:${days.map((day) => day + time).join(",")}`);
+        }
       }
     }
     if (event.description !== null) lines.push(`DESCRIPTION:${escapeText(event.description)}`);

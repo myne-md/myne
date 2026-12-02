@@ -323,10 +323,18 @@ describe("exporting", () => {
       },
     ];
     const text = exportEvents(series);
-    expect(text).toContain("EXDATE:20261110,20261117");
+    // Same value type as DTSTART (RFC 5545 3.8.5.1): a bare date here is dropped by a
+    // conforming reader, which restores the weeks the user cancelled on import.
+    expect(text).toContain("EXDATE:20261110T091500,20261117T091500");
     const back = importEvents(text, { zone: "UTC" });
     if (back.kind !== "ok") throw new Error(`refused: ${back.kind}`);
     expect(back.events[0]?.skip).toEqual(["2026-11-10", "2026-11-17"]);
+    // An all-day series is the other value type: a DATE DTSTART gets a DATE EXDATE.
+    const allDay = exportEvents([
+      { ...series[0]!, allDay: true, start: "2026-12-25", end: "2026-12-25", skip: ["2027-01-01"] },
+    ]);
+    expect(allDay).toContain("DTSTART;VALUE=DATE:20261225");
+    expect(allDay).toContain("EXDATE;VALUE=DATE:20270101");
     // And a one-off carries none: a cancellation on an event with no rule describes a
     // note that simply does not exist.
     const oneOff = exportEvents([{ ...series[0]!, repeat: null, skip: ["2026-11-10"] }]);
