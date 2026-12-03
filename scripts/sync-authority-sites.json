@@ -49,11 +49,11 @@
         "count": 3,
         "reason": "The caller needs the person KEYPAIR itself (to sign, derive or check that one is held); the resolver receives it as an input rather than answering it."
       },
-      "let held = state.inner().clone_person_identity().await;": {
+      "let held = state.clone_person_identity().await;": {
         "count": 1,
         "reason": "The caller needs the person KEYPAIR itself (to sign, derive or check that one is held); the resolver receives it as an input rather than answering it."
       },
-      "let local_identity = state.inner().clone_person_identity().await;": {
+      "let identity = state.clone_person_identity().await;": {
         "count": 1,
         "reason": "The caller needs the person KEYPAIR itself (to sign, derive or check that one is held); the resolver receives it as an input rather than answering it."
       },

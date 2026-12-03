@@ -1007,9 +1007,8 @@ async fn drive_inner(
         let productive = turn.productive;
         notes_read = turn.notes_read;
         memory_writes = turn.memory_writes;
-        // The bundle borrows the run's state for the length of the batch; the exit
-        // below then moves `proposal` out of this frame.
-        drop(turn);
+        // The bundle borrows the run's state for the length of the batch; its
+        // last use above ends the borrow, so `proposal` can move below.
         if let Some(end) = stopped {
             return Ok(LoopOutcome {
                 proposal,
@@ -1737,8 +1736,8 @@ impl<'a, 'd> Turn<'a, 'd> {
             "append",
             note_id,
             text,
-            &mut self.asked,
-            &mut self.proposal,
+            self.asked,
+            self.proposal,
             &mut *self.transcript,
         )? {
             BodyEditOutcome::Recorded => self.productive = true,
@@ -1759,8 +1758,8 @@ impl<'a, 'd> Turn<'a, 'd> {
             "move",
             note_id,
             folder,
-            &mut self.asked,
-            &mut self.proposal,
+            self.asked,
+            self.proposal,
             &mut *self.transcript,
         )? {
             BodyEditOutcome::Recorded => self.productive = true,
@@ -2184,7 +2183,7 @@ impl<'a, 'd> Turn<'a, 'd> {
     /// The `Finish` verb: one of the two that can end the run.
     async fn finish(&mut self, summary: String) -> Result<TurnFlow, AgentError> {
         self.proposal.summary = summary;
-        return Ok(TurnFlow::Stop(LoopEnd::Finished));
+        Ok(TurnFlow::Stop(LoopEnd::Finished))
     }
 }
 
