@@ -25,7 +25,9 @@
 // commit stages no Rust and the hook still runs. With no arguments (the CI
 // backstop, and a hand run) the candidate set comes from `git ls-files`, which
 // cannot legitimately be empty in this repository, so an empty set is a
-// failure by name rather than a green tick over nothing read.
+// failure by name rather than a green tick over nothing read. A tracked path
+// that no longer exists on disk is a deletion in the working tree and is
+// skipped; an existing file that cannot be read still fails closed.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -62,7 +64,8 @@ export function missingHeader(paths, read) {
 function trackedRustFiles() {
   return execFileSync("git", ["ls-files", "-z", "*.rs"], { cwd: ROOT, encoding: "utf8" })
     .split("\0")
-    .filter(Boolean);
+    .filter(Boolean)
+    .filter((p) => existsSync(join(ROOT, p)));
 }
 
 function main() {

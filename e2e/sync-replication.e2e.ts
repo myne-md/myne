@@ -306,6 +306,18 @@ describeCanary("two-device sync canary (MYND-428)", () => {
       const { a, b, noteId, teardown } = await setupTwoSyncedDevices(srv);
       try {
         const idHex = noteId.replace(/-/g, "");
+        // The note is open in both panes, so both LIVE SESSIONS go first, exactly as
+        // `crdt-merge` and `crdt-remove-wins` below do and for the reason they give:
+        // a live session is the note's single durable writer (`SYNC-33`), and
+        // `note_update` refuses with `{"kind":"LiveSessionOpen"}` while one is open.
+        // This scenario was written before the session opened on an idle note, so
+        // its two writes were racing the refusal rather than proving keep-both.
+        // Dropping the sessions makes the note a plain durable-plane subject, which
+        // is the plane this merge is asserted on.
+        for (const session of [a.session, b.session]) {
+          await pageSeatInvoke(session, "plugin:live|live_session_close", { noteId }, 15_000);
+        }
+
         // Concurrent edits: A and B change the SAME synced note to different
         // content (deterministic note_update IPC, no flaky editor typing).
         await ipcOk(a.session, "plugin:notes|note_update", { noteId, plaintext: "A edit keepboth" });

@@ -795,26 +795,85 @@ pub async fn run_active_cycle_from_host(
     live_registry: &crate::plugins::live::LiveSessionRegistry,
     allow_push: bool,
 ) -> CycleOutcome {
-    // THE device-verification hold is read here, and here is the only place it
-    // can be (myne#462).
-    //
-    // The obvious home would be the scheduler — and it has a mirror of this flag,
-    // for a different job (not consuming the coalescing anchor). But the
-    // scheduler is not on this path at all: `sync_now_from_host` calls this
-    // function with `allow_push = true` directly, and the verify screens
-    // themselves poll `sync_now` about once a second while they are open. A hold
-    // that lived only in `loop_control` would therefore be pushed straight
-    // through by the very screens it exists to protect — and by
-    // `useConflictMaterializer`, which fires `sync_now` on every `sync://changed`,
-    // i.e. exactly when a joining device's first pull lands.
-    //
-    // Serialize with any concurrent cycle + sync_reset_local: run_sync_cycle is a
-    // read-modify-write on sync-state.json / staging / tombstones with no other
-    // guard, so two overlapping cycles (a double "Sync now", or a click coinciding
-    // with a poll tick) lost-update each other's cursor/baseline — and a dropped
-    // tombstone revives a deleted note elsewhere. Held across the whole gather +
-    // spawn_blocking so the token claim is serialized too.
-    let _cycle_guard = sync_cycle_mutex().lock().await;
+    // Four phases, in the order the cycle has to perform them: claim the
+    // serializer and resolve the gate, gather and validate everything the network
+    // phase needs, run it on the blocking pool, then apply what it returned.
+    let (_cycle_guard, gate) = claim_gate(host, allow_push).await;
+    let plan = match prepare_cycle(host, io, state, live_registry, gate, allow_push).await {
+        Ok(plan) => plan,
+        Err(outcome) => return outcome,
+    };
+    // Cloned before the plan moves: the blocking call owns it for the round-trip,
+    // and the post-cycle phase needs these handles afterwards.
+    let tail = CycleTail {
+        dir_for_bindings: plan.dir.clone(),
+        dir_for_prefs: plan.dir.clone(),
+        notes_dir_for_reindex: plan.notes_dir.clone(),
+        vault_root_for_stamp: plan.dir.clone(),
+        live_merge_keys: (plan.items_key.clone(), plan.items_key_id),
+        cycle_vault_id: state.active_vault_id().await,
+        is_owner: plan.is_owner,
+        upload_blocked: plan.upload_blocked,
+    };
+    let res = run_orchestrator(plan, io).await;
+    finish_cycle(host, io, state, hooks, live_registry, tail, res).await
+}
+
+/// Everything one cycle needs once the gather has finished.
+///
+/// One struct rather than twenty locals because two phases take it whole: the
+/// blocking orchestrator round-trip moves it across the `'static` boundary, and the
+/// post-cycle phase reads the identity the gather resolved. Field order follows the
+/// order the gather decides each one.
+struct CyclePlan {
+    url: String,
+    dir: std::path::PathBuf,
+    notes_dir: std::path::PathBuf,
+    account_hash: [u8; 16],
+    device_id: [u8; 16],
+    token_hex: String,
+    items_key: zeroize::Zeroizing<[u8; protocol::AEAD_KEY_LEN]>,
+    items_key_id: [u8; 16],
+    root_key: Option<zeroize::Zeroizing<[u8; protocol::AEAD_KEY_LEN]>>,
+    shared: crate::plugins::vault_unlock::state::SharedSingletonKey,
+    meta_version: protocol::MetaVersion,
+    account_number_hash: [u8; 16],
+    published_ns_hex: Option<String>,
+    gate: super::orchestrator::PushGate,
+    authority: HeadAuthority,
+    live_note_ids: std::collections::HashSet<[u8; 16]>,
+    upload_blocked: Option<&'static str>,
+    is_owner: bool,
+}
+
+/// The vault-side handles a finished cycle still needs, cloned out of the plan
+/// before it moves into the blocking call.
+struct CycleTail {
+    dir_for_bindings: std::path::PathBuf,
+    dir_for_prefs: std::path::PathBuf,
+    notes_dir_for_reindex: std::path::PathBuf,
+    vault_root_for_stamp: std::path::PathBuf,
+    live_merge_keys: (zeroize::Zeroizing<[u8; protocol::AEAD_KEY_LEN]>, [u8; 16]),
+    cycle_vault_id: Option<crate::vault_id::VaultId>,
+    is_owner: bool,
+    upload_blocked: Option<&'static str>,
+}
+
+/// Take the per-device cycle serializer and resolve the push gate.
+///
+/// The guard is returned rather than dropped here: it must be held across the whole
+/// gather and the orchestrator round-trip, so the caller owns it for the length of
+/// the cycle. The gate is resolved AFTER the serializer on purpose — a cycle that
+/// sampled it before the wait would carry a stale `Allowed` and push under a
+/// compare that opened while it queued.
+async fn claim_gate(
+    host: &dyn HostCtx,
+    allow_push: bool,
+) -> (
+    tokio::sync::MutexGuard<'static, ()>,
+    super::orchestrator::PushGate,
+) {
+    let cycle_guard = sync_cycle_mutex().lock().await;
     // So the gate is resolved at the one point every cycle passes through, and
     // AFTER the serializer, which is load-bearing rather than tidy. The mutex is
     // held across the whole gather plus `spawn_blocking`, i.e. across network
@@ -825,27 +884,47 @@ pub async fn run_active_cycle_from_host(
     // screens fire `sync_now` about once a second and `useConflictMaterializer`
     // fires one on every `sync://changed`, which is precisely when a joining
     // device's first pull lands and the ceremony opens.
-    let mut gate = if !allow_push {
+    let gate = if !allow_push {
         super::orchestrator::PushGate::PollOnly
     } else if super::verify_hold::verify_hold().is_held(host.now_unix_millis()) {
         super::orchestrator::PushGate::VerifyHold
     } else {
         super::orchestrator::PushGate::Allowed
     };
+    (cycle_guard, gate)
+}
+
+/// Gather everything one cycle needs and decide whether it may run at all.
+///
+/// The whole pre-network half of the cycle: the endpoint config, the sync state,
+/// the automatic publish/repair, the namespace and device identity, the session
+/// keys, the credential, and the head-authority verdict that can downgrade the
+/// push gate to pull-only. Every refusal answers the same [`CycleOutcome`] it
+/// reported inline before the split.
+async fn prepare_cycle(
+    host: &dyn HostCtx,
+    io: &'static dyn crate::vault_io::VaultIo,
+    state: &VaultRuntimeState,
+    live_registry: &crate::plugins::live::LiveSessionRegistry,
+    mut gate: super::orchestrator::PushGate,
+    allow_push: bool,
+) -> Result<CyclePlan, CycleOutcome> {
     let Ok(cfg) = async {
         let p = super::config::config_path_from_host(host, io).await?;
         read_config(io, &p).await
     }
     .await
     else {
-        return CycleOutcome::Failed(super::loop_control::FailureClass::Other);
+        return Err(CycleOutcome::Failed(
+            super::loop_control::FailureClass::Other,
+        ));
     };
     let Some(url) = cfg.endpoint_url else {
-        return CycleOutcome::Disabled;
+        return Err(CycleOutcome::Disabled);
     };
     let Ok(dir) = crate::paths::active_vault_root_io_from_host(host, state.active_vault_id().await)
     else {
-        return CycleOutcome::NotReady;
+        return Err(CycleOutcome::NotReady);
     };
     // An unreadable state is NOT "not enrolled" (task 86). Both arms decline to
     // run a cycle, so the immediate behaviour matches — but `NotReady` is the
@@ -860,7 +939,9 @@ pub async fn run_active_cycle_from_host(
                 stage = "read_sync_state",
                 "sync-state.json unreadable; cycle refused (this is NOT the pre-enrolment path)"
             );
-            return CycleOutcome::Failed(super::loop_control::FailureClass::Other);
+            return Err(CycleOutcome::Failed(
+                super::loop_control::FailureClass::Other,
+            ));
         }
     };
     // Publishing is automatic (myne-md/myne#974), and this is the only place it
@@ -992,7 +1073,7 @@ pub async fn run_active_cycle_from_host(
             // session the cycle parks exactly as a still-pending device does,
             // because nothing it could do would fix that.
             let Some(device_id) = person_device_id(io, host).await else {
-                return CycleOutcome::NotReady;
+                return Err(CycleOutcome::NotReady);
             };
             (namespace, device_id)
         }
@@ -1000,10 +1081,12 @@ pub async fn run_active_cycle_from_host(
             let (Some(acct_hex), Some(dev_hex)) =
                 (st.account_hash_hex.clone(), st.device_id_hex.clone())
             else {
-                return CycleOutcome::NotReady; // not enrolled
+                return Err(CycleOutcome::NotReady); // not enrolled
             };
             let (Some(account_hash), Some(device_id)) = (hex16(&acct_hex), hex16(&dev_hex)) else {
-                return CycleOutcome::Failed(super::loop_control::FailureClass::Other);
+                return Err(CycleOutcome::Failed(
+                    super::loop_control::FailureClass::Other,
+                ));
             };
             (account_hash, device_id)
         }
@@ -1030,7 +1113,7 @@ pub async fn run_active_cycle_from_host(
             _ => None,
         }
     }) else {
-        return CycleOutcome::NotReady; // vault locked
+        return Err(CycleOutcome::NotReady); // vault locked
     };
     // The AAD identity, sourced from `vault.meta` rather than from the enrolment
     // cache (see [`cycle_account_number_hash`]). Checked BEFORE the token block:
@@ -1045,7 +1128,9 @@ pub async fn run_active_cycle_from_host(
                     stage = "read_vault_meta",
                     "no parsable vault.meta beside the enrolled state; cycle refused"
                 );
-                return CycleOutcome::Failed(super::loop_control::FailureClass::Other);
+                return Err(CycleOutcome::Failed(
+                    super::loop_control::FailureClass::Other,
+                ));
             }
             Err(AccountHashRefusal::NotThisVault) => {
                 // Fail closed. The alternative — run the cycle on the meta's hash and
@@ -1056,7 +1141,9 @@ pub async fn run_active_cycle_from_host(
                     stage = "account_hash_provenance",
                     "the enrolled account is not this vault's; cycle refused"
                 );
-                return CycleOutcome::Failed(super::loop_control::FailureClass::Other);
+                return Err(CycleOutcome::Failed(
+                    super::loop_control::FailureClass::Other,
+                ));
             }
         };
     // Token: the stored per-vault token. For an owner's still-pending device,
@@ -1069,7 +1156,7 @@ pub async fn run_active_cycle_from_host(
         // pending device does, because nothing it can do would fix that.
         Some(_) => match person_token_bytes(io, host).await {
             Some(t) => t,
-            None => return CycleOutcome::NotReady,
+            None => return Err(CycleOutcome::NotReady),
         },
         None => match super::token_store::default_store().read(io, &dir).await {
             Ok(Some(t)) => t,
@@ -1086,10 +1173,10 @@ pub async fn run_active_cycle_from_host(
                     .await
                     {
                         Some(t) => t,
-                        None => return CycleOutcome::NotReady, // still pending approval
+                        None => return Err(CycleOutcome::NotReady), // still pending approval
                     }
                 }
-                None => return CycleOutcome::NotReady, // member with no stored token
+                None => return Err(CycleOutcome::NotReady), // member with no stored token
             },
         },
     };
@@ -1099,26 +1186,9 @@ pub async fn run_active_cycle_from_host(
         token_hex.push_str(&format!("{b:02x}"));
     }
     let notes_dir = dir.join("notes");
-    let notes_dir_for_reindex = notes_dir.clone();
-    // Cloned for the same reason `notes_dir` is: `dir` moves into the blocking
-    // closure below, and the success stamp is written after it returns.
-    let vault_root_for_stamp = dir.clone();
-    let dir_for_prefs = dir.clone();
-    // Cloned for the conflict repair below: `dir` moves into the blocking closure.
-    let dir_for_bindings = dir.clone();
-    // The vault this cycle was started for. The repair below writes AFTER the whole cycle
-    // has run, so it re-reads the id and declines when the user has locked this vault and
-    // opened another in that window: the row's group key comes from the SESSION and its
-    // account hash from THIS vault's `vault.meta`, so a mismatch would seal this vault's
-    // store under another vault's key and every later read would refuse the file.
-    let cycle_vault_id = state.active_vault_id().await;
     // Snapshot the live-session note ids BEFORE the `'static` closure (task 7):
     // the registry itself cannot cross that boundary, but a plain `HashSet` can.
     let live_note_ids = live_registry.live_note_blob_ids();
-    // `items_key`/`items_key_id` are needed both by the cycle (as `AttachmentKeys`,
-    // which move into the `'static` closure) and by the post-cycle merge of a
-    // deferred live pull, so the merge keeps its own clone of the key.
-    let live_merge_keys = (items_key.clone(), items_key_id);
 
     // The head authority for a vault that carries the B2B tail: the context to sign with,
     // and the cause when this device cannot. Built before the blocking closure so the person
@@ -1160,7 +1230,9 @@ pub async fn run_active_cycle_from_host(
                     reason = ?err,
                     "cannot classify the vault generation, so the cycle will not author a head"
                 );
-                return CycleOutcome::Failed(super::loop_control::FailureClass::Other);
+                return Err(CycleOutcome::Failed(
+                    super::loop_control::FailureClass::Other,
+                ));
             }
         };
         let verdict = head_authority_verdict(needs_signed_head, &authority);
@@ -1209,13 +1281,65 @@ pub async fn run_active_cycle_from_host(
                         identity_unlock_would_fix = cause.identity_unlock_would_fix(),
                         "this device has no head context at all; refusing to run the cycle"
                     );
-                    return CycleOutcome::Failed(class);
+                    return Err(CycleOutcome::Failed(class));
                 }
                 HeadAuthorityVerdict::Author => {}
             }
         }
     }
+    Ok(CyclePlan {
+        url,
+        dir,
+        notes_dir,
+        account_hash,
+        device_id,
+        token_hex,
+        items_key,
+        items_key_id,
+        root_key,
+        shared,
+        meta_version,
+        account_number_hash,
+        published_ns_hex,
+        gate,
+        authority,
+        live_note_ids,
+        upload_blocked,
+        is_owner,
+    })
+}
 
+/// Run the orchestrator on the blocking pool and hand back its raw result.
+///
+/// The plan moves in: `run_blocking_future` requires a `'static` factory, and the
+/// cycle's transport is synchronous by design (task 35), so this is the one place
+/// the whole gathered state crosses that boundary. Nothing is moved OUT of the
+/// plan, which is why the caller's clones of the post-cycle handles stay valid.
+async fn run_orchestrator(
+    plan: CyclePlan,
+    io: &'static dyn crate::vault_io::VaultIo,
+) -> Result<
+    Result<super::orchestrator::SyncSummary, super::orchestrator::SyncCycleError>,
+    crate::task::JoinError,
+> {
+    let CyclePlan {
+        url,
+        dir,
+        notes_dir,
+        device_id,
+        token_hex,
+        items_key,
+        items_key_id,
+        root_key,
+        shared,
+        meta_version,
+        account_number_hash,
+        published_ns_hex,
+        gate,
+        authority,
+        live_note_ids,
+        ..
+    } = plan;
     let res = crate::task::run_blocking_future(move || async move {
         // A transport that cannot even be built is a Transport-class failure
         // (same retry posture as an unreachable socket).
@@ -1278,10 +1402,40 @@ pub async fn run_active_cycle_from_host(
         .await
     })
     .await;
+    res
+}
 
-    // Emit the alert/reconcile events here (both `sync_now` and the loop call
-    // this) — the orchestrator stays AppHandle-free (sim.rs drives it without a
-    // Tauri app), so the emit lives at this boundary off the summary/error.
+/// Everything a finished cycle does after the orchestrator returns.
+///
+/// The success/failure handling, the live-session merges and the best-effort
+/// follow-ups in one phase. The handles are the caller's clones, taken before the
+/// plan moved into the blocking call.
+async fn finish_cycle(
+    host: &dyn HostCtx,
+    io: &'static dyn crate::vault_io::VaultIo,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    live_registry: &crate::plugins::live::LiveSessionRegistry,
+    tail: CycleTail,
+    res: Result<
+        Result<super::orchestrator::SyncSummary, super::orchestrator::SyncCycleError>,
+        crate::task::JoinError,
+    >,
+) -> CycleOutcome {
+    let CycleTail {
+        dir_for_bindings,
+        dir_for_prefs,
+        notes_dir_for_reindex,
+        vault_root_for_stamp,
+        live_merge_keys,
+        cycle_vault_id,
+        is_owner,
+        upload_blocked,
+    } = tail;
+    // Read only by the two host-only follow-ups at the end of this phase, both of
+    // which are cfg'd out on wasm32.
+    #[cfg(target_arch = "wasm32")]
+    let _ = is_owner;
     let outcome = match res {
         Ok(Ok(summary)) => {
             // A REFUSED device-binding merge is repaired here, once, because this is the

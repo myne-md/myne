@@ -286,13 +286,27 @@ fn prune_entry_files(entry: &mut ScheduleEntry) {
 /// pruner's `remove_file` — an out-of-target path would be an arbitrary-file
 /// delete primitive (TB6 narrow-seam). An absent/empty target cannot be
 /// validated, so it fails closed.
+///
+/// A `..` component is refused on either side: `Path::starts_with` is LEXICAL, so
+/// `/Users/me/Backups/../evil.x` starts with `/Users/me/Backups` but resolves above it.
 pub(crate) fn backup_path_under_target(path: &str, target_folder: Option<&str>) -> bool {
     let p = std::path::Path::new(path);
     let ext_ok = p.extension().and_then(|e| e.to_str()) == Some("myne-backup");
     let under_ok = target_folder
-        .map(|t| !t.is_empty() && p.starts_with(t))
+        .map(|t| {
+            !t.is_empty()
+                && !has_parent_dir_component(t)
+                && !has_parent_dir_component(path)
+                && p.starts_with(t)
+        })
         .unwrap_or(false);
     ext_ok && under_ok
+}
+
+fn has_parent_dir_component(path: &str) -> bool {
+    std::path::Path::new(path)
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
 }
 
 /// Record a successful scheduled backup: append `written_path` to the ledger,
@@ -495,6 +509,22 @@ mod tests {
         // No target, or empty target → cannot validate → fail closed.
         assert!(!backup_path_under_target("/x.myne-backup", None));
         assert!(!backup_path_under_target("/x.myne-backup", Some("")));
+    }
+
+    #[test]
+    fn backup_path_under_target_rejects_parent_dir_components() {
+        assert!(!backup_path_under_target(
+            "/Users/me/Backups/../evil.myne-backup",
+            Some("/Users/me/Backups"),
+        ));
+        assert!(!backup_path_under_target(
+            "/Users/me/Backups/x.myne-backup",
+            Some("/Users/me/Backups/../Documents"),
+        ));
+        assert!(!backup_path_under_target(
+            "/Users/me/Backups/../Backups/x.myne-backup",
+            Some("/Users/me/Backups"),
+        ));
     }
 
     #[test]
