@@ -20,7 +20,7 @@ security policy in [`SECURITY.md`](SECURITY.md).
 | A question about using Myne, or about a design or documentation decision | Open an issue with the **Question** template; GitHub Discussions will be the home for this once it is enabled |
 | A vulnerability | Email **security@myne.md** privately; see [`SECURITY.md`](SECURITY.md) |
 | A conduct concern | Follow [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) |
-| Licensing, reuse or the source offer | Email **legal@myne.md**, or read [`LICENSING.md`](LICENSING.md) and [`SOURCE-OFFER.md`](SOURCE-OFFER.md) |
+| Licensing, reuse or the source offer | Email **legal@myne.md**, or read [`LICENSING.md`](LICENSING.md#source-offer-for-historical-binaries) |
 
 Issues and pull requests are written in English so the record stays
 searchable.
