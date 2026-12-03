@@ -26,6 +26,8 @@ import { noteList } from "./listNotes";
 import { loadNoteBatch, type TitleRecord } from "./loadNoteBatch";
 import { templateRecords } from "./sidebarState";
 import { trashNote } from "./trashNote";
+import { reindexNoteFromBody } from "./vaultIndices";
+import { awaitVaultIndexRecord } from "./vaultIndexReadiness";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -36,7 +38,21 @@ const decoder = new TextDecoder();
  * IPC (the backend mints the UUIDv7 identity — never UI-supplied, so the
  * template is rename-safe). Body is persisted verbatim; no `{{...}}` parsing
  * happens here (that is the variable engine's job at fill time). Returns the new
- * `NoteId`. Rejects with whatever `note_create` propagates.
+ * `NoteId`. Rejects with whatever `note_create` propagates, and with
+ * `VaultIndexRecordMissingError` when the note was written but its index record
+ * never became readable.
+ *
+ * **The template's index record is part of the create, not a follow-up** (ag10),
+ * and this is the one CRUD path where that must hold before it returns. A
+ * template is referenced BY TITLE, and the reference is resolved by the agent
+ * against a snapshot of the vault index taken when the run starts. A create that
+ * returned before its record existed therefore produced a template a run could
+ * not see: `resolve_template_ref` answered `Unresolved`, the run finished with an
+ * empty proposal, and the user was told nothing. Unlike an ordinary note a
+ * template is never edited again, so there is no autosave to heal the swallowed
+ * reindex the create already fires. So: await that apply, then verify the record
+ * is readable, bounded, and reject with `VaultIndexRecordMissingError` if it
+ * never lands.
  */
 export async function createTemplate(
   name: string,
@@ -49,9 +65,18 @@ export async function createTemplate(
   // State A/B compose to canonical `---\ntitle: <name>\ntemplate: true\n---\n\n<body>`.
   bytes = patchTitleField(bytes, name);
   bytes = patchTemplateField(bytes, TEMPLATE_FLAG_VALUE);
+  const plaintext = decoder.decode(bytes);
   // A template note is filed nowhere: `createTemplate` writes `template: true`
   // and no `folder:`, so there is no folder to register.
-  return await noteCreate(decoder.decode(bytes), null);
+  const id = await noteCreate(plaintext, null, { awaitIndex: true });
+  // Awaiting the apply is not the guarantee: `reindexNoteFromBody` swallows its
+  // own failure by contract ("self-healed by a later apply / the next
+  // reconcile"), and a template never gets that later apply. So read the index
+  // the resolver will read, and re-ask while a bounded deadline allows.
+  await awaitVaultIndexRecord(id, {
+    repair: () => reindexNoteFromBody(id, plaintext),
+  });
+  return id;
 }
 
 /**
