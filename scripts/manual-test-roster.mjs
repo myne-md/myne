@@ -2152,7 +2152,7 @@ export const ROSTER = Object.freeze([
   },
   {
     id: "editor.formatting-toolbar",
-    title: "Floating formatting toolbar and its customization",
+    title: "Formatting toolbar: floating on desktop, docked above the keyboard on mobile",
     paths: [
       "editor/src/toolbar/plugin.ts",
       "editor/src/toolbar/commands.ts",
@@ -2186,8 +2186,8 @@ export const ROSTER = Object.freeze([
         tier: "standard",
       },
       {
-        see: "On a phone, open the format-bar settings panel, use the move-up/move-down buttons to reorder two items and hide a third, then go back into a note and select a word. Confirm the floating bar appears on the touch selection at all, in the new order, with the hidden button gone.",
-        whyNotAutomated: "Mobile substitutes explicit move buttons for the drag gesture entirely and no CI lane builds for iOS or Android; whether a touch text-selection raises the bar is a WKWebView/Android WebView selection behaviour with no desktop counterpart.",
+        see: "On an iPhone and on an Android phone, open a note and tap into the body so the software keyboard is up. Confirm the formatting band is DOCKED against the top of the keyboard rather than floating over the selection, that it shows the six standing actions (undo, redo, bold, italic, checklist, attach) and one ⋯, that a thumb reaches every one of them without dismissing the keyboard, and that tapping Bold applies to the selection you already have. Then open ⋯ and confirm it is a sheet that names every remaining action under its glyph, that the sheet is not cut off by the keyboard or by the screen's own edges, and that pressing an action from it changes the note. Finally, open the format-bar settings panel, move one item up, hide another with the move buttons, return to the note and confirm the band and the sheet both follow the new order and the hidden action is gone from everywhere.",
+        whyNotAutomated: "There is no mobile WebDriver lane in this repo, and the two halves this item measures are the ones it cannot reach: whether a docked band above the real software keyboard is reachable by a thumb, and whether the ⋯ sheet is clipped by that keyboard's height, both of which depend on an OS keyboard the flow tier never raises. The order and show/hide behaviour it also checks is already asserted: mobile/tests/flow-logic/settings/format-bar.flow.ts drives the panel's writes and reads the live bar's and the sheet's ids back out of headless Chromium with a mocked IPC.",
         clients: ["ios", "android"],
         estimateMin: 7,
         tier: "standard",
@@ -2864,8 +2864,8 @@ export const ROSTER = Object.freeze([
     ],
     manual: [
       {
-        see: "On a fresh profile with no vault and no server configured, press the one create button and confirm the FIRST thing asked for is the identity, with no server address field anywhere and no way to skip to a vault. Then confirm the identity phrase renders hidden until revealed and re-hides when the window loses focus or the tab is hidden, that it is followed by a SEPARATE type-back step whose Continue is gated on four matching words, and that a wrong word leaves it refused. Finish the ceremony and confirm vault creation follows with no phrase of its own: no kit screen, no type-back, and nothing asking you to write a second set of words down. Then leave the app at that point and reopen it: it must land on the identity home rather than refusing the vault it half-created. The desktop walk is where the blur re-hide and the 'no second phrase' claim are observable at all.",
-        whyNotAutomated: "Blur and visibilitychange re-hiding needs a real window losing focus or a real tab switch, neither of which the harness produces; the same walk observes that the first run asks for no server address, which a driver cannot assert beyond the absence of the control (the E2E scenario covers that half).",
+        see: "On a fresh profile with no vault and no server configured, press the one create button and confirm the FIRST thing asked for is the identity, with no server address field anywhere and no way to skip to a vault. Then confirm the identity phrase renders hidden until revealed and re-hides when the window loses focus or the tab is hidden, that it is followed by a SEPARATE type-back step whose Continue is gated on four matching words, and that a wrong word leaves it refused. On the phrase step press Save as file, complete the real OS save dialog, and open the saved file in a text editor: it must hold all 24 words in order on one line with no word clipped, which is the only record of this credential the product writes (there is deliberately no kit on the vault that follows). Finish the ceremony and confirm vault creation follows with no phrase of its own: no kit screen, no type-back, and nothing asking you to write a second set of words down. Then confirm the identity home shows the account number, so the words and the number can be kept together. Leave the app at that point and reopen it: it must land on the identity home rather than refusing the vault it half-created. The desktop walk is where the blur re-hide and the 'no second phrase' claim are observable at all.",
+        whyNotAutomated: "Blur and visibilitychange re-hiding needs a real window losing focus or a real tab switch, neither of which the harness produces; the same walk observes that the first run asks for no server address, which a driver cannot assert beyond the absence of the control (the E2E scenario covers that half). The save half is the GTK or AppKit save chooser, a native out-of-process widget: WebKitWebDriver drives the WebView only, so where the file lands, and whether a dialog that says it saved actually wrote, are both inside a window no scenario can reach, and losing this file silently is losing the only copy of a credential that cannot be rotated.",
         clients: ["desktop-macos", "desktop-linux", "desktop-windows"],
         estimateMin: 20,
         tier: "core",
@@ -5770,8 +5770,8 @@ export const ROSTER = Object.freeze([
         tier: "standard",
       },
       {
-        see: "On iOS and Android open the Editor section of the settings sheet. Confirm the controls it does offer each take effect in a real note (change text size and line spacing, then open a note and see the change), and that no control appears that the mobile client cannot honour.",
-        whyNotAutomated: "Mobile ships its own settings sheet with a different subset and no specimen, and there is no mobile WebDriver lane, so nothing about this panel transfers to iOS or Android by inspection.",
+        see: "On iOS and Android open the settings sheet, go to Appearance and change the editor text size to its largest and the line spacing to its loosest, then open a note and confirm the body actually renders larger and looser. Then open the Editor section and confirm every control it offers can be honoured on this client: each one changes something a note can show, the spell toggle is present and says why it is unavailable where no squiggle can be drawn rather than being silently absent, and no control from the desktop panel is missing without a statement. PASS is that the Appearance change is visible in the note and that no control is offered whose effect the phone cannot show.",
+        whyNotAutomated: "Mobile ships its own settings sheet with a different subset and no specimen, and there is no mobile WebDriver lane, so nothing about this panel transfers to iOS or Android by inspection: whether a text-size and line-spacing change reaches real rendered note text on the phone is a statement about a WKWebView and an Android WebView, neither of which any harness in this tree drives.",
         clients: ["ios", "android"],
         estimateMin: 8,
         tier: "standard",
@@ -5970,6 +5970,9 @@ export const ROSTER = Object.freeze([
       "src/components/settings/settingsCompact.ts",
       "src/components/settings/SettingRow.tsx",
       "src/components/settings/HelperDisclosure.tsx",
+      // The row the disclosure item walks (myne-md/myne#885): its question mark is
+      // the surface, and the entry that owns the Files panel owns the rest of it.
+      "src/components/settings/FolderNotesSettings.tsx",
       "src/components/settings/ControlBlock.tsx",
       "src/components/settings/SettingsSection.tsx",
       "src/components/settings/panel-styles.ts",
@@ -6004,8 +6007,8 @@ export const ROSTER = Object.freeze([
         tier: "standard",
       },
       {
-        see: "Open Privacy and hover, then Tab onto, the question mark beside `Hide vault names on the lock screen` (myne-md/myne#885). Pass condition, stated so it is not a taste call: the popover opens on BOTH, sits clear of the row it belongs to without covering the label or the switch, wraps to a readable measure rather than one clipped line, and is NOT CUT OFF by the panel it floats over, at the top and at the bottom of a scrolled panel. Then press Escape once and confirm only the popover closed, not Settings. Repeat in the longest locale offered, where the label wraps and the question mark moves with it.",
-        whyNotAutomated: "The behavioural half is asserted (e2e/settings-tabs.e2e.ts opens it on press, reads the copy and closes it on Escape), and the container can read rects, so the item is scoped to what a rect cannot say. The popover is a floating surface inside a scrolling column, and an ancestor's `overflow: auto` clips it WITHOUT moving its reported box: the element's own getBoundingClientRect stays the full size while the visible part is cut, which is why the failure looks like a truncated paragraph rather than a misplaced element and why no assertion in this tree expresses it. Whether the measure then READS as prose is a second judgement of the same kind. The container renders WebKitGTK at one fixed window size; WKWebView, WebView2 and the two browser engines have no lane.",
+        see: "Open Settings, go to Files and find the folder-notes row, then hover, then Tab onto, the question mark beside its title (`settings.folder-notes`). Pass condition, stated so it is not a taste call: the popover opens on BOTH, sits clear of the row it belongs to without covering the label or the switch, wraps to a readable measure rather than one clipped line, and is NOT CUT OFF by the panel it floats over, at the top and at the bottom of a scrolled panel. Then press Escape once and confirm only the popover closed, not Settings. Repeat in the longest locale offered, where the label wraps and the question mark moves with it. This is the row the disclosure machinery is walked on: the Privacy row it used to sit beside lost its question mark by owner decision (2026-11-08), and eleven `settings.*` rows still carry one.",
+        whyNotAutomated: "The behavioural half is asserted (e2e/settings-tabs.e2e.ts presses this row's question mark, reads the copy, closes it on Escape alone and asserts focus stays on the trigger), and the container can read rects, so the item is scoped to what a rect cannot say. The popover is a floating surface inside a scrolling column, and an ancestor's `overflow: auto` clips it WITHOUT moving its reported box: the element's own getBoundingClientRect stays the full size while the visible part is cut, which is why the failure looks like a truncated paragraph rather than a misplaced element and why no assertion in this tree expresses it. Whether the measure then READS as prose is a second judgement of the same kind. The container renders WebKitGTK at one fixed window size; WKWebView, WebView2 and the two browser engines have no lane.",
         clients: ["desktop-macos", "desktop-linux", "desktop-windows", "web"],
         estimateMin: 4,
         tier: "standard",
@@ -6676,20 +6679,6 @@ export const ROSTER = Object.freeze([
         whyNotAutomated: "Argon2id at m=256 MiB is a wall-clock and RAM-pressure measurement of the host; recovery-drill.e2e.ts runs the production KDF only inside one Linux container with a fixed memory cgroup, so it reports that container's timing and never a laptop's, and \"the window stayed draggable\" is a window-server fact no in-page assertion reaches.",
         clients: ["desktop-macos", "desktop-linux", "desktop-windows", "web"],
         estimateMin: 8,
-        tier: "standard",
-      },
-      {
-        see: "On the recovery-kit step press Save recovery kit and complete the real OS save dialog, writing the file to the Desktop. Open it in a text editor and confirm it holds BOTH secrets: all 24 words present in order on one line, and the account number, each under its own heading, with the vault's name and the date at the top. Then press Save recovery kit again and cancel from within the dialog, and confirm no file was created and the flow stayed on the kit step. On web, confirm the file arrives in the browser's Downloads with the suggested name.",
-        whyNotAutomated: "The GTK/AppKit save chooser is a native out-of-process widget; WebKitWebDriver drives the WebView only, so where the file lands, cancel-from-inside and a sandbox denial are all inside a window no scenario can reach, and losing this file silently is losing the only copy of a credential that cannot be rotated.",
-        clients: ["desktop-macos", "desktop-linux", "desktop-windows", "web"],
-        estimateMin: 5,
-        tier: "core",
-      },
-      {
-        see: "On the recovery-kit step, in ONE shipped language other than English with long compound words (German is the intended case), resize the window from its widest down to its smallest usable height and read the sheet at each size. Four pass conditions, each a FAIL to fix: (a) the sheet still reads as one document rather than two stacked cards, meaning the two hairline rules and the single border survive and the phrase grid does not appear to float outside the sheet; (b) all 24 words stay legible in their four columns without a word being clipped or the grid scrolling sideways; (c) a long vault name in the header truncates with an ellipsis and does NOT push the date off the row or wrap the header into two lines; (d) at the smallest height the step scrolls rather than losing either the heading or the Save control. Repeat step (c) with a vault named by pasting 200 characters.",
-        whyNotAutomated: "Whether a bordered box with two hairline rules still reads as ONE document is a perceptual judgement with no machine representation, and it is the entire argument for merging the phrase and account steps into a sheet rather than warning the user in a box that both secrets are in one file. The measurable half is covered: the E2E suite renders this step at one fixed window size against WebKitGTK in a Linux container, and a screenshot diff would answer whether pixels changed, not whether the result is readable.",
-        clients: ["desktop-macos", "desktop-linux", "desktop-windows", "web"],
-        estimateMin: 7,
         tier: "standard",
       },
       {

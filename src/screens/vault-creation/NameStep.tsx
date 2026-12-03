@@ -1,4 +1,8 @@
-// Step 1 of 4 — what to call this vault (myne-md/myne#468 K10).
+// The first numbered step — what to call this vault (myne-md/myne#468 K10).
+//
+// Not "Step 1 of 4": the total depends on the mode (myne-md/myne#123 N1). An
+// identity-first creation has no vault phrase, so it walks name and password and
+// the counter says 1 of 2; the phrase-bearing flow says 1 of 4.
 //
 // Why the flow asks at all, and asks here: the lock screen now names the vault
 // it is asking a password for (myne-md/myne#773), and the picker lists vaults by
@@ -18,6 +22,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/primitives/Button";
 import { Input } from "../../components/primitives/Input";
 import { StepCard, StepCounter, StepHeading, StepLayout } from "./step-shell";
+import { numberedTotal } from "./stepOrder";
 
 interface NameStepProps {
   value: string;
@@ -25,15 +30,22 @@ interface NameStepProps {
   onSubmit: () => void;
   /** Leaves vault creation entirely. The first step, so Back is the way out. */
   onBack: () => void;
+  /**
+   * Whether this creation will walk the phrase-bearing path (kit + confirm).
+   * Default TRUE, which is the four-step total every existing caller showed.
+   * `false` for an identity-first vault, whose backend returns no phrase.
+   */
+  expectsPhrase?: boolean;
 }
 
-export function NameStep({ value, onChange, onSubmit, onBack }: NameStepProps) {
+export function NameStep({ value, onChange, onSubmit, onBack, expectsPhrase }: NameStepProps) {
   const { t } = useTranslation();
   return (
     <StepLayout>
       <StepCounter
         step="name"
         label={t("vaultCreation.name.eyebrowLabel")}
+        total={numberedTotal(expectsPhrase)}
       />
       <StepHeading>{t("vaultCreation.name.heading")}</StepHeading>
 
