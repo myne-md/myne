@@ -166,7 +166,10 @@ async fn account_number_hash(
 /// result into `search`.
 ///
 /// A note is decrypted **only** when its `content_nonce` differs from — or is
-/// absent in — the loaded manifest. An absent, AEAD-failing or schema-stale blob
+/// absent in — the loaded manifest, OR when the manifest certifies it at that
+/// nonce but the index holds no document for it (myne#124: a snapshot written
+/// before the writer-side coverage filter certified notes nothing had indexed).
+/// An absent, AEAD-failing or schema-stale blob
 /// decodes to an empty pair, which makes the reconcile a full rebuild rather
 /// than an error: there is no state in which this refuses to produce an index.
 pub async fn hydrate_search_index_core(
@@ -222,7 +225,11 @@ pub async fn hydrate_search_index_core(
     let mut fetched: HashMap<String, (String, String)> = HashMap::new();
     let mut note_attachments: HashMap<String, Vec<(String, String, String)>> = HashMap::new();
     for (id, nonce) in &on_disk {
-        if manifest.get(id) == Some(nonce) {
+        // Skip only a note the manifest certifies AND the loaded index can
+        // serve (myne#124). This loop decides what gets decrypted, so the
+        // coverage test lives here as well as in `reconcile`: a fetch closure
+        // can only hand back what this loop read.
+        if manifest.get(id) == Some(nonce) && index.contains_doc(id) {
             continue; // unchanged — never decrypted
         }
         let Ok(plaintext) = crate::plugins::notes::commands::note_read_with_dir(
@@ -321,10 +328,10 @@ pub async fn persist_search_index_core(
     //
     // The manifest is not a description of the notes directory — it is a claim
     // that the index shipped beside it already covers each listed note AT that
-    // content nonce, and the next hydrate reads it exactly that way
-    // (`if manifest.get(id) == Some(nonce) { continue; }` — never decrypted).
-    // Pairing a freshly-scanned manifest with whatever the index happened to
-    // hold made that claim about notes nobody had indexed.
+    // content nonce, and the next hydrate reads it exactly that way (a matching
+    // nonce skips a note only when the index also holds a document for it —
+    // never decrypted). Pairing a freshly-scanned manifest with whatever the
+    // index happened to hold made that claim about notes nobody had indexed.
     //
     // Sync is how they get there: `apply_pulled_note_blob` writes another
     // device's note straight to disk with no index side effect, so the note is
@@ -580,6 +587,75 @@ mod tests {
             // the correct answer and also proves the manifest carried them.
             assert!(rehydrated.query("alpha").is_empty());
             assert!(rehydrated.query("beta").is_empty());
+        });
+    }
+
+    // ── myne#124: coverage, not only the nonce, decides staleness ───────────
+    //
+    // The writer filter above stops NEW snapshots from certifying an un-indexed
+    // note but cannot heal the ones already on disk: such a blob's manifest
+    // names every note on disk while its index holds only what the RAM index had
+    // seen, so a synced note was skipped on a matching nonce forever.
+    #[test]
+    fn hydrate_reindexes_a_note_the_manifest_certifies_but_the_index_lacks() {
+        block_on(async {
+            let (dir, state) = seeded().await;
+            let indexed = create(dir.path(), &state, "# Indexed\nlocal body\n").await;
+            let uncovered = create(dir.path(), &state, "# Pulled\nsynchrotron\n").await;
+
+            // The blob a pre-filter writer produced: manifest from a notes-dir
+            // scan (so `uncovered` is certified at its current nonce), index
+            // from the RAM snapshot that never held it.
+            let io = crate::vault_io::StdVaultIo;
+            let manifest =
+                crate::note_nonce::scan_on_disk_manifest_io(&io, &dir.path().join("notes")).await;
+            assert!(
+                manifest.contains_key(&uncovered),
+                "precondition: the manifest certifies the un-indexed note"
+            );
+            let partial = SearchIndexState::default();
+            partial.upsert(&indexed, "Indexed", "local body");
+            let shared = state
+                .peek_unlocked_shared_singleton_key()
+                .await
+                .expect("slot unlocked");
+            let (meta_version, account_hash) = account_number_hash(&io, dir.path())
+                .await
+                .expect("vault.meta");
+            let key = shared.derive(meta_version, SubkeyRole::SearchIndexKey);
+            let blob = encode_snapshot(&key, &account_hash, &manifest, &partial.snapshot())
+                .expect("encode snapshot");
+            io.write(
+                &dir.path().join("vault.search"),
+                &blob,
+                WriteOpts::default(),
+            )
+            .await
+            .expect("write blob");
+
+            let rehydrated = SearchIndexState::default();
+            hydrate_search_index_core(
+                &io,
+                &crate::host::NoopHost,
+                dir.path(),
+                &state,
+                &rehydrated,
+                &mut NoAttachmentDocs,
+            )
+            .await
+            .expect("hydrate");
+
+            assert!(
+                rehydrated
+                    .query("synchrotron")
+                    .iter()
+                    .any(|h| h.id == uncovered),
+                "a manifest entry at a matching nonce with no document behind it \
+                 must be re-indexed, not skipped on its nonce"
+            );
+            // The certified note is still skipped, and still findable: the heal
+            // must not turn the fast path into a full re-decrypt.
+            assert!(!rehydrated.query("local").is_empty());
         });
     }
 }
