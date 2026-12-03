@@ -142,4 +142,9 @@ if [ "$skipped" -ne 0 ]; then
   printf 'ci-guards: %d guard(s) SKIPPED because a companion is absent. Those are not passes.\n' "$skipped"
 fi
 
+# The QA pre-walk resolver and sandbox tests: the negative cases that protect
+# the curated roster refs and the permission confinement, run here rather than
+# only by hand.
+run node --test qa/agent/*.test.mjs
+
 exit "$fail"

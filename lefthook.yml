@@ -998,7 +998,12 @@ pre-commit:
       # captured DOM keeps the indentation of text nodes. Reformatting it by
       # hand would be a diff the next capture silently reverts, and stripping
       # whitespace inside captured markup is not obviously safe.
-      run: git diff --cached --check -- ':(exclude)src-tauri/resources/dictionaries/**' ':(exclude)src-tauri/resources/models/**' ':(exclude)preview/src/preview.html' ':(exclude)preview/src/preview.css'
+      #
+      # Also excludes the vendored test-only screen-guard patch. Its context
+      # lines are copied verbatim from the app source and carry that source's
+      # trailing spaces; stripping them would make `git apply` reject the patch
+      # on a clean checkout, which is the one thing this file must keep doing.
+      run: git diff --cached --check -- ':(exclude)src-tauri/resources/dictionaries/**' ':(exclude)src-tauri/resources/models/**' ':(exclude)preview/src/preview.html' ':(exclude)preview/src/preview.css' ':(exclude)qa/patches/*.patch'
 
     eof-newline:
       # Skips tool-generated/exported assets: Lucide icons, exported brand

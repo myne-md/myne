@@ -155,9 +155,27 @@ i18n.use(initReactI18next).init({
   react: { useSuspense: false },
 });
 
-// Now the active locale, if it is not the one already installed. This is the
-// module's only await, and `main.tsx` mounts React after it settles.
-if (initialLng !== FALLBACK_LANGUAGE) {
+// Now the active locale, if it is not the one already installed.
+//
+// NO top-level await here, deliberately. The active-locale load used to be one,
+// and the reason it cannot stay is the mobile bundle's engine floor: top-level
+// await is ES2022 (Chrome 89), while the Android app declares `minSdk = 24` and
+// therefore ships to WebView 74-era engines. A top-level await cannot be
+// downlevelled by any bundler — there is no syntax to lower it to — so it stays
+// in the emitted module and the whole bundle fails to PARSE on those devices,
+// before a single line runs. (That was the blank-screen defect: the only
+// reported parse error was `Unexpected token .` from optional chaining, which
+// hid this second, harder one behind it.)
+//
+// The ordering guarantee is kept explicitly rather than transitively: this
+// module exports `i18nReady` and EVERY client entry point awaits it before its
+// first render — desktop at its own top level, web inside its boot callback,
+// mobile inside a boot function (it cannot use top-level await at all). The entry
+// point owes it because this module cannot: one source, three bundles, and a
+// top-level await here breaks the one client that must not have it. The rule is
+// in `src/AGENTS.md` "Catalogs load lazily".
+const i18nReady: Promise<void> = (async () => {
+  if (initialLng === FALLBACK_LANGUAGE) return;
   const initialCatalog = await loadCatalog(initialLng);
   if (initialCatalog) {
     i18n.addResourceBundle(initialLng, "common", initialCatalog, true, true);
@@ -172,7 +190,12 @@ if (initialLng !== FALLBACK_LANGUAGE) {
     // is untouched, so the next launch retries.
     applyDocumentDirection(FALLBACK_LANGUAGE);
   }
-}
+})();
+
+/** Resolves once the stored/OS language's catalog is installed (or the load has
+ *  failed and English is the answer). Every client entry point awaits this before
+ *  its first render, so the first paint is already in the user's language. */
+export { i18nReady };
 
 export default i18n;
 

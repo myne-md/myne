@@ -49,6 +49,7 @@ mod device_key_keystore;
 // wrapping-key alias and its own preferences namespace, because one shared alias would let
 // one family's wipe take another's key. A no-op off Android: `core`'s Apple and Linux arms
 // already answer.
+mod crash_record;
 mod hooks;
 #[cfg(target_os = "ios")]
 mod ios_chrome;
@@ -334,7 +335,12 @@ pub fn run() {
             plugins::attachments::scheme::SCHEME,
             plugins::attachments::scheme::handle,
         )
+        .invoke_handler(tauri::generate_handler![
+            crash_record::commands::crash_record_state,
+            crash_record::commands::crash_record_clear,
+        ])
         .setup(|app| {
+            crash_record::install(app.handle());
             // Install the mobile lifecycle hooks the shared `myne-core` command
             // cores take as `State<'_, myne_core::hooks::Hooks>`. Every desktop-
             // only side-effect (search, spell, attachments, …) is a no-op, EXCEPT
