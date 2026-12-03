@@ -8,6 +8,7 @@
 // Run with: node --test qa/agent/run.test.mjs
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { permissions } from "./run.mjs";
@@ -48,4 +49,14 @@ test("the adb allowlist is enumerated and keeps the wildcard out", () => {
   assert.ok(!shell.includes("adb *"), "the adb wildcard must not return");
   assert.ok(!shell.some((resource) => resource.startsWith("adb pull")));
   assert.ok(!shell.some((resource) => resource.startsWith("adb push")));
+});
+
+test("the navigation-mode examples match Android's values", () => {
+  const prompt = readFileSync(new URL("./prompt.md", import.meta.url), "utf8");
+
+  // Android: 0 is three-button, 1 is two-button, 2 is gesture. The back-gesture
+  // item walks gesture then three-button, so the prompt must say 2 then 0.
+  assert.match(prompt, /navigation_mode 2` \(gesture\)/);
+  assert.match(prompt, /navigation_mode 0` \(three-button\)/);
+  assert.doesNotMatch(prompt, /navigation_mode 1/);
 });
