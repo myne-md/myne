@@ -9,7 +9,7 @@ name: ios-testflight
 #
 # Apple has required the iOS 26 SDK for every App Store Connect upload since
 # 2026-04-28, so the job runs on macos-26 (Xcode 26); the Xcode 16.4 image cannot
-# upload at all. Runbook: myne-ops/runbooks/ios-app-store-release.md.
+# upload at all.
 
 on:
   schedule:
@@ -127,7 +127,9 @@ jobs:
           done
       # TestFlight rejects a CFBundleVersion that is not higher than the last one
       # uploaded for the same marketing version, so nightly and release builds
-      # share one monotonic allocator. See mobile/scripts/ios-build-number.mjs.
+      # share one monotonic allocator. The four-part <version>.<allocator> shape
+      # is the one every release has uploaded (0.18.0.1, 0.17.0.1, ... are VALID
+      # in App Store Connect); keep it so nightlies and releases sort together.
       - name: Compute the build number
         run: |
           set -euo pipefail
