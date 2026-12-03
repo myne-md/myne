@@ -1065,7 +1065,6 @@
     "mobile/src/components/ReminderSettings.tsx": 116,
     "mobile/src/components/SnapshotFailedBanner.tsx": 13,
     "mobile/src/components/SyncBanners.tsx": 31,
-    "mobile/src/components/SyncSettingsPanels.tsx": 287,
     "mobile/src/components/TaskSurface.tsx": 72,
     "mobile/src/components/WikiGraph.tsx": 62,
     "mobile/src/components/feedback.tsx": 9,
@@ -1343,6 +1342,14 @@
     "dialect/src/visitors/lineTasks.ts": 47,
     "dialect/src/visitors/mediaRefs.ts": 8,
     "dialect/src/visitors/wikilinks.ts": 1,
-    "copy/src/index.ts": 521
+    "copy/src/index.ts": 521,
+    "mobile/src/components/SyncDevicesPanel.tsx": 96,
+    "mobile/src/components/SyncEndpointPanel.tsx": 15,
+    "mobile/src/components/SyncEnrollPanel.tsx": 37,
+    "mobile/src/components/SyncHubPanel.tsx": 98,
+    "mobile/src/components/SyncMembersPanel.tsx": 46,
+    "mobile/src/components/syncPanelChrome.tsx": 7,
+    "protocol/src/aead_tests.rs": 396,
+    "src-tauri/src/plugins/notes/desktop_commands_tests.rs": 500
   }
 }
