@@ -8,3 +8,8 @@ Software Foundation, version 3 only.
 The full licence text is in LICENSE. LICENSING.md maps every subtree to its
 license; third-party notices for the shipped artifact are generated at build
 time from the package manifests.
+
+`qa/harness/` vendors the Android and desktop test drivers from
+myne-md/mobile-agent-testers, Copyright (c) 2026 Pierre Raffalli, under the MIT
+license reproduced in full at qa/harness/LICENSE. It is test tooling: no part of
+it is compiled into or shipped with a Myne build.

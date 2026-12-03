@@ -1,0 +1,393 @@
+name: qa-agent
+
+# The agent pre-walk: an opencode agent walks the curated roster items for
+# desktop-linux and android on a synthetic, disposable vault and leaves one
+# result file per item.
+#
+# THIS IS NOT A RELEASE GATE AND IT NEVER BECOMES ONE.
+#   - it never writes scripts/manual-test-verified.json;
+#   - it never commits, tags or opens an issue;
+#   - it records no verdict: `report` says what was seen, and a human still
+#     walks the same items before a release.
+# The lane is manual on purpose. A scheduled agent walk produces results nobody
+# asked for on a tree nobody was about to ship.
+#
+# WHY A HOSTED RUNNER IS ALLOWED HERE. The roster's "no cloud device farms"
+# rule governs the human release walk. This pre-walk runs a synthetic vault in a
+# throwaway container, the test build is never distributed, and nothing it does
+# is recorded as a verification. The maintainer approved that narrow exception;
+# qa/README.md states it in full.
+
+on:
+  workflow_dispatch:
+    inputs:
+      client:
+        description: "Which client to walk"
+        type: choice
+        options:
+          - all
+          - desktop-linux
+          - android
+        default: all
+      ref:
+        description: "Git ref to build and walk (branch, tag or SHA)"
+        default: develop
+      model:
+        description: "opencode model, provider/model"
+        default: opencode-go/deepseek-v4.1-flash
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-agent-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # The plan is validated before anything is built, so a stale curated ref or an
+  # edited roster item fails in two minutes rather than after a 30-minute build.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      desktop: ${{ steps.select.outputs.desktop }}
+      android: ${{ steps.select.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Selected client(s)
+        id: select
+        env:
+          CLIENT: ${{ inputs.client }}
+        run: |
+          case "$CLIENT" in
+            all) DESKTOP=true; ANDROID=true ;;
+            desktop-linux) DESKTOP=true; ANDROID=false ;;
+            android) DESKTOP=false; ANDROID=true ;;
+            *) echo "::error::unknown client '$CLIENT'"; exit 1 ;;
+          esac
+          echo "desktop=$DESKTOP" >> "$GITHUB_OUTPUT"
+          echo "android=$ANDROID" >> "$GITHUB_OUTPUT"
+          echo "walking: desktop-linux=$DESKTOP android=$ANDROID" >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate the curated refs against the roster
+        run: |
+          if [ "${{ steps.select.outputs.desktop }}" = "true" ]; then
+            node qa/agent/plan.mjs --client desktop-linux --check
+          fi
+          if [ "${{ steps.select.outputs.android }}" = "true" ]; then
+            node qa/agent/plan.mjs --client android --check
+          fi
+
+  # Same setup as the x86_64 `linux` job in nightly-build.yml: one AppImage, no
+  # tag, no release, artifact retained for the walk only.
+  build-desktop:
+    needs: plan
+    if: needs.plan.outputs.desktop == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Install Tauri dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev libasound2-dev \
+            patchelf desktop-file-utils libfuse2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          shared-key: qa-agent-linux
+          cache-workspace-crates: false
+          cache-on-failure: false
+      # A restored bundle/ must not satisfy the upload below: the cache holds the
+      # whole target dir, bundle outputs included.
+      - name: Drop bundle outputs restored from the cache
+        shell: bash
+        run: rm -rf target/release/bundle
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.8.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm sidecar:release
+      - name: Build the AppImage
+        run: pnpm tauri build --bundles appimage --config src-tauri/tauri.nightly.conf.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-desktop
+          path: target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 14
+
+  # The Android debug APK, with the test-only screen-guard patch applied. That
+  # patch turns off FLAG_SECURE so a screenshot shows the app at all; it is
+  # applied HERE and in no release workflow, and the artifact is a test build.
+  build-android:
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.8.0
+          run_install: false
+      # `cache: gradle` is the Gradle dependency cache, on an action this
+      # repository already pins; no extra cache action is introduced.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # mobile/src-tauri is a member of the REPO-ROOT workspace, so cargo
+          # writes to ./target, not mobile/src-tauri/target.
+          workspaces: ". -> target"
+          shared-key: qa-agent-android
+          cache-on-failure: false
+      - name: Install Android NDK 29
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.13846066"
+      - run: pnpm install --frozen-lockfile
+      # The APK bundles OCR and speech-to-text weights, which are not in git
+      # (root AGENTS.md). Without them `tauri android build` has no resource to
+      # copy.
+      - name: Fetch the bundled model weights
+        run: |
+          bash scripts/fetch-models.sh --role ocr
+          bash scripts/fetch-models.sh --role whisper-tiny
+      # Test build only, and the only place this patch is ever applied.
+      - name: Apply the test-only screen-guard patch
+        run: git apply qa/patches/test-only-no-screen-guard.patch
+      - name: Initialise the Android project
+        working-directory: mobile
+        run: pnpm tauri android init
+      - name: Re-apply the committed Android widget wiring
+        working-directory: mobile
+        run: bash scripts/android-postinit.sh
+      - name: Build the debug APK for the emulator ABI
+        working-directory: mobile
+        run: pnpm tauri android build --debug --apk --target x86_64
+      - name: Stage the APK
+        run: |
+          APK="$(find mobile/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -not -name '*androidTest*' -print -quit 2>/dev/null || true)"
+          if [ -z "$APK" ]; then
+            APK="$(find mobile -path '*build/outputs/apk*' -name '*.apk' -not -name '*androidTest*' -print -quit)"
+          fi
+          if [ -z "$APK" ]; then
+            echo "::error::no APK was produced"
+            find mobile -name '*.apk' -print || true
+            exit 1
+          fi
+          cp "$APK" app-debug.apk
+          ls -lh app-debug.apk
+          sha256sum app-debug.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-android
+          path: app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  # Xvfb + openbox + dbus: the same headless desktop the testers repo uses, with
+  # one fixed profile instead of a persona matrix.
+  agent-desktop:
+    needs: [plan, build-desktop]
+    if: needs.plan.outputs.desktop == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    env:
+      LANG: de_DE.UTF-8
+      TESSERACT_LANG: deu
+      MODEL: ${{ inputs.model }}
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: app-desktop
+          path: ${{ runner.temp }}/app
+      - name: Install the desktop test tools
+        run: |
+          sudo apt-get update -qq
+          # xclip and the fonts are not optional: qa/harness/desktop/type.py types
+          # non-ASCII through the clipboard, and the markdown-rendering item asks
+          # a walker to judge Japanese, Arabic, Devanagari, Korean and colour
+          # emoji. Without the fonts that item fails on the runner, not the app.
+          sudo apt-get install -y -qq \
+            xvfb openbox xdotool scrot wmctrl imagemagick \
+            libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 \
+            tesseract-ocr tesseract-ocr-deu locales \
+            python3-pil python3-pyatspi at-spi2-core dbus-x11 libfuse2 \
+            xclip fonts-dejavu fonts-noto-core fonts-noto-color-emoji >/dev/null
+          sudo locale-gen de_DE.UTF-8
+      - name: Install opencode
+        run: |
+          npm install -g @opencode/cli
+          opencode --version
+      - name: Walk (Xvfb, openbox, one maximised window)
+        env:
+          APP_DIR: ${{ runner.temp }}/app
+        run: |
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" \
+            dbus-run-session -- bash qa/agent/desktop-entry.sh
+      - name: Log tail (failure)
+        if: failure()
+        run: |
+          for f in qa/results/desktop-linux/app.log qa/results/desktop-linux/opencode-stderr.log; do
+            [ -f "$f" ] || continue
+            echo "== $f"
+            tail -60 "$f"
+          done
+          true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-desktop
+          path: qa/results/
+          if-no-files-found: warn
+          retention-days: 14
+
+  agent-android:
+    needs: [plan, build-android]
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      MODEL: ${{ inputs.model }}
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: app-android
+          path: ${{ runner.temp }}/app
+      - name: Install the harness dependencies
+        run: |
+          python3 -m pip install -q --break-system-packages pillow
+          npm install -g @opencode/cli
+          opencode --version
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator + walk
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          APP_DIR: ${{ runner.temp }}/app
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash qa/agent/android-entry.sh
+      - name: Log tail (failure)
+        if: failure()
+        run: |
+          for f in qa/results/android/app.log qa/results/android/opencode-stderr.log; do
+            [ -f "$f" ] || continue
+            echo "== $f"
+            tail -60 "$f"
+          done
+          true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-android
+          path: qa/results/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Reports whatever landed, including a job that failed after writing half its
+  # items: a partial walk is still evidence, and `not_run` is what the item that
+  # never ran becomes.
+  report:
+    needs: [agent-desktop, agent-android]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Download whichever result artifacts exist
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true
+        with:
+          pattern: results-*
+          path: qa/results
+          merge-multiple: true
+      - name: Build the report
+        run: node qa/agent/report.mjs --results-dir qa/results --out qa-summary
+      - name: Summary on the run page
+        if: always()
+        run: |
+          if [ -f qa-summary/summary.md ]; then
+            cat qa-summary/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No summary was produced: the report found no results." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-summary
+          path: qa-summary/
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-results
+          path: qa/results/
+          if-no-files-found: warn
+          retention-days: 14
