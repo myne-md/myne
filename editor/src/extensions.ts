@@ -224,6 +224,9 @@ export function myneExtensions(opts?: {
    *  independent of it: transcription is a product feature with a bundled
    *  model, not part of the AI beta. */
   transcriptionEnabled?: boolean;
+  /** Place completion popups ABOVE the cursor (mobile, myne-md/myne#123 H2).
+   *  Default FALSE, which is CM's own default: the desktop placement is unchanged. */
+  completionAboveCursor?: boolean;
   /** Mount the floating selection toolbar (MYND-559). Default TRUE — desktop's
    *  formatting surface. Mobile passes `false`: it drives formatting from the
    *  above-keyboard `FormatBar` (via `onReady`), so the floating toolbar would be
@@ -405,7 +408,10 @@ export function myneExtensions(opts?: {
     // @codemirror/autocomplete — emoji `:` (inserts the glyph, MYND-156) + inline
     // `#tag` (suggests existing tags, MYND-45). Both override-sources in ONE
     // config (`completion.ts`) so they coexist.
-    completionExtension(),
+    // Mobile passes `completionAboveCursor: true` (myne-md/myne#123 H2): its
+    // keyboard does not shrink the layout viewport, so CM's default below-cursor
+    // placement puts the tag list under the keys.
+    completionExtension({ aboveCursor: opts?.completionAboveCursor }),
     // Heading-section + nested-list folding (MYND-300): mounts codeFolding() +
     // the inline hover-reveal fold markers + the custom list-fold service.
     // Heading-section fold ranges come free from lang-markdown's headerIndent

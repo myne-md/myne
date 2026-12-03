@@ -3,7 +3,8 @@ Usage: python3 qa/harness/android/screen.py qa/results/android <NN>
 Saves <dir>/<NN>.png at HALF size (cheaper to read) and prints each element
 with its centre in REAL screen pixels, ready for `adb shell input tap X Y`.
 Also prints crashes logged since the previous call, and an accessibility check
-(controls with no name, touch targets under 48 dp) when the screen fails it."""
+(controls with no name, touch targets under 48 dp, controls under the keyboard)
+when the screen fails it."""
 import io, os, re, subprocess, sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -12,10 +13,43 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import a11y  # noqa: E402
 import color_filter  # noqa: E402
 
+# Lines printed from each end of the crash evidence. The head carries what names a
+# panic (the abort message, the signal, the first frames) and the tail carries
+# where it died; printing the tail alone, which this did until 2026-12-03, is how
+# myne-md/myne#123 was filed with "cause unknown".
+CRASH_HEAD = 8
+CRASH_TAIL = 15
+
 
 def adb(*a, raw=False):
     r = subprocess.run(["adb", *a], capture_output=True, timeout=60)
     return r.stdout if raw else r.stdout.decode("utf-8", "replace")
+
+
+def crash_lines(buffers):
+    """Log lines from `buffers`, in arrival order, once each.
+
+    The three buffers overlap: the crash buffer repeats AndroidRuntime's own
+    lines, so a line seen in an earlier buffer is dropped rather than printed
+    twice. Blank lines and logcat's `--------- beginning of ...` separators carry
+    nothing for a reader."""
+    seen, out = set(), []
+    for text in buffers:
+        for line in text.splitlines():
+            line = line.rstrip()
+            if not line.strip() or line.startswith("-----") or line in seen:
+                continue
+            seen.add(line)
+            out.append(line)
+    return out
+
+
+def crash_report(lines):
+    """The head and the tail of the crash evidence, with a counted gap between them."""
+    if len(lines) <= CRASH_HEAD + CRASH_TAIL:
+        return "\n".join(lines)
+    skipped = len(lines) - CRASH_HEAD - CRASH_TAIL
+    return "\n".join(lines[:CRASH_HEAD] + [f"... {skipped} line(s) not shown ..."] + lines[-CRASH_TAIL:])
 
 
 def elements(root, w, h):
@@ -78,11 +112,17 @@ def main(argv=None):
             print(check)
     except Exception:  # the check must never break seeing the screen
         pass
-    crash = adb("logcat", "-d", "-b", "crash") + adb("logcat", "-d", "AndroidRuntime:E", "ReactNativeJS:E", "*:S")
+    # Read every buffer BEFORE clearing them: a Rust panic reaches logcat on
+    # RustStdoutStderr and nowhere else, and the tombstone's own signal and abort
+    # message are only in the crash buffer.
+    lines = crash_lines([
+        adb("logcat", "-d", "-b", "crash"),
+        adb("logcat", "-d", "AndroidRuntime:E", "ReactNativeJS:E", "*:S"),
+        adb("logcat", "-d", "-s", "RustStdoutStderr"),
+    ])
     adb("logcat", "-c")
-    lines = [x for x in crash.splitlines() if x.strip() and not x.startswith("-----")]
     if lines:
-        print("ERRORS SINCE LAST SCREENSHOT:\n" + "\n".join(lines[-15:]))
+        print(f"ERRORS SINCE LAST SCREENSHOT (first {CRASH_HEAD} and last {CRASH_TAIL} lines):\n" + crash_report(lines))
 
 
 if __name__ == "__main__":
