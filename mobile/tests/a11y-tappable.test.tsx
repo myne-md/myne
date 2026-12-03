@@ -292,8 +292,6 @@ describe("no clickable element in the mobile flows is left unannounced", () => {
         "Close, Create and Join are sheet-level buttons outside the vault rows; each row's tappable contains only its label and icon.",
       "mobile/src/app/flows/editor/sheets/ViewsSheet.tsx":
         "The Edit button is a SIBLING of the tappable text block, not a descendant. It was a descendant until this rule caught it, which is why the rule exists.",
-      "mobile/src/components/SyncSettingsPanels.tsx":
-        "The panel's action buttons sit outside its Row primitive; a Row that is given an onClick contains only its label and trailing text.",
       "mobile/src/app/flows/editor/chrome/NoteRow.tsx":
         "The tappable is the TEXT BLOCK; the unstar button and the `actions` node are its siblings, not its descendants. Making the row itself the control is the defect this rule exists to catch, and it was caught in review here.",
       "mobile/src/app/flows/AttachmentsSheet.tsx":

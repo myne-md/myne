@@ -80,9 +80,13 @@ export function lockedVersion(lockYaml) {
  *  the pin. A bare `npx playwright` or a `playwright@1.61.1` specifier does not,
  *  and is not counted here. */
 export function lockfileInstallSteps(workflowText) {
-  return [...workflowText.matchAll(/^\s*-?\s*(?:run:\s*)?.*playwright install\b.*$/gm)].map(
-    (m) => m[0].trim(),
-  );
+  return workflowText.split("\n").flatMap((line) => {
+    let step = line.trim();
+    if (step.startsWith("#")) return [];
+    step = step.replace(/^-\s*/, "").replace(/^run:\s*/, "");
+    if (step.startsWith("#")) return [];
+    return /^pnpm(?:\s+[^\s]+)*\s+exec\s+playwright\s+install\b/.test(step) ? [step] : [];
+  });
 }
 
 function main() {
