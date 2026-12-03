@@ -43,6 +43,15 @@ import { reindexNoteFromBody } from "./vaultIndices";
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
 
+export interface NoteCreateOptions {
+  /** Wait for this note's vault-indices apply instead of firing it.
+   *
+   *  Off by default: see the fire-and-forget note at the call. On, a caller still
+   *  owns the verification, because the apply swallows its own failure; the one
+   *  caller today is `createTemplate`, through `awaitVaultIndexRecord`. */
+  readonly awaitIndex?: boolean;
+}
+
 /**
  * Encrypt + atomically write a new `.myn` note, and register the folder it lands
  * in. Returns the canonical lowercase-hyphenated 36-char `NoteId`.
@@ -71,6 +80,7 @@ const utf8Decoder = new TextDecoder();
 export async function noteCreate(
   plaintext: string,
   folder: string | null,
+  options: NoteCreateOptions = {},
 ): Promise<string> {
   const id = await invoke<string>("plugin:notes|note_create", { plaintext });
   // **Registered in the index HERE, because this is the one line every create
@@ -85,7 +95,20 @@ export async function noteCreate(
   // The body is already in hand, so this takes the decrypt-free half of the
   // pair; the apply bumps the index nonce, which is what re-queries the readers
   // that were mounted while the note appeared.
-  void reindexNoteFromBody(id, plaintext);
+  //
+  // **Fire-and-forget by default, awaited on request** (ag10). The next autosave
+  // heals a swallowed apply for an ordinary note, so waiting here would put an
+  // index round trip on every create for no gain. A TEMPLATE note is never
+  // edited again, so its one apply is all it gets, and `createTemplate` asks for
+  // the await and then verifies the record (`vaultIndexReadiness.ts`). The
+  // default is unchanged on purpose: this is one caller's need, not a new
+  // contract for all of them.
+  const reindex = reindexNoteFromBody(id, plaintext);
+  if (options.awaitIndex === true) {
+    await reindex;
+  } else {
+    void reindex;
+  }
   const norm = normalizeFolderPath(folder);
   if (norm !== null) {
     void mutateDeliberateFolders({ add: [norm] }).catch(() => {});

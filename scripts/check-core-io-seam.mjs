@@ -77,7 +77,7 @@ const ALLOWED = new Map([
   // write. There is no port owed, so counting them as debt would be counting a
   // conversion nobody will ever make.
   [
-    "core/src/plugins/attachments/commands.rs",
+    "core/src/plugins/attachments/commands/read.rs",
     "writes the user-chosen EXPORT destination, outside the vault; web substitutes the affordance with a browser download",
   ],
   [

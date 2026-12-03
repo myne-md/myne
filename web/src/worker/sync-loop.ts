@@ -163,6 +163,45 @@ async function runPokeStream(): Promise<void> {
 }
 
 /**
+ * Read one SSE body to its end, calling `onFrame` for each blank-line-separated
+ * frame. Both streams below owe the same reader lifecycle (decode, split, cancel
+ * on every exit), so it lives here once rather than as two copies that can drift.
+ * Returns `false` only when the response never had a readable body.
+ */
+async function drainEventStream(
+  response: Response,
+  onFrame: (frame: string) => void,
+): Promise<boolean> {
+  if (!response.ok || !response.body) return false;
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffered = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffered += decoder.decode(value, { stream: true });
+      let sep: number;
+      while ((sep = buffered.indexOf("\n\n")) !== -1) {
+        const frame = buffered.slice(0, sep);
+        buffered = buffered.slice(sep + 2);
+        onFrame(frame);
+      }
+    }
+  } catch {
+    // A read error mid-stream is a dropped connection: reconnect.
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      /* already closed */
+    }
+  }
+  return true;
+}
+
+/**
  * One connection attempt. Resolves `true` if the stream actually OPENED —
  * not whether it carried an event.
  *
@@ -199,44 +238,17 @@ async function openAndDrain(): Promise<boolean> {
   } catch {
     return false;
   }
-  if (!response.ok || !response.body) return false;
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffered = "";
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffered += decoder.decode(value, { stream: true });
-      // SSE frames are separated by a blank line. Heartbeats arrive as `:hb`
-      // comment lines and carry no `data:`, so they keep the connection warm
-      // without waking the scheduler — which is the point of the server sending
-      // them (`poke.go`).
-      let sep: number;
-      while ((sep = buffered.indexOf("\n\n")) !== -1) {
-        const frame = buffered.slice(0, sep);
-        buffered = buffered.slice(sep + 2);
-        if (frame.split("\n").some((line) => line.startsWith("data:"))) {
-          // The event is contentless by design — it says "something changed",
-          // never what. All it does is arm one immediate pull.
-          b.signal("poke");
-        }
-      }
+  return drainEventStream(response, (frame) => {
+    // SSE frames are separated by a blank line. Heartbeats arrive as `:hb`
+    // comment lines and carry no `data:`, so they keep the connection warm
+    // without waking the scheduler — which is the point of the server sending
+    // them (`poke.go`).
+    if (frame.split("\n").some((line) => line.startsWith("data:"))) {
+      // The event is contentless by design — it says "something changed",
+      // never what. All it does is arm one immediate pull.
+      b.signal("poke");
     }
-  } catch {
-    // A read error mid-stream is a dropped connection: reconnect.
-  } finally {
-    try {
-      await reader.cancel();
-    } catch {
-      /* already closed */
-    }
-  }
-  // Opened, therefore `true` — see the doc. Reaching here means the body was
-  // readable; how long it lived and whether it spoke are not this function's
-  // business.
-  return true;
+  });
 }
 
 function sleep(ms: number): Promise<void> {
@@ -321,33 +333,9 @@ export async function openAwarenessAndDrain(
   } catch {
     return false;
   }
-  if (!response.ok || !response.body) return false;
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffered = "";
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffered += decoder.decode(value, { stream: true });
-      let sep: number;
-      while ((sep = buffered.indexOf("\n\n")) !== -1) {
-        const frame = buffered.slice(0, sep);
-        buffered = buffered.slice(sep + 2);
-        for (const payload of dataPayloads(frame)) sink(payload);
-      }
-    }
-  } catch {
-    // A read error mid-stream is a dropped connection: reconnect.
-  } finally {
-    try {
-      await reader.cancel();
-    } catch {
-      /* already closed */
-    }
-  }
-  return true;
+  return drainEventStream(response, (frame) => {
+    for (const payload of dataPayloads(frame)) sink(payload);
+  });
 }
 
 /**

@@ -47,6 +47,7 @@ export {
   convertTemplateToNote,
   deleteTemplate,
   listTemplates,
+  TemplateNoteLeftBehindError,
 } from "./templates";
 export {
   buildRenderContext,

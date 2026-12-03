@@ -26,7 +26,6 @@
 //
 //   node scripts/check-e2e-toolchain.mjs
 
-import { woodpeckerConfigPaths } from "./lib/woodpecker-configs.mjs";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,9 +88,10 @@ if (missing.length > 0) {
 // ---- The RUNTIME package set, which lives in two places that never meet ----
 //
 // THE FAILURE THIS PREVENTS. `e2e/Dockerfile` is the local seat; CI does not use
-// it at all. The `e2e` and `e2e-quarantine` steps in `.woodpecker.yml` start from
-// a bare `rust:<version>-slim` and `apt-get install` their own list. So the two
-// seats' runtime packages are two hand-maintained lists in two files, and a
+// it at all. The CI seat is `ci/e2e/Dockerfile` (an image built for this lane
+// alone) plus `scripts/ci-e2e-lane.sh`, which apt-installs the same set when it
+// runs somewhere that image is not. So the two seats' runtime packages are two
+// hand-maintained lists in two places, and a
 // scenario that reaches for a binary present in only one of them is green on a
 // developer machine and red in CI — with a `spawn ENOENT` that names the binary
 // and nothing about why it is missing on one seat.
@@ -106,26 +106,36 @@ if (missing.length > 0) {
 // required — CI adds `mold`, a linker it wants for its own build times and the
 // local image has no reason to carry. A both-ways comparison would fail on that
 // and the honest fix would be to add packages nobody needs.
-// **The CI corpus is three places now, and naming one of them was how this
+// **The CI corpus is three places, and naming one of them was how this
 // check went blind.** It used to read a single `.woodpecker.yml`; myne-md/myne#579
-// split that into the `.woodpecker/` DIRECTORY and myne-md/myne#585 moved the
-// build sysdeps into the prebuilt base image, so the file this opened stopped
-// existing and the guard died on ENOENT rather than reporting anything. The
-// three that carry an apt line today: every Woodpecker config (through the one
-// module that knows where they live, imported rather than copied), the E2E
-// lane script that now owns the seat's runtime set, and `ci/Dockerfile`, which
-// bakes what the seat starts from — a package in the image IS installed on the
-// seat, so leaving it out would demand a redundant apt entry.
+// split that into the `.woodpecker/` DIRECTORY, myne-md/myne#585 moved the
+// build sysdeps into the prebuilt base image, and commit 4633890e6 removed the
+// Woodpecker configs entirely when the public lane became GitHub Actions. Each
+// move left this check opening a file that no longer existed, which is why the
+// corpus is a list with a read-failure path rather than one path.
+//
+// The three that carry an apt line today: `ci/e2e/Dockerfile` (the image the
+// GitHub E2E lane actually runs in, and the seat whose runtime set this check is
+// about), the E2E lane script that owns the same set for a run outside that
+// image, and `ci/Dockerfile`, which bakes what both seats start from — a package
+// in the image IS installed on the seat, so leaving it out would demand a
+// redundant apt entry.
+//
+// Deliberately NOT the workflow files. The GitHub lane describes its E2E seat
+// with a `container:` digest rather than with apt lines, and its only apt step
+// (`chromium chromium-driver` in the web job) is a different seat: including it
+// would demand `webkit2gtk-driver` on a browser-driver job that has no use for
+// it, and the honest "fix" would be to weaken the rule instead of the input.
 //
 // A path that is absent is a FAILURE rather than a smaller corpus: this check
 // compares two package sets, and a set read from nothing is empty, which agrees
 // with everything.
 const CI_SOURCES = [
-  ...woodpeckerConfigPaths(ROOT),
+  join(ROOT, "ci", "e2e", "Dockerfile"),
   join(ROOT, "scripts", "ci-e2e-lane.sh"),
   join(ROOT, "ci", "Dockerfile"),
 ];
-const woodpecker = CI_SOURCES.map((f) => {
+const ciSources = CI_SOURCES.map((f) => {
   try {
     return readFileSync(f, "utf8");
   } catch {
@@ -205,7 +215,7 @@ if (!dockerPkgs.has("webkit2gtk-driver")) {
 
 // The CI steps that stand in for the local image. Matched by the runtime marker
 // they all carry rather than by step name, since the step list has grown.
-const ciAptLines = woodpecker
+const ciAptLines = ciSources
   .split("\n")
   .filter((l) => l.includes("apt-get install") && l.includes("webkit2gtk-driver"));
 if (ciAptLines.length === 0) {
@@ -222,8 +232,9 @@ if (ciAptLines.length === 0) {
 // WHAT IS COMPARED: the E2E RUNTIME additions, not the whole package set.
 //
 // The image carries two kinds of package and only one of them belongs on the CI
-// E2E seat. The Dockerfile says so itself — "Tauri build sysdeps (same list as
-// .woodpecker.yml's tauri-compile step) + the E2E runtime additions". CI's E2E
+// E2E seat. The Dockerfile says so itself — "Tauri build sysdeps (the same list
+// the `tauri` and `mobile` workflow jobs install) + the E2E runtime additions".
+// CI's E2E
 // steps consume a binary the `tauri-compile` step already produced, so they have
 // no reason to carry `libgtk-3-dev` and friends, and demanding it would be this
 // check inventing work.
@@ -232,7 +243,7 @@ if (ciAptLines.length === 0) {
 // rostered here: whatever `tauri-compile` installs is by definition a build dep.
 // A roster would be a third hand-maintained list, which is the failure mode this
 // whole check exists for.
-const compileAptLines = woodpecker
+const compileAptLines = ciSources
   .split("\n")
   .filter((l) => l.includes("apt-get install") && l.includes("libwebkit2gtk-4.1-dev"));
 if (compileAptLines.length === 0) {

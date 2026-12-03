@@ -19,22 +19,24 @@
 // what CAN be asserted is the decision that removes the window — a pane with an
 // active note starts in the loading state, and a pane with no note does not
 // (a loading flash on every split would be a regression of its own).
+//
+// # Why it imports `paneStartsLoading`
+//
+// This spec used to define its own `startsLoading`, so it tested its own copy:
+// `useState<boolean>(activeId !== null)` could be changed back to
+// `useState(false)` — reopening the bug in full — and this file stayed green.
+// The predicate now lives in `src/notes/paneLoading.ts` and `PaneView.tsx` calls
+// it, so the assertion is against the code the app runs.
 
 import { describe, expect, it } from "vitest";
-
-/** The rule, extracted from `PaneView`'s `useState` initialiser. Kept next to
- *  its reasoning in the component; restated here so a future "simplify to
- *  `useState(false)`" fails a test instead of reopening the bug. */
-function startsLoading(activeId: string | null): boolean {
-  return activeId !== null;
-}
+import { paneStartsLoading } from "../../src/notes/paneLoading";
 
 describe("a pane's first paint", () => {
   it("does not show a document for a note whose body has not been read yet", () => {
-    expect(startsLoading("019f6248-dd00-76e0-8f9f-68e2bb06d9c9")).toBe(true);
+    expect(paneStartsLoading("019f6248-dd00-76e0-8f9f-68e2bb06d9c9")).toBe(true);
   });
 
   it("does not flash a loader when no note is open", () => {
-    expect(startsLoading(null)).toBe(false);
+    expect(paneStartsLoading(null)).toBe(false);
   });
 });
