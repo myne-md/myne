@@ -35,8 +35,25 @@ function useViewport(): Viewport {
   }));
   useEffect(() => {
     const vv = window.visualViewport;
-    const update = () =>
-      setVp(vv ? { height: vv.height, offsetTop: vv.offsetTop } : { height: window.innerHeight, offsetTop: 0 });
+    const update = () => {
+      if (!vv) {
+        setVp({ height: window.innerHeight, offsetTop: 0 });
+        return;
+      }
+      // While the page is PINCH-ZOOMED the visual viewport reports the zoomed
+      // window, not a keyboard resize. Tracking it would reflow the whole app
+      // into the zoomed rectangle — text would stay the same size and the user
+      // would see a smaller layout instead of a magnified one. So while
+      // `scale > 1` the container keeps the LAYOUT height and no top offset, and
+      // the pinch pans the page as the platform intends (defect K07: zoom is the
+      // only text-enlargement path this client has, since the type scale is
+      // px-only and the viewport no longer blocks scaling).
+      if (vv.scale > 1) {
+        setVp({ height: document.documentElement.clientHeight, offsetTop: 0 });
+        return;
+      }
+      setVp({ height: vv.height, offsetTop: vv.offsetTop });
+    };
     update();
     vv?.addEventListener("resize", update);
     vv?.addEventListener("scroll", update);

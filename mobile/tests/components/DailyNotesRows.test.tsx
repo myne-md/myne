@@ -51,6 +51,10 @@ import { DEFAULT_DAILY_FOLDER, PERIOD_DEFAULTS, type PeriodPrefs } from "../../s
  *  reaches the catalog separately (see the spell-row spec for that half). */
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string, opts?: Record<string, unknown>) => key + (opts ? "" : "") }),
+  // The component reaches the shared `@myne/i18n` runtime transitively, whose
+  // module body calls `i18n.use(initReactI18next)`; a mock without this stub
+  // throws on import rather than failing an assertion.
+  initReactI18next: { type: "3rdParty", init: () => {} },
 }));
 
 function prefs(over: Partial<PeriodPrefs> = {}): PeriodPrefs {

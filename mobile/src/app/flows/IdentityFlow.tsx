@@ -35,12 +35,17 @@ import {
   Sheet,
 } from "../../components";
 import { HAS_TAURI } from "../../lib/app-window";
+import { formatNumber } from "../../lib/format-number";
+// Card K20: the identity code is PUBLIC material, so it takes the ordinary write
+// rather than the OS-confined one, through the shared copy policy.
+import { copyText } from "@myne/clipboard";
+import { canHoldSecretOnClipboard, writeText as clipboardWriteText } from "../../lib/clipboardTransport";
+import { showToast } from "../../components/ToastHost";
 import {
   copySecretToClipboard,
   saveSecretToDocuments,
   secretSaveMessage,
 } from "../../lib/secret-export";
-import { canHoldSecretOnClipboard } from "../../lib/clipboardTransport";
 // The kit's file format, ALIASED to the desktop implementation rather than
 // re-derived here, for the reason `CreateVaultFlow` gives: a document saved on a
 // phone is read back by a person on a computer, so it has to be one function.
@@ -295,6 +300,20 @@ const OWNER_CODE_STYLE = {
   color: "var(--fg-1)",
 } as const;
 
+/** Announced, never drawn: the copy tick's screen-reader half (card K20).
+ *  Clipped rather than `display: none`, which drops the announcement too. */
+const SR_ONLY = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  margin: -1,
+  padding: 0,
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap",
+  border: 0,
+} as const;
+
 /** The two-column recovery-phrase grid. Two columns is what the phone can hold
  *  without a horizontal scroll; `RecoverFlow` uses the same shape. */
 const PHRASE_GRID_STYLE = {
@@ -305,22 +324,22 @@ const PHRASE_GRID_STYLE = {
 } as const;
 
 /**
- * Masked device-password input with a reveal toggle. The field is the barrel's
- * `TextField` and not its `PasswordField`, which is a gallery specimen that
- * renders bullets as text and holds no value, so it cannot collect a password.
- * The toggle stays here rather than in the field, because `type` is a prop: the
- * field never holds reveal state, this wrapper does.
+ * Masked device-password input with a reveal toggle. The barrel's `TextField`,
+ * not its `PasswordField` (a gallery specimen that holds no value), and the
+ * toggle stays here because `type` is a prop and the field holds no state.
  */
 function DevicePasswordField({
   value,
   onChange,
   testId,
   label,
+  id,
 }: {
   value: string;
   onChange: (value: string) => void;
   testId: string;
   label: string;
+  id?: string;
 }) {
   const { t } = useTranslation();
   const [revealed, setRevealed] = useState(false);
@@ -331,6 +350,7 @@ function DevicePasswordField({
       onChange={onChange}
       testId={testId}
       label={label}
+      id={id}
       mono
       masked={!revealed}
       autoComplete="new-password"
@@ -538,6 +558,18 @@ export function IdentityFlow({
   // review): derived from the phrase, so it needs no network and cannot be
   // lost, and it is the one value support or a server operator reads back.
   const [accountNumber, setAccountNumber] = useState<string | null>(null);
+  /** The identity code's copy tick (card K20), and the timer that clears it. The
+   *  report belongs on the control that was pressed, and the live region beside
+   *  the field is how a screen reader hears it. */
+  const [copiedCode, setCopiedCode] = useState(false);
+  const copyCodeTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (copyCodeTimer.current !== null) window.clearTimeout(copyCodeTimer.current);
+      copyCodeTimer.current = null;
+    },
+    [],
+  );
   /**
    * The identity's lifecycle state (myne-md/myne#911 task 12): `reserved` means
    * this identity was created with no server account, so the home offers the
@@ -1374,18 +1406,28 @@ export function IdentityFlow({
     setError(null);
   }, []);
 
-  /** Open the recover step from the gate. Everything the step collects is RESET
-   *  here rather than on the way out, so a second attempt can never inherit the
-   *  first one's words — the same ordering `openAccept` and `openJoin` keep. */
+  /** Where the recover step's Back returns. The step is reachable from the gate
+   *  and from the join fork, so leaving it for a hardcoded gate dropped a user
+   *  who came from "I already have an identity" onto the create menu instead.
+   *  A direct mount at `initialStep === "recover"` has no menu behind it, so it
+   *  falls back to the gate. */
+  const recoverReturnStep = useRef<Step>(initialStep === "join-fork" ? "join-fork" : "gate");
+
+  /** Open the recover step from whichever door offered it. Everything the step
+   *  collects is RESET here rather than on the way out, so a second attempt can
+   *  never inherit the first one's words — the same ordering `openAccept` and
+   *  `openJoin` keep. */
   const openRecover = useCallback(() => {
+    recoverReturnStep.current = step === "join-fork" ? "join-fork" : "gate";
     clearRecoverSecrets();
     setStep("recover");
-  }, [clearRecoverSecrets]);
+  }, [clearRecoverSecrets, step]);
 
-  /** Leave the recover step for the gate, dropping what it collected. */
+  /** Leave the recover step for the step the user entered from, dropping what
+   *  it collected. */
   const leaveRecover = useCallback(() => {
     clearRecoverSecrets();
-    setStep("gate");
+    setStep(recoverReturnStep.current);
   }, [clearRecoverSecrets]);
 
 
@@ -1728,6 +1770,17 @@ export function IdentityFlow({
             </div>
           </>
         ) : null}
+        {/* The third door the fork was missing: a device with no identity that
+            reached "I already have an identity" could get back to the create
+            step only by leaving the flow and starting over. It reuses the
+            gate's own label, so the two doors to the same step read alike. */}
+        <Button
+          variant="ghost"
+          onClick={() => setStep("create")}
+          data-testid="identity-flow.fork-create"
+        >
+          {t("common.createanidentity")}
+        </Button>
       </FooterBar>
     </Screen>
   );
@@ -1805,7 +1858,9 @@ export function IdentityFlow({
       <ScreenScroll style={{ padding: "18px 22px 0" }}>
         <Title>{t("common.registerthisidentity")}</Title>
         <div style={{ marginTop: "var(--space-4)" }}>
-          <FieldLabel>{t("identityHome.registerServerLabel")}</FieldLabel>
+          <FieldLabel id="identity-flow-register-server-label" htmlFor="identity-flow-register-server-field">
+            {t("identityHome.registerServerLabel")}
+          </FieldLabel>
           <TextField
             value={registerServerUrl}
             onChange={(value) => {
@@ -1813,14 +1868,25 @@ export function IdentityFlow({
               setRegisterServerUrl(value);
             }}
             testId="identity-flow.register-server"
+            id="identity-flow-register-server-field"
+            describedBy="identity-flow-register-server-hint"
             label={t("identityHome.registerServerLabel")}
             disabled={busy}
           />
-          <div data-testid="identity-flow.register-server-hint" style={HINT_STYLE}>
+          <div
+            id="identity-flow-register-server-hint"
+            data-testid="identity-flow.register-server-hint"
+            style={HINT_STYLE}
+          >
             {t("identityHome.registerServerHint")}
           </div>
           <div style={{ marginTop: "var(--space-3)" }}>
-            <FieldLabel>{t("identityHome.registerInviteCodeLabel")}</FieldLabel>
+            <FieldLabel
+              id="identity-flow-register-invite-code-label"
+              htmlFor="identity-flow-register-invite-code-field"
+            >
+              {t("identityHome.registerInviteCodeLabel")}
+            </FieldLabel>
             <TextField
               value={registerInviteCode}
               onChange={(value) => {
@@ -1828,10 +1894,14 @@ export function IdentityFlow({
                 setRegisterInviteCode(value);
               }}
               testId="identity-flow.register-invite-code"
+              id="identity-flow-register-invite-code-field"
+              describedBy="identity-flow-register-invite-code-hint"
               label={t("identityHome.registerInviteCodeLabel")}
               disabled={busy}
             />
-            <div style={HINT_STYLE}>{t("identityHome.registerInviteCodeHint")}</div>
+            <div id="identity-flow-register-invite-code-hint" style={HINT_STYLE}>
+              {t("identityHome.registerInviteCodeHint")}
+            </div>
           </div>
         </div>
         {error ? (
@@ -1878,7 +1948,7 @@ export function IdentityFlow({
       <ScreenScroll style={{ padding: "18px 22px 0" }}>
         <Title>{t("common.registerthisidentity")}</Title>
         <div style={{ marginTop: "var(--space-4)" }}>
-          <FieldLabel id={registerPhraseLabelId}>
+          <FieldLabel id={registerPhraseLabelId} group>
             {t("identityHome.registerPhraseLabel")}
           </FieldLabel>
         </div>
@@ -1951,19 +2021,25 @@ export function IdentityFlow({
             grid rather than below it: it arrives from the same place the phrase
             does, and a field under 24 cells reads as an afterthought. */}
         <div style={{ marginTop: "var(--space-4)" }}>
-          <FieldLabel>{t("identityFlow.personJoin.inviteLabel")}</FieldLabel>
+          <FieldLabel id="identity-flow-person-join-invite-label" htmlFor="identity-flow-person-join-invite-field">
+            {t("identityFlow.personJoin.inviteLabel")}
+          </FieldLabel>
         </div>
-        <div style={HINT_STYLE}>{t("identityFlow.personJoin.inviteHint")}</div>
+        <div id="identity-flow-person-join-invite-hint" style={HINT_STYLE}>
+          {t("identityFlow.personJoin.inviteHint")}
+        </div>
         <TextField
           value={personInvite}
           onChange={setPersonInvite}
           label={t("identityFlow.personJoin.inviteLabel")}
           testId="identity-flow.person-join-invite"
+          id="identity-flow-person-join-invite-field"
+          describedBy="identity-flow-person-join-invite-hint"
           autoComplete="off"
           mono
         />
         <div style={{ marginTop: "var(--space-4)" }}>
-          <FieldLabel id={personPhraseLabelId}>
+          <FieldLabel id={personPhraseLabelId} group>
             {t("identityFlow.personJoin.phraseLabel")}
           </FieldLabel>
         </div>
@@ -2239,15 +2315,22 @@ export function IdentityFlow({
           <Title>{t("common.confirmyourphrase")}</Title>
           <Lead>{t("identityFlow.phrase.typebackLead")}</Lead>
           <div style={{ marginTop: "var(--space-4)" }}>
-            {challenge.map((pos, i) => (
+            {challenge.map((pos, i) => {
+              // One caption for the `<label>` and for the accessible name.
+              const caption = t("identityFlow.phrase.wordNumber", {
+                position: formatNumber(pos + 1),
+              });
+              return (
               <div key={pos} style={{ marginTop: "var(--space-3)" }}>
-                <FieldLabel>
-                  {t("identityFlow.phrase.wordNumber", { position: pos + 1 })}
+                <FieldLabel id={`identity-flow-typeback-label-${pos + 1}`} htmlFor={`identity-flow-typeback-${pos + 1}`}>
+                  {caption}
                 </FieldLabel>
                 <MonoField
                   value={answers[i] ?? ""}
                   onChange={(v) => setAnswers((prev) => prev.map((a, j) => (j === i ? v : a)))}
                   placeholder=""
+                  label={caption}
+                  id={`identity-flow-typeback-${pos + 1}`}
                   dir="ltr"
                   testId={`identity-flow.typeback-${pos + 1}`}
                 />
@@ -2256,11 +2339,12 @@ export function IdentityFlow({
                     style={MISMATCH_STYLE}
                     data-testid={`identity-flow.typeback-error-${pos + 1}`}
                   >
-                    {t("identityFlow.phrase.wordMismatch", { pos: pos + 1 })}
+                    {t("identityFlow.phrase.wordMismatch", { pos: formatNumber(pos + 1) })}
                   </div>
                 ) : null}
               </div>
-            ))}
+              );
+            })}
           </div>
           {serverConfigured ? (
             <div style={HINT_STYLE} data-testid="identity-flow.typeback-register-hint">
@@ -2418,7 +2502,7 @@ export function IdentityFlow({
         <Title>{t("identityFlow.unlock.title")}</Title>
         <Lead>{t("identityFlow.unlock.lead")}</Lead>
         <div style={{ marginTop: "var(--space-4)" }}>
-          <FieldLabel id={unlockPhraseLabelId}>
+          <FieldLabel id={unlockPhraseLabelId} group>
             {t("identityHome.registerPhraseLabel")}
           </FieldLabel>
         </div>
@@ -2492,6 +2576,31 @@ export function IdentityFlow({
       </Button>
     </div>
   );
+
+  /** Copy the home's identity code (card K20). Before this control the code was
+   *  one clipped line, so the only way to move it was to retype it off screen. */
+  const copyIdentityCode = () => {
+    if (identityCode === null) return;
+    void copyText(clipboardWriteText, identityCode, {
+      onSuccess: {
+        kind: "inline-icon",
+        run: () => {
+          setCopiedCode(true);
+          if (copyCodeTimer.current !== null) window.clearTimeout(copyCodeTimer.current);
+          copyCodeTimer.current = window.setTimeout(() => {
+            setCopiedCode(false);
+            copyCodeTimer.current = null;
+          }, 1600);
+        },
+      },
+      onFailure: {
+        // A tick cannot report a refusal by looking happy, and a silent failure is
+        // the one report this app never makes.
+        kind: "toast",
+        run: () => showToast(t("personIdentityCode.copyFailed")),
+      },
+    });
+  };
 
   const renderHome = () => {
     // The invite list is recipient-scoped and carries CLAIMED rows too, and a
@@ -2609,7 +2718,43 @@ export function IdentityFlow({
               >
                 {identityCode !== null ? (
                   <div style={{ padding: "14px 16px" }}>
-                    <MonoBox value={identityCode} testId="identity-flow.home-code" />
+                    {/* A WRAPPING field rather than `MonoBox` (card K20), which is
+                        one 52px line and cut this code mid-string; the accept step
+                        one branch over already renders it this way. `dir="ltr"`
+                        is mandatory: the order of the halves is the value. */}
+                    <textarea
+                      readOnly
+                      value={identityCode}
+                      data-testid="identity-flow.home-code"
+                      aria-label={t("common.youridentitycode")}
+                      dir="ltr"
+                      rows={4}
+                      style={{ ...OWNER_CODE_STYLE, width: "auto" }}
+                    />
+                    {/* The copy control is the shared `Button`, not a hand-rolled
+                        square: `DiagnosticsBlock` already answers this exact need
+                        (confirm on the pressed control, failure to a toast) and one
+                        copy control is the pattern the owner asked for everywhere.
+                        `inline` puts the tick and the label change on the button for
+                        1.6s; the `role="status"` line below is its screen-reader
+                        half, saying the OUTCOME and never the value. */}
+                    <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "var(--space-2)" }}>
+                      <Button
+                        variant="secondary"
+                        full={false}
+                        onClick={copyIdentityCode}
+                        aria-label={t("personIdentityCode.copy")}
+                        data-testid="identity-flow.home-copy-code"
+                        data-confirmed={copiedCode ? "true" : undefined}
+                        style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}
+                      >
+                        <Icon name={copiedCode ? "check" : "copy"} size={16} strokeWidth={1.5} />
+                        {copiedCode ? t("personIdentityCode.copied") : t("personIdentityCode.copy")}
+                      </Button>
+                    </div>
+                    <p role="status" aria-live="polite" data-testid="identity-flow.home-code-status" style={SR_ONLY}>
+                      {copiedCode ? t("personIdentityCode.copied") : ""}
+                    </p>
                   </div>
                 ) : null}
                 {accountNumber !== null ? (
@@ -2620,7 +2765,9 @@ export function IdentityFlow({
                     }}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: "var(--space-1)", marginBottom: "var(--space-2)" }}>
-                      <FieldLabel>{t("common.accountnumber")}</FieldLabel>
+                      <FieldLabel id="identity-flow-home-account-number-label" htmlFor="identity-flow-home-account-number-field">
+                        {t("common.accountnumber")}
+                      </FieldLabel>
                       <InfoNote
                         paragraphs={[t("identityHome.accountNumberHint")]}
                         testId="identity-flow.home-account-number-note"
@@ -2628,6 +2775,8 @@ export function IdentityFlow({
                     </div>
                     <MonoBox
                       value={formatPersonAccountNumber(accountNumber)}
+                      label={t("common.accountnumber")}
+                      id="identity-flow-home-account-number-field"
                       testId="identity-flow.home-account-number"
                     />
                   </div>
@@ -2905,15 +3054,19 @@ export function IdentityFlow({
                 label={t("identityHome.stepVerifyOwner")}
               />
               <Title>{t("identityHome.acceptHeading")}</Title>
-              <div data-testid="identity-flow.accept-hint" style={HINT_STYLE}>
+              <div id="identity-flow-accept-hint" data-testid="identity-flow.accept-hint" style={HINT_STYLE}>
                 {t("identityHome.acceptHint")}
               </div>
 
               <div style={{ marginTop: "var(--space-5)" }}>
-                <FieldLabel>{t("identityHome.acceptOwnerCodeLabel")}</FieldLabel>
+                <FieldLabel id="identity-flow-accept-owner-code-label" htmlFor="identity-flow-accept-owner-code-field">
+                  {t("identityHome.acceptOwnerCodeLabel")}
+                </FieldLabel>
                 <textarea
                   data-testid="identity-flow.accept-owner-code"
+                  id="identity-flow-accept-owner-code-field"
                   aria-label={t("identityHome.acceptOwnerCodeLabel")}
+                  aria-describedby="identity-flow-accept-hint"
                   value={ownerCode}
                   onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {
                     setOwnerCode(e.target.value);
@@ -2981,7 +3134,9 @@ export function IdentityFlow({
                 {t("identityHome.acceptPasswordNote")}
               </div>
               <div data-testid="identity-flow.accept.password-label" style={{ marginTop: "var(--space-3)" }}>
-                <FieldLabel>{t("common.masterpassword")}</FieldLabel>
+                <FieldLabel id="identity-flow-accept-password-label" htmlFor="identity-flow-accept-password-field">
+                  {t("common.masterpassword")}
+                </FieldLabel>
               </div>
               <DevicePasswordField
                 value={password}
@@ -2990,10 +3145,13 @@ export function IdentityFlow({
                   setError(null);
                 }}
                 testId="identity-flow.accept.password-input"
+                id="identity-flow-accept-password-field"
                 label={t("common.masterpassword")}
               />
               <div data-testid="identity-flow.accept.confirm-label" style={{ marginTop: "var(--space-3)" }}>
-                <FieldLabel>{t("password.createForm.confirmLabel")}</FieldLabel>
+                <FieldLabel id="identity-flow-accept-confirm-label" htmlFor="identity-flow-accept-confirm-field">
+                  {t("password.createForm.confirmLabel")}
+                </FieldLabel>
               </div>
               <DevicePasswordField
                 value={confirmPassword}
@@ -3002,6 +3160,7 @@ export function IdentityFlow({
                   setError(null);
                 }}
                 testId="identity-flow.accept.confirm-input"
+                id="identity-flow-accept-confirm-field"
                 label={t("password.createForm.confirmLabel")}
               />
               {confirmPassword !== "" && password !== confirmPassword ? (
@@ -3162,7 +3321,9 @@ export function IdentityFlow({
                 {t("identityHome.joinPasswordNote")}
               </div>
               <div data-testid="identity-flow.join.password-label" style={{ marginTop: "var(--space-3)" }}>
-                <FieldLabel>{t("common.masterpassword")}</FieldLabel>
+                <FieldLabel id="identity-flow-join-password-label" htmlFor="identity-flow-join-password-field">
+                  {t("common.masterpassword")}
+                </FieldLabel>
               </div>
               <DevicePasswordField
                 value={joinPassword}
@@ -3171,10 +3332,13 @@ export function IdentityFlow({
                   setJoinError(null);
                 }}
                 testId="identity-flow.join.password-input"
+                id="identity-flow-join-password-field"
                 label={t("common.masterpassword")}
               />
               <div data-testid="identity-flow.join.confirm-label" style={{ marginTop: "var(--space-3)" }}>
-                <FieldLabel>{t("password.createForm.confirmLabel")}</FieldLabel>
+                <FieldLabel id="identity-flow-join-confirm-label" htmlFor="identity-flow-join-confirm-field">
+                  {t("password.createForm.confirmLabel")}
+                </FieldLabel>
               </div>
               <DevicePasswordField
                 value={joinConfirmPassword}
@@ -3183,6 +3347,7 @@ export function IdentityFlow({
                   setJoinError(null);
                 }}
                 testId="identity-flow.join.confirm-input"
+                id="identity-flow-join-confirm-field"
                 label={t("password.createForm.confirmLabel")}
               />
               {joinConfirmPassword !== "" && joinPassword !== joinConfirmPassword ? (
@@ -3269,7 +3434,9 @@ export function IdentityFlow({
           ) : (
             <>
               <div style={{ marginTop: "var(--space-5)" }}>
-                <FieldLabel>{t("sync.nameGate.label")}</FieldLabel>
+                <FieldLabel id="identity-flow-name-label" htmlFor="identity-flow-name-field">
+                  {t("sync.nameGate.label")}
+                </FieldLabel>
                 <TextField
                   value={nameDraft}
                   onChange={(value) => {
@@ -3278,6 +3445,7 @@ export function IdentityFlow({
                   }}
                   onEnter={() => void saveName()}
                   testId="identity-flow.name-input"
+                  id="identity-flow-name-field"
                   label={t("sync.nameGate.label")}
                   disabled={nameBusy}
                   autoCapitalize="words"

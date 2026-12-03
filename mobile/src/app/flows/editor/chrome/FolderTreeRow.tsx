@@ -1,4 +1,5 @@
 import { FolderGlyph } from "../../../../components";
+import { isRtl } from "../../../../lib/util";
 import { ColorDot } from "../decorations/ColorDot";
 import { useHold, type HoldDrag } from "./useHold";
 import { tappable } from "../../../a11y/tappable";
@@ -39,6 +40,12 @@ export function FolderTreeRow({
   dragging?: boolean;
 }) {
   const { handlers, consumeHeldClick } = useHold(onHold, drag);
+  // The chevron is a ROTATION, not a mirror (`components/Icon.tsx` excludes
+  // rotate-carrying glyphs from the shared `[data-flip]`), so RTL is handled
+  // here: the glyph points right, collapsed is `0deg` in LTR and a half turn
+  // `180deg` in RTL, and expanded stays `90deg` (down) in both.
+  const rtl = isRtl();
+  const chevronRotation = collapsed ? (rtl ? 180 : 0) : 90;
   return (
     <div
       data-testid="notes.folder-row"
@@ -63,7 +70,7 @@ export function FolderTreeRow({
       {...handlers}
       style={{ position: "relative", display: "flex", alignItems: "center", gap: 8, padding: "11px 20px", paddingInlineStart: indentPx, cursor: "pointer" }}
     >
-      <svg width="12" height="12" viewBox="0 0 24 24" style={{ flexShrink: 0, transform: collapsed ? "rotate(0deg)" : "rotate(90deg)", transition: "transform var(--duration-fast) var(--ease-standard)" }}>
+      <svg width="12" height="12" viewBox="0 0 24 24" style={{ flexShrink: 0, transform: `rotate(${chevronRotation}deg)`, transition: "transform var(--duration-fast) var(--ease-standard)" }}>
         <path d="M8 5l8 7-8 7" fill="none" stroke="var(--fg-3)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       {icon ? (

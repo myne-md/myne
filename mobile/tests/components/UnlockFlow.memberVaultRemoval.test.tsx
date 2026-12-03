@@ -66,12 +66,10 @@ vi.mock("react-i18next", () => ({
 }));
 
 import { UnlockFlow } from "../../src/app/flows/UnlockFlow";
-// The literal through the client shim: a second hand-copy in this file would test
-// the copy rather than the re-export.
-import {
-  MEMBER_VAULT_REMOVAL_DISCLOSURE,
-  LOST_BOTH_SECRETS_SENTENCE,
-} from "../../src/lib/load-bearing-copy";
+// The member disclosure stays a load-bearing LITERAL (the owner moved only the
+// lost-both-secrets sentence into i18n), so it is still asserted byte for byte
+// through the client shim rather than retyped here.
+import { MEMBER_VAULT_REMOVAL_DISCLOSURE } from "../../src/lib/load-bearing-copy";
 // The REAL English catalog (the alias the mobile test config resolves to it), so
 // a key the flow echoes is proven to exist rather than assumed.
 import enCatalog from "@myne/locales-en";
@@ -154,7 +152,7 @@ describe("UnlockFlow member-vault removal copy (audit K2-i)", () => {
       "settings.deleteVault.keychainNote",
     );
     fireEvent.click(screen.getByText("common.close"));
-    expect(document.body.textContent ?? "").not.toContain(LOST_BOTH_SECRETS_SENTENCE);
+    expect(document.body.textContent ?? "").not.toContain("common.lostBothSecrets");
 
     // 3. The action carries the member sentence, not "Delete vault".
     expect(screen.getByTestId("unlock-delete-link").textContent).toBe("unlock.memberRemoveLink");
@@ -169,7 +167,13 @@ describe("UnlockFlow member-vault removal copy (audit K2-i)", () => {
     await openRemovalSheet();
 
     expect(screen.getByText("unlock.deleteConfirmTitle")).toBeTruthy();
-    expect(document.body.textContent ?? "").toContain(LOST_BOTH_SECRETS_SENTENCE);
+    // The lost-both-secrets sentence is a catalog KEY since the owner moved it
+    // into i18n (2026-12-03), and this file echoes keys, so what proves the owner
+    // copy is on screen is the key. What proves the key still holds the English
+    // the old constant carried is `tests/i18n/runtime.test.ts`, which asserts the
+    // en value byte for byte; asserting the literal here would re-pin the copy in
+    // a second place and let the two drift.
+    expect(document.body.textContent ?? "").toContain("common.lostBothSecrets");
     fireEvent.click(screen.getByTestId("unlock-delete-keychain-note-trigger"));
     expect(screen.getByTestId("unlock-delete-keychain-note-sheet").textContent).toBe(
       "settings.deleteVault.keychainNote",

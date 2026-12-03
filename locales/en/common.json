@@ -1529,6 +1529,9 @@
       "addListItemAriaLabel": "Add item to {{key}}",
       "addProperty": "+ Add property",
       "managedField": "Myne writes this field",
+      "managedLabel": {
+        "updated": "Updated"
+      },
       "propertiesLabel": "Properties",
       "removeListItemAriaLabel": "Remove {{item}}",
       "titleAriaLabel": "Note title"
@@ -2069,7 +2072,7 @@
       "later": "Later",
       "overdue": "Overdue",
       "upcoming": "Upcoming",
-      "none": "@:common.nodate"
+      "none": "$t(common.nodate)"
     },
     "sort": {
       "dueDesc": "Due date, latest first",
@@ -4481,7 +4484,7 @@
       "groupBy": "Group by",
       "imageAspectRatio": "Image aspect ratio",
       "propertyNone": "None",
-      "reset": "@:common.reset",
+      "reset": "$t(common.reset)",
       "save": "Save",
       "sortAsc": "Ascending",
       "sortBy": "Sort by",
@@ -5778,7 +5781,8 @@
     "createanidentity": "Create an identity",
     "confirmyourphrase": "Confirm your phrase",
     "registerthisidentity": "Register this identity",
-    "reset": "Reset"
+    "reset": "Reset",
+    "lostBothSecrets": "If you lose both your password and recovery phrase, your notes are unrecoverable. We cannot help."
   },
   "plainFile": {
     "closePending": {

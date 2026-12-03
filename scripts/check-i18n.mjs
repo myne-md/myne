@@ -200,6 +200,11 @@ if (missing.length) {
 
 // --- 3. load-bearing literals must not enter any catalog ---------------------
 //
+// The rule is absolute with ONE named exception, taken by the owner on
+// 2026-12-03: `LOST_BOTH_SECRETS_SENTENCE` is translatable (see the block below
+// it, which carries the reason). Every other literal here stays banned from
+// every catalog, and that is what the header means by "any".
+//
 // Sourced from `copy/src/index.ts` and `src/lib/load-bearing-copy.ts` by reading
 // their exported string literals, rather than from a hand-kept list here: a list
 // would be one more thing to update, and the one time it was not updated is
@@ -222,10 +227,25 @@ function exportedLiterals(file) {
   return out;
 }
 
+// One literal has LEFT the "absent from all catalogs" set, by owner decision
+// (2026-12-03): the "lost both secrets" sentence is translatable now. It ships
+// as `common.lostBothSecrets` in `locales/en/common.json`, byte-identical to the
+// English in `@myne/copy`, and the desktop creation flow (`PasswordStep`, plus
+// the briefing's `{{lostBothSecrets}}` interpolation) renders the key so a
+// locale can carry it. The sentence therefore has to be ALLOWED as a catalog
+// value, which is what this named exception does. `src/AGENTS.md` names the same
+// exception, so the rule and the guard say one thing.
+//
+// It is deliberately not a widened check: the entry is one name, it is checked
+// in the same place as the rest, and it is deleted the day the desktop stops
+// rendering the constant. Every other literal above stays banned from every
+// catalog.
+const TRANSLATABLE_BY_OWNER_DECISION = new Set(["LOST_BOTH_SECRETS_SENTENCE"]);
+
 const literals = [
   ...exportedLiterals(join(REPO, "copy/src/index.ts")),
   ...exportedLiterals(join(REPO, "src/lib/load-bearing-copy.ts")),
-];
+].filter((lit) => !TRANSLATABLE_BY_OWNER_DECISION.has(lit.name));
 
 function everyValue(node, acc = []) {
   if (typeof node === "string") acc.push(node);

@@ -1,9 +1,13 @@
+// FIRST, before anything that runs at module scope: the runtime APIs this
+// bundle uses that the Android WebView floor predates (defect K01/K07 pair).
+// `build.target` fixes syntax only — see the file's own header.
+import "./polyfills";
 import React from "react";
 import ReactDOM from "react-dom/client";
 // Initialise the shared react-i18next runtime (side-effect: detects the boot
 // language + loads the 24 shared catalogs) before the React tree mounts, so the
 // first render is already localized. Shared verbatim with desktop (MYND-485).
-import "@myne/i18n";
+import { i18nReady } from "@myne/i18n";
 // Install the mobile EditorHost into @myne/editor before any editor mounts.
 import "./editor-host";
 // Repoint Excalidraw's font loader to the self-hosted /excalidraw-assets/ base
@@ -52,8 +56,21 @@ void initShareIntent();
 // alternative to dropping is a queue, and a queue is a file.
 void initReminderTaps();
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+// Mount AFTER the active language's catalog has settled, from a boot function
+// rather than a top-level await: desktop expresses this wait with `await
+// i18nReady`, but mobile's bundle has to parse on WebView 74-era engines, where
+// top-level await is a syntax error (see `src/i18n/index.ts`). The wait itself is
+// unchanged — the first painted frame is still in the user's language.
+void (async () => {
+  try {
+    await i18nReady;
+  } catch {
+    // `i18nReady` never rejects by construction; if that ever changes, mounting
+    // in English is the honest degradation rather than not mounting at all.
+  }
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  );
+})();

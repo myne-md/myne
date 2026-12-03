@@ -27,7 +27,6 @@ import {
 } from "../../lib/commands";
 import { HAS_TAURI } from "../../lib/app-window";
 import { seedExampleVault } from "../../lib/exampleVault";
-import { LOST_BOTH_SECRETS_SENTENCE } from "../../lib/load-bearing-copy";
 import {
   copySecretToClipboard,
   saveSecretToDocuments,
@@ -35,6 +34,7 @@ import {
 } from "../../lib/secret-export";
 import { canHoldSecretOnClipboard } from "../../lib/clipboardTransport";
 import { setVaultLabel } from "../../lib/prefs";
+import { personStatus } from "../../lib/personAccount";
 import { pickChallenge, phraseTypeBackMatches } from "../../lib/phraseChallenge";
 // The kit's file format, ALIASED to the desktop implementation rather than
 // re-derived here (`mobile/vite.config.ts` carries the reason): a kit saved on a
@@ -113,6 +113,10 @@ function FieldShell({
         background: "var(--bg-1)",
         padding: "0 14px",
         boxShadow: focused ? "0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent)" : "none",
+        // Card K05: the focus scroll parks a field flush against the footer, so
+        // the scroller is given room. On the SHELL rather than each of the four
+        // rows, because the four are one field by construction.
+        scrollMarginBlock: "var(--space-6)",
         ...style,
       }}
     >
@@ -127,12 +131,15 @@ function PasswordRow({
   onChange,
   revealed,
   onToggleReveal,
+  fieldId,
   autoFocus = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   revealed: boolean;
   onToggleReveal: () => void;
+  /** The input's own id, which the `<label htmlFor>` beside it names (K22). */
+  fieldId: string;
   autoFocus?: boolean;
 }) {
   const { t } = useTranslation();
@@ -140,6 +147,7 @@ function PasswordRow({
   return (
     <FieldShell focused={focused}>
       <input
+        id={fieldId}
         type={revealed ? "text" : "password"}
         value={value}
         autoFocus={autoFocus}
@@ -178,15 +186,19 @@ function ConfirmRow({
   value,
   onChange,
   match,
+  fieldId,
 }: {
   value: string;
   onChange: (v: string) => void;
   match: boolean;
+  /** The input's own id, which the `<label htmlFor>` beside it names (K22). */
+  fieldId: string;
 }) {
   const [focused, setFocused] = useState(false);
   return (
     <FieldShell focused={focused}>
       <input
+        id={fieldId}
         type="password"
         value={value}
         autoCapitalize="none"
@@ -277,13 +289,28 @@ function WordEntry({
 }) {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
+  // K22: the "WORD #n" line above the field IS this input's label, so it is a real
+  // `<label htmlFor>` rather than a div the input has to point at. `useId` per
+  // instance, because four of these mount on the type-back step and a shared id
+  // would name all four with the first word's number.
+  const fieldId = useId();
   return (
     <div>
-      <div style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--line-3)", marginBottom: 6 }}>
+      <label
+        htmlFor={fieldId}
+        style={{
+          display: "block",
+          fontFamily: "var(--font-mono)",
+          fontSize: 11,
+          color: "var(--line-3)",
+          marginBottom: 6,
+        }}
+      >
         {t("createVault.wordNumber", { position })}
-      </div>
+      </label>
       <FieldShell focused={focused} error={!!error} height={50}>
         <input
+          id={fieldId}
           // Pinned left-to-right for the same reason `RecoveryGrid` is: the words
           // are frozen English (`protocol.md` §7), and under an RTL locale a
           // logical-direction field puts the caret and the typed word on the
@@ -588,6 +615,16 @@ const KIT_SECTION_LABEL_STYLE = {
   color: "var(--fg-2)",
 } as const;
 
+/**
+ * How long the ready screen waits for the unlock invoke before it says so
+ * (defect K29). Nothing on that path has a timeout: `unlockWithPassword` is one
+ * IPC call and the `unlocking` step is a spinner with no control on it, so an
+ * IPC that never settles left a screen that looked like a dead "Open vault"
+ * button for ever. Generous on purpose - an unlock derives keys, so slow is
+ * normal and only a non-answer is the fault.
+ */
+const UNLOCK_SETTLE_MS = 45_000;
+
 export function CreateVaultFlow({
   briefing,
   onCancel,
@@ -596,6 +633,49 @@ export function CreateVaultFlow({
 }: CreateVaultFlowProps) {
   const { t, i18n } = useTranslation();
   const [step, setStep] = useState<Step>(briefing ? "briefing" : "name");
+
+  // Accessible names for the two password fields (defect K22). `FieldLabel` takes
+  // `htmlFor` and renders a real `<label>`, so each input gets an `id` and the
+  // caption beside it names it: no `aria-labelledby` to keep in step beside it.
+  // `useId` rather than a literal for the reason the acknowledgement rows already
+  // carry — the flow can mount twice (the picker's "create another" entry) and a
+  // duplicated id names the wrong field. AN EMPTY STRING IS NOT AN OPTION: an
+  // `id=""` would make every `htmlFor=""` label point at the first unnamed
+  // control on the page.
+  const passwordFieldId = useId();
+  const confirmFieldId = useId();
+
+  /**
+   * How many numbered steps this vault's path actually has.
+   *
+   * A vault born under an unlocked person identity retires the vault phrase
+   * (myne-md/myne#911 task 5), so `begin` returns `phrase: null` and the flow
+   * skips the kit and the type-back entirely: two steps, not the four the
+   * phrase path walks. The probe below is what lets the counter say so from the
+   * FIRST screen; the `begin` answer corrects it if the two ever disagree.
+   *
+   * `phrase` is the default because it is the pre-identity shape and the only
+   * one whose screens exist if the probe cannot answer. */
+  const [birthPath, setBirthPath] = useState<"phrase" | "identity">("phrase");
+  const totalSteps = birthPath === "identity" ? 2 : 4;
+
+  useEffect(() => {
+    if (!HAS_TAURI) return;
+    let live = true;
+    void personStatus()
+      .then((s) => {
+        if (!live) return;
+        // `begin` refuses `Locked` outright, so an identity that is sealed for
+        // the session is not a person-born vault and must not be counted as one.
+        setBirthPath(s.state != null && s.identity_unlocked ? "identity" : "phrase");
+      })
+      .catch(() => {
+        // Unknown keeps the phrase path's honest four-step count.
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // The vault's name, from the step before the password (myne-md/myne#468).
   // NOT secret, so plain state rather than a ref, and it is applied as the
@@ -711,6 +791,8 @@ export function CreateVaultFlow({
           phraseRef.current = res.phrase ?? [];
           sessionRef.current = res.session_token;
           setAccount(res.account_number);
+          // The authority, in case the mount probe could not answer.
+          setBirthPath(res.phrase === null ? "identity" : "phrase");
           if (res.phrase === null) {
             void commit();
             return;
@@ -792,11 +874,23 @@ export function CreateVaultFlow({
     }
   };
 
+  const unlockAttemptRef = useRef(0);
+
   const openVault = async () => {
     setStep("unlocking");
     const id = vaultIdRef.current ?? undefined;
+    // A late reply from an attempt the user already saw fail must not navigate.
+    const attempt = ++unlockAttemptRef.current;
     try {
-      if (HAS_TAURI) await unlockWithPassword(pwdRef.current, id);
+      if (HAS_TAURI) {
+        await Promise.race([
+          unlockWithPassword(pwdRef.current, id),
+          new Promise<never>((_, reject) => {
+            window.setTimeout(() => reject(new Error("unlock did not settle")), UNLOCK_SETTLE_MS);
+          }),
+        ]);
+        if (attempt !== unlockAttemptRef.current) return;
+      }
       wipeSecrets();
       // The name from the first step becomes the vault's label, and it has to
       // happen HERE: `prefs|vault_set_label` writes under the active vault's
@@ -818,6 +912,11 @@ export function CreateVaultFlow({
       if (HAS_TAURI) await seedExampleVault();
       onAutoUnlockSuccess(id);
     } catch {
+      // A timeout lands here too, deliberately: the screen then says the unlock
+      // failed and offers the way back, which is recoverable. A spinner with no
+      // control on it is not (defect K29). A reply from a superseded attempt is
+      // dropped rather than navigating over the retry the user is looking at.
+      if (attempt !== unlockAttemptRef.current) return;
       wipeSecrets();
       onAutoUnlockFailed(id);
     }
@@ -904,8 +1003,13 @@ export function CreateVaultFlow({
           <Lead>
             {t("createVault.briefingLead")}
           </Lead>
+          {/* The irreversibility sentence, resolved from the catalog (owner
+              decision: it is translatable now). Its English value is
+              byte-identical to `LOST_BOTH_SECRETS_SENTENCE` in `@myne/copy`,
+              which the desktop twin and `scripts/check-i18n.mjs` still own;
+              mobile renders the key so a locale can carry it. */}
           <Banner kind="danger" icon={false} style={{ marginTop: 16 }}>
-            {LOST_BOTH_SECRETS_SENTENCE}
+            {t("common.lostBothSecrets")}
           </Banner>
           {/* One source for the three statements: the desktop briefing's own keys
               (`vaultCreation.briefing.statements.*`), each with the `why` its row
@@ -927,7 +1031,7 @@ export function CreateVaultFlow({
                   why={
                     id === "phrase-backup"
                       ? t(`vaultCreation.briefing.statements.${id}.why`, {
-                          lostBothSecrets: LOST_BOTH_SECRETS_SENTENCE,
+                          lostBothSecrets: t("common.lostBothSecrets"),
                         })
                       : t(`vaultCreation.briefing.statements.${id}.why`)
                   }
@@ -970,10 +1074,13 @@ export function CreateVaultFlow({
     return (
       <Screen>
         <FlowHeader
-          label={t("createVault.stepLabel", { current: 1, total: 4 })}
+          label={t("createVault.stepLabel", { current: 1, total: totalSteps })}
           onBack={briefing ? () => setStep("briefing") : onCancel}
         />
-        <div style={{ flex: 1, padding: "18px 22px 0" }}>
+        {/* Card K05: the name, password and type-back bodies used to be a plain
+            `flex: 1` div inside an `overflow: hidden` screen, so a field below
+            the fold could not be reached at all. */}
+        <ScreenScroll style={{ padding: "18px 22px 0" }}>
           <Title>{t("vaultCreation.name.heading")}</Title>
           <Lead>{t("vaultCreation.name.intro")}</Lead>
           <div style={{ marginBlockStart: "var(--space-5)" }}>
@@ -994,7 +1101,7 @@ export function CreateVaultFlow({
           >
             {t("vaultCreation.name.helper")}
           </div>
-        </div>
+        </ScreenScroll>
         <FooterBar style={{ padding: "14px 20px" }}>
           <Button
             variant="secondary"
@@ -1015,8 +1122,8 @@ export function CreateVaultFlow({
   if (step === "password") {
     return (
       <Screen>
-        <FlowHeader label={t("createVault.stepLabel", { current: 2, total: 4 })} onBack={() => setStep("name")} />
-        <div style={{ flex: 1, padding: "18px 22px 0" }}>
+        <FlowHeader label={t("createVault.stepLabel", { current: 2, total: totalSteps })} onBack={() => setStep("name")} />
+        <ScreenScroll style={{ padding: "18px 22px 0" }}>
           <Title>{t("createVault.passwordTitle")}</Title>
           {beginError && (
             <Banner kind="danger" style={{ marginTop: 16 }}>
@@ -1024,8 +1131,17 @@ export function CreateVaultFlow({
             </Banner>
           )}
           <div style={{ marginTop: 22 }}>
-            <FieldLabel>{t("sync.enroll.passwordLabel")}</FieldLabel>
-            <PasswordRow value={pwd} onChange={setPassword} revealed={reveal} onToggleReveal={() => setReveal((v) => !v)} autoFocus />
+            <FieldLabel id={`${passwordFieldId}-label`} htmlFor={passwordFieldId}>
+              {t("sync.enroll.passwordLabel")}
+            </FieldLabel>
+            <PasswordRow
+              value={pwd}
+              onChange={setPassword}
+              revealed={reveal}
+              onToggleReveal={() => setReveal((v) => !v)}
+              fieldId={passwordFieldId}
+              autoFocus
+            />
           </div>
           {pwd.length > 0 && (
             <div style={{ marginTop: 10 }}>
@@ -1033,13 +1149,20 @@ export function CreateVaultFlow({
             </div>
           )}
           <div style={{ marginTop: 20 }}>
-            <FieldLabel>{t("createVault.confirmPasswordLabel")}</FieldLabel>
-            <ConfirmRow value={confirm} onChange={setConfirm} match={confirmMatch} />
+            <FieldLabel id={`${confirmFieldId}-label`} htmlFor={confirmFieldId}>
+              {t("createVault.confirmPasswordLabel")}
+            </FieldLabel>
+            <ConfirmRow
+              value={confirm}
+              onChange={setConfirm}
+              match={confirmMatch}
+              fieldId={confirmFieldId}
+            />
           </div>
           <div style={{ marginTop: 10, fontSize: 13, lineHeight: 1.5, color: "var(--fg-3)" }}>
             {t("createVault.passwordHelper")}
           </div>
-        </div>
+        </ScreenScroll>
         <FooterBar style={{ padding: "14px 20px" }}>
           <Button variant="secondary" full={false} onClick={() => setStep("name")}>
             {t("common.back")}
@@ -1083,7 +1206,7 @@ export function CreateVaultFlow({
     const words = showSecondHalf ? phraseRef.current : phraseRef.current.slice(0, 12);
     return (
       <Screen>
-        <FlowHeader label={t("createVault.stepLabel", { current: 3, total: 4 })} />
+        <FlowHeader label={t("createVault.stepLabel", { current: 3, total: totalSteps })} />
         <ScreenScroll style={{ padding: "18px 22px 8px" }}>
           <Title>{t("vaultCreation.kit.heading")}</Title>
           <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.55, color: "var(--fg-3)" }}>
@@ -1193,8 +1316,8 @@ export function CreateVaultFlow({
   if (step === "typeback") {
     return (
       <Screen>
-        <FlowHeader label={t("createVault.stepLabel", { current: 4, total: 4 })} onBack={() => setStep("kit")} />
-        <div style={{ flex: 1, padding: "18px 22px 0" }}>
+        <FlowHeader label={t("createVault.stepLabel", { current: 4, total: totalSteps })} onBack={() => setStep("kit")} />
+        <ScreenScroll style={{ padding: "18px 22px 0" }}>
           <Title>{t("common.confirmyourphrase")}</Title>
           <Lead>{t("createVault.typebackLead")}</Lead>
           {/* The commit failure lands here, because this is where the commit is
@@ -1215,7 +1338,7 @@ export function CreateVaultFlow({
               />
             ))}
           </div>
-        </div>
+        </ScreenScroll>
         <FooterBar style={{ padding: "14px 20px" }}>
           <Button variant="secondary" full={false} style={{ fontSize: 14, padding: "0 18px" }} onClick={() => setStep("kit")}>
             {t("createVault.backToPhrase")}
