@@ -192,6 +192,100 @@ async function waitBodyScrollable(s: Session, needle: string): Promise<void> {
   await waitScrollable(s);
 }
 
+/** How far down the long note the reader parks. */
+const PARK_AT = 1200;
+/** The floor both scenarios assert on: "not at the top", generously, because
+ *  the anchor is a document position and the pixel it resolves to is the
+ *  layout's business. */
+const PARKED_FLOOR = 400;
+
+/** The pane's own record of the last REMEMBER, which is the only fact on this
+ *  side that says the product has actually written the reading position, and
+ *  at which offset. `rememberScroll` writes it on every settled scroll
+ *  (`src/notes/scrollMemory.ts`, `scrollAnchorTop` / `scrollAnchorPos` /
+ *  `scrollAnchorWrite`), so it is product state read through the DOM rather
+ *  than a harness hook. Layout and document numbers only (SYNC-13). */
+interface Remembered {
+  /** Where the pane is now. */
+  readonly liveTop: number;
+  /** The document position the product remembered (0 when none yet). */
+  readonly pos: number;
+  /** The scroll offset the product remembered. */
+  readonly top: number;
+  /** Which arm wrote it: `ok`, `deferred-ok`, `suppressed`, `unreadable`. */
+  readonly write: string;
+  /** Which arm of the restore ran last, for the failure label. */
+  readonly restore: string;
+}
+
+async function rememberFacts(s: Session): Promise<Remembered> {
+  return s.execute<Remembered>(
+    resolveHostJs({ needScrollable: false }) +
+      "if (!found) return { liveTop: -1, pos: 0, top: 0, write: 'no-host', restore: '-' };" +
+      "var ds = found.dataset || {};" +
+      "return { liveTop: Math.round(found.scrollTop)," +
+      "  pos: Number(ds.scrollAnchorPos || 0)," +
+      "  top: Number(ds.scrollAnchorTop || 0)," +
+      "  write: ds.scrollAnchorWrite || 'none'," +
+      "  restore: ds.scrollRestore || '-' };",
+  );
+}
+
+/** Park the reader mid-document and wait until the PRODUCT has remembered it.
+ *
+ *  **Why a wait and not a sleep.** The open pass is asynchronous all the way
+ *  down: the note is re-read after the out-of-band write, the body is swapped
+ *  into the editor, and a restore armed for the open then applies on a later
+ *  animation frame. A fixed settle after the write is not a readiness signal —
+ *  the buffer already holds the body's head while that swap is still coming —
+ *  and a scroll performed inside that window is undone by the swap: measured
+ *  on this suite as `liveTop=4|pos=0|rememberTop=4|restore=anchor`, a `pos: 0`
+ *  anchor written at the top over a pane the scenario had parked at 1200, which
+ *  makes the later restore assertion a foregone conclusion and names the wrong
+ *  step.
+ *
+ *  So the step waits for TWO facts the product puts in the DOM and nothing
+ *  else: the body is in the buffer and the pane can scroll (`waitBodyScrollable`),
+ *  and then the remember the product writes on a settled scroll records the
+ *  parked offset. A pane the open pass resets to the top is parked again, which
+ *  is what the reader does, and the anchor must then follow. The returned facts
+ *  are what the caller asserts and what its failure label prints. */
+async function parkAndRemember(s: Session): Promise<Remembered> {
+  await waitBodyScrollable(s, LONG_HEAD);
+  let parked = await scrollTo(s, PARK_AT);
+  let facts: Remembered = {
+    liveTop: -1,
+    pos: 0,
+    top: 0,
+    write: "never read",
+    restore: "-",
+  };
+  await s.waitUntil(
+    async () => {
+      facts = await rememberFacts(s);
+      // The open pass reset the pane (a reload swapped the body in): park again,
+      // exactly as a reader would, and let the next poll read the new facts.
+      if (facts.liveTop < PARKED_FLOOR) {
+        parked = await scrollTo(s, PARK_AT);
+        if (parked >= PARKED_FLOOR) return null;
+      }
+      // The remember is debounced to scroll settle by the product, so this is
+      // the wait for it rather than a sleep sized for it. `deferred-ok` counts:
+      // a write the restore window swallowed is re-run by the product itself.
+      return facts.top > PARKED_FLOOR && facts.pos > 50 ? facts : null;
+    },
+    {
+      // Offsets and document positions only — never note content (SYNC-13).
+      label: () =>
+        `the product remembers the parked reading position (last: liveTop=${facts.liveTop}` +
+        `|parked=${parked}|pos=${facts.pos}|rememberTop=${facts.top}` +
+        `|write=${facts.write}|restore=${facts.restore})`,
+      timeoutMs: 20_000,
+    },
+  );
+  return facts;
+}
+
 
 /** Every pane's scroll offset, in DOM order. After a split both panes show the
  *  same note, so both must land near the line the reader left: the pane that is
@@ -283,15 +377,12 @@ describeE2E("sm1 a note keeps its reading position (myne#600)", () => {
         // note is only now the ACTIVE one; bump once more so the reload effect
         // re-reads THIS note from disk rather than restoring a cached state.
         await notifyNoteWritten(s, longId);
-        await waitBodyScrollable(s, LONG_HEAD);
-        const parked = await scrollTo(s, 1200);
-        expect(parked, "the pane should have scrolled").toBeGreaterThan(400);
-
-        // The remember is debounced to scroll-settle, so give it its window.
-        // Waiting on the observable effect rather than on a fixed sleep is not
-        // available here: the anchor lives in module memory with no DOM tell.
-        await s.waitUntil(async () => true, { label: "settle", timeoutMs: 1_000 }).catch(() => {});
-        await new Promise((r) => setTimeout(r, 600));
+        // Park the reader and wait for the product's own remember, the way
+        // `parkAndRemember` states it. No fixed settle here on purpose: the
+        // body swap the reopen triggers lands after the buffer carries the
+        // head and undoes a scroll made inside that window.
+        const parked = await parkAndRemember(s);
+        expect(parked.liveTop, "the pane should have scrolled").toBeGreaterThan(PARKED_FLOOR);
 
         // Away and back.
         await clickNoteRow(s, shortId);
@@ -379,37 +470,16 @@ describeE2E("sm2 a split keeps the reading position it was split from (myne#600)
         // note is only now the ACTIVE one; bump once more so the reload effect
         // re-reads THIS note from disk rather than restoring a cached state.
         await notifyNoteWritten(s, longId);
-        await waitBodyScrollable(s, LONG_HEAD);
-        const parked = await scrollTo(s, 1200);
-        expect(parked, "the pane should have scrolled").toBeGreaterThan(400);
-
-        // The remember is debounced to scroll-settle, the same window sm1 gives
-        // it. Assert the anchor landed in the DOM before the split: a missing
-        // or near-zero anchor makes the post-split wait a foregone conclusion,
-        // and the failure then names the wrong step.
-        await new Promise((r) => setTimeout(r, 600));
-        const preDiag = await s.execute<string>(
-          resolveHostJs({ needScrollable: false }) +
-            "if (!found) return 'no-host|pos=none';" +
-            "var ds = found.dataset || {};" +
-            "return 'liveTop=' + Math.round(found.scrollTop)" +
-            " + '|pos=' + (ds.scrollAnchorPos || 'none')" +
-            " + '|write=' + (ds.scrollAnchorWrite || '-')" +
-            " + '|rememberTop=' + (ds.scrollAnchorTop || '-')" +
-            " + '|ro=' + (ds.scrollRo || '-')" +
-            " + '|roW=' + (ds.scrollRoWidth || '-')" +
-            " + '|restore=' + (ds.scrollRestore || '-')" +
-            " + '|frames=' + (ds.scrollRestoreFrames || '-')" +
-            " + '|stable=' + (ds.scrollStable || '-')" +
-            " + '|applied=' + (ds.scrollAnchorApplied || '-');",
-        );
-        const preAnchor = await s.execute<string>(
-          resolveHostJs({ needScrollable: false }) +
-            "return found && found.dataset.scrollAnchorPos ? found.dataset.scrollAnchorPos : 'none';",
-        );
+        // The same helper sm1 uses, and the same reason: park the reader, then
+        // wait for the product's own remember rather than for a clock. The
+        // anchor has to be MID-document here, not merely present: a `pos: 0`
+        // anchor written at the top makes the post-split wait a foregone
+        // conclusion, and the failure then names the wrong step.
+        const parked = await parkAndRemember(s);
+        expect(parked.liveTop, "the pane should have scrolled").toBeGreaterThan(PARKED_FLOOR);
         expect(
-          Number(preAnchor),
-          `the pre-split scroll should have remembered a mid-document anchor (${preDiag})`,
+          parked.pos,
+          "the pre-split scroll should have remembered a mid-document anchor",
         ).toBeGreaterThan(50);
 
         if ((await s.byTestIdAll("editor.pane")).length !== 1) {

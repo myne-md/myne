@@ -150,10 +150,17 @@ aiDescribe("seed1 the once-only card seeds memory through the reviewed wizard", 
         ).toBe("Provider: on this device");
         await runWizardToApplied(s);
 
-        // ── The entries are grouped under From your vault ──
+        // ── The entries are grouped under "Generated from your vault" ──
+        // The literal is the shipped copy of `settings.memory.seed.groupTitle`
+        // (`locales/en/common.json`), rendered by `MemorySection`'s seed group
+        // heading. It read "From your vault" before myne-md/myne#1005 rewrote
+        // the heading, and the assertion kept the old words: the group was on
+        // screen and the spec was red. A copy assertion is the claim (the
+        // entries are grouped, and the grouping says where they came from), so
+        // it stays a visible sentence rather than dropping to a testid.
         await openMemorySection(s);
         const group = await s.byTestId("settings.memory.seed-group", { timeoutMs: 15_000 });
-        expect(await group.textContent()).toContain("From your vault");
+        expect(await group.textContent()).toContain("Generated from your vault");
         expect(await s.byTestIdAll("settings.memory.seed-entry")).toHaveLength(3);
         await closeSettings(s);
       },
