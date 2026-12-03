@@ -273,6 +273,10 @@ export const NOT_A_SURFACE = Object.freeze({
   "src/screens/layoutClamp.ts": "Pure geometry helper, no rendered surface, covered by unit tests.",
   "src/screens/responsiveCollapse.ts": "Pure breakpoint helper, no rendered surface, covered by unit tests.",
   "src/screens/titlebar.ts": "Window-chrome helper; the chrome itself is an entry, this module is not a surface.",
+  "src/screens/settingsSurface.ts":
+    "The settings open/close state hook: it decides which panel and anchor a caller opens and clears both on close, so it renders nothing. The modal and panels it routes to are claimed by the settings entries, and its rule is held by unit tests.",
+  "src/screens/useWholeSurfaceEntry.ts":
+    "The once-per-entry latch for the whole-surface tab, extracted from Editor so it can be mounted by a test: it reads layout state and returns whether the right column is hidden, and renders nothing. The editor entry owns the visible behaviour.",
   "web/src/screens/titlebar.ts": "The web twin of the desktop window-chrome helper, and not a surface for the same reason.",
   "src/components/settings/panel-styles.ts": "Style constants shared by the panels; renders nothing.",
   "src/components/settings/browser-icons.tsx":
