@@ -145,7 +145,7 @@ describe('buildQuestions', () => {
     const p = packet();
     p.repo_context.labels.area = [];
     const qq = q(p);
-    expect(Object.keys(q).some((k) => k.startsWith('area_'))).toBe(false);
+    expect(Object.keys(qq).some((k) => k.startsWith('area_'))).toBe(false);
     // type_label still exists because type labels are present.
     expect(qq.type_label).toBeTruthy();
   });

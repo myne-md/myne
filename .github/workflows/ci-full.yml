@@ -82,6 +82,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history, because `scripts/hooks-parity-check.sh` scopes its
+          # whitespace scan to a commit range and `git rev-parse` cannot resolve
+          # the base in a depth-1 clone. Same line, same reason as in ci.yml.
+          fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -91,6 +95,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: bash scripts/ci-guards.sh
+        env:
+          # GitHub's spellings of the pair `hooks-parity-check.sh` reads. This
+          # lane runs on a push to develop, so `github.event.before` is the base;
+          # `pull_request.base.sha` is kept first so the same step is correct if
+          # this job ever gains a pull_request trigger.
+          CI_PREV_COMMIT_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_COMMIT_SHA: ${{ github.sha }}
 
   web:
     runs-on: ubuntu-24.04
@@ -109,6 +120,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: node scripts/check-build-notices.mjs
+      - run: node scripts/gen-third-party-licenses.mjs --check
       - run: pnpm test
       - run: pnpm test:seam:desktop
       - run: pnpm stories:test

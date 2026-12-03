@@ -32,6 +32,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: node scripts/check-build-notices.mjs
+      # The shipped third-party notice must match the dependency set the
+      # lockfile actually resolves. It drifts silently by nature: a bump or an
+      # added transitive edge changes the obligation without touching the file,
+      # and nothing else in the tree compares the two. `--check` regenerates in
+      # memory and fails by name, so the drift is caught on the pull request
+      # rather than by a person reading a 592 KiB notice.
+      - run: node scripts/gen-third-party-licenses.mjs --check
       - run: pnpm test
       - run: pnpm test:seam:desktop
 
@@ -66,6 +73,13 @@ jobs:
       - run: cargo test -p myne-core plugins::mcp --no-fail-fast
       - run: node scripts/gen-rust-third-party-licenses.mjs
       - run: node scripts/check-build-notices.mjs --rust-only
+      # Dependency-policy gate on the pull-request lane. It lives in this job
+      # rather than in a separate `deny` job because `rust` is one of develop's
+      # required checks: a sibling job would run and could still be merged past,
+      # which is the gap this closes. Mirrors ci-full.yml's install + check.
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --locked
+      - run: cargo deny check
 
   mobile-unit:
     runs-on: ubuntu-24.04
@@ -130,6 +144,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history, because `scripts/hooks-parity-check.sh` scopes its
+          # whitespace scan to the commit range below and `git rev-parse` cannot
+          # resolve the base in a depth-1 clone — the guard would print "no
+          # resolvable commit range -> skipped" and the hole this job is closing
+          # would stay open with a green step over it.
+          fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.8.0
@@ -139,3 +159,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: bash scripts/ci-guards.sh
+        env:
+          # `hooks-parity-check.sh` reads Woodpecker's CI_PREV_COMMIT_SHA /
+          # CI_COMMIT_SHA, which only Woodpecker set, so on GitHub Actions its
+          # diff-scoped whitespace half always printed "skipped" — a gate that
+          # reported on nothing. These two lines are the GitHub spellings of the
+          # same pair: the base is the pull request's base commit, or on a push
+          # the tip the push started from.
+          CI_PREV_COMMIT_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_COMMIT_SHA: ${{ github.sha }}
