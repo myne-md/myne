@@ -612,8 +612,8 @@ async fn note_export_attachments_common(
     let note_id = NoteId::parse(&note_id).map_err(|cause| {
         tracing::debug!(
             stage = ?cause,
-            "{} note_id strict-parse failed",
-            kind.label()
+            export_kind = kind.label(),
+            "note_id strict-parse failed",
         );
         NoteExportAttachmentsError::InvalidNoteId
     })?;
@@ -631,8 +631,8 @@ async fn note_export_attachments_common(
         tracing::error!(
             stage = "note_filename_check",
             error_kind = "InvalidNoteFilename",
-            "{} rejected a non-bare note filename",
-            kind.label()
+            export_kind = kind.label(),
+            "rejected a non-bare note filename",
         );
         return Err(NoteExportAttachmentsError::InvalidNoteFilename);
     }
@@ -649,8 +649,8 @@ async fn note_export_attachments_common(
         tracing::debug!(
             stage = "slot_check",
             outcome = "vault_locked",
-            "{} rejected: slot is not Unlocked",
-            kind.label()
+            export_kind = kind.label(),
+            "rejected: slot is not Unlocked",
         );
         return Err(NoteExportAttachmentsError::VaultNotUnlocked);
     };
@@ -669,8 +669,8 @@ async fn note_export_attachments_common(
                 tracing::error!(
                     stage = "dest_check",
                     error_kind = "InvalidDestination",
-                    "{} destination missing or not a directory",
-                    kind.label()
+                    export_kind = kind.label(),
+                    "destination missing or not a directory",
                 );
                 return Err(NoteExportAttachmentsError::InvalidDestination);
             }
@@ -678,8 +678,8 @@ async fn note_export_attachments_common(
                 tracing::error!(
                     stage = "dest_check",
                     error_kind = ?refusal,
-                    "{} destination refused",
-                    kind.label()
+                    export_kind = kind.label(),
+                    "destination refused",
                 );
                 return Err(NoteExportAttachmentsError::InvalidDestination);
             }
@@ -707,8 +707,8 @@ async fn note_export_attachments_common(
                             tracing::error!(
                                 stage = "read_blob",
                                 error_kind = note_export_attachments_error_kind(&mapped),
-                                "{} note blob read failed",
-                                kind.label()
+                                export_kind = kind.label(),
+                                "note blob read failed",
                             );
                             return Err(mapped);
                         }
@@ -723,8 +723,8 @@ async fn note_export_attachments_common(
                         tracing::debug!(
                             stage = "decode",
                             outcome = "cannot_decrypt",
-                            "{} decode returned CannotDecrypt",
-                            kind.label()
+                            export_kind = kind.label(),
+                            "decode returned CannotDecrypt",
                         );
                         NoteExportAttachmentsError::CannotDecrypt
                     })?;
@@ -732,8 +732,8 @@ async fn note_export_attachments_common(
                         tracing::error!(
                             stage = "utf8_check",
                             error_kind = "InvalidPlaintextEncoding",
-                            "{} post-AEAD plaintext is not valid UTF-8",
-                            kind.label()
+                            export_kind = kind.label(),
+                            "post-AEAD plaintext is not valid UTF-8",
                         );
                         return Err(NoteExportAttachmentsError::InvalidPlaintextEncoding);
                     };
@@ -778,8 +778,8 @@ async fn note_export_attachments_common(
                             tracing::error!(
                                 stage = "read_meta",
                                 error_kind = "InvalidVaultMeta",
-                                "{} vault.meta parse failed",
-                                kind.label()
+                                export_kind = kind.label(),
+                                "vault.meta parse failed",
                             );
                             NoteExportAttachmentsError::InvalidVaultMeta
                         }
@@ -788,8 +788,8 @@ async fn note_export_attachments_common(
                                 stage = "read_meta",
                                 error_kind = "Io",
                                 io_failure_kind = ?io_kind,
-                                "{} vault.meta read failed",
-                                kind.label()
+                                export_kind = kind.label(),
+                                "vault.meta read failed",
                             );
                             NoteExportAttachmentsError::Io {
                                 io_error_kind: io_kind,
@@ -800,8 +800,8 @@ async fn note_export_attachments_common(
                                 stage = "read_catalog",
                                 error_kind = "Io",
                                 io_failure_kind = ?io_kind,
-                                "{} catalog read failed",
-                                kind.label()
+                                export_kind = kind.label(),
+                                "catalog read failed",
                             );
                             NoteExportAttachmentsError::Io {
                                 io_error_kind: io_kind,
@@ -814,8 +814,8 @@ async fn note_export_attachments_common(
                         tracing::error!(
                             stage = "catalog_lookup",
                             error_kind = "AttachmentMissing",
-                            "{} referenced id absent from catalog",
-                            kind.label()
+                            export_kind = kind.label(),
+                            "referenced id absent from catalog",
                         );
                         return Err(NoteExportAttachmentsError::AttachmentMissing);
                     };
@@ -839,8 +839,8 @@ async fn note_export_attachments_common(
                             tracing::error!(
                                 stage = "read_attachment_blob",
                                 error_kind = note_export_attachments_error_kind(&mapped),
-                                "{} attachment blob read failed",
-                                kind.label()
+                                export_kind = kind.label(),
+                                "attachment blob read failed",
                             );
                             return Err(mapped);
                         }
@@ -856,8 +856,8 @@ async fn note_export_attachments_common(
                         tracing::error!(
                             stage = "decode_attachment",
                             error_kind = "AttachmentCorrupt",
-                            "{} attachment blob failed to decrypt",
-                            kind.label()
+                            export_kind = kind.label(),
+                            "attachment blob failed to decrypt",
                         );
                         NoteExportAttachmentsError::AttachmentCorrupt
                     })?;
@@ -878,9 +878,8 @@ async fn note_export_attachments_common(
                 tracing::debug!(
                     stage = "note_target_check",
                     error_kind = "TargetAlreadyExists",
-                    "{} {} target exists and overwrite consent is absent",
-                    kind.label(),
-                    kind.target_noun()
+                    export_kind = kind.label(),
+                    "target exists and overwrite consent is absent",
                 );
                 return Err(NoteExportAttachmentsError::TargetAlreadyExists);
             }
@@ -911,8 +910,8 @@ async fn note_export_attachments_common(
                         tracing::error!(
                             stage = "attachment_write",
                             error_kind = "Io",
-                            "{} exceeded the suffix-dedup retry cap",
-                            kind.label()
+                            export_kind = kind.label(),
+                            "exceeded the suffix-dedup retry cap",
                         );
                         return Err(NoteExportAttachmentsError::Io {
                             io_error_kind: crate::io_failure_kind::IoFailureKind::Other,
@@ -941,8 +940,8 @@ async fn note_export_attachments_common(
                                 stage = "attachment_write",
                                 error_kind = "Io",
                                 io_failure_kind = ?io_kind,
-                                "{} attachment write failed",
-                                kind.label()
+                                export_kind = kind.label(),
+                                "attachment write failed",
                             );
                             return Err(NoteExportAttachmentsError::Io {
                                 io_error_kind: io_kind,
@@ -992,9 +991,8 @@ async fn note_export_attachments_common(
                 tracing::error!(
                     stage = "note_write",
                     error_kind = note_export_attachments_error_kind(&mapped),
-                    "{} {} write failed",
-                    kind.label(),
-                    kind.target_noun()
+                    export_kind = kind.label(),
+                    "write failed",
                 );
                 return Err(mapped);
             }
@@ -1020,8 +1018,8 @@ async fn note_export_attachments_common(
             tracing::error!(
                 stage = "spawn_blocking_join",
                 error_kind = "JoinFailure",
-                "{} worker panicked or runtime shutdown",
-                kind.label()
+                export_kind = kind.label(),
+                "worker panicked or runtime shutdown",
             );
             return Err(NoteExportAttachmentsError::JoinFailure);
         }

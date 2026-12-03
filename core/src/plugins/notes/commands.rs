@@ -72,7 +72,8 @@ fn map_notes_dir_error<E>(
             tracing::error!(
                 stage = "notes_dir",
                 error_kind = "NotesDirNotADirectory",
-                "{command} notes_dir resolution conflicted with a non-dir entry"
+                command,
+                "notes_dir resolution conflicted with a non-dir entry"
             );
             not_a_directory
         }
@@ -82,7 +83,8 @@ fn map_notes_dir_error<E>(
                 stage = "notes_dir",
                 error_kind = "Io",
                 io_failure_kind = ?io_kind,
-                "{command} notes_dir resolution failed"
+                command,
+                "notes_dir resolution failed"
             );
             io(io_kind)
         }
@@ -101,7 +103,8 @@ fn map_notes_dir_io<E>(
         stage = "notes_dir",
         error_kind = "Io",
         io_failure_kind = ?io_kind,
-        "{command} notes_dir resolution failed"
+        command,
+        "notes_dir resolution failed"
     );
     io(io_kind)
 }

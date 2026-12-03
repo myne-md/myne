@@ -810,7 +810,7 @@
     "src/notes/components/NoteRow.tsx": 319,
     "src/notes/components/OutlineTab.tsx": 48,
     "src/notes/components/PaneTree.tsx": 25,
-    "src/notes/components/PaneView.tsx": 1272,
+    "src/notes/components/PaneView.tsx": 1273,
     "src/notes/components/ProposalDiffBody.tsx": 46,
     "src/notes/components/SaveStatus.tsx": 104,
     "src/notes/components/SeedMemoryCard.tsx": 29,
