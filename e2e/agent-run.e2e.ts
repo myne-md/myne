@@ -848,8 +848,45 @@ aiDescribe("ag9 agent proposes a calendar event → review → approve → it la
         expect(owningRow, "the marker sits on the event's own row").toContain(EVENT_TITLE);
 
         await (await s.byTestId("agentReview.approveAll")).click();
-        // The card dismisses itself: every row resolved, nothing refused.
-        await s.waitForGone(testIdSelector("agentReview.screen"), { timeoutMs: 20_000 });
+        // **The card does NOT dismiss itself after a CREATE, and waiting for it
+        // to was this scenario's own defect** (red on `waitForGone` three times
+        // in the fresh run of 2026-12-02). `applyWasCleanAndComplete` answers
+        // `false` while `applied.notesCreated` is non-empty
+        // (`src/notes/agent/agentStore.ts:743`), deliberately: a create has no
+        // restore point, and this card is the only surface in the client that
+        // reports one. Two unit tests pin that from both sides, the store rule
+        // (`tests/notes/agentReviewAutoClose.test.ts:195`) and the footer that
+        // goes with it (`tests/components/AgentReviewBulkButton.test.tsx:225`).
+        // So the apply is waited on through what each row reports, which is what
+        // this scenario is about, rather than through the card going away.
+        await s.waitUntil(
+          async () =>
+            (await s.byTestIdAll("agentReview.newNoteCreated")).length === 2
+              ? true
+              : null,
+          { label: "both proposals were created", timeoutMs: 20_000 },
+        );
+        expect(
+          (await s.byTestIdAll("agentReview.screen")).length,
+          "a create holds the review open, so the card is still there to report it",
+        ).toBe(1);
+        // **And it is the EVENT row that says so**, not the pair of badges in
+        // aggregate. `appliedNewNotes` carries only the indices the host
+        // reported created (`landedNewNoteIndices`), so this is the assertion
+        // that separates "the event was created" from "the event was refused".
+        // The tree assertion below cannot: a refused event and a created one are
+        // both absent from it, so a build that refused the create would pass
+        // everything else here.
+        const eventRowCreated = await s.execute<boolean>(
+          "var rows = document.querySelectorAll('[data-testid=\"agentReview.newNote\"]');" +
+            "for (var i = 0; i < rows.length; i += 1) {" +
+            "  var row = rows[i];" +
+            "  if (!row.querySelector('[data-testid=\"agentReview.newNoteEvent\"]')) continue;" +
+            "  return !!row.querySelector('[data-testid=\"agentReview.newNoteCreated\"]');" +
+            "}" +
+            "return false;",
+        );
+        expect(eventRowCreated, "the event note was created, not refused").toBe(true);
 
         // **The plain note appears, and the event does not.** Ordered: the tree
         // reloads after an apply, so waiting for the note that must be there is
