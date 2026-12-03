@@ -119,11 +119,18 @@ function EditablePassword({
   onChange,
   withReveal = false,
   onEnter,
+  id,
+  label,
 }: {
   value: string;
   onChange: (v: string) => void;
   withReveal?: boolean;
   onEnter?: () => void;
+  /** Pairs with the `FieldLabel` above it so the field has an accessible name
+   *  (defect K22). A visually labelled input with no `id`/`htmlFor` pairing is
+   *  nameless to a screen reader on both platforms. */
+  id: string;
+  label: string;
 }) {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
@@ -143,6 +150,8 @@ function EditablePassword({
       }}
     >
       <input
+        id={id}
+        aria-label={label}
         type={reveal ? "text" : "password"}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -612,8 +621,10 @@ export function RecoverFlow({ initialSubStep, initialVaultId, onComplete, onCanc
         <Title>{t("recover.newPasswordTitle")}</Title>
         <Lead>{t("recover.newPasswordLead")}</Lead>
         <div style={{ marginTop: 20 }}>
-          <FieldLabel>{t("settings.changePassword.newLabel")}</FieldLabel>
+          <FieldLabel id="recover-new-password-label" htmlFor="recover-new-password">{t("settings.changePassword.newLabel")}</FieldLabel>
           <EditablePassword
+            id="recover-new-password"
+            label={t("settings.changePassword.newLabel")}
             value={state.newPassword}
             onChange={(v) => dispatch({ type: "pw.new", value: v })}
             withReveal
@@ -625,8 +636,10 @@ export function RecoverFlow({ initialSubStep, initialVaultId, onComplete, onCanc
           </div>
         )}
         <div style={{ marginTop: 20 }}>
-          <FieldLabel>{t("recover.confirmPasswordLabel")}</FieldLabel>
+          <FieldLabel id="recover-confirm-password-label" htmlFor="recover-confirm-password">{t("recover.confirmPasswordLabel")}</FieldLabel>
           <EditablePassword
+            id="recover-confirm-password"
+            label={t("recover.confirmPasswordLabel")}
             value={state.confirmPassword}
             onChange={(v) => dispatch({ type: "pw.confirm", value: v })}
             onEnter={() => void onPasswordContinue()}

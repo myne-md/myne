@@ -2,12 +2,71 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <!--
+      `viewport-fit=cover` keeps the safe-area insets resolvable, which every
+      bottom bar depends on.
+
+      Zoom is deliberately ALLOWED (no `maximum-scale`, no `user-scalable=no`).
+      WCAG 2.2 AA 1.4.4 asks that text be resizable to 200%, and this client has
+      no other way to reach it: the type scale is px-only and no OS font-size
+      signal reaches the WebView, so blocking pinch zoom would leave a user with
+      no way to enlarge anything. `App.tsx` stops tracking the visual viewport
+      while zoomed so a pinch pans the page instead of reflowing the layout.
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>Myne mobile UI</title>
   </head>
   <body>
     <div id="root"></div>
+    <!--
+      The boot fallback (defect K02). Inline styles on purpose: if the bundle
+      fails, the stylesheet it imports never loads either, so anything this panel
+      needs has to be in the markup. `boot-fallback.js` reveals it from a classic
+      script, which a `script-src 'self'` CSP allows and an inline handler would
+      not.
+    -->
+    <div
+      id="boot-fallback"
+      hidden
+      style="
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        align-items: center;
+        justify-content: center;
+        padding: 28px;
+        background: #faf8f3;
+        color: #1d1b18;
+        font: 16px/1.5 system-ui, sans-serif;
+        text-align: center;
+      "
+    >
+      <strong style="font-size: 18px">Myne could not start on this device</strong>
+      <p style="margin: 0; max-width: 34ch; color: #6b645c">
+        The app needs a newer system WebView than this device provides. Updating
+        Android System WebView from your app store usually fixes it.
+      </p>
+      <button
+        id="boot-fallback-retry"
+        type="button"
+        style="
+          min-height: 48px;
+          padding: 0 22px;
+          border-radius: 10px;
+          border: 1px solid #ded8cc;
+          background: #ffffff;
+          color: inherit;
+          font: inherit;
+        "
+      >
+        Try again
+      </button>
+      <p id="boot-fallback-detail" style="margin: 0; font-size: 12px; color: #6b645c"></p>
+    </div>
+    <script src="/boot-fallback.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

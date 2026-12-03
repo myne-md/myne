@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "./Icon";
+import { useSizeClass } from "../formfactor/SizeClassContext";
 
 /**
  * Screen scaffolding. `<Screen>` is the device-filling surface (`.m-screen`);
@@ -74,8 +75,15 @@ export function ScreenScroll({
  *  instead of stretching edge to edge. The editor renders bare — it is the
  *  adaptive multi-pane surface (SizeClassContext). */
 export function PhoneColumn({ children }: { children: ReactNode }) {
+  const { isRegular } = useSizeClass();
+  // A tablet gets a wider column (defect K41). A 480pt cage on an 834pt iPad left
+  // well over half the surface empty around a one-column form, which reads as a
+  // phone build that forgot where it was. 560 keeps a form line short enough to
+  // read (the measure rule this column exists for) while not looking stranded;
+  // phones are unchanged because the max-width cannot bite below 560 anyway.
+  const maxWidth = isRegular ? 560 : 480;
   return (
-    <div style={{ height: "100%", width: "100%", maxWidth: 480, margin: "0 auto" }}>
+    <div style={{ height: "100%", width: "100%", maxWidth, margin: "0 auto" }}>
       {children}
     </div>
   );
@@ -235,6 +243,12 @@ export function FooterBar({
         padding: "14px 20px",
         display: "flex",
         gap: 10,
+        // A footer button that does not fit wraps to a SECOND ROW rather than
+        // squeezing its label (defect K07). At large text on ko/zh the two-character
+        // label "뒤로" / "返回" was narrower than two glyphs and stacked vertically,
+        // reading as a broken icon. Callers that want a column pass flexDirection
+        // themselves, which the spread below preserves.
+        flexWrap: "wrap",
         borderTop: "1px solid var(--line-1)",
         background: "var(--bg-1)",
         ...style,

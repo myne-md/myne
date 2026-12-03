@@ -25,7 +25,6 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/primitives/Button";
 import { Checkbox } from "../../components/primitives/Checkbox";
 import { Icon } from "../../components/primitives/Icon";
-import { LOST_BOTH_SECRETS_SENTENCE } from "../../lib/load-bearing-copy";
 import { StepCard, StepEyebrow, StepHeading, StepLayout } from "./step-shell";
 
 interface BriefingStepProps {
@@ -58,15 +57,17 @@ export function BriefingStep({ onBack, onContinue }: BriefingStepProps) {
 
   // Resolved at render time (never frozen at import) so switching language
   // re-renders the briefing copy. The `phrase-backup` "Why?" embeds the
-  // load-bearing `LOST_BOTH_SECRETS_SENTENCE` verbatim via interpolation —
-  // the sentence itself is never translated (privacy property).
+  // lost-both-secrets sentence via interpolation; since 2026-12-03 the owner
+  // decided that sentence is a catalog key (`common.lostBothSecrets`) rather
+  // than an untranslatable constant, so it can be read in the user's language.
+  // Its en value is still the byte-identical English the E2E lane pins.
   const STATEMENTS: readonly BriefingStatement[] = STATEMENT_IDS.map((id) => ({
     id,
     statement: t(`vaultCreation.briefing.statements.${id}.statement`),
     why:
       id === "phrase-backup"
         ? t(`vaultCreation.briefing.statements.${id}.why`, {
-            lostBothSecrets: LOST_BOTH_SECRETS_SENTENCE,
+            lostBothSecrets: t("common.lostBothSecrets"),
           })
         : t(`vaultCreation.briefing.statements.${id}.why`),
     ackLabel: t(`vaultCreation.briefing.statements.${id}.ackLabel`),
