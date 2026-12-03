@@ -31,9 +31,11 @@ import {
   convertTemplateToNote,
   deleteTemplate,
   listTemplates,
+  TemplateNoteLeftBehindError,
   type NoteId,
   type TitleRecord,
 } from "../notes";
+import { toast } from "./toast/toastStore";
 
 interface TemplatesManagerProps {
   open: boolean;
@@ -272,12 +274,29 @@ export function TemplatesManager({
         onOpenNote(id as NoteId);
         onClose();
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        // The create failed and the compensating trash failed too, so the note
+        // at `err.noteId` EXISTS: the retry copy would mint a second template and
+        // leave this one invisible. Open it and name it. Toast, not `setError`,
+        // because in a pane `onOpenNote` replaces this tab with the note.
+        if (err instanceof TemplateNoteLeftBehindError) {
+          setNaming(false);
+          setDraftName("");
+          refresh();
+          toast({
+            message: t("templates.manager.createLeftBehind", { name }),
+            variant: "error",
+            testId: "templates.left-behind",
+          });
+          onOpenNote(err.noteId as NoteId);
+          onClose();
+          return;
+        }
         // Surface stays open on failure; show why (myne-md/myne#824).
         setError(t("templates.manager.createFailed"));
       })
       .finally(() => setCreating(false));
-  }, [onOpenNote, onClose, newTemplateName, draftName, creating, t]);
+  }, [onOpenNote, onClose, newTemplateName, draftName, creating, t, refresh]);
 
   return (
     // A TAB body, not a modal (myne-md/myne#779, design-notes/ui/0633). A

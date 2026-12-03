@@ -661,10 +661,6 @@ pub async fn drive(
     // layer records: a run that stopped is exactly what a user reports and
     // cannot explain, and at `debug` the log could never say why. The terminal
     // still shows them at `RUST_LOG=myne_core=debug`.
-    // Both arms below are `info`, which is the level the diagnostic log's file
-    // layer records: a run that stopped is exactly what a user reports and
-    // cannot explain, and at `debug` the log could never say why. The terminal
-    // still shows them at `RUST_LOG=myne_core=debug`.
     //
     // The span is what puts `run_id` on every record this leg produces, including
     // the six `tool` verbs, `iteration`, `reply` and the provider exchange
@@ -690,6 +686,14 @@ pub async fn drive(
             notes_read = o.notes_read,
             edits = o.proposal.edits.len(),
             new_notes = o.proposal.new_notes.len(),
+            // **Settings, which the line did not count** (ag10). A run that
+            // proposed a setting and saw it refused ended with `edits=0
+            // summary_chars=40`, which reads exactly like "the model proposed
+            // nothing" — the shape a person reports as "the card never
+            // appeared". The refused setting had no line of its own either, so
+            // nothing anywhere said which arm. Both halves are fixed here and at
+            // the refusals themselves.
+            settings = o.proposal.settings.len(),
             // **How LONG the closing summary is, never what it says**
             // (myne-md/myne#568). `edits=0` alone does not distinguish a run
             // that failed to propose anything from a run that was never asked
@@ -1789,6 +1793,14 @@ impl<'a, 'd> Turn<'a, 'd> {
         match super::setting::writable(&intent_id) {
             Err(refusal) => {
                 self.productive = true;
+                tracing::info!(
+                    target: "myne_core::agent",
+                    event = "setting_refused",
+                    verb = "set_setting",
+                    arm = "not_writable",
+                    refusal = refusal.tag(),
+                    intent_id_chars = intent_id.chars().count(),
+                );
                 self.transcript.push(tool_result(
                     super::setting::refusal_message(refusal).into(),
                     None,
@@ -1802,6 +1814,14 @@ impl<'a, 'd> Turn<'a, 'd> {
                 // inert rather than silently proposing a change no
                 // surface can render.
                 self.productive = true;
+                tracing::info!(
+                    target: "myne_core::agent",
+                    event = "setting_refused",
+                    verb = "set_setting",
+                    arm = "not_offered",
+                    intent_id = intent.id,
+                    offered = self.offered.len(),
+                );
                 self.transcript.push(tool_result(
                     "set_setting refused: that setting is not one you \
                      were offered in this session. Use one of the \
@@ -1821,6 +1841,13 @@ impl<'a, 'd> Turn<'a, 'd> {
                 // reviewed.
                 let Some(value) = value else {
                     self.productive = true;
+                    tracing::info!(
+                        target: "myne_core::agent",
+                        event = "setting_refused",
+                        verb = "set_setting",
+                        arm = "no_value",
+                        intent_id = intent.id,
+                    );
                     self.transcript.push(tool_result(
                         "set_setting refused: no value was given. To \
                          change a setting, send the value you want; to \
@@ -1833,6 +1860,15 @@ impl<'a, 'd> Turn<'a, 'd> {
                 match super::setting::validate(intent, &value, folder.as_deref()) {
                     Err(err) => {
                         self.productive = true;
+                        tracing::info!(
+                            target: "myne_core::agent",
+                            event = "setting_refused",
+                            verb = "set_setting",
+                            arm = "invalid_value",
+                            error = err.tag(),
+                            intent_id = intent.id,
+                            folder = folder.is_some(),
+                        );
                         self.transcript.push(tool_result(
                             super::setting::value_error_message(err).into(),
                             None,
@@ -1858,6 +1894,26 @@ impl<'a, 'd> Turn<'a, 'd> {
                                     Ok(id) => id,
                                     Err(err) => {
                                         self.productive = true;
+                                        tracing::info!(
+                                            target: "myne_core::agent",
+                                            event = "setting_refused",
+                                            verb = "set_setting",
+                                            arm = "template_ref_unresolved",
+                                            error = err.tag(),
+                                            intent_id = intent.id,
+                                            snapshot_records = self.deps.records.len(),
+                                            snapshot_templates = self
+                                                .deps
+                                                .records
+                                                .values()
+                                                .filter(|r| r.template)
+                                                .count(),
+                                            value_is_note_id =
+                                                crate::plugins::prefs::commands::is_note_id(
+                                                    value.trim(),
+                                                ),
+                                            value_chars = value.trim().chars().count(),
+                                        );
                                         self.transcript.push(tool_result(
                                             super::setting::template_ref_message(err, intent.id),
                                             None,
@@ -4430,26 +4486,42 @@ mod tests {
         // **The DENY-list assertion, injected rather than reasoned about.**
         // Every marker below is a string the run genuinely handles: the model's
         // prose, an anchor and a replacement it copied out of a note, a note
-        // id, and the task the user typed. None may reach a log line. A verb
-        // the vocabulary does not know is here too, because its name is the one
-        // field of `ReplyShape` that is deliberately a count rather than a
-        // string — a model can be steered into putting note text there.
+        // id, the task the user typed, and both strings of a setting refusal.
+        // None may reach a log line. A verb the vocabulary does not know is here
+        // too, because its name is the one field of `ReplyShape` that is
+        // deliberately a count rather than a string — a model can be steered
+        // into putting note text there.
+        //
+        // **The setting refusals are on this list because every field they carry
+        // is derived from a model-authored string** (ag10): a length, a shape or
+        // a count, never the string. Two actions rather than one, because
+        // `not_writable` reads the `intent_id` and `template_ref_unresolved`
+        // reads the `value`, and an intent id that reaches the second arm has to
+        // be one the table really carries.
+        const INTENT_MARKER: &str = "INTENTMARKER";
+        const VALUE_MARKER: &str = "VALUEMARKER";
+        const TEMPLATE_MARKER: &str = "TEMPLATEMARKER";
         let runs = AgentRunState::default();
         runs.start("r".into(), ids(&["a"]));
         let engine = ScriptEngine::new(&[
             "PROSEMARKER the model wrote this",
             r#"{"action":"incinerate_note","note_id":"VERBMARKER"}"#,
             r#"{"action":"propose_edit","note_id":"a","anchor":"ANCHORMARKER","replacement":"REPLACEMENTMARKER"}"#,
+            r#"{"action":"set_setting","intent_id":"INTENTMARKER","value":"VALUEMARKER"}"#,
+            r#"{"action":"set_setting","intent_id":"editor.daily-notes-template","value":"TEMPLATEMARKER"}"#,
             r#"{"action":"finish","summary":"SUMMARYMARKER"}"#,
         ]);
         let recs = records();
+        // No record here is a template, so the value resolves to nothing and the
+        // refusal fires against an empty snapshot.
+        let offered = vec!["editor.daily-notes-template".to_string()];
         let mut t = Vec::new();
         block_on(drive(
             &runs,
             "r",
             "TASKMARKER",
             &mut t,
-            &deps(&engine, &recs),
+            &deps_with(&engine, &recs, &offered),
             &mut BTreeSet::new(),
         ))
         .unwrap();
@@ -4462,6 +4534,9 @@ mod tests {
             "REPLACEMENTMARKER",
             "SUMMARYMARKER",
             "TASKMARKER",
+            INTENT_MARKER,
+            VALUE_MARKER,
+            TEMPLATE_MARKER,
         ] {
             assert!(
                 !logs_contain(marker),
@@ -4471,6 +4546,37 @@ mod tests {
         // The unknown verb is COUNTED, which is the whole point of not naming
         // it: the diagnostic survives without the string.
         assert!(logs_contain("unknown_verbs=1"));
+
+        // The refusal must stay IDENTIFIABLE without its strings: a record whose
+        // derived fields were dropped rather than computed would pass the loop
+        // above and tell the reader nothing.
+        assert!(
+            logs_contain("arm=\"not_writable\""),
+            "a refused intent must name its arm"
+        );
+        assert!(
+            logs_contain(&format!(
+                "intent_id_chars={}",
+                INTENT_MARKER.chars().count()
+            )),
+            "the refused intent id is reported as a length"
+        );
+        assert!(
+            logs_contain("arm=\"template_ref_unresolved\""),
+            "the template refusal must name its arm"
+        );
+        assert!(
+            logs_contain(&format!("value_chars={}", TEMPLATE_MARKER.chars().count())),
+            "the refused value is reported as a length"
+        );
+        assert!(
+            logs_contain("value_is_note_id=false"),
+            "whether the value was a note id is reported as a shape"
+        );
+        assert!(
+            logs_contain("snapshot_records=1") && logs_contain("snapshot_templates=0"),
+            "the snapshot the template was resolved against must be countable"
+        );
     }
 
     #[test]

@@ -19,9 +19,65 @@ import {
   deleteTemplate,
   listTemplates,
 } from "../../src/notes/templates";
+import {
+  forgetVaultIndicesNotes,
+  type VaultNoteSummary,
+} from "../../src/notes/vaultIndices";
+import { __resetIndexNonceForTest } from "../../src/notes/indexNonce";
 
-beforeEach(() => invokeMock.mockReset());
-afterEach(() => invokeMock.mockReset());
+beforeEach(() => {
+  invokeMock.mockReset();
+  // `createTemplate` now waits for its index record (ag10), and the read is
+  // memoized on the index revision, so a memo left over from the previous test
+  // would answer for this one's vault.
+  forgetVaultIndicesNotes();
+  __resetIndexNonceForTest();
+});
+afterEach(() => {
+  invokeMock.mockReset();
+  forgetVaultIndicesNotes();
+  __resetIndexNonceForTest();
+});
+
+/** The four commands a template create crosses now: the create, its awaited
+ *  vault-indices apply, the indexed read that verifies it, and the attachment
+ *  reference graph the same reindex pushes. `indexed` is the fake index. */
+function routeCreate(id: string, indexed: Set<string> = new Set()): void {
+  invokeMock.mockImplementation((cmd: string, args?: { noteId?: string }) => {
+    if (cmd === "plugin:notes|note_create") return Promise.resolve(id);
+    if (cmd === "plugin:vault-indices|vault_indices_apply") {
+      if (args?.noteId !== undefined) indexed.add(args.noteId);
+      return Promise.resolve(undefined);
+    }
+    if (cmd === "plugin:vault-indices|vault_indices_notes") {
+      return Promise.resolve([...indexed].map(summary));
+    }
+    if (cmd === "plugin:attachments|attachment_refs_apply") {
+      return Promise.resolve(undefined);
+    }
+    return Promise.reject(new Error(`unexpected command ${cmd}`));
+  });
+}
+
+function summary(noteId: string): VaultNoteSummary {
+  return {
+    noteId,
+    title: null,
+    folder: null,
+    live: true,
+    trashed: null,
+    deleted: null,
+    archived: null,
+    template: true,
+    folderIndex: false,
+    conflict: false,
+    conflictOf: null,
+    hasSource: false,
+    kind: null,
+    done: null,
+    updated: null,
+  };
+}
 
 function routeReadThenUpdate(read: string): void {
   invokeMock.mockImplementation((cmd: string) => {
@@ -38,7 +94,7 @@ function lastBody(cmd: string): string {
 
 describe("createTemplate", () => {
   it("mints a note with title + template: true + verbatim body via note_create", async () => {
-    invokeMock.mockResolvedValueOnce("00000000-0000-7000-8000-000000000001");
+    routeCreate("00000000-0000-7000-8000-000000000001");
     const id = await createTemplate("Meeting", "# Agenda\n\n- {{date}}\n");
     expect(id).toBe("00000000-0000-7000-8000-000000000001");
     const body = lastBody("plugin:notes|note_create");
@@ -48,7 +104,7 @@ describe("createTemplate", () => {
   });
 
   it("stores the body raw — no {{...}} substitution at create time", async () => {
-    invokeMock.mockResolvedValueOnce("id-x");
+    routeCreate("id-x");
     await createTemplate("Daily", "{{date}} {{weekday}} {{unknown}}");
     expect(lastBody("plugin:notes|note_create")).toContain(
       "{{date}} {{weekday}} {{unknown}}",
@@ -56,7 +112,7 @@ describe("createTemplate", () => {
   });
 
   it("quotes a YAML-unsafe name via the title patcher", async () => {
-    invokeMock.mockResolvedValueOnce("id-y");
+    routeCreate("id-y");
     await createTemplate("Re: notes", "body");
     expect(lastBody("plugin:notes|note_create")).toContain('title: "Re: notes"');
   });
@@ -65,6 +121,9 @@ describe("createTemplate", () => {
     invokeMock.mockRejectedValueOnce({ kind: "Io" });
     await expect(createTemplate("X", "y")).rejects.toMatchObject({ kind: "Io" });
   });
+
+  // The index half of the create is asserted where it belongs, against a store
+  // that can withhold the record: `tests/notes/templateCreateIndex.test.ts`.
 });
 
 describe("convertNoteToTemplate", () => {
