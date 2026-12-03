@@ -236,16 +236,29 @@ export function SyncHubPanel({ status, vaultId, onSyncNow, syncing, onOpenEndpoi
       <Group>
         <Row first onClick={onOpenEndpoint} testId="sync.settings.endpoint">
           <span style={rowLabel}>{t("sync.join.serverLabel")}</span>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          {/* The value gets its own column and WRAPS. As a content-width box
+              with `maxWidth: 150`, `nowrap` and ellipsis it began wherever the
+              label ended and cut URLs mid-word, so two servers sharing a first
+              segment rendered identically. `flex: 1` starts it after the label;
+              the two-line clamp is the ceiling, and `overflowWrap` is what lets
+              a URL with no spaces break at all. */}
+          <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8 }}>
             <span
               style={{
+                flex: 1,
+                minWidth: 0,
                 fontFamily: "var(--font-mono)",
                 fontSize: 13,
                 color: "var(--fg-3)",
+                overflowWrap: "anywhere",
+                // Fallback for an engine that does not know `anywhere`: without
+                // a break opportunity the clamp cannot engage and the URL just
+                // overflows the row.
+                wordBreak: "break-word",
+                display: "-webkit-box",
+                WebkitBoxOrient: "vertical",
+                WebkitLineClamp: 2,
                 overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                maxWidth: 150,
               }}
             >
               {endpoint ?? t("sync.settings.serverNotSet")}

@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Sheet, Banner, Spinner, Segmented, LIST_TOP } from "../../components";
+import { Sheet, Banner, Spinner, Segmented, Icon, LIST_TOP, Button } from "../../components";
 import { catalogList, attachmentDelete, attachmentRename, attachmentSetFolders, attachmentUnusedList, attachmentCleanUnused, importFile, ATTACHMENT_ACCEPT, type CatalogEntry } from "../../lib/attachments";
 import { attachmentSrc } from "../../lib/attachmentRef";
 import { HAS_TAURI } from "../../lib/app-window";
@@ -18,6 +18,7 @@ import { showAttachmentLightbox } from "@myne/editor/attachments/lightbox";
 import { renderPdfFirstPage } from "@myne/editor/attachments/pdf-render";
 import { tappable } from "../a11y/tappable";
 import { folderMatchesScope } from "@myne/attachment-folder-scope";
+import { isRegularSizeClass, useSizeClass } from "../../formfactor/SizeClassContext";
 
 const isImage = (t: string) => t.startsWith("image/");
 /** PDFs render a first-page thumbnail (MYND-477) — parity with the desktop
@@ -73,6 +74,12 @@ export function AttachmentsSheet({
   topInset?: boolean;
 }) {
   const { t } = useTranslation();
+  // The page variant's back row is a phone affordance, not a tablet one: on the
+  // regular size classes the ribbon already names every destination one tap away,
+  // so a second back link repeats it and costs a row of vertical space
+  // (`TemplatesSheet`'s page variant is gated the same way, from its caller).
+  const { sizeClass } = useSizeClass();
+  const showPageBack = !isRegularSizeClass(sizeClass);
   // Transcription visibility is gated on the pref (MYND-563; the backend
   // re-reads it host-side, so this only governs whether the action shows).
   const { prefs } = usePrefs();
@@ -401,6 +408,11 @@ export function AttachmentsSheet({
               <div style={{ flex: 1, minWidth: 0 }}>
                 {renaming === e.id ? (
                   <input
+                    // Named for its NAME, not its value (defect K22): the field
+                    // replaces the row's title, so "rename" is what a reader needs
+                    // announced, reusing the attachment rename key that already
+                    // exists for the row action.
+                    aria-label={t("editor.attachment.rename.title")}
                     value={renameText}
                     onChange={(ev) => setRenameText(ev.target.value)}
                     onBlur={() => void commitRename(e.id)}
@@ -477,7 +489,21 @@ export function AttachmentsSheet({
         {uploadInput}
         {/* Sits under the shared AppHeader (Files tab), so no safe-area top here. */}
         <div data-testid="files.page" style={{ flex: "none", paddingTop: topInset ? LIST_TOP : 8, paddingInline: 20 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          {showPageBack && (
+            // The Files tab's only in-app way back to Notes. `onClose` IS that
+            // exit on this variant (the caller passes `() => setTab("notes")`),
+            // which is why no second prop was added for the same destination.
+            <Button
+              variant="ghost"
+              full={false}
+              data-testid="files.page.back"
+              onClick={onClose}
+              style={{ display: "flex", alignItems: "center", gap: "var(--space-1)", justifyContent: "flex-start", color: "var(--accent)", fontSize: "var(--text-base)", fontWeight: 600 }}
+            >
+              <Icon name="chevron-left" size={18} color="var(--accent)" strokeWidth={2} flip /> {t("commandPalette.sectionNotes")}
+            </Button>
+          )}
+          <div style={{ marginTop: showPageBack ? "var(--space-3)" : 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--space-3)" }}>
             <h1 style={{ margin: 0, fontSize: 32, fontWeight: 700, letterSpacing: "-0.025em", color: "var(--fg-display)" }}>{title}</h1>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
               {cleanBtn(ghostBtnStyle)}

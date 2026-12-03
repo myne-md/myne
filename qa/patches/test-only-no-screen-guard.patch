@@ -1,0 +1,69 @@
+diff --git a/mobile/src-tauri/src/lib.rs b/mobile/src-tauri/src/lib.rs
+index 2c16b2799..8341edcf0 100644
+--- a/mobile/src-tauri/src/lib.rs
++++ b/mobile/src-tauri/src/lib.rs
+@@ -476,15 +476,9 @@ pub fn run() {
+             // row nobody has run yet.
+             backup_exclude::init(app.handle());
+ 
+-            // MYND-469: one-time secure-field layer splice, protection ON —
+-            // the pre-unlock always-ON invariant from before the first painted
+-            // frame. Setup runs inside the Ready dispatch AFTER the config
+-            // window exists, the startup point every deployed implementation
+-            // of this technique uses (the post-unlock variant crashed
+-            // on-device — see `screen_guard.rs`). Android needs no call here:
+-            // the Kotlin plugin's `load()` applies FLAG_SECURE itself.
+-            #[cfg(target_os = "ios")]
+-            screen_guard::init(app.handle());
++            // Test build only: the secure-field layer splice is disabled so
++            // persona testers can read the screen. Production builds keep the
++            // pre-unlock always-ON invariant; see `screen_guard.rs`.
+ 
+             // SF2 (MYND-510): resolve the shared App-Group container once at
+             // startup and inject it into the shared-core share-import queue seam,
+diff --git a/mobile/src-tauri/src/screen_guard.rs b/mobile/src-tauri/src/screen_guard.rs
+index 752590906..26932514e 100644
+--- a/mobile/src-tauri/src/screen_guard.rs
++++ b/mobile/src-tauri/src/screen_guard.rs
+@@ -117,21 +117,10 @@ pub fn init_screenshot_detection<R: Runtime>(_app: &AppHandle<R>) {}
+ /// `site` is the tracing tag (`"startup_init"` / `"runtime_apply"` /
+ /// `"lock_reset"`) — the same labels desktop `screen_capture.rs` emits.
+ pub fn apply<R: Runtime>(app: &AppHandle<R>, enabled: bool, site: &'static str) {
+-    #[cfg(target_os = "ios")]
+-    {
+-        // Best-effort dispatch: an error (event loop gone mid-teardown) is
+-        // swallowed, matching desktop's warn-and-drop.
+-        let _ = app.run_on_main_thread(move || ios::apply(enabled, site));
+-    }
+-
+-    #[cfg(target_os = "android")]
+-    android::apply(app, enabled, site);
+-
+-    // Desktop dev host: no mobile screen surface to protect.
+-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+-    {
+-        let _ = (app, enabled, site);
+-    }
++    // Test build only: persona testers read the app through screenshots, so
++    // neither the iOS secure-field splice nor Android's FLAG_SECURE may be
++    // re-applied after unlock. Production builds keep the real implementation.
++    let _ = (app, enabled, site);
+ }
+ 
+ #[cfg(target_os = "ios")]
+diff --git a/mobile/src-tauri/tauri-plugin-screen-guard/android/src/main/java/ScreenGuardPlugin.kt b/mobile/src-tauri/tauri-plugin-screen-guard/android/src/main/java/ScreenGuardPlugin.kt
+index 1fbc5ed87..268b897e0 100644
+--- a/mobile/src-tauri/tauri-plugin-screen-guard/android/src/main/java/ScreenGuardPlugin.kt
++++ b/mobile/src-tauri/tauri-plugin-screen-guard/android/src/main/java/ScreenGuardPlugin.kt
+@@ -33,9 +33,8 @@ class ScreenGuardPlugin(private val activity: Activity) : Plugin(activity) {
+     // persisted preference through `setSecure`.
+     override fun load(webView: WebView) {
+         super.load(webView)
+-        activity.runOnUiThread {
+-            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+-        }
++        // Test build only: persona testers read the app through screenshots.
++        // Production builds keep FLAG_SECURE from the first frame.
+     }
+ 
+     // Window-manipulation must happen on the UI thread. Tauri currently

@@ -90,6 +90,7 @@ import {
   type SimpleProperty,
 } from "../frontmatter-properties";
 import i18n from "@myne/editor/i18n";
+import { dateTimeDisplay, formatInstant } from "../host/lib/datetimeFormat";
 
 /** Testid for the promoted note-title field (myne#653). Exported so the desktop
  *  E2E helper and the pane's focus-on-create effect name it once. */
@@ -141,6 +142,34 @@ function displayYamlScalar(raw: string): string {
 
 /** Testid for a read-only row the app owns (myne-md/myne#872). */
 export const MANAGED_ROW_TESTID = "editor.frontmatter-managed-row";
+
+/** Testid for the always-present `tags` row's add button (K12). */
+export const TAGS_ADD_TESTID = "editor.frontmatter-tag-add";
+
+const TAGS_KEY = "tags";
+
+// The ONE managed field with a catalog label, spelled as a literal rather than a
+// map entry so `i18next-scanner` and `check-i18n` can see the key. A field
+// without one prints its own key, which is what every row did before.
+function managedKeyLabel(key: string): string {
+  if (key !== "updated") return key;
+  return i18n.t("editor.frontmatter.managedLabel.updated", {
+    defaultValue: key,
+  });
+}
+
+// A hand-written scalar (`tags: work`) is that list's one item.
+function tagsRowItems(prop: PropertyRow): readonly string[] {
+  if (prop.kind === "sequence") return prop.items;
+  const value = prop.value.trim();
+  return value === "" ? [] : [value];
+}
+
+/** How many property rows the block shows before its list becomes a bounded,
+ *  internally scrolling region (K11). A block widget with twenty properties used
+ *  to cost its full height and push the note body off screen; the cap is in ROWS
+ *  rather than pixels so it follows Settings > Editor > text size. */
+const MAX_VISIBLE_PROPERTY_ROWS = 10;
 
 /**
  * Whether YAML resolves this raw scalar to a STRING, which is exactly the
@@ -302,6 +331,27 @@ function hasTaskClassMarker(rows: readonly PropertyRow[]): boolean {
   return readKindFromFmBody(`kind: ${first.value}\n`) === TASK_KIND_VALUE;
 }
 
+/**
+ * What a managed row prints in its value cell.
+ *
+ * Almost every managed field is printed VERBATIM, because the row is the only
+ * representation of that line anywhere in the app (see `renderManagedRow`).
+ * `updated:` is the exception: the app stamps it as an absolute UTC instant, so
+ * {@link formatInstant} renders it in the user's own format and zone, falling
+ * back to the raw bytes rather than to an empty cell. The key cell reads
+ * {@link managedKeyLabel}, the one catalog label a managed field has.
+ */
+function managedValueText(
+  prop: Extract<PropertyRow, { kind: "scalar" }>,
+): string {
+  if (prop.key !== "updated") return prop.value;
+  // The field's own value-strict reader, so a quoted or commented stamp is
+  // decoded the same way the app reads it before the formatter sees it.
+  const raw = readUpdatedFromFmBody(`updated: ${prop.value}\n`);
+  const ms = raw === null ? NaN : Date.parse(raw);
+  return Number.isNaN(ms) ? prop.value : formatInstant(ms, dateTimeDisplay());
+}
+
 class PropertiesWidget extends LineHeightWidget {
   constructor(
     private readonly properties: readonly PropertyRow[],
@@ -355,7 +405,30 @@ class PropertiesWidget extends LineHeightWidget {
 
     const list = document.createElement("div");
     list.className = "cm-fm-properties-list";
+    // Bound the list once it can push the body down. The count mirrors the row
+    // loop below, so "rows" means rows the user can see, the always-drawn tag
+    // row included; the region is a tab stop only when it really scrolls.
+    const visibleRowCount = this.properties.reduce((count, prop) => {
+      if (prop.key === "title") return count;
+      if (prop.key === "cover" && this.coverShown) return count;
+      return count + 1;
+    }, 0);
+    const rowCount =
+      visibleRowCount +
+      (this.properties.some((prop) => prop.key === TAGS_KEY) ? 0 : 1);
+    if (rowCount > MAX_VISIBLE_PROPERTY_ROWS) {
+      list.style.maxHeight = `${MAX_VISIBLE_PROPERTY_ROWS * 1.8}em`;
+      list.style.overflowY = "auto";
+      list.style.overflowX = "hidden";
+      list.style.overscrollBehavior = "contain";
+      list.tabIndex = 0;
+      list.setAttribute("role", "region");
+      list.setAttribute("aria-label", title.textContent ?? "");
+      list.dataset["scrollable"] = "true";
+    }
     container.appendChild(list);
+
+    let tagsDrawn = false;
 
     for (const prop of this.properties) {
       // `title` is surfaced by the promoted field above — don't repeat it
@@ -374,6 +447,13 @@ class PropertiesWidget extends LineHeightWidget {
       // it. Both a rejected value and a dangling one therefore fall through to
       // the ordinary text row, where the user can see and fix them.
       if (prop.key === "cover" && this.coverShown) continue;
+      // The tag row, once, in the slot the `tags:` line occupies. A second
+      // `tags:` line stays an ordinary row: only one can be the writers' target.
+      if (prop.key === TAGS_KEY && !tagsDrawn) {
+        tagsDrawn = true;
+        list.appendChild(this.renderTagsRow(view, tagsRowItems(prop)));
+        continue;
+      }
       // A Myne-managed field the app owns renders read-only (myne-md/myne#872).
       // Placed before the kind dispatch, so a managed key carrying a
       // hand-written sequence value never reaches the reader table.
@@ -387,6 +467,9 @@ class PropertiesWidget extends LineHeightWidget {
           : this.renderRow(view, prop),
       );
     }
+    // Nothing in the file said `tags:`: the control still has to exist, or a tag
+    // can only be added by someone who already knows the key's spelling.
+    if (!tagsDrawn) list.appendChild(this.renderTagsRow(view, []));
 
     const addBtn = document.createElement("button");
     addBtn.type = "button";
@@ -662,31 +745,23 @@ class PropertiesWidget extends LineHeightWidget {
    * is junk by shape and never gets here.
    *
    * Visible but not writable, and the two halves are separately load-bearing.
-   * Visible, because the line is in the file: hiding a managed field would put
-   * a byte in the note that appears nowhere in the interface, which is the
-   * plain-markdown portability commitment the `cover:` skip is careful about.
-   * Not writable, because the value this row shows is app state, and this panel
-   * writes through body autosave while the app's own action is what owns it
-   * (markdown-dialect.md §3.6.1 names a writer per field). One click on the
-   * checkbox this row used to be turned `folder_index: true` into
-   * `folder_index: false`, a value no Myne action produces and the undesignate
-   * path never writes, because it DELETES the field (myne-md/myne#872).
+   * Visible, because hiding a managed field would put a byte in the note that
+   * appears nowhere in the interface. Not writable, because the value is app
+   * state and this panel writes through body autosave, while one click on the
+   * checkbox this row used to be turned `folder_index: true` into `false`, a
+   * value no Myne action produces (myne-md/myne#872).
    *
-   * The value is printed VERBATIM from the row's own value bytes, quotes and
-   * trailing comment included, because this row is the only representation of
-   * that line anywhere in the app. A display-normalised value would show
-   * something that matches neither the file nor what the reader saw.
-   *
-   * Static text rather than a `disabled` input: a disabled control still reads
-   * as "this is where you edit this, later", and the user has no way to learn
-   * where. The `role`/`aria-label` pair carries the same reason the `title`
-   * does, for the pointer-free case (touch and keyboard), since a tooltip needs
-   * hover.
+   * The value is printed VERBATIM from the row's own bytes, quotes included,
+   * because this row is the only representation of that line in the app; the ONE
+   * exception is `updated:`, an app-written instant (see `managedValueText`).
+   * Static text rather than a `disabled` input, which would read as "edit this
+   * later"; the `role`/`aria-label` pair carries that reason without a tooltip.
    */
   private renderManagedRow(
     prop: Extract<PropertyRow, { kind: "scalar" }>,
   ): HTMLElement {
     const managedNote = i18n.t("editor.frontmatter.managedField");
+    const label = managedKeyLabel(prop.key);
     const row = document.createElement("div");
     row.className = "cm-fm-properties-row";
     row.dataset.managed = "true";
@@ -695,20 +770,21 @@ class PropertiesWidget extends LineHeightWidget {
     // folder_index row" has to be able to say so.
     row.dataset.managedKey = prop.key;
     row.setAttribute("data-testid", MANAGED_ROW_TESTID);
+    const displayValue = managedValueText(prop);
     row.setAttribute("role", "group");
-    row.setAttribute("aria-label", `${prop.key}: ${prop.value}. ${managedNote}`);
+    row.setAttribute("aria-label", `${label}: ${displayValue}. ${managedNote}`);
     row.title = managedNote;
 
     row.appendChild(this.makeIcon(coerceSourceScalar(prop.value).type));
 
     const key = document.createElement("span");
     key.className = "cm-fm-properties-key-static";
-    key.textContent = prop.key;
+    key.textContent = managedKeyLabel(prop.key);
     row.appendChild(key);
 
     const value = document.createElement("span");
     value.className = "cm-fm-properties-value-static";
-    value.textContent = prop.value;
+    value.textContent = displayValue;
     row.appendChild(value);
 
     return row;
@@ -729,28 +805,36 @@ class PropertiesWidget extends LineHeightWidget {
     // `commitAddItem`, because a document carrying the same key twice is
     // ambiguous YAML for them either way.
     row.appendChild(this.makeKeyInput(view, prop.key, prop.lineFrom));
+    row.appendChild(this.renderItemCell(view, prop.key, prop.items));
+    return row;
+  }
 
+  /** One builder for every list-valued cell, so every append lands the same edit. */
+  private renderItemCell(
+    view: EditorView,
+    key: string,
+    items: readonly string[],
+  ): HTMLElement {
     const cell = document.createElement("div");
     cell.className = "cm-fm-properties-tags";
 
-    for (const item of prop.items) {
-      cell.appendChild(this.renderChip(view, prop.key, item));
+    for (const item of items) {
+      cell.appendChild(this.renderChip(view, key, item));
     }
 
     const addInput = document.createElement("input");
     addInput.type = "text";
     addInput.className = "cm-fm-properties-tag-input";
-    addInput.dataset.key = prop.key;
+    addInput.dataset.key = key;
     addInput.setAttribute("data-testid", "editor.frontmatter-tag-input");
     addInput.spellcheck = false;
     addInput.autocomplete = "off";
     addInput.placeholder = i18n.t("editor.frontmatter.addListItem");
     addInput.setAttribute(
       "aria-label",
-      i18n.t("editor.frontmatter.addListItemAriaLabel", { key: prop.key }),
+      i18n.t("editor.frontmatter.addListItemAriaLabel", { key }),
     );
-    const commitAdd = () =>
-      this.commitAddItem(view, prop.key, prop.items, addInput);
+    const commitAdd = () => this.commitAddItem(view, key, items, addInput);
     addInput.addEventListener("change", commitAdd);
     addInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
@@ -764,13 +848,50 @@ class PropertiesWidget extends LineHeightWidget {
     });
     cell.appendChild(addInput);
 
-    row.appendChild(cell);
+    // A button, because the keyboard's Go key does not blur a field. It wears the
+    // editor's own compact-button class so it is themed and keyboard-visible.
+    const addButton = document.createElement("button");
+    addButton.type = "button";
+    addButton.className = "cm-fm-properties-tag-add cm-toolbar-button";
+    addButton.setAttribute("data-testid", TAGS_ADD_TESTID);
+    addButton.setAttribute(
+      "aria-label",
+      i18n.t("editor.frontmatter.addListItemAriaLabel", { key }),
+    );
+    addButton.textContent = "+";
+    addButton.addEventListener("mousedown", (e) => e.preventDefault());
+    addButton.addEventListener("click", commitAdd);
+    cell.appendChild(addButton);
+
+    return cell;
+  }
+
+  /**
+   * The `tags` row, drawn for EVERY note, including one with no `tags:` line: a
+   * tag control that appears only after the user invents the key is the defect
+   * (K12), and appending to a missing key synthesizes it. Its key is static
+   * because add/remove are addressed at `tags`.
+   */
+  private renderTagsRow(
+    view: EditorView,
+    items: readonly string[],
+  ): HTMLElement {
+    const row = document.createElement("div");
+    row.className = "cm-fm-properties-row";
+    row.dataset.tags = "true";
+    row.appendChild(this.makeIcon("list"));
+
+    const key = document.createElement("span");
+    key.className = "cm-fm-properties-key-static";
+    key.textContent = managedKeyLabel(TAGS_KEY);
+    row.appendChild(key);
+
+    row.appendChild(this.renderItemCell(view, TAGS_KEY, items));
     return row;
   }
 
-  /** One removable chip for a sequence item. Uses `mousedown` + preventDefault
-   *  (like "+ Add property") so the click never blurs a sibling field or moves
-   *  the editor selection before the remove edit dispatches. */
+  /** One removable chip. `mousedown` + preventDefault (like "+ Add property") so
+   *  the click cannot blur a sibling field before the remove edit dispatches. */
   private renderChip(
     view: EditorView,
     key: string,

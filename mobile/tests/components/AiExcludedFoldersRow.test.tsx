@@ -39,6 +39,10 @@ vi.mock("../../src/platform/core", () => ({
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string, opts?: Record<string, unknown>) => (opts ? key : key) }),
+  // The component reaches the shared `@myne/i18n` runtime transitively, whose
+  // module body calls `i18n.use(initReactI18next)`; a mock without this stub
+  // throws on import rather than failing an assertion.
+  initReactI18next: { type: "3rdParty", init: () => {} },
 }));
 
 import {
