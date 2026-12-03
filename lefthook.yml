@@ -47,7 +47,7 @@ pre-commit:
       # phase3-web-client task 2: `src/platform/` is the only place under
       # `src/` allowed to import `@tauri-apps/*`. Without this the seam erodes
       # on the next feature and the web build silently regains a hard Tauri
-      # dependency. `.woodpecker/main.yml` runs the same script as the backstop so
+      # dependency. `scripts/ci-guards.sh` runs the same script in CI as the backstop so
       # `--no-verify` does not slip a violation past.
       #
       # Task 76 extended it to `editor/`, `dialect/` and `copy/` — the shared
@@ -472,9 +472,8 @@ pre-commit:
       # (canonical, source-consumed by all three clients) and, for the export
       # rewrite alone, mirrored narrowly in Rust. Both files and the decision
       # entry said the two halves were "held together by the published
-      # embed-layout vectors" — and that vector step is commented out in
-      # .woodpecker/main.yml pending a vectors_token secret, MYNE_VECTORS_REQUIRED
-      # is set nowhere outside that comment, and both runners skip silently
+      # embed-layout vectors" — and that vector step runs only in the full
+      # battery, never on a pull request, and both runners skip silently
       # when the companion repo is absent. So the stated lock ran on no
       # machine. This compares the one shared numeric bound, the same way
       # damm32-table-drift compares the frozen quasigroup table.
@@ -1227,7 +1226,7 @@ pre-push:
 
     # `clippy-wasm`, `test-web-wasm` and `desktop-ai-free` used to sit here.
     # All three moved to CI-ONLY deliberately: each is exactly, or strictly
-    # dominated by, a step `.woodpecker/main.yml` already runs —
+    # dominated by, a step `ci-full.yml` already runs —
     # `wasm-protocol` carries both wasm clippys and `cargo test -p
     # myne-web-wasm` (main.yml:232-254), and `tauri-compile` carries
     # `cargo clippy -p myne-desktop --all-targets --no-default-features`
@@ -1258,7 +1257,7 @@ pre-push:
       # reported them as "not run"). Every CI invocation passes the flag for the
       # same reason. The whole workspace is 6 319 tests, green, in 80 s.
       #
-      # CI has always run nextest (`.woodpecker/main.yml`, `--profile ci`), so this
+      # CI has always run nextest (`ci-full.yml`, `--profile ci`), so this
       # is not a new dependency, it is the local gate catching up with the remote
       # one. The profiles differ on purpose: CI carries `retries = 2` and this uses
       # the DEFAULT profile, so a flake stays visible on the machine that can fix
@@ -1305,7 +1304,7 @@ pre-push:
     # touched a JS file. It was removed deliberately, not by accident.
     #
     # What it cost: four to five minutes of laptop per push to re-run what
-    # `.woodpecker/main.yml` runs anyway, on a machine that is not the one that
+    # `ci-full.yml` runs anyway, on a machine that is not the one that
     # ships the artefact. And it was unreliable under exactly the load pre-push
     # creates: `tests/scripts/hexHelpers.test.ts` shells out over every Rust file
     # in the checkout and blew past vitest's default timeout twice, while the same

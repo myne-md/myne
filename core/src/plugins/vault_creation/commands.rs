@@ -916,18 +916,33 @@ pub(crate) async fn commit_with_vault_path(
     let vault_dir = vault_path
         .parent()
         .expect("vault.meta path resolution always yields a parent directory");
-    if vault_artifacts_present(vault_dir)? {
-        tracing::error!(
-            stage = "commit_artifacts_check",
-            error_kind = "VaultArtifactsPresent",
-            "commit attempted on path with existing vault artefacts — frontend routing bypass or unclean partial-delete"
-        );
-        // Restore the session so `commit_with_vault_path` is
-        // structurally non-destructive: even when the guard fires, no
-        // work or state is lost. `try_insert` cannot exceed the cap
-        // here: the slot was just freed by `state.take` above.
-        let _ = state.try_insert(token, session);
-        return Err(AppError::VaultArtifactsPresent);
+    // The guard's own IO failure is a refusal: an unreadable directory is exactly
+    // where "no artefacts" is unprovable, and it restores the session like every
+    // other arm here, which the `?` this replaced did not.
+    match vault_artifacts_present(vault_dir) {
+        Ok(true) => {
+            tracing::error!(
+                stage = "commit_artifacts_check",
+                error_kind = "VaultArtifactsPresent",
+                "commit attempted on path with existing vault artefacts — frontend routing bypass or unclean partial-delete"
+            );
+            // Restore the session so `commit_with_vault_path` is
+            // structurally non-destructive: even when the guard fires, no
+            // work or state is lost. `try_insert` cannot exceed the cap
+            // here: the slot was just freed by `state.take` above.
+            let _ = state.try_insert(token, session);
+            return Err(AppError::VaultArtifactsPresent);
+        }
+        Ok(false) => {}
+        Err(e) => {
+            tracing::error!(
+                stage = "commit_artifacts_check",
+                error_kind = "Io",
+                "commit could not read the vault directory to check for existing artefacts; refusing rather than writing over an unreadable path"
+            );
+            let _ = state.try_insert(token, session);
+            return Err(AppError::from(e));
+        }
     }
 
     // The `VaultCreationSession` is returned by value in the Err arm so the
@@ -2493,6 +2508,77 @@ mod tests {
                 !matches!(result, Err(AppError::VaultArtifactsPresent)),
                 "guard mis-fired on clean directory; got {shown}"
             );
+        });
+    }
+
+    /// An IO failure inside the artefacts guard must refuse the commit AND put the
+    /// session back under the same token, which the `?` it used to carry did not:
+    /// `commit_with_vault_path_io` restores on that arm, and this is the native
+    /// path holding the same contract.
+    ///
+    /// Unix-only and forced by permissions (`notes/` at mode 000). The premise is
+    /// asserted before the commit is attempted, so a run as root skips out loud
+    /// instead of passing for the wrong reason.
+    #[cfg(unix)]
+    #[test]
+    fn commit_restores_session_when_artefacts_guard_hits_an_io_error() {
+        use std::os::unix::fs::PermissionsExt;
+
+        rt().block_on(async {
+            let scratch = ScratchVault::new();
+            // A `notes/` directory is what sends the guard into `read_dir`.
+            let notes = scratch.dir.join("notes");
+            std::fs::create_dir_all(&notes).expect("create notes/");
+            let mut perms = std::fs::metadata(&notes)
+                .expect("stat notes/")
+                .permissions();
+            perms.set_mode(0o000);
+            std::fs::set_permissions(&notes, perms).expect("chmod 000 notes/");
+
+            // If `read_dir` still succeeds (root, or a filesystem that ignores mode
+            // bits) the arm cannot be exercised: say so rather than pass falsely.
+            if std::fs::read_dir(&notes).is_ok() {
+                eprintln!(
+                    "skipping commit_restores_session_when_artefacts_guard_hits_an_io_error: \
+                     mode 000 does not deny reads here (running as root?)"
+                );
+                return;
+            }
+
+            let state = VaultCreationState::default();
+            let token = seed_session_into_state(&state);
+
+            let result =
+                commit_with_vault_path(token, scratch.path().to_path_buf(), &state, None).await;
+
+            // Restore before asserting, so a panic still leaves the scratch removable.
+            let mut restore = std::fs::metadata(&notes)
+                .expect("stat notes/ after commit")
+                .permissions();
+            restore.set_mode(0o755);
+            let _ = std::fs::set_permissions(&notes, restore);
+
+            let shown = commit_outcome(&result);
+            assert!(
+                matches!(
+                    result,
+                    Err(AppError::Io {
+                        kind: crate::plugins::vault_creation::error::IoErrorKind::PermissionDenied
+                    })
+                ),
+                "an unreadable vault directory must refuse with the bounded Io kind it was given, got {shown}"
+            );
+
+            // The non-destructive contract, on the arm that used to break it.
+            match state.take(token) {
+                SessionLookup::Found(_) => {}
+                SessionLookup::NotFound => panic!(
+                    "the guard dropped the session on an IO error — a retry under the same token would report SessionNotFound instead of the path problem"
+                ),
+                SessionLookup::Expired => panic!(
+                    "the guard mis-routed the session through TTL eviction — should be a clean re-insert"
+                ),
+            }
         });
     }
 

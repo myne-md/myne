@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { strengthLevel } from "../../lib/password-strength";
+import { passwordAccepted } from "../../lib/password-gate";
 import type { CSSProperties, ReactNode } from "react";
 import {
   Screen,
@@ -752,7 +753,7 @@ export function CreateVaultFlow({
   };
 
   const strength = strengthLevel(pwd);
-  const passwordValid = pwd.length >= 8 && pwd === confirm;
+  const passwordValid = passwordAccepted(pwd, confirm);
   const confirmMatch = confirm.length > 0 && pwd === confirm;
 
   const { matches: corrects, allCorrect } = phraseTypeBackMatches(

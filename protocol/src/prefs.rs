@@ -63,12 +63,31 @@
 //! `editor_layout`, then the unified `item_order` + `favorites` — the
 //! latter pair replacing the earlier `note_order` / `folder_order`, a
 //! pre-release redefinition legal only because v0.1 is not yet frozen;
-//! see spec § 9.5.2 + `decisions.md` 2026-06-02). Older clients reading
-//! newer plaintexts MUST treat
-//! unknown fields as unknown-and-ignored (the parser below uses a
-//! tolerant value-by-value decoder keyed on canonical key order, not a
-//! strict struct-match, for forward-compat). Field removal, type changes,
+//! see spec § 9.5.2 + `decisions.md` 2026-06-02). Field removal, type changes,
 //! and structural restructuring are MAJOR-version events (MYP5).
+//!
+//! ## What forward-compatibility promises, and where it stops
+//!
+//! This docblock used to say unknown fields are universally unknown-and-ignored.
+//! That was never true of this decoder and the sentence cost a real defect
+//! (myne-md/myne#622), so the real contract is stated here.
+//!
+//! The decoder is TWO mechanisms and only the second is forgiving:
+//!
+//! * **The prefix run.** Every key up to and including `auto_lock_seconds` is
+//!   located by `strip_prefix` against what the previous field left. An unknown
+//!   key inside that run is not stepped over: it sits in front of the next marker,
+//!   every `strip_prefix` behind it misses, and those fields silently take their
+//!   defaults — the decode still SUCCEEDS, and the next read-modify-write persists
+//!   the loss. So **a new key MUST sort after `auto_lock_seconds`**; a future
+//!   `ai_*` or `archive_*` name sorts into the run and blinds it.
+//! * **The cursor-scanned region.** Every key after `auto_lock_seconds` is found
+//!   from a monotonic forward cursor, so an unknown key between two known ones is
+//!   stepped over. Unknown-and-ignored holds here, and only here.
+//!
+//! An older client therefore tolerates an unknown key only when it sorts after
+//! `auto_lock_seconds`. Spec § 9.5.2's additive allowance is exercised under that
+//! constraint, which is a property of the parser rather than of the schema.
 //!
 //! ## Additive fields
 //!
@@ -1975,24 +1994,26 @@ impl From<ProtocolError> for PrefsBlobError {
 
 // ---- canonical JSON encoder / decoder ---------------------------------
 //
-// v0.1 ships a single-field schema (`screen_capture_protection: bool`).
-// Hand-rolled for two reasons:
+// Hand-rolled, and the two reasons this comment used to give are both stale:
 //
-// 1. **Dependency surface.** Adding `serde_json` as a main dep (it's
-//    currently dev-dep only) triggers `dependency-policy.md` review.
-//    A 50-line hand-rolled encoder/decoder for a fixed single-field
-//    schema avoids the review without losing audit clarity — the
-//    canonical encoding rules from spec § 9.5.2 are visible inline.
-// 2. **Canonical-encoding discipline.** `serde_json` requires careful
-//    configuration (BTreeMap for sorted keys, no whitespace presets,
-//    explicit float rejection) to satisfy the spec § 9.5.2 rules.
-//    The hand-rolled version enforces all four by construction.
+// 1. **Dependency surface — no longer applies.** It said `serde_json` was a
+//    dev-dependency only and that promoting it needed a `dependency-policy.md`
+//    review. It is a MAIN dependency today (`protocol/Cargo.toml`,
+//    `default-features = false`, `alloc`), so the hand-rolled codec is not what
+//    keeps that crate out of the graph.
+// 2. **Canonical-encoding discipline — still holds.** `serde_json` needs careful
+//    configuration (sorted keys, no insignificant whitespace, explicit float
+//    rejection) to satisfy spec § 9.5.2, and this version enforces it by
+//    construction, next to the rules it enforces.
 //
-// When a future v0.1.x minor revision adds a second field, this
-// encoder grows by one match arm — the discipline scales linearly
-// until ~5-10 fields, at which point migrating to `serde_json` +
-// `BTreeMap` becomes the right call (separate decision, separate
-// `dependency-policy.md` PR review).
+// The size claim was wrong too: this is not "a 50-line codec for a fixed
+// single-field schema". `PrefsView` carries more than eighty fields,
+// `canonical_json_encode` spans about 880 lines and `canonical_json_decode`
+// about 740, plus the shared primitives below.
+//
+// Migrating to `serde_json` + `BTreeMap` would still be a separate review, on the
+// discipline half: the decoder's two mechanisms are a property a generic codec
+// does not have, and the forward-compat contract above is written against them.
 
 fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
     // Keys lexicographically sorted (spec § 9.5.2): "deliberate_folders" (d)
