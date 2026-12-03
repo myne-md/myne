@@ -22,7 +22,7 @@ What belongs here:
 - the single-tab lock
 - sync-required entry (there is no local-only vault on this client)
 - incremental first-sync materialisation
-- the browser refusals: unsupported environment, quota precheck
+- the browser refusals: unsupported environment
 
 **If you find yourself writing the same scenario twice, the thing that actually
 needs a test is the seam contract.** Dual-driving the desktop suite
@@ -265,13 +265,10 @@ settles any argument with this section):
 Still outstanding, and worth knowing before you plan work:
 
 - Several "What belongs here" bullets have **no scenario yet**:
-  sync-required entry as its own assertion, incremental first-sync
-  materialisation, and the quota precheck (unit-level only, in
-  `tests/web/quota-precheck.test.ts` — `device-class-refusal` covers the other
-  half of that bullet, the unsupported-environment refusal).
-  `unlock-from-fixture` deliberately reaches an unlocked vault with **no** sync
-  server, which is what unblocked every post-unlock surface; it does not assert
-  the sync-required path itself.
+  sync-required entry as its own assertion, and incremental first-sync
+  materialisation. `unlock-from-fixture` deliberately reaches an unlocked vault
+  with **no** sync server, which is what unblocked every post-unlock surface; it
+  does not assert the sync-required path itself.
 - `quarantine-roundtrip` is `it.skip`, and **not** because it is flaky: the
   driver cannot click `settings.tab-sync`, so the scenario has never passed. It
   is deliberately not marked `describeE2E.flaky` — quarantine is for tests that

@@ -14,10 +14,10 @@
 //   state drops, next mount re-reads. No persistent cache across
 //   SettingsModal lifecycles — disk is canonical (MYND-160 grill Q5.1).
 //
-// React Query / SWR is intentionally NOT introduced — the cache shape
-// is trivial (1 bool today) and the lifetime is modal-scoped. Per
-// `AGENTS.md` minimal-dep posture (TB9 audit anchor). When prefs grow
-// past ~5 fields, revisit (separate PRD).
+// React Query / SWR is intentionally NOT introduced — one cached value,
+// replaced wholesale by each read, and the lifetime is modal-scoped. Per
+// `AGENTS.md` minimal-dep posture (TB9 audit anchor). When the cache must
+// outlive the modal, revisit (separate PRD).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import i18n from "../i18n";
