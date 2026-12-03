@@ -548,7 +548,7 @@
     "src/components/SettingsModal.tsx": 326,
     "src/components/SkipToContent.tsx": 38,
     "src/components/Spinner.tsx": 98,
-    "src/components/TemplatesManager.tsx": 65,
+    "src/components/TemplatesManager.tsx": 69,
     "src/components/ThemeInstallDialog.tsx": 76,
     "src/components/VaultSwitcher.tsx": 221,
     "src/components/ViewConsent.tsx": 47,
