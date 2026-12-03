@@ -497,6 +497,89 @@ async fn update_prefs_with_dir_if(
     Ok(())
 }
 
+/// Generate the three entry points every boolean preference setter needs: the
+/// host-resolving wrapper a core caller uses, the IPC command `generate_handler!`
+/// registers, and the testable `_with_dir` core that performs the read-modify-write
+/// under the per-plugin write mutex.
+///
+/// The only per-field facts are the parameter name, the field it stores, the
+/// value shape (`Some(enabled)` for an `Option<bool>`, the bare value for a
+/// `bool`) and the log line. The value and the log stay literal at the call
+/// site, so a reader sees exactly what each setter writes and emits without
+/// expanding the macro. A setter that needs anything MORE than this shape (a
+/// clamp, a native side-effect, a validated payload) is not a call site at all:
+/// it keeps its hand-written body.
+macro_rules! bool_pref_setter {
+    (
+        $(#[$doc:meta])*
+        $from_host:ident => $command:ident => $with_dir:ident,
+        $param:ident,
+        $field:ident,
+        value { $($value:tt)* },
+        log { $($log:tt)* } $(,)?
+    ) => {
+        $(#[$doc])*
+        pub async fn $from_host(
+            host: &dyn HostCtx,
+            state: &VaultRuntimeState,
+            hooks: &crate::hooks::Hooks,
+            $param: bool,
+            io: &dyn crate::vault_io::VaultIo,
+        ) -> Result<(), PrefsWriteError> {
+            let dir = vault_dir_from_host(host, state.active_vault_id().await)
+                .map_err(PrefsWriteError::from)?;
+            $with_dir(&dir, state, hooks, $param, io, host).await
+        }
+
+        #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
+        #[tauri::command]
+        pub async fn $command<R: Runtime>(
+            app: AppHandle<R>,
+            state: State<'_, VaultRuntimeState>,
+            hooks: State<'_, crate::hooks::Hooks>,
+            $param: bool,
+        ) -> Result<(), PrefsWriteError> {
+            $from_host(
+                &TauriHost::new(app),
+                state.inner(),
+                hooks.inner(),
+                $param,
+                &crate::vault_io::StdVaultIo,
+            )
+            .await
+        }
+
+        #[doc = concat!(
+            "Testable core of [`",
+            stringify!($command),
+            "`]: the read-modify-write under the per-plugin write mutex, without the IPC layer."
+        )]
+        pub(crate) async fn $with_dir(
+            vault_dir: &Path,
+            state: &VaultRuntimeState,
+            hooks: &crate::hooks::Hooks,
+            $param: bool,
+            io: &dyn crate::vault_io::VaultIo,
+            host: &dyn HostCtx,
+        ) -> Result<(), PrefsWriteError> {
+            update_prefs_with_dir(
+                vault_dir,
+                state,
+                hooks,
+                |prefs| {
+                    prefs.$field = $($value)*;
+                },
+                io,
+                host,
+            )
+            .await?;
+
+            $($log)*
+            Ok(())
+        }
+    };
+}
+
 /// Tauri event announcing a `vault.prefs` change applied OUTSIDE the user's
 /// own IPC round-trip — today the Phase 2 sync merge phase (MYND-478). A
 /// local setter needs no event (its own IPC success is the signal, and the
@@ -744,198 +827,52 @@ pub(crate) async fn set_screen_capture_protection_with_dir(
     Ok(())
 }
 
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `spell_enabled` toggle (MYND-267,
 /// spell-checker epic). Read-modify-write under the per-plugin write mutex; no
 /// native side-effect (like `set_deliberate_folders`). Always persists an
 /// explicit `Some(enabled)` — the default-ON policy (SYNC-15) is a host
 /// read-time concern, not a stored value. Non-load-bearing → no clamp.
-pub async fn set_spell_enabled_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_spell_enabled_with_dir(&dir, state, hooks, enabled, io, host).await
+    set_spell_enabled_from_host => set_spell_enabled => set_spell_enabled_with_dir,
+    enabled,
+    spell_enabled,
+    value { Some(enabled) },
+    log {
+        tracing::info!(event = "prefs_written", field = "spell_enabled", value = enabled);
+    },
 }
 
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_spell_enabled<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_spell_enabled_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_spell_enabled`].
-pub(crate) async fn set_spell_enabled_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.spell_enabled = Some(enabled);
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "spell_enabled",
-        value = enabled
-    );
-    Ok(())
-}
-
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `editor_line_numbers` toggle
 /// (editor-line-numbers, MYND-314). Read-modify-write under the per-plugin write
 /// mutex; no native side-effect (like `set_spell_enabled`). Always persists an
 /// explicit `Some(enabled)` — the default-OFF policy (prose-first) is a host
 /// read-time concern, not a stored value. Non-load-bearing → no clamp.
-pub async fn set_editor_line_numbers_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_editor_line_numbers_with_dir(&dir, state, hooks, enabled, io, host).await
+    set_editor_line_numbers_from_host => set_editor_line_numbers => set_editor_line_numbers_with_dir,
+    enabled,
+    editor_line_numbers,
+    value { Some(enabled) },
+    log {
+        tracing::info!(event = "prefs_written", field = "editor_line_numbers", value = enabled);
+    },
 }
 
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_editor_line_numbers<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_editor_line_numbers_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_editor_line_numbers`].
-pub(crate) async fn set_editor_line_numbers_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.editor_line_numbers = Some(enabled);
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "editor_line_numbers",
-        value = enabled
-    );
-    Ok(())
-}
-
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `editor_vim_mode` toggle
 /// (vim-keyboard-mode, MYND-313). Read-modify-write under the per-plugin write
 /// mutex; no native side-effect (like `set_editor_line_numbers`). Always persists
 /// an explicit `Some(enabled)` — the default-OFF policy (modal editing is opt-in)
 /// is a host read-time concern, not a stored value. Non-load-bearing → no clamp.
-pub async fn set_editor_vim_mode_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_editor_vim_mode_with_dir(&dir, state, hooks, enabled, io, host).await
+    set_editor_vim_mode_from_host => set_editor_vim_mode => set_editor_vim_mode_with_dir,
+    enabled,
+    editor_vim_mode,
+    value { Some(enabled) },
+    log {
+        tracing::info!(event = "prefs_written", field = "editor_vim_mode", value = enabled);
+    },
 }
 
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_editor_vim_mode<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_editor_vim_mode_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_editor_vim_mode`].
-pub(crate) async fn set_editor_vim_mode_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.editor_vim_mode = Some(enabled);
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "editor_vim_mode",
-        value = enabled
-    );
-    Ok(())
-}
-
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `archive_disabled` toggle (archive-disable,
 /// MYND-…). Read-modify-write under the per-plugin write mutex; no native
 /// side-effect (like `set_editor_line_numbers`). Always persists an explicit
@@ -944,129 +881,31 @@ pub(crate) async fn set_editor_vim_mode_with_dir(
 /// auto-unarchive of existing archived notes when the toggle flips ON is a
 /// WebView-side orchestration concern (runs before this setter); this command
 /// only persists the flag.
-pub async fn set_archive_disabled_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_archive_disabled_with_dir(&dir, state, hooks, enabled, io, host).await
+    set_archive_disabled_from_host => set_archive_disabled => set_archive_disabled_with_dir,
+    enabled,
+    archive_disabled,
+    value { Some(enabled) },
+    log {
+        tracing::info!(event = "prefs_written", field = "archive_disabled", value = enabled);
+    },
 }
 
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_archive_disabled<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_archive_disabled_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_archive_disabled`].
-pub(crate) async fn set_archive_disabled_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.archive_disabled = Some(enabled);
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "archive_disabled",
-        value = enabled
-    );
-    Ok(())
-}
-
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the note-task marker's visibility
 /// (MYND-613). Read-modify-write under the per-plugin write mutex; no native
 /// side-effect. Omit-when-default keeps a vault that never touched it
 /// byte-identical to a pre-feature `vault.prefs`. Non-load-bearing (it can at
 /// worst show or hide a glyph) → no protective-envelope clamp.
-pub async fn set_show_task_marker_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_show_task_marker_with_dir(&dir, state, hooks, enabled, io, host).await
+    set_show_task_marker_from_host => set_show_task_marker => set_show_task_marker_with_dir,
+    enabled,
+    show_task_marker,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "show_task_marker", value = enabled);
+    },
 }
 
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_show_task_marker<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_show_task_marker_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_show_task_marker`].
-pub(crate) async fn set_show_task_marker_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.show_task_marker = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "show_task_marker",
-        value = enabled
-    );
-    Ok(())
-}
-
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the folder-notes feature off-switch
 /// (myne-md/myne#661). Read-modify-write under the per-plugin write mutex; no
 /// native side-effect. This is a **presentation gate only**: it never rewrites
@@ -1075,65 +914,16 @@ pub(crate) async fn set_show_task_marker_with_dir(
 /// default keeps a vault that never enabled folder notes byte-identical to a
 /// pre-feature `vault.prefs`. Non-load-bearing (it can at worst show or hide a
 /// sidebar affordance) → no protective-envelope clamp.
-pub async fn set_folder_notes_enabled_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_folder_notes_enabled_with_dir(&dir, state, hooks, enabled, io, host).await
+    set_folder_notes_enabled_from_host => set_folder_notes_enabled => set_folder_notes_enabled_with_dir,
+    enabled,
+    folder_notes_enabled,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "folder_notes_enabled", value = enabled);
+    },
 }
 
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_folder_notes_enabled<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_folder_notes_enabled_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_folder_notes_enabled`].
-pub(crate) async fn set_folder_notes_enabled_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.folder_notes_enabled = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "folder_notes_enabled",
-        value = enabled
-    );
-    Ok(())
-}
-
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for whether speech-to-text may run on this
 /// vault's audio attachments (MYND-592). Shared / scalar-LWW: a bundled model
 /// every client carries, so wanting the feature is a vault-level preference
@@ -1143,65 +933,16 @@ pub(crate) async fn set_folder_notes_enabled_with_dir(
 /// **Not** the enforcement point — the host-side gate re-reads the persisted
 /// value at the top of `transcribe` rather than trusting a resident copy, so
 /// this setter has no native side-effect and needs no lifecycle hook.
-pub async fn set_transcription_enabled_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_transcription_enabled_with_dir(&dir, state, hooks, enabled, io, host).await
+    set_transcription_enabled_from_host => set_transcription_enabled => set_transcription_enabled_with_dir,
+    enabled,
+    transcription_enabled,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "transcription_enabled", value = enabled);
+    },
 }
 
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_transcription_enabled<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_transcription_enabled_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_transcription_enabled`].
-pub(crate) async fn set_transcription_enabled_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.transcription_enabled = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "transcription_enabled",
-        value = enabled
-    );
-    Ok(())
-}
-
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for whether automatic on-device tag suggestion
 /// runs on this vault's notes (MYND-651). Default-off, emitted on disk only
 /// when `true`, so an untouched vault stays byte-identical to a pre-feature
@@ -1213,63 +954,13 @@ pub(crate) async fn set_transcription_enabled_with_dir(
 /// this flag, both re-read host-side before the model is touched, so a WebView
 /// that skips or forges this setter gains nothing — and in particular cannot
 /// start inference on a vault whose AI opt-in is off.
-pub async fn set_auto_tag_enabled_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_auto_tag_enabled_with_dir(&dir, state, hooks, enabled, io, host).await
-}
-
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_auto_tag_enabled<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_auto_tag_enabled_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_auto_tag_enabled`].
-pub(crate) async fn set_auto_tag_enabled_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.auto_tag_enabled = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "auto_tag_enabled",
-        value = enabled
-    );
-    Ok(())
+    set_auto_tag_enabled_from_host => set_auto_tag_enabled => set_auto_tag_enabled_with_dir,
+    enabled,
+    auto_tag_enabled,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "auto_tag_enabled", value = enabled);
+    },
 }
 
 /// `Slot::Unlocked`-gated setter for the **remote AI provider** the user named
@@ -1730,68 +1421,19 @@ pub async fn ai_provider_has_key<R: Runtime>(
     .await)
 }
 
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for whether THIS DEVICE shows task reminders
 /// (MYND-618). Device-local: whether a given machine should be interrupted is a
 /// property of that machine, so it never syncs. Omit-when-default keeps an
 /// untouched vault byte-identical. Non-load-bearing (it can at worst silence or
 /// enable a notification) → no protective-envelope clamp.
-pub async fn set_reminders_enabled_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_reminders_enabled_with_dir(&dir, state, hooks, enabled, io, host).await
-}
-
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_reminders_enabled<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_reminders_enabled_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_reminders_enabled`].
-pub(crate) async fn set_reminders_enabled_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.reminders_enabled = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "reminders_enabled",
-        value = enabled
-    );
-    Ok(())
+    set_reminders_enabled_from_host => set_reminders_enabled => set_reminders_enabled_with_dir,
+    enabled,
+    reminders_enabled,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "reminders_enabled", value = enabled);
+    },
 }
 
 /// Slot::Unlocked-gated setter for how many days ahead this device registers
@@ -1952,197 +1594,50 @@ pub async fn set_editor_default_view_mode<R: Runtime>(
     .await
 }
 
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `editor_focus_dim_inactive` toggle
 /// (MYND-348). Read-modify-write under the per-plugin write mutex; no native
 /// side-effect (like `set_editor_line_numbers`). Always persists an explicit
 /// `Some(enabled)` — the host applies the default focus-mode policy at read time.
 /// Non-load-bearing → no clamp.
-pub async fn set_editor_focus_dim_inactive_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_editor_focus_dim_inactive_with_dir(&dir, state, hooks, enabled, io, host).await
+    set_editor_focus_dim_inactive_from_host => set_editor_focus_dim_inactive => set_editor_focus_dim_inactive_with_dir,
+    enabled,
+    editor_focus_dim_inactive,
+    value { Some(enabled) },
+    log {
+        tracing::info!(event = "prefs_written", field = "editor_focus_dim_inactive", value = enabled);
+    },
 }
 
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_editor_focus_dim_inactive<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_editor_focus_dim_inactive_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_editor_focus_dim_inactive`].
-pub(crate) async fn set_editor_focus_dim_inactive_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.editor_focus_dim_inactive = Some(enabled);
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "editor_focus_dim_inactive",
-        value = enabled
-    );
-    Ok(())
-}
-
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `editor_focus_typewriter` toggle
 /// (MYND-348). Read-modify-write under the per-plugin write mutex; no native
 /// side-effect (like `set_editor_line_numbers`). Always persists an explicit
 /// `Some(enabled)` — the host applies the default focus-mode policy at read time.
 /// Non-load-bearing → no clamp.
-pub async fn set_editor_focus_typewriter_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_editor_focus_typewriter_with_dir(&dir, state, hooks, enabled, io, host).await
+    set_editor_focus_typewriter_from_host => set_editor_focus_typewriter => set_editor_focus_typewriter_with_dir,
+    enabled,
+    editor_focus_typewriter,
+    value { Some(enabled) },
+    log {
+        tracing::info!(event = "prefs_written", field = "editor_focus_typewriter", value = enabled);
+    },
 }
 
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_editor_focus_typewriter<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_editor_focus_typewriter_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_editor_focus_typewriter`].
-pub(crate) async fn set_editor_focus_typewriter_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.editor_focus_typewriter = Some(enabled);
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "editor_focus_typewriter",
-        value = enabled
-    );
-    Ok(())
-}
-
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `show_note_timestamps` toggle
 /// (sidebar-note-timestamps feature). Read-modify-write under the per-plugin
 /// write mutex; no native side-effect (like `set_spell_enabled`). The field is a
 /// plain `bool` (default `true`), so this stores the value directly (no `Some`
 /// wrap); the codec omits it on disk when `true`, so toggling back ON re-encodes
 /// byte-identical to a pre-feature vault.prefs. Non-load-bearing → no clamp.
-pub async fn set_show_note_timestamps_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_show_note_timestamps_with_dir(&dir, state, hooks, enabled, io, host).await
-}
-
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_show_note_timestamps<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_show_note_timestamps_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_show_note_timestamps`].
-pub(crate) async fn set_show_note_timestamps_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.show_note_timestamps = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "show_note_timestamps",
-        value = enabled
-    );
-    Ok(())
+    set_show_note_timestamps_from_host => set_show_note_timestamps => set_show_note_timestamps_with_dir,
+    enabled,
+    show_note_timestamps,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "show_note_timestamps", value = enabled);
+    },
 }
 
 /// Slot::Unlocked-gated setter for the `spell_languages` set (MYND-267 /
@@ -2526,70 +2021,26 @@ pub async fn set_archived_folders_with_dir(
     Ok(refused as u32)
 }
 
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `ai_enabled` AI opt-in toggle (local-ai
 /// epic, ai-ux-surface MYND-408, SYNC-12). Read-modify-write under the
 /// per-plugin write mutex; **no native side-effect** (same shape as
 /// `set_deliberate_folders`). Per-vault + encrypted in `vault.prefs` (the
 /// at-rest "uses AI" fingerprint never leaks).
-pub async fn set_ai_enabled_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    // Disk-side commit, under the mutex. The new policy needs no runtime push:
-    // the inference seam re-reads `vault.prefs` at request time, and
-    // `ai_excluded_folders` no longer has a resident index to purge.
-    set_ai_enabled_with_dir(&dir, state, hooks, enabled, io, host).await?;
-    Ok(())
+///
+/// Disk-side commit, under the mutex. The new policy needs no runtime push: the
+/// inference seam re-reads `vault.prefs` at request time, and
+/// `ai_excluded_folders` no longer has a resident index to purge.
+    set_ai_enabled_from_host => set_ai_enabled => set_ai_enabled_with_dir,
+    enabled,
+    ai_enabled,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "ai_enabled", enabled);
+    },
 }
 
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_ai_enabled<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_ai_enabled_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_ai_enabled`].
-pub(crate) async fn set_ai_enabled_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.ai_enabled = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(event = "prefs_written", field = "ai_enabled", enabled);
-    Ok(())
-}
-
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `attachment_ocr_enabled` toggle
 /// (MYND-441) — whether attachment text extraction may read images and scanned
 /// PDFs. Read-modify-write under the per-plugin write mutex; **no native
@@ -2599,63 +2050,13 @@ pub(crate) async fn set_ai_enabled_with_dir(
 /// never deletes cached results, so toggling costs the user nothing. Device-local
 /// (`sync-protocol.md` §10.2): per-device compute budget, so a phone can opt out
 /// without disabling OCR on the desktop.
-pub async fn set_attachment_ocr_enabled_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_attachment_ocr_enabled_with_dir(&dir, state, hooks, enabled, io, host).await
-}
-
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_attachment_ocr_enabled<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_attachment_ocr_enabled_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_attachment_ocr_enabled`].
-pub(crate) async fn set_attachment_ocr_enabled_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.attachment_ocr_enabled = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "attachment_ocr_enabled",
-        enabled
-    );
-    Ok(())
+    set_attachment_ocr_enabled_from_host => set_attachment_ocr_enabled => set_attachment_ocr_enabled_with_dir,
+    enabled,
+    attachment_ocr_enabled,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "attachment_ocr_enabled", enabled);
+    },
 }
 
 /// Slot::Unlocked-gated setter for `chat_history_budget` (myne-md/myne#617):
@@ -2740,6 +2141,7 @@ pub(crate) async fn set_chat_history_budget_with_dir(
     Ok(())
 }
 
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `developer_mode` toggle (MYND-593,
 /// `developer-mode` feature task 3) — the gate the AI opt-in and the local-model
 /// override pickers sit behind. Read-modify-write under the per-plugin write
@@ -2747,61 +2149,16 @@ pub(crate) async fn set_chat_history_budget_with_dir(
 /// [`set_attachment_ocr_enabled`]. Nothing consumes this field yet — the
 /// host-side effective-enabled conjunction and the model-path rejection are
 /// task 4's territory; this setter only persists the flag.
-pub async fn set_developer_mode_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_developer_mode_with_dir(&dir, state, hooks, enabled, io, host).await
+    set_developer_mode_from_host => set_developer_mode => set_developer_mode_with_dir,
+    enabled,
+    developer_mode,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "developer_mode", enabled);
+    },
 }
 
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_developer_mode<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_developer_mode_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_developer_mode`].
-pub(crate) async fn set_developer_mode_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.developer_mode = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(event = "prefs_written", field = "developer_mode", enabled);
-    Ok(())
-}
-
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `attachment_compression_enabled`
 /// toggle — whether an imported image attachment is downscaled/re-encoded on
 /// ingest. Read-modify-write under the per-plugin write mutex; **no native
@@ -2813,63 +2170,13 @@ pub(crate) async fn set_developer_mode_with_dir(
 /// compute-budget switch, so the switch must have the same reach as the
 /// effect. Toggling it off affects only attachments imported *after* the
 /// change; nothing already stored is read or rewritten.
-pub async fn set_attachment_compression_enabled_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_attachment_compression_enabled_with_dir(&dir, state, hooks, enabled, io, host).await
-}
-
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_attachment_compression_enabled<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_attachment_compression_enabled_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_attachment_compression_enabled`].
-pub(crate) async fn set_attachment_compression_enabled_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.attachment_compression_enabled = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "attachment_compression_enabled",
-        enabled
-    );
-    Ok(())
+    set_attachment_compression_enabled_from_host => set_attachment_compression_enabled => set_attachment_compression_enabled_with_dir,
+    enabled,
+    attachment_compression_enabled,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "attachment_compression_enabled", enabled);
+    },
 }
 
 /// Slot::Unlocked-gated setter for the `ai_excluded_folders` set (local-ai
@@ -2950,65 +2257,20 @@ pub(crate) async fn set_ai_excluded_folders_with_dir(
     Ok(refused as u32)
 }
 
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `cli_enabled` CLI terminal-access door
 /// toggle (myne-cli epic, MYND-490; `cli-thin-client` task 2). Read-modify-write
 /// under the per-plugin write mutex; **no native side-effect** — same shape as
 /// [`set_archive_disabled`]. Opening/closing the actual socket in response to
 /// this toggle (plus the vault's unlock state) is the task-3 lifecycle's job,
 /// not this setter's; this command only persists the flag.
-pub async fn set_cli_enabled_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_cli_enabled_with_dir(&dir, state, hooks, enabled, io, host).await
-}
-
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_cli_enabled<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_cli_enabled_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_cli_enabled`].
-pub(crate) async fn set_cli_enabled_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.cli_enabled = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(event = "prefs_written", field = "cli_enabled", enabled);
-    Ok(())
+    set_cli_enabled_from_host => set_cli_enabled => set_cli_enabled_with_dir,
+    enabled,
+    cli_enabled,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "cli_enabled", enabled);
+    },
 }
 
 /// Slot::Unlocked-gated setter for the `cli_excluded_folders` set (myne-cli
@@ -3087,6 +2349,7 @@ pub(crate) async fn set_cli_excluded_folders_with_dir(
     Ok(refused as u32)
 }
 
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the `cli_rate_limit_disabled` toggle
 /// (myne-cli epic, MYND-490; `cli-thin-client` task 2). Read-modify-write
 /// under the per-plugin write mutex; **no native side-effect** (the task-3
@@ -3094,63 +2357,13 @@ pub(crate) async fn set_cli_excluded_folders_with_dir(
 /// pushed to). Always persists an explicit `Some(disabled)` — the
 /// `set_archive_disabled` precedent — because the default-ON rate limit is a
 /// host read-time concern, not a stored value. Non-load-bearing → no clamp.
-pub async fn set_cli_rate_limit_disabled_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    disabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_cli_rate_limit_disabled_with_dir(&dir, state, hooks, disabled, io, host).await
-}
-
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_cli_rate_limit_disabled<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    disabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_cli_rate_limit_disabled_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        disabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_cli_rate_limit_disabled`].
-pub(crate) async fn set_cli_rate_limit_disabled_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    disabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.cli_rate_limit_disabled = Some(disabled);
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "cli_rate_limit_disabled",
-        disabled
-    );
-    Ok(())
+    set_cli_rate_limit_disabled_from_host => set_cli_rate_limit_disabled => set_cli_rate_limit_disabled_with_dir,
+    disabled,
+    cli_rate_limit_disabled,
+    value { Some(disabled) },
+    log {
+        tracing::info!(event = "prefs_written", field = "cli_rate_limit_disabled", disabled);
+    },
 }
 
 /// Slot::Unlocked-gated setter for the `item_order` sequence — the unified
@@ -4535,67 +3748,18 @@ pub(crate) async fn set_home_cards_with_dir(
     Ok(())
 }
 
+bool_pref_setter! {
 /// Slot::Unlocked-gated setter for the home surface's open-on-start switch
 /// (myne-md/myne#1074): whether THIS DEVICE opens the home tab on start. Default
 /// `false`, so an untouched vault keeps today's behaviour. **Device-local**, so
 /// it is never clock-stamped. Non-load-bearing.
-pub async fn set_home_open_on_start_from_host(
-    host: &dyn HostCtx,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-) -> Result<(), PrefsWriteError> {
-    let dir =
-        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_home_open_on_start_with_dir(&dir, state, hooks, enabled, io, host).await
-}
-
-#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
-pub async fn set_home_open_on_start<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, VaultRuntimeState>,
-    hooks: State<'_, crate::hooks::Hooks>,
-    enabled: bool,
-) -> Result<(), PrefsWriteError> {
-    set_home_open_on_start_from_host(
-        &TauriHost::new(app),
-        state.inner(),
-        hooks.inner(),
-        enabled,
-        &crate::vault_io::StdVaultIo,
-    )
-    .await
-}
-
-/// Testable core of [`set_home_open_on_start`].
-pub(crate) async fn set_home_open_on_start_with_dir(
-    vault_dir: &Path,
-    state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    enabled: bool,
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Result<(), PrefsWriteError> {
-    update_prefs_with_dir(
-        vault_dir,
-        state,
-        hooks,
-        |prefs| {
-            prefs.home_open_on_start = enabled;
-        },
-        io,
-        host,
-    )
-    .await?;
-
-    tracing::info!(
-        event = "prefs_written",
-        field = "home_open_on_start",
-        enabled
-    );
-    Ok(())
+    set_home_open_on_start_from_host => set_home_open_on_start => set_home_open_on_start_with_dir,
+    enabled,
+    home_open_on_start,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "home_open_on_start", enabled);
+    },
 }
 
 /// Slot::Unlocked-gated setter for the `ribbon_visible` flag
