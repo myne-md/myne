@@ -9,6 +9,7 @@ import { expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { testIdSelector, WebDriverError, type Element, type Session } from "./webdriver";
+import { graphBuildSettled } from "./graphBuildSettle";
 import { KEY, activeTestId, pressChord, pressKey } from "./keyboard";
 import { REPO_ROOT } from "./session";
 
@@ -2902,8 +2903,18 @@ export async function openGraphPane(session: Session): Promise<Element> {
 }
 
 /**
- * `openGraphPane`, then wait until the model has been built once AND the canvas
- * has mounted, which is the state every graph scenario actually needs.
+ * `openGraphPane`, then wait until the model has been built AND the canvas has
+ * mounted, which is the state every graph scenario actually needs.
+ *
+ * "BUILT", NOT "built exactly once": `data-layout-nonce` counts completed
+ * builds on this mount, so `=== "1"` only holds when the pane mounts with the
+ * note set already in hand. A pane restored with the workspace on a lock →
+ * re-unlock mounts during the unlock, before the reconcile has filled the
+ * note-metadata index, so it builds once empty (nonce 1) and once more when the
+ * cache lands (nonce 2). gc2 waited for `=== "1"` after `lockAndReunlock`, found
+ * a settled 2, and reported a build that never happened for 15 s. The predicate
+ * is [`graphBuildSettled`]; the LABEL carries the value it actually read, so the
+ * next failure names the number instead of leaving it to a rerun.
  *
  * THE CANVAS WAIT IS NOT OPTIONAL, and it is not the same wait as the pane's.
  * `GraphCanvas` sits behind the app's only `React.lazy` boundary
@@ -2918,9 +2929,17 @@ export async function openSettledGraphPane(
   session: Session,
 ): Promise<{ pane: Element; canvas: Element }> {
   const pane = await openGraphPane(session);
+  let lastNonce: string | null = null;
   await session.waitUntil(
-    async () => ((await pane.attribute("data-layout-nonce")) === "1" ? true : null),
-    { label: "graph builds once", timeoutMs: 15_000 },
+    async () => {
+      lastNonce = await pane.attribute("data-layout-nonce");
+      return graphBuildSettled(lastNonce) ? true : null;
+    },
+    {
+      label: () =>
+        `graph builds (data-layout-nonce=${lastNonce ?? "missing"}, need >= 1)`,
+      timeoutMs: 15_000,
+    },
   );
   const canvas = await session.byTestId("editor.graph-canvas", { timeoutMs: 15_000 });
   return { pane, canvas };
