@@ -661,10 +661,6 @@ pub async fn drive(
     // layer records: a run that stopped is exactly what a user reports and
     // cannot explain, and at `debug` the log could never say why. The terminal
     // still shows them at `RUST_LOG=myne_core=debug`.
-    // Both arms below are `info`, which is the level the diagnostic log's file
-    // layer records: a run that stopped is exactly what a user reports and
-    // cannot explain, and at `debug` the log could never say why. The terminal
-    // still shows them at `RUST_LOG=myne_core=debug`.
     //
     // The span is what puts `run_id` on every record this leg produces, including
     // the six `tool` verbs, `iteration`, `reply` and the provider exchange
@@ -4366,26 +4362,42 @@ mod tests {
         // **The DENY-list assertion, injected rather than reasoned about.**
         // Every marker below is a string the run genuinely handles: the model's
         // prose, an anchor and a replacement it copied out of a note, a note
-        // id, and the task the user typed. None may reach a log line. A verb
-        // the vocabulary does not know is here too, because its name is the one
-        // field of `ReplyShape` that is deliberately a count rather than a
-        // string — a model can be steered into putting note text there.
+        // id, the task the user typed, and both strings of a setting refusal.
+        // None may reach a log line. A verb the vocabulary does not know is here
+        // too, because its name is the one field of `ReplyShape` that is
+        // deliberately a count rather than a string — a model can be steered
+        // into putting note text there.
+        //
+        // **The setting refusals are on this list because every field they carry
+        // is derived from a model-authored string** (ag10): a length, a shape or
+        // a count, never the string. Two actions rather than one, because
+        // `not_writable` reads the `intent_id` and `template_ref_unresolved`
+        // reads the `value`, and an intent id that reaches the second arm has to
+        // be one the table really carries.
+        const INTENT_MARKER: &str = "INTENTMARKER";
+        const VALUE_MARKER: &str = "VALUEMARKER";
+        const TEMPLATE_MARKER: &str = "TEMPLATEMARKER";
         let runs = AgentRunState::default();
         runs.start("r".into(), ids(&["a"]));
         let engine = ScriptEngine::new(&[
             "PROSEMARKER the model wrote this",
             r#"{"action":"incinerate_note","note_id":"VERBMARKER"}"#,
             r#"{"action":"propose_edit","note_id":"a","anchor":"ANCHORMARKER","replacement":"REPLACEMENTMARKER"}"#,
+            r#"{"action":"set_setting","intent_id":"INTENTMARKER","value":"VALUEMARKER"}"#,
+            r#"{"action":"set_setting","intent_id":"editor.daily-notes-template","value":"TEMPLATEMARKER"}"#,
             r#"{"action":"finish","summary":"SUMMARYMARKER"}"#,
         ]);
         let recs = records();
+        // No record here is a template, so the value resolves to nothing and the
+        // refusal fires against an empty snapshot.
+        let offered = vec!["editor.daily-notes-template".to_string()];
         let mut t = Vec::new();
         block_on(drive(
             &runs,
             "r",
             "TASKMARKER",
             &mut t,
-            &deps(&engine, &recs),
+            &deps_with(&engine, &recs, &offered),
             &mut BTreeSet::new(),
         ))
         .unwrap();
@@ -4398,6 +4410,9 @@ mod tests {
             "REPLACEMENTMARKER",
             "SUMMARYMARKER",
             "TASKMARKER",
+            INTENT_MARKER,
+            VALUE_MARKER,
+            TEMPLATE_MARKER,
         ] {
             assert!(
                 !logs_contain(marker),
@@ -4407,6 +4422,37 @@ mod tests {
         // The unknown verb is COUNTED, which is the whole point of not naming
         // it: the diagnostic survives without the string.
         assert!(logs_contain("unknown_verbs=1"));
+
+        // The refusal must stay IDENTIFIABLE without its strings: a record whose
+        // derived fields were dropped rather than computed would pass the loop
+        // above and tell the reader nothing.
+        assert!(
+            logs_contain("arm=\"not_writable\""),
+            "a refused intent must name its arm"
+        );
+        assert!(
+            logs_contain(&format!(
+                "intent_id_chars={}",
+                INTENT_MARKER.chars().count()
+            )),
+            "the refused intent id is reported as a length"
+        );
+        assert!(
+            logs_contain("arm=\"template_ref_unresolved\""),
+            "the template refusal must name its arm"
+        );
+        assert!(
+            logs_contain(&format!("value_chars={}", TEMPLATE_MARKER.chars().count())),
+            "the refused value is reported as a length"
+        );
+        assert!(
+            logs_contain("value_is_note_id=false"),
+            "whether the value was a note id is reported as a shape"
+        );
+        assert!(
+            logs_contain("snapshot_records=1") && logs_contain("snapshot_templates=0"),
+            "the snapshot the template was resolved against must be countable"
+        );
     }
 
     #[test]
