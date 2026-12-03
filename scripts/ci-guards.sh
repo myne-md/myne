@@ -89,6 +89,7 @@ run node scripts/check-target-size.mjs
 run node scripts/check-token-consumers.mjs
 run node scripts/check-tooltip-convention.mjs
 run node scripts/check-update-channel.mjs
+run node scripts/check-web-capabilities.mjs
 run node scripts/gen-story-source-map.mjs --check
 
 # The QA pre-walk resolver and sandbox tests: the negative cases that protect

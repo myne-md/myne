@@ -247,6 +247,26 @@ local-guards:
       # #261: reads the staged diff, and a clean CI checkout has none. WARNING ONLY (exits 0).
       run: node scripts/check-twin-drift.mjs
 
+    server-env-roster:
+      # Needs the myne-server and runbook/bundle checkouts; a missing one is a failure here, not a skip.
+      run: node scripts/check-server-env-roster.mjs --require-companion
+
+    selfhost-bundle-drift:
+      # Needs the myne-server and myne-website checkouts; a missing one is a failure here, not a skip.
+      run: node scripts/check-selfhost-bundle-drift.mjs --require-companion
+
+    clipper-wire:
+      # Needs the myne-clipper checkout for the extension half; its Rust half always runs.
+      run: node scripts/check-clipper-wire.mjs --require-companion
+
+    stream-timeout-drift:
+      # Needs the myne-server checkout; a missing one is a failure here, not a skip.
+      run: node scripts/check-stream-timeout-drift.mjs --require-companion
+
+    branding-parity:
+      # Needs the myne-branding, myne-clipper and myne-website checkouts.
+      run: node scripts/check-branding-parity.mjs --require-companion
+
 # Reject accidental AI co-author / attribution trailers in commit messages
 # (project policy — see root guidance). Lefthook passes the commit-message
 # file path as {1}.
