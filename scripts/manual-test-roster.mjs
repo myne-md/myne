@@ -4754,6 +4754,8 @@ export const ROSTER = Object.freeze([
     paths: [
       "src/components/settings/McpSection.tsx",
       "src/components/settings/mcp-client-marks.tsx",
+      "src/components/settings/FolderScopePicker.tsx",
+      "src/components/settings/FolderTreePicker.tsx",
       "src/lib/mcp-clients.ts",
       "src/lib/mcp-access.ts",
       "src/lib/prefs.ts",
