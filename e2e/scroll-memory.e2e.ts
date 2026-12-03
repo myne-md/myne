@@ -267,7 +267,12 @@ async function parkAndRemember(s: Session): Promise<Remembered> {
       // exactly as a reader would, and let the next poll read the new facts.
       if (facts.liveTop < PARKED_FLOOR) {
         parked = await scrollTo(s, PARK_AT);
-        if (parked >= PARKED_FLOOR) return null;
+        // Yield one poll after a re-park, unconditionally: `facts` above was
+        // read BEFORE this scroll, so evaluating it here would let a prior
+        // mid-document anchor satisfy the predicate while the pane sits at the
+        // top, and the caller's liveTop assertion would then fail as a scroll
+        // failure. The next poll re-reads the product's own remember.
+        return null;
       }
       // The remember is debounced to scroll settle by the product, so this is
       // the wait for it rather than a sleep sized for it. `deferred-ok` counts:
