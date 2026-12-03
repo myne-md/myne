@@ -164,8 +164,8 @@ The app runs on an x86_64 API 34 emulator, Pixel 7 profile, en-US.
   `adb shell input keyevent KEYCODE_MOVE_END`
 - Switching navigation for the back-gesture item:
 
-  `adb shell settings put secure navigation_mode 0` (gesture)
-  `adb shell settings put secure navigation_mode 1` (three-button)
+  `adb shell settings put secure navigation_mode 2` (gesture)
+  `adb shell settings put secure navigation_mode 0` (three-button)
 - Type into the focused field:
 
   `python3 qa/harness/android/type.py "text in here"`
