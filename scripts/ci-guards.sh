@@ -59,4 +59,9 @@ run node scripts/check-twin-inventory.mjs
 run node scripts/check-twin-drift-ratchet.mjs
 run node scripts/check-npm-license-mirror.mjs
 
+# The QA pre-walk resolver and sandbox tests: the negative cases that protect
+# the curated roster refs and the permission confinement, run here rather than
+# only by hand.
+run node --test qa/agent/*.test.mjs
+
 exit "$fail"

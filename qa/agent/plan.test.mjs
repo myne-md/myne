@@ -143,6 +143,15 @@ test("a client the scope does not name is an error, not an empty plan", () => {
   assert.match(joined(built.errors), /no plan to walk/);
 });
 
+test("a named client with an empty scope is an error, not zero items", () => {
+  const scope = fixture();
+  scope.clients["desktop-linux"] = [];
+  const { errors, items } = validateScope({ scope, roster: ROSTER, client: "desktop-linux" });
+  assert.deepEqual(items, []);
+  assert.equal(errors.length, 1);
+  assert.match(joined(errors), /desktop-linux: the scope is an empty list in qa\/agent-scope\.json/);
+});
+
 test("the scope path the CLI reads is the one this file reads", () => {
   assert.equal(SCOPE_PATH, "qa/agent-scope.json");
 });
