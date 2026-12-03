@@ -183,13 +183,6 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.13846066"
       - run: pnpm install --frozen-lockfile
-      # The APK bundles OCR and speech-to-text weights, which are not in git
-      # (root AGENTS.md). Without them `tauri android build` has no resource to
-      # copy.
-      - name: Fetch the bundled model weights
-        run: |
-          bash scripts/fetch-models.sh --role ocr
-          bash scripts/fetch-models.sh --role whisper-tiny
       # Test build only, and the only place this patch is ever applied.
       - name: Apply the test-only screen-guard patch
         run: git apply qa/patches/test-only-no-screen-guard.patch
