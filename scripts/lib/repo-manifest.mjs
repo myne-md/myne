@@ -1,12 +1,12 @@
 // The ONE parser for `workspace/manifest.txt`.
 //
-// The manifest is read by three things: `workspace/setup.sh` (which clones what
-// it names), `scripts/check-server-env-roster.mjs` (which fails by name when a
-// companion it scans is not listed) and `tests/scripts/protectedBranchGuard.test.ts`
-// (which derives the expected set of lefthook configs from it). Two of those are
-// JavaScript and share this file; the shell half parses the same grammar by hand
-// because it cannot import it, which is why the grammar is stated rather than
-// assumed:
+// The manifest is read by two things: `workspace/setup.sh` (which clones what it
+// names) and `scripts/check-server-env-roster.mjs` (which fails by name when a
+// companion it scans is not listed). A third reader used to be
+// `tests/scripts/protectedBranchGuard.test.ts`, retired with the `protected-branch`
+// hook it asserted. One of the two is JavaScript and imports this file; the shell
+// half parses the same grammar by hand because it cannot import it, which is why
+// the grammar is stated rather than assumed:
 //
 //   <repo-name> [(private)]        `#` starts a comment; blank lines are ignored
 //

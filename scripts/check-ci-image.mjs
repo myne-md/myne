@@ -53,6 +53,11 @@ const E2E_DOCKERFILE = join(ROOT, "ci", "e2e", "Dockerfile");
 /** The image repository the workflows are allowed to reference. */
 export const IMAGE_REPO = "ghcr.io/myne-md/myne-ci";
 
+/** Escape a literal for use inside a RegExp, backslashes included. */
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /** The second published image, and where it is pinned.
  *
  *  Two images, two records, two reference sites: the base image is referenced by
@@ -95,7 +100,7 @@ export function packageManagerVersion(text) {
 
 /** Every `<image>@sha256:<digest>` reference in the CI config. */
 export function referencedDigests(yml, image = IMAGE_REPO) {
-  const re = new RegExp(`${image.replace(/[./]/g, "\\$&")}@(sha256:[0-9a-f]{64})`, "g");
+  const re = new RegExp(`${escapeRegExp(image)}@(sha256:[0-9a-f]{64})`, "g");
   return [...yml.matchAll(re)].map((m) => m[1]);
 }
 
@@ -103,7 +108,7 @@ export function referencedDigests(yml, image = IMAGE_REPO) {
  *  form this guard exists to keep out: a republished tag changes what a gate ran
  *  on without changing a single tracked byte. */
 export function taggedReferences(yml, image = IMAGE_REPO) {
-  const re = new RegExp(`${image.replace(/[./]/g, "\\$&")}:[\\w.\\-]+`, "g");
+  const re = new RegExp(`${escapeRegExp(image)}:[\\w.\\-]+`, "g");
   return [...yml.matchAll(re)].map((m) => m[0]);
 }
 
@@ -116,7 +121,7 @@ export function taggedReferences(yml, image = IMAGE_REPO) {
  *  reference when what is actually there is a broken one. A guard that names the
  *  wrong problem costs more than one that names none. */
 export function malformedReferences(yml, image = IMAGE_REPO) {
-  const re = new RegExp(`${image.replace(/[./]/g, "\\$&")}@(\\S+)`, "g");
+  const re = new RegExp(`${escapeRegExp(image)}@(\\S+)`, "g");
   return [...yml.matchAll(re)]
     .map((m) => m[1])
     .filter((d) => !/^sha256:[0-9a-f]{64}$/.test(d));

@@ -9,10 +9,15 @@
 //   feature.
 //
 // and it answers that even for `"enforcement": "disabled"` (measured 2026-10-21,
-// not assumed). So there is no server-side protection to install today, and the
-// `protected-branch` lefthook guard is the only thing between a mistyped
-// `git push` and `develop` — a local hook, bypassable by `--no-verify`,
-// `LEFTHOOK=0` or a machine where `lefthook install` never ran.
+// not assumed). So there is no server-side protection to install today.
+//
+// What this file said next was that the `protected-branch` lefthook guard is the
+// only thing between a mistyped `git push` and `develop`. That hook was removed
+// from THIS repository's `lefthook.yml` in 56e7d2eff, so as of that commit there
+// is nothing in the public tree between the two — the definitions below are the
+// whole of this repository's protection story until they can be installed. It is
+// still the guard in the companion repos, where it is a local hook and bypassable
+// by `--no-verify`, `LEFTHOOK=0` or a machine where `lefthook install` never ran.
 //
 // The day a repo goes public that 403 stops. What happens at that moment is the
 // risk this file exists for: without the definitions already written down, the

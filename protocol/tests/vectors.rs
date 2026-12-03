@@ -2596,7 +2596,8 @@ fn argon2id_wrap_vectors() {
 /// the person id print different numbers for the same phrase, and the number is
 /// what two people read to each other during a support handoff or a self-host
 /// setup. Nothing here is secret.
-#[test]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn person_account_number_vectors() {
     use protocol::{account_number_from_person_id, person_id_hash};
 
@@ -2705,7 +2706,8 @@ fn person_account_number_vectors() {
 /// (parse then re-serialize is byte-identical), its STRUCTURAL rejections (the
 /// three retired phrase-wrap fields included), and that a given envelope opens
 /// to one root key or fails closed.
-#[test]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn vault_meta_ntv7_vectors() {
     use protocol::vault_meta_ntv7::{
         open_person_wrapped_root_key, parse_vault_meta_ntv7, serialize_vault_meta_ntv7, PersonWrap,
@@ -2959,7 +2961,8 @@ fn vault_meta_ntv7_vectors() {
 /// every byte of the tail, so only the magic and 1208 bytes of length separate
 /// them, and a lenient reader would accept an `NTV7` file and then wait for a
 /// credential the user no longer has.
-#[test]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn vault_meta_ntv8_vectors() {
     use protocol::vault_meta_ntv8::{
         parse_vault_meta_ntv8, serialize_vault_meta_ntv8, NTV8_FIXED_LEN,
