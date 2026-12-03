@@ -25,3 +25,7 @@ tauri-plugin = { version = "2", features = ["build"] }
 [dependencies]
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
+# The Kotlin Channel closure parses the `{inset}` JSON before re-emitting it as
+# the app-global `ime-inset` event (the `tauri-plugin-share-intent` precedent).
+# Already in the shared lock — no new crate.
+serde_json = "1"
