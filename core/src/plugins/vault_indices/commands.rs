@@ -17,7 +17,7 @@
 
 use super::calendar::CalendarRange;
 use super::error::VaultIndicesError;
-use super::persist::{decode_snapshot, encode_snapshot, reconcile_delta};
+use super::persist::{covered_manifest, decode_snapshot, encode_snapshot, reconcile_delta};
 use super::state::{
     BlockAnchor, CandidateEdge, HeadingEntry, NoteDisplayFlags, NoteRecord, NoteSummary,
     PropertyEntry, TagEntry, TagTreeNode, TaskRecord, VaultBlockAnchor, VaultHeadingRow,
@@ -774,8 +774,16 @@ pub async fn vault_indices_persist_from_host(
         .map_err(|_| VaultIndicesError::PersistIo)?;
 
     let vault_indices_key = shared.derive(meta_version, SubkeyRole::VaultIndicesKey);
-    let manifest = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir).await;
+    let on_disk = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir).await;
     let records = indices.snapshot();
+    // The manifest names what is ON DISK, the records name what the index was
+    // TOLD about, and those sets differ by exactly the notes nothing re-indexed
+    // (a raw `note_create`, an import, the CLI, a sync pull). Persisting the
+    // pair verbatim would claim coverage for a note the snapshot cannot serve,
+    // and the nonce-only reconcile cannot see through that claim, so the note
+    // would stay out of the index on every unlock (ef1/ef2). Narrow the manifest
+    // to the covered set so an unindexed note is "new" at the next hydrate.
+    let manifest = covered_manifest(on_disk, &records);
 
     let blob = crate::task::run_blocking(move || {
         encode_snapshot(
@@ -822,8 +830,11 @@ pub async fn vault_indices_persist<R: Runtime>(
 /// Hydrate the in-RAM index from the encrypted `vault.indices` blob on unlock
 /// (Task 8) — the fast path. Loads + decodes the snapshot, populates the store
 /// with the loaded records (the unchanged-note fast path), drops notes deleted
-/// since the snapshot, and returns the **stale** note ids (changed / new) for
-/// TS to re-read + re-parse + re-apply (Build-B reconcile). Absent / AEAD-fail
+/// since the snapshot, and returns the **stale** note ids (changed / new /
+/// never-indexed) for TS to re-read + re-parse + re-apply (Build-B reconcile).
+/// "Never-indexed" is a second coverage test beside the nonce, so a blob
+/// written before that test existed heals here instead of leaving its note out
+/// of the index forever. Absent / AEAD-fail
 /// / unsupported-format / malformed blob → an empty load → every on-disk note
 /// is stale → TS does a full rebuild (the cache is never authoritative). MUST
 /// run while `Slot::Unlocked`. DENY-list clean. Rejected with
@@ -865,7 +876,7 @@ pub async fn vault_indices_hydrate_from_host(
     .await
     .unwrap_or_default();
 
-    let delta = reconcile_delta(&manifest, &on_disk);
+    let delta = reconcile_delta(&manifest, &on_disk, &records);
 
     // Populate the store with the loaded records, EXCLUDING notes deleted since
     // the snapshot — filtering before the install avoids installing-then-
