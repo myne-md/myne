@@ -1199,7 +1199,7 @@ mod tests {
     ///
     /// Deleting the body of `show_protected` is the other half, and it surfaces
     /// as a `dead_code` warning on `raise_sequence` and `TauriRaise` under
-    /// `-D warnings`, which `pre-push` and CI both run.
+    /// `-D warnings`, which CI runs.
     #[test]
     fn the_reshow_sequence_is_not_hand_rolled_anywhere_else() {
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

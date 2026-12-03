@@ -43,8 +43,8 @@ body:
     id: guard
     attributes:
       label: Ratchet or guard
-      description: The mechanical check, where it runs (pre-commit / CI step), and the message it prints. Guards live in `scripts/`, are zero-dependency and hand-runnable, and carry a header comment explaining the failure they prevent.
-      placeholder: "scripts/check-<name>.mjs — lefthook pre-commit + CI pnpm-build. Fails with the offending file:line and the reason the rule exists."
+      description: The mechanical check, where it runs (CI job), and the message it prints. Guards live in `scripts/`, are zero-dependency and hand-runnable, and carry a header comment explaining the failure they prevent.
+      placeholder: "scripts/check-<name>.mjs — CI `guards`. Fails with the offending file:line and the reason the rule exists."
   - type: textarea
     id: violations
     attributes:

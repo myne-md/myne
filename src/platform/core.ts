@@ -10,8 +10,7 @@
 // identical.
 //
 // `src/platform/` is the ONLY place under `src/` allowed to import
-// `@tauri-apps/*`; `scripts/check-platform-seam.mjs` enforces it in
-// `pre-commit` and in CI.
+// `@tauri-apps/*`; `scripts/check-platform-seam.mjs` enforces it in CI.
 
 export { invoke, Channel, convertFileSrc } from "@tauri-apps/api/core";
 export type { InvokeArgs, InvokeOptions } from "@tauri-apps/api/core";

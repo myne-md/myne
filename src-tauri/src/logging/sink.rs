@@ -599,8 +599,8 @@ mod tests {
         // re-acquired `self.current` to reopen it while the first `MutexGuard`
         // was still alive, and `std::sync::Mutex` is not reentrant. The two
         // rotation tests below would have caught it by HANGING, which is worse
-        // than failing: a hang inside `cargo test` blocks pre-push and CI with no
-        // output, and the failure that produced it was an entire suite that
+        // than failing: a hang inside `cargo test` blocks a local test run or CI
+        // with no output, and the failure that produced it was an entire suite that
         // never ran while the tree looked green.
         //
         // So this one runs the write on a worker thread and waits with a
