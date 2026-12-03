@@ -82,9 +82,10 @@ export function validateScope({ scope, roster = ROSTER, client }) {
   }
 
   const refs = clients[client];
-  if (!Array.isArray(refs)) {
+  if (!Array.isArray(refs) || refs.length === 0) {
+    const why = Array.isArray(refs) ? "the scope is an empty list" : "no scope";
     errors.push(
-      `${client}: no scope in ${SCOPE_PATH}, so there is no plan to walk. ` +
+      `${client}: ${why} in ${SCOPE_PATH}, so there is no plan to walk. ` +
         `It names ${Object.keys(clients).join(", ") || "no client at all"}.`,
     );
     return { errors, items };

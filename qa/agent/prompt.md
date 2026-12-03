@@ -55,7 +55,7 @@ Take the items in the order the assignment lists them.
    property the item does not ask for.
 5. Write the result file **immediately**, before you start the next item:
 
-   `qa/results/{{CLIENT}}/<entry>__<index>.json`
+   `qa/results/{{CLIENT}}/items/<entry>__<index>.json`
 
    The assignment gives each item its exact `result_file` path, repo-relative.
    Use `write` on that exact path, with exactly this shape and nothing else:
@@ -162,6 +162,10 @@ The app runs on an x86_64 API 34 emulator, Pixel 7 profile, en-US.
   `adb shell input swipe 540 1800 540 900 300`
   `adb shell input keyevent KEYCODE_BACK`
   `adb shell input keyevent KEYCODE_MOVE_END`
+- Switching navigation for the back-gesture item:
+
+  `adb shell settings put secure navigation_mode 0` (gesture)
+  `adb shell settings put secure navigation_mode 1` (three-button)
 - Type into the focused field:
 
   `python3 qa/harness/android/type.py "text in here"`

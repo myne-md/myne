@@ -65,7 +65,16 @@ const WRITE_ROOT = "qa/results/*";
 
 /** Shell commands the walker may run: the harness, the drivers, and nothing else. */
 const SHELL_ALLOW = [
-  "adb *",
+  // Enumerated on purpose. `adb *` would also allow `adb pull` (host writes
+  // outside qa/results) and arbitrary `adb shell` (egress from the emulator),
+  // neither of which the post-run `git status` check can see. The screen.py and
+  // type.py scripts make their own adb calls internally; only the walker's
+  // direct commands need a rule here.
+  "adb shell input *",
+  "adb shell settings get *",
+  "adb shell settings put secure navigation_mode *",
+  "adb shell dumpsys window *",
+  "adb logcat -d *",
   "python3 qa/harness/android/screen.py *",
   "python3 qa/harness/android/type.py *",
   "python3 qa/harness/desktop/screen.py *",
@@ -152,7 +161,16 @@ export function buildAssignment({ client, plan, now = new Date() }) {
   };
 }
 
-/** The permission list, in order: blanket deny, then the exceptions. Last match wins. */
+/**
+ * The permission list, in order: blanket deny, then the exceptions. Last match wins.
+ *
+ * This is the opencode V2 shape: `permissions`, `shell`, `subagent`. V1 used
+ * `permission`, `bash`, `task` (https://opencode.ai/docs/permissions, "V1 uses
+ * different field and action names"). The active review kit,
+ * myne-md/.github/review/scripts/classify.mjs, passes this same
+ * OPENCODE_CONFIG_CONTENT shape; the in-repo scripts/github-review/classify.mjs
+ * is the legacy V1 copy and is not the lane that runs on pull requests.
+ */
 export function permissions() {
   return [
     { action: "*", resource: "*", effect: "deny" },

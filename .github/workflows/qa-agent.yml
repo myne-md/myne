@@ -77,6 +77,8 @@ jobs:
           echo "desktop=$DESKTOP" >> "$GITHUB_OUTPUT"
           echo "android=$ANDROID" >> "$GITHUB_OUTPUT"
           echo "walking: desktop-linux=$DESKTOP android=$ANDROID" >> "$GITHUB_STEP_SUMMARY"
+      - name: Resolver and sandbox tests
+        run: node --test qa/agent/*.test.mjs
       - name: Validate the curated refs against the roster
         run: |
           if [ "${{ steps.select.outputs.desktop }}" = "true" ]; then
