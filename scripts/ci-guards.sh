@@ -94,8 +94,6 @@ run node scripts/check-npm-license-mirror.mjs
 # checked against THIS file, every workflow file and the scripts `pnpm` runs, so
 # a row cannot say "CI gates this" about a guard nothing invokes. It runs last
 # because its answer is about the roster the lines above are supposed to match.
-run node scripts/check-guard-roster.mjs
-
 # Guards whose roster row claimed CI while nothing anywhere invoked them: the
 # audit measured 26 such rows against this file and the workflows. Each one below
 # was verified public-tree-safe and fast before it was added; the rows that could
@@ -137,6 +135,23 @@ fi
 # column instead of hiding it.
 run_or_skip scripts/check-stream-timeout-drift.mjs
 run_or_skip scripts/check-selfhost-bundle-drift.mjs
+
+
+# The rest of the public-tree-safe guards the local pre-commit battery owned;
+# the meta-guard runs after these so its roster answer covers the whole list.
+run node scripts/check-beta-terms-version.mjs
+run node scripts/check-i18n-duplicates.mjs
+run node scripts/check-ios-extensions.mjs
+run node scripts/check-motion-canon.mjs
+run node scripts/check-native-buttons.mjs
+run node scripts/check-stories-isolation.mjs
+run node scripts/check-story-tree.mjs
+run node scripts/check-sync-timeout-drift.mjs
+run node scripts/check-target-size.mjs
+run node scripts/check-tooltip-convention.mjs
+run node scripts/gen-story-source-map.mjs --check
+
+run node scripts/check-guard-roster.mjs
 
 if [ "$skipped" -ne 0 ]; then
   printf 'ci-guards: %d guard(s) SKIPPED because a companion is absent. Those are not passes.\n' "$skipped"
