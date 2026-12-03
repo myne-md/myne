@@ -57,6 +57,55 @@ use super::error::{
 use super::note_id::NoteId;
 use super::title_extract::{extract_title_slices, resolve_note_title};
 
+/// Map a failed `<vault>/notes/` resolution for the six commands whose error
+/// enum has a dedicated `NotesDirNotADirectory` arm. The accept-list is the one
+/// pinned by `paths::notes_dir_under`'s tests: a non-directory entry is the
+/// structural refusal, everything else is an IO failure.
+fn map_notes_dir_error<E>(
+    error: std::io::Error,
+    command: &'static str,
+    not_a_directory: E,
+    io: impl FnOnce(IoFailureKind) -> E,
+) -> E {
+    match error.kind() {
+        std::io::ErrorKind::NotADirectory | std::io::ErrorKind::AlreadyExists => {
+            tracing::error!(
+                stage = "notes_dir",
+                error_kind = "NotesDirNotADirectory",
+                "{command} notes_dir resolution conflicted with a non-dir entry"
+            );
+            not_a_directory
+        }
+        other => {
+            let io_kind = from_io_error_kind(other);
+            tracing::error!(
+                stage = "notes_dir",
+                error_kind = "Io",
+                io_failure_kind = ?io_kind,
+                "{command} notes_dir resolution failed"
+            );
+            io(io_kind)
+        }
+    }
+}
+
+/// The same resolution failure for a command whose enum has no structural arm
+/// (`note_set_field` reports every failure as `Io`).
+fn map_notes_dir_io<E>(
+    error: std::io::Error,
+    command: &'static str,
+    io: impl FnOnce(IoFailureKind) -> E,
+) -> E {
+    let io_kind = from_io_error_kind(error.kind());
+    tracing::error!(
+        stage = "notes_dir",
+        error_kind = "Io",
+        io_failure_kind = ?io_kind,
+        "{command} notes_dir resolution failed"
+    );
+    io(io_kind)
+}
+
 /// Create a new encrypted `.myn` note. See module-level docs for the
 /// full pipeline narration.
 ///
@@ -85,29 +134,12 @@ pub async fn note_create_from_host(
     let notes_dir = paths::notes_dir_for_host_io(host, io, state.active_vault_id().await)
         .await
         .map_err(|e| {
-            let kind = e.kind();
-            match kind {
-                std::io::ErrorKind::NotADirectory | std::io::ErrorKind::AlreadyExists => {
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "NotesDirNotADirectory",
-                        "note_create notes_dir resolution conflicted with a non-dir entry"
-                    );
-                    NoteCreateError::NotesDirNotADirectory
-                }
-                other => {
-                    let io_kind = from_io_error_kind(other);
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "Io",
-                        io_failure_kind = ?io_kind,
-                        "note_create notes_dir resolution failed"
-                    );
-                    NoteCreateError::Io {
-                        io_error_kind: io_kind,
-                    }
-                }
-            }
+            map_notes_dir_error(
+                e,
+                "note_create",
+                NoteCreateError::NotesDirNotADirectory,
+                |io_error_kind| NoteCreateError::Io { io_error_kind },
+            )
         })?;
     // MYND-29 Task 4: incremental in-RAM index update — index after a
     // successful write so the new note is searchable in-session without a
@@ -413,29 +445,12 @@ pub async fn note_read_from_host(
     let notes_dir = paths::notes_dir_for_host_io(host, io, state.active_vault_id().await)
         .await
         .map_err(|e| {
-            let kind = e.kind();
-            match kind {
-                std::io::ErrorKind::NotADirectory | std::io::ErrorKind::AlreadyExists => {
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "NotesDirNotADirectory",
-                        "note_read notes_dir resolution conflicted with a non-dir entry"
-                    );
-                    NoteReadError::NotesDirNotADirectory
-                }
-                other => {
-                    let io_kind = from_io_error_kind(other);
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "Io",
-                        io_failure_kind = ?io_kind,
-                        "note_read notes_dir resolution failed"
-                    );
-                    NoteReadError::Io {
-                        io_error_kind: io_kind,
-                    }
-                }
-            }
+            map_notes_dir_error(
+                e,
+                "note_read",
+                NoteReadError::NotesDirNotADirectory,
+                |io_error_kind| NoteReadError::Io { io_error_kind },
+            )
         })?;
     note_read_with_dir(notes_dir, state, note_id, io, host).await
 }
@@ -788,29 +803,12 @@ pub async fn note_update_from_host(
     let notes_dir = paths::notes_dir_for_host_io(host, io, state.active_vault_id().await)
         .await
         .map_err(|e| {
-            let kind = e.kind();
-            match kind {
-                std::io::ErrorKind::NotADirectory | std::io::ErrorKind::AlreadyExists => {
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "NotesDirNotADirectory",
-                        "note_update notes_dir resolution conflicted with a non-dir entry"
-                    );
-                    NoteUpdateError::NotesDirNotADirectory
-                }
-                other => {
-                    let io_kind = from_io_error_kind(other);
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "Io",
-                        io_failure_kind = ?io_kind,
-                        "note_update notes_dir resolution failed"
-                    );
-                    NoteUpdateError::Io {
-                        io_error_kind: io_kind,
-                    }
-                }
-            }
+            map_notes_dir_error(
+                e,
+                "note_update",
+                NoteUpdateError::NotesDirNotADirectory,
+                |io_error_kind| NoteUpdateError::Io { io_error_kind },
+            )
         })?;
     // Expected-base guard input (§11.3 ms-race closure): strict-parse or skip.
     // A malformed value is a frontend bug — canary-trace + fail-open to the
@@ -1447,14 +1445,9 @@ pub async fn note_set_field_from_host(
     let notes_dir = paths::notes_dir_for_host_io(host, io, state.active_vault_id().await)
         .await
         .map_err(|e| {
-            tracing::error!(
-                stage = "notes_dir",
-                error_kind = "Io",
-                "note_set_field notes_dir resolution failed"
-            );
-            NoteSetFieldError::Io {
-                io_error_kind: from_io_error_kind(e.kind()),
-            }
+            map_notes_dir_io(e, "note_set_field", |io_error_kind| NoteSetFieldError::Io {
+                io_error_kind,
+            })
         })?;
     let outcome = note_set_field_with_dir(
         notes_dir,
@@ -1980,27 +1973,13 @@ pub async fn note_write_batch_transactional_from_host(
     // always in it), so the early return above never covered it.
     let notes_dir = paths::notes_dir_for_host_io(host, io, state.active_vault_id().await)
         .await
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotADirectory | std::io::ErrorKind::AlreadyExists => {
-                tracing::error!(
-                    stage = "notes_dir",
-                    error_kind = "NotesDirNotADirectory",
-                    "note_write_batch notes_dir resolution conflicted with a non-dir entry"
-                );
-                NoteBatchError::NotesDirNotADirectory
-            }
-            other => {
-                let io_kind = from_io_error_kind(other);
-                tracing::error!(
-                    stage = "notes_dir",
-                    error_kind = "Io",
-                    io_failure_kind = ?io_kind,
-                    "note_write_batch notes_dir resolution failed"
-                );
-                NoteBatchError::Io {
-                    io_error_kind: io_kind,
-                }
-            }
+        .map_err(|e| {
+            map_notes_dir_error(
+                e,
+                "note_write_batch",
+                NoteBatchError::NotesDirNotADirectory,
+                |io_error_kind| NoteBatchError::Io { io_error_kind },
+            )
         })?;
 
     note_write_batch_with_dir(
@@ -2403,29 +2382,12 @@ pub async fn note_delete_from_host(
     let notes_dir = paths::notes_dir_for_host_io(host, io, state.active_vault_id().await)
         .await
         .map_err(|e| {
-            let kind = e.kind();
-            match kind {
-                std::io::ErrorKind::NotADirectory | std::io::ErrorKind::AlreadyExists => {
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "NotesDirNotADirectory",
-                        "note_delete notes_dir resolution conflicted with a non-dir entry"
-                    );
-                    NoteDeleteError::NotesDirNotADirectory
-                }
-                other => {
-                    let io_kind = from_io_error_kind(other);
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "Io",
-                        io_failure_kind = ?io_kind,
-                        "note_delete notes_dir resolution failed"
-                    );
-                    NoteDeleteError::Io {
-                        io_error_kind: io_kind,
-                    }
-                }
-            }
+            map_notes_dir_error(
+                e,
+                "note_delete",
+                NoteDeleteError::NotesDirNotADirectory,
+                |io_error_kind| NoteDeleteError::Io { io_error_kind },
+            )
         })?;
     // MYND-29 Task 4: drop the deleted note from the live index after a
     // successful delete.
@@ -2793,29 +2755,12 @@ pub async fn note_list_from_host(
     let notes_dir = paths::notes_dir_for_host_io(host, io, state.active_vault_id().await)
         .await
         .map_err(|e| {
-            let kind = e.kind();
-            match kind {
-                std::io::ErrorKind::NotADirectory | std::io::ErrorKind::AlreadyExists => {
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "NotesDirNotADirectory",
-                        "note_list notes_dir resolution conflicted with a non-dir entry"
-                    );
-                    NoteListError::NotesDirNotADirectory
-                }
-                other => {
-                    let io_kind = from_io_error_kind(other);
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "Io",
-                        io_failure_kind = ?io_kind,
-                        "note_list notes_dir resolution failed"
-                    );
-                    NoteListError::Io {
-                        io_error_kind: io_kind,
-                    }
-                }
-            }
+            map_notes_dir_error(
+                e,
+                "note_list",
+                NoteListError::NotesDirNotADirectory,
+                |io_error_kind| NoteListError::Io { io_error_kind },
+            )
         })?;
     note_list_with_dir(notes_dir, state, io, host).await
 }
@@ -3014,29 +2959,12 @@ pub async fn note_titles_batch_from_host(
     let notes_dir = paths::notes_dir_for_host_io(host, io, state.active_vault_id().await)
         .await
         .map_err(|e| {
-            let kind = e.kind();
-            match kind {
-                std::io::ErrorKind::NotADirectory | std::io::ErrorKind::AlreadyExists => {
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "NotesDirNotADirectory",
-                        "note_titles_batch notes_dir resolution conflicted with a non-dir entry"
-                    );
-                    NoteTitleBatchError::NotesDirNotADirectory
-                }
-                other => {
-                    let io_kind = from_io_error_kind(other);
-                    tracing::error!(
-                        stage = "notes_dir",
-                        error_kind = "Io",
-                        io_failure_kind = ?io_kind,
-                        "note_titles_batch notes_dir resolution failed"
-                    );
-                    NoteTitleBatchError::Io {
-                        io_error_kind: io_kind,
-                    }
-                }
-            }
+            map_notes_dir_error(
+                e,
+                "note_titles_batch",
+                NoteTitleBatchError::NotesDirNotADirectory,
+                |io_error_kind| NoteTitleBatchError::Io { io_error_kind },
+            )
         })?;
     note_titles_batch_with_dir(notes_dir, state, ids, io, host).await
 }
