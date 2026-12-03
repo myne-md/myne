@@ -747,7 +747,11 @@ export function transition(prev: Stage, action: Action): Stage {
  */
 export type BackStack = readonly Stage[];
 
-/** Depth cap. Reached only by cycling picker → unlock → recover → cancel. */
+/**
+ * Depth cap. No cycle the UI can drive reaches it: `recover.cancel` pops what
+ * `unlock.start-recovery` pushed, so picker → unlock → recover → cancel is a net
+ * zero. It stays as the bound against a push loop nobody has written yet.
+ */
 export const BACK_STACK_LIMIT = 8;
 
 /**
@@ -774,6 +778,22 @@ const BACK_PUSHING_ACTIONS: ReadonlySet<Action["type"]> = new Set<Action["type"]
 ]);
 
 /**
+ * Actions that move the UI one screen BACKWARD — each the inverse of one
+ * `BACK_PUSHING_ACTIONS` entry, so each undoes one recorded step:
+ * `unlock.back-to-picker` inverts `picker.select-vault`, and `recover.cancel`
+ * inverts `unlock.start-recovery` / `unlock.resume-recovery`.
+ *
+ * Named rather than detected structurally ("landed on a stage the stack already
+ * names") because inverse-ness is a property of the ACTION, not of where it
+ * lands. If a committing action ever landed on a stage the stack still named, a
+ * structural pop would silently eat a recorded step.
+ */
+const BACK_POPPING_ACTIONS: ReadonlySet<Action["type"]> = new Set<Action["type"]>([
+  "unlock.back-to-picker",
+  "recover.cancel",
+]);
+
+/**
  * Stages with nothing behind them: Back there finishes the activity, which is
  * Android's own behaviour. `editor` is the unlocked client's home (the notes
  * list), and `welcome` is the first-run home of a device with no vault.
@@ -785,6 +805,15 @@ export function isBackRoot(stage: Stage): boolean {
 /**
  * The stack after a move from `prev` to `next` on `action`. Pure: the caller owns
  * the state and passes the value it holds.
+ *
+ * Three moves, in this order: a forward move PUSHES `prev`; a backward move POPS
+ * the entry for the stage it returned to (without that, `recover.cancel` left
+ * `unlock` on the stack and the next Back press re-entered the screen already on
+ * screen, which reads as a dead button); anything else leaves the stack alone.
+ *
+ * The pop is gated on the entry NAMING that stage rather than equalling it:
+ * `recover.cancel` carries the vault id it returns to and the recorded entry may
+ * carry none, and they are the same screen either way.
  */
 export function recordBackStep(
   stack: BackStack,
@@ -794,6 +823,10 @@ export function recordBackStep(
 ): BackStack {
   if (isBackRoot(next)) return [];
   if (prev.name === next.name) return stack;
+  if (BACK_POPPING_ACTIONS.has(action.type)) {
+    const last = stack.length - 1;
+    if (last >= 0 && stack[last].name === next.name) return stack.slice(0, last);
+  }
   if (!BACK_PUSHING_ACTIONS.has(action.type)) return stack;
   return [...stack, prev].slice(-BACK_STACK_LIMIT);
 }

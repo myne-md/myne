@@ -20,6 +20,10 @@
 // # The invariants pinned here
 //
 // - A forward move records the stage it left; a Back press is the inverse.
+// - A REVERSE move (`recover.cancel`, `unlock.back-to-picker`) pops the entry for
+//   the stage it returns to. Without that the stage the user just came back to
+//   sits on the stack, so the next Back press "returns" to the screen already on
+//   top and reads as a dead button.
 // - A COMMIT records nothing. `create-vault.commit-success` lands on `unlock`,
 //   and Back from there must reach the picker (or first-run) the flow was entered
 //   from, not the half-filled form the vault was just created from.
@@ -84,6 +88,54 @@ describe("the in-app back stack", () => {
     });
     expect(landed).toEqual([picker]);
     expect(popBackStep(landed)!.stage).toEqual(picker);
+  });
+
+  it("pops the step a reverse move undoes, so the next Back is not a dead press", () => {
+    // picker → unlock → recover: two forward moves, two recorded steps.
+    const atUnlock = step([], picker, unlock("v1"), { type: "picker.select-vault", vaultId: "v1" });
+    expect(atUnlock).toEqual([picker]); // a forward move pushes exactly once
+    const atRecover = step(atUnlock, unlock("v1"), recover, { type: "unlock.start-recovery" });
+    expect(atRecover).toEqual([picker, unlock("v1")]);
+
+    // Cancel is `unlock.start-recovery`'s inverse, so it consumes the step that
+    // move recorded. Hand-written rather than derived, in the shape
+    // `transition(recover, recover.cancel)` returns: the recorded entry carries
+    // `fromPicker: true` and this one does not, so the two are NOT structurally
+    // equal — the pop is gated on the stage NAME, as the re-entry guard is.
+    const cancelledUnlock: Stage = { name: "unlock", initialStatus: { kind: "Exists" }, vaultId: "v1" };
+    const afterCancel = step(atRecover, recover, cancelledUnlock, {
+      type: "recover.cancel",
+      vaultId: "v1",
+    });
+    // The defect: this used to stay `[picker, unlock("v1")]`, leaving the stage
+    // recover.cancel returned to on the stack.
+    expect(afterCancel).toEqual([picker]);
+
+    // Back after recover.cancel reaches the stage BEFORE it, not the same one.
+    const back = popBackStep(afterCancel);
+    expect(back).not.toBeNull();
+    expect(back!.stage).toEqual(picker);
+    expect(back!.stage.name).not.toBe("unlock");
+    expect(back!.stack).toEqual([]);
+  });
+
+  it("pops the picker a back-to-picker chevron returned to", () => {
+    const atUnlock = step([], picker, unlock("v1"), { type: "picker.select-vault", vaultId: "v1" });
+    // `unlock.back-to-picker` inverts `picker.select-vault`, so Back at the picker
+    // must finish the activity rather than pop the picker onto itself.
+    const backAtPicker = step(atUnlock, unlock("v1"), picker, { type: "unlock.back-to-picker" });
+    expect(backAtPicker).toEqual([]);
+    expect(popBackStep(backAtPicker)).toBeNull();
+  });
+
+  it("pops nothing when a reverse move lands on a stage no entry names", () => {
+    // Boot routed straight into `recover` (a `Recovering` slot), so nothing ever
+    // recorded the unlock the cancel returns to. A reverse move must neither
+    // invent nor consume an entry in that case.
+    expect(step([], recover, unlock("v1"), { type: "recover.cancel", vaultId: "v1" })).toEqual([]);
+    expect(step([picker], recover, unlock("v1"), { type: "recover.cancel", vaultId: "v1" })).toEqual([
+      picker,
+    ]);
   });
 
   it("leaves the stack alone for a verdict the shell dispatches, so the wait cannot re-arm itself", () => {
