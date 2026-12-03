@@ -25,6 +25,8 @@ housekeeping one.
 | `stories/` (the story catalogue, a separate Vite target) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
 | `locales/` (i18n catalogues) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
 | `scripts/`, `tests/`, `e2e/`, `e2e-web/` (repo guards, specs, the E2E lanes) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
+| `qa/` (the agent pre-walk lane: scope, runner, report, prompt) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
+| `qa/harness/` (Android and desktop screenshot and typing drivers vendored from `myne-md/mobile-agent-testers`) | **MIT** | [`qa/harness/LICENSE`](qa/harness/LICENSE) |
 | `packaging/` (Arch PKGBUILDs and the `.desktop` entry) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
 | `docs/` (specifications, threat model, glossary, bundle-hash record) | **CC-BY-4.0** | [`docs/LICENSE`](docs/LICENSE) |
 | `README.md` and prose documentation outside `docs/` | **CC-BY-4.0** | [`LICENSE-CONTENT`](LICENSE-CONTENT) |
