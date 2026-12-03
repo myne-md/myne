@@ -17,47 +17,39 @@
 //! `E0433` naming a path that is correctly gated out, while every native gate stays
 //! green (`core/AGENTS.md`). So nothing here touches a session, a host or the person
 //! plane: `protocol`, `VaultIo`, the store, and `vault.meta` as bytes.
+//!
+//! **Each function below is a NAME plus a ROLE** over the shared handshake in
+//! [`crate::plugins::group_tier`]; "which subkey, and why" is what stays here.
+//! `resolve_bindings_and_meta_from_group_key` is this family's one addition, because
+//! the attribution partition verifies a row's signature against the roster envelope
+//! from the SAME read that produced the key and the epoch.
 
 use super::error::DeviceBindingError;
-use super::store::DeviceBindingKey;
+use crate::plugins::group_tier::{
+    derive_group_tier, read_verified_bytes, resolve_group_tier, sync_id_for_group, GroupTierError,
+};
 use crate::vault_io::VaultIo;
 use protocol::aead::AEAD_KEY_LEN;
-use protocol::{GroupKey, GroupRole};
+use protocol::GroupRole;
 use std::path::Path;
-use zeroize::Zeroizing;
 
-/// The derived key and the two bindings a seal needs, resolved from a group-held
-/// session and `vault.meta`.
-///
-/// The KEK is a GROUP-tier role because every member reads the binding map and only
-/// members read any of it: a binding says which person a device acts for, which is
-/// exactly the roster-adjacent fact a non-member must not learn. The epoch rides the
-/// AAD, so a blob sealed in a retired epoch fails the AEAD rather than being read under
-/// a key that no longer applies.
-pub struct ResolvedBindings {
-    /// `derive_group_subkey_v0_2(group_key, GroupRole::DeviceBindingKey)`.
-    pub key: Zeroizing<[u8; AEAD_KEY_LEN]>,
-    /// The vault's `account_number_hash`, from `vault.meta`.
-    pub account_number_hash: [u8; 16],
-    /// The vault's live group-key epoch.
-    pub group_key_epoch: u64,
-}
+/// The derived key and the two bindings a seal needs — the shared
+/// [`crate::plugins::group_tier::ResolvedGroupTier`] under this family's name. The KEK
+/// is a GROUP-tier role because every member reads the binding map and only members
+/// read any of it: a binding says which person a device acts for.
+pub type ResolvedBindings = crate::plugins::group_tier::ResolvedGroupTier;
 
-impl ResolvedBindings {
-    /// The borrow the store's entry points take.
-    pub fn borrow(&self) -> DeviceBindingKey<'_> {
-        DeviceBindingKey {
-            key: &self.key,
-            account_number_hash: &self.account_number_hash,
-            group_key_epoch: self.group_key_epoch,
-        }
+fn tier_error(e: GroupTierError) -> DeviceBindingError {
+    match e {
+        GroupTierError::Io(io_error_kind) => DeviceBindingError::Io { io_error_kind },
+        GroupTierError::NotASharedVault => DeviceBindingError::NotASharedVault,
     }
 }
 
 /// The family's KEK and its two bindings, for a caller that ALREADY holds the epoch
 /// and the account hash.
 ///
-/// `resolve_bindings_from_group_key` is the reader that parses `vault.meta` when the
+/// [`resolve_bindings_from_group_key`] is the reader that parses `vault.meta` when the
 /// caller does not have the pair yet; a caller that has just parsed the meta for
 /// another purpose must use this one rather than read the file a second time, because
 /// the two reads could observe different bytes.
@@ -66,23 +58,23 @@ pub fn bindings_key_for_group(
     account_number_hash: [u8; 16],
     group_key_epoch: u64,
 ) -> ResolvedBindings {
-    let key =
-        protocol::derive_group_subkey_v0_2(&GroupKey::new(*group_key), GroupRole::DeviceBindingKey);
-    ResolvedBindings {
-        key,
+    derive_group_tier(
+        group_key,
         account_number_hash,
         group_key_epoch,
-    }
+        GroupRole::DeviceBindingKey,
+    )
 }
 
 /// Resolve the family's keyspace from the raw group key and `vault.meta`. The meta is
 /// read ONCE, so the account hash and the epoch cannot come from two different files.
 ///
-/// A `vault.meta` with no B2B tail is [`DeviceBindingError::NotASharedVault`]: this family
-/// does not exist in a pre-B2B vault, where there is no `group_key` a member could read a
-/// member-writable binding map with, and no members to bind a device to. A caller holding
-/// only the owner root answers that before it gets here. `NTV6` and `NTV7` both carry the
-/// tail this family is sealed under (see the `_and_meta_` arm below).
+/// A `vault.meta` with no B2B tail is [`DeviceBindingError::NotASharedVault`]: this
+/// family does not exist in a pre-B2B vault, where there is no `group_key` a member
+/// could read a member-writable binding map with, and no members to bind a device to. A
+/// caller holding only the owner root answers that before it gets here. `NTV6` and
+/// `NTV7` both carry the tail this family is sealed under (see the
+/// `_and_meta_from_group_key` arm below).
 pub async fn resolve_bindings_from_group_key(
     io: &dyn VaultIo,
     group_key: &[u8; AEAD_KEY_LEN],
@@ -97,32 +89,26 @@ pub async fn resolve_bindings_from_group_key(
 
 /// The same resolution, and the parsed `vault.meta` with it.
 ///
-/// A caller that needs the signed roster envelope as well (the attribution partition reads
-/// it to verify a row's signature) must use THIS one rather than read the file a second
-/// time: two reads of `vault.meta` can observe different bytes, which is the rule
-/// [`bindings_key_for_group`] already states for the key and the epoch. One read, one
-/// account hash, one epoch, one envelope.
+/// A caller that needs the signed roster envelope as well (the attribution partition
+/// reads it to verify a row's signature) must use THIS one rather than read the file a
+/// second time: two reads of `vault.meta` can observe different bytes, which is the
+/// rule [`bindings_key_for_group`] already states for the key and the epoch. One read,
+/// one account hash, one epoch, one envelope.
 ///
-/// **Both tail generations are read, through `parse_b2b_tail_any`.** `NTV7` carries the
-/// `NTV6` tail byte for byte (`PersonWrappedVaultMeta::as_ntv6_tail`), so a person-born
-/// vault has exactly the tier this map is sealed under; parsing only `NTV6` made the
-/// family answer `NotASharedVault` on one. The signed roster envelope returned here is
-/// the same bytes on both, which is what lets the attribution partition verify a row's
+/// **Both tail generations are read.** `NTV7` carries the `NTV6` tail byte for byte
+/// (`PersonWrappedVaultMeta::as_ntv6_tail`), so a person-born vault has exactly the
+/// tier this map is sealed under; parsing only `NTV6` made the family answer
+/// `NotASharedVault` on one. The signed roster envelope returned here is the same
+/// bytes on both, which is what lets the attribution partition verify a row's
 /// signature without a second read.
 pub async fn resolve_bindings_and_meta_from_group_key(
     io: &dyn VaultIo,
     group_key: &[u8; AEAD_KEY_LEN],
     vault_dir: &Path,
 ) -> Result<(ResolvedBindings, protocol::B2bVaultMeta), DeviceBindingError> {
-    let bytes = io
-        .read(&vault_dir.join("vault.meta"))
+    resolve_group_tier(io, group_key, vault_dir, GroupRole::DeviceBindingKey)
         .await
-        .map_err(|io_error_kind| DeviceBindingError::Io { io_error_kind })?;
-    let b2b =
-        protocol::parse_b2b_tail_any(&bytes).map_err(|_| DeviceBindingError::NotASharedVault)?;
-    let resolved =
-        bindings_key_for_group(group_key, b2b.base.account_number_hash, b2b.group_key_epoch);
-    Ok((resolved, b2b))
+        .map_err(tier_error)
 }
 
 /// The family's reserved 16-byte sync-plane blob-id:
@@ -152,13 +138,7 @@ pub async fn resolve_bindings_and_meta_from_group_key(
 /// truncated KEY derivation would instead leak key material to the sync plane
 /// (`shared_sync_id`'s own rule).
 pub fn bindings_sync_id(group_key: &[u8; AEAD_KEY_LEN]) -> [u8; 16] {
-    let sub = protocol::derive_group_subkey_v0_2(
-        &GroupKey::new(*group_key),
-        GroupRole::DeviceBindingSyncId,
-    );
-    let mut id = [0u8; 16];
-    id.copy_from_slice(&sub[..16]);
-    id
+    sync_id_for_group(group_key, GroupRole::DeviceBindingSyncId)
 }
 
 /// The newest LOCAL copy of the store that DECODES, raw bytes. `None` when the file is
@@ -172,13 +152,9 @@ pub fn bindings_sync_id(group_key: &[u8; AEAD_KEY_LEN]) -> [u8; 16] {
 pub async fn read_verified_bindings_bytes(
     io: &dyn VaultIo,
     vault_dir: &Path,
-    key: &DeviceBindingKey<'_>,
+    key: &super::store::DeviceBindingKey<'_>,
 ) -> Option<Vec<u8>> {
-    let candidates = io
-        .read_candidates(&vault_dir.join(super::DEVICE_BINDINGS_FILE))
-        .await
-        .ok()?;
-    candidates.into_iter().find(|bytes| {
+    read_verified_bytes(io, vault_dir, super::DEVICE_BINDINGS_FILE, |bytes| {
         protocol::decode_device_binding_blob(
             key.key,
             key.account_number_hash,
@@ -187,11 +163,13 @@ pub async fn read_verified_bindings_bytes(
         )
         .is_ok()
     })
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::GroupKey;
 
     const GROUP: [u8; AEAD_KEY_LEN] = [0x91; AEAD_KEY_LEN];
 

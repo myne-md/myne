@@ -34,6 +34,7 @@
 //! disk path.
 
 use crate::canonical_json::push_json_string as push_string;
+use crate::json_tree::{find, JsonError, JsonParser, JsonValue};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
@@ -170,11 +171,9 @@ pub fn canonical_encode_paired_extensions(records: &[PairedExtension]) -> Vec<u8
 
 // ---- canonical JSON decoder -------------------------------------------------
 
-/// Maximum JSON nesting depth accepted on decode. The input is
-/// AEAD-authenticated and bounded by the 64 KiB `MYP1` cap; a depth guard is
-/// cheap defense-in-depth against a pathologically-nested blob. A
-/// `paired_extensions` array is exactly two levels deep (array → record object),
-/// so this is generous.
+/// Maximum JSON nesting depth accepted for THIS payload: 8. The shared reader's
+/// default is 64, and a `paired_extensions` array is exactly two levels deep, so this
+/// family keeps the tighter bound it has always had rather than the looser default.
 const MAX_JSON_DEPTH: usize = 8;
 
 /// Parse a canonical JSON ARRAY of paired-extension records starting at
@@ -182,10 +181,13 @@ const MAX_JSON_DEPTH: usize = 8;
 /// consumed (so the embedding `vault.prefs` codec can advance its cursor past
 /// the array). Unknown record keys are ignored (forward-compat); a record
 /// missing a required field, or a non-array top level, rejects.
+///
+/// The reader is [`crate::json_tree`]'s, in its forward-compat NUMBER MODE, so an
+/// unknown future field may carry any `u64` (a leading `-` is parsed past).
 pub fn parse_paired_extensions_array(
     bytes: &[u8],
 ) -> Result<(Vec<PairedExtension>, usize), PairedExtensionParseError> {
-    let mut p = JsonParser::new(bytes);
+    let mut p = JsonParser::new_magnitude_numbers(bytes).with_max_depth(MAX_JSON_DEPTH);
     let v = p.parse_value()?;
     let arr = match v {
         JsonValue::Array(a) => a,
@@ -195,237 +197,17 @@ pub fn parse_paired_extensions_array(
     for e in &arr {
         records.push(record_from_json(e)?);
     }
-    Ok((records, p.i))
+    Ok((records, p.consumed()))
 }
 
-/// A minimal, dependency-free JSON value tree — only what the `PairedExtension`
-/// schema needs (the same posture as [`crate::saved_view`]'s parser, kept
-/// independent so the two codecs cannot silently diverge).
-enum JsonValue {
-    Bool(bool),
-    Int(u64),
-    Str(String),
-    Array(Vec<JsonValue>),
-    Object(Vec<(String, JsonValue)>),
-    Null,
-}
-
-struct JsonParser<'a> {
-    b: &'a [u8],
-    i: usize,
-    depth: usize,
-}
-
-impl<'a> JsonParser<'a> {
-    fn new(b: &'a [u8]) -> Self {
-        Self { b, i: 0, depth: 0 }
-    }
-
-    fn skip_ws(&mut self) {
-        while matches!(self.b.get(self.i), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-            self.i += 1;
+/// The reader's two failure facts, in this codec's closed vocabulary.
+impl From<JsonError> for PairedExtensionParseError {
+    fn from(e: JsonError) -> Self {
+        match e {
+            JsonError::Malformed => PairedExtensionParseError::Malformed,
+            JsonError::WrongType => PairedExtensionParseError::WrongType,
         }
     }
-
-    fn parse_value(&mut self) -> Result<JsonValue, PairedExtensionParseError> {
-        self.skip_ws();
-        match self.b.get(self.i) {
-            Some(b'{') => self.parse_object(),
-            Some(b'[') => self.parse_array(),
-            Some(b'"') => Ok(JsonValue::Str(self.parse_string()?)),
-            Some(b't') | Some(b'f') => self.parse_bool(),
-            Some(b'n') => self.parse_null(),
-            Some(b'-') | Some(b'0'..=b'9') => self.parse_number(),
-            _ => Err(PairedExtensionParseError::Malformed),
-        }
-    }
-
-    fn enter(&mut self) -> Result<(), PairedExtensionParseError> {
-        self.depth += 1;
-        if self.depth > MAX_JSON_DEPTH {
-            return Err(PairedExtensionParseError::Malformed);
-        }
-        Ok(())
-    }
-
-    fn parse_object(&mut self) -> Result<JsonValue, PairedExtensionParseError> {
-        self.enter()?;
-        self.i += 1; // consume '{'
-        let mut out: Vec<(String, JsonValue)> = Vec::new();
-        self.skip_ws();
-        if self.b.get(self.i) == Some(&b'}') {
-            self.i += 1;
-            self.depth -= 1;
-            return Ok(JsonValue::Object(out));
-        }
-        loop {
-            self.skip_ws();
-            if self.b.get(self.i) != Some(&b'"') {
-                return Err(PairedExtensionParseError::Malformed);
-            }
-            let key = self.parse_string()?;
-            self.skip_ws();
-            if self.b.get(self.i) != Some(&b':') {
-                return Err(PairedExtensionParseError::Malformed);
-            }
-            self.i += 1;
-            let val = self.parse_value()?;
-            out.push((key, val));
-            self.skip_ws();
-            match self.b.get(self.i) {
-                Some(&b',') => self.i += 1,
-                Some(&b'}') => {
-                    self.i += 1;
-                    break;
-                }
-                _ => return Err(PairedExtensionParseError::Malformed),
-            }
-        }
-        self.depth -= 1;
-        Ok(JsonValue::Object(out))
-    }
-
-    fn parse_array(&mut self) -> Result<JsonValue, PairedExtensionParseError> {
-        self.enter()?;
-        self.i += 1; // consume '['
-        let mut out: Vec<JsonValue> = Vec::new();
-        self.skip_ws();
-        if self.b.get(self.i) == Some(&b']') {
-            self.i += 1;
-            self.depth -= 1;
-            return Ok(JsonValue::Array(out));
-        }
-        loop {
-            let val = self.parse_value()?;
-            out.push(val);
-            self.skip_ws();
-            match self.b.get(self.i) {
-                Some(&b',') => self.i += 1,
-                Some(&b']') => {
-                    self.i += 1;
-                    break;
-                }
-                _ => return Err(PairedExtensionParseError::Malformed),
-            }
-        }
-        self.depth -= 1;
-        Ok(JsonValue::Array(out))
-    }
-
-    fn parse_string(&mut self) -> Result<String, PairedExtensionParseError> {
-        self.i += 1; // consume opening '"'
-        let mut buf: Vec<u8> = Vec::new();
-        loop {
-            let c = *self
-                .b
-                .get(self.i)
-                .ok_or(PairedExtensionParseError::Malformed)?;
-            self.i += 1;
-            match c {
-                b'"' => break,
-                b'\\' => {
-                    let e = *self
-                        .b
-                        .get(self.i)
-                        .ok_or(PairedExtensionParseError::Malformed)?;
-                    self.i += 1;
-                    match e {
-                        b'"' => buf.push(b'"'),
-                        b'\\' => buf.push(b'\\'),
-                        b'/' => buf.push(b'/'),
-                        b'b' => buf.push(0x08),
-                        b'f' => buf.push(0x0c),
-                        b'n' => buf.push(b'\n'),
-                        b'r' => buf.push(b'\r'),
-                        b't' => buf.push(b'\t'),
-                        b'u' => {
-                            let cp = self.parse_hex4()?;
-                            let ch = char::from_u32(cp as u32)
-                                .ok_or(PairedExtensionParseError::Malformed)?;
-                            let mut tmp = [0u8; 4];
-                            buf.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
-                        }
-                        _ => return Err(PairedExtensionParseError::Malformed),
-                    }
-                }
-                _ => buf.push(c),
-            }
-        }
-        String::from_utf8(buf).map_err(|_| PairedExtensionParseError::Malformed)
-    }
-
-    fn parse_hex4(&mut self) -> Result<u16, PairedExtensionParseError> {
-        let mut v: u16 = 0;
-        for _ in 0..4 {
-            let c = *self
-                .b
-                .get(self.i)
-                .ok_or(PairedExtensionParseError::Malformed)?;
-            self.i += 1;
-            let d = match c {
-                b'0'..=b'9' => c - b'0',
-                b'a'..=b'f' => c - b'a' + 10,
-                b'A'..=b'F' => c - b'A' + 10,
-                _ => return Err(PairedExtensionParseError::Malformed),
-            };
-            v = v * 16 + d as u16;
-        }
-        Ok(v)
-    }
-
-    fn parse_number(&mut self) -> Result<JsonValue, PairedExtensionParseError> {
-        // A leading `-` is parsed-past for forward-compat (an unknown future
-        // field could be negative) but its sign is not retained — the only
-        // consumed int field (`paired_at`) is an unsigned Unix timestamp.
-        if self.b.get(self.i) == Some(&b'-') {
-            self.i += 1;
-        }
-        let digit_start = self.i;
-        let mut val: u64 = 0;
-        while let Some(&c) = self.b.get(self.i) {
-            if !c.is_ascii_digit() {
-                break;
-            }
-            val = val
-                .checked_mul(10)
-                .and_then(|v| v.checked_add((c - b'0') as u64))
-                .ok_or(PairedExtensionParseError::Malformed)?;
-            self.i += 1;
-        }
-        if self.i == digit_start {
-            return Err(PairedExtensionParseError::Malformed);
-        }
-        // Float ban (§ 9.5.2): a fractional / exponent marker rejects.
-        if matches!(self.b.get(self.i), Some(b'.') | Some(b'e') | Some(b'E')) {
-            return Err(PairedExtensionParseError::Malformed);
-        }
-        Ok(JsonValue::Int(val))
-    }
-
-    fn parse_bool(&mut self) -> Result<JsonValue, PairedExtensionParseError> {
-        if self.b[self.i..].starts_with(b"true") {
-            self.i += 4;
-            Ok(JsonValue::Bool(true))
-        } else if self.b[self.i..].starts_with(b"false") {
-            self.i += 5;
-            Ok(JsonValue::Bool(false))
-        } else {
-            Err(PairedExtensionParseError::Malformed)
-        }
-    }
-
-    fn parse_null(&mut self) -> Result<JsonValue, PairedExtensionParseError> {
-        if self.b[self.i..].starts_with(b"null") {
-            self.i += 4;
-            Ok(JsonValue::Null)
-        } else {
-            Err(PairedExtensionParseError::Malformed)
-        }
-    }
-}
-
-fn find<'a>(obj: &'a [(String, JsonValue)], key: &str) -> Option<&'a JsonValue> {
-    obj.iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
 
 fn as_object(v: &JsonValue) -> Result<&[(String, JsonValue)], PairedExtensionParseError> {
@@ -453,12 +235,16 @@ fn req_bool(obj: &[(String, JsonValue)], key: &str) -> Result<bool, PairedExtens
 
 /// An OPTIONAL `u64` field: `None` when absent (additive forward-compat),
 /// `WrongType` when present but not an integer.
+///
+/// The magnitude, not the sign: a `-` before the digits is parsed past by the
+/// forward-compat number mode, which is what this family has always done for a field
+/// it only passes along.
 fn opt_u64(
     obj: &[(String, JsonValue)],
     key: &str,
 ) -> Result<Option<u64>, PairedExtensionParseError> {
     match find(obj, key) {
-        Some(JsonValue::Int(n)) => Ok(Some(*n)),
+        Some(JsonValue::Number(n)) => Ok(Some(n.magnitude_u64())),
         Some(_) => Err(PairedExtensionParseError::WrongType),
         None => Ok(None),
     }

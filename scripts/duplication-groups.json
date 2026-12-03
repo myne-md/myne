@@ -2,6 +2,13 @@
   "clones": {
     "verdicts": [
       {
+        "id": "core/src/plugins/device_binding/sync.rs + core/src/plugins/member_names/sync.rs",
+        "lines": 41,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "The SHARED half is already extracted: the derivation, the one `vault.meta` read, the sync-id truncation and the torn-slot reader are `core/src/plugins/group_tier.rs`, called by both families. What is left is one-line wrappers (`bindings_key_for_group`/`names_key_for_group`, `bindings_sync_id`/`names_sync_id`, the two byte readers) whose ONLY difference is the `GroupRole` token, plus a per-family resolver name. The skeleton normaliser replaces that token, so it reports these as copies of each other; keeping the role spelled at each family's call site is the point, because a role folded behind a parameter is a family that can be derived with the sibling's subkey by a one-token edit. Their doc comments, which carry the rotation and reclaim reasoning, differ and are not part of the match."
+      },
+      {
         "id": "core/src/plugins/agent/run_loop.rs #5",
         "lines": 21,
         "copies": 3,
@@ -848,8 +855,6 @@
       "core/src/plugins/device_binding/store.rs + core/src/plugins/member_names/store.rs #1",
       "core/src/plugins/device_binding/store.rs + core/src/plugins/member_names/store.rs #2",
       "core/src/plugins/device_binding/store.rs + protocol/src/device_binding_blob.rs + protocol/src/member_names_blob.rs",
-      "core/src/plugins/device_binding/sync.rs + core/src/plugins/member_names/sync.rs #1",
-      "core/src/plugins/device_binding/sync.rs + core/src/plugins/member_names/sync.rs #2",
       "core/src/plugins/graph_layout/commands.rs + core/src/plugins/workspace/commands.rs #1",
       "core/src/plugins/graph_layout/commands.rs + core/src/plugins/workspace/commands.rs #2",
       "core/src/plugins/graph_layout/error.rs + core/src/plugins/workspace/error.rs",
@@ -1050,7 +1055,6 @@
       "protocol/src/device_key.rs + protocol/src/person_key.rs",
       "protocol/src/kdf.rs #1",
       "protocol/src/kdf.rs #2",
-      "protocol/src/paired_extension.rs + protocol/src/saved_view.rs",
       "protocol/src/subkey.rs",
       "protocol/src/vault_head.rs #1",
       "protocol/src/vault_head.rs #2",

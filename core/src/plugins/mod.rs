@@ -49,6 +49,11 @@ pub mod device_binding;
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
 pub mod export;
 pub mod graph_layout;
+/// The group-tier keyspace handshake the member-writable singleton families share
+/// (`vault.device-bindings`, `vault.member-names`): one derivation, one `vault.meta`
+/// read, one discriminator truncation, one torn-slot rule. Ungated, because the sync
+/// orchestrator that calls in compiles for `wasm32`.
+pub mod group_tier;
 /// The live co-editing session core (epic live-collab, `collab-editor-bridge`).
 pub mod live;
 /// The external MCP connection's host-side policy (external-mcp-connection,

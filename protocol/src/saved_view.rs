@@ -57,11 +57,12 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use unicode_normalization::UnicodeNormalization;
 
-/// Maximum `filters` AST / JSON nesting depth accepted on decode. The input
-/// is AEAD-authenticated and bounded by the 64 KiB `MYP1` cap, but a depth
-/// guard is cheap defense-in-depth against a pathologically-nested blob
-/// exhausting the recursive parser's stack. No real view nests this deep.
-pub(crate) const MAX_JSON_DEPTH: usize = 64;
+// The reader, its tree and its depth bound are shared: `crate::json_tree`. The
+// `MAX_JSON_DEPTH` this module's `filters` walk uses is that one bound, re-exported
+// so the two are visibly the same number rather than two constants that happen to
+// agree — a `filters` tree can never be deeper than the JSON tree that carries it.
+pub(crate) use crate::json_tree::MAX_JSON_DEPTH;
+use crate::json_tree::{find, JsonError, JsonParser, JsonValue};
 
 /// View render type. `Map` is deliberately absent — a map view needs a Maps
 /// plugin and is not representable in v1 (SYNC-5). Serialized lowercase
@@ -532,7 +533,7 @@ pub fn parse_saved_views_array(
     for e in &arr {
         views.push(saved_view_from_json(e)?);
     }
-    Ok((views, p.i))
+    Ok((views, p.consumed()))
 }
 
 /// Parse a `saved_views` array keeping the elements this build cannot
@@ -699,19 +700,20 @@ fn sep(out: &mut Vec<u8>, first: &mut bool) {
 }
 
 // ---- canonical JSON decoder -------------------------------------------------
+//
+// The tree, the recursive reader and the depth bound live in [`crate::json_tree`],
+// shared with `paired_extension`, `home_layout`, `color_group` and `view_manifest`:
+// escaping, brace balancing, the float ban and the trailing rule are one contract,
+// and the second copy was a second chance to accept a document the other reader
+// refuses. What stays here is what IS this codec's policy: which members a view has,
+// and which values the schema can represent.
 
 /// Decode canonical-JSON bytes (the output of [`canonical_encode_saved_view`],
 /// or a future-additive superset) into a [`SavedView`]. Unknown keys are
 /// ignored (forward-compat); a `map` view type, an unknown filter `kind`, an
 /// unknown operator, or any float is rejected. Strict on trailing bytes.
 pub fn canonical_decode_saved_view(bytes: &[u8]) -> Result<SavedView, SavedViewParseError> {
-    let mut p = JsonParser::new(bytes);
-    let v = p.parse_value()?;
-    p.skip_ws();
-    if p.i != bytes.len() {
-        return Err(SavedViewParseError::Malformed);
-    }
-    saved_view_from_json(&v)
+    saved_view_from_json(&parse_exactly_one(bytes)?)
 }
 
 /// Decode exactly one JSON value from `bytes`, refusing any non-whitespace after
@@ -721,293 +723,21 @@ pub fn canonical_decode_saved_view(bytes: &[u8]) -> Result<SavedView, SavedViewP
 pub(crate) fn parse_exactly_one(bytes: &[u8]) -> Result<JsonValue, SavedViewParseError> {
     let mut p = JsonParser::new(bytes);
     let v = p.parse_value()?;
-    p.skip_ws();
-    if p.i != bytes.len() {
-        return Err(SavedViewParseError::Malformed);
-    }
+    p.expect_end()?;
     Ok(v)
 }
 
-/// A minimal, dependency-free JSON value tree — only what the `SavedView`
-/// schema needs. Keeps the recursive AST decode out of the substring-scanning
-/// idiom (infeasible for a recursive structure) without pulling `serde_json`
-/// into the main dependency surface.
-pub(crate) enum JsonValue {
-    /// A boolean literal. `SavedView` itself has no bare-bool field (this
-    /// variant existed payload-less until `color_group.rs`'s `enabled` field
-    /// needed one — see [`as_bool`]).
-    Bool(bool),
-    Int(i64),
-    Str(String),
-    Array(Vec<JsonValue>),
-    Object(Vec<(String, JsonValue)>),
-    Null,
-}
-
-pub(crate) struct JsonParser<'a> {
-    b: &'a [u8],
-    i: usize,
-    depth: usize,
-}
-
-impl<'a> JsonParser<'a> {
-    pub(crate) fn new(b: &'a [u8]) -> Self {
-        Self { b, i: 0, depth: 0 }
-    }
-
-    /// Bytes consumed so far — the cursor position an embedding codec (a
-    /// sibling `vault.prefs`-embedded array family) advances past.
-    pub(crate) fn consumed(&self) -> usize {
-        self.i
-    }
-
-    /// Parse a top-level JSON array, returning each element's value AND its
-    /// byte span in the INPUT — what a caller needs to keep an element it
-    /// cannot decode verbatim, without a generic canonical serialiser (which
-    /// this codec does not have, and inventing one would re-write exactly the
-    /// fields the caller could not represent).
-    ///
-    /// A non-array top level reports [`SavedViewParseError::WrongType`] once the
-    /// value parses, matching [`parse_saved_views_array`]'s pinned contract
-    /// (the `saved-view` vector family pins `non-array-top-level` as
-    /// `wrong_type`), while damaged bytes still report `Malformed`.
-    pub(crate) fn parse_top_level_array_spanned(
-        &mut self,
-    ) -> Result<Vec<(JsonValue, usize, usize)>, SavedViewParseError> {
-        self.skip_ws();
-        if self.b.get(self.i) != Some(&b'[') {
-            self.parse_value()?;
-            return Err(SavedViewParseError::WrongType);
-        }
-        self.parse_array_spanned()
-    }
-
-    fn parse_array_spanned(
-        &mut self,
-    ) -> Result<Vec<(JsonValue, usize, usize)>, SavedViewParseError> {
-        self.enter()?;
-        self.i += 1; // consume '['
-        let mut out: Vec<(JsonValue, usize, usize)> = Vec::new();
-        self.skip_ws();
-        if self.b.get(self.i) == Some(&b']') {
-            self.i += 1;
-            self.depth -= 1;
-            return Ok(out);
-        }
-        loop {
-            // The span brackets the VALUE, not the separator whitespace, so a
-            // retained element re-emits without the padding a pretty-printed
-            // input carried.
-            self.skip_ws();
-            let start = self.i;
-            let val = self.parse_value()?;
-            let end = self.i;
-            out.push((val, start, end));
-            self.skip_ws();
-            match self.b.get(self.i) {
-                Some(&b',') => self.i += 1,
-                Some(&b']') => {
-                    self.i += 1;
-                    break;
-                }
-                _ => return Err(SavedViewParseError::Malformed),
-            }
-        }
-        self.depth -= 1;
-        Ok(out)
-    }
-
-    fn skip_ws(&mut self) {
-        while matches!(self.b.get(self.i), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-            self.i += 1;
-        }
-    }
-
-    pub(crate) fn parse_value(&mut self) -> Result<JsonValue, SavedViewParseError> {
-        self.skip_ws();
-        match self.b.get(self.i) {
-            Some(b'{') => self.parse_object(),
-            Some(b'[') => self.parse_array(),
-            Some(b'"') => Ok(JsonValue::Str(self.parse_string()?)),
-            Some(b't') | Some(b'f') => self.parse_bool(),
-            Some(b'n') => self.parse_null(),
-            Some(b'-') | Some(b'0'..=b'9') => self.parse_number(),
-            _ => Err(SavedViewParseError::Malformed),
-        }
-    }
-
-    fn enter(&mut self) -> Result<(), SavedViewParseError> {
-        self.depth += 1;
-        if self.depth > MAX_JSON_DEPTH {
-            return Err(SavedViewParseError::Malformed);
-        }
-        Ok(())
-    }
-
-    fn parse_object(&mut self) -> Result<JsonValue, SavedViewParseError> {
-        self.enter()?;
-        self.i += 1; // consume '{'
-        let mut out: Vec<(String, JsonValue)> = Vec::new();
-        self.skip_ws();
-        if self.b.get(self.i) == Some(&b'}') {
-            self.i += 1;
-            self.depth -= 1;
-            return Ok(JsonValue::Object(out));
-        }
-        loop {
-            self.skip_ws();
-            if self.b.get(self.i) != Some(&b'"') {
-                return Err(SavedViewParseError::Malformed);
-            }
-            let key = self.parse_string()?;
-            self.skip_ws();
-            if self.b.get(self.i) != Some(&b':') {
-                return Err(SavedViewParseError::Malformed);
-            }
-            self.i += 1;
-            let val = self.parse_value()?;
-            out.push((key, val));
-            self.skip_ws();
-            match self.b.get(self.i) {
-                Some(&b',') => self.i += 1,
-                Some(&b'}') => {
-                    self.i += 1;
-                    break;
-                }
-                _ => return Err(SavedViewParseError::Malformed),
-            }
-        }
-        self.depth -= 1;
-        Ok(JsonValue::Object(out))
-    }
-
-    fn parse_array(&mut self) -> Result<JsonValue, SavedViewParseError> {
-        self.enter()?;
-        self.i += 1; // consume '['
-        let mut out: Vec<JsonValue> = Vec::new();
-        self.skip_ws();
-        if self.b.get(self.i) == Some(&b']') {
-            self.i += 1;
-            self.depth -= 1;
-            return Ok(JsonValue::Array(out));
-        }
-        loop {
-            let val = self.parse_value()?;
-            out.push(val);
-            self.skip_ws();
-            match self.b.get(self.i) {
-                Some(&b',') => self.i += 1,
-                Some(&b']') => {
-                    self.i += 1;
-                    break;
-                }
-                _ => return Err(SavedViewParseError::Malformed),
-            }
-        }
-        self.depth -= 1;
-        Ok(JsonValue::Array(out))
-    }
-
-    fn parse_string(&mut self) -> Result<String, SavedViewParseError> {
-        self.i += 1; // consume opening '"'
-        let mut buf: Vec<u8> = Vec::new();
-        loop {
-            let c = *self.b.get(self.i).ok_or(SavedViewParseError::Malformed)?;
-            self.i += 1;
-            match c {
-                b'"' => break,
-                b'\\' => {
-                    let e = *self.b.get(self.i).ok_or(SavedViewParseError::Malformed)?;
-                    self.i += 1;
-                    match e {
-                        b'"' => buf.push(b'"'),
-                        b'\\' => buf.push(b'\\'),
-                        b'/' => buf.push(b'/'),
-                        b'b' => buf.push(0x08),
-                        b'f' => buf.push(0x0c),
-                        b'n' => buf.push(b'\n'),
-                        b'r' => buf.push(b'\r'),
-                        b't' => buf.push(b'\t'),
-                        b'u' => {
-                            let cp = self.parse_hex4()?;
-                            let ch =
-                                char::from_u32(cp as u32).ok_or(SavedViewParseError::Malformed)?;
-                            let mut tmp = [0u8; 4];
-                            buf.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
-                        }
-                        _ => return Err(SavedViewParseError::Malformed),
-                    }
-                }
-                _ => buf.push(c),
-            }
-        }
-        String::from_utf8(buf).map_err(|_| SavedViewParseError::Malformed)
-    }
-
-    fn parse_hex4(&mut self) -> Result<u16, SavedViewParseError> {
-        let mut v: u16 = 0;
-        for _ in 0..4 {
-            let c = *self.b.get(self.i).ok_or(SavedViewParseError::Malformed)?;
-            self.i += 1;
-            let d = match c {
-                b'0'..=b'9' => c - b'0',
-                b'a'..=b'f' => c - b'a' + 10,
-                b'A'..=b'F' => c - b'A' + 10,
-                _ => return Err(SavedViewParseError::Malformed),
-            };
-            v = v * 16 + d as u16;
-        }
-        Ok(v)
-    }
-
-    fn parse_number(&mut self) -> Result<JsonValue, SavedViewParseError> {
-        let start = self.i;
-        if self.b.get(self.i) == Some(&b'-') {
-            self.i += 1;
-        }
-        let digit_start = self.i;
-        while matches!(self.b.get(self.i), Some(b'0'..=b'9')) {
-            self.i += 1;
-        }
-        if self.i == digit_start {
-            return Err(SavedViewParseError::Malformed);
-        }
-        // Float ban (§ 9.5.2): a fractional / exponent marker rejects.
-        if matches!(self.b.get(self.i), Some(b'.') | Some(b'e') | Some(b'E')) {
-            return Err(SavedViewParseError::Malformed);
-        }
-        let s = core::str::from_utf8(&self.b[start..self.i])
-            .map_err(|_| SavedViewParseError::Malformed)?;
-        let n: i64 = s.parse().map_err(|_| SavedViewParseError::Malformed)?;
-        Ok(JsonValue::Int(n))
-    }
-
-    fn parse_bool(&mut self) -> Result<JsonValue, SavedViewParseError> {
-        if self.b[self.i..].starts_with(b"true") {
-            self.i += 4;
-            Ok(JsonValue::Bool(true))
-        } else if self.b[self.i..].starts_with(b"false") {
-            self.i += 5;
-            Ok(JsonValue::Bool(false))
-        } else {
-            Err(SavedViewParseError::Malformed)
-        }
-    }
-
-    fn parse_null(&mut self) -> Result<JsonValue, SavedViewParseError> {
-        if self.b[self.i..].starts_with(b"null") {
-            self.i += 4;
-            Ok(JsonValue::Null)
-        } else {
-            Err(SavedViewParseError::Malformed)
+/// The reader's two failure facts, in this codec's closed vocabulary. Written as a
+/// `From` rather than a call-site `map_err` so a reader call reads like any other
+/// fallible step.
+impl From<JsonError> for SavedViewParseError {
+    fn from(e: JsonError) -> Self {
+        match e {
+            JsonError::Malformed => SavedViewParseError::Malformed,
+            JsonError::WrongType => SavedViewParseError::WrongType,
         }
     }
 }
-
-pub(crate) fn find<'a>(obj: &'a [(String, JsonValue)], key: &str) -> Option<&'a JsonValue> {
-    obj.iter().find(|(k, _)| k == key).map(|(_, v)| v)
-}
-
 pub(crate) fn as_object(v: &JsonValue) -> Result<&[(String, JsonValue)], SavedViewParseError> {
     match v {
         JsonValue::Object(o) => Ok(o),
@@ -1053,6 +783,23 @@ pub(crate) fn opt_string(
     }
 }
 
+/// An OPTIONAL bounded-integer member: absent is `None`, a non-number or a value
+/// outside `0..=u32::MAX` is [`SavedViewParseError::WrongType`].
+///
+/// The strict reader has already refused anything outside `i64` while parsing, so
+/// the `None` arm of [`JsonNumber::as_i64`] is unreachable here; it is answered as
+/// the same `WrongType` a fractional value gets rather than assumed away.
+fn opt_u32(obj: &[(String, JsonValue)], key: &str) -> Result<Option<u32>, SavedViewParseError> {
+    match find(obj, key) {
+        Some(JsonValue::Number(n)) => match n.as_i64() {
+            Some(v) if (0..=i64::from(u32::MAX)).contains(&v) => Ok(Some(v as u32)),
+            _ => Err(SavedViewParseError::WrongType),
+        },
+        Some(_) => Err(SavedViewParseError::WrongType),
+        None => Ok(None),
+    }
+}
+
 pub(crate) fn saved_view_from_json(v: &JsonValue) -> Result<SavedView, SavedViewParseError> {
     let obj = as_object(v)?;
 
@@ -1064,11 +811,7 @@ pub(crate) fn saved_view_from_json(v: &JsonValue) -> Result<SavedView, SavedView
         _ => return Err(SavedViewParseError::Unrepresentable), // `map` et al.
     };
 
-    let card_size = match find(obj, "card_size") {
-        Some(JsonValue::Int(n)) if *n >= 0 && *n <= i64::from(u32::MAX) => Some(*n as u32),
-        Some(_) => return Err(SavedViewParseError::WrongType),
-        None => None,
-    };
+    let card_size = opt_u32(obj, "card_size")?;
 
     // `version` (view-manifests): a non-negative integer bounded by `u32`, and
     // OPTIONAL here on purpose: a view authored before the field existed must
@@ -1076,11 +819,7 @@ pub(crate) fn saved_view_from_json(v: &JsonValue) -> Result<SavedView, SavedView
     // "version required" rule lives in `crate::view_manifest`, because a stored
     // view without one is readable while a FILE without one cannot be ordered
     // against anything.
-    let version = match find(obj, "version") {
-        Some(JsonValue::Int(n)) if *n >= 0 && *n <= i64::from(u32::MAX) => Some(*n as u32),
-        Some(_) => return Err(SavedViewParseError::WrongType),
-        None => None,
-    };
+    let version = opt_u32(obj, "version")?;
 
     let columns = match find(obj, "columns") {
         Some(JsonValue::Array(a)) => a
@@ -1720,8 +1459,8 @@ mod tests {
 
     #[test]
     fn decode_tolerates_insignificant_whitespace() {
-        // The decoder accepts pretty-printed JSON (skip_ws across object,
-        // array, and value positions) even though the encoder never emits it.
+        // The shared reader accepts pretty-printed JSON (whitespace skipped in
+        // object, array and value positions) even though the encoder never emits it.
         let pretty = b"  {\n  \"filters\" : { \"kind\" : \"all\" } ,\n  \"id\" : \"x\" ,\n  \"name\" : \"n\" ,\n  \"view_type\" : \"table\"\n}  ";
         let decoded = canonical_decode_saved_view(pretty).expect("decode with whitespace");
         assert_eq!(decoded.id, "x");
@@ -1730,7 +1469,7 @@ mod tests {
 
     #[test]
     fn decode_tolerates_whitespace_in_arrays() {
-        // skip_ws inside parse_array's element/terminator scan.
+        // The same whitespace tolerance inside an array's element/terminator scan.
         let pretty =
             b"{\"columns\":[ \"a\" , \"b\" ],\"filters\":{\"kind\":\"all\"},\"id\":\"x\",\"name\":\"n\",\"view_type\":\"table\"}";
         let decoded = canonical_decode_saved_view(pretty).expect("decode array ws");
@@ -1818,8 +1557,8 @@ mod tests {
 
     #[test]
     fn decode_rejects_negative_card_size() {
-        // A negative integer parses as JsonValue::Int(-1) but card_size's
-        // range check (n >= 0) rejects it as WrongType (line 745).
+        // A negative integer parses as a number with its sign, and card_size's
+        // range check rejects it as WrongType rather than wrapping it.
         let bad = b"{\"card_size\":-1,\"filters\":{\"kind\":\"all\"},\"id\":\"x\",\"name\":\"n\",\"view_type\":\"table\"}";
         assert_eq!(
             canonical_decode_saved_view(bad),
