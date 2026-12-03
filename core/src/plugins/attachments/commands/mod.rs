@@ -87,8 +87,10 @@ pub use import::{
     attachment_import_from_host, attachment_import_with_dir, attachment_import_with_dir_ext,
     scope_for_wire, ImportSource, ImportedAttachment, IngestCompression, IngestPolicy,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use read::extracted_text_from_host;
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-pub use read::{attachment_export, catalog_list, extracted_text_from_host};
+pub use read::{attachment_export, catalog_list};
 pub use read::{
     attachment_export_from_host, attachment_serve_from_host, attachment_serve_with_dir,
     catalog_list_from_host, load_catalog_for_export, ServedAttachment,
