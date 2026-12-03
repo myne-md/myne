@@ -58,6 +58,7 @@ import { expect, it } from "vitest";
 
 import { seedVault } from "./support/fixtures";
 import {
+  clickBySelector,
   clickByTestId,
   closeSettings,
   contextMenuPick,
@@ -227,8 +228,18 @@ async function enableExternalAccess(session: Session): Promise<void> {
  *
  * **The picker, not the setter.** The exclusion set is read back from the host's
  * own preview on Approve rather than from this side's copy of the selection
- * (`McpGrantDialog.approve`), so driving the picker proves the rule the resolver
+ * (`McpSection.approve`), so driving the picker proves the rule the resolver
  * enforces rather than a second implementation of it.
+ *
+ * **The picker is a block plus a SWAPPED VIEW, not one folded control** (hand
+ * test 2026-12-01). Step 3 renders `settings.mcp-access-picker`: the scope as it
+ * stands, the chosen folders as chips, and one button
+ * (`settings.mcp-access-picker-open`) that swaps the dialog's BODY for the
+ * folder tree `settings.mcp-folder-tree`. The tree ticks a DRAFT, so its rows
+ * are not the grant until the dialog's own Done applies them
+ * (`settings.mcp-folder-tree-done` -> `flow.access`), and the block's chips are
+ * what the dialog then restates. Approve is disabled until the host previews the
+ * picked set, so this waits for the control rather than clicking a dead button.
  */
 async function approveLeavingOut(session: Session, folder: string): Promise<void> {
   await (await session.byTestId("settings.mcp-add")).click();
@@ -256,36 +267,72 @@ async function approveLeavingOut(session: Session, folder: string): Promise<void
   // Step 3, the scope. Whole-vault is the default, so the folder list means the
   // EXCLUSION set here — which is exactly the grant this suite is about.
   await session.byTestId("settings.mcp-step-scope", { timeoutMs: UI_TIMEOUT_MS });
-  await (await session.byTestId("settings.mcp-access-picker-toggle")).click();
-  // The picker's option value is the HOST's folder path, and the host writes
-  // paths with a trailing slash (`e2eprivate/` — what every other sidebar spec
-  // matches). Accept either spelling rather than encode one: this spec's subject
-  // is the exclusion rule, not the separator.
-  const option = await session.waitUntil(
-    async () => {
-      const [found] = await session.findElements(
-        `${testIdSelector("settings.mcp-access-picker-option")}[data-value="${folder}"], ` +
-          `${testIdSelector("settings.mcp-access-picker-option")}[data-value="${folder}/"]`,
-      );
-      return found ?? null;
-    },
-    { label: `the exclusion picker offering ${folder}`, timeoutMs: 10_000 },
-  );
-  await option.click();
 
-  // The selection the user made and the bytes written must be the same decision,
-  // so wait for the picker to report the row as selected before approving.
+  // The way in is the block's own button; the tree replaces the step's body, so
+  // `settings.mcp-step-scope` is NOT in the document again until Done comes back.
+  // `clickByTestId` rather than `Element.click()`: this block sits below the
+  // step's own scroller fold on a short window, the same reason `mcp3` clicks the
+  // revoke row through the helper.
+  await clickByTestId(session, "settings.mcp-access-picker-open");
+  await session.byTestId("settings.mcp-folder-tree-results", { timeoutMs: UI_TIMEOUT_MS });
+
+  // The option's value is the HOST's folder path, and the host writes paths with
+  // a trailing slash (`e2eprivate/` — what every other sidebar spec matches).
+  // Accept either spelling rather than encode one: this spec's subject is the
+  // exclusion rule, not the separator.
+  const treeOption = (suffix: string, state: string) =>
+    `${testIdSelector("settings.mcp-folder-tree-option")}[data-value="${folder}${suffix}"]${state}`;
+  /** Both path spellings, optionally narrowed to one rendered state. */
+  const treeOptions = (state: string) => `${treeOption("", state)}, ${treeOption("/", state)}`;
+
+  // A guarded click rather than `Element.click()`: the tree sits inside the
+  // dialog's own scroller, so the row can be below its fold, and the helper
+  // scrolls per poll and hit-tests before dispatching.
+  await clickBySelector(session, treeOptions(""));
+
+  // The tick is a DRAFT until Done applies it, so the draft has to record the
+  // row before the click on Done means anything.
   await session.waitUntil(
     async () => {
-      const [selected] = await session.findElements(
-        `${testIdSelector("settings.mcp-access-picker-option")}[data-value="${folder}"][data-selected="true"], ` +
-          `${testIdSelector("settings.mcp-access-picker-option")}[data-value="${folder}/"][data-selected="true"]`,
-      );
+      const [selected] = await session.findElements(treeOptions('[data-selected="true"]'));
       return selected ?? null;
     },
-    { label: "the exclusion picker reflecting the choice", timeoutMs: 10_000 },
+    { label: `the folder tree reporting ${folder} ticked`, timeoutMs: 10_000 },
   );
+  await (await session.byTestId("settings.mcp-folder-tree-done")).click();
 
+  // Done applies the draft to `flow.access`, and the block restates the result:
+  // exactly one chip, naming the folder. This is the set the Approve below
+  // submits, so asserting it here asserts the grant's subject rather than a
+  // second reading of the tree's own state.
+  const chips = await session.waitUntil(
+    async () => {
+      const found = await session.byTestIdAll("settings.mcp-access-picker-chip");
+      return found.length > 0 ? found : null;
+    },
+    { label: "the scope block restating the exclusion as a chip", timeoutMs: 10_000 },
+  );
+  expect(
+    chips.length,
+    `the scope block should restate exactly the one folder left out, wore ${chips.length} chips`,
+  ).toBe(1);
+  expect(
+    (await chips[0].textContent()).replace(/^[\s\u2003]+/, "").trim(),
+    "the chip should name the left-out folder",
+  ).toBe(folder.replace(/\/+$/, ""));
+
+  // Approve is disabled while the host preview for the picked scope is missing
+  // (`flow.wholeVault && preview === null`), and the preview is re-read on every
+  // change of that scope. Waiting for the control to go live keeps a slow host
+  // read from reading as a refused grant.
+  await session.waitUntil(
+    async () => {
+      const [approve] = await session.findElements(testIdSelector("settings.mcp-approve"));
+      if (approve === undefined) return null;
+      return (await approve.enabled()) ? true : null;
+    },
+    { label: "Approve live once the host previewed the picked scope", timeoutMs: UI_TIMEOUT_MS },
+  );
   await (await session.byTestId("settings.mcp-approve")).click();
   await session.byTestId("settings.mcp-connection", { timeoutMs: UI_TIMEOUT_MS });
 }
