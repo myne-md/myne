@@ -387,13 +387,14 @@ pre-commit:
       # out both the walk and the comment stripper.
       #
       # `--check` also holds the generated projection to the roster. Without it
-      # the "Do not edit by hand" banner on `dev-notes/twin-inventory.md` had no
-      # mechanism behind it. CI runs the same `--check` in its own UNFILTERED
-      # `twin-inventory` step rather than inside `pnpm-build`, because a hand
-      # edit to the projection is a docs-only commit and the `code-paths` filter
-      # would skip it, leaving this bypassable hook as the only gate.
-      # `bundle-record` is unfiltered for the identical reason.
-      glob: "{src/**,src-tauri/src/**,mobile/**,scripts/check-twin-inventory.mjs,dev-notes/twin-inventory.md}"
+      # the "Do not edit by hand" banner had no mechanism behind it. The
+      # projection is `docs/dev/twin-inventory.md` — the glob used to name
+      # `dev-notes/twin-inventory.md`, a path no file has ever lived at, so a
+      # hand edit to the real projection fired nothing. `scripts/ci-guards.sh`
+      # runs the same `--check`; it skips loudly in a checkout without the
+      # private `docs/dev/` tree and gates wherever the projection exists.
+      # `bundle-record` is the same shape: gated for a docs-only commit.
+      glob: "{src/**,src-tauri/src/**,mobile/**,scripts/check-twin-inventory.mjs,docs/dev/twin-inventory.md}"
       run: node scripts/check-twin-inventory.mjs --check
 
     twin-drift-ratchet:
