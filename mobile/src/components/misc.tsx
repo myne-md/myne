@@ -300,7 +300,31 @@ export function Sheet({
             <div style={{ width: 36, height: 5, borderRadius: 999, background: "var(--line-2)" }} />
           </div>
         )}
-        {body}
+        {/* The body scrolls. The card's height is its content's, so a sheet
+            with more text than fits had its last lines clipped by the card edge
+            with no way to reach them. The card keeps its own padding — that is
+            where `env(safe-area-inset-bottom)` lives, so the region ends above
+            the home indicator — and the cap subtracts both insets.
+
+            `flex: 1 1 auto` + `minHeight: 0`, because a sheet that caps and
+            scrolls itself (the Settings panels) passes a `maxHeight` in `style`:
+            then the card does the capping and this wrapper adds none. */}
+        <div
+          data-testid="sheet.body"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            flex: "1 1 auto",
+            minHeight: 0,
+            overflowY: "auto",
+            maxHeight:
+              style?.maxHeight == null
+                ? "calc(100vh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))"
+                : undefined,
+          }}
+        >
+          {body}
+        </div>
       </div>
     </div>
   );

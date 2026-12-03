@@ -17,6 +17,9 @@ import { HAS_TAURI, closeApp } from "../../lib/app-window";
 import { unlockWithPassword } from "../../lib/commands";
 import { deleteVault } from "../../lib/vault-delete";
 import { soleVaultId } from "../../lib/vault-list";
+import { readHideVaultNames, vaultDisplayLabel } from "../../lib/vault-label";
+import { invoke } from "../../platform/core";
+import type { VaultSummary } from "../../types/vault-summary";
 import {
   memberUnlockStatus,
   memberVaultStatus,
@@ -36,7 +39,6 @@ import { usePlatform } from "../../formfactor/PlatformContext";
 import { ioBanner } from "../../lib/io-banner";
 import {
   UNLOCK_NON_DISTINGUISHING_BANNER,
-  LOST_BOTH_SECRETS_SENTENCE,
   MEMBER_VAULT_REMOVAL_DISCLOSURE,
 } from "../../lib/load-bearing-copy";
 import type { SuspicionReason } from "../../lib/stage";
@@ -232,6 +234,8 @@ function PasswordInput({
   numeric = false,
   ariaLabel,
   testId = "unlock-password",
+  id,
+  describedBy,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -240,6 +244,8 @@ function PasswordInput({
   numeric?: boolean;
   ariaLabel?: string;
   testId?: string;
+  id?: string;
+  describedBy?: string;
 }) {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(true);
@@ -275,6 +281,8 @@ function PasswordInput({
         spellCheck={false}
         inputMode={numeric ? "numeric" : undefined}
         aria-label={ariaLabel ?? t("unlock.passwordLabel")}
+        aria-describedby={describedBy}
+        id={id}
         data-testid={testId}
         style={{
           flex: 1,
@@ -292,7 +300,22 @@ function PasswordInput({
         type="button"
         onClick={() => setRevealed((r) => !r)}
         aria-label={revealed ? t("password.input.hide") : t("password.input.show")}
-        style={{ border: "none", background: "transparent", padding: 0, marginInlineStart: 8, cursor: "pointer", display: "flex" }}
+        style={{
+          border: "none",
+          background: "transparent",
+          padding: 0,
+          marginInlineStart: 8,
+          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          // The WCAG 2.2 SC 2.5.8 pointer floor, written the way the shared
+          // primitive writes it: a minimum, never a fixed box, and not
+          // squeezeable back under the floor by the field's flex row.
+          minWidth: "var(--target-min)",
+          minHeight: "var(--target-min)",
+          flexShrink: 0,
+        }}
       >
         <Icon name={revealed ? "eye-off" : "eye"} size={20} color="var(--fg-3)" strokeWidth={1.6} />
       </button>
@@ -357,6 +380,49 @@ export function UnlockFlow(props: UnlockFlowProps) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState(false);
+
+  // The vault's display name, read from the same `vault_list` projection the
+  // picker renders, plus the device-wide hide-names flag. Both are read here
+  // rather than threaded through the stage because the lock screen is the ONE
+  // surface that must answer them before any vault is open. `label` is only
+  // ever the RAM-cached name of a session-unlocked vault; a locked one is
+  // `null` and `vaultDisplayLabel` supplies the same fallback the picker does.
+  const [vaultLabel, setVaultLabel] = useState<string | null>(null);
+  // `null` is NOT YET ANSWERED, and it is deliberately distinct from `false`:
+  // the label read and the flag read race, and starting at "names are shown"
+  // would put a real vault name on the lock screen for the window before the
+  // hide-names answer arrived. Unknown renders the fallback, never the name.
+  const [hideVaultNames, setHideVaultNames] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!HAS_TAURI || initialStatus.kind !== "Exists") return;
+    let cancelled = false;
+    void readHideVaultNames()
+      .then((hidden) => {
+        if (!cancelled) setHideVaultNames(hidden);
+      })
+      .catch(() => {
+        // An unreadable flag stays UNKNOWN, and unknown keeps the neutral
+        // fallback: a probe that failed is not permission to print a name.
+      });
+    void invoke<VaultSummary[]>("plugin:vault-unlock|vault_list")
+      .then((vaults) => {
+        if (cancelled) return;
+        const target =
+          vaultId != null
+            ? vaults.find((v) => v.id === vaultId)
+            : vaults.length === 1
+              ? vaults[0]
+              : undefined;
+        if (target !== undefined) setVaultLabel(target.label);
+      })
+      .catch(() => {
+        // No list means no name to show; the neutral fallback is the answer.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [vaultId, initialStatus.kind]);
 
   // Quick-unlock fast-path (PIN or Face ID / Touch ID). `qu.available` is true
   // only after a full master-password unlock happened THIS app session (the
@@ -698,6 +764,9 @@ export function UnlockFlow(props: UnlockFlowProps) {
 
   // ── Exists: the password form ──────────────────────────────────────────────
   const suspicion = suspicionReason ? SUSPICION_COPY[suspicionReason] : null;
+  // Hide-names erases EVERY stored name, so the flag is applied by not handing
+  // the helper the label at all, not by rendering a second fallback here.
+  const vaultTitle = vaultDisplayLabel(hideVaultNames === false ? vaultLabel : null);
 
   return (
     <Screen style={{ alignItems: "center", padding: "0 32px" }}>
@@ -713,7 +782,7 @@ export function UnlockFlow(props: UnlockFlowProps) {
 
       <div style={{ marginTop: 36, textAlign: "center" }}>
         <Eyebrow>{t("unlock.eyebrow")}</Eyebrow>
-        <VaultTitle>{t("unlock.vaultTitleFallback")}</VaultTitle>
+        <VaultTitle>{vaultTitle}</VaultTitle>
       </div>
 
       {showSuspicion && suspicion && (
@@ -726,7 +795,7 @@ export function UnlockFlow(props: UnlockFlowProps) {
         <>
           <div style={{ marginTop: showSuspicion && suspicion ? 18 : 30, width: "100%" }}>
             {memberMode === null || memberMode === "none" ? null : (
-              <FieldLabel>
+              <FieldLabel id="unlock-member-label" htmlFor="unlock-member-field">
                 {memberMode === "pin"
                   ? t("unlock.memberPinLabel")
                   : t("unlock.memberPasswordLabel")}
@@ -753,6 +822,8 @@ export function UnlockFlow(props: UnlockFlowProps) {
                 onSubmit={handleMemberUnlock}
                 error={memberError}
                 numeric={memberMode === "pin"}
+                id="unlock-member-field"
+                describedBy={memberError ? "unlock-member-error" : undefined}
                 ariaLabel={
                   memberMode === "pin" ? t("unlock.memberPinLabel") : t("unlock.memberPasswordLabel")
                 }
@@ -760,7 +831,11 @@ export function UnlockFlow(props: UnlockFlowProps) {
               />
             )}
             {memberError && (
-              <div data-testid="unlock-member-error" style={{ marginTop: "var(--space-2)" }}>
+              <div
+                id="unlock-member-error"
+                data-testid="unlock-member-error"
+                style={{ marginTop: "var(--space-2)" }}
+              >
                 <Banner kind="danger">{t("unlock.memberPasswordError")}</Banner>
               </div>
             )}
@@ -839,10 +914,12 @@ export function UnlockFlow(props: UnlockFlowProps) {
       ) : pinMode && qu?.available ? (
         <>
           <div style={{ marginTop: showSuspicion && suspicion ? 18 : 30, width: "100%" }}>
-            <FieldLabel>{t("unlock.quickUnlock.pinPlaceholder")}</FieldLabel>
-            <PasswordInput value={pin} onChange={setPinValue} onSubmit={handlePinUnlock} error={!!pinErr} numeric ariaLabel={t("unlock.quickUnlock.pinPlaceholder")} testId="unlock-pin" />
+            <FieldLabel id="unlock-pin-label" htmlFor="unlock-pin-field">
+              {t("unlock.quickUnlock.pinPlaceholder")}
+            </FieldLabel>
+            <PasswordInput value={pin} onChange={setPinValue} onSubmit={handlePinUnlock} error={!!pinErr} numeric id="unlock-pin-field" describedBy={pinErr ? "unlock-pin-error" : undefined} ariaLabel={t("unlock.quickUnlock.pinPlaceholder")} testId="unlock-pin" />
             {pinErr && (
-              <div data-testid="unlock-pin-error" style={{ marginTop: 10 }}>
+              <div id="unlock-pin-error" data-testid="unlock-pin-error" style={{ marginTop: 10 }}>
                 <Banner kind="danger">{pinErr}</Banner>
               </div>
             )}
@@ -872,10 +949,12 @@ export function UnlockFlow(props: UnlockFlowProps) {
       ) : (
         <>
           <div style={{ marginTop: showSuspicion && suspicion ? 18 : 30, width: "100%" }}>
-            <FieldLabel>{t("unlock.passwordLabel")}</FieldLabel>
-            <PasswordInput value={password} onChange={setPw} onSubmit={handleUnlock} error={!!errorBanner} />
+            <FieldLabel id="unlock-password-label" htmlFor="unlock-password-field">
+              {t("unlock.passwordLabel")}
+            </FieldLabel>
+            <PasswordInput value={password} onChange={setPw} onSubmit={handleUnlock} error={!!errorBanner} id="unlock-password-field" describedBy={errorBanner ? "unlock-error" : undefined} />
             {errorBanner && (
-              <div data-testid="unlock-error" style={{ marginTop: 10 }}>
+              <div id="unlock-error" data-testid="unlock-error" style={{ marginTop: 10 }}>
                 <Banner kind="danger">{errorBanner}</Banner>
               </div>
             )}
@@ -918,9 +997,20 @@ export function UnlockFlow(props: UnlockFlowProps) {
         </>
       )}
 
-      <div style={{ flex: 1 }} />
+      {/* A minimum as well as `flex: 1`: at large text the growing form used to
+          consume the whole spare height, collapsing this gap to zero and putting
+          the two links on top of the line above them. */}
+      <div style={{ flex: 1, minHeight: 24 }} />
 
-      <div style={{ paddingBottom: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
+      <div
+        style={{
+          paddingBottom: "max(34px, calc(18px + env(safe-area-inset-bottom, 0px)))",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 12,
+        }}
+      >
         <TextButton height={40} onClick={handleStartRecovery} testId="unlock-recovery-link">
           {t("unlock.useRecoveryPhrase")}
         </TextButton>
@@ -962,7 +1052,12 @@ export function UnlockFlow(props: UnlockFlowProps) {
           ) : (
             <>
               <div style={CONFIRM_HEADING_STYLE}>{t("unlock.deleteConfirmTitle")}</div>
-              <p style={CONFIRM_BODY_STYLE}>{LOST_BOTH_SECRETS_SENTENCE}</p>
+              {/* The sentence is a catalog key now (owner decision, 2026-12-03):
+                  one sentence here said "your notes are unrecoverable" in English
+                  inside every localised confirm sheet. The en value is byte-
+                  identical to the constant this used to print, so the wording and
+                  the E2E literal did not move - only who owns the string did. */}
+              <p style={CONFIRM_BODY_STYLE}>{t("common.lostBothSecrets")}</p>
             </>
           )}
           {/* myne-md/myne#761: iOS destroys the per-vault keychain item, Android

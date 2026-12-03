@@ -3,8 +3,11 @@ import { useTranslation } from "react-i18next";
 import {
   transition,
   initialStageFromProbe,
+  popBackStep,
+  recordBackStep,
   type Stage,
   type Action,
+  type BackStack,
   type SlotMap,
   type VaultId,
 } from "../lib/stage";
@@ -19,6 +22,7 @@ import { showToast } from "../components/ToastHost";
 import { clearAwareness } from "@myne/awareness-store";
 import { clearHandoffCaches } from "./vaultHandoff";
 import { HAS_TAURI } from "../lib/app-window";
+import { finishActivity, listenBackButton } from "../lib/back-button";
 import { clearCustomTheme, paintSelectedCustomTheme } from "../lib/customTheme";
 import { useDateTimeDisplaySync } from "../lib/useDateTimeDisplaySync";
 
@@ -86,6 +90,15 @@ function StageSwitch() {
   // React's render cycle. Every write to `stage` goes through `enterStage`, so
   // the two never diverge.
   const stageRef = useRef<Stage | null>(null);
+  /**
+   * The in-app back stack (K04) — the stages a Back press can return to, oldest
+   * first, maintained by `recordBackStep` on every forward move. Back lives at this
+   * root because Android delivers it to the activity, not to a screen, and the
+   * stock handler finishes the activity when WebView history is empty. A ref, like
+   * `stageRef`: the handler is installed once and reads what the current render
+   * wrote.
+   */
+  const backStackRef = useRef<BackStack>([]);
   const probed = useRef(false);
   /** The identity-first overlay on the welcome arm (myne-md/myne#768). */
   const [identityOpen, setIdentityOpen] = useState(false);
@@ -135,6 +148,14 @@ function StageSwitch() {
    */
   const enterStage = useCallback(async (next: Stage | null) => {
     if (next?.name === "editor") await paintSelectedCustomTheme();
+    // Drop the focused field on the way out (defect K52). A stage change unmounts
+    // the input that held focus, and on iOS the WKWebView edit menu is bound to
+    // the WKContentView's first responder rather than to the element: one tester
+    // saw an autocorrect bubble survive three screens, covering content and
+    // eating taps. Blurring before the unmount gives the responder nothing to
+    // outlive. Cheap and harmless on both platforms.
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) active.blur();
     stageRef.current = next;
     setStage(next);
   }, []);
@@ -171,6 +192,7 @@ function StageSwitch() {
       // `transition` returns `prev` unchanged for an illegal pair; re-landing it
       // would re-run the editor paint for a transition that did not happen.
       if (next === prev) return;
+      backStackRef.current = recordBackStep(backStackRef.current, prev, next, action);
       void enterStage(next);
     },
     [enterStage],
@@ -178,6 +200,10 @@ function StageSwitch() {
 
   /** Out-of-band re-probe (back-from-create, restore-backup exit). */
   const reprobe = useCallback(() => {
+    // A re-probe is a fresh routing decision, not a screen the user moved to, so
+    // nothing is behind it: boot lands by slot state (welcome / unlock / picker)
+    // and a Back press there belongs to whatever that routing answers.
+    backStackRef.current = [];
     void enterStage(null);
     void boot();
   }, [boot, enterStage]);
@@ -300,6 +326,71 @@ function StageSwitch() {
       .catch(() => {})
       .finally(() => reprobe());
   }, [reprobe]);
+
+  /**
+   * Android's hardware/gesture Back (K04), the whole of the app's answer to it.
+   *
+   * Three rungs, in this order. **A WebView history entry goes first**: a true
+   * `canGoBack` means a surface pushed an entry and answers `popstate` itself
+   * (`AiReviewFlow`: an unapplied proposal may not be discarded by a Back), and
+   * registering a handler takes the platform's own `goBack()` away, so that entry
+   * is popped here or never. **Then the stage stack**, whose entries are the
+   * stages `dispatch` recorded on the way forward. **Then a back root —
+   * `welcome`, and the notes list — finishes the activity**, which is Android's
+   * behaviour at the top of a task and has to be asked for explicitly now that a
+   * handler owns the press.
+   *
+   * `pending-approval` takes none of the three: it holds an unlocked vault with no
+   * stage underneath it, so its own exit — which locks before re-probing — is the
+   * only correct answer, and finishing the activity there would leave `root_key`
+   * in a live process.
+   */
+  const onBackPressed = useCallback(
+    (canGoBack: boolean) => {
+      if (canGoBack) {
+        window.history.back();
+        return;
+      }
+      if (stageRef.current?.name === "pending-approval") {
+        leaveApprovalWait();
+        return;
+      }
+      const step = popBackStep(backStackRef.current);
+      if (step !== null) {
+        backStackRef.current = step.stack;
+        void enterStage(step.stage);
+        return;
+      }
+      finishActivity();
+    },
+    [enterStage, leaveApprovalWait],
+  );
+
+  // Registered ONCE for the life of the app, at the flow root rather than inside a
+  // screen: `StageSwitch` returns early in several places (the two QR overlays,
+  // the boot spinner), so a listener mounted inside the `switch` would be removed
+  // and re-added on every stage change and would miss the presses in between.
+  useEffect(() => {
+    // Browser dev (`pnpm dev`, no host) has no Android activity to intercept.
+    if (!HAS_TAURI) return;
+    let unlisten: (() => Promise<void>) | null = null;
+    let cancelled = false;
+    void listenBackButton(onBackPressed)
+      .then((off) => {
+        // The cleanup ran before the host answered (React strict mode, or a
+        // rebuild in dev): give the grant back rather than leave a listener
+        // nobody holds.
+        if (cancelled) void off();
+        else unlisten = off;
+      })
+      // A refused registration is a missing ACL grant, and the cost of it is the
+      // stock behaviour (Back finishes the activity), not a broken screen.
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      if (unlisten !== null) void unlisten();
+    };
+  }, [onBackPressed]);
 
   // The awaiting-approval verdict (#535), asked ONCE per entry into the editor,
   // after unlock, because it cannot be answered before it: `sync_join_account`
