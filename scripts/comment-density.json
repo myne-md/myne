@@ -39,7 +39,7 @@
     "core/src/plugins/agent/probe.rs": 132,
     "core/src/plugins/agent/prompt.rs": 557,
     "core/src/plugins/agent/run.rs": 339,
-    "core/src/plugins/agent/run_loop.rs": 1234,
+    "core/src/plugins/agent/run_loop.rs": 1243,
     "core/src/plugins/agent/scope.rs": 262,
     "core/src/plugins/agent/setting.rs": 423,
     "core/src/plugins/agent/tools.rs": 435,
