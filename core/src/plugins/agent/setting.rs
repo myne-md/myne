@@ -359,6 +359,21 @@ pub enum SettingRefusal {
     DeviceLocal,
 }
 
+/// The stable code a refusal carries into the run log (ag10).
+///
+/// A `match` over the variants rather than `Debug`, so a new refusal has to
+/// choose a code before it compiles and the log vocabulary cannot drift by
+/// accident. Content-free by construction: these are our own names.
+impl SettingRefusal {
+    pub fn tag(self) -> &'static str {
+        match self {
+            SettingRefusal::UnknownIntent => "unknown_intent",
+            SettingRefusal::EgressControl => "egress_control",
+            SettingRefusal::DeviceLocal => "device_local",
+        }
+    }
+}
+
 /// What the classification says about a field, for the refusal derivation.
 ///
 /// One function rather than two call sites, so a future marker is added once.
@@ -423,6 +438,21 @@ pub enum SettingValueError {
     /// mode, so `specific` with no folder is a state the setter would write and
     /// the panel would then render as a desync.
     FolderRequired,
+}
+
+/// The stable code a value error carries into the run log (ag10). Same discipline
+/// as [`SettingRefusal::tag`]: exhaustive, so a new reason names itself.
+impl SettingValueError {
+    pub fn tag(self) -> &'static str {
+        match self {
+            SettingValueError::EmptyValue => "empty",
+            SettingValueError::ValueTooLong => "too_long",
+            SettingValueError::ValueHasControlChar => "control_char",
+            SettingValueError::NotAllowedValue => "not_allowed",
+            SettingValueError::UnexpectedFolder => "unexpected_folder",
+            SettingValueError::FolderRequired => "folder_required",
+        }
+    }
 }
 
 /// The offered intent ids, resolved to this crate's own table entries.
@@ -519,6 +549,20 @@ pub fn value_error_message(err: SettingValueError) -> &'static str {
 pub enum TemplateRefError {
     /// The value named no single live template this run may point at.
     Unresolved,
+}
+
+/// The stable code this refusal carries into the run log (ag10).
+///
+/// The code is deliberately no more specific than the one variant: telling
+/// "nothing is named that" apart from "that is not a template" in a log a user
+/// may share would leak exactly the title-existence fact the single sentence
+/// above exists to withhold.
+impl TemplateRefError {
+    pub fn tag(self) -> &'static str {
+        match self {
+            TemplateRefError::Unresolved => "unresolved",
+        }
+    }
 }
 
 /// The refusal sentence for a template value, naming the setting and the shape
@@ -882,6 +926,57 @@ mod tests {
             resolve_template_ref(id, &records, &[]),
             Err(TemplateRefError::Unresolved)
         );
+    }
+
+    /// **The refusal is about the SNAPSHOT, and that is the ag10 bug.**
+    ///
+    /// `LoopDeps::records` is taken once when the run starts and never re-read
+    /// (that field's doc says why: a scope that drifts mid-run is not the scope
+    /// the user approved). So a template that reaches the index after the
+    /// snapshot was taken is invisible to this run, and this answer is correct.
+    /// The fault was on the write side: a template create returned before its
+    /// record existed, and a template is never edited again to heal it. The
+    /// client half of the fix is `createTemplate` waiting for that record
+    /// (`src/notes/vaultIndexReadiness.ts`). This test pins the half that must
+    /// NOT change, because resolving a name the snapshot does not hold would be
+    /// a second resolver and a title-existence oracle at once.
+    #[test]
+    fn a_template_missing_from_the_snapshot_is_refused_even_though_it_exists() {
+        let id = "0198c0de-0000-7000-8000-0000000000a1";
+        let before: BTreeMap<String, NoteRecord> = BTreeMap::new();
+        let after = vault(vec![template(id, "Weekly", None)]);
+        assert_eq!(
+            resolve_template_ref("Weekly", &before, &[]),
+            Err(TemplateRefError::Unresolved)
+        );
+        assert_eq!(
+            resolve_template_ref("Weekly", &after, &[]),
+            Ok(id.to_string()),
+            "the same value resolves once the record is in the snapshot"
+        );
+    }
+
+    /// The refusal codes are the run log's vocabulary (ag10), so they are pinned.
+    ///
+    /// They exist because a run that ends with an empty proposal named nothing at
+    /// all: the arm, its reason and the setting were all invisible, and the only
+    /// clue was the emptiness. A rename here is a decision about a log a person
+    /// greps, so it should be a deliberate edit rather than a side effect.
+    #[test]
+    fn every_refusal_names_itself_for_the_run_log() {
+        assert_eq!(TemplateRefError::Unresolved.tag(), "unresolved");
+        assert_eq!(SettingRefusal::UnknownIntent.tag(), "unknown_intent");
+        assert_eq!(SettingRefusal::EgressControl.tag(), "egress_control");
+        assert_eq!(SettingRefusal::DeviceLocal.tag(), "device_local");
+        assert_eq!(SettingValueError::EmptyValue.tag(), "empty");
+        assert_eq!(SettingValueError::ValueTooLong.tag(), "too_long");
+        assert_eq!(SettingValueError::ValueHasControlChar.tag(), "control_char");
+        assert_eq!(SettingValueError::NotAllowedValue.tag(), "not_allowed");
+        assert_eq!(
+            SettingValueError::UnexpectedFolder.tag(),
+            "unexpected_folder"
+        );
+        assert_eq!(SettingValueError::FolderRequired.tag(), "folder_required");
     }
 
     /// The egress controls are refused by the table the sync layer already keeps,
