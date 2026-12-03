@@ -8,20 +8,8 @@
 import { load as parseYaml } from "js-yaml";
 import { locateFrontmatter } from "@myne/dialect/lezer/frontmatter";
 import { foldSegment } from "../dialect/folderPath";
+import { parse } from "../dialect/parse";
 import { pushMap } from "./util";
-
-/** Inline `#tag` tokens. A tag starts at line-start or after whitespace, begins
- *  with an alnum/underscore (so `# Heading` is excluded), and may nest with `/`
- *  (e.g. `#area/topic`). */
-function parseInlineTags(text: string): string[] {
-  const out: string[] = [];
-  const re = /(?:^|\s)#([A-Za-z0-9_][A-Za-z0-9_/-]*)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    out.push(m[1]);
-  }
-  return out;
-}
 
 /** Flatten one `tags:` / `tag:` value to strings. A scalar, a number and a
  *  list (nested lists included) are all legal frontmatter (§3.7.6). */
@@ -69,10 +57,11 @@ export function parseTags(text: string): string[] {
     seen.add(folded);
     out.push(display);
   };
+  // The inline half is the SHARED dialect tokenizer's, the same `inlineTags`
+  // desktop's `extractTags` reads. Its regex predecessor was ASCII-only and
+  // blind to code zones: `#günlük` indexed as `g`, `#1234` as a tag (myne#112).
+  for (const { tag } of parse(text).inlineTags) recordTag(tag);
   const fm = locateFrontmatter(text);
-  for (const tag of parseInlineTags(fm === null ? text : text.slice(fm.blockEnd))) {
-    recordTag(tag);
-  }
   if (fm !== null) {
     for (const tag of parseFrontmatterTags(text.slice(fm.bodyStart, fm.bodyEnd))) {
       recordTag(tag);

@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
-import { deriveTitleSnippet } from "../src/lib/note-title";
+import { describe, it, expect, beforeEach } from "vitest";
+import i18n, { setLanguage } from "@myne/i18n";
+import { deriveTitleSnippet, displayTitle } from "../src/lib/note-title";
 
 describe("deriveTitleSnippet", () => {
   it("uses the frontmatter title + first body line as snippet", () => {
@@ -31,5 +32,55 @@ describe("deriveTitleSnippet", () => {
     // reads as untitled with its first line as the second line, which is what
     // desktop shows for the same bytes.
     expect(deriveTitleSnippet("# Only a heading")).toEqual({ title: "", snippet: "Only a heading" });
+  });
+});
+
+// The editor's title surfaces (the print/PDF `<h1>`, the exported filename and
+// the unlinked-mentions fold key) used to carry their own English `Untitled` /
+// `New note` literals while the note list rendered `common.untitlednote`, so a
+// translated UI read English in the editor and the two surfaces disagreed
+// (myne#112 review). Both come from ONE catalog lookup here.
+describe("displayTitle() — the catalog owns the untitled wording", () => {
+  beforeEach(async () => {
+    // The boot language is host-derived (Node exposes the OS locale), so pin it.
+    await i18n.changeLanguage("en");
+  });
+
+  it("displays the catalog's untitled wording, not an English literal", () => {
+    const { title, folded } = displayTitle("", true);
+    expect(title).toBe(i18n.t("common.untitlednote"));
+    expect(title).toBe("Untitled note");
+    expect(folded).toBe("untitled note");
+  });
+
+  it("displays `common.newnote` for a note that has no id yet", () => {
+    const { title, folded } = displayTitle("", false);
+    expect(title).toBe(i18n.t("common.newnote"));
+    expect(title).toBe("New note");
+    expect(folded).toBe("new note");
+  });
+
+  it("keeps a real title over the fallback, and folds it to a DIFFERENT key", () => {
+    // The collision the review named: a note the user titled `Untitled` used to
+    // fold to the same key as the fallback, so its unlinked mentions were the
+    // fallback's. The catalog wording `Untitled note` cannot collide with it.
+    const titled = displayTitle("---\ntitle: Untitled\n---\n\nbody\n", true);
+    expect(titled.title).toBe("Untitled");
+    expect(titled.folded).toBe("untitled");
+    expect(titled.folded).not.toBe(displayTitle("", true).folded);
+  });
+
+  it("re-resolves both the display and the fold key after a language switch", async () => {
+    // Resolution happens at CALL time, so a title shown in the boot language
+    // cannot survive a switch: the display and the key move together.
+    await expect(setLanguage("tr")).resolves.toBe(true);
+    try {
+      const { title, folded } = displayTitle("", true);
+      expect(title).toBe(i18n.t("common.untitlednote"));
+      expect(title).toBe("Başlıksız not");
+      expect(folded).toBe("başlıksız not");
+    } finally {
+      await setLanguage("en");
+    }
   });
 });
