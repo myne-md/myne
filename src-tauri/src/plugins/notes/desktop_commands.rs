@@ -563,13 +563,6 @@ impl ExportAttachmentKind {
         }
     }
 
-    fn target_noun(self) -> &'static str {
-        match self {
-            Self::Markdown => "note",
-            Self::Html => "HTML",
-        }
-    }
-
     fn success_event(self) -> &'static str {
         match self {
             Self::Markdown => "note_exported_with_attachments",
