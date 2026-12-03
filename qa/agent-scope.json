@@ -9,14 +9,9 @@
         "advisory": false
       },
       {
-        "ref": "vault.creation#1@desktop-linux",
-        "see_sha256": "b287ce1edb0fc2f89cfb7f1406c73ce099212207541f5c6814318175f6945ba0",
+        "ref": "identity.first-run#0@desktop-linux",
+        "see_sha256": "3772f398a5c19cb33831ff32e88eccd8ca4c585144ab346b616ec6416943b89d",
         "advisory": true
-      },
-      {
-        "ref": "vault.creation#2@desktop-linux",
-        "see_sha256": "31847ea302371b2e050aac1d965b14836f08bf90959c061f7b1643a02f585ac5",
-        "advisory": false
       },
       {
         "ref": "vault.unlock#2@desktop-linux",
@@ -30,7 +25,7 @@
       },
       {
         "ref": "settings.shell#1@desktop-linux",
-        "see_sha256": "184d50231171ea33fba2a3074149f9c5d8fafd044bb944f7122c6e74a949d6a4",
+        "see_sha256": "cd2c3ac133a3800bf1af4a5417fcb889cad23b953e734837ed2b6842d9118d2c",
         "advisory": false
       },
       {
@@ -47,17 +42,22 @@
         "ref": "settings.block.typography#0@desktop-linux",
         "see_sha256": "d76bb5b73257b336d6bcb405363f8badaf79b1235ff646252f273f8165eb2ad3",
         "advisory": false
+      },
+      {
+        "ref": "views.saved-views#0@desktop-linux",
+        "see_sha256": "dbe9abfbd2f22772eb023068e17ac93e262aa70d79a037fb740590cf35321f81",
+        "advisory": false
       }
     ],
     "android": [
       {
-        "ref": "vault.creation#6@android",
+        "ref": "vault.creation#4@android",
         "see_sha256": "ffa81a5ed9f697a44cf3912b3a82b7caa91ccf8f2b7626d6fb85fa3fe1a920c9",
         "advisory": false
       },
       {
         "ref": "editor.formatting-toolbar#1@android",
-        "see_sha256": "1481e8752abec34b1986e840debcd08692323f0710ee4c7f721d11026ad610b8",
+        "see_sha256": "5a837ade1ebf55de2b055a71152ca3cbe31b57f53fafc0b607bf6b9194e98794",
         "advisory": false
       },
       {
@@ -77,7 +77,7 @@
       },
       {
         "ref": "settings.panel.editor#1@android",
-        "see_sha256": "a486b989c5a2b65da3142d714e4f5bcfe2ab13ff1a2d081fee10fb162123d0e7",
+        "see_sha256": "7cafbaa8dddf6f74a28949a5d2033f7681d93adaabc7499144598fdeef57c9d6",
         "advisory": false
       },
       {
@@ -89,6 +89,31 @@
         "ref": "navigation.back-gesture#1@android",
         "see_sha256": "1b155626dd71b24049ac8f052d4397997f0d91260714a16b183275006c082d0f",
         "advisory": false
+      },
+      {
+        "ref": "navigation.back-gesture#2@android",
+        "see_sha256": "8031b91a2e67d2ea322db54b7a9a7c2a06e588db12ae640cb03d4e8c5e8535dc",
+        "advisory": true
+      },
+      {
+        "ref": "settings.panel.privacy#0@android",
+        "see_sha256": "4ae1fe02f055ed6274edb06244e13983c18b53580d62de654cf1c628f6b7bd4c",
+        "advisory": true
+      },
+      {
+        "ref": "settings.shell#2@android",
+        "see_sha256": "eaad376439e021ade256df75ad8139291094f3ab20708a5eec54c53c50d81cc9",
+        "advisory": false
+      },
+      {
+        "ref": "editor.markdown-rendering#4@android",
+        "see_sha256": "9832a79dc0dc954bc6a188c126442c7d4a8e6e7d7dd49d238fcfab6e71de299f",
+        "advisory": false
+      },
+      {
+        "ref": "sidebar.notes-and-folders#0@android",
+        "see_sha256": "27425319ec1ca22030c486f6fde4394a870549a35b2e2fd1b12c45fffc254a2f",
+        "advisory": true
       }
     ]
   }

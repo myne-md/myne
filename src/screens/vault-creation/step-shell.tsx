@@ -175,6 +175,15 @@ interface StepCounterProps {
    * outside the only check that reads them. Each step spells its own key.
    */
   label: string;
+  /**
+   * How many steps this flow walks, when it is not `NUMBERED_STEPS.length`.
+   *
+   * Only an identity-first creation passes it (`numberedTotal(false)` = 2): it has
+   * no phrase, so kit and confirm are never reached and promising four steps is a
+   * length the flow does not have (myne-md/myne#123 N1). Omitted everywhere else,
+   * so every other step keeps the roster's own total.
+   */
+  total?: number;
   testId?: string;
 }
 
@@ -223,9 +232,11 @@ export function StepProgress({ n, total }: { n: number; total: number }) {
  * chooses the wording and the separator once and the numbers arrive from
  * `stepOrder.ts`. See that file for why they are not in the string.
  */
-export function StepCounter({ step, label, testId }: StepCounterProps) {
+export function StepCounter({ step, label, total: totalOverride, testId }: StepCounterProps) {
   const { t } = useTranslation();
-  const { n, total } = stepPosition(step);
+  const position = stepPosition(step);
+  const n = position.n;
+  const total = totalOverride ?? position.total;
   return (
     <div
       data-testid={testId}

@@ -91,6 +91,12 @@ tauri-plugin-deep-link = "2"
 # carry committed code). Rust-only surface — no WebView commands, no
 # capability entry. Zero external crates.
 tauri-plugin-screen-guard = { path = "tauri-plugin-screen-guard" }
+# myne-md/myne#123 (H1): the Android IME inset bridge for the mobile viewport. Same
+# shape as the screen-guard bridge one line up — committed Kotlin, Rust-only
+# surface, no WebView commands, no capability entry, zero external crates. It reads
+# `WindowInsetsCompat.Type.ime()` (inert under edge-to-edge without it) and emits the
+# app-global `ime-inset` event, which `mobile/src/App.tsx`'s `useViewport` consumes.
+tauri-plugin-ime-inset = { path = "tauri-plugin-ime-inset" }
 # Android Keystore bridge for the DEVICE SIGNING key (decisions/protocol/0733
 # decision 4, rung 2 on Android; identity-seat-portability task 9). Same shape as
 # the screen-guard bridge: Rust-only, no WebView commands, no capability grant.
