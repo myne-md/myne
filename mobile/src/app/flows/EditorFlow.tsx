@@ -161,7 +161,7 @@ import { VOICE_RECORD_EVENT } from "../../lib/voice-record-bridge";
 import { SnapshotsSheet } from "./SnapshotsSheet";
 import { TemplatesSheet } from "./TemplatesSheet";
 import { unmarkTemplate, createTemplate } from "../../lib/templates";
-import { deriveTitleSnippet } from "../../lib/note-title";
+import { displayTitle, deriveTitleSnippet } from "../../lib/note-title";
 import { searchIndexReplace, searchIndexApply, searchIndexRemove, type SearchDoc } from "../../lib/search";
 import { vaultIndicesApply, vaultIndicesRemove, vaultIndicesAllEdges, vaultIndicesHeadings, vaultIndicesBlockAnchors, vaultIndicesPropertyValues, vaultIndicesPropertyKeys, type WikilinkEdge, type VaultHeadingRow, type VaultBlockAnchor } from "../../lib/vault-indices";
 import { joinVaultHeadings } from "@myne/editor/host/notes/vaultHeadings";
@@ -3444,7 +3444,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
    *  `src-tauri/src/pdf_export.rs`. */
   async function exportNotePdf() {
     const bodyHtml = document.getElementById("myne-print")?.innerHTML ?? "";
-    const title = deriveTitleSnippet(editorText).title || (editing?.id ? "Untitled" : "New note");
+    const title = displayTitle(editorText, editing?.id != null).title;
     // Wrap the rendered body in a minimal print stylesheet so the PDF is legible
     // (UIMarkupTextPrintFormatter honors basic inline CSS).
     const html =
@@ -3724,10 +3724,10 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // Object.is-equal, so it never invalidates the scan memo). Same hook-order
   // constraint as `outline` above: MUST stay above the list-view early return.
   // Quirk preserved from the pre-memo version: an untitled note folds the
-  // "Untitled"/"New note" display fallback and scans for that literal string.
+  // catalog's `common.untitlednote`/`common.newnote` wording and scans for it.
   const foldedTitle = useMemo(
-    () => foldSegment((deriveTitleSnippet(editorText).title || (editing?.id ? "Untitled" : "New note")).trim()),
-    [editorText, editing?.id],
+    () => displayTitle(editorText, editing?.id != null).folded,
+    [editorText, editing?.id, i18n.language],
   );
   const unlinkedMentions = useMemo(() => {
     if (editing?.id == null || foldedTitle.length < 3) return [] as NoteEntry[];
@@ -4901,7 +4901,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         : { width: "100%", minHeight: "100%", color: "var(--fg-1)", padding: "18px 22px" };
 
   const renderEditorPane = () => {
-    const headerTitle = deriveTitleSnippet(editorText).title || (editing?.id ? "Untitled" : "New note");
+    const headerTitle = displayTitle(editorText, editing?.id != null).title;
     const isExisting = editing?.id != null;
     // Reading-mode wikilink tap → resolve title to a note and open it (saving the
     // current note first via openRelated).
@@ -5082,8 +5082,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             // client announcing as untitled to VoiceOver and TalkBack. The
             // desktop passes it from two call sites in `PaneView`; mobile
             // renders the same shared surface and was the one host that did
-            // not. Nothing would have found it: no mobile test asserts the
-            // name and the roster's screen-reader item covers desktop only.
+            // not. An empty title stays `null`, which the shared namer resolves
+            // to the catalog's `editor.a11y.untitledNoteBody`.
             noteTitle={editorTitle}
             // Live-collaboration presence (myne-md/myne#849): the peers editing THIS
             // note, drawn by the shared engine's awareness decoration field. A peer

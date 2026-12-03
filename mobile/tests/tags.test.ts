@@ -41,6 +41,34 @@ describe("parseTags()", () => {
     expect(parseTags("---\ntitle: draft #wip\n---\n\nbody\n")).toEqual([]);
   });
 
+  // The inline half is the SHARED dialect tokenizer's, so these are §3.7's own
+  // fixtures (`tests/fixtures/dialect/inline-tags/`), not a mobile opinion: a
+  // regex here made the phone index a different tag set than desktop's
+  // `extractTags`, one note at a time.
+  it("keeps a non-ASCII tag whole instead of truncating it to its ASCII prefix", () => {
+    // `#günlük` was `g`, and the two below vanished entirely.
+    expect(parseTags("#günlük")).toEqual(["günlük"]);
+    expect(parseTags("#日記")).toEqual(["日記"]);
+    expect(parseTags("#😀tag")).toEqual(["😀tag"]);
+  });
+
+  it("rejects a numeric-only inline tag (§3.7.3), while frontmatter still takes one", () => {
+    expect(parseTags("#1234")).toEqual([]);
+    expect(parseTags("Suite #200 for the year 1984")).toEqual([]);
+  });
+
+  it("excludes a tag inside a fenced code block", () => {
+    expect(parseTags("```\n#include <stdio.h>\n```\n")).toEqual([]);
+  });
+
+  it("excludes a tag inside an indented code block", () => {
+    expect(parseTags("    #include <stdio.h>\n")).toEqual([]);
+  });
+
+  it("excludes a tag inside an inline code span", () => {
+    expect(parseTags("This has `#include` inline.\n")).toEqual([]);
+  });
+
   it("returns the tag the properties row wrote into `tags:`", () => {
     // The exact document `tests/editor/frontmatter-tags-row.test.ts` produces by
     // typing into the row's add field and pressing its add button.
