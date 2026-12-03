@@ -8,8 +8,9 @@
 //! - read a `.myn` header's `content_nonce` WITHOUT decrypting it (the
 //!   staleness signal — any save re-encrypts and changes the nonce);
 //! - **reconcile** a loaded index against the notes dir's current nonces:
-//!   re-index only the notes whose nonce changed, drop deleted, add new —
-//!   producing an index identical to a full rebuild.
+//!   re-index only the notes whose nonce changed, or that the index holds no
+//!   document for, drop deleted, add new — producing an index identical to a
+//!   full rebuild.
 //!
 //! The IO lifecycle that drives these (load+reconcile on unlock, persist on
 //! graceful lock/quit + periodic flush, full rebuild via `note_read`) is the
@@ -123,9 +124,16 @@ pub fn decode_snapshot(
 /// rebuild but only touches changed notes:
 ///
 /// - in manifest but not on disk → **deleted** → remove from index + manifest;
-/// - on disk with a nonce differing from (or absent in) the manifest →
-///   **changed/new** → `fetch` its (title, body), re-index, update manifest;
-/// - nonce matches the manifest → **unchanged** → skipped (not fetched).
+/// - on disk with a nonce differing from (or absent in) the manifest, OR with a
+///   matching nonce the index holds no document for → **changed / new /
+///   never-indexed** → `fetch` its (title, body), re-index, update manifest;
+/// - nonce matches the manifest AND the index holds a document for the note →
+///   **unchanged** → skipped (not fetched).
+///
+/// The document half of that skip is not redundant (myne#124): a snapshot
+/// written before the writer-side coverage filter (myne#305) certifies a synced
+/// or imported note at its current nonce with no document behind it, and the
+/// nonce alone cannot tell that from "unchanged".
 ///
 /// `fetch` returns the note's `(title, body)` (the desktop shell decrypts via
 /// `note_read`); a `None` return (unreadable note) leaves that note untouched
@@ -150,9 +158,11 @@ pub fn reconcile(
         manifest.remove(&id);
     }
 
-    // Changed or new notes: nonce differs from (or is absent in) the manifest.
+    // Changed, new, or never-indexed notes: the nonce differs from (or is
+    // absent in) the manifest, or the manifest entry is a claim the index
+    // cannot serve — a matching nonce with no document behind it.
     for (id, nonce) in on_disk {
-        if manifest.get(id) == Some(nonce) {
+        if manifest.get(id) == Some(nonce) && index.contains_doc(id) {
             continue; // unchanged — skip (no decrypt)
         }
         if let Some((title, body)) = fetch(id) {
@@ -355,6 +365,69 @@ mod tests {
         });
         assert!(fetched.is_empty(), "unchanged notes must not be re-fetched");
         assert_eq!(ids(&index, "rust"), vec!["a".to_string(), "c".to_string()]);
+    }
+
+    #[test]
+    fn reconcile_refetches_a_matching_nonce_the_index_holds_no_document_for() {
+        // myne#124: a snapshot written before the writer-side coverage filter
+        // (myne#305) certifies a synced note at its current nonce with no
+        // document behind it. The nonce matched, the note was skipped, and it
+        // stayed unsearchable until it was edited.
+        let c = corpus();
+        let mut manifest = on_disk_of(&c);
+        let without_a: Vec<_> = c.iter().copied().filter(|(id, ..)| *id != "a").collect();
+        let (_, mut index) = rebuild(&on_disk_of(&without_a), fetch_of(without_a.clone()));
+        assert_eq!(
+            manifest.get("a"),
+            Some(&nonce(1)),
+            "precondition: the manifest nonce matches the note on disk"
+        );
+        assert!(
+            !index.contains_doc("a"),
+            "precondition: the index holds no document for the note"
+        );
+
+        let mut fetched = Vec::new();
+        let mut source = fetch_of(c.clone());
+        reconcile(&mut index, &mut manifest, &on_disk_of(&c), |id| {
+            fetched.push(id.to_string());
+            source(id)
+        });
+
+        assert_eq!(
+            fetched,
+            vec!["a".to_string()],
+            "a matching nonce with no document behind it must be re-fetched, \
+             not trusted as unchanged"
+        );
+        assert!(
+            index.contains_doc("a"),
+            "the re-fetched document must land in the index"
+        );
+        assert_eq!(ids(&index, "async"), vec!["a".to_string()]);
+    }
+
+    #[test]
+    fn reconcile_skips_a_matching_nonce_the_index_holds_a_document_for() {
+        // The control: with the document present the skip still holds, so a
+        // clean unlock decrypts nothing.
+        let c = corpus();
+        let (mut manifest, mut index) = rebuild(&on_disk_of(&c), fetch_of(c.clone()));
+        assert!(
+            index.contains_doc("a"),
+            "precondition: the index holds a document for the note"
+        );
+
+        let mut fetched = Vec::new();
+        reconcile(&mut index, &mut manifest, &on_disk_of(&c), |id| {
+            fetched.push(id.to_string());
+            None
+        });
+
+        assert!(
+            fetched.is_empty(),
+            "a matching nonce WITH the document present must not re-fetch"
+        );
     }
 
     #[test]
