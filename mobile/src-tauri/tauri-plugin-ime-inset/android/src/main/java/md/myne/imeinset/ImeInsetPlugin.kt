@@ -51,11 +51,12 @@ class ImeInsetPlugin(private val activity: Activity) : Plugin(activity) {
         activity.runOnUiThread {
             val decor = activity.window.decorView
             // An OnApplyWindowInsetsListener REPLACES the one the activity would
-            // otherwise run, so the incoming insets are returned unchanged: this
-            // reads, it does not consume.
-            ViewCompat.setOnApplyWindowInsetsListener(decor) { _, insets ->
+            // otherwise run, so the read has to hand the insets back to the
+            // decor's own dispatch: returning them unchanged only marks them
+            // unconsumed and every view below the decor stops receiving them.
+            ViewCompat.setOnApplyWindowInsetsListener(decor) { view, insets ->
                 report(insets)
-                insets
+                ViewCompat.onApplyWindowInsets(view, insets)
             }
             // Insets are dispatched once at attach and again on every keyboard
             // transition, but the listener is installed after the first
