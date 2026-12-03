@@ -690,6 +690,14 @@ pub async fn drive(
             notes_read = o.notes_read,
             edits = o.proposal.edits.len(),
             new_notes = o.proposal.new_notes.len(),
+            // **Settings, which the line did not count** (ag10). A run that
+            // proposed a setting and saw it refused ended with `edits=0
+            // summary_chars=40`, which reads exactly like "the model proposed
+            // nothing" — the shape a person reports as "the card never
+            // appeared". The refused setting had no line of its own either, so
+            // nothing anywhere said which arm. Both halves are fixed here and at
+            // the refusals themselves.
+            settings = o.proposal.settings.len(),
             // **How LONG the closing summary is, never what it says**
             // (myne-md/myne#568). `edits=0` alone does not distinguish a run
             // that failed to propose anything from a run that was never asked
@@ -1595,9 +1603,33 @@ async fn drive_inner(
                     // model told only "no" retries the same setting next turn,
                     // and each is a decided answer rather than a stall, so it
                     // counts as progress and cannot burn the ceiling.
+                    //
+                    // **And every refusal names its arm in the run log** (ag10).
+                    // None of them did, and the template arm below is why that
+                    // mattered: it fired against a snapshot that did not yet hold
+                    // the template the user had just created, the run finished in
+                    // a second with an empty proposal, and the only clue anywhere
+                    // was that emptiness. Attributing it cost a 114-second
+                    // three-retry scenario. An empty proposal is now readable
+                    // (`settings=` on `run_stopped`) and so is the arm.
+                    //
+                    // The fields are codes, counts and table ids only. SYNC-13
+                    // bans note content from a diagnostic, the log file is an
+                    // artefact a user is invited to send, and `intent_id` off the
+                    // wire is model-authored. So the model's own string is
+                    // reported as a LENGTH, and the only ids stated outright are
+                    // the table's `&'static str`.
                     match super::setting::writable(&intent_id) {
                         Err(refusal) => {
                             productive = true;
+                            tracing::info!(
+                                target: "myne_core::agent",
+                                event = "setting_refused",
+                                verb = "set_setting",
+                                arm = "not_writable",
+                                refusal = refusal.tag(),
+                                intent_id_chars = intent_id.chars().count(),
+                            );
                             transcript.push(tool_result(
                                 super::setting::refusal_message(refusal).into(),
                                 None,
@@ -1611,6 +1643,14 @@ async fn drive_inner(
                             // inert rather than silently proposing a change no
                             // surface can render.
                             productive = true;
+                            tracing::info!(
+                                target: "myne_core::agent",
+                                event = "setting_refused",
+                                verb = "set_setting",
+                                arm = "not_offered",
+                                intent_id = intent.id,
+                                offered = offered.len(),
+                            );
                             transcript.push(tool_result(
                                 "set_setting refused: that setting is not one you \
                                  were offered in this session. Use one of the \
@@ -1630,6 +1670,13 @@ async fn drive_inner(
                             // reviewed.
                             let Some(value) = value else {
                                 productive = true;
+                                tracing::info!(
+                                    target: "myne_core::agent",
+                                    event = "setting_refused",
+                                    verb = "set_setting",
+                                    arm = "no_value",
+                                    intent_id = intent.id,
+                                );
                                 transcript.push(tool_result(
                                     "set_setting refused: no value was given. To \
                                      change a setting, send the value you want; to \
@@ -1642,6 +1689,17 @@ async fn drive_inner(
                             match super::setting::validate(intent, &value, folder.as_deref()) {
                                 Err(err) => {
                                     productive = true;
+                                    tracing::info!(
+                                        target: "myne_core::agent",
+                                        event = "setting_refused",
+                                        verb = "set_setting",
+                                        arm = "invalid_value",
+                                        error = err.tag(),
+                                        intent_id = intent.id,
+                                        // Whether a sub-step came with it, never
+                                        // what it says.
+                                        folder = folder.is_some(),
+                                    );
                                     transcript.push(tool_result(
                                         super::setting::value_error_message(err).into(),
                                         None,
@@ -1667,6 +1725,43 @@ async fn drive_inner(
                                                 Ok(id) => id,
                                                 Err(err) => {
                                                     productive = true;
+                                                    // **The counts are the point**
+                                                    // (ag10). `Unresolved` against a
+                                                    // snapshot holding no template at
+                                                    // all is a template that was
+                                                    // created and never indexed; the
+                                                    // same answer against a snapshot
+                                                    // holding nine of them is a model
+                                                    // naming something nobody has. One
+                                                    // is a client bug and one is the
+                                                    // model being wrong, and until
+                                                    // this line the log could not tell
+                                                    // them apart.
+                                                    tracing::info!(
+                                                        target: "myne_core::agent",
+                                                        event = "setting_refused",
+                                                        verb = "set_setting",
+                                                        arm = "template_ref_unresolved",
+                                                        error = err.tag(),
+                                                        intent_id = intent.id,
+                                                        snapshot_records = deps.records.len(),
+                                                        snapshot_templates = deps
+                                                            .records
+                                                            .values()
+                                                            .filter(|r| r.template)
+                                                            .count(),
+                                                        // An id and a title fail
+                                                        // differently: a title is
+                                                        // matched through the fold,
+                                                        // an id is looked up. Shape
+                                                        // only, never the value.
+                                                        value_is_note_id =
+                                                            crate::plugins::prefs::commands::is_note_id(
+                                                                value.trim(),
+                                                            ),
+                                                        value_chars =
+                                                            value.trim().chars().count(),
+                                                    );
                                                     transcript.push(tool_result(
                                                         super::setting::template_ref_message(
                                                             err, intent.id,
