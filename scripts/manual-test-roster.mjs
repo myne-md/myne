@@ -7373,7 +7373,6 @@ export const ROSTER = Object.freeze([
       "web/wasm/src/sync_loop.rs",
       "web/wasm/src/sync_transport.rs",
       "web/wasm/src/sync_origin.rs",
-      "web/src/quota-precheck.ts",
       "e2e-web/pending-approval.e2e.ts",
     ],
     clients: ["web"],
@@ -7381,7 +7380,7 @@ export const ROSTER = Object.freeze([
       "e2e-web/pending-approval.e2e.ts",
     ],
     manual: [],
-    exemptionReason: "All three candidate items were ruled automatable and moved to the automation-debt tracker (myne-md/myne#554 and its lane sub-issues). The web lane needs a sync-server fixture first (the desktop lane already runs the same myne-server binary), after which progress being shown, completion, note and attachment counts, a stalled or dead response and the recovery from it are all testid assertions; and the unknown-quota arm is already driven in tests/web/quota-precheck.test.ts through an injected StorageEstimator, with the UI half overridable after load.",
+    exemptionReason: "All three candidate items were ruled automatable and moved to the automation-debt tracker (myne-md/myne#554 and its lane sub-issues). The web lane needs a sync-server fixture first (the desktop lane already runs the same myne-server binary), after which progress being shown, completion, note and attachment counts, a stalled or dead response and the recovery from it are all testid assertions; and the unknown-quota arm it named was a module with no caller, removed in myne#33 rather than kept as a promise the client does not keep.",
   },
   {
     id: "web.files.picker-and-drop",
@@ -7569,7 +7568,6 @@ export const ROSTER = Object.freeze([
       "web/src/platform/app-exit.ts",
       "web/src/components/settings/StoragePanel.tsx",
       "web/src/worker/opfs.ts",
-      "web/src/quota-precheck.ts",
       "src/lib/vault-unlock.ts",
     ],
     clients: ["web"],
@@ -7630,7 +7628,6 @@ export const ROSTER = Object.freeze([
     id: "web.storage.quota-exhaustion",
     title: "Filling browser storage during first sync or a large import",
     paths: [
-      "web/src/quota-precheck.ts",
       "web/src/worker/opfs.ts",
       "web/wasm/src/opfs_contract.rs",
       "core/src/double_buffer.rs",

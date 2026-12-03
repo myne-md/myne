@@ -987,7 +987,6 @@
     "web/src/platform/filePicker.ts": 135,
     "web/src/platform/keyboard.ts": 55,
     "web/src/platform/plainFile.ts": 28,
-    "web/src/quota-precheck.ts": 60,
     "web/src/sw/update-policy.ts": 94,
     "web/src/vault-lock.ts": 71,
     "web/src/worker/host.ts": 178,
