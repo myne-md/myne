@@ -20,12 +20,14 @@
 // longer generates simply never matches an occurrence.
 
 import { formatCivilDate, parseCivilDate } from "@myne/dialect/civilDate";
-import { appendSkipDate, readEventFromFmBody } from "@myne/dialect/event";
-import { locateFrontmatter } from "@myne/dialect/lezer/frontmatter";
+import { appendSkipDate } from "@myne/dialect/event";
 import { patchFrontmatterField } from "@myne/dialect/surgery";
-import { isBaseMismatchError } from "../../types/note-update-error";
-import { sha256Hex } from "../baseHash";
-import { EventWriteRefused, type EventWriteIo } from "./dragWrite";
+import {
+  commitEventWrite,
+  EventWriteRefused,
+  openEventSource,
+  type EventWriteIo,
+} from "./dragWrite";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -47,25 +49,14 @@ export async function skipOccurrence(args: {
   const date = parseCivilDate(occurrenceDate);
   if (date === null) throw new EventWriteRefused("start-missing", noteId);
 
-  await io.flushDirtyPanes?.();
-
-  const source = await io.readNote(noteId);
-  const range = locateFrontmatter(source);
-  if (range === null) throw new EventWriteRefused("start-missing", noteId);
-  const read = readEventFromFmBody(source.slice(range.bodyStart, range.bodyEnd));
-  if (read.state !== "ok") throw new EventWriteRefused("start-missing", noteId);
+  const { source, event } = await openEventSource({ noteId, io });
 
   const next = appendSkipDate(
-    read.event.skip.length === 0 ? null : read.event.skip.map(formatCivilDate).join(", "),
+    event.skip.length === 0 ? null : event.skip.map(formatCivilDate).join(", "),
     date,
   );
   if (next === null) return; // already cancelled: the file already says so
 
   const body = decoder.decode(patchFrontmatterField(encoder.encode(source), "skip", next));
-  try {
-    await io.writeNote(noteId, body, await sha256Hex(source));
-  } catch (err) {
-    if (!isBaseMismatchError(err)) throw err;
-    throw new EventWriteRefused("base-mismatch", noteId);
-  }
+  await commitEventWrite({ noteId, source, body, io });
 }

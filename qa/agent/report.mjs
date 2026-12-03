@@ -9,15 +9,22 @@
 //
 // WHAT IT TRUSTS, AND WHAT IT CHECKS. Every claim on disk is checked before it
 // is counted: the `ref` must be one the assignment named, the `status` must be
-// one of three, and the `evidence` must be screenshot numbers. A result file
+// one of four, and the `evidence` must be screenshot numbers. A result file
 // that fails those checks is `invalid`, not silently dropped and not counted as
 // a pass, because a report that accepts a malformed claim is worse than no
 // report: it looks like evidence.
 //
+// `stale` IS THE FOURTH STATUS, and it is not a product verdict: it says the
+// ITEM's premise is gone (a control removed by an owner decision, a step the
+// product no longer has). Counting it beside `blocked` is what turned the
+// 2026-12-03 pilot's report into "8/9 blocked" when four of those were the
+// roster's own drift. It needs no screenshot and it never gates.
+//
 // EXIT CODE. 1 when a non-advisory item is `fail`, `not_run` or `invalid`; 0
-// otherwise. Advisory items are reported and never gate this lane, and
-// `blocked` is a legitimate outcome: the walker reached the limit of what a
-// headless agent can do, which is exactly the part the human still walks.
+// otherwise. Advisory items are reported and never gate this lane, `blocked` is a
+// legitimate outcome (the walker reached the limit of what a headless agent can
+// do, which is exactly the part the human still walks), and `stale` reports a
+// roster defect to fix rather than a ship gate that failed.
 //
 // Zero dependencies, node built-ins only.
 //
@@ -29,7 +36,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const STATUSES = new Set(["pass", "fail", "blocked"]);
+const STATUSES = new Set(["pass", "fail", "blocked", "stale"]);
 const FLAGS = new Set(["--results-dir", "--out"]);
 
 /** The value after a flag, or `null`. */
@@ -73,7 +80,7 @@ function checkResult({ result, item, clientDir }) {
   }
   const status = typeof result.status === "string" ? result.status : "";
   if (!STATUSES.has(status)) {
-    reasons.push(`status ${JSON.stringify(result.status)} is not one of pass, fail, blocked`);
+    reasons.push(`status ${JSON.stringify(result.status)} is not one of pass, fail, blocked, stale`);
   }
   const evidence = result.evidence;
   if (!Array.isArray(evidence) || !evidence.every((n) => Number.isInteger(n) && n >= 0)) {
@@ -91,8 +98,9 @@ function checkResult({ result, item, clientDir }) {
   if (missing.length) reasons.push(`screenshot(s) not on disk: ${missing.join(", ")}`);
 
   // A screenshot that is not on disk is a reason to distrust the claim, the
-  // same way a malformed ref is. A blocked item with no evidence is not: the
-  // walker may have been unable to take one.
+  // same way a malformed ref is. A blocked or stale item with no evidence is
+  // not: the walker may have been unable to take one, and a stale item has
+  // nothing to look at.
   if (reasons.length) return { status: "invalid", evidence: numbers, notes, reasons };
   return { status, evidence: numbers, notes, reasons: [] };
 }
@@ -156,7 +164,7 @@ function readClient(dir, problems) {
     return { ...base, ...checked };
   });
 
-  const counts = { total: items.length, pass: 0, fail: 0, blocked: 0, not_run: 0, invalid: 0, advisory: 0 };
+  const counts = { total: items.length, pass: 0, fail: 0, blocked: 0, stale: 0, not_run: 0, invalid: 0, advisory: 0 };
   for (const item of items) {
     counts[item.status] += 1;
     if (item.advisory) counts.advisory += 1;
@@ -235,7 +243,8 @@ function renderMarkdown(report) {
     const { counts } = client;
     lines.push(
       `${counts.total} item(s), ${counts.advisory} advisory. ` +
-        `${counts.pass} pass, ${counts.fail} fail, ${counts.blocked} blocked, ${counts.not_run} not run, ${counts.invalid} invalid.`,
+        `${counts.pass} pass, ${counts.fail} fail, ${counts.blocked} blocked, ${counts.stale} stale, ` +
+        `${counts.not_run} not run, ${counts.invalid} invalid.`,
       "",
       "| Item | Tier | Advisory | Status | Evidence | Notes |",
       "| --- | --- | --- | --- | --- | --- |",
@@ -287,9 +296,9 @@ function main(argv) {
   );
   const exitCode = !clients.length || gating.length ? 1 : 0;
 
-  const totals = { clients: clients.length, total: 0, pass: 0, fail: 0, blocked: 0, not_run: 0, invalid: 0 };
+  const totals = { clients: clients.length, total: 0, pass: 0, fail: 0, blocked: 0, stale: 0, not_run: 0, invalid: 0 };
   for (const client of clients) {
-    for (const key of ["total", "pass", "fail", "blocked", "not_run", "invalid"]) totals[key] += client.counts[key];
+    for (const key of ["total", "pass", "fail", "blocked", "stale", "not_run", "invalid"]) totals[key] += client.counts[key];
   }
 
   const report = {

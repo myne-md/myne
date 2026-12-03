@@ -23,6 +23,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { CMEditor, type ScrollAnchorRequest, type CMEditorProps, type EditorSwapApi } from "../../editor/CMEditor";
 import { noteBecameActive, recentNoteIds } from "../recentNotes";
+import { paneStartsLoading } from "../paneLoading";
 import {
   evictClosedTabs,
   isRestoringScroll,
@@ -698,8 +699,9 @@ export function PaneView({
   //
   // Defaulted from `activeId` and not `true`: a pane that mounts with no note
   // selected has nothing to load, and a loading flash on every split would be a
-  // regression of its own.
-  const [loading, setLoading] = useState<boolean>(activeId !== null);
+  // regression of its own. `paneLoading.ts` holds the rule so the spec asserts
+  // the production function rather than a copy of it.
+  const [loading, setLoading] = useState<boolean>(paneStartsLoading(activeId));
 
   // Persistent-view swap (MYND-534). One long-lived CMEditor per pane; on a
   // markdown→markdown note switch we cache the outgoing note's EditorState (undo +

@@ -9,12 +9,12 @@
 //!
 //! # What lands here, task by task
 //!
-//! Three arms so far, and each one crossed a boundary the previous had not:
-//! `device_platform` (task 11) proved the path itself, `vault_status` (task 17)
-//! the storage seam, and `unlock` (task 12) the first state that outlives its
-//! own call. Tasks 13–33 and 40–48 each move their plugin's commands from
-//! [`Class::Pending`] into an arm here, which is why `capability.rs` records the
-//! owning task per plugin.
+//! A command lands here when its plugin is ported, and until it does it answers
+//! [`Class::Pending`] — that is the mechanism, and `capability.rs` records the
+//! owning task per plugin, so the roster there is what says what is still
+//! pending. No arm count is written here: this sentence said "three arms so far"
+//! long after the router had grown past a hundred, which is why the number is the
+//! roster's job and not a docblock's.
 
 use crate::capability::{classify, Class};
 use crate::outcome::Outcome;

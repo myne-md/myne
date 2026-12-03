@@ -1,4 +1,8 @@
-// Step 2 of 4 — master password.
+// The second numbered step — master password.
+//
+// Not "Step 2 of 4": the total follows the mode (myne-md/myne#123 N1). It is 2 for
+// an identity-first creation, which has no vault phrase and therefore no kit or
+// confirm step, and 4 for the phrase-bearing one.
 //
 // Implements design session 2026-04-28-vault-creation-frontend.md:
 //   - Q2 state machine (PasswordStep is a leaf component; password lives
@@ -27,10 +31,13 @@ import { useTranslation } from "react-i18next";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { PasswordCreateForm } from "../../components/PasswordCreateForm";
 import { StepCounter, StepHeading, StepLayout } from "./step-shell";
+import { numberedTotal } from "./stepOrder";
 import type { ErrorState } from "./reducer";
 
 interface PasswordStepProps {
   error: ErrorState | null;
+  /** Whether this creation walks the phrase-bearing path (see `NameStep`). */
+  expectsPhrase?: boolean;
   /**
    * One step BACK, to the vault-name step — not out of the flow. Something
    * precedes the password now, so this control returns to it with the typed name
@@ -40,13 +47,14 @@ interface PasswordStepProps {
   onSubmit: (password: string) => void;
 }
 
-export function PasswordStep({ error, onBack, onSubmit }: PasswordStepProps) {
+export function PasswordStep({ error, onBack, onSubmit, expectsPhrase }: PasswordStepProps) {
   const { t } = useTranslation();
   return (
     <StepLayout>
       <StepCounter
         step="password"
         label={t("common.masterpassword")}
+        total={numberedTotal(expectsPhrase)}
       />
       <StepHeading>{t("vaultCreation.password.heading")}</StepHeading>
 
