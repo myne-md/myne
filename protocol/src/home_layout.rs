@@ -32,7 +32,8 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use crate::canonical_json::{push_json_string, push_json_uint};
-use crate::saved_view::{nfc, JsonParser, JsonValue};
+use crate::json_tree::{JsonError, JsonParser, JsonValue};
+use crate::saved_view::nfc;
 
 /// The most cards one home surface may carry.
 ///
@@ -184,8 +185,8 @@ pub enum HomeCardParseError {
 pub fn parse_home_cards_array(bytes: &[u8]) -> Result<(Vec<HomeCard>, usize), HomeCardParseError> {
     let mut p = JsonParser::new(bytes);
     let elements = p.parse_top_level_array_spanned().map_err(|e| match e {
-        crate::saved_view::SavedViewParseError::WrongType => HomeCardParseError::WrongType,
-        _ => HomeCardParseError::Malformed,
+        JsonError::WrongType => HomeCardParseError::WrongType,
+        JsonError::Malformed => HomeCardParseError::Malformed,
     })?;
     let mut cards = Vec::with_capacity(elements.len());
     for (value, _, _) in &elements {
@@ -206,12 +207,15 @@ fn card_from_json(value: &JsonValue) -> Option<HomeCard> {
     let id = nfc(&member_str(members, "id")?);
     let kind = nfc(&member_str(members, "kind")?);
     let span = match member(members, "span") {
-        Some(JsonValue::Int(n)) if (1..=i64::from(MAX_HOME_CARD_SPAN)).contains(n) => *n as u8,
+        Some(JsonValue::Number(n)) => match n.as_i64() {
+            Some(v) if (1..=i64::from(MAX_HOME_CARD_SPAN)).contains(&v) => v as u8,
+            // A span outside the range, or a non-integer, is a row this build
+            // cannot draw honestly. Skipping it is the same rule as a missing id.
+            _ => return None,
+        },
         // A card with no span is one column: that is the default the writer
         // omits, so an absent member and a written `1` mean the same thing.
         None => 1,
-        // A span outside the range, or a non-integer, is a row this build
-        // cannot draw honestly. Skipping it is the same rule as a missing id.
         _ => return None,
     };
     if id.len() > MAX_HOME_CARD_ID_LEN || kind.len() > MAX_HOME_CARD_KIND_LEN {

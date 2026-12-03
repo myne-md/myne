@@ -13,7 +13,6 @@
 use super::error::DeviceBindingError;
 use super::DEVICE_BINDINGS_FILE;
 use crate::vault_io::{VaultIo, WriteOpts};
-use protocol::aead::AEAD_KEY_LEN;
 use protocol::{
     decode_device_binding_blob, encode_device_binding_blob, merge_device_bindings,
     sign_device_binding, DeviceBindingsMap,
@@ -51,17 +50,13 @@ pub fn write_mutex() -> &'static Mutex<()> {
     M.get_or_init(|| Mutex::new(()))
 }
 
-/// The derived key and the bindings one seal needs. `group_key_epoch` rides the AAD,
-/// so a blob sealed in a retired epoch fails the AEAD rather than being read under a
-/// key that no longer applies.
-pub struct DeviceBindingKey<'a> {
-    /// `derive_group_subkey_v0_2(group_key, GroupRole::DeviceBindingKey)`.
-    pub key: &'a [u8; AEAD_KEY_LEN],
-    /// The vault's `account_number_hash`, from `vault.meta`.
-    pub account_number_hash: &'a [u8; 16],
-    /// The vault's live group-key epoch.
-    pub group_key_epoch: u64,
-}
+/// The derived key and the bindings one seal needs, under this family's name.
+///
+/// The SHAPE is [`crate::plugins::group_tier::GroupTierKey`]: the two member-writable
+/// singletons take exactly the same three values, and one struct is what stops the
+/// sibling families drifting apart on which 16 bytes the AAD binds. The alias keeps
+/// this family's name at its own call sites.
+pub type DeviceBindingKey<'a> = crate::plugins::group_tier::GroupTierKey<'a>;
 
 /// Whether a claim actually wrote, so a caller (and the test that pins the idempotence)
 /// can tell a no-op from a real write rather than inferring it from a file mtime.
@@ -490,6 +485,7 @@ mod tests {
     use super::*;
     use crate::test_support::{block_on, ScopedTempDir};
     use crate::vault_io::StdVaultIo;
+    use protocol::aead::AEAD_KEY_LEN;
     use protocol::{verify_device_binding, verify_device_binding_removal};
     use rand_core::{TryCryptoRng, TryRng};
     use sha2::Digest as _;
