@@ -16,12 +16,21 @@ export function Banner({
   children,
   style,
   testID,
+  onDismiss,
+  dismissLabel,
 }: {
   kind?: BannerKind;
   icon?: boolean;
   children: ReactNode;
   style?: CSSProperties;
   testID?: string;
+  /** Present = the notice can be dismissed. Omitted = it stays (a security
+   *  notice should not be closable). The label is required with it because the
+   *  control is icon-only: `mobile/AGENTS.md` records that giving a shared
+   *  primitive a role without making its name required left six callers
+   *  announcing `undefined`, so the pair is not optional here. */
+  onDismiss?: () => void;
+  dismissLabel?: string;
 }) {
   const s = BANNER[kind];
   return (
@@ -42,6 +51,32 @@ export function Banner({
     >
       {icon && <Icon name={s.icon} size={16} color={s.fg} style={{ marginTop: 1 }} />}
       <div style={{ flex: 1 }}>{children}</div>
+      {onDismiss ? (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label={dismissLabel}
+          data-testid={testID ? `${testID}.dismiss` : undefined}
+          style={{
+            flex: "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            // The 24px floor from src/components/primitives/targetSize.ts, as an
+            // inline minimum so this stays a plain button in a shared primitive.
+            minWidth: "var(--target-min, 24px)",
+            minHeight: "var(--target-min, 24px)",
+            margin: "-6px -6px -6px 0",
+            padding: 0,
+            border: "none",
+            background: "transparent",
+            color: s.fg,
+            cursor: "pointer",
+          }}
+        >
+          <Icon name="x" size={16} color={s.fg} />
+        </button>
+      ) : null}
     </div>
   );
 }

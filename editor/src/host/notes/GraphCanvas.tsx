@@ -119,6 +119,45 @@ const revealEase = (t: number): number => t * t * (3 - 2 * t);
  */
 const LABEL_FADE_LEAD_IN = 0.5;
 
+/** The single-character ellipsis labels are shortened with. One code point, so
+ *  {@link fitLabelToWidth} can slice by code point and never split a surrogate
+ *  pair in a title. */
+const LABEL_ELLIPSIS = "…";
+
+/**
+ * Shorten `text` until it fits `maxWidth`, adding an ellipsis when it does not.
+ *
+ * Labels live in GRAPH coordinates, where the pane's right edge is
+ * `(cssWidth - view.x) / view.k`, so a long title at fit zoom used to run off
+ * the canvas with nothing to stop it. `measure` is passed in because the canvas
+ * 2D context owns the font; the renderer supplies `ctx.measureText`, and a
+ * context stub without it falls back to an estimate rather than throwing.
+ *
+ * Returns `""` when not even the ellipsis fits, which is the renderer's signal
+ * to skip the label entirely rather than paint a sliver at the edge.
+ */
+export function fitLabelToWidth(
+  text: string,
+  maxWidth: number,
+  measure: (value: string) => number,
+): string {
+  if (maxWidth <= 0 || text === "") return "";
+  if (measure(text) <= maxWidth) return text;
+  if (measure(LABEL_ELLIPSIS) > maxWidth) return "";
+  // Code points, not UTF-16 units: a title ending in an emoji must lose the
+  // emoji, not half of it.
+  const chars = Array.from(text);
+  let lo = 0;
+  let hi = chars.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = chars.slice(0, mid).join("") + LABEL_ELLIPSIS;
+    if (measure(candidate) <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo === 0 ? LABEL_ELLIPSIS : chars.slice(0, lo).join("") + LABEL_ELLIPSIS;
+}
+
 export default function GraphCanvas({
   model,
   makeWorker,
@@ -366,7 +405,17 @@ export default function GraphCanvas({
     // and lands where a reference implementation's edges sit: clearly visible,
     // still quieter than the labels.
     let colEdge = token("--line-3", "#5a5852");
-    let colLabel = token("--fg-3", "#bdbdbd");
+    // The label ink is a FLOOR, not the dimmest step (K34). `--fg-3` is the
+    // quietest text token, and a label painted straight over an edge in it read
+    // as part of the link. `--fg-2` is the resting floor and `--fg-1` is used
+    // for a lit label (the hovered node and its neighbours), so the one title a
+    // hover is about stays the most readable text on the canvas.
+    let colLabel = token("--fg-2", "#7a7a7a");
+    let colLabelStrong = token("--fg-1", "#1a1a1a");
+    // Every label gets a plate in the pane's own background. It is painted
+    // after the edges and before the text, so links pass BEHIND a title instead
+    // of through it (K34). `--bg-1` is the paper the graph pane sits on.
+    let colLabelPlate = token("--bg-1", "#ffffff");
     // The vault's accent, used for a hover's own edges and the ring on the
     // hovered node. It is a token rather than a literal so a custom theme
     // repaints the highlight with the rest of the interface. Its fallback is
@@ -394,7 +443,9 @@ export default function GraphCanvas({
     const resolveTokens = () => {
       colNode = token("--fg-2", "#7a7a7a");
       colEdge = token("--line-3", "#5a5852");
-      colLabel = token("--fg-3", "#bdbdbd");
+      colLabel = token("--fg-2", "#7a7a7a");
+      colLabelStrong = token("--fg-1", "#1a1a1a");
+      colLabelPlate = token("--bg-1", "#ffffff");
       colAccent = token("--accent", colNode);
       labelFont = cs.fontFamily.trim() || "sans-serif";
       groupColors.clear();
@@ -877,19 +928,59 @@ export default function GraphCanvas({
       }
 
       // --- Labels: only when zoomed in (calm at overview) and only for the
-      // visible nodes. A dimmed node's label dims with it. ---
+      // visible nodes. A dimmed node's label dims with it. Lit labels are drawn
+      // last so a hovered node's plate cannot be covered by a dimmed neighbour.
       if (showLabels) {
-        ctx.fillStyle = colLabel;
-        ctx.font = `${13 / v.k}px ${labelFont}`;
-        for (const n of visibleNodes) {
+        const labelSize = 13 / v.k;
+        ctx.font = `${labelSize}px ${labelFont}`;
+        // `ctx.measureText` is absent on the tiny context stubs some tests use;
+        // the estimate keeps those mounts working and is never used in a
+        // browser, where the real metrics are always available.
+        const measureLabel =
+          typeof ctx.measureText === "function"
+            ? (value: string) => ctx.measureText(value).width
+            : (value: string) => value.length * labelSize * 0.55;
+        const paneRight = (cssW - v.x) / v.k;
+        const platePad = 2 / v.k;
+        const labelNodes =
+          hover === null
+            ? visibleNodes
+            : [
+                ...visibleNodes.filter((n) => !nodeIsLit(hover, n.id)),
+                ...visibleNodes.filter((n) => nodeIsLit(hover, n.id)),
+              ];
+        for (const n of labelNodes) {
           if (!n.title) continue;
           // A name waits for its node: the reveal is staged as structure, then
           // discs, then names, and a label beside a not-yet-there disc is the
           // one order that reads as a glitch.
           if (revealOf(n.id) < 1) continue;
-          ctx.globalAlpha =
-            labelAlpha * highlightAlpha(hover, nodeIsLit(hover, n.id));
-          ctx.fillText(n.title, n.x + radiusOf(n) + 2, n.y + 3);
+          const left = n.x + radiusOf(n) + 2;
+          // The pane edge is the limit, and the plate pad on both sides is part
+          // of what has to fit. A node whose title starts past the edge simply
+          // gets no label.
+          const available = paneRight - left - platePad * 2;
+          const text = fitLabelToWidth(n.title, available, measureLabel);
+          if (text === "") continue;
+          const width = measureLabel(text);
+          const baseline = n.y + 3;
+          const top = baseline - labelSize * 0.85 - platePad;
+          const bottom = baseline + labelSize * 0.2 + platePad;
+          const lit = nodeIsLit(hover, n.id);
+          ctx.globalAlpha = labelAlpha * highlightAlpha(hover, lit);
+          // Background plate first, then the ink. `fillText` keeps `available`
+          // as a final guard, so a font whose metrics differ from `measureText`
+          // still cannot paint past the pane.
+          ctx.fillStyle = colLabelPlate;
+          ctx.beginPath();
+          ctx.moveTo(left - platePad, top);
+          ctx.lineTo(left + width + platePad, top);
+          ctx.lineTo(left + width + platePad, bottom);
+          ctx.lineTo(left - platePad, bottom);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = lit ? colLabelStrong : colLabel;
+          ctx.fillText(text, left, baseline, available);
         }
       }
 

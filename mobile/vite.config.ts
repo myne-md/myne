@@ -15,6 +15,26 @@ const sib = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 export default defineConfig(async () => ({
   plugins: [react()],
 
+  // The bundle's engine floor (defect K01). It has to be the SAME number as the
+  // app's declared Android floor, or the app claims a device it cannot render:
+  // every Android plugin declares `minSdk = 24` (Android 7), whose WebViews are
+  // Chrome 74-era, and Vite 8's default target is `baseline-widely-available`
+  // (chrome111 / safari16.4). With no override the emitted bundle kept optional
+  // chaining and nullish coalescing verbatim, so an Android 10 or 11 device on
+  // an old WebView showed a white screen and a bare
+  // `Uncaught SyntaxError: Unexpected token .` in logcat. Nothing in the app can
+  // report that, because the code that would report it is the code that failed.
+  //
+  // `chrome74` rather than a list: Vite derives `cssTarget` from this too, so
+  // the CSS the same WebView has to parse gets downlevelled with it.
+  //
+  // This covers SYNTAX only. The two newer runtime APIs the bundle uses live in
+  // `src/polyfills.ts`; the split is deliberate, because esbuild cannot see a
+  // missing function and would leave the call in place.
+  build: {
+    target: "chrome74",
+  },
+
   // The shared editor/dialect engines are consumed AS SOURCE from the sibling
   // `myne/{editor,dialect}` packages (the WebView analog of the Rust
   // `path`-dep on `../../core`; decisions.md 2026-07-05). Alias the `@myne/*`
