@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import i18n, { setLanguage } from "@myne/i18n";
 import { SUPPORTED_LANGUAGES } from "@myne/i18n/config";
+import { LOST_BOTH_SECRETS_SENTENCE } from "../../src/lib/load-bearing-copy";
 
 // The boot language is environment-derived (localStorage → navigator.language →
 // en). Node 22 exposes a global `navigator.language` = the host OS locale, so on
@@ -65,5 +66,26 @@ describe("mobile i18n runtime (shared desktop runtime via @myne/i18n alias)", ()
     const out = i18n.t(missing);
     expect(out).toBe(missing);
     expect(out).not.toBe("");
+  });
+
+  // Two catalog values used vue-i18n's `@:key` reference, which i18next does not
+  // parse: both rendered the raw text `@:common.nodate` / `@:common.reset` on
+  // screen. `$t(key)` is i18next's nesting form. The assertion is on the
+  // RESOLVED English, because a shape assertion (`the value starts with $t(`)
+  // would pass over the same defect in a different spelling.
+  it("resolves nested catalog references instead of printing them", () => {
+    expect(i18n.t("tasks.section.none")).toBe("No date");
+    expect(i18n.t("notes.viewSettings.reset")).toBe("Reset");
+  });
+
+  // The one load-bearing sentence the owner moved into i18n. Its byte identity is
+  // the property, so the test asserts the KEY resolving to the same English the
+  // `@myne/copy` constant still carries for the desktop twin — not the key's
+  // existence, which `scripts/check-i18n.mjs` already covers.
+  it("resolves the 'lost both secrets' key to the pinned English", () => {
+    expect(i18n.t("common.lostBothSecrets")).toBe(LOST_BOTH_SECRETS_SENTENCE);
+    expect(i18n.t("common.lostBothSecrets")).toBe(
+      "If you lose both your password and recovery phrase, your notes are unrecoverable. We cannot help.",
+    );
   });
 });

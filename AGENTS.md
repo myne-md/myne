@@ -51,6 +51,9 @@ weights still builds, but the features that need them are unavailable.
 - `docs/` — public specification, threat model, glossary and bundle-hash
   record, licensed CC-BY-4.0.
 - `scripts/`, `tests/`, `e2e/`, `e2e-web/` — repo guards and test lanes.
+- `qa/` — the agent pre-walk lane: it walks a curated slice of the manual-test
+  roster on a synthetic vault and reports what it saw. Not a release gate, and a
+  human still walks the gate.
 
 The decision log, the design canon and the internal development notes are
 private. A path such as `decisions/protocol/0763` is an identifier, not a file

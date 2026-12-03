@@ -256,7 +256,11 @@ export function FormatBar({
           borderTop: "1px solid var(--line-1)",
           background: "var(--bg-2)",
           padding: "2px 6px",
-          paddingBottom: "calc(2px + env(safe-area-inset-bottom, 0px))",
+          // The same 34px FLOOR the TabBar and `FooterBar` use, for the same
+          // reason (see TabBar.tsx): Android reports the inset as 0 under
+          // edge-to-edge, and a bare `2px + env(...)` left these controls in the
+          // gesture area. A real inset exceeds the floor, so nothing moves there.
+          paddingBottom: "max(34px, calc(2px + env(safe-area-inset-bottom, 0px)))",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>

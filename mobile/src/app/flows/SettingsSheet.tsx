@@ -2,6 +2,7 @@ import { type ChangeEvent, type CSSProperties, type KeyboardEvent, type ReactNod
 import { motionDurationMs, motionEasing } from "@myne/client-core/motion";
 import { useTranslation } from "react-i18next";
 import { strengthLevel } from "../../lib/password-strength";
+import { crashRecordClear, crashRecordState, type CrashState } from "../../lib/crashRecord";
 import type { TFunction } from "i18next";
 import { syncStatusView } from "@myne/sync-status-view";
 import { DiagnosticsBlock } from "../../components/DiagnosticsBlock";
@@ -271,6 +272,86 @@ function RowChevron() {
     <svg width="8" height="13" viewBox="0 0 8 14" style={{ flex: "none" }}>
       <path d="M1 1l6 6-6 6" stroke="var(--line-2)" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+function formatCrashDate(epochSeconds: number, language: string): string | null {
+  if (!Number.isFinite(epochSeconds) || epochSeconds <= 0) return null;
+  return new Intl.DateTimeFormat(language, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(epochSeconds * 1000));
+}
+
+function CrashRecordRow({
+  onToast,
+  onOpenDiagnostics,
+}: {
+  onToast: (message: string) => void;
+  onOpenDiagnostics: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [record, setRecord] = useState<CrashState | null | "failed" | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    void crashRecordState()
+      .then((state) => {
+        if (!cancelled) setRecord(state);
+      })
+      .catch(() => {
+        if (!cancelled) setRecord("failed");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (record === undefined) return null;
+
+  if (record === "failed") {
+    return (
+      <Group>
+        <Row first testId="settings.about.crash-record-read-failed">
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <span style={rowLabel}>{t("settings.about.crashRecordLabel")}</span>
+            <span style={HINT_STYLE}>{t("settings.about.crashRecordReadFailed")}</span>
+          </div>
+        </Row>
+      </Group>
+    );
+  }
+
+  if (record === null) return null;
+
+  const date =
+    formatCrashDate(record.at_epoch_seconds, i18n.language) ??
+    t("settings.about.crashRecordDateUnknown");
+
+  return (
+    <Group>
+      <Row first onClick={onOpenDiagnostics} testId="settings.about.crash-record-row">
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <span style={rowLabel}>{t("settings.about.crashRecordLabel")}</span>
+          <span style={HINT_STYLE} data-testid="settings.about.crash-record-helper">
+            {t("settings.about.crashRecordHelper", { date })}
+          </span>
+        </div>
+        <Button
+          variant="secondary"
+          full={false}
+          data-testid="settings.about.crash-record-clear"
+          onClick={(event) => {
+            event.stopPropagation();
+            void crashRecordClear()
+              .then(() => setRecord(null))
+              .catch(() => onToast(t("settings.about.crashRecordClearFailed")));
+          }}
+        >
+          {t("settings.about.crashRecordClear")}
+        </Button>
+      </Row>
+    </Group>
   );
 }
 
@@ -2265,9 +2346,13 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
     <Sheet onClose={onClose} style={{ maxHeight: "88%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       {(close) => (
         <>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "2px 2px 12px" }}>
+      {/* Header: back, title, Done. A GRID with equal side columns, so the
+          title stays centred once a label is wider than the old hard `width: 60`
+          — 60px is not a width a localised label has, and Portuguese
+          "Concluído" overran it. Each slot is a MINIMUM of 60 that grows. */}
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(60px, 1fr) minmax(0, auto) minmax(60px, 1fr)", alignItems: "center", padding: "2px 2px 12px" }}>
         {panel === "root" ? (
-          <span style={{ width: 60 }} />
+          <span />
         ) : (
           <button
             onClick={goBack}
@@ -2277,6 +2362,7 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
             // 4.1.2, which `PRODUCT.md` commits to.
             aria-label={t("common.back")}
             style={{
+              justifySelf: "start",
               display: "flex",
               alignItems: "center",
               gap: 3,
@@ -2287,17 +2373,21 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
               fontWeight: 500,
               cursor: "pointer",
               padding: 0,
-              width: 60,
+              minWidth: 60,
             }}
           >
             <Icon name="chevron-left" size={18} color="var(--accent)" strokeWidth={2} flip />
           </button>
         )}
-        <div data-testid="settings.panel-title" style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)" }}>{headerTitle}</div>
+        <div data-testid="settings.panel-title" style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)", textAlign: "center", overflowWrap: "anywhere" }}>{headerTitle}</div>
         <button
           onClick={close}
           style={{
-            width: 60,
+            justifySelf: "end",
+            // Sized to the label, floored at the old 60px; `nowrap` so the fix
+            // cannot turn into two lines.
+            minWidth: 60,
+            whiteSpace: "nowrap",
             textAlign: "end",
             border: "none",
             background: "transparent",
@@ -2576,7 +2666,12 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
           <div style={PANEL_STACK}>
             <div style={{ padding: "12px 14px", border: "1px solid var(--line-1)", borderRadius: 10, background: "var(--bg-1)" }}>
               <div style={{ fontSize: 16, marginBottom: 10, color: "var(--fg-1)" }}>{t("settings.appearance.themeLabel")}</div>
-              <div style={{ display: "flex", gap: 4, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8, padding: 3 }}>
+              {/* A segmented control: localisation owns the labels, so a long
+                  one is handled by LAYOUT. `flex: 1` without `nowrap` let one
+                  label wrap and tower over its siblings; now every label stays
+                  on one line, no segment shrinks below it (`minWidth`), and the
+                  row scrolls instead of stacking. */}
+              <div style={{ display: "flex", gap: 4, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8, padding: 3, overflowX: "auto" }}>
                 {THEME_CHOICES.map((c) => {
                   const on = choice === c.key;
                   return (
@@ -2585,8 +2680,10 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                       {...tappable({ onActivate: () => void pickTheme(c.key), pressed: on })}
                       style={{
                         flex: 1,
+                        minWidth: "max-content",
+                        whiteSpace: "nowrap",
                         textAlign: "center",
-                        padding: "8px 0",
+                        padding: "8px 6px",
                         borderRadius: 6,
                         fontSize: 13,
                         cursor: "pointer",
@@ -3075,6 +3172,11 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                 <span style={{ fontSize: 16, color: "var(--fg-3)" }}>AGPL-3.0</span>
               </Row>
             </Group>
+
+            <CrashRecordRow
+              onToast={(message) => setToast(message)}
+              onOpenDiagnostics={() => setPanel("diagnostics")}
+            />
 
             {/* The published legal documents (operations#15). They open on
                 myne.md in the phone's browser rather than being embedded, so

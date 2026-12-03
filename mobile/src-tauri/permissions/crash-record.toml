@@ -1,0 +1,41 @@
+# Permissions for the two crash-record commands on mobile (defect K03).
+#
+# These are APPLICATION commands, not plugin commands: the desktop registers the
+# same two names inside its `diagnostics` plugin, and mobile has no such plugin
+# (no file-log sink, no toggle, no report bundle, no folder to reveal). So this
+# file sits at the ROOT of `permissions/` rather than under
+# `permissions/<plugin>/`, which is what makes `tauri-build` fold it into the app
+# manifest (its default glob is `permissions/**/*`, minus the directories that
+# hold `InlinedPlugin` permissions). The identifiers therefore carry no plugin
+# prefix, and the WebView invokes them as `crash_record_state` /
+# `crash_record_clear` with no `plugin:` segment.
+#
+# `capabilities/default.json` grants both by name. `build.rs` needs no
+# `InlinedPlugin` declaration for them and `scripts/check-mobile-plugin-acl.mjs`
+# does not read this file: that guard reconciles plugin permission DIRECTORIES
+# against `build.rs` and against `generate_handler!`, and an application command
+# has neither. The lockstep that has to hold here is stated instead of checked:
+# each `commands.allow` entry below must be a command `lib.rs`'s
+# `tauri::generate_handler!` registers, and the two names are the desktop's own
+# (`src-tauri/plugins/diagnostics/commands.rs`).
+#
+# What this grant reaches is small, and the payload is why. `crash_record_state`
+# answers `{ at_epoch_seconds }` or `null`: no path, no file content, no panic
+# message. `crash_record_clear` deletes one file by a name the host composes. The
+# record itself holds the version, the platform, the crash time and a
+# workspace-relative `file:line` (see `mobile/src-tauri/src/logging/crash.rs` for
+# the DENY-list reasoning), so a page that reaches these two commands can learn
+# that a crash happened and when, and can delete the evidence, and nothing more.
+# There is no read-the-bytes command, which is the desktop's boundary too.
+
+"$schema" = "../gen/schemas/mobile-schema.json"
+
+[[permission]]
+identifier = "allow-crash-record-state"
+description = "Allow invoking crash_record_state (report whether a crash record exists and the whole second it was written in, or null when there is none; a present but unreadable record reports a date of 0 rather than hiding the residue, and no path, file content or panic message is returned)."
+commands.allow = ["crash_record_state"]
+
+[[permission]]
+identifier = "allow-crash-record-clear"
+description = "Allow invoking crash_record_clear (delete the crash record; an absent record is success, because the caller's intent is 'no record')."
+commands.allow = ["crash_record_clear"]

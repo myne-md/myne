@@ -16,8 +16,14 @@
 // editor mounted` on the first note opened, four times per mount, in
 // production. Nothing failed loudly enough to notice: the editor still mounted
 // and still saved.
+//
+// `i18nReady` is awaited below, before the first render of ANY tree, and it has
+// to be: the shared module cannot wait on its callers (its bundle also ships to
+// mobile's WebView floor, which cannot parse a top-level await). This import used
+// to be side-effect-only, so the client mounted in English and switched a frame
+// later. See `src/AGENTS.md` "Catalogs load lazily".
 
-import "../../src/i18n";
+import { i18nReady } from "../../src/i18n";
 import "../../src/editor-host";
 import "@myne/editor/drawing/excalidraw-asset-path";
 import React from "react";
@@ -50,6 +56,17 @@ const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement)
 // after the user had already typed their password. The ordering here IS the
 // guarantee: there is no later check to forget.
 void gateEnvironment().then(async (env) => {
+  // The boot language's catalog settles BEFORE anything renders — the wait
+  // desktop expresses with a top-level `await i18nReady` and mobile inside its
+  // boot function. It sits here rather than at module scope because the
+  // environment gate has to run first, and every render below is translated, the
+  // refusal screens included.
+  try {
+    await i18nReady;
+  } catch {
+    // `i18nReady` never rejects by construction. If that ever changes, mounting
+    // in English is the honest degradation rather than mounting nothing.
+  }
   if (!env.supported) {
     root.render(
       <React.StrictMode>

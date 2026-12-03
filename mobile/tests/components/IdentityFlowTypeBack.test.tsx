@@ -198,6 +198,26 @@ describe("IdentityFlow phrase type-back (myne-md/myne#855)", () => {
     expect(screen.queryByTestId("recovery-grid")).toBeNull();
   });
 
+  it("names each challenge field, with a real <label> and not a div beside it (defect K22)", async () => {
+    await reachTypeback();
+    const fields = inputs();
+    expect(fields).toHaveLength(4);
+    // The caption the eye reads is the name the screen reader announces.
+    expect(screen.getAllByLabelText("identityFlow.phrase.wordNumber")).toHaveLength(4);
+    for (const el of fields) {
+      expect(el.getAttribute("aria-label")).toBe("identityFlow.phrase.wordNumber");
+      // A `<label for>` rather than the div this used to be: the association is
+      // the element, so it survives a caller that reorders the tree.
+      const label = document.querySelector(`label[for="${el.id}"]`);
+      expect(label, `${el.dataset.testid} has no label element`).not.toBeNull();
+      expect(label?.textContent).toBe("identityFlow.phrase.wordNumber");
+    }
+    // The position reaches the sentence through the shared number formatter, so
+    // it is a STRING here; a raw `pos + 1` would be a number.
+    const caption = tCalls.find(([key]) => key === "identityFlow.phrase.wordNumber");
+    expect(typeof (caption?.[1] as { position?: unknown } | undefined)?.position).toBe("string");
+  });
+
   it("draws four fields and gates Continue on all four", async () => {
     await reachTypeback();
     const fields = inputs();
