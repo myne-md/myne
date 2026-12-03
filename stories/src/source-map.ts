@@ -232,7 +232,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "TagBrowser": { file: "src/notes/components/TagBrowser.tsx", line: 55 },
   "TaskListPanel": { file: "src/notes/components/TaskListPanel.tsx", line: 943 },
   "TasksPane": { file: "src/notes/components/TasksPane.tsx", line: 28 },
-  "TemplatesManager": { file: "src/components/TemplatesManager.tsx", line: 191 },
+  "TemplatesManager": { file: "src/components/TemplatesManager.tsx", line: 193 },
   "Textarea": { file: "src/components/primitives/Textarea.tsx", line: 21 },
   "ThemeChiplet": { file: "src/components/primitives/ThemeChiplet.tsx", line: 62 },
   "ThemeInstallDialog": { file: "src/components/ThemeInstallDialog.tsx", line: 335 },
