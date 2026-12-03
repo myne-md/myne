@@ -532,12 +532,92 @@ pub(crate) async fn note_export_attachments_with_root(
     overwrite: bool,
     guarded: Vec<Result<PathBuf, ()>>,
 ) -> Result<usize, NoteExportAttachmentsError> {
+    note_export_attachments_common(
+        vault_root,
+        state,
+        note_id,
+        target_dir,
+        note_filename,
+        overwrite,
+        guarded,
+        ExportAttachmentSource::Note,
+        ExportAttachmentKind::Markdown,
+    )
+    .await
+}
+
+/// Which artifact an attachment export writes. The catalog resolution,
+/// per-attachment decrypt, suffix-dedup, all-or-nothing gate and rollback are
+/// identical; only the reference source, the final rewrite and the labels differ.
+#[derive(Clone, Copy)]
+enum ExportAttachmentKind {
+    Markdown,
+    Html,
+}
+
+impl ExportAttachmentKind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Markdown => "note_export_attachments",
+            Self::Html => "note_export_html_attachments",
+        }
+    }
+
+    fn target_noun(self) -> &'static str {
+        match self {
+            Self::Markdown => "note",
+            Self::Html => "HTML",
+        }
+    }
+
+    fn success_event(self) -> &'static str {
+        match self {
+            Self::Markdown => "note_exported_with_attachments",
+            Self::Html => "note_exported_html_with_attachments",
+        }
+    }
+}
+
+/// Where the referenced attachment ids come from: the stored note body, or the
+/// composed HTML document handed over by the WebView.
+enum ExportAttachmentSource {
+    Note,
+    Html(Zeroizing<String>),
+}
+
+/// The artifact whose embed/src references are rewritten after its sidecars are
+/// written. Kept alive across the write pass so the Zeroizing source wipes only
+/// on closure exit.
+enum ExportAttachmentBody {
+    Note(Zeroizing<Vec<u8>>),
+    Html(Zeroizing<String>),
+}
+
+/// Shared body of [`note_export_attachments_with_root`] and
+/// [`note_export_html_attachments_with_root`].
+#[allow(clippy::too_many_arguments)]
+async fn note_export_attachments_common(
+    vault_root: PathBuf,
+    state: &VaultRuntimeState,
+    note_id: String,
+    target_dir: PathBuf,
+    note_filename: String,
+    overwrite: bool,
+    guarded: Vec<Result<PathBuf, ()>>,
+    source: ExportAttachmentSource,
+    kind: ExportAttachmentKind,
+) -> Result<usize, NoteExportAttachmentsError> {
     // Strict-parse FIRST — before any path concatenation or fs touch
     // (same discipline as `note_export_with_dir`).
     let note_id = NoteId::parse(&note_id).map_err(|cause| {
-        tracing::debug!(stage = ?cause, "note_export_attachments note_id strict-parse failed");
+        tracing::debug!(
+            stage = ?cause,
+            "{} note_id strict-parse failed",
+            kind.label()
+        );
         NoteExportAttachmentsError::InvalidNoteId
     })?;
+    let note_uuid_bytes = *note_id.as_uuid().as_bytes();
     // Bug-canary: the UI derives `note_filename` from the OS save
     // dialog's final path component — anything traversal-shaped is a
     // frontend regression, rejected (never sanitized) host-side.
@@ -551,7 +631,8 @@ pub(crate) async fn note_export_attachments_with_root(
         tracing::error!(
             stage = "note_filename_check",
             error_kind = "InvalidNoteFilename",
-            "note_export_attachments rejected a non-bare note filename"
+            "{} rejected a non-bare note filename",
+            kind.label()
         );
         return Err(NoteExportAttachmentsError::InvalidNoteFilename);
     }
@@ -568,13 +649,12 @@ pub(crate) async fn note_export_attachments_with_root(
         tracing::debug!(
             stage = "slot_check",
             outcome = "vault_locked",
-            "note_export_attachments rejected: slot is not Unlocked"
+            "{} rejected: slot is not Unlocked",
+            kind.label()
         );
         return Err(NoteExportAttachmentsError::VaultNotUnlocked);
     };
     tracing::debug!(stage = "slot_check", outcome = "vault_unlocked");
-
-    let note_uuid_bytes = *note_id.as_uuid().as_bytes();
 
     let started = Instant::now();
     let join_result =
@@ -589,7 +669,8 @@ pub(crate) async fn note_export_attachments_with_root(
                 tracing::error!(
                     stage = "dest_check",
                     error_kind = "InvalidDestination",
-                    "note_export_attachments destination missing or not a directory"
+                    "{} destination missing or not a directory",
+                    kind.label()
                 );
                 return Err(NoteExportAttachmentsError::InvalidDestination);
             }
@@ -597,75 +678,95 @@ pub(crate) async fn note_export_attachments_with_root(
                 tracing::error!(
                     stage = "dest_check",
                     error_kind = ?refusal,
-                    "note_export_attachments destination refused"
+                    "{} destination refused",
+                    kind.label()
                 );
                 return Err(NoteExportAttachmentsError::InvalidDestination);
             }
 
-            // (2) Read + decrypt + UTF-8-check the NOTE (mirror of
-            //     `note_export_with_dir`).
-            let note_path = vault_root
-                .join("notes")
-                .join(format!("{}.myn", uuid::Uuid::from_bytes(note_uuid_bytes)));
-            let blob = match std::fs::read(&note_path) {
-                Ok(bytes) => bytes,
-                Err(e) => {
-                    let mapped = match e.kind() {
-                        std::io::ErrorKind::NotFound => NoteExportAttachmentsError::NoteNotFound,
-                        other => NoteExportAttachmentsError::Io {
-                            io_error_kind: from_io_error_kind(other),
-                        },
+            // (2) Resolve the referenced ids (document order) and keep the
+            //     artifact that the §6 rewrite will transform.
+            let (unique_ids, body) = match source {
+                ExportAttachmentSource::Note => {
+                    // Read + decrypt + UTF-8-check the NOTE (mirror of
+                    // `note_export_with_dir`).
+                    let note_path = vault_root
+                        .join("notes")
+                        .join(format!("{}.myn", uuid::Uuid::from_bytes(note_uuid_bytes)));
+                    let blob = match std::fs::read(&note_path) {
+                        Ok(bytes) => bytes,
+                        Err(e) => {
+                            let mapped = match e.kind() {
+                                std::io::ErrorKind::NotFound => {
+                                    NoteExportAttachmentsError::NoteNotFound
+                                }
+                                other => NoteExportAttachmentsError::Io {
+                                    io_error_kind: from_io_error_kind(other),
+                                },
+                            };
+                            tracing::error!(
+                                stage = "read_blob",
+                                error_kind = note_export_attachments_error_kind(&mapped),
+                                "{} note blob read failed",
+                                kind.label()
+                            );
+                            return Err(mapped);
+                        }
                     };
-                    tracing::error!(
-                        stage = "read_blob",
-                        error_kind = note_export_attachments_error_kind(&mapped),
-                        "note_export_attachments note blob read failed"
-                    );
-                    return Err(mapped);
+                    let decrypted = myne_core::plugins::notes::decode::decode_note_any(
+                        &blob,
+                        &note_uuid_bytes,
+                        &items_key,
+                        &items_key_id,
+                    )
+                    .map_err(|_| {
+                        tracing::debug!(
+                            stage = "decode",
+                            outcome = "cannot_decrypt",
+                            "{} decode returned CannotDecrypt",
+                            kind.label()
+                        );
+                        NoteExportAttachmentsError::CannotDecrypt
+                    })?;
+                    let Ok(plaintext) = std::str::from_utf8(&decrypted) else {
+                        tracing::error!(
+                            stage = "utf8_check",
+                            error_kind = "InvalidPlaintextEncoding",
+                            "{} post-AEAD plaintext is not valid UTF-8",
+                            kind.label()
+                        );
+                        return Err(NoteExportAttachmentsError::InvalidPlaintextEncoding);
+                    };
+
+                    // Locate the canonical form-C embeds and reduce to unique
+                    // ids by FIRST appearance — the deterministic
+                    // processing/naming order.
+                    let unique_ids: Vec<String> = {
+                        let spans = crate::plugins::attachments::reconcile::extract_att_embed_spans(
+                            plaintext,
+                        );
+                        let mut seen = std::collections::HashSet::new();
+                        spans
+                            .iter()
+                            .filter(|span| seen.insert(span.id))
+                            .map(|span| span.id.to_string())
+                            .collect()
+                    };
+                    (unique_ids, ExportAttachmentBody::Note(decrypted))
+                }
+                ExportAttachmentSource::Html(html) => {
+                    // The image attachments the COMPOSED HTML references, in
+                    // document order (the deterministic naming order).
+                    let unique_ids = html_referenced_attachment_ids(&html);
+                    (unique_ids, ExportAttachmentBody::Html(html))
                 }
             };
-            let decrypted = myne_core::plugins::notes::decode::decode_note_any(
-                &blob,
-                &note_uuid_bytes,
-                &items_key,
-                &items_key_id,
-            )
-            .map_err(|_| {
-                tracing::debug!(
-                    stage = "decode",
-                    outcome = "cannot_decrypt",
-                    "note_export_attachments decode returned CannotDecrypt"
-                );
-                NoteExportAttachmentsError::CannotDecrypt
-            })?;
-            let Ok(plaintext) = std::str::from_utf8(&decrypted) else {
-                tracing::error!(
-                    stage = "utf8_check",
-                    error_kind = "InvalidPlaintextEncoding",
-                    "note_export_attachments post-AEAD plaintext is not valid UTF-8"
-                );
-                return Err(NoteExportAttachmentsError::InvalidPlaintextEncoding);
-            };
 
-            // (3) Locate the canonical form-C embeds (document order) and
-            //     reduce to unique ids by FIRST appearance — the
-            //     deterministic processing/naming order.
-            let spans = crate::plugins::attachments::reconcile::extract_att_embed_spans(plaintext);
-            let mut unique_ids: Vec<&str> = Vec::new();
-            {
-                let mut seen = std::collections::HashSet::new();
-                for span in &spans {
-                    if seen.insert(span.id) {
-                        unique_ids.push(span.id);
-                    }
-                }
-            }
-
-            // (4) Pre-write validation pass: catalog-resolve AND decrypt
+            // (3) Pre-write validation pass: catalog-resolve AND decrypt
             //     EVERY referenced attachment in memory before any write —
             //     the all-or-nothing gate (a missing/corrupt attachment
             //     fails the export with the destination untouched). Skipped
-            //     entirely when the note has no embeds (no vault.meta /
+            //     entirely when there are no references (no vault.meta /
             //     catalog read on that path).
             let mut pending: Vec<PendingAttachment> = Vec::with_capacity(unique_ids.len());
             if !unique_ids.is_empty() {
@@ -677,7 +778,8 @@ pub(crate) async fn note_export_attachments_with_root(
                             tracing::error!(
                                 stage = "read_meta",
                                 error_kind = "InvalidVaultMeta",
-                                "note_export_attachments vault.meta parse failed"
+                                "{} vault.meta parse failed",
+                                kind.label()
                             );
                             NoteExportAttachmentsError::InvalidVaultMeta
                         }
@@ -686,7 +788,8 @@ pub(crate) async fn note_export_attachments_with_root(
                                 stage = "read_meta",
                                 error_kind = "Io",
                                 io_failure_kind = ?io_kind,
-                                "note_export_attachments vault.meta read failed"
+                                "{} vault.meta read failed",
+                                kind.label()
                             );
                             NoteExportAttachmentsError::Io {
                                 io_error_kind: io_kind,
@@ -697,7 +800,8 @@ pub(crate) async fn note_export_attachments_with_root(
                                 stage = "read_catalog",
                                 error_kind = "Io",
                                 io_failure_kind = ?io_kind,
-                                "note_export_attachments catalog read failed"
+                                "{} catalog read failed",
+                                kind.label()
                             );
                             NoteExportAttachmentsError::Io {
                                 io_error_kind: io_kind,
@@ -706,11 +810,12 @@ pub(crate) async fn note_export_attachments_with_root(
                     })?;
 
                 for id_hex in &unique_ids {
-                    let Some(meta) = catalog.entries.get(*id_hex) else {
+                    let Some(meta) = catalog.entries.get(id_hex) else {
                         tracing::error!(
                             stage = "catalog_lookup",
                             error_kind = "AttachmentMissing",
-                            "note_export_attachments referenced id absent from catalog"
+                            "{} referenced id absent from catalog",
+                            kind.label()
                         );
                         return Err(NoteExportAttachmentsError::AttachmentMissing);
                     };
@@ -734,7 +839,8 @@ pub(crate) async fn note_export_attachments_with_root(
                             tracing::error!(
                                 stage = "read_attachment_blob",
                                 error_kind = note_export_attachments_error_kind(&mapped),
-                                "note_export_attachments attachment blob read failed"
+                                "{} attachment blob read failed",
+                                kind.label()
                             );
                             return Err(mapped);
                         }
@@ -750,38 +856,41 @@ pub(crate) async fn note_export_attachments_with_root(
                         tracing::error!(
                             stage = "decode_attachment",
                             error_kind = "AttachmentCorrupt",
-                            "note_export_attachments attachment blob failed to decrypt"
+                            "{} attachment blob failed to decrypt",
+                            kind.label()
                         );
                         NoteExportAttachmentsError::AttachmentCorrupt
                     })?;
                     pending.push(PendingAttachment {
-                        id: (*id_hex).to_string(),
+                        id: id_hex.clone(),
                         filename: sanitize_export_component(&meta.filename, "attachment"),
                         bytes,
                     });
                 }
             }
 
-            // (5) Note-target overwrite pre-check (SYNC-2) — BEFORE any
-            //     write, so `overwrite=false` + existing note file rejects
-            //     with the destination untouched. (The final
+            // (4) Target overwrite pre-check (SYNC-2) — BEFORE any write, so
+            //     `overwrite=false` + an existing artifact rejects with the
+            //     destination untouched. (The final
             //     `atomic_write(replace=overwrite)` still guards the race.)
             let note_target = target_dir.join(&note_filename);
             if !overwrite && note_target.exists() {
                 tracing::debug!(
                     stage = "note_target_check",
                     error_kind = "TargetAlreadyExists",
-                    "note_export_attachments note target exists and overwrite consent is absent"
+                    "{} {} target exists and overwrite consent is absent",
+                    kind.label(),
+                    kind.target_noun()
                 );
                 return Err(NoteExportAttachmentsError::TargetAlreadyExists);
             }
 
-            // (6) Write the attachments with deterministic suffix-dedup.
+            // (5) Write the sidecars with deterministic suffix-dedup.
             //     `atomic_write_unclobbered(replace=false)` is the collision
             //     oracle for PRE-EXISTING files; `assigned` covers names
-            //     taken earlier in this run plus the note's own filename
-            //     (so an attachment can never occupy the name the note is
-            //     about to take — `replace=overwrite` on the note write
+            //     taken earlier in this run plus the artifact's own filename
+            //     (so an attachment can never occupy the name the artifact is
+            //     about to take — `replace=overwrite` on the final write
             //     would otherwise clobber it). The unclobbered variant's
             //     randomized `create_new` temps also make the temp-vs-
             //     final-name collision structurally impossible (115-F1
@@ -802,7 +911,8 @@ pub(crate) async fn note_export_attachments_with_root(
                         tracing::error!(
                             stage = "attachment_write",
                             error_kind = "Io",
-                            "note_export_attachments exceeded the suffix-dedup retry cap"
+                            "{} exceeded the suffix-dedup retry cap",
+                            kind.label()
                         );
                         return Err(NoteExportAttachmentsError::Io {
                             io_error_kind: crate::io_failure_kind::IoFailureKind::Other,
@@ -831,7 +941,8 @@ pub(crate) async fn note_export_attachments_with_root(
                                 stage = "attachment_write",
                                 error_kind = "Io",
                                 io_failure_kind = ?io_kind,
-                                "note_export_attachments attachment write failed"
+                                "{} attachment write failed",
+                                kind.label()
                             );
                             return Err(NoteExportAttachmentsError::Io {
                                 io_error_kind: io_kind,
@@ -844,15 +955,26 @@ pub(crate) async fn note_export_attachments_with_root(
                 final_names.insert(p.id.clone(), final_name);
             }
 
-            // (7) The sanctioned export transform: splice each embed span
-            //     to `![[<final-filename>]]` (inverse of the importer's
-            //     rewrite); every byte outside the spans is preserved. With
-            //     no spans this reproduces the plaintext byte-for-byte.
-            let rewritten = zeroize::Zeroizing::new(rewrite_embeds_to_final_names(
-                plaintext,
-                &spans,
-                &final_names,
-            ));
+            // (6) The sanctioned export transform: splice each embed span to
+            //     `![[<final-filename>]]` (markdown), or rewrite each
+            //     `attachment://<id>` src to its final relative sidecar name
+            //     (HTML). Every byte outside the rewritten tokens is preserved.
+            let rewritten: Zeroizing<String> = match body {
+                ExportAttachmentBody::Note(decrypted) => {
+                    let plaintext = std::str::from_utf8(&decrypted)
+                        .expect("note plaintext was UTF-8 checked before catalog read");
+                    let spans =
+                        crate::plugins::attachments::reconcile::extract_att_embed_spans(plaintext);
+                    Zeroizing::new(rewrite_embeds_to_final_names(
+                        plaintext,
+                        &spans,
+                        &final_names,
+                    ))
+                }
+                ExportAttachmentBody::Html(html) => {
+                    Zeroizing::new(rewrite_html_attachment_srcs(&html, &final_names))
+                }
+            };
             if let Err(e) = atomic_write::atomic_write_unclobbered(
                 &note_target,
                 rewritten.as_bytes(),
@@ -870,19 +992,24 @@ pub(crate) async fn note_export_attachments_with_root(
                 tracing::error!(
                     stage = "note_write",
                     error_kind = note_export_attachments_error_kind(&mapped),
-                    "note_export_attachments note write failed"
+                    "{} {} write failed",
+                    kind.label(),
+                    kind.target_noun()
                 );
                 return Err(mapped);
             }
 
-            // (8) mtime fidelity (SYNC-13) — the FM block is untouched by
-            //     the embed rewrite, so the rewritten bytes carry the same
-            //     `updated:`. Best-effort, structurally non-fatal.
-            super::export_mtime::apply_updated_mtime(&note_target, rewritten.as_bytes());
+            // (7) mtime fidelity (SYNC-13) — the markdown note's FM block is
+            //     untouched by the embed rewrite, so the rewritten bytes carry
+            //     the same `updated:`. Best-effort, structurally non-fatal. The
+            //     HTML arm carries no note FM and has no mtime to preserve.
+            if matches!(kind, ExportAttachmentKind::Markdown) {
+                super::export_mtime::apply_updated_mtime(&note_target, rewritten.as_bytes());
+            }
 
-            // Closure exit: `decrypted`, `pending` bytes, and `rewritten`
-            // (all Zeroizing) drop and wipe. The on-disk copies are the
-            // user's deliberate egress.
+            // Closure exit: `body`, `pending` bytes, and `rewritten` (all
+            // Zeroizing) drop and wipe. The on-disk copies are the user's
+            // deliberate egress.
             Ok(written.len())
         })
         .await;
@@ -893,7 +1020,8 @@ pub(crate) async fn note_export_attachments_with_root(
             tracing::error!(
                 stage = "spawn_blocking_join",
                 error_kind = "JoinFailure",
-                "note_export_attachments worker panicked or runtime shutdown"
+                "{} worker panicked or runtime shutdown",
+                kind.label()
             );
             return Err(NoteExportAttachmentsError::JoinFailure);
         }
@@ -905,7 +1033,7 @@ pub(crate) async fn note_export_attachments_with_root(
     // Counts-only success event — no path, no note_id, no filenames.
     tracing::debug!(
         stage = "success",
-        event = "note_exported_with_attachments",
+        event = kind.success_event(),
         attachment_count = attachment_count,
         duration_ms = duration_ms,
     );
@@ -1020,11 +1148,7 @@ fn html_referenced_attachment_ids(html: &str) -> Vec<String> {
 /// Inner — pure-and-testable helper of [`note_export_html_attachments`].
 /// Takes the vault root + destination directly so tests exercise the
 /// full pipeline under a `ScopedTempDir` without a Tauri runtime
-/// (mirror of [`note_export_attachments_with_root`]).
-// Eight arguments because the eighth is the destination roster: the guard is a
-// parameter of the WRITE rather than a check above it, and threading the whole
-// export request through a struct to satisfy a lint would hide the one argument
-// that decides where plaintext may land.
+/// (a thin wrapper over the shared attachment-export pipeline).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn note_export_html_attachments_with_root(
     vault_root: PathBuf,
@@ -1036,291 +1160,18 @@ pub(crate) async fn note_export_html_attachments_with_root(
     overwrite: bool,
     guarded: Vec<Result<PathBuf, ()>>,
 ) -> Result<usize, NoteExportAttachmentsError> {
-    let note_id = NoteId::parse(&note_id).map_err(|cause| {
-        tracing::debug!(stage = ?cause, "note_export_html_attachments note_id strict-parse failed");
-        NoteExportAttachmentsError::InvalidNoteId
-    })?;
-    // Bug-canary: `note_filename` is the OS save dialog's final path
-    // component — anything traversal-shaped is a frontend regression.
-    if note_filename.is_empty()
-        || note_filename == "."
-        || note_filename == ".."
-        || note_filename
-            .chars()
-            .any(|c| c == '/' || c == '\\' || c.is_control())
-    {
-        tracing::error!(
-            stage = "note_filename_check",
-            error_kind = "InvalidNoteFilename",
-            "note_export_html_attachments rejected a non-bare note filename"
-        );
-        return Err(NoteExportAttachmentsError::InvalidNoteFilename);
-    }
-
-    // Slot guard — the catalog KEK derivation needs `root_key`, the
-    // attachment decrypt needs `items_key` (the markdown sibling's
-    // pattern). The NOTE itself is NOT re-read here: the HTML body was
-    // composed WebView-side and carries the only refs we honor.
-    let Some((slot_guard, items_key, items_key_id, shared)) =
-        state.hold_unlocked_attachment_material().await
-    else {
-        tracing::debug!(
-            stage = "slot_check",
-            outcome = "vault_locked",
-            "note_export_html_attachments rejected: slot is not Unlocked"
-        );
-        return Err(NoteExportAttachmentsError::VaultNotUnlocked);
-    };
-    tracing::debug!(stage = "slot_check", outcome = "vault_unlocked");
-
-    let _ = note_id; // strict-parsed as a bug-canary; the HTML carries the refs.
-    let html = Zeroizing::new(html);
-    let started = Instant::now();
-    let join_result =
-        tokio::task::spawn_blocking(move || -> Result<usize, NoteExportAttachmentsError> {
-            // (1) Destination validation, both questions: the directory must
-            //     exist (these exporters write into it, never create it) and it
-            //     must not resolve inside the app's own data, log or config tree.
-            if !target_dir.is_dir() {
-                tracing::error!(
-                    stage = "dest_check",
-                    error_kind = "InvalidDestination",
-                    "note_export_html_attachments destination missing or not a directory"
-                );
-                return Err(NoteExportAttachmentsError::InvalidDestination);
-            }
-            if let Err(refusal) = guard_destination(&target_dir, &guarded) {
-                tracing::error!(
-                    stage = "dest_check",
-                    error_kind = ?refusal,
-                    "note_export_html_attachments destination refused"
-                );
-                return Err(NoteExportAttachmentsError::InvalidDestination);
-            }
-
-            // (2) The image attachments the COMPOSED HTML references, in
-            //     document order (the deterministic naming order).
-            let unique_ids = html_referenced_attachment_ids(&html);
-
-            // (3) Pre-write validation: catalog-resolve AND decrypt EVERY
-            //     referenced image in memory before any write (all-or-
-            //     nothing). Skipped when the HTML references none.
-            let mut pending: Vec<PendingAttachment> = Vec::with_capacity(unique_ids.len());
-            if !unique_ids.is_empty() {
-                use crate::plugins::attachments::blocking_reads::load_catalog_for_export;
-                use crate::plugins::attachments::commands::{hex_decode_id, CatalogLoadError};
-                let catalog =
-                    load_catalog_for_export(&vault_root, &shared).map_err(|e| match e {
-                        CatalogLoadError::InvalidVaultMeta => {
-                            tracing::error!(
-                                stage = "read_meta",
-                                error_kind = "InvalidVaultMeta",
-                                "note_export_html_attachments vault.meta parse failed"
-                            );
-                            NoteExportAttachmentsError::InvalidVaultMeta
-                        }
-                        CatalogLoadError::MetaIo(io_kind) => {
-                            tracing::error!(
-                                stage = "read_meta",
-                                error_kind = "Io",
-                                io_failure_kind = ?io_kind,
-                                "note_export_html_attachments vault.meta read failed"
-                            );
-                            NoteExportAttachmentsError::Io {
-                                io_error_kind: io_kind,
-                            }
-                        }
-                        CatalogLoadError::CatalogIo(io_kind) => {
-                            tracing::error!(
-                                stage = "read_catalog",
-                                error_kind = "Io",
-                                io_failure_kind = ?io_kind,
-                                "note_export_html_attachments catalog read failed"
-                            );
-                            NoteExportAttachmentsError::Io {
-                                io_error_kind: io_kind,
-                            }
-                        }
-                    })?;
-
-                for id_hex in &unique_ids {
-                    let Some(meta) = catalog.entries.get(id_hex) else {
-                        tracing::error!(
-                            stage = "catalog_lookup",
-                            error_kind = "AttachmentMissing",
-                            "note_export_html_attachments referenced id absent from catalog"
-                        );
-                        return Err(NoteExportAttachmentsError::AttachmentMissing);
-                    };
-                    let Some(id_bytes) = hex_decode_id(id_hex) else {
-                        return Err(NoteExportAttachmentsError::AttachmentMissing);
-                    };
-                    let blob = match std::fs::read(vault_root.join("attachments").join(id_hex)) {
-                        Ok(bytes) => bytes,
-                        Err(e) => {
-                            let mapped = match e.kind() {
-                                std::io::ErrorKind::NotFound => {
-                                    NoteExportAttachmentsError::AttachmentMissing
-                                }
-                                other => NoteExportAttachmentsError::Io {
-                                    io_error_kind: from_io_error_kind(other),
-                                },
-                            };
-                            tracing::error!(
-                                stage = "read_attachment_blob",
-                                error_kind = note_export_attachments_error_kind(&mapped),
-                                "note_export_html_attachments attachment blob read failed"
-                            );
-                            return Err(mapped);
-                        }
-                    };
-                    let bytes = protocol::decode_attachment_blob(
-                        &blob,
-                        &id_bytes,
-                        meta.content_type.as_bytes(),
-                        &items_key,
-                        &items_key_id,
-                    )
-                    .map_err(|_| {
-                        tracing::error!(
-                            stage = "decode_attachment",
-                            error_kind = "AttachmentCorrupt",
-                            "note_export_html_attachments attachment blob failed to decrypt"
-                        );
-                        NoteExportAttachmentsError::AttachmentCorrupt
-                    })?;
-                    pending.push(PendingAttachment {
-                        id: id_hex.clone(),
-                        filename: sanitize_export_component(&meta.filename, "attachment"),
-                        bytes,
-                    });
-                }
-            }
-
-            // (4) HTML-target overwrite pre-check (SYNC-2).
-            let note_target = target_dir.join(&note_filename);
-            if !overwrite && note_target.exists() {
-                tracing::debug!(
-                    stage = "note_target_check",
-                    error_kind = "TargetAlreadyExists",
-                    "note_export_html_attachments HTML target exists and overwrite consent is absent"
-                );
-                return Err(NoteExportAttachmentsError::TargetAlreadyExists);
-            }
-
-            // (5) Write the sidecars with deterministic suffix-dedup —
-            //     byte-identical loop to the markdown sibling (the HTML
-            //     filename is reserved in `assigned` so no sidecar can
-            //     take the name the .html is about to take).
-            let mut written: Vec<PathBuf> = Vec::new();
-            let mut final_names: std::collections::HashMap<String, String> =
-                std::collections::HashMap::with_capacity(pending.len());
-            let mut assigned: std::collections::HashSet<String> = std::collections::HashSet::new();
-            assigned.insert(note_filename.clone());
-            for p in &pending {
-                let mut n: u32 = 0;
-                let final_name = loop {
-                    if n > DEDUP_RETRY_CAP {
-                        rollback_written_exports(&written);
-                        tracing::error!(
-                            stage = "attachment_write",
-                            error_kind = "Io",
-                            "note_export_html_attachments exceeded the suffix-dedup retry cap"
-                        );
-                        return Err(NoteExportAttachmentsError::Io {
-                            io_error_kind: crate::io_failure_kind::IoFailureKind::Other,
-                        });
-                    }
-                    let candidate = if n == 0 {
-                        p.filename.clone()
-                    } else {
-                        suffixed_filename(&p.filename, n)
-                    };
-                    if assigned.contains(&candidate) {
-                        n += 1;
-                        continue;
-                    }
-                    match atomic_write::atomic_write_unclobbered(
-                        &target_dir.join(&candidate),
-                        &p.bytes,
-                        /* replace = */ false,
-                    ) {
-                        Ok(()) => break candidate,
-                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
-                        Err(e) => {
-                            rollback_written_exports(&written);
-                            let io_kind = from_io_error_kind(e.kind());
-                            tracing::error!(
-                                stage = "attachment_write",
-                                error_kind = "Io",
-                                io_failure_kind = ?io_kind,
-                                "note_export_html_attachments attachment write failed"
-                            );
-                            return Err(NoteExportAttachmentsError::Io {
-                                io_error_kind: io_kind,
-                            });
-                        }
-                    }
-                };
-                written.push(target_dir.join(&final_name));
-                assigned.insert(final_name.clone());
-                final_names.insert(p.id.clone(), final_name);
-            }
-
-            // (6) The §6 export transform (HTML arm): rewrite each
-            //     `attachment://<id>` src to the final relative filename.
-            let rewritten = Zeroizing::new(rewrite_html_attachment_srcs(&html, &final_names));
-            if let Err(e) = atomic_write::atomic_write_unclobbered(
-                &note_target,
-                rewritten.as_bytes(),
-                /* replace = */ overwrite,
-            ) {
-                rollback_written_exports(&written);
-                let mapped = match e.kind() {
-                    std::io::ErrorKind::AlreadyExists => {
-                        NoteExportAttachmentsError::TargetAlreadyExists
-                    }
-                    other => NoteExportAttachmentsError::Io {
-                        io_error_kind: from_io_error_kind(other),
-                    },
-                };
-                tracing::error!(
-                    stage = "note_write",
-                    error_kind = note_export_attachments_error_kind(&mapped),
-                    "note_export_html_attachments HTML write failed"
-                );
-                return Err(mapped);
-            }
-
-            // Closure exit: `html`, `pending` bytes, `rewritten` (all
-            // Zeroizing) drop and wipe. The on-disk copies are the user's
-            // deliberate egress.
-            Ok(written.len())
-        })
-        .await;
-    let duration_ms = started.elapsed().as_millis() as u64;
-
-    let attachment_count = match join_result {
-        Err(_join_err) => {
-            tracing::error!(
-                stage = "spawn_blocking_join",
-                error_kind = "JoinFailure",
-                "note_export_html_attachments worker panicked or runtime shutdown"
-            );
-            return Err(NoteExportAttachmentsError::JoinFailure);
-        }
-        Ok(Err(e)) => return Err(e),
-        Ok(Ok(count)) => count,
-    };
-    drop(slot_guard);
-
-    tracing::debug!(
-        stage = "success",
-        event = "note_exported_html_with_attachments",
-        attachment_count = attachment_count,
-        duration_ms = duration_ms,
-    );
-    Ok(attachment_count)
+    note_export_attachments_common(
+        vault_root,
+        state,
+        note_id,
+        target_dir,
+        note_filename,
+        overwrite,
+        guarded,
+        ExportAttachmentSource::Html(Zeroizing::new(html)),
+        ExportAttachmentKind::Html,
+    )
+    .await
 }
 
 /// Best-effort rollback of the attachment files THIS invocation

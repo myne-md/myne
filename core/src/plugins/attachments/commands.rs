@@ -70,6 +70,47 @@ pub(crate) fn catalog_write_mutex() -> &'static Mutex<()> {
     M.get_or_init(|| Mutex::new(()))
 }
 
+struct CatalogWriteSession {
+    _write_guard: tokio::sync::MutexGuard<'static, ()>,
+    _quiesce: tokio::sync::OwnedRwLockReadGuard<()>,
+    catalog_key: Zeroizing<[u8; 32]>,
+    catalog_path: PathBuf,
+    catalog: AttachmentsCatalog,
+}
+
+/// Acquire the write guards, derive the catalog KEK and read for write.
+async fn begin_catalog_write<E, F>(
+    io: &dyn VaultIo,
+    vault_dir: &Path,
+    shared: &crate::plugins::vault_unlock::state::SharedSingletonKey,
+    meta_version: MetaVersion,
+    account_number_hash: &[u8; CATALOG_BLOB_ACCOUNT_HASH_LEN],
+    map_refusal: F,
+) -> Result<CatalogWriteSession, E>
+where
+    F: FnOnce(CatalogWriteRefusal) -> E,
+{
+    // Serialize the catalog read-modify-write under the per-plugin mutex so a
+    // concurrent import/delete cannot lose an update.
+    let write_guard = catalog_write_mutex().lock().await;
+    let quiesce = crate::singleton_quiesce::shared().await;
+    let catalog_key = shared.derive(meta_version, SubkeyRole::AttachmentsCatalogKey);
+    let catalog_path = vault_dir.join("vault.attachments");
+    // `_for_write`, not `read_catalog` (myne#308): this path REWRITES the
+    // catalog, and rebuilding it from the empty base an undecodable file reads
+    // as would destroy every other entry.
+    let catalog = read_catalog_for_write(io, &catalog_path, &catalog_key, account_number_hash)
+        .await
+        .map_err(map_refusal)?;
+    Ok(CatalogWriteSession {
+        _write_guard: write_guard,
+        _quiesce: quiesce,
+        catalog_key,
+        catalog_path,
+        catalog,
+    })
+}
+
 /// Resolve the ACTIVE vault root. `active_id` is read from the runtime state by
 /// the calling command (`state.active_vault_id().await`) — the only place with
 /// `.await` access to the slot map. SYNC-6: attachment import/list/delete/rename
@@ -733,22 +774,26 @@ where
 
     // (7) Serialize the catalog read-modify-write under the per-plugin
     //     mutex so a concurrent import/delete cannot lose an update.
-    let _write_guard = catalog_write_mutex().lock().await;
-    let _quiesce = crate::singleton_quiesce::shared().await;
-
     // (8) Dedup: read the catalog; if the id already exists, return the
     //     EXISTING entry verbatim (no re-store, no timestamp churn).
-    let catalog_key = shared.derive(meta_version, SubkeyRole::AttachmentsCatalogKey);
-    let catalog_path = vault_dir.join("vault.attachments");
-    // `_for_write`, not `read_catalog` (myne#308): this path REWRITES the
-    // catalog a few statements below, and rebuilding it from the empty base an
-    // undecodable file reads as would destroy every other entry.
-    let mut catalog = read_catalog_for_write(io, &catalog_path, &catalog_key, &account_number_hash)
-        .await
-        .map_err(|e| match e {
+    let CatalogWriteSession {
+        _write_guard,
+        _quiesce,
+        catalog_key,
+        catalog_path,
+        mut catalog,
+    } = begin_catalog_write(
+        io,
+        vault_dir,
+        &shared,
+        meta_version,
+        &account_number_hash,
+        |e| match e {
             CatalogWriteRefusal::Io(io_error_kind) => AttachmentImportError::Io { io_error_kind },
             CatalogWriteRefusal::Undecodable => AttachmentImportError::CatalogUndecodable,
-        })?;
+        },
+    )
+    .await?;
 
     // A TOMBSTONED entry (deleted, awaiting sync propagation — MYND-468) is
     // treated as absent: re-importing the same file is the deliberate re-add
@@ -1496,24 +1541,14 @@ pub struct CleanResult {
 pub(crate) async fn rewrite_catalog_dropping_unused(
     io: &dyn VaultIo,
     host: &dyn HostCtx,
-    vault_dir: &Path,
+    catalog_path: &Path,
     catalog_key: &[u8; 32],
     account_number_hash: &[u8; CATALOG_BLOB_ACCOUNT_HASH_LEN],
     version: MetaVersion,
+    catalog: &mut AttachmentsCatalog,
     requested: &[String],
     referenced: &std::collections::HashSet<String>,
 ) -> Result<(Vec<(String, u64)>, usize), AttachmentCleanUnusedError> {
-    let catalog_path = vault_dir.join("vault.attachments");
-    // `_for_write`, not `read_catalog` (myne#308) — see its doc.
-    let mut catalog = read_catalog_for_write(io, &catalog_path, catalog_key, account_number_hash)
-        .await
-        .map_err(|e| match e {
-            CatalogWriteRefusal::Io(io_error_kind) => {
-                AttachmentCleanUnusedError::Io { io_error_kind }
-            }
-            CatalogWriteRefusal::Undecodable => AttachmentCleanUnusedError::CatalogUndecodable,
-        })?;
-
     let mut survivors: Vec<(String, u64)> = Vec::new();
     let mut skipped = 0usize;
     for id in requested {
@@ -1548,10 +1583,10 @@ pub(crate) async fn rewrite_catalog_dropping_unused(
             version,
             catalog_key,
             account_number_hash,
-            &catalog,
+            catalog,
         )
         .map_err(|_| AttachmentCleanUnusedError::EncodeFailed)?;
-        io.write(&catalog_path, &catalog_bytes, WriteOpts::default())
+        io.write(catalog_path, &catalog_bytes, WriteOpts::default())
             .await
             .map_err(AttachmentCleanUnusedError::from)?;
     }
@@ -1693,7 +1728,6 @@ pub async fn attachment_clean_unused_with_dir(
             Ok((v, h)) => (v, h),
             Err(MetaParseFailed) => return Err(AttachmentCleanUnusedError::InvalidVaultMeta),
         };
-    let catalog_key = shared.derive(meta_version, SubkeyRole::AttachmentsCatalogKey);
 
     // Authoritative re-verify scan over ALL notes (fail-closed). Decrypts
     // every note → spawn_blocking. This closes the review→confirm TOCTOU:
@@ -1713,17 +1747,36 @@ pub async fn attachment_clean_unused_with_dir(
     referenced.extend(chat_refs);
 
     // Serialize the catalog RMW + unlinks against concurrent import/delete.
-    let _write_guard = catalog_write_mutex().lock().await;
-    let _quiesce = crate::singleton_quiesce::shared().await;
+    let CatalogWriteSession {
+        _write_guard,
+        _quiesce,
+        catalog_key,
+        catalog_path,
+        mut catalog,
+    } = begin_catalog_write(
+        io,
+        vault_dir,
+        &shared,
+        meta_version,
+        &account_number_hash,
+        |e| match e {
+            CatalogWriteRefusal::Io(io_error_kind) => {
+                AttachmentCleanUnusedError::Io { io_error_kind }
+            }
+            CatalogWriteRefusal::Undecodable => AttachmentCleanUnusedError::CatalogUndecodable,
+        },
+    )
+    .await?;
 
     // Catalog-first: drop survivors + rewrite the catalog, THEN unlink.
     let (survivors, skipped) = rewrite_catalog_dropping_unused(
         io,
         host,
-        vault_dir,
+        &catalog_path,
         &catalog_key,
         &account_number_hash,
         meta_version,
+        &mut catalog,
         &requested,
         &referenced,
     )
@@ -2044,18 +2097,24 @@ pub async fn attachment_delete_with_dir(
             Err(MetaParseFailed) => return Err(AttachmentDeleteError::InvalidVaultMeta),
         };
 
-    let _write_guard = catalog_write_mutex().lock().await;
-    let _quiesce = crate::singleton_quiesce::shared().await;
-
-    let catalog_key = shared.derive(meta_version, SubkeyRole::AttachmentsCatalogKey);
-    let catalog_path = vault_dir.join("vault.attachments");
-    // `_for_write`, not `read_catalog` (myne#308) — see its doc.
-    let mut catalog = read_catalog_for_write(io, &catalog_path, &catalog_key, &account_number_hash)
-        .await
-        .map_err(|e| match e {
+    let CatalogWriteSession {
+        _write_guard,
+        _quiesce,
+        catalog_key,
+        catalog_path,
+        mut catalog,
+    } = begin_catalog_write(
+        io,
+        vault_dir,
+        &shared,
+        meta_version,
+        &account_number_hash,
+        |e| match e {
             CatalogWriteRefusal::Io(io_error_kind) => AttachmentDeleteError::Io { io_error_kind },
             CatalogWriteRefusal::Undecodable => AttachmentDeleteError::CatalogUndecodable,
-        })?;
+        },
+    )
+    .await?;
 
     // Deletion under sync (MYND-468, `sync-protocol.md` §11.4): the entry is
     // NOT removed — it becomes an **attachment catalog tombstone** (`deleted_at`
@@ -2228,18 +2287,24 @@ pub(crate) async fn attachment_rename_with_dir(
             Err(MetaParseFailed) => return Err(AttachmentRenameError::InvalidVaultMeta),
         };
 
-    let _write_guard = catalog_write_mutex().lock().await;
-    let _quiesce = crate::singleton_quiesce::shared().await;
-
-    let catalog_key = shared.derive(meta_version, SubkeyRole::AttachmentsCatalogKey);
-    let catalog_path = vault_dir.join("vault.attachments");
-    // `_for_write`, not `read_catalog` (myne#308) — see its doc.
-    let mut catalog = read_catalog_for_write(io, &catalog_path, &catalog_key, &account_number_hash)
-        .await
-        .map_err(|e| match e {
+    let CatalogWriteSession {
+        _write_guard,
+        _quiesce,
+        catalog_key,
+        catalog_path,
+        mut catalog,
+    } = begin_catalog_write(
+        io,
+        vault_dir,
+        &shared,
+        meta_version,
+        &account_number_hash,
+        |e| match e {
             CatalogWriteRefusal::Io(io_error_kind) => AttachmentRenameError::Io { io_error_kind },
             CatalogWriteRefusal::Undecodable => AttachmentRenameError::CatalogUndecodable,
-        })?;
+        },
+    )
+    .await?;
 
     // A tombstoned entry is deleted — renaming it is NotFound (bug-canary;
     // the UI never lists tombstones).
@@ -2415,19 +2480,26 @@ pub(crate) async fn attachment_set_folders_with_dir(
             Err(MetaParseFailed) => return Err(AttachmentPlacementError::InvalidVaultMeta),
         };
 
-    let _write_guard = catalog_write_mutex().lock().await;
-    let _quiesce = crate::singleton_quiesce::shared().await;
-
-    let catalog_key = shared.derive(meta_version, SubkeyRole::AttachmentsCatalogKey);
-    let catalog_path = vault_dir.join("vault.attachments");
-    let mut catalog = read_catalog_for_write(io, &catalog_path, &catalog_key, &account_number_hash)
-        .await
-        .map_err(|e| match e {
+    let CatalogWriteSession {
+        _write_guard,
+        _quiesce,
+        catalog_key,
+        catalog_path,
+        mut catalog,
+    } = begin_catalog_write(
+        io,
+        vault_dir,
+        &shared,
+        meta_version,
+        &account_number_hash,
+        |e| match e {
             CatalogWriteRefusal::Io(io_error_kind) => {
                 AttachmentPlacementError::Io { io_error_kind }
             }
             CatalogWriteRefusal::Undecodable => AttachmentPlacementError::CatalogUndecodable,
-        })?;
+        },
+    )
+    .await?;
 
     let now = host.now_unix_secs();
     let mut changed = 0usize;
@@ -3351,13 +3423,26 @@ mod tests {
         requested: &[String],
         referenced: &std::collections::HashSet<String>,
     ) -> Result<(Vec<(String, u64)>, usize), AttachmentCleanUnusedError> {
+        let catalog_path = vault_dir.join("vault.attachments");
+        let mut catalog =
+            super::read_catalog_for_write(io(), &catalog_path, catalog_key, account_number_hash)
+                .await
+                .map_err(|e| match e {
+                    CatalogWriteRefusal::Io(io_error_kind) => {
+                        AttachmentCleanUnusedError::Io { io_error_kind }
+                    }
+                    CatalogWriteRefusal::Undecodable => {
+                        AttachmentCleanUnusedError::CatalogUndecodable
+                    }
+                })?;
         super::rewrite_catalog_dropping_unused(
             io(),
             &host(),
-            vault_dir,
+            &catalog_path,
             catalog_key,
             account_number_hash,
             MetaVersion::V0_1,
+            &mut catalog,
             requested,
             referenced,
         )

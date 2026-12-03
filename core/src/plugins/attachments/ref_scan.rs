@@ -103,6 +103,44 @@ pub async fn collect_referenced_attachment_ids(
     Ok(referenced)
 }
 
+/// Read, decrypt, UTF-8-check and tokenize ONE note blob, returning the
+/// attachment ids it embeds in first-appearance order. `Ok(None)` is the one
+/// benign skip every caller shares: the file vanished between enumerate and
+/// read. Every other failure is returned to the caller.
+async fn scan_note_attachment_ids(
+    io: &dyn VaultIo,
+    path: &std::path::Path,
+    note_uuid_bytes: &[u8; 16],
+    items_key: &[u8; 32],
+    items_key_id: &[u8; 16],
+) -> Result<Option<Vec<String>>, ReferencedScanError> {
+    let blob = match io.read(path).await {
+        Ok(b) => b,
+        // Deleted between enumerate + read (single-writer TOCTOU): the note is
+        // gone, so it references nothing. Benign skip.
+        Err(IoFailureKind::NotFound) => return Ok(None),
+        Err(kind) => return Err(ReferencedScanError::Io(kind)),
+    };
+    let decrypted = decode_note_any(&blob, note_uuid_bytes, items_key, items_key_id)
+        .map_err(|_| ReferencedScanError::CannotDecrypt)?;
+    let plaintext = std::str::from_utf8(&decrypted)
+        .map_err(|_| ReferencedScanError::InvalidPlaintextEncoding)?;
+    let mut ids: Vec<String> = Vec::new();
+    for span in crate::plugins::attachments::reconcile::extract_att_embed_spans(plaintext) {
+        let id = span.id.to_string();
+        // One note embedding the same attachment twice is one reference.
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    // Minimize the non-Zeroized window: the spans (borrowing plaintext, which
+    // borrows `decrypted`) are out of scope past the loop; drop the decrypted
+    // handle so its Zeroizing plaintext wipes before the next note's blob is
+    // read (the `note_read_with_dir` discipline).
+    drop(decrypted);
+    Ok(Some(ids))
+}
+
 /// The `notes/` half of [`collect_referenced_attachment_ids`].
 async fn collect_from_notes(
     io: &dyn VaultIo,
@@ -122,25 +160,12 @@ async fn collect_from_notes(
     for note_id in ids {
         let note_uuid_bytes = *note_id.as_uuid().as_bytes();
         let path = notes_dir.join(format!("{}.myn", note_id.as_uuid()));
-        let blob = match io.read(&path).await {
-            Ok(b) => b,
-            // Deleted between enumerate + read (single-writer TOCTOU): the
-            // note is gone, so it references nothing. Benign skip.
-            Err(IoFailureKind::NotFound) => continue,
-            Err(kind) => return Err(ReferencedScanError::Io(kind)),
+        let Some(refs) =
+            scan_note_attachment_ids(io, &path, &note_uuid_bytes, items_key, items_key_id).await?
+        else {
+            continue;
         };
-        let decrypted = decode_note_any(&blob, &note_uuid_bytes, items_key, items_key_id)
-            .map_err(|_| ReferencedScanError::CannotDecrypt)?;
-        let plaintext = std::str::from_utf8(&decrypted)
-            .map_err(|_| ReferencedScanError::InvalidPlaintextEncoding)?;
-        for span in crate::plugins::attachments::reconcile::extract_att_embed_spans(plaintext) {
-            referenced.insert(span.id.to_string());
-        }
-        // Minimize the non-Zeroized window: the spans (borrowing plaintext,
-        // which borrows `decrypted`) are out of scope past the loop; drop the
-        // decrypted handle so its Zeroizing plaintext wipes before the next
-        // note's blob is read (the `note_read_with_dir` discipline).
-        drop(decrypted);
+        referenced.extend(refs);
     }
     Ok(referenced)
 }
@@ -188,19 +213,12 @@ async fn collect_from_snapshots(
         };
         let note_uuid_bytes = *parsed.as_bytes();
         let path = snapshots_dir.join(&entry.name);
-        let blob = match io.read(&path).await {
-            Ok(b) => b,
-            Err(IoFailureKind::NotFound) => continue,
-            Err(kind) => return Err(ReferencedScanError::Io(kind)),
+        let Some(refs) =
+            scan_note_attachment_ids(io, &path, &note_uuid_bytes, items_key, items_key_id).await?
+        else {
+            continue;
         };
-        let decrypted = decode_note_any(&blob, &note_uuid_bytes, items_key, items_key_id)
-            .map_err(|_| ReferencedScanError::CannotDecrypt)?;
-        let plaintext = std::str::from_utf8(&decrypted)
-            .map_err(|_| ReferencedScanError::InvalidPlaintextEncoding)?;
-        for span in crate::plugins::attachments::reconcile::extract_att_embed_spans(plaintext) {
-            referenced.insert(span.id.to_string());
-        }
-        drop(decrypted);
+        referenced.extend(refs);
     }
     Ok(())
 }
@@ -245,31 +263,14 @@ pub async fn collect_note_attachment_refs(
     for note_id in ids {
         let note_uuid_bytes = *note_id.as_uuid().as_bytes();
         let path = notes_dir.join(format!("{}.myn", note_id.as_uuid()));
-        let blob = match io.read(&path).await {
-            Ok(b) => b,
-            // Deleted between enumerate + read (single-writer TOCTOU) — it
-            // references nothing. Benign skip, same as the twin.
-            Err(IoFailureKind::NotFound) => continue,
-            Err(kind) => return Err(ReferencedScanError::Io(kind)),
+        let Some(refs) =
+            scan_note_attachment_ids(io, &path, &note_uuid_bytes, items_key, items_key_id).await?
+        else {
+            continue;
         };
-        let decrypted = decode_note_any(&blob, &note_uuid_bytes, items_key, items_key_id)
-            .map_err(|_| ReferencedScanError::CannotDecrypt)?;
-        let plaintext = std::str::from_utf8(&decrypted)
-            .map_err(|_| ReferencedScanError::InvalidPlaintextEncoding)?;
-        let mut refs: Vec<String> = Vec::new();
-        for span in crate::plugins::attachments::reconcile::extract_att_embed_spans(plaintext) {
-            let id = span.id.to_string();
-            // One note embedding the same attachment twice is one reference.
-            if !refs.contains(&id) {
-                refs.push(id);
-            }
-        }
         if !refs.is_empty() {
             out.push((note_id.as_uuid().to_string(), refs));
         }
-        // Same minimize-the-window discipline as the twin: drop the decrypted
-        // handle so its Zeroizing plaintext wipes before the next read.
-        drop(decrypted);
     }
     Ok(out)
 }
