@@ -191,6 +191,13 @@
         "reason": "Per-family sealed envelope: the magic, the AAD role string, the plaintext cap and the error type are the crypto discipline, and a macro over them would hide the AAD at the call site (protocol.md §5.2). Recorded as permanent by myne#995 with the protocol owner's reasoning; NOT a refactor ticket."
       },
       {
+        "id": "protocol/src/attachments_catalog.rs + protocol/src/graph_layout_blob.rs + protocol/src/person_profile_blob.rs + protocol/src/prefs_codec.rs + protocol/src/vault_indices_blob.rs + protocol/src/workspace_blob.rs",
+        "lines": 36,
+        "copies": 6,
+        "verdict": "justified",
+        "reason": "Per-family closed error enum plus its `From<ProtocolError>` collapse, the shape every sealed blob module carries: `vault.prefs` joined the five `*_blob.rs` siblings that already share this skeleton when the family split moved its envelope into `prefs_codec.rs`. The arms are the family's refusal surface — `HeaderTooShort`, `MagicMismatch`, `ProtocolVersionMismatch`, `ReservedByteNonZero`, `CiphertextLenOverflow`, `CiphertextTruncated`, `CannotDecrypt`, `PlaintextParseFailed`, `RandomnessUnavailable` — and the exhaustive match is a compile-time drift lock on `ProtocolError`, so a generic shared enum would fold nine distinguishable prefs refusals into one and break the §9.5.5 caller split (which collapses them to defaults) and the parse_fail vector family (which pins each variant). Same reasoning the protocol owner recorded for the `*_blob.rs` families in myne#995; a macro over it would also hide the AEAD-to-`CannotDecrypt` mapping that §6.4 non-distinguishing discipline wants visible at each family."
+      },
+      {
         "id": "protocol/src/dictionary_blob.rs + protocol/src/graph_layout_blob.rs + protocol/src/search_blob.rs + protocol/src/themes_blob.rs + protocol/src/vault_indices_blob.rs + protocol/src/workspace_blob.rs",
         "lines": 140,
         "copies": 6,
@@ -730,18 +737,18 @@
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent."
       },
       {
+        "id": "protocol/src/attachments_catalog.rs + protocol/src/prefs.rs",
+        "lines": 17,
+        "copies": 2,
+        "verdict": "consolidate",
+        "reason": "A second hand-rolled JSON string scanner: `parse_hex4` (and the `\\uXXXX` branch it serves) exists in both files because the audit's one-reader consolidation wired `saved_view.rs`, `paired_extension.rs`, `home_layout.rs`, `color_group.rs` and `view_manifest.rs` onto `protocol/src/json_tree.rs` and stopped there. Owed work, not permanent: `attachments_catalog.rs` reads canonical JSON that this crate alone writes, so it can take the shared reader with its own `NumberMode` and depth bound the way the other four consumers did. Until then the copy is recorded rather than judged fine."
+      },
+      {
         "id": "core/src/plugins/sync/orchestrator_tests.rs + core/src/plugins/vault_unlock/commands.rs",
         "lines": 45,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent."
-      },
-      {
-        "id": "protocol/src/prefs.rs",
-        "lines": 11,
-        "copies": 2,
-        "verdict": "consolidate",
-        "reason": "First measured over the tree the cut left (myne#1048). Recorded as owed work rather than judged permanent: whether this copy is permanent is the refactor's question to answer, not this roster's."
       },
       {
         "id": "protocol/src/prefs_tests.rs #37",
@@ -1045,8 +1052,6 @@
       "protocol/src/attachment_blob.rs + protocol/src/blob.rs #1",
       "protocol/src/attachment_blob.rs + protocol/src/blob.rs #2",
       "protocol/src/attachment_blob.rs + protocol/src/blob.rs #3",
-      "protocol/src/attachments_catalog.rs + protocol/src/prefs.rs #1",
-      "protocol/src/attachments_catalog.rs + protocol/src/prefs.rs #2",
       "protocol/src/blob.rs + protocol/src/crdt_note_blob.rs #1",
       "protocol/src/blob.rs + protocol/src/crdt_note_blob.rs #2",
       "protocol/src/blob.rs + protocol/src/crdt_note_blob.rs + protocol/src/device_binding_blob.rs + protocol/src/member_names_blob.rs",
