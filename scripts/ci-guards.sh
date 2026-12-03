@@ -59,6 +59,38 @@ run node scripts/check-twin-inventory.mjs
 run node scripts/check-twin-drift-ratchet.mjs
 run node scripts/check-npm-license-mirror.mjs
 
+# The rest of the public-tree-safe guards the local pre-commit battery owned.
+# They gate PRs here now, because the pre-commit roster is being slimmed and a
+# guard that only ever runs on one developer's machine is not a gate. A guard
+# that needs a private companion, the network or a private docs tree stays out
+# of this list and is named in scripts/repo-guards.md.
+run node scripts/check-arch-pkgbuild.mjs
+run node scripts/check-beta-terms-version.mjs
+run node scripts/check-cli-sidecar.mjs
+run node scripts/check-copy-budget.mjs
+run node scripts/check-e2e-menu-testids.mjs
+run node scripts/check-embed-layout-drift.mjs
+run node scripts/check-frontend-lock-teardown.mjs
+run node scripts/check-i18n.mjs
+run node scripts/check-i18n-duplicates.mjs
+run node scripts/check-ios-extensions.mjs
+run node scripts/check-lock-teardown.mjs
+run node scripts/check-mobile-export-backup.mjs
+run node scripts/check-mobile-plugin-acl.mjs
+run node scripts/check-motion-canon.mjs
+run node scripts/check-native-buttons.mjs
+run node scripts/check-store-frame-identifiers.mjs
+run node scripts/check-store-publishable.mjs
+run node scripts/check-store-set-freshness.mjs
+run node scripts/check-stories-isolation.mjs
+run node scripts/check-story-tree.mjs
+run node scripts/check-sync-timeout-drift.mjs
+run node scripts/check-target-size.mjs
+run node scripts/check-token-consumers.mjs
+run node scripts/check-tooltip-convention.mjs
+run node scripts/check-update-channel.mjs
+run node scripts/gen-story-source-map.mjs --check
+
 # The QA pre-walk resolver and sandbox tests: the negative cases that protect
 # the curated roster refs and the permission confinement, run here rather than
 # only by hand.
