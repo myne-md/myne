@@ -1,0 +1,95 @@
+{
+  "$comment": "Curated roster refs for an agent pre-walk, in walk order: the desktop-linux and android subset an agent walks before a human does. It is not a release plan and it does not gate anything. see_sha256 is the SHA-256 of that item's see text in scripts/manual-test-roster.mjs (UTF-8, no trim), so editing the instruction forces this file to be revisited instead of letting an agent walk text the roster no longer says. advisory true marks a core item that a walk reports rather than gates. Validate with node qa/agent/plan.mjs --client <client> --check.",
+  "version": 1,
+  "clients": {
+    "desktop-linux": [
+      {
+        "ref": "vault.creation#0@desktop-linux",
+        "see_sha256": "aa75f664aea0b1c6afe8c76665e8c1fe18edc7a81134a389af2478bafbae3e95",
+        "advisory": false
+      },
+      {
+        "ref": "vault.creation#1@desktop-linux",
+        "see_sha256": "b287ce1edb0fc2f89cfb7f1406c73ce099212207541f5c6814318175f6945ba0",
+        "advisory": true
+      },
+      {
+        "ref": "vault.creation#2@desktop-linux",
+        "see_sha256": "31847ea302371b2e050aac1d965b14836f08bf90959c061f7b1643a02f585ac5",
+        "advisory": false
+      },
+      {
+        "ref": "vault.unlock#2@desktop-linux",
+        "see_sha256": "2c986b611b2c9763e6ebf0fa458b3afaff63b75200685e8c6dde729abd224059",
+        "advisory": false
+      },
+      {
+        "ref": "sidebar.notes-and-folders#1@desktop-linux",
+        "see_sha256": "694f2629e9ac3653dbe627644535e793d1ae5b53a142417c5952cbb6f58e9392",
+        "advisory": false
+      },
+      {
+        "ref": "settings.shell#1@desktop-linux",
+        "see_sha256": "184d50231171ea33fba2a3074149f9c5d8fafd044bb944f7122c6e74a949d6a4",
+        "advisory": false
+      },
+      {
+        "ref": "editor.markdown-rendering#0@desktop-linux",
+        "see_sha256": "2070d835dd4c0b0c56a8c42304b0468848c3e624678741b9d2e501f392d0f5ff",
+        "advisory": false
+      },
+      {
+        "ref": "editor.markdown-rendering#1@desktop-linux",
+        "see_sha256": "aebbbe4c2ef99f5aaa8a99102ce8f1865be911a3d9e09d2a88c1b3378625f688",
+        "advisory": false
+      },
+      {
+        "ref": "settings.block.typography#0@desktop-linux",
+        "see_sha256": "d76bb5b73257b336d6bcb405363f8badaf79b1235ff646252f273f8165eb2ad3",
+        "advisory": false
+      }
+    ],
+    "android": [
+      {
+        "ref": "vault.creation#6@android",
+        "see_sha256": "ffa81a5ed9f697a44cf3912b3a82b7caa91ccf8f2b7626d6fb85fa3fe1a920c9",
+        "advisory": false
+      },
+      {
+        "ref": "editor.formatting-toolbar#1@android",
+        "see_sha256": "1481e8752abec34b1986e840debcd08692323f0710ee4c7f721d11026ad610b8",
+        "advisory": false
+      },
+      {
+        "ref": "editor.tags#3@android",
+        "see_sha256": "7f5d0c752efbf7240d3ee32c71c001418bffe42831c2611b4252d3ae1f146401",
+        "advisory": false
+      },
+      {
+        "ref": "keyboard.ime-and-accessory-bar#1@android",
+        "see_sha256": "732585374bb27e02518ad9e11aecf592378e7b6e8f15adc767e357b128bd3fc8",
+        "advisory": false
+      },
+      {
+        "ref": "layout.safe-areas#2@android",
+        "see_sha256": "654c9c52c38cd9999c821a31860cde8296a8a9ef8041ebbab265dd9b019aabd2",
+        "advisory": false
+      },
+      {
+        "ref": "settings.panel.editor#1@android",
+        "see_sha256": "a486b989c5a2b65da3142d714e4f5bcfe2ab13ff1a2d081fee10fb162123d0e7",
+        "advisory": false
+      },
+      {
+        "ref": "views.saved-views#1@android",
+        "see_sha256": "c2f7fa8d104aa984efc1e96df57112da93892c467a4927acb6ba1b13bcf86222",
+        "advisory": false
+      },
+      {
+        "ref": "navigation.back-gesture#1@android",
+        "see_sha256": "1b155626dd71b24049ac8f052d4397997f0d91260714a16b183275006c082d0f",
+        "advisory": false
+      }
+    ]
+  }
+}
