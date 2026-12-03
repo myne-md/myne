@@ -164,6 +164,31 @@ function renderInline(tokens: Inline[], onOpenWikilink: (target: string) => void
   });
 }
 
+/** A leading GFM task marker on a list item. The shared block parser strips the
+ *  bullet but deliberately keeps `[ ]` / `[x]` in the item text; reading mode is
+ *  a renderer, not an authoring surface, so this is where the marker becomes a
+ *  real checkbox. The live-preview decorations (`editor/src/decorations/
+ *  task-list.ts`) keep the marker in the source for cursor-aware reveal
+ *  (myne#563) and are not touched by this. */
+const TASK_MARKER = /^\[([ xX])\](?:[ \t]+|$)/;
+
+function splitTaskMarker(
+  content: Inline[],
+): { checked: boolean; content: Inline[] } | null {
+  const first = content[0];
+  if (first === undefined || first.kind !== "text") return null;
+  const match = TASK_MARKER.exec(first.text);
+  if (match === null) return null;
+  const rest = first.text.slice(match[0].length);
+  return {
+    checked: match[1]?.toLowerCase() === "x",
+    content:
+      rest === ""
+        ? content.slice(1)
+        : [{ kind: "text", text: rest }, ...content.slice(1)],
+  };
+}
+
 function renderBlock(b: Block, key: number, base: number, onOpenWikilink: (target: string) => void): ReactNode {
   switch (b.kind) {
     case "heading": {
@@ -201,11 +226,45 @@ function renderBlock(b: Block, key: number, base: number, onOpenWikilink: (targe
       const Tag = b.ordered ? "ol" : "ul";
       return (
         <Tag key={key} dir="auto" style={{ margin: "0 0 12px", paddingInlineStart: 22, lineHeight: 1.65 }}>
-          {b.items.map((it, j) => (
-            <li key={j} dir="auto" style={{ marginBottom: 4 }}>
-              {renderInline(it, onOpenWikilink)}
-            </li>
-          ))}
+          {b.items.map((it, j) => {
+            const task = splitTaskMarker(it);
+            return (
+              <li
+                key={j}
+                dir="auto"
+                style={
+                  task === null
+                    ? { marginBottom: "var(--space-1)" }
+                    : {
+                        marginBottom: "var(--space-1)",
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: "var(--space-2)",
+                      }
+                }
+              >
+                {task !== null && (
+                  // Disabled rather than a live control: reading mode shows the
+                  // state the file records, and a checkbox a reader could toggle
+                  // here would be a second writer for `[x]`.
+                  <input
+                    type="checkbox"
+                    checked={task.checked}
+                    disabled
+                    readOnly
+                    style={{ flex: "0 0 auto", margin: "0.2em 0 0", accentColor: "var(--accent)" }}
+                  />
+                )}
+                {task === null ? (
+                  renderInline(it, onOpenWikilink)
+                ) : (
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    {renderInline(task.content, onOpenWikilink)}
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </Tag>
       );
     }

@@ -165,7 +165,11 @@ describe("a row the app owns is read-only", () => {
       "trashed",
       "archived",
       "deleted",
-      "updated",
+      // The `updated` row is still the `updated` field; what the key CELL prints is
+      // its label now that `editor.frontmatter.managedLabel.updated` exists in the
+      // catalog (owner decision, 2026-12-03 - it was a bare English word in 32
+      // locales before). The row order is what this assertion is about.
+      "Updated",
       "folder",
       "conflict",
     ]);
@@ -365,7 +369,10 @@ describe("a managed row the app does NOT own stays editable", () => {
     m = mount(["folder_index:", "  - true"]);
     expect(managedRows(m)).toEqual([]);
     expect(
-      m.host.querySelector(".cm-fm-properties-tags"),
+      // Not the always-present `tags` row, which owns its own cell.
+      m.host.querySelector(
+        ".cm-fm-properties-row:not([data-tags]) .cm-fm-properties-tags",
+      ),
       "the sequence row should be the editable one",
     ).not.toBeNull();
   });

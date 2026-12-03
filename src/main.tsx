@@ -1,7 +1,12 @@
 // i18n MUST initialise before any other module body runs, so module-level
 // `i18n.t(...)` calls (command catalogs, error maps) resolve against loaded
 // resources rather than returning raw keys. Keep this import first.
-import "./i18n";
+//
+// `i18nReady` is awaited below rather than being a top-level await inside the
+// i18n module itself: mobile's bundle has to parse on WebView 74-era engines,
+// where top-level await is a syntax error, so the wait is expressed by the
+// CLIENT that wants the ordering. Desktop can still use one, and does.
+import { i18nReady } from "./i18n";
 // Install the desktop EditorHost into @myne/editor before any editor mounts.
 import "./editor-host";
 // Repoint Excalidraw's font loader to the self-hosted /excalidraw-assets/ base
@@ -50,6 +55,10 @@ void initOpenFileDeepLinks();
 // swallow. Force-navigating on the first stray rejection would throw away work
 // over a failure the app had already recovered from.
 installGlobalFailureHandlers();
+
+// The ordering guarantee the i18n module used to give transitively: the first
+// painted frame is in the user's language, not in English-then-switched.
+await i18nReady;
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
