@@ -19,20 +19,14 @@
 // This spec pins the predicate rather than mounting the pane, because what can
 // regress is the CONDITION — widening it back into "rebuild whenever the index
 // changes" is precisely what SYNC-14 refused.
+//
+// The predicates are IMPORTED from `src/notes/graphRecovery.ts`, which is what
+// `GraphView.tsx` calls. They used to be defined here instead, which meant the
+// spec could not fail: the component's own rule could be deleted and every case
+// below still passed against its own copy.
 
 import { describe, expect, it } from "vitest";
-
-/**
- * The recovery predicate as `GraphView` applies it: a build is premature when
- * it produced nodes and no edges, and the recovery is spent once.
- */
-function shouldAutoRebuild(o: {
-  stale: boolean;
-  premature: boolean;
-  alreadyRebuilt: boolean;
-}): boolean {
-  return o.stale && o.premature && !o.alreadyRebuilt;
-}
+import { isPrematureBuild, shouldAutoRebuild } from "../../src/notes/graphRecovery";
 
 describe("a premature graph build recovers itself", () => {
   it("rebuilds when the index moved under a nodes-but-no-edges build", () => {
@@ -72,9 +66,8 @@ describe("the predicate's inputs are the ones that can go wrong", () => {
   it("treats an edgeless build as premature only when it HAS nodes", () => {
     // An empty vault is not a premature build, and retrying it would be a
     // rebuild loop on the one surface that has nothing to show.
-    const premature = (nodes: number, edges: number) => nodes > 0 && edges === 0;
-    expect(premature(0, 0)).toBe(false);
-    expect(premature(400, 0)).toBe(true);
-    expect(premature(400, 12)).toBe(false);
+    expect(isPrematureBuild(0, 0)).toBe(false);
+    expect(isPrematureBuild(400, 0)).toBe(true);
+    expect(isPrematureBuild(400, 12)).toBe(false);
   });
 });

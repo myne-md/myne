@@ -78,7 +78,6 @@ pub mod cycle;
 pub mod doctor;
 pub mod engine;
 pub mod enroll;
-pub mod fork_audit;
 pub mod head_authority;
 pub mod http_transport;
 pub mod identity_resolver;

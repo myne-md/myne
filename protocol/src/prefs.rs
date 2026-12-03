@@ -63,12 +63,31 @@
 //! `editor_layout`, then the unified `item_order` + `favorites` — the
 //! latter pair replacing the earlier `note_order` / `folder_order`, a
 //! pre-release redefinition legal only because v0.1 is not yet frozen;
-//! see spec § 9.5.2 + `decisions.md` 2026-06-02). Older clients reading
-//! newer plaintexts MUST treat
-//! unknown fields as unknown-and-ignored (the parser below uses a
-//! tolerant value-by-value decoder keyed on canonical key order, not a
-//! strict struct-match, for forward-compat). Field removal, type changes,
+//! see spec § 9.5.2 + `decisions.md` 2026-06-02). Field removal, type changes,
 //! and structural restructuring are MAJOR-version events (MYP5).
+//!
+//! ## What forward-compatibility promises, and where it stops
+//!
+//! This docblock used to say unknown fields are universally unknown-and-ignored.
+//! That was never true of this decoder and the sentence cost a real defect
+//! (myne-md/myne#622), so the real contract is stated here.
+//!
+//! The decoder is TWO mechanisms and only the second is forgiving:
+//!
+//! * **The prefix run.** Every key up to and including `auto_lock_seconds` is
+//!   located by `strip_prefix` against what the previous field left. An unknown
+//!   key inside that run is not stepped over: it sits in front of the next marker,
+//!   every `strip_prefix` behind it misses, and those fields silently take their
+//!   defaults — the decode still SUCCEEDS, and the next read-modify-write persists
+//!   the loss. So **a new key MUST sort after `auto_lock_seconds`**; a future
+//!   `ai_*` or `archive_*` name sorts into the run and blinds it.
+//! * **The cursor-scanned region.** Every key after `auto_lock_seconds` is found
+//!   from a monotonic forward cursor, so an unknown key between two known ones is
+//!   stepped over. Unknown-and-ignored holds here, and only here.
+//!
+//! An older client therefore tolerates an unknown key only when it sorts after
+//! `auto_lock_seconds`. Spec § 9.5.2's additive allowance is exercised under that
+//! constraint, which is a property of the parser rather than of the schema.
 //!
 //! ## Additive fields
 //!
@@ -87,21 +106,13 @@
 //! decoder reports failures, callers apply fall-back-to-defaults at
 //! the appropriate boundary.
 
-use crate::aead::{
-    aad_prefs_blob, aad_singleton_blob_v0_2, aead_open_ctx, aead_seal_ctx, AEAD_KEY_LEN,
-    AEAD_NONCE_LEN, CTX_COMMITMENT_TAG_LEN,
-};
 use crate::canonical_json::{push_json_string, push_json_uint, push_json_uint64};
-use crate::error::ProtocolError;
-use crate::types::MetaVersion;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
-use getrandom::getrandom;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 use unicode_normalization::UnicodeNormalization;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 /// Magic bytes at offset 0 — ASCII `"MYP1"` (Myne Prefs v1).
 pub const PREFS_BLOB_MAGIC: [u8; 4] = *b"MYP1";
@@ -111,8 +122,8 @@ pub const PREFS_BLOB_MAGIC: [u8; 4] = *b"MYP1";
 /// the magic + the v0.2 AAD prefix + the `derive_subkey_v0_2` KEK.
 pub const PREFS_BLOB_V0_2_MAGIC: [u8; 4] = *b"MYP5";
 
-/// AAD role string bound into the prefs AAD (matches [`aad_prefs_blob`] under the
-/// generic [`aad_singleton_blob_v0_2`]).
+/// AAD role string bound into the prefs AAD (matches [`crate::aead::aad_prefs_blob`] under the
+/// generic [`crate::aead::aad_singleton_blob_v0_2`]).
 const PREFS_BLOB_AAD_ROLE: &[u8] = b"prefs-blob";
 
 /// `protocol_version` byte at offset 4 — `0x01` for v0.1.
@@ -170,296 +181,87 @@ pub enum ThemeChoice {
     Amoled,
 }
 
-/// Editor three-pane layout state — sidebar widths + collapsed flags
-/// (MYND-137). Persisted as a nested JSON object under the
-/// `editor_layout` key of [`PrefsView`]. Present **only** when the user
-/// has customized the layout (resized or collapsed a pane); a pristine
-/// layout omits the whole field so a vault that never touched the
-/// sidebars is byte-identical to a pre-MYND-137 `vault.prefs` (existing
-/// golden vectors unaffected).
-///
-/// `*_width` are integer pixels (no floats per spec § 9.5.2; the `u32`
-/// type enforces this on encode and the decoder rejects a fractional
-/// value). The widths carry the **last non-collapsed** width so a
-/// re-expand restores it; the collapse policy + min/max clamps live in
-/// the client (the UI layer), NOT here — this codec faithfully persists
-/// whatever the client wrote, exactly like `auto_lock_seconds`. These
-/// are AS3-low-sensitivity (window-layout metadata) and ride inside the
-/// AEAD-encrypted blob like every other field. Conflict semantics for
-/// Phase 2 sync are deferred (last-writer-wins on the whole object is
-/// the likely shape).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EditorLayout {
-    /// Left (notes) sidebar width in integer pixels — the last
-    /// non-collapsed width.
-    pub left_width: u32,
-    /// Right (backlinks) sidebar width in integer pixels — the last
-    /// non-collapsed width.
-    pub right_width: u32,
-    /// Whether the left sidebar is currently collapsed (hidden).
-    pub left_collapsed: bool,
-    /// Whether the right sidebar is currently collapsed (hidden).
-    pub right_collapsed: bool,
-}
+/// The `vault.prefs` envelope: the closed error surface, the canonical-plaintext
+/// cost arithmetic a write budget is built from, and the seal/open pair for both
+/// generations. A child module declared by path, the same idiom as the four field
+/// families above, so the codec can read `super::`'s key-order bodies and constants
+/// while `prefs.rs` stays the one surface the rest of the crate imports.
+#[path = "prefs_codec.rs"]
+mod codec;
 
-/// Which narrowing model a connection's grant was written under.
-///
-/// **The model is a stored discriminator rather than an inferred shape**, and
-/// the reason is the one thing shape-inference cannot do here: an allow list and
-/// a deny list are both arrays of folder paths. Read the wrong way round, an
-/// allow list of `private/` means "everything except `private/`", which is the
-/// exact inverse of the consent the user gave, and nothing in the bytes would
-/// look wrong.
-///
-/// [`McpScopeModel::Folders`] is what the released build minted. It is still
-/// DECODED and preserved verbatim, and it is refused at call time with a named
-/// reason instead of being reinterpreted, because widening a connection's reach
-/// as a side effect of an upgrade is worse than asking the user again.
-/// [`McpScopeModel::Exclude`] is what this build mints: the connection may read
-/// the whole vault except the stored paths.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum McpScopeModel {
-    /// Legacy allow list: [`McpConnectionGrant::folders`], frozen at approval.
-    /// No longer minted; readable so an existing approval is never silently
-    /// dropped or inverted.
-    #[default]
-    Folders,
-    /// Deny list: [`McpConnectionGrant::excluded_folders`]. Every other folder
-    /// in the vault is readable.
-    Exclude,
-}
+pub use codec::{
+    canonical_clock_member_cost, canonical_plaintext_len, canonical_set_entry_cost,
+    decode_prefs_blob, decode_prefs_blob_versioned, encode_prefs_blob, encode_prefs_blob_raw,
+    encode_prefs_blob_versioned, PrefsBlobError,
+};
 
-impl McpScopeModel {
-    /// The canonical JSON token for the model. `Folders` has none: it is the
-    /// default, and the codec omits a default rather than spelling it out, so a
-    /// legacy blob re-encodes byte for byte.
-    pub fn canonical_token(self) -> Option<&'static str> {
-        match self {
-            McpScopeModel::Folders => None,
-            McpScopeModel::Exclude => Some("exclude"),
-        }
-    }
+/// The embedded family: the values that carry their own canonical-JSON sub-format
+/// plus the two `v`-keyed bookkeeping arrays that ride beside them. A child module
+/// declared by path, the same idiom as its siblings. It is NOT contiguous in key
+/// order, so it exposes one push/parse pair per contiguous run and `prefs.rs` keeps
+/// the sorted sequence that calls them.
+#[path = "prefs_embedded.rs"]
+mod embedded;
 
-    /// Parse the canonical token. `None` is an unknown model, which the parser
-    /// refuses rather than defaulting: a future model read as `Folders` would be
-    /// served with the legacy semantics it was not written under.
-    pub fn from_canonical_token(token: &str) -> Option<Self> {
-        match token {
-            "folders" => Some(McpScopeModel::Folders),
-            "exclude" => Some(McpScopeModel::Exclude),
-            _ => None,
-        }
-    }
-}
+use embedded::{
+    parse_color_groups, parse_home_cards, parse_paired_extensions, parse_saved_views,
+    parse_view_approvals_and_order, push_color_groups, push_container_keyed_order_map,
+    push_home_cards, push_paired_extensions, push_saved_views, push_view_approvals_and_order,
+};
 
-/// What a queued request asks the person to decide
-/// (mcp external access rework, myne-md/myne#1052).
-///
-/// Two kinds, and they move the grant in OPPOSITE directions: accepting a write
-/// request adds a folder to the write allow list, and accepting a read request
-/// removes a folder from the read deny list. Both are one folder, both re-read the
-/// grant at the moment of acceptance, and neither is authority the queue holds.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum McpRequestKind {
-    /// The client tried to write into a folder it may read but was not granted for
-    /// writing. This is every row written before the read kind existed, so it is
-    /// the default and carries no token.
-    #[default]
-    Write,
-    /// The client named a folder the user left out, and asked to read it.
-    Read,
-}
+/// The layout/chrome family: the left ribbon, the bottom bar, the right panel's
+/// tabs and the calendar settings map. A child module declared by path, the same
+/// idiom as its siblings. Unlike them it is NOT contiguous in key order, so it
+/// exposes one push/parse pair per contiguous run and `prefs.rs` keeps the sorted
+/// sequence that calls them.
+#[path = "prefs_layout.rs"]
+mod layout;
 
-impl McpRequestKind {
-    /// The canonical JSON token, or `None` for the default (a write request),
-    /// which is omitted so a row written before this member existed re-encodes byte
-    /// for byte.
-    pub fn canonical_token(self) -> Option<&'static str> {
-        match self {
-            McpRequestKind::Write => None,
-            McpRequestKind::Read => Some("read"),
-        }
-    }
+use layout::{
+    parse_bar_and_calendar, parse_hidden_bar_items, parse_ribbon_and_right_panel,
+    push_bar_and_calendar, push_hidden_bar_items, push_ribbon_and_right_panel, BarCalendar,
+    RibbonRightPanel,
+};
 
-    /// Parse the canonical token. `None` is an unknown kind, refused rather than
-    /// defaulted: a future kind read as `Write` would widen where it meant to
-    /// narrow.
-    pub fn from_canonical_token(token: &str) -> Option<Self> {
-        match token {
-            "write" => Some(McpRequestKind::Write),
-            "read" => Some(McpRequestKind::Read),
-            _ => None,
-        }
-    }
-}
+/// The editor family: the three-pane [`EditorLayout`] object and the `editor_*`
+/// typography, focus, slash-menu and toolbar keys. A child module declared by path,
+/// the same idiom as the AI and external-MCP families, so the family can read
+/// `super::`'s shared primitives while `prefs.rs` stays the one surface the rest of
+/// the crate imports.
+#[path = "prefs_editor.rs"]
+mod editor;
 
-/// One external MCP connection's grant: what a named client may read, when the
-/// user approved it, and when it last ran a tool (external-mcp-connection,
-/// myne-md/myne#923).
-///
-/// **The narrowing is a folder PATH SET, not a note list.** A note the user
-/// later puts inside a covered folder is covered, because the unit is the path
-/// rather than the note ids; a note-id set would make the grant decay as the
-/// user works, which teaches them to re-approve without reading.
-///
-/// **Which paths are covered is [`McpScopeModel`]'s answer, and the model owns
-/// exactly one of the two arrays.** A grant carrying both is refused by the
-/// decoder rather than resolved by a precedence rule, because a precedence rule
-/// is how one of the two meanings eventually gets read as the other.
-///
-/// **The name is a label, not a credential.** It distinguishes well-behaved
-/// clients and makes per-connection scope and revocation possible; it stops
-/// nothing a program running as the same OS user could not already do. That is
-/// why an approval is recorded per name on ONE device rather than as a secret:
-/// see [`PrefsView::mcp_connections`] for the classification and why it does not
-/// sync.
-///
-/// **The write scope is a separate, narrower ALLOW list on the same record.**
-/// [`write_folders`](Self::write_folders) names the folders a connection may
-/// write in, and it is an allow list while the read scope beside it is a deny
-/// list. The asymmetry is the decision rather than an oversight: reading a folder
-/// the user did not think about is recoverable by revoking, and writing into one
-/// is not. `decisions/ai/0752`.
-///
-/// **An absent write list is not "everywhere".** The member is omitted when no
-/// folder was named, which keeps a grant written before it existed round-tripping
-/// byte for byte, and both the resolver and the empty-list reading agree that an
-/// absent or empty list means the connection may write NOWHERE. That is stated
-/// here rather than left to the call site because "empty means everything" is
-/// exactly the reading a later implementation would reach for by analogy with
-/// [`excluded_folders`](Self::excluded_folders).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpConnectionGrant {
-    /// The model this grant was written under. Omitted from the canonical JSON
-    /// when it is [`McpScopeModel::Folders`], which is what makes a legacy blob
-    /// round-trip byte for byte.
-    #[serde(default)]
-    pub model: McpScopeModel,
-    /// **Legacy, and only meaningful under [`McpScopeModel::Folders`].** The
-    /// canonical trailing-slash folder paths this connection may read: the whole
-    /// of its reach, captured at approval. Never minted by this build; kept so a
-    /// downgrade or a re-encode cannot silently drop an existing approval, and
-    /// refused at call time rather than read as an exclusion list.
-    /// **Set semantics**: NFC-normalized, lexicographically sorted,
-    /// exact-deduplicated by the encoder.
-    #[serde(default)]
-    pub folders: Vec<alloc::string::String>,
-    /// The canonical folder paths this connection may NOT read. Under
-    /// [`McpScopeModel::Exclude`] the scope is every folder in the vault except
-    /// these, and an entry takes its SUBTREE with it (prefix subtraction):
-    /// excluding `Projects/` while leaving `Projects/2026/` readable would be
-    /// the surprise the exclusion exists to remove.
-    ///
-    /// Empty is a real value under this model, meaning the whole vault, and the
-    /// approval screen is what states that in words. **Set semantics**: NFC,
-    /// sorted, exact-deduped, like every other folder set in this blob.
-    #[serde(default)]
-    pub excluded_folders: Vec<alloc::string::String>,
-    /// When the user approved this connection, in Unix epoch **seconds**
-    /// (`last_backup_at`'s unit: this is a "when did this happen" stamp shown to
-    /// a person, not a last-write-wins clock compared across devices).
-    #[serde(default)]
-    pub approved_at: u64,
-    /// When this connection last ran a tool, in Unix epoch seconds, or `None`
-    /// for "never". Omitted entirely from the canonical JSON when `None`, so a
-    /// freshly approved connection costs no bytes for a timestamp that does not
-    /// exist yet.
-    #[serde(default)]
-    pub last_used_at: Option<u64>,
-    /// The canonical folder paths this connection may **write** in: the folders
-    /// the user named at approval for this connection. An **allow list**, and
-    /// strictly narrower than the read scope, because a write into a folder the
-    /// user never pictured is the surprise the whole feature is written against.
-    ///
-    /// **Empty means "nowrite", never "everywhere".** There is no input in
-    /// this surface that can express "everywhere", and the encoder omits the
-    /// member when the list is empty so a grant that predates the write scope
-    /// still re-encodes byte for byte.
-    ///
-    /// **Set semantics**: NFC-normalized, lexicographically sorted,
-    /// exact-deduplicated by the encoder, like every other folder set in this
-    /// blob. Membership is exact-match on the folder key, not by prefix: writing
-    /// into a folder created after the approval is a grant the user did not give,
-    /// which is why the write scope is the one that stays a list of names.
-    #[serde(default)]
-    pub write_folders: Vec<alloc::string::String>,
-    /// The verbs this connection may NOT call, as wire identifiers
-    /// (`note_edit`, `note_move`, …), which is the switch bank on the approval
-    /// screen (mcp external access rework, myne-md/myne#1052).
-    ///
-    /// **Absent or empty means every verb the catalog names is available.** That
-    /// is the reading every grant written before this member existed must keep,
-    /// and it is the opposite of [`write_folders`](Self::write_folders), where
-    /// empty means "nowhere": a verb set that defaulted to "nothing enabled"
-    /// would turn an upgrade into a revocation.
-    ///
-    /// **A name this build does not know is inert.** The catalog is the roster
-    /// (`mcp/src/tool_list.rs`, nine verbs, all of them static literals), and a
-    /// verb missing from it is not callable in the first place, so an unknown
-    /// entry narrows nothing and widens nothing.
-    ///
-    /// **Set semantics**: lexicographically sorted and exact-deduplicated by the
-    /// encoder, like every other set in this record.
-    ///
-    /// Omitted from the canonical JSON when empty, so a grant that disables
-    /// nothing re-encodes byte for byte. Note the asymmetry with the parser, which
-    /// REFUSES the member on a legacy ([`McpScopeModel::Folders`]) grant: such a
-    /// grant serves nothing until it is approved again, so a verb set beside one
-    /// would be a restriction nothing enforces.
-    #[serde(default)]
-    pub disabled_verbs: Vec<alloc::string::String>,
-}
+pub use editor::EditorLayout;
+use editor::{parse_editor_family, push_editor_family, EditorFields};
 
-/// One write a connection attempted into a folder it may READ but not WRITE
-/// (external-mcp-connection, myne-md/myne#923 task 13; `decisions/ai/0752`).
-///
-/// **The request is a proposal, never a pending write.** Nothing here is applied:
-/// accepting one extends the grant by exactly [`folder`](Self::folder), and the
-/// client retries against the wider scope it now holds. That is the whole reason
-/// the record exists. A plain refusal is answered by a client retrying, and a
-/// client retrying is indistinguishable from a client probing.
-///
-/// **`summary` is user text and AS3-class.** It is a title or a first line the
-/// client offered so the person can recognise the write, it stays inside the AEAD
-/// envelope with every other field, and it never reaches a log line. It is omitted
-/// from the canonical JSON when empty, so a request that carries no summary costs
-/// no bytes.
-///
-/// **Bounded by the writer, not by the codec.** The prefs plaintext budget already
-/// caps the whole blob; the queue keeps itself short (`MAX_PENDING_WRITES` in
-/// `core/src/plugins/mcp/queue.rs`) so a client in a retry loop cannot spend that
-/// budget on its own refusals.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpWriteRequest {
-    /// The declared connection name the write arrived under. NFC-normalized, like
-    /// the grant map's keys, so the card addresses the same connection the
-    /// approval did.
-    #[serde(default)]
-    pub connection: alloc::string::String,
-    /// The folder the write named, canonical (`projects/`, the root as `""`).
-    #[serde(default)]
-    pub folder: alloc::string::String,
-    /// When the client asked, in Unix epoch **seconds**: a "when did this
-    /// happen" stamp shown to a person, like `approved_at`.
-    #[serde(default)]
-    pub requested_at: u64,
-    /// What the client said it wanted to write, as one line: a title, a first
-    /// sentence, or the field and value. USER TEXT (AS3-class): never logged.
-    /// Omitted from the canonical JSON when empty.
-    #[serde(default)]
-    pub summary: alloc::string::String,
-    /// The verb it called (`note_create`, `note_append`, …), so the card can say
-    /// what was attempted rather than only where.
-    #[serde(default)]
-    pub verb: alloc::string::String,
-    /// Which direction accepting this row moves the grant. Omitted from the
-    /// canonical JSON for [`McpRequestKind::Write`], which is what every row
-    /// written before the member existed already means.
-    #[serde(default)]
-    pub kind: McpRequestKind,
-}
+/// The AI-provider family (the opt-in toggle, the folder exclusion set, the remote
+/// provider triple) and the device-scope consent vocabulary. A child module
+/// declared by path, the same idiom as the external-MCP family below, so the
+/// family can read `super::`'s shared primitives while `prefs.rs` stays the one
+/// surface the rest of the crate imports.
+#[path = "prefs_ai.rs"]
+mod ai;
+
+pub use ai::{
+    consent_is_device_scoped, consent_is_legacy, device_scoped_consent, CONSENT_DEVICE_SUFFIX,
+};
+use ai::{parse_ai_family, push_ai_family, AiFields, AiRun};
+
+/// The external-MCP family (connection grants, queued read/write requests) and its
+/// canonical codecs. A child module declared by path, the same way this file's
+/// `prefs_*_tests.rs` siblings are, so the family can read `super::`'s shared
+/// primitives while `prefs.rs` stays the one surface the rest of the crate imports.
+#[path = "prefs_mcp.rs"]
+pub mod mcp;
+
+pub use mcp::{
+    canonical_encode_mcp_connection_grant, parse_mcp_connection_grant, parse_mcp_write_request,
+    McpConnectionGrant, McpRequestKind, McpScopeModel, McpWriteRequest,
+};
+use mcp::{
+    parse_optional_mcp_connections_field, parse_optional_mcp_write_requests_field,
+    push_mcp_connections_map, push_mcp_write_requests,
+};
 
 /// serde-derive default for a `bool` field whose logical default is `true`
 /// (e.g. [`PrefsView::show_note_timestamps`]). serde's bare `#[serde(default)]`
@@ -468,29 +270,6 @@ pub struct McpWriteRequest {
 /// consistent.
 fn default_true() -> bool {
     true
-}
-
-/// serde-derive bridge for [`PrefsView::ai_provider_key`]'s `Zeroizing<String>`
-/// (myne-md/myne#444).
-///
-/// Hand-rolled rather than reached for by enabling `zeroize/serde`, which
-/// `src-tauri/AGENTS.md` rejects by name: that feature wraps the `Deserialize`
-/// impl with zeroize-on-drop semantics without touching serde's own parsing
-/// intermediates, so it buys dependency surface (TB9 is an audit anchor) for a
-/// property it does not actually deliver. Four lines here deliver the part that
-/// is real — the value this struct HOLDS wipes when it drops.
-///
-/// It is near-unreachable in practice: the field is `skip_serializing`, so no
-/// Myne-written JSON ever carries the key and a decode lands on `default`.
-/// `PrefsView`'s `Deserialize` derive still needs the field to have one.
-fn deserialize_optional_zeroizing_string<'de, D>(
-    deserializer: D,
-) -> Result<Option<Zeroizing<String>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    use serde::Deserialize as _;
-    Ok(Option::<String>::deserialize(deserializer)?.map(Zeroizing::new))
 }
 
 /// In-memory representation of the v0.1 `vault.prefs` plaintext.
@@ -706,7 +485,7 @@ pub struct PrefsView {
     #[serde(
         default,
         skip_serializing,
-        deserialize_with = "deserialize_optional_zeroizing_string"
+        deserialize_with = "ai::deserialize_optional_zeroizing_string"
     )]
     pub ai_provider_key: Option<Zeroizing<String>>,
 
@@ -1874,125 +1653,30 @@ impl Default for PrefsView {
     }
 }
 
-/// Closed-enum failure surface for `vault.prefs` encode / decode.
-///
-/// Parallel to `blob::DecryptError` from `blob.rs` but emits distinct
-/// variants for each structural failure mode at the parse layer
-/// (callers MAY collapse them per spec § 9.5.5 fall-back-to-defaults,
-/// but this module reports them honestly so test code + observability
-/// can distinguish).
-///
-/// The single `CannotDecrypt` variant for AEAD failure follows the
-/// `protocol.md` § 6.4 non-distinguishing rule: any of "wrong key /
-/// wrong AAD / tampered ciphertext / tampered CTX tag" collapses to a
-/// single user-facing failure that does NOT leak which arm failed.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[non_exhaustive]
-pub enum PrefsBlobError {
-    /// Input shorter than [`PREFS_BLOB_HEADER_LEN`] bytes — not a
-    /// valid `vault.prefs` envelope at all.
-    #[error("vault.prefs blob too short to parse a header")]
-    HeaderTooShort,
-    /// First 4 bytes are not `MYP1`. Either a foreign file, a
-    /// different artifact type, or a next-major (`MYP5`) blob the v0.1
-    /// parser refuses (§ 10.1 forward-incompatible-by-design).
-    #[error("vault.prefs blob magic mismatch (expected MYP1)")]
-    MagicMismatch,
-    /// `protocol_version` byte at offset 4 is not `0x01`.
-    #[error("vault.prefs blob protocol_version mismatch (expected 0x01)")]
-    ProtocolVersionMismatch,
-    /// `reserved` byte at offset 5 is not `0x00`. Spec § 9.5.1 makes
-    /// non-zero an unconditional parse rejection — reserved bytes are
-    /// flag carriers for future v0.1.x minor revisions and a v0.1.0
-    /// client cannot honor unknown flags.
-    #[error("vault.prefs blob reserved byte must be 0x00")]
-    ReservedByteNonZero,
-    /// `ciphertext_len` exceeds [`MAX_PREFS_PLAINTEXT_LEN`] + 32. The
-    /// cap exists to bound the parser's pre-AEAD allocation footprint
-    /// (DoS-allocation defense, spec § 9.5.4).
-    #[error("vault.prefs ciphertext_len exceeds 64 KiB + 32 cap")]
-    CiphertextLenOverflow,
-    /// Header advertised `ciphertext_len` bytes but the blob is shorter
-    /// than `PREFS_BLOB_HEADER_LEN + ciphertext_len`.
-    #[error("vault.prefs blob truncated relative to advertised ciphertext_len")]
-    CiphertextTruncated,
-    /// AEAD verification failure — wrong key, wrong AAD (cross-vault),
-    /// tampered ciphertext, or tampered CTX commitment tag. Spec § 6.4
-    /// non-distinguishing rule: the caller MUST NOT distinguish which
-    /// arm failed beyond "this blob cannot be decrypted under the
-    /// current key".
-    #[error("vault.prefs AEAD verification failed")]
-    CannotDecrypt,
-    /// AEAD succeeded but the inner plaintext did not parse as the
-    /// expected canonical JSON shape (truncated, wrong field name,
-    /// wrong field type, malformed structure). Distinct from
-    /// [`PrefsBlobError::CannotDecrypt`] because the AEAD tag check
-    /// already proved the bytes were produced by a holder of the
-    /// `prefs_key` — corruption past that point is structural rather
-    /// than adversarial.
-    #[error("vault.prefs inner plaintext failed to parse as canonical JSON")]
-    PlaintextParseFailed,
-
-    /// OS CSPRNG (`getrandom`) is unavailable — the encode path could
-    /// not source a fresh `prefs_nonce`. Distinct from
-    /// [`PrefsBlobError::CannotDecrypt`] because this is a
-    /// randomness-availability failure on the ENCODE side, not an
-    /// AEAD verification failure on the decode side; conflating them
-    /// would corrupt the closed-enum log category for support flows
-    /// (an early-boot embedded `/dev/urandom` exhaustion would surface
-    /// as a tampered-blob event in observability).
-    #[error("OS CSPRNG unavailable for prefs nonce generation")]
-    RandomnessUnavailable,
-}
-
-impl From<ProtocolError> for PrefsBlobError {
-    fn from(e: ProtocolError) -> Self {
-        // Explicit exhaustive match (no `_ =>` wildcard) is
-        // drift-detecting: a new `ProtocolError` variant landed in a
-        // future protocol-crate change forces a compile-fail here,
-        // surfacing the new failure mode to a reviewer who has to
-        // decide whether the prefs codec should still collapse it to
-        // CannotDecrypt (preserving spec § 6.4 non-distinguishing
-        // discipline at the prefs surface) or surface it as its own
-        // PrefsBlobError variant.
-        //
-        // Today, only `aead_seal_ctx`/`aead_open_ctx` are reachable
-        // from the prefs codec; both produce `AeadFailure` only.
-        // The other variants are listed but unreachable — kept here
-        // so the match stays exhaustive at compile time.
-        match e {
-            ProtocolError::AeadFailure => PrefsBlobError::CannotDecrypt,
-            ProtocolError::InvalidPassword
-            | ProtocolError::PasswordTooShort
-            | ProtocolError::KdfFailure
-            | ProtocolError::InvalidVaultMeta
-            | ProtocolError::AccountNumberInvalid
-            | ProtocolError::Csprng
-            | ProtocolError::PlaintextTooLarge => PrefsBlobError::CannotDecrypt,
-        }
-    }
-}
-
 // ---- canonical JSON encoder / decoder ---------------------------------
 //
-// v0.1 ships a single-field schema (`screen_capture_protection: bool`).
-// Hand-rolled for two reasons:
+// Hand-rolled, and the two reasons this comment used to give are both stale:
 //
-// 1. **Dependency surface.** Adding `serde_json` as a main dep (it's
-//    currently dev-dep only) triggers `dependency-policy.md` review.
-//    A 50-line hand-rolled encoder/decoder for a fixed single-field
-//    schema avoids the review without losing audit clarity — the
-//    canonical encoding rules from spec § 9.5.2 are visible inline.
-// 2. **Canonical-encoding discipline.** `serde_json` requires careful
-//    configuration (BTreeMap for sorted keys, no whitespace presets,
-//    explicit float rejection) to satisfy the spec § 9.5.2 rules.
-//    The hand-rolled version enforces all four by construction.
+// 1. **Dependency surface — no longer applies.** It said `serde_json` was a
+//    dev-dependency only and that promoting it needed a `dependency-policy.md`
+//    review. It is a MAIN dependency today (`protocol/Cargo.toml`,
+//    `default-features = false`, `alloc`), so the hand-rolled codec is not what
+//    keeps that crate out of the graph.
+// 2. **Canonical-encoding discipline — still holds.** `serde_json` needs careful
+//    configuration (sorted keys, no insignificant whitespace, explicit float
+//    rejection) to satisfy spec § 9.5.2, and this version enforces it by
+//    construction, next to the rules it enforces.
 //
-// When a future v0.1.x minor revision adds a second field, this
-// encoder grows by one match arm — the discipline scales linearly
-// until ~5-10 fields, at which point migrating to `serde_json` +
-// `BTreeMap` becomes the right call (separate decision, separate
-// `dependency-policy.md` PR review).
+// The size claim was wrong too: this is not "a 50-line codec for a fixed
+// single-field schema". `PrefsView` carries eighty-four fields, and what is left of
+// `canonical_json_encode` / `canonical_json_decode` here after the five families
+// moved out (`prefs_ai`, `prefs_editor`, `prefs_layout`, `prefs_embedded`,
+// `prefs_mcp`) is the document-wide key ORDER, which is one fact and belongs in one
+// place, plus the scalars no family owns.
+//
+// Migrating to `serde_json` + `BTreeMap` would still be a separate review, on the
+// discipline half: the decoder's two mechanisms are a property a generic codec
+// does not have, and the forward-compat contract above is written against them.
 
 fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
     // Keys lexicographically sorted (spec § 9.5.2): "deliberate_folders" (d)
@@ -2011,63 +1695,11 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.push(b',');
     }
 
-    // ai_enabled (canonical key 'ai_enabled' — after active_workspace ['ai' > 'ac'], before
-    // ai_excluded_folders ['ai_en' < 'ai_ex'] and archive_disabled ['ai' < 'ar']). AI opt-in toggle
-    // (local-ai epic, SYNC-12). Emitted ONLY when true; omitted entirely when false (the default).
-    // Per-vault + encrypted — no at-rest "uses AI" fingerprint.
-    if prefs.ai_enabled {
-        out.extend_from_slice(b"\"ai_enabled\":true,");
-    }
-
-    // ai_excluded_folders (canonical key 'ai_ex…' — after ai_enabled ['ai_en' < 'ai_ex'], before
-    // archive_disabled ['ai' < 'ar']). Folders the AI never reads/indexes (local-ai epic, SYNC-14).
-    // SAME canonical encoding as deliberate_folders (NFC-normalized, sorted, exact-deduped set),
-    // OMITTED entirely when empty.
-    let ai_folders = canonical_folder_list(&prefs.ai_excluded_folders);
-    if !ai_folders.is_empty() {
-        out.extend_from_slice(b"\"ai_excluded_folders\":[");
-        for (i, f) in ai_folders.iter().enumerate() {
-            if i > 0 {
-                out.push(b',');
-            }
-            push_json_string(&mut out, f);
-        }
-        out.extend_from_slice(b"],");
-    }
-
-    // ai_provider / ai_provider_consent / ai_provider_key (canonical keys 'ai_provider…' — after
-    // ai_excluded_folders ['ai_ex' < 'ai_pr'], before archive_disabled ['ai' < 'ar']; among
-    // themselves, the bare key sorts before its own extensions and 'c' < 'k'). The remote-provider
-    // triple (ai-remote-providers, SYNC-15/SYNC-22). Each omitted entirely when unset/false — and,
-    // more to the point, the DEFAULT STATE leaves no trace in the blob at all.
-    if let Some(ref provider) = prefs.ai_provider {
-        out.extend_from_slice(b"\"ai_provider\":");
-        push_json_string(&mut out, &provider.nfc().collect::<String>());
-        out.push(b',');
-    }
-    if let Some(ref granted_for) = prefs.ai_provider_consent {
-        out.extend_from_slice(b"\"ai_provider_consent\":");
-        push_json_string(&mut out, &granted_for.nfc().collect::<String>());
-        out.push(b',');
-    }
-    // The key IS written to the blob — it is encrypted vault content. What it
-    // must never do is cross IPC, which is the `#[serde(skip_serializing)]` on
-    // the field, not anything here. NFC-normalized like every other string
-    // value so the canonical form is stable; provider keys are ASCII in
-    // practice, so this is a no-op that keeps the rule uniform.
-    if let Some(ref key) = prefs.ai_provider_key {
-        out.extend_from_slice(b"\"ai_provider_key\":");
-        push_json_string(&mut out, &key.nfc().collect::<String>());
-        out.push(b',');
-    }
-    // The chosen model (SYNC-24 — no shipped default; the user picks from the
-    // provider's own list). A published model name, not a credential, so it is
-    // the one member of the quartet that also crosses IPC.
-    if let Some(ref model) = prefs.ai_provider_model {
-        out.extend_from_slice(b"\"ai_provider_model\":");
-        push_json_string(&mut out, &model.nfc().collect::<String>());
-        out.push(b',');
-    }
+    // The AI-provider family (canonical keys 'ai…' — after active_workspace ['ai' > 'ac'],
+    // before archive_disabled ['ai' < 'ar']). One CALL rather than six blocks because the run is
+    // contiguous in canonical order; the family's own module owns the intra-run order and the
+    // omit-when-default rule for each member.
+    push_ai_family(&mut out, prefs);
 
     // archive_disabled (canonical key 'a', AFTER active_workspace ['ar' > 'ac'] and BEFORE
     // auto_lock_seconds ['ar' < 'au']). A bool; omitted entirely when None.
@@ -2132,26 +1764,9 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.extend_from_slice(b"\"auto_tag_enabled\":true,");
     }
 
-    // bar_items_order (canonical key 'b' — after auto_lock_seconds [au < b], before custom_theme [b
-    // < c]). The bottom-bar display sequence (MYND bottom-bar customization); same order-preserving
-    // discipline as favorites / item_order / view_order — preserved verbatim, NOT sorted/deduped.
-    // Trailing comma (a pre-screen_capture_protection field); omitted entirely when empty.
-    if !prefs.bar_items_order.is_empty() {
-        out.extend_from_slice(b"\"bar_items_order\":");
-        push_ordered_string_array(&mut out, &prefs.bar_items_order);
-        out.push(b',');
-    }
-
-    // calendar_settings (canonical key 'calendar_settings', after bar_items_order ['ba' < 'ca'],
-    // before chat_history_budget ['cal' < 'cha'], myne-md/myne#1037). The calendar's own settings
-    // map: the all-day reminder anchor and one colour token per `calendar:` name. The
-    // periodic_notes string-map encoder reused verbatim (lexicographic keys, NFC keys + values,
-    // omitted entirely when empty), because the codec validates no half of a client-owned key.
-    if !prefs.calendar_settings.is_empty() {
-        out.extend_from_slice(b"\"calendar_settings\":");
-        push_canonical_string_map(&mut out, &prefs.calendar_settings);
-        out.push(b',');
-    }
+    // The layout/chrome family's `b`/`ca` run: bar_items_order, calendar_settings. The family is
+    // not contiguous, so the sequence lives here and the family owns each run's bytes.
+    push_bar_and_calendar(&mut out, prefs);
 
     // chat_history_budget (canonical key 'chat_history_budget', after bar_items_order ['b' < 'c'],
     // before cli_enabled ['ch' < 'cl']). How many characters of chat history an agent run may be
@@ -2200,17 +1815,9 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.push(b',');
     }
 
-    // custom_theme (canonical key 'c' — after auto_lock_seconds 'a', before the daily_* block 'd';
-    // the only 'c' key). The active custom-theme name; takes color_groups (canonical key 'col' —
-    // after bar_items_order [b < c], before custom_theme [col < cus], MYND-604
-    // graph-connection-ux-polish). The ordered color-group rule list; order IS rule precedence.
-    if !prefs.color_groups.is_empty() {
-        out.extend_from_slice(b"\"color_groups\":");
-        out.extend_from_slice(&crate::color_group::canonical_encode_color_groups(
-            &prefs.color_groups,
-        ));
-        out.push(b',');
-    }
+    // The embedded family's `col` run: color_groups. Not contiguous, so the key sequence lives
+    // here and the family owns the value's bytes.
+    push_color_groups(&mut out, prefs);
 
     // custom_theme (canonical key 'cus' — after color_groups 'col' [col < cus],
     // before the daily_* block 'd'). The active custom-theme name; takes
@@ -2282,137 +1889,11 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.push(b',');
     }
 
-    // editor-typography string presets (canonical key 'e'). content_width + default_view_mode +
-    // font_family sort BEFORE editor_layout (`editor_c`/`editor_d`/`editor_f` < `editor_l`), the
-    // focus bools + the other typography presets AFTER it (below). Each omitted when None. Free
-    // enum strings — the client validates + maps unknown→default.
-    if let Some(ref v) = prefs.editor_content_width {
-        out.extend_from_slice(b"\"editor_content_width\":");
-        push_json_string(&mut out, &v.nfc().collect::<String>());
-        out.push(b',');
-    }
-    // editor_default_view_mode (MYND-299) — after editor_content_width
-    // (`editor_c` < `editor_d`), before editor_focus_dim_inactive
-    // (`editor_d` < `editor_f`). A free enum string ("live"/"reading"/"source"),
-    // NFC-normalized; omitted when None.
-    if let Some(ref v) = prefs.editor_default_view_mode {
-        out.extend_from_slice(b"\"editor_default_view_mode\":");
-        push_json_string(&mut out, &v.nfc().collect::<String>());
-        out.push(b',');
-    }
-    // editor_focus_* bools (MYND-348) — after editor_default_view_mode (`editor_d` < `editor_f`),
-    // before editor_font_family (`editor_focus` < `editor_font`: 'c' < 'n'). dim_inactive <
-    // typewriter (`editor_focus_d` < `editor_focus_t`). Bare bools; omitted when None.
-    if let Some(on) = prefs.editor_focus_dim_inactive {
-        out.extend_from_slice(b"\"editor_focus_dim_inactive\":");
-        out.extend_from_slice(if on { b"true" } else { b"false" });
-        out.push(b',');
-    }
-    if let Some(on) = prefs.editor_focus_typewriter {
-        out.extend_from_slice(b"\"editor_focus_typewriter\":");
-        out.extend_from_slice(if on { b"true" } else { b"false" });
-        out.push(b',');
-    }
-    if let Some(ref v) = prefs.editor_font_family {
-        out.extend_from_slice(b"\"editor_font_family\":");
-        push_json_string(&mut out, &v.nfc().collect::<String>());
-        out.push(b',');
-    }
-
-    // editor_layout (canonical key 'e' — after 'd', before 'f'/'n'/'s').
-    // A nested object; omitted entirely when None so a vault that never
-    // customized the sidebar layout stays byte-identical to a pre-MYND-137
-    // vault.prefs. The four nested keys are emitted in canonical
-    // (lexicographic) order: left_collapsed < left_width < right_collapsed
-    // < right_width.
-    if let Some(layout) = prefs.editor_layout {
-        out.extend_from_slice(b"\"editor_layout\":{\"left_collapsed\":");
-        out.extend_from_slice(if layout.left_collapsed {
-            b"true"
-        } else {
-            b"false"
-        });
-        out.extend_from_slice(b",\"left_width\":");
-        push_json_uint(&mut out, layout.left_width);
-        out.extend_from_slice(b",\"right_collapsed\":");
-        out.extend_from_slice(if layout.right_collapsed {
-            b"true"
-        } else {
-            b"false"
-        });
-        out.extend_from_slice(b",\"right_width\":");
-        push_json_uint(&mut out, layout.right_width);
-        out.extend_from_slice(b"},");
-    }
-
-    // editor_line_numbers (canonical key 'e', AFTER editor_layout [`editor_li` > `editor_la`] and
-    // BEFORE editor_line_spacing [`editor_line_n` < `editor_line_s`]). A bool; omitted entirely
-    // when None.
-    if let Some(on) = prefs.editor_line_numbers {
-        out.extend_from_slice(b"\"editor_line_numbers\":");
-        out.extend_from_slice(if on { b"true" } else { b"false" });
-        out.push(b',');
-    }
-
-    // editor_line_spacing + editor_text_size (canonical key 'e', AFTER
-    // editor_layout: `editor_li`/`editor_t` > `editor_la`). Both before
-    // favorites (`e` < `f`). Omitted when None; free enum strings.
-    if let Some(ref v) = prefs.editor_line_spacing {
-        out.extend_from_slice(b"\"editor_line_spacing\":");
-        push_json_string(&mut out, &v.nfc().collect::<String>());
-        out.push(b',');
-    }
-    // editor_slash_hidden (set — sorted+deduped, canonical_folder_list) then editor_slash_order
-    // (sequence — verbatim). MYND-336. Both omitted when empty. Canonical: after
-    // editor_line_spacing, before editor_text_size (editor_li < editor_s < editor_te).
-    let editor_slash_hidden = canonical_folder_list(&prefs.editor_slash_hidden);
-    if !editor_slash_hidden.is_empty() {
-        out.extend_from_slice(b"\"editor_slash_hidden\":[");
-        for (i, id) in editor_slash_hidden.iter().enumerate() {
-            if i > 0 {
-                out.push(b',');
-            }
-            push_json_string(&mut out, id);
-        }
-        out.extend_from_slice(b"],");
-    }
-    if !prefs.editor_slash_order.is_empty() {
-        out.extend_from_slice(b"\"editor_slash_order\":");
-        push_ordered_string_array(&mut out, &prefs.editor_slash_order);
-        out.push(b',');
-    }
-    if let Some(ref v) = prefs.editor_text_size {
-        out.extend_from_slice(b"\"editor_text_size\":");
-        push_json_string(&mut out, &v.nfc().collect::<String>());
-        out.push(b',');
-    }
-    // editor_toolbar_hidden (set) then editor_toolbar_order (sequence). MYND-336.
-    // Canonical: after editor_text_size, before favorites (editor_te < editor_to < f).
-    let editor_toolbar_hidden = canonical_folder_list(&prefs.editor_toolbar_hidden);
-    if !editor_toolbar_hidden.is_empty() {
-        out.extend_from_slice(b"\"editor_toolbar_hidden\":[");
-        for (i, id) in editor_toolbar_hidden.iter().enumerate() {
-            if i > 0 {
-                out.push(b',');
-            }
-            push_json_string(&mut out, id);
-        }
-        out.extend_from_slice(b"],");
-    }
-    if !prefs.editor_toolbar_order.is_empty() {
-        out.extend_from_slice(b"\"editor_toolbar_order\":");
-        push_ordered_string_array(&mut out, &prefs.editor_toolbar_order);
-        out.push(b',');
-    }
-
-    // editor_vim_mode (canonical key 'e', AFTER editor_toolbar_order [`editor_to` < `editor_v`] and
-    // BEFORE favorites [`e` < `f`]). A bool; omitted entirely when None. vim-keyboard-mode,
-    // MYND-313.
-    if let Some(on) = prefs.editor_vim_mode {
-        out.extend_from_slice(b"\"editor_vim_mode\":");
-        out.extend_from_slice(if on { b"true" } else { b"false" });
-        out.push(b',');
-    }
+    // The editor family (canonical keys 'e' — after device_names ['d' < 'e'], before
+    // favorites ['e' < 'f']). One CALL rather than fourteen blocks because the run is
+    // contiguous in canonical order; the family's own module owns the intra-run order
+    // and the omit-when-default rule for each member.
+    push_editor_family(&mut out, prefs);
 
     // favorites (canonical key 'f' — after 'e', before 'i'/'s'). Order
     // is MEANINGFUL (the favorites display sequence), so the array is
@@ -2456,32 +1937,11 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.extend_from_slice(b"\"folder_notes_enabled\":true,");
     }
 
-    // hidden_bar_items (canonical key 'h' — after 'folder_icons' [f < h], before 'item_colors' [h <
-    // i]). A set-semantics array: NFC-normalized, sorted, exact-deduped (canonical_folder_list,
-    // shared with deliberate_folders / spell_languages); omitted entirely when empty.
-    let hidden_bar = canonical_folder_list(&prefs.hidden_bar_items);
-    if !hidden_bar.is_empty() {
-        out.extend_from_slice(b"\"hidden_bar_items\":[");
-        for (i, id) in hidden_bar.iter().enumerate() {
-            if i > 0 {
-                out.push(b',');
-            }
-            push_json_string(&mut out, id);
-        }
-        out.extend_from_slice(b"],");
-    }
+    push_hidden_bar_items(&mut out, prefs);
 
-    // home_cards + home_open_on_start (canonical keys 'hom' — after
-    // 'hidden_bar_items' ['hid' < 'hom'], before 'icon' ['hom' < 'ico'],
-    // myne-md/myne#1074). `home_cards` is an `Option` so `Some([])` (a home the
-    // user emptied) is EMITTED as `[]` while `None` (never arranged) is omitted,
-    // which is what lets the client seed its default layout only when the key is
-    // absent. The card shape and its byte contract live in `crate::home_layout`.
-    if let Some(ref cards) = prefs.home_cards {
-        out.extend_from_slice(b"\"home_cards\":");
-        crate::home_layout::push_home_cards(&mut out, cards);
-        out.push(b',');
-    }
+    // The embedded family's `hom` run: home_cards.
+    push_home_cards(&mut out, prefs);
+
     // `home_open_on_start` is omit-when-default, so only `true` is written and an
     // untouched vault stays byte-identical.
     if prefs.home_open_on_start {
@@ -2621,18 +2081,8 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.push(b',');
     }
 
-    // paired_extensions (canonical key 'p' — after last_backup_at [l < p], before
-    // saved_views [p < sav]). A nested array of canonical PairedExtension objects,
-    // sorted by (extension_id, token_value) (MYND-443); omitted entirely when empty
-    // so a vault that never paired an extension is byte-identical to a pre-MYND-443
-    // vault.prefs (existing golden vectors unaffected).
-    if !prefs.paired_extensions.is_empty() {
-        out.extend_from_slice(b"\"paired_extensions\":");
-        out.extend_from_slice(
-            &crate::paired_extension::canonical_encode_paired_extensions(&prefs.paired_extensions),
-        );
-        out.push(b',');
-    }
+    // The embedded family's `p` run: paired_extensions.
+    push_paired_extensions(&mut out, prefs);
 
     // periodic_notes (canonical key 'per': after paired_extensions [pai < per],
     // before reminder_horizon_days [p < r], myne#177). A canonical string→string
@@ -2665,77 +2115,11 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.extend_from_slice(b"\"reminders_enabled\":false,");
     }
 
-    // ribbon_items (canonical key 'ribbon_items': after reminders_enabled
-    // ['re' < 'ri'], before ribbon_visible, myne-md/myne#699). `Option` so
-    // `Some([])` (a deliberately emptied rail) is EMITTED as `[]` while `None`
-    // (never configured) is omitted, which is what lets the client seed its
-    // curated default only when the key is absent.
-    if let Some(ref items) = prefs.ribbon_items {
-        out.extend_from_slice(b"\"ribbon_items\":");
-        push_ordered_string_array(&mut out, items);
-        out.push(b',');
-    }
+    // The `r` run of the layout/chrome family: ribbon_items, ribbon_visible, right_panel_*.
+    push_ribbon_and_right_panel(&mut out, prefs);
 
-    // ribbon_visible (canonical key 'ribbon_visible': after ribbon_items
-    // ['ribbon_i' < 'ribbon_v'], before right_panel_active_tab ['rib' < 'rig'],
-    // myne-md/myne#699). Default `true`, so only a `false` is written; an
-    // untouched vault stays byte-identical.
-    if !prefs.ribbon_visible {
-        out.extend_from_slice(b"\"ribbon_visible\":false,");
-    }
-
-    // right_panel_active_tab (canonical key 'right_panel_a…' — after paired_extensions ['p' < 'r'],
-    // before right_panel_hidden_tabs). A free enum string; omitted entirely when None.
-    // NFC-normalized like active_workspace.
-    if let Some(ref tab) = prefs.right_panel_active_tab {
-        out.extend_from_slice(b"\"right_panel_active_tab\":");
-        push_json_string(&mut out, &tab.nfc().collect::<String>());
-        out.push(b',');
-    }
-
-    // right_panel_hidden_tabs (canonical key 'right_panel_h…' — after right_panel_active_tab,
-    // before right_panel_tab_order ['h' < 't']). A set-semantics array: NFC-normalized, sorted,
-    // exact-deduped (canonical_folder_list, shared with hidden_bar_items); omitted entirely when
-    // empty.
-    let right_panel_hidden = canonical_folder_list(&prefs.right_panel_hidden_tabs);
-    if !right_panel_hidden.is_empty() {
-        out.extend_from_slice(b"\"right_panel_hidden_tabs\":[");
-        for (i, id) in right_panel_hidden.iter().enumerate() {
-            if i > 0 {
-                out.push(b',');
-            }
-            push_json_string(&mut out, id);
-        }
-        out.extend_from_slice(b"],");
-    }
-
-    // right_panel_tab_order (canonical key 'right_panel_t…' — after right_panel_hidden_tabs, before
-    // saved_views ['r' < 'sav']). The right-panel tab display sequence; same order-preserving
-    // discipline as bar_items_order — preserved verbatim, NOT sorted/deduped. Omitted entirely when
-    // empty.
-    if !prefs.right_panel_tab_order.is_empty() {
-        out.extend_from_slice(b"\"right_panel_tab_order\":");
-        push_ordered_string_array(&mut out, &prefs.right_panel_tab_order);
-        out.push(b',');
-    }
-
-    // saved_views (canonical key 'sav' — after last_backup_at, before
-    // screen_capture_protection ['sav' < 'scr']). A nested array of canonical
-    // SavedView objects, sorted by id (MYND-273); omitted entirely when empty so
-    // a vault with no views is byte-identical to a pre-MYND-273 vault.prefs.
-    // Written through the opaque-aware encoder and gated on BOTH vecs: a blob
-    // whose only views are ones this build cannot represent must still be
-    // re-emitted, or this client's next write would delete them.
-    if !prefs.saved_views.is_empty() || !prefs.opaque_saved_views.is_empty() {
-        out.extend_from_slice(b"\"saved_views\":");
-        out.extend_from_slice(
-            &crate::saved_view::canonical_encode_saved_views_with_opaque(
-                &prefs.saved_views,
-                &prefs.opaque_saved_views,
-            ),
-        );
-        out.push(b',');
-    }
+    // The embedded family's `sav` run: saved_views, through the opaque-aware encoder.
+    push_saved_views(&mut out, prefs);
 
     out.extend_from_slice(b"\"screen_capture_protection\":");
     out.extend_from_slice(if prefs.screen_capture_protection {
@@ -2842,26 +2226,9 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.extend_from_slice(b",\"transcription_enabled\":false");
     }
 
-    // view_approvals (canonical key 'view_a…', after transcription_enabled
-    // ['t' < 'v'], BEFORE view_order ['view_a' < 'view_o']). The device-local
-    // approval map (view-manifests): `{view_id: approved_version}`. Same
-    // canonical integer-map framing as field_clocks (NFC keys, lexicographic
-    // order); omitted entirely when empty so a vault that never approves
-    // anything is byte-identical to a pre-feature blob.
-    if !prefs.view_approvals.is_empty() {
-        out.extend_from_slice(b",\"view_approvals\":");
-        push_canonical_u64_map(&mut out, &prefs.view_approvals);
-    }
-
-    // view_order (canonical key 'v', after view_approvals ['view_a' < 'view_o']).
-    // The saved-view display sequence (MYND-273); same order-preserving discipline
-    // as item_order / favorites. Leading comma; omitted entirely when empty so a
-    // vault that never reordered its views is byte-identical to a pre-MYND-273
-    // vault.prefs.
-    if !prefs.view_order.is_empty() {
-        out.extend_from_slice(b",\"view_order\":");
-        push_ordered_string_array(&mut out, &prefs.view_order);
-    }
+    // The embedded family's `vie` run: view_approvals then view_order, both with a leading
+    // comma because they sit after the last comma-terminated block.
+    push_view_approvals_and_order(&mut out, prefs);
 
     out.push(b'}');
     out
@@ -2917,77 +2284,6 @@ fn push_ordered_string_array(out: &mut Vec<u8>, items: &[String]) {
         push_json_string(out, &nfc);
     }
     out.push(b']');
-}
-
-/// The suffix marking an `ai_provider_consent` recorded **on the reading
-/// device, under the device-local classification**, rather than inherited.
-///
-/// **Why the value carries its own classification** (myne-md/myne#456, found by
-/// review). Two populations hold a consent that no longer means what the gate
-/// reads it to mean, and neither can be told apart from a fresh one by the
-/// value alone:
-///
-/// * A desktop install that named a provider, consented, stored a key and then
-///   turned Developer mode OFF. Under the previous build `developer_mode` was a
-///   request-time precondition AND the backend selection consulted it, so that
-///   configuration was answered by the in-process local arm and nothing left
-///   the device. With the precondition gone the identical preferences authorize
-///   the REMOTE arm, so note plaintext begins crossing TB13 on upgrade with no
-///   user act and no notice.
-/// * A device enrolled BEFORE the reclassification, which inherited the value
-///   under the old SHARED class. The prefs merge keeps the local value always,
-///   so no merge will ever revise it, while `threat-model.md` TB13,
-///   `sync-protocol.md` 10.2 and `CONSENT_DEVICE_SCOPE` in `@myne/copy` all now
-///   state device scope without qualification.
-///
-/// **One token rather than a migration.** A one-time clear needs somewhere to
-/// record that it ran, which is a new field or a new device-local blob; making
-/// the value carry its classification makes the field its own marker. A legacy
-/// value fails the gate, the surface shows the consent screen, the user agrees,
-/// and the scoped value is written. Fail-closed for both populations,
-/// self-extinguishing, and no new format family.
-///
-/// `@` cannot appear in a provider wire name (`openrouter`, `ollama-cloud`), so
-/// the split is unambiguous and a legacy value is RECOGNISABLE rather than
-/// merely unequal, which is what lets a surface say "you agreed once, under a
-/// build with a second gate" instead of "you never agreed".
-pub const CONSENT_DEVICE_SUFFIX: &str = "@device";
-
-/// The stored value for a consent recorded on this device for `provider_wire`.
-///
-/// Every writer goes through this rather than formatting the string, so a
-/// second spelling cannot appear: the gate compares for equality and a mismatch
-/// is a silent refusal rather than an error anybody sees.
-pub fn device_scoped_consent(provider_wire: &str) -> alloc::string::String {
-    let mut out =
-        alloc::string::String::with_capacity(provider_wire.len() + CONSENT_DEVICE_SUFFIX.len());
-    out.push_str(provider_wire);
-    out.push_str(CONSENT_DEVICE_SUFFIX);
-    out
-}
-
-/// Whether `stored` is a consent recorded on THIS device for `provider_wire`.
-///
-/// A legacy bare-wire-name value is deliberately not accepted; that is the fix
-/// rather than an oversight, and [`CONSENT_DEVICE_SUFFIX`] carries the reason.
-pub fn consent_is_device_scoped(stored: Option<&str>, provider_wire: &str) -> bool {
-    match stored {
-        Some(v) => match v.strip_suffix(CONSENT_DEVICE_SUFFIX) {
-            Some(name) => name == provider_wire,
-            None => false,
-        },
-        None => false,
-    }
-}
-
-/// Whether `stored` is a LEGACY consent for `provider_wire`: the bare wire
-/// name, recorded before the reclassification.
-///
-/// Separated from "no consent at all" so a surface can say the true thing. The
-/// user did agree once, to this same provider, under a build where a second
-/// host-side precondition also had to hold.
-pub fn consent_is_legacy(stored: Option<&str>, provider_wire: &str) -> bool {
-    stored == Some(provider_wire)
 }
 
 /// Append a canonical JSON object of string→integer members (surrounding
@@ -3071,35 +2367,6 @@ fn push_canonical_keymap(out: &mut Vec<u8>, map: &BTreeMap<String, Vec<String>>)
     out.push(b'}');
 }
 
-/// Append a canonical JSON object of string→string-array members (surrounding
-/// `{` / `}`, comma-joined `"key":["c1","c2"]` members) for the `item_order`
-/// container-keyed map (MYND-596). Keys (container paths) are NFC-normalized and
-/// emitted in lexicographic KEY order (collecting into a fresh [`BTreeMap`]
-/// re-sorts by the normalized key and collapses any post-NFC duplicate keys
-/// last-wins — canonical input never produces them). Each value array is a
-/// per-container **sequence**: order is the payload, so — UNLIKE
-/// [`push_canonical_keymap`]'s set-canonical chord arrays — the elements are
-/// NFC-normalized only (via [`push_ordered_string_array`]), NOT sorted and NOT
-/// deduped. An empty value array is preserved as `[]` verbatim (a container
-/// whose children were all removed but whose clock is still live). The caller
-/// omits the field entirely when the MAP is empty, so this never emits `{}`.
-fn push_container_keyed_order_map(out: &mut Vec<u8>, map: &BTreeMap<String, Vec<String>>) {
-    let normalized: BTreeMap<String, &Vec<String>> = map
-        .iter()
-        .map(|(k, seq)| (k.nfc().collect::<String>(), seq))
-        .collect();
-    out.push(b'{');
-    for (i, (k, seq)) in normalized.iter().enumerate() {
-        if i > 0 {
-            out.push(b',');
-        }
-        push_json_string(out, k);
-        out.push(b':');
-        push_ordered_string_array(out, seq);
-    }
-    out.push(b'}');
-}
-
 // The canonical JSON string-escaper + decimal-integer encoders moved to the
 // shared `crate::canonical_json` module (single-homed for cross-implementation
 // byte-stability across the prefs + saved_view codecs). Imported at the top.
@@ -3116,104 +2383,6 @@ fn push_container_keyed_order_map(out: &mut Vec<u8>, map: &BTreeMap<String, Vec<
 /// Returns [`PrefsBlobError::PlaintextParseFailed`] for any structural
 /// malformation (missing `{...}` wrapper, missing
 /// `screen_capture_protection` key, wrong value type, truncated).
-/// Emit the `mcp_connections` map (name → grant object) in canonical form.
-///
-/// Names are NFC-normalized and emitted in `BTreeMap` (lexicographic) order;
-/// each grant object's own keys are emitted in canonical order (`approved_at` <
-/// `excluded_folders` < `folders` < `last_used_at` < `model`), each folder array
-/// goes through the canonical set encoding (NFC, sorted, exact-deduped), and
-/// both `last_used_at` and the model token are omitted when they are the
-/// default. A second opinion about any of those rules is a second byte layout
-/// for the same field.
-///
-/// **Only the array the model owns is written.** A `Folders` grant emits
-/// `folders` (and no `excluded_folders`), an `Exclude` grant emits
-/// `excluded_folders` (and no `folders`), and a grant whose model and arrays
-/// disagree therefore cannot produce bytes the decoder would then refuse: the
-/// model decides, so re-encoding is always a fixed point.
-/// The canonical bytes of ONE grant object, without the map around it.
-///
-/// The unit the vector family pins, and the reason it is exported rather than a
-/// test helper: an independent implementation needs a named encoder to compare
-/// against, and it is the same bytes [`push_mcp_connections_map`] writes inside
-/// the map (this function slices them out of the real encoder instead of
-/// restating the layout, so the two cannot disagree).
-pub fn canonical_encode_mcp_connection_grant(grant: &McpConnectionGrant) -> Vec<u8> {
-    let mut map: BTreeMap<String, McpConnectionGrant> = BTreeMap::new();
-    map.insert(String::from("a"), grant.clone());
-    let mut out = Vec::new();
-    push_mcp_connections_map(&mut out, &map);
-    // `{"a":{…}}` → the inner object, braces included: start after the member
-    // boundary `:{`, drop the map's own closing brace.
-    let boundary = out
-        .windows(2)
-        .position(|pair| pair == b":{")
-        .expect("the map encoder always writes a member boundary");
-    out[boundary + 1..out.len() - 1].to_vec()
-}
-
-fn push_mcp_connections_map(
-    out: &mut Vec<u8>,
-    map: &BTreeMap<alloc::string::String, McpConnectionGrant>,
-) {
-    out.push(b'{');
-    for (index, (name, grant)) in map.iter().enumerate() {
-        if index > 0 {
-            out.push(b',');
-        }
-        push_json_string(out, &name.nfc().collect::<String>());
-        out.push(b':');
-        out.push(b'{');
-        out.extend_from_slice(b"\"approved_at\":");
-        push_json_uint64(out, grant.approved_at);
-        // Sorts before `excluded_folders` (`app` < `dis` < `exc`) and omitted
-        // when empty, which keeps a grant written before the verb switches
-        // existed round-tripping byte for byte.
-        if !grant.disabled_verbs.is_empty() {
-            out.push(b',');
-            out.extend_from_slice(b"\"disabled_verbs\":");
-            push_ordered_string_array(out, &canonical_verb_list(&grant.disabled_verbs));
-        }
-        if matches!(grant.model, McpScopeModel::Exclude) {
-            if !grant.excluded_folders.is_empty() {
-                out.push(b',');
-                out.extend_from_slice(b"\"excluded_folders\":");
-                push_ordered_string_array(out, &canonical_folder_list(&grant.excluded_folders));
-            }
-        } else {
-            // Always emitted, even empty: under the legacy model an absent list
-            // and an empty one are different statements ("nothing was captured"
-            // against "nothing is readable"), and the released parser refused
-            // the absent shape for exactly that reason.
-            out.push(b',');
-            out.extend_from_slice(b"\"folders\":");
-            push_ordered_string_array(out, &canonical_folder_list(&grant.folders));
-        }
-        if let Some(last_used_at) = grant.last_used_at {
-            out.push(b',');
-            out.extend_from_slice(b"\"last_used_at\":");
-            push_json_uint64(out, last_used_at);
-        }
-        if let Some(token) = grant.model.canonical_token() {
-            out.push(b',');
-            out.extend_from_slice(b"\"model\":");
-            push_json_string(out, token);
-        }
-        // Last in key order (`model` < `write_folders`) and omitted when empty,
-        // which is what makes a grant written before the write scope existed
-        // round-trip byte for byte. Absent and empty are the same reading here
-        // (may write nowhere), unlike the legacy `folders` member where they were
-        // different statements.
-        if !grant.write_folders.is_empty() {
-            out.push(b',');
-            out.extend_from_slice(b"\"write_folders\":");
-            push_ordered_string_array(out, &canonical_folder_list(&grant.write_folders));
-        }
-        out.push(b'}');
-    }
-    out.push(b'}');
-}
-
 fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> {
     // Substring-located fields within the wrapping object. Handles v0.1.0
     // (single field), the v0.1.x deliberate_folders addition, and future
@@ -3252,50 +2421,25 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
         None => (None, stripped),
     };
 
-    // ---- ai_enabled (optional, after active_workspace — SYNC-12) ----
-    // Canonical key order active_workspace < ai_enabled < ai_excluded_folders
-    // < archive_disabled, so when present this bool is a literal PREFIX of the
-    // post-active_workspace bytes (strip_prefix, not
-    // find_subslice — a later folder name containing an `"ai_enabled":`-looking
-    // substring cannot fool it). Emitted only as `true` by the encoder; `false`
-    // is tolerated for robustness. Absent → false (the default). MUST be
-    // followed by `,`.
-    let ai_enabled_marker = b"\"ai_enabled\":";
-    let (ai_enabled, post_ai_enabled) = match post_active.strip_prefix(ai_enabled_marker) {
-        Some(after) => {
-            let (val, after_val) = if let Some(r) = after.strip_prefix(b"true") {
-                (true, r)
-            } else if let Some(r) = after.strip_prefix(b"false") {
-                (false, r)
-            } else {
-                return Err(PrefsBlobError::PlaintextParseFailed);
-            };
-            let rest = after_val
-                .strip_prefix(b",")
-                .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-            (val, rest)
-        }
-        None => (false, post_active),
-    };
-
-    // ---- ai_excluded_folders (optional, after ai_enabled — SYNC-14) ----
-    // Canonical key order ai_enabled < ai_excluded_folders < archive_disabled,
-    // so when present this string array is a literal PREFIX of the
-    // post-ai_enabled bytes. Same canonical set encoding as deliberate_folders;
-    // absent → empty. Value MUST be a well-formed JSON string array + `,`.
-    let ai_excluded_marker = b"\"ai_excluded_folders\":";
-    let (ai_excluded_folders, post_ai_excluded) =
-        match post_ai_enabled.strip_prefix(ai_excluded_marker) {
-            Some(after) => {
-                let (list, consumed) =
-                    parse_json_string_array(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                let rest = after[consumed..]
-                    .strip_prefix(b",")
-                    .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                (list, rest)
-            }
-            None => (Vec::new(), post_ai_enabled),
-        };
+    // ---- the AI-provider family (optional, after active_workspace) ----
+    // Canonical key order active_workspace < ai_enabled < ai_excluded_folders <
+    // ai_provider < ai_provider_consent < ai_provider_key < ai_provider_model <
+    // archive_disabled, so this whole run is a literal PREFIX of the post-active_workspace bytes
+    // and the family's own module walks it with `strip_prefix`. It also hands back the cursor at
+    // the end of `ai_excluded_folders`, which `auto_lock_seconds`'s absent arm rewinds to below.
+    let AiRun {
+        fields:
+            AiFields {
+                ai_enabled,
+                ai_excluded_folders,
+                ai_provider,
+                ai_provider_consent,
+                ai_provider_key,
+                ai_provider_model,
+            },
+        post_ai_excluded,
+        post_ai_provider_model,
+    } = parse_ai_family(post_active)?;
 
     // ---- archive_disabled (optional, after active_workspace) ----
     // Canonical key order is active_workspace < archive_disabled <
@@ -3305,68 +2449,6 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     // `"archive_disabled":`-looking substring cannot fool it. The bool value
     // MUST be followed by `,` — screen_capture_protection is mandatory and
     // canonically last, so a further field always follows.
-    // ---- ai_provider / ai_provider_consent / ai_provider_key (optional) ----
-    // Canonical key order ai_excluded_folders < ai_provider <
-    // ai_provider_consent < ai_provider_key < archive_disabled, so each is a
-    // literal PREFIX of what the previous one left — `strip_prefix`, not
-    // `find_subslice`, so a folder name containing an `"ai_provider":`-looking
-    // substring cannot fool it. Absent → unset/false, which is the default and
-    // the unreachable state.
-    let ai_provider_marker = b"\"ai_provider\":";
-    let (ai_provider, post_ai_provider) = match post_ai_excluded.strip_prefix(ai_provider_marker) {
-        Some(after) => {
-            let (val, consumed) =
-                parse_json_string(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
-            let rest = after[consumed..]
-                .strip_prefix(b",")
-                .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-            (Some(val), rest)
-        }
-        None => (None, post_ai_excluded),
-    };
-    let ai_provider_consent_marker = b"\"ai_provider_consent\":";
-    let (ai_provider_consent, post_ai_provider_consent) =
-        match post_ai_provider.strip_prefix(ai_provider_consent_marker) {
-            Some(after) => {
-                let (val, consumed) =
-                    parse_json_string(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                let rest = after[consumed..]
-                    .strip_prefix(b",")
-                    .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                (Some(val), rest)
-            }
-            None => (None, post_ai_provider),
-        };
-    let ai_provider_key_marker = b"\"ai_provider_key\":";
-    let (ai_provider_key, post_ai_provider_key) =
-        match post_ai_provider_consent.strip_prefix(ai_provider_key_marker) {
-            Some(after) => {
-                let (val, consumed) =
-                    parse_json_string(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                let rest = after[consumed..]
-                    .strip_prefix(b",")
-                    .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                // Wrapped the moment it exists, so every path out of this
-                // function — including the `?` on a LATER field's parse
-                // failure — wipes the buffer on the way (myne-md/myne#444).
-                (Some(Zeroizing::new(val)), rest)
-            }
-            None => (None, post_ai_provider_consent),
-        };
-    let ai_provider_model_marker = b"\"ai_provider_model\":";
-    let (ai_provider_model, post_ai_provider_model) =
-        match post_ai_provider_key.strip_prefix(ai_provider_model_marker) {
-            Some(after) => {
-                let (val, consumed) =
-                    parse_json_string(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                let rest = after[consumed..]
-                    .strip_prefix(b",")
-                    .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                (Some(val), rest)
-            }
-            None => (None, post_ai_provider_key),
-        };
-
     let archive_marker = b"\"archive_disabled\":";
     let (archive_disabled, post_archive) = match post_ai_provider_model.strip_prefix(archive_marker)
     {
@@ -3493,21 +2575,14 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     // default).
     let auto_tag_enabled =
         parse_optional_bool_field(rest, &mut cursor, b"\"auto_tag_enabled\":")?.unwrap_or(false);
-    // bar_items_order (canonical key 'b' — after auto_tag_enabled [a < b],
-    // before custom_theme [b < c]). A
-    // sequence array parsed from the monotonic cursor so a later field's key
-    // marker is never matched inside its content. Absent → empty; order
-    // preserved verbatim (sort/dedup is encode-side and this field is a
-    // sequence, so neither happens). Present-but-malformed → PlaintextParseFailed.
-    let bar_items_order = parse_optional_array_field(rest, &mut cursor, b"\"bar_items_order\":")?;
-    // calendar_settings (key 'cal': after bar_items_order ['ba' < 'ca'], before
-    // chat_history_budget ['cal' < 'cha'], myne-md/myne#1037). The folder_icons
-    // string-map parse reused verbatim, located from the same monotonic cursor as
-    // its neighbours. Absent -> empty, and an entry naming a setting this build
-    // does not know decodes and is ignored by the client rather than failing the
-    // blob.
-    let calendar_settings =
-        parse_optional_string_map_field(rest, &mut cursor, b"\"calendar_settings\":")?;
+    // The layout/chrome family's `b`/`ca` run, parsed from the shared monotonic cursor in
+    // canonical key order. `bar_items_order` is a sequence, so the parse preserves it verbatim
+    // (sort/dedup is encode-side and does not apply), and an unknown `calendar_settings` entry
+    // decodes and is ignored by the client rather than failing the blob.
+    let BarCalendar {
+        bar_items_order,
+        calendar_settings,
+    } = parse_bar_and_calendar(rest, &mut cursor)?;
     // chat_history_budget (canonical key 'chat_history_budget', after
     // bar_items_order ['b' < 'c'], before cli_enabled ['ch' < 'cl']). How many
     // characters of chat history an agent run may be seeded with
@@ -3538,12 +2613,10 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     // None (the default-ON rate limit applies).
     let cli_rate_limit_disabled =
         parse_optional_bool_field(rest, &mut cursor, b"\"cli_rate_limit_disabled\":")?;
-    // color_groups (canonical key 'col' — after bar_items_order [b < c], before
-    // custom_theme [col < cus], MYND-604). A nested array of canonical
-    // ColorGroup objects parsed from the same monotonic cursor; absent → empty;
-    // order preserved verbatim (it IS the rule precedence — never re-sorted).
-    // Present-but-malformed → PlaintextParseFailed.
-    let color_groups = parse_optional_color_groups_field(rest, &mut cursor, b"\"color_groups\":")?;
+    // The embedded family's `col` run: a nested array of canonical ColorGroup objects parsed
+    // from the same monotonic cursor; absent -> empty; order preserved verbatim (it IS the rule
+    // precedence — never re-sorted). Present-but-malformed -> PlaintextParseFailed.
+    let color_groups = parse_color_groups(rest, &mut cursor)?;
     // custom_theme (canonical key 'c' — before the daily_* block 'd'). The active
     // custom-theme name; takes precedence over `theme` host-side. Optional.
     let custom_theme = parse_optional_string_field(rest, &mut cursor, b"\"custom_theme\":")?;
@@ -3570,54 +2643,26 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     // before the editor_* block [d < e]). A string→string map (device_id-hex →
     // friendly name, SYNC-41); absent → empty (the folder_icons precedent).
     let device_names = parse_optional_string_map_field(rest, &mut cursor, b"\"device_names\":")?;
-    // editor-typography string presets (canonical key 'e'). content_width +
-    // font_family sort BEFORE editor_layout; line_spacing + text_size AFTER it.
-    // All parsed from the same monotonic cursor so canonical key order holds.
-    let editor_content_width =
-        parse_optional_string_field(rest, &mut cursor, b"\"editor_content_width\":")?;
-    // editor_default_view_mode (MYND-299) sits between editor_content_width
-    // (`editor_c` < `editor_d`) and the editor_focus_* bools (`editor_d` <
-    // `editor_f`); a free enum string parsed from the same monotonic cursor.
-    let editor_default_view_mode =
-        parse_optional_string_field(rest, &mut cursor, b"\"editor_default_view_mode\":")?;
-    // editor_focus_* bools (MYND-348) sit between editor_default_view_mode
-    // (`editor_d` < `editor_f`) and editor_font_family (`editor_focus` <
-    // `editor_font`); dim_inactive < typewriter. Both parsed from the same
-    // monotonic cursor so canonical key order holds.
-    let editor_focus_dim_inactive =
-        parse_optional_bool_field(rest, &mut cursor, b"\"editor_focus_dim_inactive\":")?;
-    let editor_focus_typewriter =
-        parse_optional_bool_field(rest, &mut cursor, b"\"editor_focus_typewriter\":")?;
-    let editor_font_family =
-        parse_optional_string_field(rest, &mut cursor, b"\"editor_font_family\":")?;
-    // editor_layout (canonical key 'e') sits between deliberate_folders (d)
-    // and favorites (f); parsed from the same monotonic cursor so a later
-    // field's key marker is never matched inside the nested object.
-    let editor_layout = parse_optional_editor_layout(rest, &mut cursor, b"\"editor_layout\":")?;
-    // editor_line_numbers (key 'e') sits between editor_layout and
-    // editor_line_spacing (`editor_line_n` < `editor_line_s`); a bool parsed from
-    // the same monotonic cursor so canonical key order holds.
-    let editor_line_numbers =
-        parse_optional_bool_field(rest, &mut cursor, b"\"editor_line_numbers\":")?;
-    let editor_line_spacing =
-        parse_optional_string_field(rest, &mut cursor, b"\"editor_line_spacing\":")?;
-    // MYND-336: editor_slash_hidden/order sit between editor_line_spacing and
-    // editor_text_size in canonical key order.
-    let editor_slash_hidden =
-        parse_optional_array_field(rest, &mut cursor, b"\"editor_slash_hidden\":")?;
-    let editor_slash_order =
-        parse_optional_array_field(rest, &mut cursor, b"\"editor_slash_order\":")?;
-    let editor_text_size =
-        parse_optional_string_field(rest, &mut cursor, b"\"editor_text_size\":")?;
-    // editor_toolbar_hidden/order sit between editor_text_size and favorites.
-    let editor_toolbar_hidden =
-        parse_optional_array_field(rest, &mut cursor, b"\"editor_toolbar_hidden\":")?;
-    let editor_toolbar_order =
-        parse_optional_array_field(rest, &mut cursor, b"\"editor_toolbar_order\":")?;
-    // editor_vim_mode (key 'e') sits between editor_toolbar_order and favorites
-    // (`editor_to` < `editor_v` < `f`); a bool parsed from the same monotonic
-    // cursor so canonical key order holds. vim-keyboard-mode, MYND-313.
-    let editor_vim_mode = parse_optional_bool_field(rest, &mut cursor, b"\"editor_vim_mode\":")?;
+    // The editor family (canonical keys 'e' — after device_names ['d' < 'e'], before
+    // favorites ['e' < 'f']). One CALL, and the family's own module walks its
+    // fourteen members in canonical order from the shared monotonic cursor. Its
+    // nested `editor_layout` object is a fixed shape and is parsed by the family.
+    let EditorFields {
+        editor_layout,
+        editor_line_numbers,
+        editor_vim_mode,
+        editor_content_width,
+        editor_default_view_mode,
+        editor_focus_dim_inactive,
+        editor_focus_typewriter,
+        editor_font_family,
+        editor_line_spacing,
+        editor_slash_hidden,
+        editor_slash_order,
+        editor_text_size,
+        editor_toolbar_hidden,
+        editor_toolbar_order,
+    } = parse_editor_family(rest, &mut cursor)?;
     let favorites = parse_optional_array_field(rest, &mut cursor, b"\"favorites\":")?;
     // field_clocks (key 'fi') sits between favorites (fa) and folder_icons (fo)
     // in canonical order (MYND-478) — the per-field LWW clock map for the
@@ -3636,18 +2681,13 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     let folder_notes_enabled =
         parse_optional_bool_field(rest, &mut cursor, b"\"folder_notes_enabled\":")?
             .unwrap_or(false);
-    // hidden_bar_items (key 'h') sits between folder_icons (f) and item_colors (i)
-    // in canonical order. A set-semantics array parsed from the same monotonic
-    // cursor so a later field's key marker is never matched inside its content
-    // (`h` < `s`, so the cursor-based helper — not the post-SCP `_marker`
-    // variant — is correct here).
-    let hidden_bar_items = parse_optional_array_field(rest, &mut cursor, b"\"hidden_bar_items\":")?;
-    // home_cards + home_open_on_start (keys 'hom' — after hidden_bar_items
-    // ['hid' < 'hom'], before icon ['hom' < 'ico'], myne-md/myne#1074).
-    // `home_cards` uses the Option-returning parse so ABSENT (never arranged)
-    // stays distinguishable from PRESENT-but-EMPTY (deliberately emptied);
-    // `home_open_on_start` is omit-when-default, absent → `false`.
-    let home_cards = parse_optional_home_cards_field(rest, &mut cursor, b"\"home_cards\":")?;
+    // hidden_bar_items (canonical key 'h') sits between folder_icons (f) and item_colors (i); the
+    // family's own module parses it from the same monotonic cursor.
+    let hidden_bar_items = parse_hidden_bar_items(rest, &mut cursor)?;
+    // The embedded family's `hom` run: home_cards, which keeps "never arranged" (None) apart
+    // from "deliberately emptied" (Some([])).
+    let home_cards = parse_home_cards(rest, &mut cursor)?;
+    // home_open_on_start is omit-when-default, absent -> `false`.
     let home_open_on_start =
         parse_optional_bool_field(rest, &mut cursor, b"\"home_open_on_start\":")?.unwrap_or(false);
     // icon (key 'icon') sits between hidden_bar_items (h) and item_colors (i)
@@ -3707,13 +2747,10 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
         parse_optional_string_field(rest, &mut cursor, b"\"new_note_location\":")?;
     let new_note_location_folder =
         parse_optional_string_field(rest, &mut cursor, b"\"new_note_location_folder\":")?;
-    // paired_extensions (key 'p' — after last_backup_at [l < p], before
-    // saved_views [p < sav], MYND-443). A nested array of canonical
-    // PairedExtension objects; parsed from the same monotonic cursor so the
-    // following saved_views / screen_capture_protection finds are never fooled by
-    // a token value or extension id that literally contains a later marker text.
-    let paired_extensions =
-        parse_optional_paired_extensions_field(rest, &mut cursor, b"\"paired_extensions\":")?;
+    // The embedded family's `p` run: a nested array of canonical PairedExtension objects, parsed
+    // from the same monotonic cursor so the following saved_views / screen_capture_protection finds
+    // are never fooled by a token value or extension id that literally contains a later marker text.
+    let paired_extensions = parse_paired_extensions(rest, &mut cursor)?;
     // periodic_notes (key 'per': after paired_extensions [pai < per], before
     // reminder_horizon_days [p < r], myne#177). The folder_icons string-map
     // parse reused verbatim; absent → empty, and an entry naming a period this
@@ -3732,32 +2769,20 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     // omit-when-default rule, so a pre-MYND-618 blob parses unchanged.
     let reminders_enabled =
         parse_optional_bool_field(rest, &mut cursor, b"\"reminders_enabled\":")?.unwrap_or(true);
-    // ribbon_items + ribbon_visible (keys 'ribbon': after reminders_enabled
-    // ['re' < 'ri'], before right_panel_* ['rib' < 'rig'], myne-md/myne#699).
-    // `ribbon_items` uses the Option-returning array parse so ABSENT (never
-    // configured) stays distinguishable from PRESENT-but-EMPTY (deliberately
-    // emptied); `ribbon_visible` is omit-when-default, absent → `true`.
-    let ribbon_items = parse_optional_array_field_opt(rest, &mut cursor, b"\"ribbon_items\":")?;
-    let ribbon_visible =
-        parse_optional_bool_field(rest, &mut cursor, b"\"ribbon_visible\":")?.unwrap_or(true);
-    // right_panel_* (keys 'r' — after paired_extensions ['p' < 'r'], before
-    // saved_views ['r' < 'sav']). Parsed from the same monotonic cursor in
-    // canonical order (active < hidden < tab_order) so the following saved_views /
-    // screen_capture_protection finds are never fooled by a tab id that literally
-    // contains a later marker text. All three are optional / omit-when-default.
-    let right_panel_active_tab =
-        parse_optional_string_field(rest, &mut cursor, b"\"right_panel_active_tab\":")?;
-    let right_panel_hidden_tabs =
-        parse_optional_array_field(rest, &mut cursor, b"\"right_panel_hidden_tabs\":")?;
-    let right_panel_tab_order =
-        parse_optional_array_field(rest, &mut cursor, b"\"right_panel_tab_order\":")?;
-    // saved_views (key 'sav' — after last_backup_at, before
-    // screen_capture_protection ['sav' < 'scr'], MYND-273). A nested array of
-    // canonical SavedView objects; parsed from the same monotonic cursor so the
-    // following screen_capture_protection find is never fooled by a view name /
-    // filter value that literally contains the marker text.
-    let (saved_views, opaque_saved_views) =
-        parse_optional_saved_views_field(rest, &mut cursor, b"\"saved_views\":")?;
+    // The layout/chrome family's `r` run: ribbon_items, ribbon_visible and the three
+    // right_panel_* keys, parsed from the same monotonic cursor in canonical order.
+    let RibbonRightPanel {
+        ribbon_items,
+        ribbon_visible,
+        right_panel_active_tab,
+        right_panel_hidden_tabs,
+        right_panel_tab_order,
+    } = parse_ribbon_and_right_panel(rest, &mut cursor)?;
+    // The embedded family's `sav` run: a nested array of canonical SavedView objects plus the
+    // entries this build cannot represent, parsed from the same monotonic cursor so the following
+    // screen_capture_protection find is never fooled by a view name / filter value that literally
+    // contains the marker text.
+    let (saved_views, opaque_saved_views) = parse_saved_views(rest, &mut cursor)?;
 
     // ---- screen_capture_protection (required) ----
     let region = &rest[cursor..];
@@ -3823,29 +2848,10 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     // non-load-bearing display settings, None ≡ host default `system`).
     let time_format = parse_optional_string_marker(after_key, b"\"time_format\":");
     let timezone = parse_optional_string_marker(after_key, b"\"timezone\":");
-    // view_approvals (key 'view_a…', between transcription_enabled [t] and
-    // view_order, view-manifests). A device-local integer map located by marker in
-    // the post-screen_capture_protection region, like view_order.
-    //
-    // TOLERANT on a malformed value (`.unwrap_or_default()`), which is the
-    // deliberate choice rather than a shortcut: this map is the gate a view has to
-    // pass before it may open, so the two failure directions are not symmetric.
-    // Reading damage as "no approvals" makes every pending view stay PENDING,
-    // which is the fail-closed direction and heals by approving again, while
-    // every other preference in the blob survives. Refusing the parse instead
-    // would drive §9.5.5's whole-blob fall-back to defaults, which clears the
-    // approvals AND the theme, keymap and favorites, and then a write pushes that
-    // loss to every device: the same class task 1 removed for `saved_views`.
-    let view_approvals = {
-        let mut approvals_cursor = 0usize;
-        parse_optional_u64_map_field(after_key, &mut approvals_cursor, b"\"view_approvals\":")
-            .unwrap_or_default()
-    };
-    // view_order (key 'v', after view_approvals and after theme [t < v], MYND-273). A
-    // sequence array located by marker in the post-screen_capture_protection
-    // region, like theme/spell. Absent → empty; present-but-malformed →
-    // PlaintextParseFailed.
-    let view_order = parse_optional_array_marker(after_key, b"\"view_order\":")?;
+    // The embedded family's `vie` run: view_approvals then view_order, located by marker in the
+    // post-screen_capture_protection region. view_approvals stays TOLERANT of damage and
+    // view_order does not; the family's own module carries the reason.
+    let (view_approvals, view_order) = parse_view_approvals_and_order(after_key)?;
     // startup_open + startup_open_note (keys 'sta…' — between spell_languages and
     // theme in canonical order, MYND-462). Located by marker in the
     // post-screen_capture_protection region like theme/spell. Tolerant: an absent
@@ -3941,129 +2947,6 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
         view_approvals,
         view_order,
     })
-}
-
-/// Parse the OPTIONAL `saved_views` nested-array-of-objects field (MYND-273),
-/// searching `rest` from `*cursor` onward. On a hit, decodes the canonical
-/// `SavedView` array via [`crate::saved_view::parse_saved_views_array_with_opaque`]
-/// and advances `*cursor` past the closing `]`; on a miss returns two empty
-/// `Vec`s and leaves `*cursor` unchanged.
-///
-/// The second vec is the entries this build cannot represent, which are carried
-/// rather than treated as a parse failure: a newer client's `view_type` used to
-/// collapse the WHOLE blob to defaults (§9.5.5) and then be overwritten by this
-/// client's next write. Structural damage is still fatal and still collapses to
-/// [`PrefsBlobError::PlaintextParseFailed`] (a non-array value, a malformed
-/// `SavedView`, damaged JSON). The monotonic cursor keeps the canonical
-/// key-order discipline: the following `screen_capture_protection` find never
-/// matches inside a view's content.
-fn parse_optional_saved_views_field(
-    rest: &[u8],
-    cursor: &mut usize,
-    marker: &[u8],
-) -> Result<
-    (
-        Vec<crate::saved_view::SavedView>,
-        Vec<crate::saved_view::OpaqueSavedView>,
-    ),
-    PrefsBlobError,
-> {
-    match find_top_level_marker(rest, *cursor, marker) {
-        Some(rel_idx) => {
-            let val_start = *cursor + rel_idx + marker.len();
-            let (views, opaque, consumed) =
-                crate::saved_view::parse_saved_views_array_with_opaque(&rest[val_start..])
-                    .map_err(|_| PrefsBlobError::PlaintextParseFailed)?;
-            *cursor = val_start + consumed;
-            Ok((views, opaque))
-        }
-        None => Ok((Vec::new(), Vec::new())),
-    }
-}
-
-/// Parse the OPTIONAL `home_cards` nested-array-of-objects field
-/// (myne-md/myne#1074), searching `rest` from `*cursor` onward. On a hit,
-/// decodes the canonical [`crate::home_layout::HomeCard`] array and advances
-/// `*cursor` past the closing `]`; on a miss returns `None` and leaves `*cursor`
-/// unchanged, which is what keeps "never arranged" distinguishable from
-/// "deliberately emptied".
-///
-/// A malformed array collapses to `PlaintextParseFailed` for the same reason
-/// every other member does: a blob whose bytes do not parse is not a blob whose
-/// OTHER preferences should be trusted.
-fn parse_optional_home_cards_field(
-    rest: &[u8],
-    cursor: &mut usize,
-    marker: &[u8],
-) -> Result<Option<Vec<crate::home_layout::HomeCard>>, PrefsBlobError> {
-    match find_top_level_marker(rest, *cursor, marker) {
-        Some(rel_idx) => {
-            let val_start = *cursor + rel_idx + marker.len();
-            let (cards, consumed) = crate::home_layout::parse_home_cards_array(&rest[val_start..])
-                .map_err(|_| PrefsBlobError::PlaintextParseFailed)?;
-            *cursor = val_start + consumed;
-            Ok(Some(cards))
-        }
-        None => Ok(None),
-    }
-}
-
-/// Parse the OPTIONAL `color_groups` nested-array-of-objects field
-/// (MYND-604), searching `rest` from `*cursor` onward. On a hit, decodes the
-/// canonical `ColorGroup` array via
-/// [`crate::color_group::parse_color_groups_array`] and advances `*cursor`
-/// past the closing `]`; on a miss returns an empty `Vec` and leaves
-/// `*cursor` unchanged. A malformed array (a `ColorGroup` that fails to
-/// decode, or a non-array value) collapses to
-/// [`PrefsBlobError::PlaintextParseFailed`] (the caller falls back to
-/// defaults per § 9.5.5). The monotonic cursor keeps the canonical
-/// key-order discipline: the following `custom_theme` find never matches
-/// inside a rule's content.
-fn parse_optional_color_groups_field(
-    rest: &[u8],
-    cursor: &mut usize,
-    marker: &[u8],
-) -> Result<Vec<crate::color_group::ColorGroup>, PrefsBlobError> {
-    match find_top_level_marker(rest, *cursor, marker) {
-        Some(rel_idx) => {
-            let val_start = *cursor + rel_idx + marker.len();
-            let (groups, consumed) =
-                crate::color_group::parse_color_groups_array(&rest[val_start..])
-                    .map_err(|_| PrefsBlobError::PlaintextParseFailed)?;
-            *cursor = val_start + consumed;
-            Ok(groups)
-        }
-        None => Ok(Vec::new()),
-    }
-}
-
-/// Parse the OPTIONAL `paired_extensions` nested-array-of-objects field
-/// (MYND-443), searching `rest` from `*cursor` onward. On a hit, decodes the
-/// canonical [`crate::paired_extension::PairedExtension`] array via
-/// [`crate::paired_extension::parse_paired_extensions_array`] and advances
-/// `*cursor` past the closing `]`; on a miss returns an empty `Vec` and leaves
-/// `*cursor` unchanged. A malformed array (a record that fails to decode, or a
-/// non-array value) collapses to [`PrefsBlobError::PlaintextParseFailed`] (the
-/// caller falls back to defaults — an empty registry → the extension re-pairs,
-/// § 9.5.5). The monotonic cursor keeps the canonical key-order discipline: the
-/// following `saved_views` / `screen_capture_protection` finds never match
-/// inside a record's content.
-fn parse_optional_paired_extensions_field(
-    rest: &[u8],
-    cursor: &mut usize,
-    marker: &[u8],
-) -> Result<Vec<crate::paired_extension::PairedExtension>, PrefsBlobError> {
-    match find_top_level_marker(rest, *cursor, marker) {
-        Some(rel_idx) => {
-            let val_start = *cursor + rel_idx + marker.len();
-            let (records, consumed) =
-                crate::paired_extension::parse_paired_extensions_array(&rest[val_start..])
-                    .map_err(|_| PrefsBlobError::PlaintextParseFailed)?;
-            *cursor = val_start + consumed;
-            Ok(records)
-        }
-        None => Ok(Vec::new()),
-    }
 }
 
 /// Tolerant OPTIONAL bool field located by `marker` in `region` (the
@@ -4268,62 +3151,6 @@ fn parse_optional_theme(region: &[u8]) -> Option<ThemeChoice> {
     }
 }
 
-/// Parse the OPTIONAL `editor_layout` nested object, searching `rest`
-/// from `*cursor` onward (canonical key order: it follows
-/// `deliberate_folders` and precedes `favorites`). On a hit, advances
-/// `*cursor` past the closing `}` and returns `Some(EditorLayout)`; on a
-/// miss returns `None` and leaves `*cursor` unchanged. The nested object
-/// has a fixed canonical shape (four keys in lexicographic order); any
-/// structural deviation rejects with [`PrefsBlobError::PlaintextParseFailed`]
-/// (the caller collapses to defaults per spec § 9.5.5).
-fn parse_optional_editor_layout(
-    rest: &[u8],
-    cursor: &mut usize,
-    marker: &[u8],
-) -> Result<Option<EditorLayout>, PrefsBlobError> {
-    match find_top_level_marker(rest, *cursor, marker) {
-        Some(rel_idx) => {
-            let obj_start = *cursor + rel_idx + marker.len();
-            let (layout, consumed) = parse_editor_layout_object(&rest[obj_start..])
-                .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-            *cursor = obj_start + consumed;
-            Ok(Some(layout))
-        }
-        None => Ok(None),
-    }
-}
-
-/// Parse the fixed-shape `editor_layout` nested object starting at
-/// `bytes[0] == '{'`. Expects exactly the canonical key order
-/// `{"left_collapsed":<bool>,"left_width":<uint>,"right_collapsed":<bool>,"right_width":<uint>}`.
-/// Returns the decoded [`EditorLayout`] + bytes consumed (through the
-/// closing `}`), or `None` on any malformation. A fractional width (e.g.
-/// `260.5`) parses the integer part then fails the required `,`/`}`
-/// terminator — enforcing the spec § 9.5.2 float ban structurally.
-fn parse_editor_layout_object(bytes: &[u8]) -> Option<(EditorLayout, usize)> {
-    let rest = bytes.strip_prefix(b"{\"left_collapsed\":")?;
-    let (left_collapsed, rest) = parse_json_bool(rest)?;
-    let rest = rest.strip_prefix(b",\"left_width\":")?;
-    let (left_width, n) = parse_json_uint(rest).ok()?;
-    let rest = &rest[n..];
-    let rest = rest.strip_prefix(b",\"right_collapsed\":")?;
-    let (right_collapsed, rest) = parse_json_bool(rest)?;
-    let rest = rest.strip_prefix(b",\"right_width\":")?;
-    let (right_width, n) = parse_json_uint(rest).ok()?;
-    let rest = &rest[n..];
-    let rest = rest.strip_prefix(b"}")?;
-    let consumed = bytes.len() - rest.len();
-    Some((
-        EditorLayout {
-            left_width,
-            right_width,
-            left_collapsed,
-            right_collapsed,
-        },
-        consumed,
-    ))
-}
-
 /// Parse a leading `true` / `false` literal, returning `(value, remaining)`.
 /// Strict — any other byte sequence is `None`.
 fn parse_json_bool(bytes: &[u8]) -> Option<(bool, &[u8])> {
@@ -4415,435 +3242,6 @@ fn parse_optional_u64_map_field(
             Ok(map)
         }
         None => Ok(BTreeMap::new()),
-    }
-}
-
-/// Parse the OPTIONAL `mcp_connections` field from the monotonic cursor
-/// (external-mcp-connection, myne-md/myne#923). Absent → empty map ("no
-/// connection granted"); present-but-malformed →
-/// [`PrefsBlobError::PlaintextParseFailed`], the same contract as every other
-/// optional field. Locating the marker from the cursor rather than by
-/// `strip_prefix` is what keeps a folder path in an earlier field (a value the
-/// user authored) from being read as this field's key.
-fn parse_optional_mcp_connections_field(
-    rest: &[u8],
-    cursor: &mut usize,
-    marker: &[u8],
-) -> Result<BTreeMap<alloc::string::String, McpConnectionGrant>, PrefsBlobError> {
-    match find_top_level_marker(rest, *cursor, marker) {
-        Some(rel_idx) => {
-            let obj_start = *cursor + rel_idx + marker.len();
-            let (map, consumed) = parse_json_mcp_connections(&rest[obj_start..])
-                .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-            *cursor = obj_start + consumed;
-            Ok(map)
-        }
-        None => Ok(BTreeMap::new()),
-    }
-}
-
-/// Parse a JSON object of `connection name -> grant object` members starting at
-/// `bytes[0] == '{'`. Returns the decoded map + bytes consumed (through the
-/// closing `}`), or `None` on any malformation.
-///
-/// The one nested-object-map shape in this codec, which is why it is its own
-/// parser rather than a reuse of [`parse_json_string_map`]: a grant is an object,
-/// not a string. Member ORDER is not enforced, because the decoder's job is to
-/// read what an encoder wrote and the canonical order is the encoder's; the
-/// encoder's shape is pinned by the golden-byte tests instead.
-fn parse_json_mcp_connections(
-    bytes: &[u8],
-) -> Option<(BTreeMap<alloc::string::String, McpConnectionGrant>, usize)> {
-    if bytes.first() != Some(&b'{') {
-        return None;
-    }
-    let mut i = 1;
-    let mut out: BTreeMap<alloc::string::String, McpConnectionGrant> = BTreeMap::new();
-    if bytes.get(i) == Some(&b'}') {
-        return Some((out, i + 1));
-    }
-    loop {
-        if bytes.get(i) != Some(&b'"') {
-            return None;
-        }
-        let (name, consumed) = parse_json_string(&bytes[i..])?;
-        i += consumed;
-        if bytes.get(i) != Some(&b':') {
-            return None;
-        }
-        i += 1;
-        let (grant, consumed) = parse_mcp_connection_grant(&bytes[i..])?;
-        i += consumed;
-        out.insert(name, grant);
-        match bytes.get(i) {
-            Some(&b',') => {
-                i += 1;
-                continue;
-            }
-            Some(&b'}') => return Some((out, i + 1)),
-            _ => return None,
-        }
-    }
-}
-
-/// Emit `mcp_write_requests` in canonical form.
-///
-/// **Order and de-duplication are decided here, once.** A request sorts by
-/// `(connection, folder, verb)` and, within that triple, newest `requested_at`
-/// first; the first of a triple is kept and the rest are dropped, which is what
-/// makes a client in a retry loop cost one row rather than a hundred. Every
-/// string is NFC-normalized like the rest of this blob.
-///
-/// Members are emitted in canonical order (`connection` < `folder` <
-/// `requested_at` < `summary` < `verb`), and `summary` is omitted when empty.
-fn push_mcp_write_requests(out: &mut Vec<u8>, requests: &[McpWriteRequest]) {
-    let mut canonical: Vec<McpWriteRequest> = requests.to_vec();
-    for request in &mut canonical {
-        request.connection = request.connection.nfc().collect();
-        request.folder = request.folder.nfc().collect();
-        // A title or a first line: NFC so the same text never encodes twice.
-        request.summary = request.summary.nfc().collect();
-    }
-    canonical.sort_by(|a, b| {
-        a.connection
-            .cmp(&b.connection)
-            .then(a.folder.cmp(&b.folder))
-            .then(a.verb.cmp(&b.verb))
-            .then(b.requested_at.cmp(&a.requested_at))
-    });
-    canonical.dedup_by(|later, kept| {
-        kept.connection == later.connection
-            && kept.folder == later.folder
-            && kept.verb == later.verb
-    });
-
-    out.push(b'[');
-    for (index, request) in canonical.iter().enumerate() {
-        if index > 0 {
-            out.push(b',');
-        }
-        out.push(b'{');
-        out.extend_from_slice(b"\"connection\":");
-        push_json_string(out, &request.connection);
-        out.push(b',');
-        out.extend_from_slice(b"\"folder\":");
-        push_json_string(out, &request.folder);
-        if let Some(token) = request.kind.canonical_token() {
-            out.push(b',');
-            out.extend_from_slice(b"\"kind\":");
-            push_json_string(out, token);
-        }
-        out.push(b',');
-        out.extend_from_slice(b"\"requested_at\":");
-        push_json_uint64(out, request.requested_at);
-        if !request.summary.is_empty() {
-            out.push(b',');
-            out.extend_from_slice(b"\"summary\":");
-            push_json_string(out, &request.summary);
-        }
-        out.push(b',');
-        out.extend_from_slice(b"\"verb\":");
-        push_json_string(out, &request.verb);
-        out.push(b'}');
-    }
-    out.push(b']');
-}
-
-/// Parse the OPTIONAL `mcp_write_requests` field from the monotonic cursor.
-/// Absent → empty ("nothing waiting"); present-but-malformed →
-/// [`PrefsBlobError::PlaintextParseFailed`], the same contract as every other
-/// optional field.
-fn parse_optional_mcp_write_requests_field(
-    rest: &[u8],
-    cursor: &mut usize,
-    marker: &[u8],
-) -> Result<Vec<McpWriteRequest>, PrefsBlobError> {
-    match find_top_level_marker(rest, *cursor, marker) {
-        Some(rel_idx) => {
-            let arr_start = *cursor + rel_idx + marker.len();
-            let (requests, consumed) = parse_json_mcp_write_requests(&rest[arr_start..])
-                .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-            *cursor = arr_start + consumed;
-            Ok(requests)
-        }
-        None => Ok(Vec::new()),
-    }
-}
-
-/// Parse a JSON array of request objects starting at `bytes[0] == '['`. Returns
-/// the decoded requests + bytes consumed (through the closing `]`), or `None` on
-/// any malformation.
-///
-/// Member order is not enforced here for the same reason it is not enforced for a
-/// grant: the decoder's job is to read what an encoder wrote, and the encoder's
-/// order is pinned by the golden-byte tests. An UNKNOWN member IS refused, again
-/// like a grant: the forward-compatible extension point for this object is a field
-/// a later build adds, and a build that dropped it silently would answer the card
-/// with half a request.
-fn parse_json_mcp_write_requests(bytes: &[u8]) -> Option<(Vec<McpWriteRequest>, usize)> {
-    if bytes.first() != Some(&b'[') {
-        return None;
-    }
-    let mut i = 1;
-    let mut out: Vec<McpWriteRequest> = Vec::new();
-    if bytes.get(i) == Some(&b']') {
-        return Some((out, i + 1));
-    }
-    loop {
-        let (request, consumed) = parse_mcp_write_request(&bytes[i..])?;
-        i += consumed;
-        out.push(request);
-        match bytes.get(i) {
-            Some(&b',') => {
-                i += 1;
-                continue;
-            }
-            Some(&b']') => return Some((out, i + 1)),
-            _ => return None,
-        }
-    }
-}
-
-/// Parse one request object starting at `bytes[0] == '{'`.
-///
-/// A repeated member is refused rather than last-wins, for the same reason a
-/// repeated field is refused everywhere else in this codec: two values for one
-/// key is a blob this build did not write, and picking one of them silently is
-/// how a queue row ends up describing a write nobody made.
-///
-/// **`connection`, `folder`, `requested_at` and `verb` are required**, and a
-/// request missing one is refused. Only `summary` may be absent. A row with no
-/// folder cannot be accepted (there is nothing to extend the grant BY), a row
-/// with no connection cannot be matched to a grant, and a row with no verb cannot
-/// be described to the person deciding: a parser that defaulted them would hand
-/// the card a proposal that cannot be granted, which reads as a Myne bug rather
-/// than as a client's malformed blob.
-pub fn parse_mcp_write_request(bytes: &[u8]) -> Option<(McpWriteRequest, usize)> {
-    if bytes.first() != Some(&b'{') {
-        return None;
-    }
-    let mut i = 1;
-    let mut request = McpWriteRequest::default();
-    let mut seen: [bool; 6] = [false; 6];
-    if bytes.get(i) == Some(&b'}') {
-        return None;
-    }
-    loop {
-        if bytes.get(i) != Some(&b'"') {
-            return None;
-        }
-        let (key, consumed) = parse_json_string(&bytes[i..])?;
-        i += consumed;
-        if bytes.get(i) != Some(&b':') {
-            return None;
-        }
-        i += 1;
-        let slot = match key.as_str() {
-            "connection" => 0,
-            "folder" => 1,
-            "kind" => 5,
-            "requested_at" => 2,
-            "summary" => 3,
-            "verb" => 4,
-            _ => return None,
-        };
-        if core::mem::replace(&mut seen[slot], true) {
-            return None;
-        }
-        match slot {
-            0 => {
-                let (value, consumed) = parse_json_string(&bytes[i..])?;
-                request.connection = value;
-                i += consumed;
-            }
-            1 => {
-                let (value, consumed) = parse_json_string(&bytes[i..])?;
-                request.folder = value;
-                i += consumed;
-            }
-            2 => {
-                let (value, consumed) = parse_json_uint64(&bytes[i..]).ok()?;
-                request.requested_at = value;
-                i += consumed;
-            }
-            3 => {
-                let (value, consumed) = parse_json_string(&bytes[i..])?;
-                request.summary = value;
-                i += consumed;
-            }
-            4 => {
-                let (value, consumed) = parse_json_string(&bytes[i..])?;
-                request.verb = value;
-                i += consumed;
-            }
-            _ => {
-                let (value, consumed) = parse_json_string(&bytes[i..])?;
-                request.kind = McpRequestKind::from_canonical_token(&value)?;
-                i += consumed;
-            }
-        }
-        match bytes.get(i) {
-            Some(&b',') => {
-                i += 1;
-                continue;
-            }
-            Some(&b'}') => {
-                let required = seen[0] && seen[1] && seen[2] && seen[4];
-                return required.then_some((request, i + 1));
-            }
-            _ => return None,
-        }
-    }
-}
-
-/// Parse one grant object starting at `bytes[0] == '{'`.
-///
-/// Folder arrays are canonicalized on read too (NFC, sorted, deduped) rather
-/// than trusted: the value came out of an AEAD-verified blob, so this is not an
-/// attacker boundary, but a grant whose set is unsorted would otherwise
-/// round-trip to different bytes on the next write, and "read then write is
-/// byte-identical" is a property the vector family pins.
-///
-/// **Model and arrays must agree, and disagreement is a parse failure.** A
-/// `Folders` grant carrying an exclusion list, or an `Exclude` grant carrying an
-/// allow list, is refused rather than resolved by precedence: the two arrays
-/// mean opposite things, and a precedence rule is exactly how one of them ends
-/// up read as the other.
-///
-/// An UNKNOWN member is refused rather than skipped, unlike a whole unknown
-/// top-level field: the forward-compatible extension point for this object is
-/// the write grant that task 13 adds, and it arrives as a new member this build
-/// must not silently drop. Refusing means an older build reports an unreadable
-/// prefs blob instead of quietly narrowing a grant it cannot represent.
-pub fn parse_mcp_connection_grant(bytes: &[u8]) -> Option<(McpConnectionGrant, usize)> {
-    if bytes.first() != Some(&b'{') {
-        return None;
-    }
-    let mut i = 1;
-    let mut grant = McpConnectionGrant::default();
-    let mut seen_folders = false;
-    let mut seen_excluded_folders = false;
-    let mut seen_approved_at = false;
-    let mut seen_model = false;
-    let mut seen_write_folders = false;
-    let mut seen_disabled_verbs = false;
-    if bytes.get(i) == Some(&b'}') {
-        return None;
-    }
-    loop {
-        if bytes.get(i) != Some(&b'"') {
-            return None;
-        }
-        let (key, consumed) = parse_json_string(&bytes[i..])?;
-        i += consumed;
-        if bytes.get(i) != Some(&b':') {
-            return None;
-        }
-        i += 1;
-        match key.as_str() {
-            "approved_at" => {
-                if seen_approved_at {
-                    return None;
-                }
-                let (value, consumed) = parse_json_uint64(&bytes[i..]).ok()?;
-                i += consumed;
-                grant.approved_at = value;
-                seen_approved_at = true;
-            }
-            "disabled_verbs" => {
-                if seen_disabled_verbs {
-                    return None;
-                }
-                let (verbs, consumed) = parse_json_string_array(&bytes[i..])?;
-                i += consumed;
-                grant.disabled_verbs = canonical_verb_list(&verbs);
-                seen_disabled_verbs = true;
-            }
-            "excluded_folders" => {
-                if seen_excluded_folders {
-                    return None;
-                }
-                let (folders, consumed) = parse_json_string_array(&bytes[i..])?;
-                i += consumed;
-                grant.excluded_folders = canonical_folder_list(&folders);
-                seen_excluded_folders = true;
-            }
-            "folders" => {
-                if seen_folders {
-                    return None;
-                }
-                let (folders, consumed) = parse_json_string_array(&bytes[i..])?;
-                i += consumed;
-                grant.folders = canonical_folder_list(&folders);
-                seen_folders = true;
-            }
-            "last_used_at" => {
-                if grant.last_used_at.is_some() {
-                    return None;
-                }
-                let (value, consumed) = parse_json_uint64(&bytes[i..]).ok()?;
-                i += consumed;
-                grant.last_used_at = Some(value);
-            }
-            "model" => {
-                if seen_model {
-                    return None;
-                }
-                let (token, consumed) = parse_json_string(&bytes[i..])?;
-                i += consumed;
-                grant.model = McpScopeModel::from_canonical_token(&token)?;
-                seen_model = true;
-            }
-            "write_folders" => {
-                if seen_write_folders {
-                    return None;
-                }
-                let (folders, consumed) = parse_json_string_array(&bytes[i..])?;
-                i += consumed;
-                grant.write_folders = canonical_folder_list(&folders);
-                seen_write_folders = true;
-            }
-            _ => return None,
-        }
-        match bytes.get(i) {
-            Some(&b',') => {
-                i += 1;
-                continue;
-            }
-            Some(&b'}') => {
-                if !seen_approved_at {
-                    return None;
-                }
-                match grant.model {
-                    // The legacy shape: the allow list is REQUIRED there, even
-                    // when empty, because an absent list and "nothing is
-                    // readable" were different statements in the released
-                    // codec and that reading is preserved. A write list on one is
-                    // refused: the grant itself is unreadable to this build, so a
-                    // write scope beside it would be a promise nothing serves.
-                    McpScopeModel::Folders => {
-                        if !seen_folders
-                            || seen_excluded_folders
-                            || seen_write_folders
-                            || seen_disabled_verbs
-                        {
-                            return None;
-                        }
-                    }
-                    // The exclusion shape: no array is a legal, complete grant
-                    // (nothing is excluded, so the whole vault is readable),
-                    // and an allow list alongside it is the inversion this
-                    // parser exists to refuse.
-                    McpScopeModel::Exclude => {
-                        if seen_folders {
-                            return None;
-                        }
-                    }
-                }
-                return Some((grant, i + 1));
-            }
-            _ => return None,
-        }
     }
 }
 
@@ -5171,251 +3569,6 @@ fn find_top_level_marker(rest: &[u8], from: usize, marker: &[u8]) -> Option<usiz
         i += 1;
     }
     None
-}
-
-// ---- encode / decode primitives ---------------------------------------
-
-/// Length in bytes of the canonical JSON plaintext `prefs` encodes to.
-///
-/// Exposed for the set-field byte budget in `myne-core` (myne-md/myne#613),
-/// which has to answer "how close is this whole blob to
-/// [`MAX_PREFS_PLAINTEXT_LEN`]" rather than "how big is this one field". The two
-/// are not the same question, and the difference is everything the earlier
-/// per-field estimate could not see: the four other set fields, the
-/// `field_clocks` entries that outlive the entries they belonged to, and the
-/// rest of the blob.
-///
-/// This encodes, so it is not free. Call it once for a base and add per-entry
-/// deltas rather than calling it per candidate.
-pub fn canonical_plaintext_len(prefs: &PrefsView) -> usize {
-    canonical_json_encode(prefs).len()
-}
-
-/// Bytes one set-field entry costs inside the canonical plaintext, comma
-/// included.
-///
-/// The companion to [`canonical_plaintext_len`], and exposed for the same
-/// caller: a budget that measures the blob once and then adds per-entry deltas
-/// needs those deltas in the ENCODER's units, not the caller's. Two rules make
-/// `entry.len() + 3` wrong, and both are in this file rather than in the
-/// caller's: the entry is NFC-normalised ([`canonical_folder_list`]), which can
-/// move its byte length in either direction, and it is escaped
-/// ([`crate::canonical_json`]), where a `"` or a `\` costs two bytes and a C0
-/// control character costs six.
-///
-/// So the arithmetic lives here, next to the encoder it has to agree with,
-/// rather than being re-derived by `myne-core`. A second copy of an escape table
-/// is a second thing to keep in step.
-pub fn canonical_set_entry_cost(entry: &str) -> usize {
-    let normalized = entry.nfc().collect::<String>();
-    crate::canonical_json::json_string_len(&normalized) + 1
-}
-
-/// Bytes one `field_clocks` member costs inside the canonical plaintext: the
-/// key, a colon, the decimal value and a comma.
-///
-/// Same contract and same reason as [`canonical_set_entry_cost`]. The value's
-/// own width is passed rather than assumed, because the caller is budgeting for
-/// a clock that does not exist yet and the only honest input is the width the
-/// stamper will write.
-pub fn canonical_clock_member_cost(key: &str, value_digits: usize) -> usize {
-    let normalized = key.nfc().collect::<String>();
-    crate::canonical_json::json_string_len(&normalized) + 1 + value_digits + 1
-}
-
-/// Encode a `vault.prefs` blob with caller-supplied randomness
-/// (`_raw` per `protocol/AGENTS.md` randomness-injection convention).
-///
-/// Returns the 34-byte header followed by `ciphertext || T'` per spec
-/// § 9.5.1. Reject inputs that would exceed [`MAX_PREFS_PLAINTEXT_LEN`]
-/// at the canonical JSON encoding stage — v0.1's single-bool schema
-/// is always well under the cap, but the bound is enforced symmetric
-/// with the decoder so encoder + decoder round-trip stays well-defined
-/// at the boundary.
-///
-/// `_raw` callers source `prefs_nonce` from a CSPRNG-grade source —
-/// nonce reuse under the same `prefs_key` is catastrophic per the
-/// XChaCha20-Poly1305 contract. Production callers SHOULD use
-/// [`encode_prefs_blob`], which pulls randomness from `getrandom`.
-pub fn encode_prefs_blob_raw(
-    prefs_key: &[u8; AEAD_KEY_LEN],
-    account_number_hash: &[u8; PREFS_BLOB_ACCOUNT_HASH_LEN],
-    prefs: &PrefsView,
-    prefs_nonce: &[u8; AEAD_NONCE_LEN],
-) -> Result<Vec<u8>, PrefsBlobError> {
-    let plaintext = Zeroizing::new(canonical_json_encode(prefs));
-
-    if plaintext.len() > MAX_PREFS_PLAINTEXT_LEN {
-        // Defensive — v0.1 schema cannot reach this, but a future field
-        // mix could; encoder enforces symmetric to the decoder.
-        return Err(PrefsBlobError::CiphertextLenOverflow);
-    }
-
-    let aad = aad_prefs_blob(account_number_hash);
-    let sealed = aead_seal_ctx(prefs_key, prefs_nonce, &plaintext, &aad)?;
-
-    // sealed = ciphertext || T' where T' is the 32-byte CTX tag.
-    // ciphertext_len in the header = sealed.len() = plaintext.len() + 32.
-    let ciphertext_len = sealed.len();
-    debug_assert_eq!(
-        ciphertext_len,
-        plaintext.len() + CTX_COMMITMENT_TAG_LEN,
-        "aead_seal_ctx invariant: output is ciphertext || CTX tag",
-    );
-
-    let mut out = Vec::with_capacity(PREFS_BLOB_HEADER_LEN + ciphertext_len);
-    out.extend_from_slice(&PREFS_BLOB_MAGIC);
-    out.push(PREFS_BLOB_PROTOCOL_VERSION);
-    out.push(PREFS_BLOB_RESERVED);
-    out.extend_from_slice(prefs_nonce);
-    out.extend_from_slice(&(ciphertext_len as u32).to_be_bytes());
-    out.extend_from_slice(&sealed);
-    Ok(out)
-}
-
-/// Encode a `vault.prefs` blob, pulling the 24-byte nonce from the OS
-/// CSPRNG via `getrandom`. Production callers SHOULD use this rather
-/// than [`encode_prefs_blob_raw`] — it shifts the "do not reuse a
-/// nonce under the same key" contract from the caller to the OS
-/// CSPRNG, which is the correct boundary.
-pub fn encode_prefs_blob(
-    prefs_key: &[u8; AEAD_KEY_LEN],
-    account_number_hash: &[u8; PREFS_BLOB_ACCOUNT_HASH_LEN],
-    prefs: &PrefsView,
-) -> Result<Vec<u8>, PrefsBlobError> {
-    let mut prefs_nonce = [0u8; AEAD_NONCE_LEN];
-    getrandom(&mut prefs_nonce).map_err(|_| PrefsBlobError::RandomnessUnavailable)?;
-    let result = encode_prefs_blob_raw(prefs_key, account_number_hash, prefs, &prefs_nonce);
-    prefs_nonce.zeroize();
-    result
-}
-
-/// Decode a `vault.prefs` blob into a `PrefsView`.
-///
-/// Returns the parsed preferences on success. Failure modes are
-/// reported as distinct `PrefsBlobError` variants for observability;
-/// per spec § 9.5.5 the caller (Tauri plugin layer) collapses all of
-/// them to `PrefsView::default()` before surfacing to the user.
-pub fn decode_prefs_blob(
-    prefs_key: &[u8; AEAD_KEY_LEN],
-    account_number_hash: &[u8; PREFS_BLOB_ACCOUNT_HASH_LEN],
-    blob: &[u8],
-) -> Result<PrefsView, PrefsBlobError> {
-    // Magic-detecting: `MYP1` → the v0.1 family, `MYP5` → the migrated v0.2 family
-    // (§10.4.1). The caller MUST have derived `prefs_key` under the matching
-    // generation (a v0.2 vault derives the KEK via `derive_subkey_v0_2`). Every
-    // other magic fails the magic check; the header-too-short distinction is kept
-    // so the parse_fail reject surface (and its vectors) is unchanged.
-    let version = match blob.get(0..4) {
-        Some(m) if m == PREFS_BLOB_MAGIC => MetaVersion::V0_1,
-        Some(m) if m == PREFS_BLOB_V0_2_MAGIC => MetaVersion::V0_2,
-        _ => {
-            if blob.len() < PREFS_BLOB_HEADER_LEN {
-                return Err(PrefsBlobError::HeaderTooShort);
-            }
-            return Err(PrefsBlobError::MagicMismatch);
-        }
-    };
-    decode_prefs_blob_versioned(version, prefs_key, account_number_hash, blob)
-}
-
-/// Pick the (magic, AAD) pair for `version`: `MYP1` + [`aad_prefs_blob`] for
-/// v0.1, `MYP5` + the v0.2-prefixed AAD for v0.2. The `protocol_version` header
-/// byte stays `0x01` in both (the generations domain-separate on magic + AAD
-/// prefix + KEK, not on that byte — same shape as the `blob_envelope` families).
-fn prefs_family_for(
-    version: MetaVersion,
-    account_number_hash: &[u8; PREFS_BLOB_ACCOUNT_HASH_LEN],
-) -> ([u8; 4], Vec<u8>) {
-    match version {
-        MetaVersion::V0_1 => (PREFS_BLOB_MAGIC, aad_prefs_blob(account_number_hash)),
-        MetaVersion::V0_2 => (
-            PREFS_BLOB_V0_2_MAGIC,
-            aad_singleton_blob_v0_2(PREFS_BLOB_AAD_ROLE, account_number_hash),
-        ),
-    }
-}
-
-/// Version-aware seal of `vault.prefs`, pulling the nonce from the OS CSPRNG. v0.1
-/// writes `MYP1` + `aad_prefs_blob`; v0.2 writes `MYP5` + the v0.2 AAD. Header
-/// assembly + AEAD are byte-identical to [`encode_prefs_blob`] otherwise; the
-/// `prefs_key` MUST be derived under the same generation by the caller.
-pub fn encode_prefs_blob_versioned(
-    version: MetaVersion,
-    prefs_key: &[u8; AEAD_KEY_LEN],
-    account_number_hash: &[u8; PREFS_BLOB_ACCOUNT_HASH_LEN],
-    prefs: &PrefsView,
-) -> Result<Vec<u8>, PrefsBlobError> {
-    let (magic, aad) = prefs_family_for(version, account_number_hash);
-    let plaintext = Zeroizing::new(canonical_json_encode(prefs));
-    if plaintext.len() > MAX_PREFS_PLAINTEXT_LEN {
-        return Err(PrefsBlobError::CiphertextLenOverflow);
-    }
-
-    let mut prefs_nonce = [0u8; AEAD_NONCE_LEN];
-    getrandom(&mut prefs_nonce).map_err(|_| PrefsBlobError::RandomnessUnavailable)?;
-    let sealed = match aead_seal_ctx(prefs_key, &prefs_nonce, &plaintext, &aad) {
-        Ok(s) => s,
-        Err(e) => {
-            prefs_nonce.zeroize();
-            return Err(PrefsBlobError::from(e));
-        }
-    };
-    let ciphertext_len = sealed.len();
-
-    let mut out = Vec::with_capacity(PREFS_BLOB_HEADER_LEN + ciphertext_len);
-    out.extend_from_slice(&magic);
-    out.push(PREFS_BLOB_PROTOCOL_VERSION);
-    out.push(PREFS_BLOB_RESERVED);
-    out.extend_from_slice(&prefs_nonce);
-    out.extend_from_slice(&(ciphertext_len as u32).to_be_bytes());
-    out.extend_from_slice(&sealed);
-    prefs_nonce.zeroize();
-    Ok(out)
-}
-
-/// Version-aware open of `vault.prefs` — mirror of
-/// [`encode_prefs_blob_versioned`]. Expects the `version`'s magic + AAD; every
-/// structural check runs before decryption, same as [`decode_prefs_blob`].
-pub fn decode_prefs_blob_versioned(
-    version: MetaVersion,
-    prefs_key: &[u8; AEAD_KEY_LEN],
-    account_number_hash: &[u8; PREFS_BLOB_ACCOUNT_HASH_LEN],
-    blob: &[u8],
-) -> Result<PrefsView, PrefsBlobError> {
-    let (magic, aad) = prefs_family_for(version, account_number_hash);
-    if blob.len() < PREFS_BLOB_HEADER_LEN {
-        return Err(PrefsBlobError::HeaderTooShort);
-    }
-    if blob[0..4] != magic {
-        return Err(PrefsBlobError::MagicMismatch);
-    }
-    if blob[4] != PREFS_BLOB_PROTOCOL_VERSION {
-        return Err(PrefsBlobError::ProtocolVersionMismatch);
-    }
-    if blob[5] != PREFS_BLOB_RESERVED {
-        return Err(PrefsBlobError::ReservedByteNonZero);
-    }
-
-    let mut prefs_nonce = [0u8; AEAD_NONCE_LEN];
-    prefs_nonce.copy_from_slice(&blob[6..30]);
-
-    let ciphertext_len = u32::from_be_bytes([blob[30], blob[31], blob[32], blob[33]]) as usize;
-    if ciphertext_len > MAX_PREFS_PLAINTEXT_LEN + CTX_COMMITMENT_TAG_LEN {
-        return Err(PrefsBlobError::CiphertextLenOverflow);
-    }
-    let ciphertext_end = PREFS_BLOB_HEADER_LEN + ciphertext_len;
-    if blob.len() < ciphertext_end {
-        return Err(PrefsBlobError::CiphertextTruncated);
-    }
-
-    let plaintext_zeroizing = aead_open_ctx(
-        prefs_key,
-        &prefs_nonce,
-        &blob[PREFS_BLOB_HEADER_LEN..ciphertext_end],
-        &aad,
-    )?;
-    canonical_json_decode(&plaintext_zeroizing)
 }
 
 #[cfg(test)]

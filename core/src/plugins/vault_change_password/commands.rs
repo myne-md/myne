@@ -78,10 +78,10 @@ pub async fn change_password_from_host(
     // SAME path — upholding `spec/protocol.md` §9.6.5 "nothing search-derived
     // survives a lock" and §9.8.5 / §9.17.5, which name the credential-rotation
     // force-relock as one of the slot-drop sites their zeroize-on-every-drop
-    // residency clause covers. The list below is the manual-lock list
-    // (`vault_unlock::commands::lock_from_host`) — a hook added to one and not
-    // the other is the drift these two spec clauses forbid.
-    //
+    // residency clause covers. The list is now the shared
+    // `VaultLifecycleHooks::teardown_on_slot_drop`, whose order is the
+    // manual-lock order (`vault_unlock::commands::lock_from_host`); a hook added
+    // to one path and not the other is the drift these two spec clauses forbid.
     // A SUCCESS leaves the slot Unlocked (`root_key` unchanged — only its wrap
     // rotated), so the indices are preserved; `IoError`/`JoinFailure` also
     // leave the slot Unlocked → must NOT wipe. `VaultLockedDuringChange` means
@@ -101,42 +101,9 @@ pub async fn change_password_from_host(
         // teardown site that skips this call is precisely where that sentence
         // stops being true. `close_all` rather than a keyed drop: whichever
         // vault just went away, an import across it cannot continue.
-        crate::plugins::vault_unlock::import_source::close_all(state).await;
-        // myne-md/myne#698: the backend-held person identity dies with the slot
-        // on this force-relock too (AS21 "every lock path").
-        let _ = state.clear_person_session().await;
-        hooks.zeroize_search_index();
-        // MYND-262/266: wipe the spell engine + personal/ignore sets (each add
-        // already persisted, so nothing to flush — only RAM to zeroize).
-        hooks.zeroize_spell();
-        // MYND-166: wipe the staged editor-workspace descriptor on this
-        // force-relock path too.
-        hooks.clear_staged_descriptor();
-        // MYND-255: destroy the hidden pdf-export render window (a
-        // plaintext-bearing second WebView) and wipe its stashed HTML
-        // payload on the same force-relock path — locking means locked
-        // for every plaintext surface, not just "main".
-        hooks.pdf_export_teardown_on_lock();
-        hooks.agent_teardown_on_lock();
-        // myne#679: destroy every open detached (pop-out) note window on the
-        // force-relock path too: locking means locked for every plaintext
-        // surface, not just "main".
-        hooks.detached_windows_teardown_on_lock();
-        // live-collab: drop every open live co-editing session on the
-        // force-relock path too, a session holds decrypted note plaintext.
-        hooks.live_session_teardown_on_lock();
-        // MYND-31: wipe the plaintext-derived VaultIndices — note titles,
-        // folders, tags, wikilink targets and typed property values
-        // (`spec/protocol.md` §9.8.5).
-        hooks.zeroize_vault_indices();
-        // MYND-169: wipe the plaintext-derived attachment reference graph —
-        // its note-ids / attachment-ids are correlation tags (AS3). On the web
-        // client this same hook also revokes the object URLs that would
-        // otherwise pin decrypted attachment bytes for the life of the page.
-        hooks.zeroize_attachment_refs();
-        // MYND-259: abort any in-progress voice recording so the mic + RAM
-        // PCM buffer never survive the force-relock.
-        hooks.abort_active_recording();
+        // One shared teardown list, so this force-relock cannot drift from the
+        // manual lock when a plaintext surface is added.
+        hooks.teardown_on_slot_drop(state).await;
         // Deliberately NOT `apply_screen_capture(true, "lock_reset")`: that
         // call belongs to the manual-lock path alone (`decisions.md`
         // 2026-05-27), and the next unlock re-applies the vault's persisted
@@ -1567,6 +1534,7 @@ mod tests {
     /// the same session takes the force-relock branch deterministically.
     #[test]
     fn force_relock_runs_the_full_lock_teardown() {
+        let _serialized = crate::test_support::device_key_slot_guard();
         rt().block_on(async {
             let (_base, host, state, id, meta_path) =
                 seed_unlocked_state_under_host("orig-password-12").await;
@@ -1613,13 +1581,13 @@ mod tests {
             assert_eq!(
                 recorder.calls(),
                 vec![
+                    "live_session_teardown_on_lock",
                     "zeroize_search_index",
                     "zeroize_spell",
                     "clear_staged_descriptor",
                     "pdf_export_teardown_on_lock",
                     "agent_teardown_on_lock",
                     "detached_windows_teardown_on_lock",
-                    "live_session_teardown_on_lock",
                     "zeroize_vault_indices",
                     "zeroize_attachment_refs",
                     "abort_active_recording",

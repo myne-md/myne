@@ -35,6 +35,9 @@ import { sha256Hex } from "../baseHash";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+/** The successful arm of the dialect's event reader. */
+type EventReadOk = Extract<ReturnType<typeof readEventFromFmBody>, { state: "ok" }>;
+
 /** Where an event sits, in the emitted form the note carries (`§3.10.2`). */
 export type EventSpan = {
   readonly start: string;
@@ -216,6 +219,24 @@ export async function applyEventMove(args: {
   await commitEventWrite({ noteId, source, body: decoder.decode(bytes), io });
 }
 
+/** Read the note and refuse unless it is still an event. The three steps every
+ *  writer in this directory owes (flush, read, locate/parse) live here once, so a
+ *  writer that does not anchor on a rendered span can still use them. */
+export async function openEventSource(args: {
+  readonly noteId: string;
+  readonly io: EventWriteIo;
+}): Promise<{ source: string; event: EventReadOk["event"] }> {
+  const { noteId, io } = args;
+  await io.flushDirtyPanes?.();
+
+  const source = await io.readNote(noteId);
+  const range = locateFrontmatter(source);
+  if (range === null) throw new EventWriteRefused("start-missing", noteId);
+  const read = readEventFromFmBody(source.slice(range.bodyStart, range.bodyEnd));
+  if (read.state !== "ok") throw new EventWriteRefused("start-missing", noteId);
+  return { source, event: read.event };
+}
+
 /** Read the note and refuse unless it still says what the row was drawn from.
  *  Both writers in this directory owe the same three steps (flush, read, verify),
  *  and a second copy of the anchor check is a second place it can be dropped. */
@@ -225,14 +246,8 @@ export async function openEventWrite(args: {
   readonly io: EventWriteIo;
 }): Promise<string> {
   const { noteId, rendered, io } = args;
-  await io.flushDirtyPanes?.();
-
-  const source = await io.readNote(noteId);
-  const range = locateFrontmatter(source);
-  if (range === null) throw new EventWriteRefused("start-missing", noteId);
-  const read = readEventFromFmBody(source.slice(range.bodyStart, range.bodyEnd));
-  if (read.state !== "ok") throw new EventWriteRefused("start-missing", noteId);
-  if (formatEventInstant(read.event.start) !== rendered.start) {
+  const { source, event } = await openEventSource({ noteId, io });
+  if (formatEventInstant(event.start) !== rendered.start) {
     throw new EventWriteRefused("value-changed", noteId);
   }
   return source;

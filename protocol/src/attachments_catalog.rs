@@ -70,6 +70,7 @@ use crate::aead::{
     CTX_COMMITMENT_TAG_LEN,
 };
 use crate::aead::{AAD_PREFIX_V0_1, PROTOCOL_VERSION_V0_1};
+use crate::canonical_json::{push_json_string, push_json_uint64};
 use crate::error::ProtocolError;
 use crate::types::MetaVersion;
 use alloc::collections::BTreeMap;
@@ -411,10 +412,10 @@ fn canonical_json_encode(catalog: &AttachmentsCatalog) -> Vec<u8> {
         out.extend_from_slice(b":{\"content_type\":");
         push_json_string(&mut out, &meta.content_type.nfc().collect::<String>());
         out.extend_from_slice(b",\"created_at\":");
-        push_json_uint(&mut out, meta.created_at);
+        push_json_uint64(&mut out, meta.created_at);
         if let Some(deleted_at) = meta.deleted_at {
             out.extend_from_slice(b",\"deleted_at\":");
-            push_json_uint(&mut out, deleted_at);
+            push_json_uint64(&mut out, deleted_at);
         }
         out.extend_from_slice(b",\"filename\":");
         push_json_string(&mut out, &meta.filename.nfc().collect::<String>());
@@ -430,72 +431,19 @@ fn canonical_json_encode(catalog: &AttachmentsCatalog) -> Vec<u8> {
             push_json_string(&mut out, token);
         }
         out.extend_from_slice(b",\"size\":");
-        push_json_uint(&mut out, meta.size);
+        push_json_uint64(&mut out, meta.size);
         if let Some(updated_at) = meta.updated_at {
             out.extend_from_slice(b",\"updated_at\":");
-            push_json_uint(&mut out, updated_at);
+            push_json_uint64(&mut out, updated_at);
         }
         if meta.version != 0 {
             out.extend_from_slice(b",\"version\":");
-            push_json_uint(&mut out, meta.version);
+            push_json_uint64(&mut out, meta.version);
         }
         out.push(b'}');
     }
     out.push(b'}');
     out
-}
-
-/// Append `s` as a JSON string literal (with surrounding quotes),
-/// escaping `"`, `\`, and C0 control chars per RFC 8259. `/` left
-/// unescaped (canonical). Identical to `prefs.rs`'s helper.
-fn push_json_string(out: &mut Vec<u8>, s: &str) {
-    out.push(b'"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.extend_from_slice(b"\\\""),
-            '\\' => out.extend_from_slice(b"\\\\"),
-            '\u{08}' => out.extend_from_slice(b"\\b"),
-            '\u{0c}' => out.extend_from_slice(b"\\f"),
-            '\n' => out.extend_from_slice(b"\\n"),
-            '\r' => out.extend_from_slice(b"\\r"),
-            '\t' => out.extend_from_slice(b"\\t"),
-            c if (c as u32) < 0x20 => {
-                let code = c as u32;
-                out.extend_from_slice(b"\\u00");
-                out.push(hex_nibble((code >> 4) as u8));
-                out.push(hex_nibble((code & 0xF) as u8));
-            }
-            c => {
-                let mut buf = [0u8; 4];
-                out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
-            }
-        }
-    }
-    out.push(b'"');
-}
-
-fn hex_nibble(n: u8) -> u8 {
-    match n {
-        0..=9 => b'0' + n,
-        _ => b'a' + (n - 10),
-    }
-}
-
-/// Append `n` as a canonical decimal integer (no leading zeros, no
-/// trailing `.0` — § 9.5.2 / § 9.10.2). `n == 0` emits `"0"`.
-fn push_json_uint(out: &mut Vec<u8>, n: u64) {
-    let mut buf = [0u8; 20]; // u64::MAX is 20 digits.
-    let mut i = buf.len();
-    let mut v = n;
-    loop {
-        i -= 1;
-        buf[i] = b'0' + (v % 10) as u8;
-        v /= 10;
-        if v == 0 {
-            break;
-        }
-    }
-    out.extend_from_slice(&buf[i..]);
 }
 
 /// Parse the v0.1 canonical-JSON `vault.attachments` plaintext into an
