@@ -167,11 +167,13 @@ i18n.use(initReactI18next).init({
 // reported parse error was `Unexpected token .` from optional chaining, which
 // hid this second, harder one behind it.)
 //
-// The ordering guarantee is kept, explicitly rather than transitively: this
-// module exports `i18nReady`, and a client's entry point waits on it before it
-// mounts its UI. Desktop does `await i18nReady` at its own top level (its
-// bundle has no such floor); mobile awaits it inside a boot function, because
-// mobile cannot use top-level await at all.
+// The ordering guarantee is kept explicitly rather than transitively: this
+// module exports `i18nReady` and EVERY client entry point awaits it before its
+// first render — desktop at its own top level, web inside its boot callback,
+// mobile inside a boot function (it cannot use top-level await at all). The entry
+// point owes it because this module cannot: one source, three bundles, and a
+// top-level await here breaks the one client that must not have it. The rule is
+// in `src/AGENTS.md` "Catalogs load lazily".
 const i18nReady: Promise<void> = (async () => {
   if (initialLng === FALLBACK_LANGUAGE) return;
   const initialCatalog = await loadCatalog(initialLng);
@@ -191,8 +193,8 @@ const i18nReady: Promise<void> = (async () => {
 })();
 
 /** Resolves once the stored/OS language's catalog is installed (or the load has
- *  failed and English is the answer). A client entry point awaits this before it
- *  mounts its UI, so the first paint is already in the user's language. */
+ *  failed and English is the answer). Every client entry point awaits this before
+ *  its first render, so the first paint is already in the user's language. */
 export { i18nReady };
 
 export default i18n;

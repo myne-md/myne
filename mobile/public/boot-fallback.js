@@ -19,18 +19,39 @@
   "use strict";
 
   var shown = false;
+  // Set the moment anything has mounted. A booted app is not a failed boot, so
+  // this latches `reveal` shut as well: once there is a UI, this panel must never
+  // cover it again — not on the slow-boot path below, and not when a LATER lazy
+  // chunk fails to parse, which fires the same capture-phase `error`.
+  var booted = false;
   var BOOT_TIMEOUT_MS = 8000;
 
   function panel() {
     return document.getElementById("boot-fallback");
   }
 
-  function reveal(detail) {
-    if (shown) return;
+  // Show or hide the panel. Both properties, deliberately: `hidden` is the flag
+  // a reader and an accessibility tool look for, and `display` is the one that
+  // actually works here. The panel carries its layout INLINE (`display: flex`),
+  // because a boot that failed never loads the stylesheet that could do it — and
+  // an author-origin `display` beats the UA stylesheet's `[hidden] { display:
+  // none }`. This client ships no `!important` override of that rule (`src/styles/
+  // tokens.css`, which does, is the desktop shell's and never reaches this
+  // bundle), so `hidden` alone is INERT: the panel would sit over the app from
+  // first paint. The same reason `reveal` latches on `booted` rather than on
+  // this attribute.
+  function setVisible(visible) {
     var el = panel();
-    if (!el) return;
+    if (!el) return false;
+    el.hidden = !visible;
+    el.style.display = visible ? "flex" : "none";
+    return true;
+  }
+
+  function reveal(detail) {
+    if (shown || booted) return;
+    if (!setVisible(true)) return;
     shown = true;
-    el.hidden = false;
     // Keep the technical detail out of the user's face but in the DOM: a
     // maintainer reading a screenshot or a DOM dump wants it.
     var why = document.getElementById("boot-fallback-detail");
@@ -53,13 +74,29 @@
     true,
   );
 
+  // Hidden from the first possible moment, explicitly rather than through the
+  // attribute: see `setVisible`. The panel is parsed before this script runs, so
+  // without this a cold launch paints "could not start" over a boot that is
+  // still going.
+  setVisible(false);
+
   // 2. Nothing mounted. `DOMContentLoaded` is not enough: the module is fetched
   //    after parsing, so the timer starts from `load`, and `load` itself waits
   //    for the module, which may never settle on a parse failure. Start the
   //    clock immediately instead and re-arm once the DOM is ready.
   var startedAt = Date.now();
   function check() {
-    if (mounted()) return "done";
+    if (mounted()) {
+      // A SLOW boot is not a FAILED one, and the timer cannot tell them apart
+      // until the mount happens. On a slow device it fires first and reveals the
+      // panel; mounting afterwards has to take that back, or a working app is
+      // reported as "could not start" for the rest of the session, over the UI
+      // the user is using. Returning "done" is what stops the interval.
+      booted = true;
+      shown = false;
+      setVisible(false);
+      return "done";
+    }
     if (Date.now() - startedAt >= BOOT_TIMEOUT_MS) reveal("no UI mounted within " + BOOT_TIMEOUT_MS + "ms");
     return "waiting";
   }
