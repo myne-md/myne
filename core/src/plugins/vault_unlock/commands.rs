@@ -1844,72 +1844,10 @@ pub async fn lock_from_host(
 
     lock_with_state(state).await?;
 
-    // A vault-import SOURCE slot has no reason to outlive the session that
-    // opened it (myne-md/myne#464). Dropped on the same path as the target
-    // vault's own keys, and immediately after them, because the guarantee A6
-    // rests on is "locking the vault takes the keys out of RAM" and a second
-    // vault's keys left resident past a lock is that guarantee being false for
-    // a vault the user never saw a lock button for. The TTL sweep in
-    // `auto_lock.rs` is the OTHER reclaimer, for the case where the target is
-    // never locked at all; neither substitutes for the other.
-    super::import_source::close_all(state).await;
-
-    // ---- MYND-29 Task 8: wipe the plaintext-derived search index --------
-    //
-    // On the SAME lock path as the slot drop, immediately after the keys
-    // zeroize in `lock_with_state` — the index is plaintext-derived RAM (as
-    // sensitive as the keys), so it is overwritten + reset here so no terms
-    // survive the manual lock. The persist above already flushed it to the
-    // `vault.search` blob (persist-then-wipe); the next unlock reloads it.
-    //
-    // live-collab: drop every open live co-editing session on the manual lock,
-    // a session holds decrypted note plaintext, so locking means locked for it
-    // too. It runs BEFORE the search wipe (myne-md/myne#867 review): a live flush
-    // that is past its disk write indexes only while its session is registered,
-    // so clearing the registry first means no session outlives the wipe to feed
-    // it. The hook only clears the registry (no flush, no index), so the earlier
-    // position is safe. The flush's own vault-state check is the actual gate,
-    // since the slot is already gone by here; this ordering is the second line.
-    hooks.live_session_teardown_on_lock();
-    hooks.zeroize_search_index();
-    // MYND-262/266: wipe the spell engine + personal/ignore sets on lock (each
-    // add already persisted, so nothing to flush — only RAM to zeroize).
-    hooks.zeroize_spell();
-    // MYND-166: wipe the staged editor-workspace descriptor on the same lock
-    // path (AS3 note-ids + layout, as sensitive as the index).
-    hooks.clear_staged_descriptor();
-    // MYND-255: destroy the hidden pdf-export render window (a
-    // plaintext-bearing second WebView) and wipe its stashed HTML payload on
-    // the same lock path — locking means locked for every plaintext surface,
-    // not just "main".
-    hooks.pdf_export_teardown_on_lock();
-    hooks.agent_teardown_on_lock();
-    // myne#679: destroy every open detached (pop-out) note window on the same
-    // manual-lock path: a detached window is a second plaintext-bearing WebView,
-    // so locking means locked for it too, not just "main".
-    hooks.detached_windows_teardown_on_lock();
-    // The device signing key's RAM copy, on the same rule as the switch branch
-    // above: a lock means locked, and this key is re-read (or re-asked for) on the
-    // next unlock rather than kept through it.
-    crate::plugins::sync::device_identity::clear_session_key();
-
-    // ---- MYND-31: wipe the plaintext-derived VaultIndices ---------------
-    //
-    // Same lock path as the search-index wipe — the wikilink graph + tag
-    // index are plaintext-derived RAM (as sensitive as the keys), wiped here
-    // so nothing survives the manual lock. Rebuilt on the next unlock.
-    hooks.zeroize_vault_indices();
-
-    // ---- MYND-169: wipe the plaintext-derived attachment reference graph -
-    //
-    // Same lock path as the search-index + VaultIndices wipes — the
-    // reference graph's note-ids / attachment-ids are plaintext-derived
-    // correlation tags (AS3), wiped here so nothing survives the manual
-    // lock. Rebuilt on the next unlock.
-    hooks.zeroize_attachment_refs();
-    // MYND-259: abort any in-progress voice recording on the manual lock so the
-    // mic + RAM PCM buffer never survive it.
-    hooks.abort_active_recording();
+    // One shared teardown list, so the manual lock cannot drift from the
+    // change-password force-relock or vault delete when a plaintext surface is
+    // added. Import-source slots are closed on the same call.
+    hooks.teardown_on_slot_drop(state).await;
 
     // ---- MYND-160 Task 11: post-zeroize native default-ON ---------------
     //

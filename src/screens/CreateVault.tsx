@@ -61,6 +61,20 @@ interface CreateVaultProps {
    * PasswordStep, as before.
    */
   withBriefing?: boolean;
+  /**
+   * Whether the vault this flow creates will carry its OWN recovery phrase, i.e.
+   * whether the user will walk kit and confirm (myne-md/myne#123 N1).
+   *
+   * It cannot be read from the reducer at the name and password steps: `state.phrase`
+   * is `null` in BOTH flows until `begin` returns, which is after the password. So
+   * the entry point states it, because the entry point is what knows: a vault born
+   * under an identity has no vault phrase (myne-md/myne#911 task 5) and the backend
+   * returns none, so the step counter must promise two steps rather than four.
+   *
+   * Default TRUE, matching every caller that existed before the flag: the
+   * phrase-bearing path, four steps. `App.tsx` passes the identity-first answer.
+   */
+  expectsPhrase?: boolean;
   onBack: () => void;
   /**
    * Auto-unlock success — `vault_unlock(password)` resolved after
@@ -113,6 +127,7 @@ const REQUIRES_PROVISIONING = !has("localOnlyVault");
 
 export function CreateVault({
   withBriefing = false,
+  expectsPhrase = true,
   onBack,
   onAutoUnlockSuccess,
   onAutoUnlockFailed,
@@ -583,6 +598,7 @@ export function CreateVault({
           onChange={(value) => dispatch({ type: "NAME_CHANGED", value })}
           onSubmit={() => dispatch({ type: "NAME_SUBMITTED" })}
           onBack={onBack}
+          expectsPhrase={expectsPhrase}
         />
       );
     case "password":
@@ -591,6 +607,7 @@ export function CreateVault({
           error={state.error}
           onBack={() => dispatch({ type: "PASSWORD_BACK" })}
           onSubmit={handlePasswordSubmit}
+          expectsPhrase={expectsPhrase}
         />
       );
     case "encrypting":

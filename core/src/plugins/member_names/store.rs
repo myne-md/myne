@@ -11,7 +11,6 @@
 use super::error::MemberNamesError;
 use super::MEMBER_NAMES_FILE;
 use crate::vault_io::{VaultIo, WriteOpts};
-use protocol::aead::AEAD_KEY_LEN;
 use protocol::{
     decode_member_names_blob, encode_member_names_blob, merge_member_names, sign_member_name,
     MemberNamesMap, MAX_MEMBER_NAME_LEN,
@@ -49,17 +48,13 @@ pub fn write_mutex() -> &'static Mutex<()> {
     M.get_or_init(|| Mutex::new(()))
 }
 
-/// The derived key and the bindings one seal needs. `group_key_epoch` rides the AAD,
-/// so a blob sealed in a retired epoch fails the AEAD rather than being read under a
-/// key that no longer applies.
-pub struct MemberNamesKey<'a> {
-    /// `derive_group_subkey_v0_2(group_key, GroupRole::MemberNamesKey)`.
-    pub key: &'a [u8; AEAD_KEY_LEN],
-    /// The vault's `account_number_hash`, from `vault.meta`.
-    pub account_number_hash: &'a [u8; 16],
-    /// The vault's live group-key epoch.
-    pub group_key_epoch: u64,
-}
+/// The derived key and the bindings one seal needs, under this family's name.
+///
+/// The SHAPE is [`crate::plugins::group_tier::GroupTierKey`]: the two member-writable
+/// singletons take exactly the same three values, and one struct is what stops the
+/// sibling families drifting apart on which 16 bytes the AAD binds. The alias keeps
+/// this family's name at its own call sites.
+pub type MemberNamesKey<'a> = crate::plugins::group_tier::GroupTierKey<'a>;
 
 /// Who is writing, and under which identity.
 pub struct MemberNamesWriter<'a> {
@@ -265,6 +260,7 @@ mod tests {
     use super::*;
     use crate::test_support::{block_on, ScopedTempDir};
     use crate::vault_io::StdVaultIo;
+    use protocol::aead::AEAD_KEY_LEN;
     use rand_core::{TryCryptoRng, TryRng};
     use sha2::Digest as _;
 

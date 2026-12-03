@@ -28,7 +28,7 @@ test("the scope file parses, and both scoped clients resolve", () => {
   assert.equal(read.scope.version, 1);
   for (const [client, count] of [
     ["desktop-linux", 9],
-    ["android", 8],
+    ["android", 13],
   ]) {
     const { errors, items } = validateScope({ scope: read.scope, roster: ROSTER, client });
     assert.deepEqual(errors, [], `${client} should validate cleanly`);
@@ -120,9 +120,10 @@ test("editing a roster item breaks the pin rather than the walk", () => {
 
 test("a core item walked as advice fails", () => {
   const scope = fixture();
+  // identity.first-run#0 is the core item at desktop-linux[1] in walk order.
   scope.clients["desktop-linux"][1].advisory = false;
   const { errors } = validateScope({ scope, roster: ROSTER, client: "desktop-linux" });
-  assert.match(joined(errors), /vault\.creation#1@desktop-linux is tier core, so it must be marked "advisory": true/);
+  assert.match(joined(errors), /identity\.first-run#0@desktop-linux is tier core, so it must be marked "advisory": true/);
 });
 
 test("a missing advisory flag fails rather than defaulting to false", () => {

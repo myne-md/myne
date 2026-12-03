@@ -3953,6 +3953,20 @@ impl MemberNamesPhase {
     }
 }
 
+/// `vault.member-names` and `vault.device-bindings` are two functions on purpose.
+///
+/// The skeleton is shared down to the §11.3 gate ([`verified_singleton_download`]), and
+/// three things below it are decisions rather than drift: an absent or unreadable local
+/// store reads as the empty map here and is REFUSED by the bindings phase, because there
+/// that flattening reports "the server's copy is complete" and writes it back over a
+/// damaged store (myne-md/myne#1032); `merge_member_names` is infallible while
+/// `merge_device_bindings` returns `Result` and its error carries the conflicting device
+/// ids; and the outcomes differ in arity, the fourth field being that conflict. One body
+/// would have to take all three as parameters or hooks, and "read as empty, or refuse" as a
+/// policy argument is the decision written twice. Extraction is safe once one fallible local
+/// reader serves both families (`Ok(None)` absent, `Err` damaged) and the merge reports
+/// conflict through one error type: the refusal is then the reader's property, not a branch.
+///
 /// Pull-side `vault.member-names` reconciliation (task 3b-ii), the
 /// `sync_themes_phase` twin. Three things differ, and each is dictated by the family
 /// rather than chosen here:
@@ -4192,15 +4206,9 @@ impl DeviceBindingsPhase {
 
 /// Pull-side `vault.device-bindings` reconciliation, the `sync_member_names_phase` twin.
 ///
-/// Every structural decision is the same as its sibling's and for the same reasons: it needs
-/// the group tier, which both tail generations carry (the store is group-sealed and its AAD
-/// binds the epoch); the KEK and its
-/// two bindings come from the family's own resolver, which reads `vault.meta` once for the
-/// account hash AND the epoch; a pulled copy that does not decode is refused rather than
-/// merged as empty, because `merge(local, empty) == local` would discard a peer's claim
-/// and then write the result back over it; and the whole read-merge-write holds the
-/// family's write mutex, because this device's own claim is written by the command layer
-/// and by the unlock hook.
+/// Every structural decision above the merge is its sibling's, and the note on
+/// [`sync_member_names_phase`] states why the pair is two functions and what would have to
+/// change before one body could serve both.
 ///
 /// **What differs is the merge, and it is the reason this phase exists at all.** The
 /// sibling's rows are keyed by PERSON and only its own author can ever write one, so its
@@ -5484,6 +5492,223 @@ pub async fn run_sync_cycle(
     }
 }
 
+/// The five shared singletons one cycle reconciles before it touches a note:
+/// `vault.prefs`, `vault.themes`, `vault.dictionary`, `vault.member-names`,
+/// `vault.device-bindings`. The push batch, the two push-gate baselines and the summary
+/// read them long after the phases ran, which is why the helper hands all five back.
+struct SingletonPhases {
+    prefs: PrefsPhase,
+    themes: ThemesPhase,
+    dictionary: DictionaryPhase,
+    member_names: MemberNamesPhase,
+    device_bindings: DeviceBindingsPhase,
+}
+
+/// Run the five shared-singleton phases, in this order, against one pull page.
+///
+/// The plumbing is all this helper owns: none of the five is head-committed, each finds its
+/// own remote record in `metas`, each advances `state` in place, and each dirty blob rides
+/// the caller's push batch so the CAS/409 machinery covers it. Past that each phase is its
+/// own — the merge, the local read discipline, and whether a failure skips it or takes the
+/// cycle with it; the skip arms keep their reasoning beside their phases.
+#[allow(clippy::too_many_arguments)]
+async fn run_singleton_phases(
+    io: &dyn crate::vault_io::VaultIo,
+    transport: &dyn SyncTransport,
+    token: &str,
+    shared: &SharedSingletonKey,
+    account_number_hash: &[u8; 16],
+    vault_root: &Path,
+    state: &mut SyncState,
+    metas: &[ChangedBlob],
+    version: MetaVersion,
+    prefs_id: [u8; 16],
+    themes_id: [u8; 16],
+    dictionary_id: [u8; 16],
+    names_id: Option<[u8; 16]>,
+    bindings_id: Option<[u8; 16]>,
+) -> Result<SingletonPhases, SyncCycleError> {
+    // --- prefs phase (MYND-478, §10.2.1) ---
+    let remote_prefs_rec = metas
+        .iter()
+        .find(|m| m.id == prefs_id && m.attachment_id.is_none());
+    // myne#613: the prefs phase may FAIL without taking the cycle with it.
+    //
+    // `vault.prefs` is settings; the caller's notes phase is the user's data. This
+    // used to be `.await?`, so any prefs-side `SyncCycleError` aborted
+    // `sync_cycle_attempt` before the themes phase, the notes phase and the push
+    // batch. The reachable case was an over-cap merged blob, which is now
+    // bounded (`shed_retained_clocks`), but the ordering was wrong on its own
+    // terms: a settings blob that cannot be written is a reason to skip settings
+    // for a cycle, never a reason to stop syncing notes. The bound above closes
+    // the growth path anybody has found; this closes the class.
+    //
+    // Skipping leaves `dirty: false`, so nothing here moves the push-gate
+    // baseline: `set_prefs_gate_baseline` runs only when the prefs blob really
+    // landed in the push batch, so the next cycle retries from the same base.
+    let prefs_phase = match sync_prefs_phase(
+        io,
+        transport,
+        token,
+        shared,
+        account_number_hash,
+        vault_root,
+        state,
+        &prefs_id,
+        remote_prefs_rec,
+        version,
+    )
+    .await
+    {
+        Ok(phase) => phase,
+        Err(err) => {
+            tracing::warn!(
+                stage = "prefs",
+                event = "phase_skipped",
+                error = ?err,
+                "the prefs phase failed; syncing notes anyway and retrying prefs next cycle"
+            );
+            PrefsPhase {
+                dirty: false,
+                applied_remote: false,
+                shared_hash: String::new(),
+            }
+        }
+    };
+
+    // --- themes phase (MYND-486) ---
+    let remote_themes_rec = metas
+        .iter()
+        .find(|m| m.id == themes_id && m.attachment_id.is_none());
+    let themes_phase = sync_themes_phase(
+        io,
+        transport,
+        token,
+        shared,
+        account_number_hash,
+        vault_root,
+        state,
+        &themes_id,
+        remote_themes_rec,
+        version,
+    )
+    .await?;
+
+    // --- dictionary phase (myne-md/myne#640) ---
+    // The phase REFUSES rather than emptying when an existing local blob cannot be read
+    // (#255), so a failure here is a skipped reconciliation, never a destructive one, and
+    // it does not take the cycle with it (the prefs-phase reasoning: a settings-like blob
+    // that cannot be written must not stop the notes phase).
+    let remote_dictionary_rec = metas
+        .iter()
+        .find(|m| m.id == dictionary_id && m.attachment_id.is_none());
+    let dictionary_phase = match sync_dictionary_phase(
+        io,
+        transport,
+        token,
+        shared,
+        account_number_hash,
+        vault_root,
+        state,
+        &dictionary_id,
+        remote_dictionary_rec,
+        version,
+    )
+    .await
+    {
+        Ok(phase) => phase,
+        Err(err) => {
+            tracing::warn!(
+                stage = "dictionary",
+                event = "phase_skipped",
+                error = ?err,
+                "the dictionary phase failed; syncing notes anyway and retrying next cycle"
+            );
+            DictionaryPhase::skipped()
+        }
+    };
+
+    // --- member-names phase (task 3b-ii), group-held (`NTV6`) sessions only ---
+    // `names_id` is `None` on a pre-B2B vault, where the family does not exist at all.
+    let names_phase = match names_id {
+        Some(nid) => {
+            let remote_names_rec = metas
+                .iter()
+                .find(|m| m.id == nid && m.attachment_id.is_none());
+            sync_member_names_phase(
+                io,
+                transport,
+                token,
+                shared,
+                vault_root,
+                state,
+                &nid,
+                remote_names_rec,
+            )
+            .await?
+        }
+        None => MemberNamesPhase::idle(),
+    };
+
+    // --- device-bindings phase (member-devices task 3), group-held sessions only ----
+    // Same gating as the names phase above: `bindings_id` is `None` on a pre-B2B vault
+    // where the family does not exist.
+    let bindings_phase = match bindings_id {
+        Some(bid) => {
+            let remote_bindings_rec = metas
+                .iter()
+                .find(|m| m.id == bid && m.attachment_id.is_none());
+            sync_device_bindings_phase(
+                io,
+                transport,
+                token,
+                shared,
+                vault_root,
+                state,
+                &bid,
+                remote_bindings_rec,
+            )
+            .await?
+        }
+        None => DeviceBindingsPhase::idle(),
+    };
+
+    Ok(SingletonPhases {
+        prefs: prefs_phase,
+        themes: themes_phase,
+        dictionary: dictionary_phase,
+        member_names: names_phase,
+        device_bindings: bindings_phase,
+    })
+}
+
+/// Does this device hold every content blob the account's current head commits?
+///
+/// Exact rather than approximated: the head commits `manifest_hash` over notes ∪ live
+/// attachments (§4.2) and the local manifest is assembled from the same two sources. It
+/// answers one flag, gating `attachment_clean_unused` alone (see [`super::corpus`] for why
+/// every cheaper signal is an approximation).
+///
+/// Recomputed every cycle, and cleared as readily as it is set: a device that fell behind
+/// must not keep a stale `true`, because the flag authorises an irreversible cross-device
+/// erase. No head at all reads as incomplete — "I could not check" must not authorise the
+/// sweep.
+fn recompute_corpus_complete(
+    local_notes: &HashMap<[u8; 16], [u8; 24]>,
+    att_scan: &BTreeMap<[u8; 16], AttachmentManifestEntry>,
+    head_manifest_hash: Option<[u8; 32]>,
+) -> bool {
+    let mut local_content = local_notes.clone();
+    for (sid, e) in att_scan {
+        local_content.insert(*sid, e.content_nonce);
+    }
+    let local_hash = compute_manifest_hash(&manifest_entries(&local_content)).ok();
+    match (local_hash, head_manifest_hash) {
+        (Some(local), Some(remote)) => local == remote,
+        _ => false,
+    }
+}
+
 /// One pull→reconcile→detect→push attempt. Factored out of [`run_sync_cycle`] so a
 /// lost-CAS 409 can re-run it with a full-reconcile cursor (`from_cursor = 0`).
 /// Mutates `state` in place (cursor + per-blob baselines + VV log) but does NOT
@@ -6354,29 +6579,9 @@ async fn sync_cycle_attempt(
         catalog_phase = Some(phase);
     }
 
-    // --- prefs phase (MYND-478, §10.2.1) — unconditional, every cycle ---
-    // Independent of the head/blob-manifest plane (like the catalog, the prefs
-    // singleton is never head-committed); its dirty blob rides the push batch
-    // below so the CAS/409 machinery covers it.
-    let remote_prefs_rec = page
-        .all_metas
-        .iter()
-        .find(|m| m.id == prefs_id && m.attachment_id.is_none());
-    // myne#613: the prefs phase may FAIL without taking the cycle with it.
-    //
-    // `vault.prefs` is settings; the notes phase below is the user's data. This
-    // used to be `.await?`, so any prefs-side `SyncCycleError` aborted
-    // `sync_cycle_attempt` before the themes phase, the notes phase and the push
-    // batch. The reachable case was an over-cap merged blob, which is now
-    // bounded (`shed_retained_clocks`), but the ordering was wrong on its own
-    // terms: a settings blob that cannot be written is a reason to skip settings
-    // for a cycle, never a reason to stop syncing notes. The bound above closes
-    // the growth path anybody has found; this closes the class.
-    //
-    // Skipping leaves `dirty: false`, so nothing here moves the push-gate
-    // baseline: `set_prefs_gate_baseline` runs only when the prefs blob really
-    // landed in the push batch, so the next cycle retries from the same base.
-    let prefs_phase = match sync_prefs_phase(
+    // --- the shared singletons, every cycle in this order; each dirty blob rides the
+    // push batch below so the CAS/409 machinery covers it ---
+    let mut singletons = run_singleton_phases(
         io,
         transport,
         token,
@@ -6384,137 +6589,15 @@ async fn sync_cycle_attempt(
         &account_number_hash,
         vault_root,
         state,
-        &prefs_id,
-        remote_prefs_rec,
+        &page.all_metas,
         version,
-    )
-    .await
-    {
-        Ok(phase) => phase,
-        Err(err) => {
-            tracing::warn!(
-                stage = "prefs",
-                event = "phase_skipped",
-                error = ?err,
-                "the prefs phase failed; syncing notes anyway and retrying prefs next cycle"
-            );
-            PrefsPhase {
-                dirty: false,
-                applied_remote: false,
-                shared_hash: String::new(),
-            }
-        }
-    };
-
-    // --- themes phase (MYND-486) — unconditional, every cycle ---
-    // Like the catalog + prefs singletons, `vault.themes` is never
-    // head-committed; its dirty blob rides the push batch below so the CAS/409
-    // machinery covers it. (`themes_id` is derived once per attempt, above.)
-    let remote_themes_rec = page
-        .all_metas
-        .iter()
-        .find(|m| m.id == themes_id && m.attachment_id.is_none());
-    let mut themes_phase = sync_themes_phase(
-        io,
-        transport,
-        token,
-        shared,
-        &account_number_hash,
-        vault_root,
-        state,
-        &themes_id,
-        remote_themes_rec,
-        version,
+        prefs_id,
+        themes_id,
+        dictionary_id,
+        names_id,
+        bindings_id,
     )
     .await?;
-
-    // --- dictionary phase (myne-md/myne#640): unconditional, every cycle ---
-    // The fourth shared singleton: `vault.dictionary` is never head-committed and
-    // its dirty blob rides the push batch below, exactly like prefs/themes. The
-    // phase REFUSES rather than emptying when an existing local blob cannot be
-    // read (#255), so a failure here is a skipped reconciliation, never a
-    // destructive one; it does not take the cycle with it (the prefs-phase
-    // reasoning: a settings-like blob that cannot be written must not stop the
-    // notes phase).
-    let remote_dictionary_rec = page
-        .all_metas
-        .iter()
-        .find(|m| m.id == dictionary_id && m.attachment_id.is_none());
-    let mut dictionary_phase = match sync_dictionary_phase(
-        io,
-        transport,
-        token,
-        shared,
-        &account_number_hash,
-        vault_root,
-        state,
-        &dictionary_id,
-        remote_dictionary_rec,
-        version,
-    )
-    .await
-    {
-        Ok(phase) => phase,
-        Err(err) => {
-            tracing::warn!(
-                stage = "dictionary",
-                event = "phase_skipped",
-                error = ?err,
-                "the dictionary phase failed; syncing notes anyway and retrying next cycle"
-            );
-            DictionaryPhase::skipped()
-        }
-    };
-
-    // --- member-names phase (task 3b-ii), only on a group-held (`NTV6`) session ---
-    // Like the other shared singletons it is never head-committed; its dirty blob rides
-    // the push batch below so the CAS/409 machinery covers it. `names_id` is `None` on a
-    // pre-B2B vault, where the family does not exist at all.
-    let mut names_phase = match names_id {
-        Some(nid) => {
-            let remote_names_rec = page
-                .all_metas
-                .iter()
-                .find(|m| m.id == nid && m.attachment_id.is_none());
-            sync_member_names_phase(
-                io,
-                transport,
-                token,
-                shared,
-                vault_root,
-                state,
-                &nid,
-                remote_names_rec,
-            )
-            .await?
-        }
-        None => MemberNamesPhase::idle(),
-    };
-
-    // --- device-bindings phase (member-devices task 3), group-held sessions only ----
-    // Same shape and same gating as the names phase above: never head-committed, its
-    // dirty blob rides the push batch below so the CAS/409 machinery covers it, and
-    // `bindings_id` is `None` on a pre-B2B vault where the family does not exist.
-    let mut bindings_phase = match bindings_id {
-        Some(bid) => {
-            let remote_bindings_rec = page
-                .all_metas
-                .iter()
-                .find(|m| m.id == bid && m.attachment_id.is_none());
-            sync_device_bindings_phase(
-                io,
-                transport,
-                token,
-                shared,
-                vault_root,
-                state,
-                &bid,
-                remote_bindings_rec,
-            )
-            .await?
-        }
-        None => DeviceBindingsPhase::idle(),
-    };
 
     // --- apply remote changes: download + write each changed NOTE blob to disk ---
     //
@@ -7255,7 +7338,7 @@ async fn sync_cycle_attempt(
         // A dirty prefs blob (shared-subset change, a merge that beat the
         // server's plaintext, or the §10.2.1 initial publish) rides the same
         // batch as an inline blob (MYND-478).
-        if prefs_phase.dirty {
+        if singletons.prefs.dirty {
             if let Ok(bytes) = io.read(&vault_root.join("vault.prefs")).await {
                 if let Some(nonce) = read_prefs_nonce(&bytes) {
                     let base = state
@@ -7277,7 +7360,7 @@ async fn sync_cycle_attempt(
 
         // A dirty themes blob (local-only change, or a merge that beat the
         // server's store) rides the same batch as an inline blob (MYND-486).
-        if themes_phase.dirty {
+        if singletons.themes.dirty {
             // The bytes come from the PHASE (myne#436), which verified them
             // (myne#301 — pushing a torn slot publishes an empty theme store to
             // every peer) under the generation-correct KEK it had already
@@ -7285,7 +7368,7 @@ async fn sync_cycle_attempt(
             // to v0.1 while the phase went version-aware, so a migrated vault
             // silently stopped publishing theme edits. One derivation, one
             // reader, no second opinion to keep in sync.
-            if let Some(bytes) = themes_phase.push_bytes.take() {
+            if let Some(bytes) = singletons.themes.push_bytes.take() {
                 if let Some(nonce) = read_themes_nonce(&bytes) {
                     let base = state
                         .blobs
@@ -7308,8 +7391,8 @@ async fn sync_cycle_attempt(
         // server's payload, or the initial publish) rides the same batch
         // (myne-md/myne#640). Same single-derivation discipline as themes
         // (myne#436): the bytes come from the phase, never re-derived here.
-        if dictionary_phase.dirty {
-            if let Some(bytes) = dictionary_phase.push_bytes.take() {
+        if singletons.dictionary.dirty {
+            if let Some(bytes) = singletons.dictionary.push_bytes.take() {
                 if let Some(nonce) = read_dictionary_nonce(&bytes) {
                     let base = state
                         .blobs
@@ -7333,8 +7416,9 @@ async fn sync_cycle_attempt(
         // discipline as themes (myne#436): the bytes come from the phase, never
         // re-derived here, and a nonce read that fails skips rather than pushing
         // empty (the merge arm decides, not this one).
-        if names_phase.dirty {
-            if let (Some(bytes), Some(nid)) = (names_phase.push_bytes.take(), names_id) {
+        if singletons.member_names.dirty {
+            if let (Some(bytes), Some(nid)) = (singletons.member_names.push_bytes.take(), names_id)
+            {
                 if let Some(nonce) = read_member_names_nonce(&bytes) {
                     let base = state.blobs.get(&hex(&nid)).map(|b| b.version).unwrap_or(0);
                     to_push.push(PushBlob {
@@ -7354,8 +7438,10 @@ async fn sync_cycle_attempt(
         // published, which is exactly what makes an offline claim reconcile on the next
         // cycle with nothing user-visible happening. Same single-derivation discipline as
         // themes (myne#436): the bytes come from the phase, never re-derived here.
-        if bindings_phase.dirty {
-            if let (Some(bytes), Some(bid)) = (bindings_phase.push_bytes.take(), bindings_id) {
+        if singletons.device_bindings.dirty {
+            if let (Some(bytes), Some(bid)) =
+                (singletons.device_bindings.push_bytes.take(), bindings_id)
+            {
                 if let Some(nonce) = read_device_bindings_nonce(&bytes) {
                     let base = state.blobs.get(&hex(&bid)).map(|b| b.version).unwrap_or(0);
                     to_push.push(PushBlob {
@@ -7850,12 +7936,12 @@ async fn sync_cycle_attempt(
             // The prefs push landed → its shared-subset hash is the new push-gate
             // baseline (MYND-478, §10.2.1).
             if outcome.results.iter().any(|(id, _)| *id == prefs_id) {
-                set_prefs_gate_baseline(vault_root, prefs_phase.shared_hash.clone());
+                set_prefs_gate_baseline(vault_root, singletons.prefs.shared_hash.clone());
             }
             // The dictionary push landed → its payload hash is the new push-gate
             // baseline (myne-md/myne#640, §10.2.1).
             if outcome.results.iter().any(|(id, _)| *id == dictionary_id) {
-                set_dictionary_gate_baseline(vault_root, dictionary_phase.gate_hash.clone());
+                set_dictionary_gate_baseline(vault_root, singletons.dictionary.gate_hash.clone());
             }
             // The queued tombstones are now flagged on the server → drop them from the
             // device-local queue so they aren't re-flagged every cycle.
@@ -7925,42 +8011,14 @@ async fn sync_cycle_attempt(
     }
 
     // --- corpus completeness (phase3-web-client task 89) ---
-    //
-    // "Do I hold every content blob this account has?", answered EXACTLY rather
-    // than approximated: the vault head commits `manifest_hash` over notes ∪ live
-    // attachments (§4.2), the head is MAC-verified before anything reads it, and
-    // the local manifest is already assembled above. So the comparison costs one
-    // hash and states the property outright.
-    //
-    // It gates ONE thing — `attachment_clean_unused`, whose "unused" set is
-    // computed by scanning the local notes directory and is therefore wrong by
-    // exactly the notes a mid-materialisation device does not have yet. See
-    // `super::corpus` for why every cheaper signal is an approximation.
-    //
-    // **Recomputed every cycle, and cleared as readily as it is set.** A device
-    // that was complete and then fell behind must not keep a stale `true`: the
-    // flag's only job is to authorise an irreversible cross-device erase, so it
-    // has to describe THIS cycle's end state.
-    //
-    // No head at all (a virgin account before its genesis push) reads as
-    // incomplete — there is nothing to compare against, and "I could not check"
-    // must not authorise the sweep.
-    {
-        let mut local_content = local2.clone();
-        for (sid, e) in &att_scan {
-            local_content.insert(*sid, e.content_nonce);
-        }
-        let local_hash = compute_manifest_hash(&manifest_entries(&local_content)).ok();
-        // The head this cycle ENDS on: the one it just authored, else the one it
-        // pulled. Reading the pre-push head after a push would compare against a
-        // manifest this device has already moved past.
-        let head_hash =
-            final_head_manifest_hash.or_else(|| page.head.as_ref().map(|h| h.head.manifest_hash));
-        state.corpus_complete = match (local_hash, head_hash) {
-            (Some(local), Some(remote)) => local == remote,
-            _ => false,
-        };
-    }
+    state.corpus_complete = recompute_corpus_complete(
+        &local2,
+        &att_scan,
+        // The head this cycle ENDS on: the one it just authored, else the one it pulled.
+        // Reading the pre-push head after a push would compare against a manifest this
+        // device has already moved past.
+        final_head_manifest_hash.or_else(|| page.head.as_ref().map(|h| h.head.manifest_hash)),
+    );
 
     // NOTE: `sync-state.json` is persisted by `run_sync_cycle` on success only (so a
     // failed 409 retry never leaves a half-advanced cursor on disk). The 410-recovery
@@ -7982,9 +8040,9 @@ async fn sync_cycle_attempt(
         // Set by the caller after the meta phase runs — the meta phase is
         // deliberately outside the 409-retry loop this summary is built in.
         credential_ambiguous: false,
-        prefs_applied_remote: prefs_phase.applied_remote,
-        dictionary_applied_remote: dictionary_phase.applied_remote,
-        themes_applied_remote: themes_phase.applied_remote,
+        prefs_applied_remote: singletons.prefs.applied_remote,
+        dictionary_applied_remote: singletons.dictionary.applied_remote,
+        themes_applied_remote: singletons.themes.applied_remote,
         chats_applied_remote: chats_phase.applied_remote,
         memory_entries_pulled: entries_pulled,
         memory_applied_remote: memory_phase
@@ -7995,9 +8053,9 @@ async fn sync_cycle_attempt(
             .as_ref()
             .map(|p| p.applied_remote)
             .unwrap_or(false),
-        member_names_applied_remote: names_phase.applied_remote,
-        device_bindings_applied_remote: bindings_phase.applied_remote,
-        device_bindings_conflict: bindings_phase.conflict,
+        member_names_applied_remote: singletons.member_names.applied_remote,
+        device_bindings_applied_remote: singletons.device_bindings.applied_remote,
+        device_bindings_conflict: singletons.device_bindings.conflict,
         pull_skipped,
         dropped,
         pulled_note_ids,
