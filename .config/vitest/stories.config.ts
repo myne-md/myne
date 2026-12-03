@@ -4,7 +4,7 @@
 // app's boot setup. That is why they are Vitest specs rather than standalone
 // `.mjs` guards: a Node script cannot import the catalogue's `.css` or its
 // `@myne/*` source, and Vite is what resolves both. The build-free guards
-// (coverage, isolation) stay standalone and run in `pre-commit`.
+// (coverage, isolation) stay standalone and run in the CI `guards` job.
 //
 // The shared `vitest.config.ts` is not extended: it scopes its own aliases and
 // setup to the main suite, and this lane needs a story host installed before any

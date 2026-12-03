@@ -119,7 +119,7 @@ cargo test -p protocol  # protocol crate tests
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Git hooks are managed by [lefthook](https://github.com/evilmartians/lefthook) ([`lefthook.yml`](lefthook.yml)). Setup is a one-time `brew install lefthook cargo-nextest && lefthook install` per clone. `pre-commit` runs the fast lint set; `pre-push` runs the full battery (clippy, `cargo nextest run --workspace`, `pnpm build`). CI is the remote gate.
+Git hooks are managed by [lefthook](https://github.com/evilmartians/lefthook) ([`lefthook.yml`](lefthook.yml)). Setup is a one-time `brew install lefthook cargo-nextest && lefthook install` per clone. `pre-commit` runs the instant staged checks (formatting, whitespace, EOF newline, the secret scan and the SPDX header) and `pre-push` runs only the Damm-32 table check; the rule set and the full build/test battery live in CI. Guards that need a private tree or a companion checkout run with `lefthook run local-guards`.
 
 Read [`docs/`](docs/) before changing anything that touches cryptography, the on-disk format, key handling, or sync. Start with [`docs/threat-model.md`](docs/threat-model.md), then [`docs/spec/protocol.md`](docs/spec/protocol.md).
 

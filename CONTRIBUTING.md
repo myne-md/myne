@@ -54,14 +54,15 @@ pnpm install
 pnpm tauri dev     # the full app (spawns Vite + the Rust core)
 pnpm test          # Vitest (unit + component specs)
 pnpm build         # typecheck + production bundle
-cargo nextest run --workspace   # the Rust gate pre-push runs (brew install cargo-nextest)
+cargo nextest run --workspace   # the Rust suite; CI owns it, run it by hand for a risky change
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-`lefthook install` once per clone activates the git hooks. They are not decoration: the
-`pre-commit` set is the fast half of the rule set (formatting, the platform seam, the token and
-primitive ratchets, the i18n catalogues), and `pre-push` runs the full local battery. CI runs the
-same checks plus the lanes that need a container. [`scripts/repo-guards.md`](scripts/repo-guards.md)
+`lefthook install` once per clone activates the git hooks. `pre-commit` is the instant staged
+check only: rustfmt, whitespace, the EOF newline, the secret scan and the SPDX header. The rule
+set runs in CI, in the required `guards`, `web` and `rust` checks; `pre-push` runs only the frozen
+Damm-32 table check. Guards that need a private docs tree or a companion checkout run by hand with
+`lefthook run local-guards`. [`scripts/repo-guards.md`](scripts/repo-guards.md)
 says what each one blocks and, more usefully, what it catches that no compiler would.
 
 ## Writing the pull request
