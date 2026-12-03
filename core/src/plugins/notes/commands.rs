@@ -35,7 +35,7 @@ use crate::plugins::vault_unlock::state::{Slot, VaultRuntimeState};
 use crate::vault_io::{VaultIo, WriteOpts};
 use protocol::{decode_note, encode_new_note, encode_update, DecryptError, ProtocolError};
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 // Tauri types serve only the cfg-gated IPC wrappers (task 79, Option B).
@@ -1003,23 +1003,14 @@ pub async fn note_update_with_dir(
     io: &dyn VaultIo,
     host: &dyn HostCtx,
 ) -> Result<NoteUpdateOutcome, NoteUpdateError> {
-    // First non-doc statement: bound the lifetime of plaintext bytes
-    // to a `Zeroizing<String>` wrapper. Same Plaintext-IPC discipline
-    // as `note_create_with_dir` (see `src-tauri/AGENTS.md`).
+    // Phase 1 — inputs: the Plaintext-IPC wrap (`src-tauri/AGENTS.md`), then the
+    // strict id parse before any path concatenation.
     let plaintext = Zeroizing::new(plaintext);
+    let note_id = update_note_id(&note_id)?;
 
-    // Strict NoteId parse FIRST — before any path concatenation.
-    let note_id = NoteId::parse(&note_id).map_err(|cause| {
-        tracing::debug!(stage = ?cause, "note_update note_id strict-parse failed");
-        NoteUpdateError::InvalidNoteId
-    })?;
-    tracing::debug!(stage = "note_id_parse", outcome = "ok");
-
-    // Slot read guard. Held across `spawn_blocking + atomic_write` so
-    // `tokio::sync::RwLock`'s fair queueing gives `vault_lock`
-    // wait-and-complete semantics — same uniform pattern as
-    // `note_create_with_dir` / `note_read_with_dir` per
-    // `decisions.md` 2026-05-07 "Note AEAD ops".
+    // Phase 2 — guards. The slot read guard is held across `spawn_blocking +
+    // atomic_write`, so `vault_lock` fair-queues behind it (`decisions.md`
+    // 2026-05-07 "Note AEAD ops").
     let slot = state.slot_read_active().await;
     let (items_key, items_key_id) = match &*slot {
         Slot::Unlocked(uv) => (uv.items_key.clone(), uv.items_key_id),
@@ -1034,169 +1025,60 @@ pub async fn note_update_with_dir(
     };
     tracing::debug!(stage = "slot_check", outcome = "vault_unlocked");
 
-    // Serialize this read→decode→guard→re-encode→write pipeline against the
-    // sync pull-apply writer (see `notes_write_mutex` doc). Acquired AFTER the
-    // slot guard — the only site taking both, so the slot→notes order can
-    // never invert (the orchestrator locks with keys already cloned, no slot
-    // guard held). Held through the post-closure `atomic_write`; dropped
-    // explicitly before the slot guard below. CPU-only under the lock.
+    // Serialize against the sync pull-apply writer. Acquired AFTER the slot
+    // guard — the only site taking both, so the slot→notes order cannot invert
+    // (see `notes_write_mutex`). CPU-only under the lock.
     let notes_guard = notes_write_mutex().lock().await;
 
+    // Phase 3 — plan: the path, the name bound into the AEAD, and the MYND-96
+    // snapshot inputs (`vault_root` is the parent of `notes/`).
     let path = notes_dir.join(format!("{}.myn", note_id.as_uuid()));
     let note_uuid_bytes = *note_id.as_uuid().as_bytes();
-    let path_for_read = path.clone();
-
-    // MYND-96 snapshot creation hook inputs (moved into the closure below).
-    // `vault_root` is the parent of `notes/`; the flat `snapshots/` dir is its
-    // sibling. `now_ms` is the single clock read, fed to the pure
-    // `should_snapshot` gate. The snapshot of the OLD content is written inside
-    // the closure (before this fn's post-closure `atomic_write` overwrites the
-    // live note), so a failed snapshot can never corrupt the note. Best-effort
-    // (SYNC-8): snapshot failure never fails the update.
     let note_uuid_str = note_id.as_uuid().to_string();
     let vault_root = notes_dir.parent().map(|p| p.to_path_buf());
-    // Single wall-clock read fed to the snapshot coalescing gate (a pre-1970 /
-    // unset clock yields 0, treated conservatively as "within window"). Computed
-    // here in core rather than via the desktop-only `snapshot_store` so the
-    // snapshot machinery stays fully behind the hooks seam.
-    //
-    // Through the host seam (task 13): `SystemTime::now()` panics on wasm32.
-    // This was already hoisted out of the blocking closure, so the port is one
-    // line — and it is a WALL clock on purpose, not the monotonic one: the
-    // coalescing gate compares against a timestamp persisted in a previous
-    // session, which a per-process monotonic reading cannot be compared to.
+    // The single wall-clock read, fed to the snapshot coalescing gate. A WALL
+    // clock on purpose: the gate compares against a timestamp persisted in a
+    // previous session, which a monotonic reading cannot be compared to, and
+    // `SystemTime::now()` panics on wasm32 so it comes through the host seam.
     let now_ms = host.now_unix_millis();
     // This device's Automerge actor (`SYNC-42`), resolved here because the
-    // blocking closure below is `'static` and cannot borrow `io`. `None` (no
-    // device identity) keeps the edited document's inherited actor.
+    // blocking closure is `'static`. `None` keeps the document's inherited actor.
     let device_actor = match vault_root.as_deref() {
         Some(root) => crate::plugins::sync::device_actor::durable_device_id(host, io, root).await,
         None => None,
     };
-    // The snapshot-capture side-effect rides the hooks seam (desktop wires the
-    // real snapshot store; mobile is a no-op). Clone the `Arc` so it moves into
-    // the blocking closure alongside the other captured inputs.
+    // Clone the `Arc` so the snapshot hook moves into the blocking closure.
     let hooks = hooks.clone();
-
-    // spawn_blocking pipeline: read .myn → decode_note → encode_update.
-    // `encode_update` consumes the `DecryptedNote` handle (typestate
-    // "one decode, one update"); fresh `content_nonce` generated
-    // internally; bytes 0..47+N byte-identical per §6.3.
+    // The read IS inside the measured window: `duration_ms` spans read + decode +
+    // encode, as before.
     let started_ms = host.monotonic_millis();
-    // The blob read moved onto the IO seam, out of the closure — same split as
-    // `note_read`: the decode + re-encode stay on the blocking pool, the read
-    // does not.
-    let blob_bytes = match io.read(&path_for_read).await {
-        Ok(bytes) => bytes,
-        Err(IoFailureKind::NotFound) => {
-            tracing::error!(
-                stage = "read_blob",
-                error_kind = "NoteNotFound",
-                "note_update blob read failed"
-            );
-            return Err(NoteUpdateError::NoteNotFound);
-        }
-        Err(io_error_kind) => {
-            tracing::error!(
-                stage = "read_blob",
-                error_kind = "Io",
-                "note_update blob read failed"
-            );
-            return Err(NoteUpdateError::Io { io_error_kind });
-        }
-    };
 
-    // NC05 dispatch (automerge-sync-migration): a migrated CRDT note edits through
-    // the single-`Text` bridge (a whole-`Text` replace preserving change-graph
-    // ancestry, so a peer's concurrent edit still merges), NOT `MY01`'s
-    // `encode_update`. And per ASM-12→B it captures **no snapshot** — the CRDT
-    // change-graph *is* the note's history, so the snapshot store it would feed is
-    // retired for CRDT notes. Every arm returns, leaving the `MY01` pipeline below
-    // intact (this branch diverges, so its moves do not consume the shared bindings
-    // the `MY01` path needs).
+    // Phase 4 — read. On the IO seam and outside the blocking pool, as in
+    // `note_read`: only decode and re-encode are CPU-hop work.
+    let blob_bytes = read_update_blob(io, &path).await?;
+
+    // Phase 5 — NC05 (automerge-sync-migration): a migrated CRDT note edits
+    // through the single-`Text` bridge, NOT `MY01`'s `encode_update`, and per
+    // ASM-12→B captures **no snapshot** — the change-graph *is* its history. The
+    // arm returns, so its moves do not consume the `MY01` bindings below.
     if crate::plugins::notes::crdt::is_nc05_blob(&blob_bytes) {
-        use crate::plugins::notes::crdt::{CrdtNoteOpError, DecodeNoteBlobError};
-        let join = crate::task::run_blocking(move || -> Result<Vec<u8>, NoteUpdateError> {
-            // Expected-base guard (§11.3), against the DECODED markdown — the same
-            // property as the `MY01` arm, one representation over.
-            if let Some(expected) = expected_base_hash {
-                use sha2::{Digest, Sha256};
-                let base_md = crate::plugins::notes::crdt::decode_note_blob(
-                    &blob_bytes,
-                    &note_uuid_bytes,
-                    &items_key,
-                    &items_key_id,
-                )
-                .map_err(|e| match e {
-                    // Non-distinguishing §6.4 collapse: either the base could not
-                    // be read, so the guard cannot be evaluated safely.
-                    DecodeNoteBlobError::CannotDecrypt | DecodeNoteBlobError::Malformed => {
-                        NoteUpdateError::CannotDecrypt
-                    }
-                })?;
-                let disk_hash: [u8; 32] = Sha256::digest(base_md.as_bytes()).into();
-                if disk_hash != expected {
-                    tracing::debug!(
-                        stage = "base_guard",
-                        outcome = "mismatch",
-                        "note_update NC05 rejected: on-disk base advanced past the caller's declared base"
-                    );
-                    return Err(NoteUpdateError::BaseMismatch);
-                }
-                tracing::debug!(stage = "base_guard", outcome = "match");
-            }
-            let upd = crate::plugins::notes::crdt::encode_note_edit_at_millis(
-                &blob_bytes,
-                &plaintext,
-                device_actor.as_ref(),
-                &items_key,
-                &items_key_id,
-                &note_uuid_bytes,
+        let joined = crate::task::run_blocking(move || {
+            nc05_update_blob(
+                blob_bytes,
+                plaintext,
+                expected_base_hash,
+                device_actor,
+                items_key,
+                items_key_id,
+                note_uuid_bytes,
                 now_ms,
             )
-            .map_err(|e| match e {
-                CrdtNoteOpError::TooLarge => NoteUpdateError::PlaintextTooLarge,
-                CrdtNoteOpError::CannotDecrypt | CrdtNoteOpError::Malformed => {
-                    NoteUpdateError::CannotDecrypt
-                }
-                // Entropy failure while re-sealing — the CRDT analogue of the
-                // `MY01` arm's unreachable-ProtocolError → JoinFailure.
-                // `RevisionNotFound` belongs to the history reader, not to a
-                // write; it cannot arise here and collapses the same way.
-                CrdtNoteOpError::Csprng | CrdtNoteOpError::RevisionNotFound => {
-                    NoteUpdateError::JoinFailure
-                }
-            })?;
-            Ok(upd.blob)
         })
         .await;
         let duration_ms = host.monotonic_millis().saturating_sub(started_ms);
-        let new_blob = match join {
-            Err(_join_err) => {
-                tracing::error!(
-                    stage = "spawn_blocking_join",
-                    error_kind = "JoinFailure",
-                    "note_update NC05 read+decode+encode panicked or runtime shutdown"
-                );
-                return Err(NoteUpdateError::JoinFailure);
-            }
-            Ok(Err(e)) => return Err(e),
-            Ok(Ok(b)) => b,
-        };
-        // Shared write tail (mirrors the `MY01` path below).
-        if let Err(io_error_kind) = io.write(&path, &new_blob, WriteOpts::default()).await {
-            let mapped = if !io.is_dir(&notes_dir).await.unwrap_or(true) {
-                NoteUpdateError::NotesDirNotADirectory
-            } else {
-                NoteUpdateError::Io { io_error_kind }
-            };
-            tracing::error!(
-                stage = "atomic_write",
-                error_kind = note_update_error_kind(&mapped),
-                "note_update NC05 atomic_write failed"
-            );
-            return Err(mapped);
-        }
+        let new_blob = join_note_update(joined, "note_update NC05")?;
+        write_note_blob(io, &notes_dir, &path, &new_blob, "note_update NC05").await?;
+        // Explicit drops: notes-write mutex first, then the slot guard.
         drop(notes_guard);
         drop(slot);
         tracing::debug!(
@@ -1211,125 +1093,148 @@ pub async fn note_update_with_dir(
         });
     }
 
-    let join_result =
-        crate::task::run_blocking(move || -> Result<(Vec<u8>, bool), NoteUpdateError> {
-            let blob = blob_bytes;
-            // `decode_note` parameter order matches `note_read_with_dir`:
-            // (blob, note_uuid, items_key, items_key_id). The codec
-            // emits its sub-cause via `tracing::debug!(stage = ?cause)`
-            // from inside `decode_note`; host adds parallel non-
-            // distinguishing event without re-introducing the
-            // distinguisher at the IPC boundary (`protocol.md` §6.4).
-            let decrypted = decode_note(&blob, &note_uuid_bytes, &items_key, &items_key_id)
-                .map_err(|_: DecryptError| {
-                    tracing::debug!(
-                        stage = "decode_note",
-                        outcome = "cannot_decrypt",
-                        "note_update decode_note returned CannotDecrypt"
-                    );
-                    NoteUpdateError::CannotDecrypt
-                })?;
-            // Expected-base guard (§11.3): the current on-disk plaintext must
-            // still be the base the caller edited from. Checked BEFORE the
-            // snapshot capture and `encode_update` — a rejected save leaves
-            // disk, snapshots, and indices untouched. The hash VALUE is
-            // plaintext-derived and never logged (outcome only). Plain `==`:
-            // both sides are the same trust domain, no timing-oracle concern.
-            if let Some(expected) = expected_base_hash {
-                use sha2::{Digest, Sha256};
-                let disk_hash: [u8; 32] = Sha256::digest(decrypted.plaintext()).into();
-                if disk_hash != expected {
-                    tracing::debug!(
-                        stage = "base_guard",
-                        outcome = "mismatch",
-                        "note_update rejected: on-disk base advanced past the caller's declared base"
-                    );
-                    return Err(NoteUpdateError::BaseMismatch);
-                }
-                tracing::debug!(stage = "base_guard", outcome = "match");
-            }
-            // `encode_update` consumes `decrypted` and pulls a fresh
-            // 24-byte `content_nonce` from `getrandom` internally.
-            match encode_update(decrypted, plaintext.as_bytes()) {
-                Ok(new_blob) => {
-                    // MYND-96: capture a snapshot of the OLD content (`blob`,
-                    // the verbatim pre-overwrite `.myn`) before returning the
-                    // new blob to the post-closure overwrite. Gated by the
-                    // coalescing window; best-effort. The returned bool (snapshot
-                    // failed → surface a non-blocking warning) rides out with the
-                    // new blob, so the live note save is never affected.
-                    let snapshot_warning = match vault_root.as_deref() {
-                        Some(root) => hooks.capture_snapshot(
-                            root,
-                            &note_uuid_str,
-                            &blob,
-                            now_ms,
-                            /* force = */ false,
-                        ),
-                        None => false,
-                    };
-                    Ok((new_blob, snapshot_warning))
-                }
-                Err(ProtocolError::PlaintextTooLarge) => {
-                    tracing::debug!(
-                        stage = "encode_update",
-                        error_kind = "PlaintextTooLarge",
-                        "note_update rejected: plaintext exceeds MAX_PLAINTEXT_LEN"
-                    );
-                    Err(NoteUpdateError::PlaintextTooLarge)
-                }
-                Err(_other_protocol_err) => {
-                    // v0.1 fixed parameters make AEAD seal failure
-                    // unreachable: `item_key` is 32 bytes by type,
-                    // nonces are 24 bytes from `getrandom`, AAD widths
-                    // are compile-time const, plaintext boundary
-                    // already checked by encode_update. If this fires,
-                    // it's a v0.1 invariant violation; surface as
-                    // JoinFailure (panic-equivalent semantic).
-                    tracing::error!(
-                        stage = "encode_update",
-                        error_kind = "JoinFailure",
-                        "note_update encode_update returned an unreachable ProtocolError under v0.1 fixed params"
-                    );
-                    Err(NoteUpdateError::JoinFailure)
-                }
-            }
-        })
-        .await;
+    // Phase 6 — MY01: decode, base guard, re-encode and the pre-overwrite
+    // snapshot, on the blocking pool.
+    let joined = crate::task::run_blocking(move || {
+        my01_update_blob(
+            blob_bytes,
+            plaintext,
+            expected_base_hash,
+            vault_root,
+            note_uuid_str,
+            now_ms,
+            &hooks,
+            items_key,
+            items_key_id,
+            note_uuid_bytes,
+        )
+    })
+    .await;
     let duration_ms = host.monotonic_millis().saturating_sub(started_ms);
-
-    let (new_blob, snapshot_warning) = match join_result {
-        Err(_join_err) => {
-            tracing::error!(
-                stage = "spawn_blocking_join",
-                error_kind = "JoinFailure",
-                "note_update read+decode+encode panicked or runtime shutdown"
-            );
-            return Err(NoteUpdateError::JoinFailure);
-        }
-        Ok(Err(e)) => return Err(e),
-        Ok(Ok(pair)) => pair,
-    };
+    let (new_blob, snapshot_warning) = join_note_update(joined, "note_update")?;
     tracing::debug!(
         stage = "encode_update",
         duration_ms = duration_ms,
         "note_update read + AEAD verify + re-encrypt succeeded"
     );
 
-    // Atomic write with replace=true semantic — bytes 0..47+N are
-    // byte-identical to the previous blob; `atomic_write` durably
-    // commits the rename per `decisions.md` 2026-05-07 atomic_write
-    // entry.
-    // Through the IO seam (task 13). `WriteOpts::default()` carries the
-    // `replace = true` semantic, and on the native arm the seam delegates to the
-    // very same `atomic_write` — so desktop durability is unchanged by reading,
-    // not only by testing.
-    //
-    // `NotesDirNotADirectory` recovered by asking, as in `note_create`: the
-    // seam's closed vocabulary has no `NotADirectory`, but `is_dir` answers the
-    // question directly, and only on an already-failing path.
-    if let Err(io_error_kind) = io.write(&path, &new_blob, WriteOpts::default()).await {
-        let mapped = if !io.is_dir(&notes_dir).await.unwrap_or(true) {
+    // Phase 7 — commit, release, report. Bytes 0..47+N stay byte-identical to the
+    // previous blob (`decisions.md` 2026-05-07 atomic_write).
+    write_note_blob(io, &notes_dir, &path, &new_blob, "note_update").await?;
+
+    // Explicit drops: notes-write mutex first, then the slot guard.
+    drop(notes_guard);
+    drop(slot);
+
+    tracing::debug!(stage = "success", event = "note_updated");
+    Ok(NoteUpdateOutcome { snapshot_warning })
+}
+
+// ── `note_update` phases ────────────────────────────────────────────────────
+//
+// The arms differ only in the codec (an Automerge whole-`Text` update or an AEAD
+// re-seal). The §11.3 base guard, the blocking-hop mapping and the write tail
+// were copied into both, so each is one helper now, taking the arm's log label
+// so both keep the message they always had.
+
+/// Strict [`NoteId`] parse — the UI bug-canary. The sub-cause rides
+/// `tracing::debug!` only; the IPC error stays the coarse `InvalidNoteId`.
+fn update_note_id(raw: &str) -> Result<NoteId, NoteUpdateError> {
+    let note_id = NoteId::parse(raw).map_err(|cause| {
+        tracing::debug!(stage = ?cause, "note_update note_id strict-parse failed");
+        NoteUpdateError::InvalidNoteId
+    })?;
+    tracing::debug!(stage = "note_id_parse", outcome = "ok");
+    Ok(note_id)
+}
+
+/// Read the current on-disk blob. `NotFound` is `NoteNotFound` (the
+/// autosave-after-delete race, q1), everything else `Io`; both log first.
+async fn read_update_blob(io: &dyn VaultIo, path: &Path) -> Result<Vec<u8>, NoteUpdateError> {
+    match io.read(path).await {
+        Ok(bytes) => Ok(bytes),
+        Err(IoFailureKind::NotFound) => {
+            tracing::error!(
+                stage = "read_blob",
+                error_kind = "NoteNotFound",
+                "note_update blob read failed"
+            );
+            Err(NoteUpdateError::NoteNotFound)
+        }
+        Err(io_error_kind) => {
+            tracing::error!(
+                stage = "read_blob",
+                error_kind = "Io",
+                "note_update blob read failed"
+            );
+            Err(NoteUpdateError::Io { io_error_kind })
+        }
+    }
+}
+
+/// The §11.3 expected-base guard: the on-disk plaintext must still be the base
+/// the caller edited from, or the update is refused with **no write, no snapshot,
+/// no index touch**. Checked before the snapshot and the re-encode.
+///
+/// The hash VALUE is plaintext-derived and never logged (outcome only), and the
+/// comparison is plain `==`: both sides are the same trust domain. `label` is the
+/// arm's log name (`note_update` / `note_update NC05`).
+fn check_expected_base(
+    disk_plaintext: &[u8],
+    expected: [u8; 32],
+    label: &str,
+) -> Result<(), NoteUpdateError> {
+    use sha2::{Digest, Sha256};
+    let disk_hash: [u8; 32] = Sha256::digest(disk_plaintext).into();
+    if disk_hash != expected {
+        tracing::debug!(
+            stage = "base_guard",
+            outcome = "mismatch",
+            phase = label,
+            "rejected: on-disk base advanced past the caller's declared base"
+        );
+        return Err(NoteUpdateError::BaseMismatch);
+    }
+    tracing::debug!(stage = "base_guard", outcome = "match");
+    Ok(())
+}
+
+/// Map a blocking-hop outcome: a panicked or shut-down worker is `JoinFailure`,
+/// a typed error passes through. `label` keeps each arm's log text.
+fn join_note_update<T>(
+    joined: Result<Result<T, NoteUpdateError>, crate::task::JoinError>,
+    label: &str,
+) -> Result<T, NoteUpdateError> {
+    match joined {
+        Err(_join_err) => {
+            tracing::error!(
+                stage = "spawn_blocking_join",
+                error_kind = "JoinFailure",
+                phase = label,
+                "read+decode+encode panicked or runtime shutdown"
+            );
+            Err(NoteUpdateError::JoinFailure)
+        }
+        Ok(Err(e)) => Err(e),
+        Ok(Ok(value)) => Ok(value),
+    }
+}
+
+/// The shared write tail: commit one encrypted blob to `path`.
+///
+/// `WriteOpts::default()` is the `replace = true` semantic, and the native seam
+/// delegates to the same `atomic_write`, so durability is unchanged.
+/// `NotesDirNotADirectory` is recovered by asking, as in `note_create`: the seam's
+/// closed vocabulary has no such variant and `is_dir` answers it directly.
+async fn write_note_blob(
+    io: &dyn VaultIo,
+    notes_dir: &Path,
+    path: &Path,
+    blob: &[u8],
+    label: &str,
+) -> Result<(), NoteUpdateError> {
+    if let Err(io_error_kind) = io.write(path, blob, WriteOpts::default()).await {
+        let mapped = if !io.is_dir(notes_dir).await.unwrap_or(true) {
             NoteUpdateError::NotesDirNotADirectory
         } else {
             NoteUpdateError::Io { io_error_kind }
@@ -1337,18 +1242,156 @@ pub async fn note_update_with_dir(
         tracing::error!(
             stage = "atomic_write",
             error_kind = note_update_error_kind(&mapped),
-            "note_update atomic_write failed"
+            phase = label,
+            "atomic_write failed"
         );
         return Err(mapped);
     }
+    Ok(())
+}
 
-    // Explicit drops — make both lock-release points visible (notes-write
-    // mutex first, then the slot read guard: inverse of acquisition).
-    drop(notes_guard);
-    drop(slot);
+/// The `NC05` arm's CPU half (blocking pool): decode the Automerge document,
+/// apply the base guard to the markdown it decodes to, re-encode a whole-`Text`
+/// update that preserves change-graph ancestry.
+///
+/// The decode stays INSIDE the guard: with no declared base there is nothing to
+/// compare, and a save must not pay for a decode it does not need.
+///
+/// Eight arguments is the set the inline closure this replaces captured.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the blob, the plaintext, the guard input, the device actor and the seal triple; exactly the set the inline closure captured"
+)]
+fn nc05_update_blob(
+    blob_bytes: Vec<u8>,
+    plaintext: Zeroizing<String>,
+    expected_base_hash: Option<[u8; 32]>,
+    device_actor: Option<[u8; 16]>,
+    items_key: Zeroizing<[u8; 32]>,
+    items_key_id: [u8; 16],
+    note_uuid_bytes: [u8; 16],
+    now_ms: u64,
+) -> Result<Vec<u8>, NoteUpdateError> {
+    use crate::plugins::notes::crdt::{CrdtNoteOpError, DecodeNoteBlobError};
+    if let Some(expected) = expected_base_hash {
+        let base_md = crate::plugins::notes::crdt::decode_note_blob(
+            &blob_bytes,
+            &note_uuid_bytes,
+            &items_key,
+            &items_key_id,
+        )
+        .map_err(|e| match e {
+            // Non-distinguishing §6.4 collapse: either the base could not be
+            // read, so the guard cannot be evaluated safely.
+            DecodeNoteBlobError::CannotDecrypt | DecodeNoteBlobError::Malformed => {
+                NoteUpdateError::CannotDecrypt
+            }
+        })?;
+        check_expected_base(base_md.as_bytes(), expected, "note_update NC05")?;
+    }
+    let upd = crate::plugins::notes::crdt::encode_note_edit_at_millis(
+        &blob_bytes,
+        &plaintext,
+        device_actor.as_ref(),
+        &items_key,
+        &items_key_id,
+        &note_uuid_bytes,
+        now_ms,
+    )
+    .map_err(|e| match e {
+        CrdtNoteOpError::TooLarge => NoteUpdateError::PlaintextTooLarge,
+        CrdtNoteOpError::CannotDecrypt | CrdtNoteOpError::Malformed => {
+            NoteUpdateError::CannotDecrypt
+        }
+        // Entropy failure while re-sealing — the CRDT analogue of the `MY01`
+        // arm's unreachable-ProtocolError → JoinFailure. `RevisionNotFound`
+        // belongs to the history reader, not to a write; it cannot arise here and
+        // collapses the same way.
+        CrdtNoteOpError::Csprng | CrdtNoteOpError::RevisionNotFound => NoteUpdateError::JoinFailure,
+    })?;
+    Ok(upd.blob)
+}
 
-    tracing::debug!(stage = "success", event = "note_updated");
-    Ok(NoteUpdateOutcome { snapshot_warning })
+/// The `MY01` arm's CPU half (blocking pool): decode, apply the base guard,
+/// re-seal with a fresh nonce, and capture the MYND-96 pre-overwrite snapshot of
+/// the OLD blob.
+///
+/// `encode_update` consumes the [`protocol::DecryptedNote`] handle and pulls its
+/// nonce from `getrandom` (typestate "one decode, one update"). The returned bool
+/// is "the snapshot failed" (SYNC-8) — a non-blocking warning; the note saved.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the blob, the plaintext, the guard input, the snapshot triple, the hooks seam and the seal triple; exactly the set the inline closure captured"
+)]
+fn my01_update_blob(
+    blob: Vec<u8>,
+    plaintext: Zeroizing<String>,
+    expected_base_hash: Option<[u8; 32]>,
+    vault_root: Option<PathBuf>,
+    note_uuid_str: String,
+    now_ms: u64,
+    hooks: &crate::hooks::Hooks,
+    items_key: Zeroizing<[u8; 32]>,
+    items_key_id: [u8; 16],
+    note_uuid_bytes: [u8; 16],
+) -> Result<(Vec<u8>, bool), NoteUpdateError> {
+    // Parameter order matches `note_read_with_dir`: (blob, note_uuid, items_key,
+    // items_key_id). `decode_note` emits its sub-cause via `tracing::debug!`; the
+    // event below stays non-distinguishing (`protocol.md` §6.4).
+    let decrypted = decode_note(&blob, &note_uuid_bytes, &items_key, &items_key_id).map_err(
+        |_: DecryptError| {
+            tracing::debug!(
+                stage = "decode_note",
+                outcome = "cannot_decrypt",
+                "note_update decode_note returned CannotDecrypt"
+            );
+            NoteUpdateError::CannotDecrypt
+        },
+    )?;
+    if let Some(expected) = expected_base_hash {
+        check_expected_base(decrypted.plaintext(), expected, "note_update")?;
+    }
+    match encode_update(decrypted, plaintext.as_bytes()) {
+        Ok(new_blob) => {
+            // MYND-96: snapshot the OLD content (`blob`, the verbatim
+            // pre-overwrite `.myn`), gated by the coalescing window and
+            // best-effort. The bool rides out with the new blob, so the save is
+            // never affected.
+            let snapshot_warning = match vault_root.as_deref() {
+                Some(root) => {
+                    hooks.capture_snapshot(
+                        root,
+                        &note_uuid_str,
+                        &blob,
+                        now_ms,
+                        /* force = */ false,
+                    )
+                }
+                None => false,
+            };
+            Ok((new_blob, snapshot_warning))
+        }
+        Err(ProtocolError::PlaintextTooLarge) => {
+            tracing::debug!(
+                stage = "encode_update",
+                error_kind = "PlaintextTooLarge",
+                "note_update rejected: plaintext exceeds MAX_PLAINTEXT_LEN"
+            );
+            Err(NoteUpdateError::PlaintextTooLarge)
+        }
+        Err(_other_protocol_err) => {
+            // v0.1 fixed parameters make AEAD seal failure unreachable (key and
+            // nonce widths are typed, AAD widths are const, the plaintext boundary
+            // is already checked). If this fires it is an invariant violation:
+            // surface as JoinFailure, the panic-equivalent semantic.
+            tracing::error!(
+                stage = "encode_update",
+                error_kind = "JoinFailure",
+                "note_update encode_update returned an unreachable ProtocolError under v0.1 fixed params"
+            );
+            Err(NoteUpdateError::JoinFailure)
+        }
+    }
 }
 
 /// Static-string label for [`NoteUpdateError`] variants — same
