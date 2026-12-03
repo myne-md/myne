@@ -195,7 +195,10 @@ describe('buildQuestions', () => {
     const p = packet({ templates: [] });
     const qq = q(p);
     expect(qq.template_used).toBeUndefined();
-    expect(Object.keys(q).some((k) => k.startsWith('tpl_'))).toBe(false);
+    // `Object.keys` over the QUESTION SET. It used to be `Object.keys(q)`, the
+    // helper function itself, whose key list is always empty: the assertion
+    // could not fail for any input.
+    expect(Object.keys(qq).some((k) => k.startsWith('tpl_'))).toBe(false);
   });
 });
 
