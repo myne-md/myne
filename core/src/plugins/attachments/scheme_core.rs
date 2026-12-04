@@ -43,75 +43,23 @@ pub struct ServeKeys {
 /// tampered / cross-vault blob and a wrong-key blob look identical),
 /// `200` with the re-sniffed allowlisted content-type on success.
 pub fn build_response(vault_dir: &Path, keys: &ServeKeys, id_hex: &str) -> http::Response<Vec<u8>> {
-    // Strict id parse → 32 bytes. Malformed → 403 (bug-canary; the UI
-    // only emits catalog ids).
-    let Some(attachment_id) = hex_decode_id(id_hex) else {
-        tracing::debug!(stage = "scheme_id_decode", status = 403);
-        return forbidden();
-    };
-
-    // Read the catalog to recover the content_type hint (bound into the
-    // blob's inner AAD at encode time, so decode needs the SAME bytes).
-    // Absent/tampered catalog → empty → no entry → 404 (the blob can't be
-    // decoded without the content_type AAD; treat as not-found).
-    let (meta_version, account_number_hash) =
-        match read_account_number_hash(&vault_dir.join("vault.meta")) {
-            Some(pair) => pair,
-            None => return server_error(),
-        };
-    let catalog_key = keys
-        .shared
-        .derive(meta_version, protocol::SubkeyRole::AttachmentsCatalogKey);
-    let catalog = read_catalog(
-        &vault_dir.join("vault.attachments"),
-        &catalog_key,
-        &account_number_hash,
-        meta_version,
-    );
-    let content_type_hint = match catalog.entries.get(id_hex) {
-        Some(meta) => meta.content_type.clone(),
-        None => {
-            tracing::debug!(stage = "scheme_catalog_lookup", status = 404);
+    // Decode through the SAME chain the text/structured previews use, so the
+    // id parse → catalog content_type hint → blob read → AEAD open exists once.
+    // The plaintext is Zeroizing — it wipes when `plaintext` drops at the end
+    // of this function (after the body is cloned out).
+    let plaintext = match decode_attachment_plaintext(vault_dir, keys, id_hex) {
+        Ok(plaintext) => plaintext,
+        Err(DecodeError::NotFound) => {
+            tracing::debug!(stage = "scheme_lookup", status = 404);
             return not_found();
         }
-    };
-
-    // Read the blob file.
-    let blob_path = vault_dir.join("attachments").join(id_hex);
-    let blob = match std::fs::read(&blob_path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            tracing::debug!(stage = "scheme_blob_read", status = 404);
-            return not_found();
-        }
-        Err(e) => {
-            tracing::error!(
-                stage = "scheme_blob_read",
-                status = 500,
-                io_failure_kind = ?crate::io_failure_kind::from_io_error_kind(e.kind()),
-                "attachment:// blob read failed"
-            );
-            return server_error();
-        }
-    };
-
-    // Decode in memory. The plaintext is Zeroizing — it wipes when
-    // `plaintext` drops at the end of this function (after the body is
-    // cloned out).
-    let plaintext = match decode_attachment_blob(
-        &blob,
-        &attachment_id,
-        content_type_hint.as_bytes(),
-        &keys.items_key,
-        &keys.items_key_id,
-    ) {
-        Ok(pt) => pt,
-        Err(_) => {
-            // Non-distinguishing per §6.4: tampered / cross-vault /
-            // wrong-key all collapse to one 403.
+        Err(DecodeError::Denied) => {
+            // Non-distinguishing per §6.4: malformed id, tampered,
+            // cross-vault and wrong-key all collapse to one 403.
             tracing::debug!(stage = "scheme_decode", status = 403);
             return forbidden();
         }
+        Err(DecodeError::ServerError) => return server_error(),
     };
 
     // RE-SNIFF the decrypted bytes. The rule and its rationale live in

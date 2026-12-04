@@ -10,10 +10,9 @@
 //! `color_groups` field — no new magic, no new KEK role, no new load-bearing
 //! crypto. The `filter` field reuses [`crate::saved_view::FilterNode`]
 //! verbatim (the single canonical filter AST — never a second definition)
-//! and this module reuses `saved_view`'s hand-rolled recursive JSON
-//! scanner (`JsonParser`/`JsonValue`, made `pub(crate)` for this purpose)
-//! rather than duplicating a second recursive parser for the shared
-//! sub-tree.
+//! and this module reuses the crate's ONE hand-rolled recursive JSON scanner
+//! ([`crate::json_tree`]) rather than duplicating a second recursive parser for
+//! the shared sub-tree.
 //!
 //! ## Order is the payload
 //!
@@ -32,9 +31,10 @@
 //! sub-fields) — a color group with nothing set is not a valid rule.
 
 use crate::canonical_json::push_json_string as push_string;
+use crate::json_tree::{JsonError, JsonParser, JsonValue};
 use crate::saved_view::{
     as_bool, as_object, encode_filter_into, filter_from_json, nfc, req, req_string, FilterNode,
-    JsonParser, JsonValue, SavedViewParseError,
+    SavedViewParseError,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -86,6 +86,14 @@ pub enum ColorGroupParseError {
     /// represent it.
     #[error("color group carries an unrepresentable filter value")]
     Unrepresentable,
+}
+
+/// The shared reader's two facts, in this codec's closed vocabulary.
+fn map_reader_err(e: JsonError) -> ColorGroupParseError {
+    match e {
+        JsonError::Malformed => ColorGroupParseError::Malformed,
+        JsonError::WrongType => ColorGroupParseError::WrongType,
+    }
 }
 
 fn map_filter_err(e: SavedViewParseError) -> ColorGroupParseError {
@@ -152,14 +160,14 @@ fn color_group_from_json(v: &JsonValue) -> Result<ColorGroup, ColorGroupParseErr
 /// Parse a canonical JSON ARRAY of color groups starting at `bytes[0] ==
 /// '['`, returning the decoded groups **in their on-disk (precedence) order**
 /// plus the number of bytes consumed (so the embedding `vault.prefs` codec
-/// can advance its cursor past the array). Reuses [`crate::saved_view`]'s
+/// can advance its cursor past the array). Reuses [`crate::json_tree`]'s
 /// recursive `JsonParser` so brace/bracket balancing and string-escaping are
 /// single-homed, not re-implemented here.
 pub fn parse_color_groups_array(
     bytes: &[u8],
 ) -> Result<(Vec<ColorGroup>, usize), ColorGroupParseError> {
     let mut p = JsonParser::new(bytes);
-    let v = p.parse_value().map_err(map_filter_err)?;
+    let v = p.parse_value().map_err(map_reader_err)?;
     let arr = match v {
         JsonValue::Array(a) => a,
         _ => return Err(ColorGroupParseError::WrongType),

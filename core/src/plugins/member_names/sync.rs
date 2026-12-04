@@ -1,55 +1,49 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! The sync-facing surface of the member-names family: the group-tier keyspace
-//! resolver, the family's 16-byte sync discriminator, and the decryption-free
-//! reader the orchestrator's phase uses.
+//! resolver, the family's 16-byte sync discriminator, and the decryption-free reader
+//! the orchestrator's phase uses.
 //!
 //! **Why this module is UNGATED (it compiles for `wasm32`) while [`super::commands`]
 //! is not.** `plugins::sync::orchestrator` is target-independent by design: the
-//! browser client reuses the engine and brings its own transport
-//! (`sync/mod.rs`), so a call from there into a `#[cfg(not(target_arch = "wasm32"))]`
-//! item breaks the wasm build with an `E0433` naming a path that is correctly gated
-//! out, while every native gate stays green (`core/AGENTS.md`). So nothing here
-//! touches a session, a host or the person plane: `protocol`, `VaultIo`, the store,
-//! and `vault.meta` as bytes.
+//! browser client reuses the engine and brings its own transport (`sync/mod.rs`), so
+//! a call from there into a `#[cfg(not(target_arch = "wasm32"))]` item breaks the
+//! wasm build with an `E0433` naming a path that is correctly gated out, while every
+//! native gate stays green (`core/AGENTS.md`). So nothing here touches a session, a
+//! host or the person plane: `protocol`, `VaultIo`, the store, and `vault.meta` as
+//! bytes.
 //!
 //! **Why the resolver is here rather than in either caller.** The command layer and
 //! the sync engine must derive the SAME key from the SAME read. Keeping a copy in
 //! each is the drift that let the themes phase derive v0.1 on a migrated vault while
 //! its command layer went version-aware, so a theme edit stopped being published
 //! with no error anywhere (myne-md/myne#436). One resolver, two callers.
+//!
+//! **Each function below is a NAME plus a ROLE** over [`crate::plugins::group_tier`].
 
 use super::error::MemberNamesError;
-use super::store::MemberNamesKey;
+use crate::plugins::group_tier::{
+    derive_group_tier, read_verified_bytes, resolve_group_tier, sync_id_for_group, GroupTierError,
+};
 use crate::vault_io::VaultIo;
 use protocol::aead::AEAD_KEY_LEN;
-use protocol::{GroupKey, GroupRole};
+use protocol::GroupRole;
 use std::path::Path;
-use zeroize::Zeroizing;
 
 /// The derived key and the two bindings a seal needs, resolved from a group-held
-/// session and `vault.meta`.
+/// session and `vault.meta` — [`crate::plugins::group_tier::ResolvedGroupTier`],
+/// under this family's name.
 ///
 /// The KEK is a GROUP-tier role because every member reads every name and only
 /// members read any. The epoch rides the AAD, so a blob sealed in a retired epoch
 /// fails the AEAD rather than being read under a key that no longer applies.
-pub struct ResolvedNames {
-    /// `derive_group_subkey_v0_2(group_key, GroupRole::MemberNamesKey)`.
-    pub key: Zeroizing<[u8; AEAD_KEY_LEN]>,
-    /// The vault's `account_number_hash`, from `vault.meta`.
-    pub account_number_hash: [u8; 16],
-    /// The vault's live group-key epoch.
-    pub group_key_epoch: u64,
-}
+pub type ResolvedNames = crate::plugins::group_tier::ResolvedGroupTier;
 
-impl ResolvedNames {
-    /// The borrow the store's entry points take.
-    pub fn borrow(&self) -> MemberNamesKey<'_> {
-        MemberNamesKey {
-            key: &self.key,
-            account_number_hash: &self.account_number_hash,
-            group_key_epoch: self.group_key_epoch,
-        }
+/// The handshake's failure surface, in this family's vocabulary.
+fn tier_error(e: GroupTierError) -> MemberNamesError {
+    match e {
+        GroupTierError::Io(io_error_kind) => MemberNamesError::Io { io_error_kind },
+        GroupTierError::NotASharedVault => MemberNamesError::NotASharedVault,
     }
 }
 
@@ -57,57 +51,49 @@ impl ResolvedNames {
 /// and the account hash.
 ///
 /// This is the ONE place the derivation lives, and the split is deliberate: a caller
-/// that has just parsed `vault.meta` for another purpose (the roster command parses it
-/// for the roster itself) must not read the file a second time, because the two reads
-/// could observe different bytes. `resolve_names_from_group_key` is the reader that
-/// parses it when the caller does not have the pair yet.
+/// that has just parsed `vault.meta` for another purpose (the roster command parses
+/// it for the roster itself) must not read the file a second time, because the two
+/// reads could observe different bytes. [`resolve_names_from_group_key`] is the
+/// reader that parses it when the caller does not have the pair yet.
 pub fn names_key_for_group(
     group_key: &[u8; AEAD_KEY_LEN],
     account_number_hash: [u8; 16],
     group_key_epoch: u64,
 ) -> ResolvedNames {
-    let key =
-        protocol::derive_group_subkey_v0_2(&GroupKey::new(*group_key), GroupRole::MemberNamesKey);
-    ResolvedNames {
-        key,
+    derive_group_tier(
+        group_key,
         account_number_hash,
         group_key_epoch,
-    }
+        GroupRole::MemberNamesKey,
+    )
 }
 
 /// Resolve the family's keyspace from the raw group key and `vault.meta`. The meta
 /// is read ONCE, so the account hash and the epoch cannot come from two different
 /// files.
 ///
-/// A `vault.meta` with no B2B tail is [`MemberNamesError::NotASharedVault`]: this family
-/// does not exist in a pre-B2B vault, where there is no `group_key` a member could read a
-/// member-writable name with. A caller holding only the owner root answers that before it
-/// gets here.
+/// A `vault.meta` with no B2B tail is [`MemberNamesError::NotASharedVault`]: this
+/// family does not exist in a pre-B2B vault, where there is no `group_key` a member
+/// could read a member-writable name with. A caller holding only the owner root
+/// answers that before it gets here.
 ///
-/// **Both tail generations are read, through `parse_b2b_tail_any`.** The question this
-/// function asks is "does this frame carry the group tail", and `NTV7` carries `NTV6`'s
-/// tail byte for byte (`PersonWrappedVaultMeta::as_ntv6_tail`), so parsing only `NTV6`
-/// answered `NotASharedVault` for a vault that has the tier this family is sealed under.
-/// The 16 bytes the AAD binds are offset 6 of the base either way: an account-number hash
-/// on a migrated vault and the vault's namespace id on a born-`NTV7` one, which is why the
-/// field is read as "the vault's 16-byte binding" rather than assumed to be an account
-/// number.
+/// **Both tail generations are read.** The question this function asks is "does this
+/// frame carry the group tail", and `NTV7` carries `NTV6`'s tail byte for byte
+/// (`PersonWrappedVaultMeta::as_ntv6_tail`), so parsing only `NTV6` answered
+/// `NotASharedVault` for a vault that has the tier this family is sealed under. The
+/// 16 bytes the AAD binds are offset 6 of the base either way: an account-number
+/// hash on a migrated vault and the vault's namespace id on a born-`NTV7` one, which
+/// is why the field is read as "the vault's 16-byte binding" rather than assumed to
+/// be an account number.
 pub async fn resolve_names_from_group_key(
     io: &dyn VaultIo,
     group_key: &[u8; AEAD_KEY_LEN],
     vault_dir: &Path,
 ) -> Result<ResolvedNames, MemberNamesError> {
-    let bytes = io
-        .read(&vault_dir.join("vault.meta"))
+    let (resolved, _meta) = resolve_group_tier(io, group_key, vault_dir, GroupRole::MemberNamesKey)
         .await
-        .map_err(|io_error_kind| MemberNamesError::Io { io_error_kind })?;
-    let b2b =
-        protocol::parse_b2b_tail_any(&bytes).map_err(|_| MemberNamesError::NotASharedVault)?;
-    Ok(names_key_for_group(
-        group_key,
-        b2b.base.account_number_hash,
-        b2b.group_key_epoch,
-    ))
+        .map_err(tier_error)?;
+    Ok(resolved)
 }
 
 /// The family's reserved 16-byte sync-plane blob-id:
@@ -137,13 +123,7 @@ pub async fn resolve_names_from_group_key(
 /// a truncated KEY derivation would instead leak key material to the sync plane
 /// (`shared_sync_id`'s own rule).
 pub fn names_sync_id(group_key: &[u8; AEAD_KEY_LEN]) -> [u8; 16] {
-    let sub = protocol::derive_group_subkey_v0_2(
-        &GroupKey::new(*group_key),
-        GroupRole::MemberNamesSyncId,
-    );
-    let mut id = [0u8; 16];
-    id.copy_from_slice(&sub[..16]);
-    id
+    sync_id_for_group(group_key, GroupRole::MemberNamesSyncId)
 }
 
 /// The newest LOCAL copy of the store that DECODES, raw bytes. `None` when the file
@@ -151,19 +131,15 @@ pub fn names_sync_id(group_key: &[u8; AEAD_KEY_LEN]) -> [u8; 16] {
 ///
 /// "That decodes", not "the newest that parses a header": on the web container a torn
 /// slot can carry a valid header over a torn payload, and handing those bytes to the
-/// push would publish an empty name store to every peer (myne#301, the shape that wiped
-/// `vault.themes`). The sync phase is the one caller; the store's own read additionally
-/// sweeps the superseded slots once a survivor is proven.
+/// push would publish an empty name store to every peer (myne#301, the shape that
+/// wiped `vault.themes`). The sync phase is the one caller; the store's own read
+/// additionally sweeps the superseded slots once a survivor is proven.
 pub async fn read_verified_names_bytes(
     io: &dyn VaultIo,
     vault_dir: &Path,
-    key: &MemberNamesKey<'_>,
+    key: &super::store::MemberNamesKey<'_>,
 ) -> Option<Vec<u8>> {
-    let candidates = io
-        .read_candidates(&vault_dir.join(super::MEMBER_NAMES_FILE))
-        .await
-        .ok()?;
-    candidates.into_iter().find(|bytes| {
+    read_verified_bytes(io, vault_dir, super::MEMBER_NAMES_FILE, |bytes| {
         protocol::decode_member_names_blob(
             key.key,
             key.account_number_hash,
@@ -172,11 +148,13 @@ pub async fn read_verified_names_bytes(
         )
         .is_ok()
     })
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::GroupKey;
 
     const GROUP: [u8; AEAD_KEY_LEN] = [0x77; AEAD_KEY_LEN];
 

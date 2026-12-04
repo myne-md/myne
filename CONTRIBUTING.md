@@ -65,6 +65,17 @@ Damm-32 table check. Guards that need a private docs tree or a companion checkou
 `lefthook run local-guards`. [`scripts/repo-guards.md`](scripts/repo-guards.md)
 says what each one blocks and, more usefully, what it catches that no compiler would.
 
+## Who decides
+
+Myne is maintained by Ömer Duran ([@omerdduran](https://github.com/omerdduran)) and
+Furkan Ünsalan ([@furkanunsalan](https://github.com/furkanunsalan)).
+
+An ordinary change merges with one maintainer approval and a green CI run. A
+load-bearing change starts as an issue and needs both maintainers' approval before
+merge. Load-bearing means the protocol, the on-disk format, cryptography, sync
+semantics, the threat model, licensing, release or signing tooling, or anything
+that changes a security claim. A maintainer does not approve their own pull request.
+
 ## Writing the pull request
 
 The PR body is for the next developer. State what changed and why in two or three

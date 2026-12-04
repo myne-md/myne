@@ -111,7 +111,9 @@ pub mod vault_change_password;
 // `plugins::vault_creation::init()` call in `lib.rs` resolves through this.
 pub use myne_core::plugins::vault_creation;
 // Account record (the account/vault split, myne-md/myne#684): a thin re-export
-// wrapper over `myne_core::account`. All FOUR of desktop's commands; on Android
+// wrapper over `myne_core::account`. Desktop and mobile both register the one
+// command the core provides, `account_list`; this plugin's
+// `generate_handler![commands::account_list]` is the whole surface. On Android
 // the store holds nothing and vaults show standalone.
 pub mod account;
 pub mod vault_delete;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The compiled-in tool surface: twelve verbs, declared as data.
+//! The compiled-in tool surface: the verbs, declared as data (no count: it drifted).
 //!
 //! **This file is the list, and it is the ONLY file a guard reads to answer
 //! "what can an MCP connection do?"** `scripts/check-mcp-tool-surface.mjs` parses
