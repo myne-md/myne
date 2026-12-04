@@ -47,7 +47,7 @@
     "core/src/plugins/attachments/commands/commands_tests.rs": 372,
     "core/src/plugins/attachments/commands/crud.rs": 102,
     "core/src/plugins/attachments/commands/import.rs": 433,
-    "core/src/plugins/attachments/commands/mod.rs": 193,
+    "core/src/plugins/attachments/commands/mod.rs": 199,
     "core/src/plugins/attachments/commands/read.rs": 127,
     "core/src/plugins/attachments/compress.rs": 332,
     "core/src/plugins/attachments/decode.rs": 72,
