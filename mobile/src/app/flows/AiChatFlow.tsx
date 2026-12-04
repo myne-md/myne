@@ -732,7 +732,10 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
         // disclose nothing at all while having paid for every round-trip.
         (progress) => void reportRunProgress(progress, epoch),
       );
-      settleStep(result, epoch);
+      // `settleStep` returns false when the epoch moved: the chat was left, a
+      // new conversation started, or the vault locked. Its result must not reach
+      // THIS transcript, which is no longer the one on screen.
+      if (!settleStep(result, epoch)) return;
       // A run that stopped to ask for scope has not answered yet: the same run
       // continues after approval. Persisting here would mark it as already
       // drawn (`persistedRunId`), and the approved leg's answer would never
@@ -754,6 +757,9 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
         setAsked(null);
       }
     } catch (e) {
+      // A New chat, a vault lock or a deletion bumped the epoch while this send
+      // was in flight: the refusal belongs to a conversation that is gone.
+      if (epoch !== currentRunEpoch()) return;
       // **The cause, named, rather than one sentence for everything.** The gate
       // refuses in four distinct ways and the network fails in several more,
       // and each has a different fix in a different place. Collapsed, the user
@@ -1274,6 +1280,10 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
             )
               .then(async (result) => {
                 if (!settleStep(result, epoch)) return;
+                // The loop may ask to widen again after a grant. The run is
+                // still paused, so the question stays held and nothing is
+                // written until a leg actually settles.
+                if (result.end.kind === "awaitingScope") return;
                 const task = scopePauseTaskRef.current;
                 scopePauseTaskRef.current = null;
                 await persistPair([
@@ -1305,7 +1315,27 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           // Declining ENDS the run rather than continuing it narrower. The
           // model asked because it could not finish inside what it had, so
           // "carry on without it" is a promise neither client can keep.
-          onDecline={() => void agentCancel(runId)}
+          onDecline={() => {
+            const task = scopePauseTaskRef.current;
+            scopePauseTaskRef.current = null;
+            void agentCancel(runId);
+            // Declining ENDS the run, so the held question is never answered.
+            // It still happened: persist it with the sentence the loop stopped
+            // on rather than letting it vanish from history.
+            if (task !== null) {
+              void persistPair([
+                { id: newTurnId(), kind: "text", role: "user", text: task },
+                {
+                  id: newTurnId(),
+                  kind: "agent",
+                  role: "assistant",
+                  text: t("agent.progress.legFailed"),
+                  error: true,
+                },
+              ]);
+              setAsked(null);
+            }
+          }}
         />
       )}
       {sheetOpen ? (
