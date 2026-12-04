@@ -30,11 +30,11 @@
 // owner looking at their own calendar, so it asks for the whole window, the same way
 // the desktop pane does.
 
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { parseCivilDate, weekdayOf } from "@myne/dialect-civil-date";
+import { parseCivilDate } from "@myne/dialect-civil-date";
 import { DEFAULT_DISPLAY, isSupportedTimeZone, todayIn } from "@myne/editor/host/lib/datetimeFormat";
-import { Button, Segmented, Sheet, Spinner, TextField } from "../../components";
+import { Button, Icon, Sheet, SheetHeader, Spinner, TextField } from "../../components";
 import { vaultIndicesCalendarRange } from "../../lib/calendar";
 import {
   dayCells,
@@ -57,14 +57,16 @@ import { visibleRows } from "@myne/calendar-visibility";
 import { EventWriteRefused, applyEventMove, type EventSpan } from "@myne/calendar-drag-write";
 import type { CivilDate } from "@myne/dialect-civil-date";
 import type { CalendarRow } from "@myne/vault-indices";
-import { monthLabel } from "@myne/calendar-format";
 import { tappable } from "../a11y/tappable";
 import { EventComposerSheet } from "./EventComposerSheet";
+import { ActionRow } from "./editor/sheets/ActionRow";
 import { skipOccurrence } from "@myne/calendar-skip";
 import { overrideOccurrence } from "@myne/calendar-override";
 import { noteRead, noteUpdate } from "../../lib/notes";
 import { axisDeviceClocks, deviceZone } from "@myne/time-zones";
 import { usePrefs } from "../../lib/use-prefs";
+import { isRegularSizeClass, useSizeClass } from "../../formfactor/SizeClassContext";
+import { isRtl } from "../../lib/util";
 
 type ViewName = "month" | "week" | "day";
 
@@ -110,9 +112,141 @@ function shortWeekdays(locale: string): string[] {
 function weekdayHeader(date: string, locale: string): string {
   const civil = parseCivilDate(date);
   if (civil === null) return "";
-  const index = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].indexOf(weekdayOf(civil));
-  if (index < 0) return "";
-  return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(new Date(2024, 0, 1 + index));
+  // Not a `WEEKDAYS` lookup: that list spells whole names ("thursday"), so a
+  // three-letter index never matched and the week drew bare numbers.
+  return weekdayShort(civil, locale);
+}
+
+/** The one-row header's controls (owner, 2026-12-04: the header carried 20pt
+ *  gutters and 52pt buttons for four items). */
+const PAGER_STYLE: CSSProperties = {
+  // `--m-touch` (44), not `--target-min` (WCAG's 24px floor): at 24 the pagers read
+  // as text with hairlines.
+  width: 32,
+  height: "var(--m-touch)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  border: "none",
+  background: "transparent",
+  color: "var(--accent)",
+  fontSize: 22,
+  lineHeight: 1,
+  cursor: "pointer",
+  padding: 0,
+  flexShrink: 0,
+};
+
+/** Today's date in a squircle: the shape says "a day", the number says which. */
+const TODAY_STYLE: CSSProperties = {
+  // A SQUIRCLE, 40x40 with a 12pt radius.
+  width: 40,
+  height: 40,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  border: "none",
+  borderRadius: 12,
+  background: "var(--accent-soft)",
+  color: "var(--accent)",
+  fontSize: 17,
+  fontWeight: 700,
+  cursor: "pointer",
+  flexShrink: 0,
+  fontVariantNumeric: "tabular-nums",
+};
+
+/**
+ * The page title: the day on the day view, the month on week and month, and the
+ * year only when it is not the current one.
+ */
+function headingLabel(anchor: CivilDate, view: ViewName, locale: string, today: CivilDate): string {
+  const year = anchor.year === today.year ? "" : ` ${anchor.year}`;
+  if (view === "day") {
+    // Two lines on the day view (owner, 2026-12-04): the day itself is the page
+    // title and the month is context under it, so "Thu 10" carries the weight and
+    // "December" is the small line — one long run at 32pt made the date a
+    // sentence that had to shrink to fit beside four controls.
+    return `${weekdayShort(anchor, locale)} ${anchor.day}`;
+  }
+  const month = new Intl.DateTimeFormat(locale, { month: "long" }).format(
+    new Date(anchor.year, anchor.month - 1, 1),
+  );
+  return `${month}${year}`;
+}
+
+/** The day view's second line: the month, and the year only when it is not this one. */
+function subheadingLabel(anchor: CivilDate, locale: string, today: CivilDate): string {
+  const month = new Intl.DateTimeFormat(locale, { month: "long" }).format(
+    new Date(anchor.year, anchor.month - 1, 1),
+  );
+  return anchor.year === today.year ? month : `${month} ${anchor.year}`;
+}
+
+/** A weekday's short name, in the reader's locale. */
+function weekdayShort(date: CivilDate, locale: string): string {
+  // `Date.UTC` keeps the calendar arithmetic civil, the same way `weekdayOf` does:
+  // no local instant, so no DST edge can move the day.
+  return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(
+    new Date(Date.UTC(date.year, date.month - 1, date.day)),
+  );
+}
+
+/**
+ * Shrink the title until it fits rather than ellipsising it: a 390pt phone cannot
+ * hold "September 2027" at 32pt beside two pagers, a dropdown and the today chip,
+ * and "Septembe…" reads as broken. Measured, not guessed — `scrollWidth` against
+ * `clientWidth`, two points at a time, down to the floor.
+ */
+/** How long after a swipe its own press stays that swipe, so the create form does not
+ *  open behind a page turn. */
+const SWIPE_TAP_WINDOW_MS = 500;
+
+/** True when a press at `now` belongs to a swipe that fired at `firedAt`. */
+export function belongsToSwipe(firedAt: number, now: number): boolean {
+  return now - firedAt < SWIPE_TAP_WINDOW_MS;
+}
+
+const TITLE_MAX_PX = 32;
+const TITLE_MIN_PX = 20;
+
+function useFitTitle(text: string) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null) return;
+    const fit = () => {
+      let size = TITLE_MAX_PX;
+      el.style.fontSize = `${size}px`;
+      while (el.scrollWidth > el.clientWidth && size > TITLE_MIN_PX) {
+        size -= 2;
+        el.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [text]);
+  return ref;
+}
+
+/** A pager, not `<Button>`: a chevron in a 32pt column, with no label to pad for. */
+function PagerButton({
+  label,
+  testId,
+  glyph,
+  onClick,
+}: {
+  label: string;
+  testId: string;
+  glyph: string;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" aria-label={label} data-testid={testId} onClick={onClick} {...tappable} style={PAGER_STYLE}>
+      {glyph}
+    </button>
+  );
 }
 
 /** Where a create gesture or a tap opened the composer. */
@@ -129,12 +263,27 @@ export function CalendarSurface({
   const { t, i18n } = useTranslation();
   // Which layout this surface is drawn in decides whether it is an overlay or a
   // column; see the root's style comment.
+  const { sizeClass } = useSizeClass();
+  /** One 20pt gutter and one maximum width, so the title and the grid share a box. */
+  const isRegular = isRegularSizeClass(sizeClass);
   const [view, setView] = useState<ViewName>("month");
   const [anchor, setAnchor] = useState<CivilDate>(() => todayCivil(null));
   const [selected, setSelected] = useState<string | null>(null);
   const [rows, setRows] = useState<readonly CalendarRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [composing, setComposing] = useState<ComposeSeed | null>(null);
+  /** The one-row header's view dropdown (Month / Week / Day). */
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  /** How tall an hour draws: a phone fits 24 of them in about 430pt, so pinching out
+   *  gives the hours room and pinching in puts the whole day back on one screen. */
+  const [hourScale, setHourScale] = useState(1);
+  /** The touch a drag is being measured from, and whether it already moved a period. */
+  const swipeRef = useRef<{ x: number; y: number; fired: boolean } | null>(null);
+  /** The two-finger spread a pinch is being measured from. */
+  const pinchRef = useRef<{ spread: number; scale: number } | null>(null);
+  /** When the last swipe moved the period, so the press it also started is not
+   *  read as a tap. */
+  const swipeFiredAt = useRef(0);
 
   const [editing, setEditing] = useState<CalendarRow | null>(null);
   const [writeFailed, setWriteFailed] = useState(false);
@@ -150,6 +299,10 @@ export function CalendarSurface({
   // colour each one draws in. `usePrefs` is the phone's reader over the one prefs
   // command, so this is a read of the vault's own settings and not a copy of them.
   const { prefs } = usePrefs();
+  /** The month heading, with the year only off the current year. */
+  const today = todayCivil(prefs.timezone ?? null);
+  const monthHeading = headingLabel(anchor, view, i18n.language, today);
+  const headingRef = useFitTitle(monthHeading);
   const calendarSettings = prefs.calendar_settings ?? {};
 
   // The pref resolves after the first render: move the anchor once, and only while it
@@ -255,17 +408,24 @@ export function CalendarSurface({
   const beginCreate = (event: React.PointerEvent<HTMLDivElement>, date: string) => {
     if (event.button !== 0 || event.target !== event.currentTarget) return;
     if ((event.target as HTMLElement).dataset.hour === undefined) return;
+    // Without this the finger that paged the week left the create form behind it.
+    const swiped = () => belongsToSwipe(swipeFiredAt.current, Date.now());
     // A drag draws a range and opens the form in it; a TAP opens the form at that
     // hour, because a phone has no second gesture for "create here".
     beginCreateGesture(event, {
       date,
-      onRange: (from, to) => setCreating({ date, from, to }),
+      onRange: (from, to) => {
+        if (swiped()) return;
+        setCreating({ date, from, to });
+      },
       onDrawn: (from, to) => {
         setCreating(null);
+        if (swiped()) return;
         setComposing({ date, startTime: clockOf(from), endTime: clockOf(to) });
       },
       onTap: (minute) => {
         setCreating(null);
+        if (swiped()) return;
         setComposing({ date, startTime: clockOf(minute) });
       },
     });
@@ -345,8 +505,64 @@ export function CalendarSurface({
   // nothing (owner, 2026-11-28: the calendar blanked in the harness).
   const shown = rows == null ? null : visibleRows(calendarSettings, rows);
   /** Whether one of this surface's sheets is up: they are modals, the bar is not. */
+  /**
+   * **A horizontal swipe moves the period, a pinch resizes the hour grid.** Touch
+   * events, not pointer events: the create-drag, the block move and the resize grip
+   * are pointer gestures on this same surface, so a second pointer stream would
+   * cancel them. A touch starting on a block, a chip or inside a modal is left
+   * alone — those own their drag.
+   */
+  const swipeStart = (event: React.TouchEvent) => {
+    pinchRef.current = null;
+    if (event.touches.length === 2) {
+      const [a, b] = [event.touches[0], event.touches[1]];
+      pinchRef.current = { spread: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), scale: hourScale };
+      swipeRef.current = null;
+      return;
+    }
+    swipeRef.current = null;
+    if (event.touches.length !== 1) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest(".myne-calendar__block, .myne-calendar__chip, .myne-calendar__ghost, [data-overlay='modal']") != null) return;
+    swipeRef.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, fired: false };
+  };
+
+  const swipeMove = (event: React.TouchEvent) => {
+    if (event.touches.length === 2) {
+      const pinch = pinchRef.current;
+      if (pinch === null || view === "month") return;
+      const [a, b] = [event.touches[0], event.touches[1]];
+      const spread = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const next = Math.min(1.8, Math.max(0.6, (pinch.scale * spread) / Math.max(pinch.spread, 1)));
+      setHourScale(Math.round(next * 20) / 20);
+      return;
+    }
+    const swipe = swipeRef.current;
+    if (swipe === null || swipe.fired || event.touches.length !== 1) return;
+    const dx = event.touches[0].clientX - swipe.x;
+    const dy = event.touches[0].clientY - swipe.y;
+    // Mostly horizontal, and far enough not to be the start of a create-drag.
+    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    swipe.fired = true;
+    swipeFiredAt.current = Date.now();
+    // Rightwards goes back, except in a right-to-left locale.
+    const step = (dx < 0) !== isRtl() ? 1 : -1;
+    setAnchor((current: CivilDate) => shiftAnchor(view, current, step));
+  };
+
+  const swipeEnd = (event: React.TouchEvent) => {
+    if (event.touches.length === 0) {
+      swipeRef.current = null;
+      pinchRef.current = null;
+    }
+  };
+
   const sheetOpen =
-    composing !== null || editing !== null || occurrenceActions !== null || retiming !== null;
+    composing !== null ||
+    editing !== null ||
+    occurrenceActions !== null ||
+    retiming !== null ||
+    viewMenuOpen;
   const cells = shown === null ? [] : view === "week" ? weekRow(anchor, shown) : dayCells(anchor, shown);
 
 
@@ -424,16 +640,31 @@ export function CalendarSurface({
     // the device's time sits under it, and both are null when the zones agree.
     const deviceClocks = axisDeviceClocks(cells[0]?.date ?? anchor, prefs.timezone ?? "", deviceZone());
     return (
-      <div className="myne-calendar__timegrid" style={{ flex: "1 1 auto", minHeight: 0 }}>
-        <div className="myne-calendar__days" style={gridStyle}>
-          <span aria-hidden="true" />
-          {cells.map((cell) => (
-            <div key={cell.date} className="myne-calendar__dayhead" data-testid={`calendar.dayhead.${cell.date}`}>
-              <span style={{ fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>{weekdayHeader(cell.date, i18n.language)}</span>{" "}
-              <span style={{ fontSize: "var(--text-sm)" }}>{cell.date.slice(8, 10).replace(/^0/, "")}</span>
-            </div>
-          ))}
-        </div>
+      <div
+        className="myne-calendar__timegrid"
+        // `zoom`, so the hour rows and their labels scale together.
+        style={{ flex: "1 1 auto", minHeight: 0, zoom: view === "month" ? undefined : hourScale }}
+        data-testid="calendar.timegrid"
+      >
+        {/* The day view has one column and its title names the date, so it draws no
+            day-head strip: a lone "9" there attached to nothing. */}
+        {view !== "day" && (
+          <div className="myne-calendar__days" style={gridStyle}>
+            <span aria-hidden="true" />
+            {cells.map((cell) => (
+              // The abbreviated weekday over its date, as the month strip reads.
+              <div
+                key={cell.date}
+                className="myne-calendar__dayhead"
+                data-testid={`calendar.dayhead.${cell.date}`}
+                style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.2 }}
+              >
+                <span style={{ fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>{weekdayHeader(cell.date, i18n.language)}</span>
+                <span style={{ fontSize: "var(--text-sm)" }}>{cell.date.slice(8, 10).replace(/^0/, "")}</span>
+              </div>
+            ))}
+          </div>
+        )}
         {band && (
           <div className="myne-calendar__allday" style={gridStyle} data-testid="calendar.allday">
             <span className="myne-calendar__hourlabel">{t("calendar.allDay")}</span>
@@ -489,105 +720,146 @@ export function CalendarSurface({
   return (
     <div
       style={{
-        // **An overlay on a phone, a column on a tablet.** On the compact layout the
-        // calendar draws OVER the list and the editor and stops above the tab bar,
-        // because the bar is the only way back. On the regular classes there is a
-        // rail and no bar, and an absolutely positioned surface painted over the
-        // rail: the iPad showed a calendar with no navigation (owner, 2026-11-28).
-        // In the page's own flow, not an overlay: the AppHeader above it stays
-        // visible (owner, 2026-11-29 wants the vault row to remain), and the screen
-        // no longer opens with a band of dead space and then jumps up as the layout
-        // settles. While one of its sheets is open the surface covers the whole
-        // screen instead, one level above the tab bar, so the sheet opens from the
-        // very bottom edge rather than floating above the bar.
-        ...(sheetOpen
+        // **An overlay on a phone, a column on a tablet**: compact draws over the
+        // list and stops above the tab bar; regular sits beside the rail.
+        // The fixed overlay is a PHONE rule: there the sheet has to clear the tab
+        // bar. On the regular classes it only threw the rail away.
+        ...(sheetOpen && !isRegular
           ? { position: "fixed" as const, top: 0, left: 0, right: 0, bottom: 0, zIndex: "calc(var(--z-dropdown) + 2)" as unknown as number }
           : { position: "relative" as const, flex: "1 1 auto", minWidth: 0, minHeight: 0 }),
+        ...(isRegular ? { paddingInline: 20, maxWidth: 980, width: "100%", marginInline: "auto" } : {}),
         display: "flex",
         flexDirection: "column",
         background: "var(--bg-1)",
       }}
       data-testid="calendar.surface"
+      onTouchStart={swipeStart}
+      onTouchMove={swipeMove}
+      onTouchEnd={swipeEnd}
+      onTouchCancel={swipeEnd}
     >
-      {/* Two rows, because one row was four jobs wide (owner, 2026-11-10).
-          It carried paging, the month, Today, a create button and the way out on a
-          390px line, so the month — the thing the screen is named after — was the
-          one that gave way and rendered as "N". Now the month gets a row to itself, and
-          the three controls that act sit on the row below beside the view switch.
-          The "+" is gone: tapping a day cell or an hour already opens the composer,
-          and a button that duplicates the surface's main gesture is the one that
-          makes the header look crowded. */}
+      {/* ONE row (owner, 2026-12-04): `‹ › December  [Month ▾]  [4]`.
+          Two rows cost a third of the phone's height for four controls that fit
+          on one line, and the arrows now sit BESIDE the month name instead of
+          flanking it, so the title reads as one object rather than as a title
+          squeezed between two chevrons. The year appears only when the month is
+          not in the current year: repeating "2026" eleven months out of twelve
+          is chrome that says nothing.
+          Today is a squircle carrying the date, which answers "which day is this
+          view anchored on" without a word. */}
       <div
         style={{
           flex: "none",
           display: "flex",
           alignItems: "center",
-          gap: "var(--space-1)",
-          // Two rows, not three: the Done button is gone (the tab bar and the rail
-          // are the way out, and a control that only repeats them costs a row), and
-          // Today moved up beside the pager, so the surface keeps its month and its
-          // view switch and nothing else (owner, 2026-11-29).
+          gap: 2,
           paddingTop: pageTop,
-          paddingInline: 20,
+          // Phone: 8, a third of the old 20pt gutter. Regular: 0, because the
+          // surface itself carries the 20pt frame.
+          paddingInline: isRegular ? 0 : 8,
+          // The 12pt every other page leaves under its title row.
+          paddingBottom: 12,
         }}
       >
-        <Button
-          variant="ghost"
-          full={false}
-          {...tappable}
-          aria-label={t("calendar.prev")}
-          data-testid="calendar.prev"
-          onClick={() => setAnchor((current: CivilDate) => shiftAnchor(view, current, -1))}
-        >
-          ‹
-        </Button>
+        {/* Title first, pagers after it (owner, 2026-12-04: "december ve < >
+            kısımlarının yerini switchle"). The month now starts on the page's
+            own left gutter, exactly where every other destination puts its title,
+            and the two arrows sit beside it as the controls they are. */}
         <span
-          // Centred between the paging arrows, and the only thing in this row
-          // allowed to shrink.
           style={{
-            textAlign: "center",
-            flex: "1 1 auto",
+            // `0 1 auto`: the title takes the width its text needs, so the pagers
+            // sit beside it instead of being pushed to the far end.
+            flex: "0 1 auto",
             minWidth: 0,
             overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-            fontSize: "var(--text-md)",
-            fontWeight: "var(--weight-semibold, 600)" as unknown as number,
+            marginInlineEnd: 2,
+            display: "flex",
+            flexDirection: view === "day" ? "column" : "row",
+            alignItems: view === "day" ? "flex-start" : "baseline",
           }}
-          data-testid="calendar.heading"
         >
-          {monthLabel(anchor, i18n.language)}
+          <span
+            ref={headingRef}
+            style={{
+              minWidth: 0,
+              overflow: "hidden",
+              whiteSpace: "nowrap",
+              // The page-title size every destination draws.
+              fontSize: 32,
+              fontWeight: 700,
+              letterSpacing: "-0.025em",
+              lineHeight: view === "day" ? 1.05 : undefined,
+              color: "var(--fg-display)",
+            }}
+            data-testid="calendar.heading"
+          >
+            {monthHeading}
+          </span>
+          {view === "day" && (
+            // The month is context under the day that is the page's title.
+            <span
+              style={{ fontSize: 15, fontWeight: 600, color: "var(--fg-3)", whiteSpace: "nowrap", marginTop: 1 }}
+              data-testid="calendar.subheading"
+            >
+              {subheadingLabel(anchor, i18n.language, today)}
+            </span>
+          )}
         </span>
-        <Button
-          variant="ghost"
-          full={false}
-          {...tappable}
-          aria-label={t("calendar.next")}
-          data-testid="calendar.next"
-          onClick={() => setAnchor((current: CivilDate) => shiftAnchor(view, current, 1))}
-        >
-          ›
-        </Button>
+        <PagerButton label={t("calendar.prev")} testId="calendar.prev" glyph="‹" onClick={() => setAnchor((current: CivilDate) => shiftAnchor(view, current, -1))} />
+        <PagerButton label={t("calendar.next")} testId="calendar.next" glyph="›" onClick={() => setAnchor((current: CivilDate) => shiftAnchor(view, current, 1))} />
         <span style={{ flex: "1 1 auto" }} />
-        <Button variant="ghost" full={false} {...tappable} data-testid="calendar.today" onClick={() => setAnchor(todayCivil(prefs.timezone ?? null))}>
-          {t("common.today")}
+        {/* The app's OWN secondary button, because the first cut of this was a
+            hand-rolled bordered box that matched nothing else on the screen
+            (owner, 2026-12-04). */}
+        <Button
+          variant="secondary"
+          full={false}
+          onClick={() => setViewMenuOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={viewMenuOpen}
+          data-testid="calendar.view-menu"
+          style={{ minHeight: 40, height: 40, padding: "0 8px", gap: 2, fontSize: 14 }}
+        >
+          {t(`calendar.view.${view}`)}
+          <Icon name="chevron-down" size={14} color="var(--fg-3)" />
         </Button>
+        {/* A date chip, not `<Button>`: a day number in a squircle no variant draws. */}
+        <button
+          type="button"
+          onClick={() => setAnchor(todayCivil(prefs.timezone ?? null))}
+          aria-label={t("common.today")}
+          data-testid="calendar.today"
+          // Two different controls, so 8pt apart and not the row's 2pt gap.
+          style={{ ...TODAY_STYLE, marginInlineStart: 8 }}
+        >
+          {todayCivil(prefs.timezone ?? null).day}
+        </button>
       </div>
 
-      {/* The view switch on its own row, and the last row: squeezed beside Today and
-          Done it lost its last option at 402pt (owner, 2026-11-29). Month / Week / Day
-          are the desktop's three views with the desktop's semantics (week moves by
-          seven days, day by one) because `shiftAnchor` owns them. */}
-      <div style={{ flex: "none", padding: "0 20px var(--space-2)" }}>
-        <Segmented
-          ariaLabel={t("calendar.view")}
-          options={[t("calendar.view.month"), t("calendar.view.week"), t("calendar.view.day")]}
-          active={VIEWS.indexOf(view)}
-          onChange={(index) => setView(VIEWS[index] ?? "month")}
-          testIdPrefix="calendar.view"
-          optionValues={[...VIEWS]}
-        />
-      </div>
+      {viewMenuOpen && (
+        <Sheet onClose={() => setViewMenuOpen(false)} padded>
+          {/* 18pt, the same inset `ActionRow` gives the option rows below, so the
+              title and the options share one left edge (owner, 2026-12-04). */}
+          <SheetHeader
+            title={t("calendar.viewMenu")}
+            actionLabel={t("common.done")}
+            onAction={() => setViewMenuOpen(false)}
+            testId="calendar.view-done"
+          />
+          {VIEWS.map((name) => (
+            <ActionRow
+              key={name}
+              icon={name === "month" ? "columns-2" : name === "week" ? "file-text" : "clock"}
+              label={t(`calendar.view.${name}`)}
+              testId={`calendar.view-${name}`}
+              onClick={() => {
+                setView(name);
+                setViewMenuOpen(false);
+              }}
+            />
+          ))}
+        </Sheet>
+      )}
 
       {rows === null ? (
         <div style={{ flex: "1 1 auto", display: "grid", placeItems: "center" }} data-testid="calendar.loading">

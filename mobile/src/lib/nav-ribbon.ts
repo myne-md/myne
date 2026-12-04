@@ -1,7 +1,7 @@
 // Sidebar customization (owner, 2026-11-27: "iPad'de bu sidebar aynı bizim left
 // ribbon gibi customizable olması lazım").
 //
-// DEVICE-LOCAL, like the home tiles (`lib/home-tiles.ts`): which destinations a
+// DEVICE-LOCAL, like the AI onboarding flag: which destinations a
 // person keeps in their rail is a layout preference of THIS device's screen, not
 // a property of the vault, so it lives in `localStorage` and never enters the
 // synced prefs.

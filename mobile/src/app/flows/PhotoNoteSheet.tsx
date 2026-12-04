@@ -297,7 +297,8 @@ export function PhotoNoteSheet({
                 resize: "vertical",
                 boxSizing: "border-box",
                 fontFamily: "var(--font-sans)",
-                fontSize: "var(--text-base)",
+                // 16px floor: text control, see `styles/mobile.css` (iOS focus zoom).
+                fontSize: "var(--text-md)",
                 lineHeight: 1.55,
                 color: "var(--fg-1)",
                 background: "var(--bg-2)",

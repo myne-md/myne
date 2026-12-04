@@ -63,8 +63,8 @@ export function FolderActionsSheet({
             icon="trash"
             label={t("notes.list.deleteFolderConfirm")}
             onClick={onTrash}
-            danger
             groupTop
+            danger
             // myne-md/myne#613 gave this control its first testid, because
             // mobile's only automated lane could not reach it, which is how the
             // cache-derived removal shipped unnoticed. Both branches then named

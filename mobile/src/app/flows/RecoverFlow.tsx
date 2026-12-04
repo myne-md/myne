@@ -166,7 +166,8 @@ function EditablePassword({
         style={{
           ...inputReset,
           fontFamily: "var(--font-mono)",
-          fontSize: reveal ? 16 : 14,
+          // 16px floor, masked or not: see `styles/mobile.css` (iOS focus zoom).
+          fontSize: 16,
           letterSpacing: reveal ? "0" : "0.14em",
           color: "var(--fg-1)",
         }}

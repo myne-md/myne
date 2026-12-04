@@ -20,6 +20,7 @@ export {
 } from "./inputs";
 export { Banner, Toast, Spinner, BlockingOverlay } from "./feedback";
 export { Chip, AccountNumber, ACCOUNT_NUMBER_SPECIMEN, Fab, Sheet, SidePanel, useEnterTransition } from "./misc";
+export { SheetHeader } from "./SheetHeader";
 export { ThemeChiplet } from "./ThemeChiplet";
 export { SyncBanners, type SyncBannersProps } from "./SyncBanners";
 export { SnapshotFailedBanner } from "./SnapshotFailedBanner";
@@ -59,10 +60,6 @@ export { MemberUnlockBlock } from "./MemberUnlockBlock";
 // The per-provider consent screen (myne-md/myne#456). Its clauses come from
 // `@myne/copy` verbatim, so they are byte-identical to the desktop screen's.
 export { AiConsentScreen } from "./AiConsentScreen";
-// First-run AI onboarding twin (myne-md/myne#805). Mobile-native: the shared
-// desktop surface reads the desktop platform seam, so this recuts it.
-export {
-  AiOnboardingSheet,
-  readAiOnboardingSeen,
-  writeAiOnboardingSeen,
-} from "./AiOnboardingSheet";
+// The first-run AI explainer used to be a `Sheet` here (myne-md/myne#805). It
+// became step 0 of the AI panel inside Settings (2026-12-04) — one dialog, next
+// and back — so the component is gone rather than exported and unused.
