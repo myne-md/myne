@@ -8,7 +8,7 @@ Two artefacts live here and one lives above:
 | The fdroiddata build recipe | `mobile/fdroid/md.myne.mobile.yml` (draft) |
 | The same build, locally, one ABI at a time | `mobile/scripts/fdroid-build.sh` |
 | The store listing | `fastlane/metadata/android/en-US/` (repository root) |
-| The guard that holds the three together | `scripts/check-fdroid-metadata.mjs` (`pre-commit` + CI `fdroid-metadata`, unfiltered) |
+| The guard that holds the three together | `scripts/check-fdroid-metadata.mjs` (CI `guards`, unfiltered) |
 
 **The versionCode arithmetic is gated, not remembered.** F-Droid installs the
 highest versionCode a device can run, so the four APKs have to carry four

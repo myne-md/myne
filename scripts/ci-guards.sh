@@ -149,6 +149,7 @@ run node scripts/check-story-tree.mjs
 run node scripts/check-sync-timeout-drift.mjs
 run node scripts/check-target-size.mjs
 run node scripts/check-tooltip-convention.mjs
+run node scripts/check-web-capabilities.mjs
 run node scripts/gen-story-source-map.mjs --check
 
 run node scripts/check-guard-roster.mjs
