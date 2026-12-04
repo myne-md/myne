@@ -29,6 +29,7 @@ import {
   ROSTER,
   discover,
   normalize,
+  projectionCheckVerdict,
   seamAliases,
   stripComments,
 } from "../../scripts/check-twin-inventory.mjs";
@@ -825,6 +826,19 @@ describe("check-twin-inventory", () => {
     const { code } = run(args);
     expect(code).toBe(0);
     expect(readFileSync(target, "utf8")).toBe("sentinel\n");
+  });
+
+  it("--check skips in a checkout with no private projection, and gates when one exists", () => {
+    // The public tree has `docs/` and no `docs/dev/`, so comparing an absent
+    // file against the generated body fails every public run on a file no
+    // reader can see. That is why the shipped wiring ran CI WITHOUT `--check`
+    // and left the projection gated by nothing; the two halves of the fix are
+    // that absence SKIPS out loud, and that `ci-guards.sh` now passes the flag.
+    expect(projectionCheckVerdict({ present: false, injected: false })).toBe("skip");
+    expect(projectionCheckVerdict({ present: true, injected: false })).toBe("check");
+    // The `--roots` seam's target is a scratch tree the test populates itself,
+    // so an absent projection there is a real absence and must still fail.
+    expect(projectionCheckVerdict({ present: false, injected: true })).toBe("check");
   });
 
   it("--check fails when the projection is stale, and passes when it is fresh", () => {

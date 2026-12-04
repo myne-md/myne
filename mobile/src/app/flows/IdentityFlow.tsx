@@ -296,7 +296,7 @@ const OWNER_CODE_STYLE = {
   background: "var(--bg-1)",
   padding: "var(--space-3)",
   fontFamily: "var(--font-mono)",
-  fontSize: "var(--text-base)",
+  fontSize: "var(--text-md)",
   color: "var(--fg-1)",
 } as const;
 

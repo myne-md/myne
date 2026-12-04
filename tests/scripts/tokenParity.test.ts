@@ -132,6 +132,7 @@ describe("check-token-parity", () => {
       "--editor-font-family",
       "--editor-text-size",
       "--editor-line-spacing",
+      "--task-row-inset",
     ]);
   });
 

@@ -1,0 +1,222 @@
+name: ios-testflight
+
+# The signed iOS lane: builds an App Store IPA and uploads it to TestFlight for
+# the internal testers. This is the only workflow that signs iOS; the unsigned
+# simulator build it replaces lived in nightly-build.yml, whose run conclusion is
+# the downloads.myne.md publish gate. Signing, App Store Connect and Apple's
+# processing are all failure modes a nightly publisher must not inherit, so this
+# lane runs (and fails) on its own.
+#
+# Apple has required the iOS 26 SDK for every App Store Connect upload since
+# 2026-04-28, so the job runs on macos-26 (Xcode 26); the Xcode 16.4 image cannot
+# upload at all.
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload the IPA to TestFlight
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  # Identifiers, not secrets: both are recorded in the runbook. The issuer and
+  # the private key are repository secrets.
+  ASC_KEY_ID: MU82G3Z46F
+  APPLE_DEVELOPMENT_TEAM: D8UWYY2KY7
+
+jobs:
+  testflight:
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # xcodegen re-applies the committed iOS project spec; llvm-objcopy is the
+      # build-host tool ios-link.sh needs under Xcode 26/27's SwiftPM layout.
+      - name: Install XcodeGen and llvm
+        run: brew install xcodegen llvm
+      - uses: ./.github/actions/nightly-toolchain
+        with:
+          shared-key: nightly-ios
+          cache: "false"
+          targets: aarch64-apple-ios
+      - run: pnpm install --frozen-lockfile
+      # altool reads the key from Apple's default location, and asc.mjs reads the
+      # same file for the provisioning profiles and the processing poll. The
+      # secret is the base64 of the .p8, so the key never sits in the repo.
+      - name: Write the App Store Connect API key
+        env:
+          ASC_KEY_BASE64: ${{ secrets.APPSTORE_API_KEY_P8 }}
+          ASC_ISSUER: ${{ secrets.APPSTORE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          mkdir -p "$(dirname "$key")"
+          node -e 'process.stdout.write(Buffer.from(process.env.ASC_KEY_BASE64, "base64"))' > "$key"
+          chmod 600 "$key"
+          # Trailing whitespace in a pasted secret would otherwise ride into the
+          # JWT `iss` claim and into altool's argument.
+          issuer="$(printf '%s' "$ASC_ISSUER" | tr -d '\r\n')"
+          echo "ASC_ISSUER_ID=$issuer" >> "$GITHUB_ENV"
+      # One identity in a throwaway keychain, unlocked for the whole build. The
+      # WWDR intermediate is the trap the runbook records: without it
+      # `find-identity -v -p codesigning` reports 0 valid identities even though
+      # the certificate and its private key imported cleanly.
+      - name: Import the Apple Distribution identity
+        env:
+          CERT_BASE64: ${{ secrets.APPLE_DISTRIBUTION_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/myne-signing.keychain-db"
+          keychain_password="$(uuidgen)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          node -e 'process.stdout.write(Buffer.from(process.env.CERT_BASE64, "base64"))' > "$RUNNER_TEMP/distribution.p12"
+          security import "$RUNNER_TEMP/distribution.p12" -k "$keychain" -P "$CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: \
+            -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -s "$keychain"
+          for certificate in AppleWWDRCAG3 AppleRootCA-G3; do
+            curl -fsSLo "$RUNNER_TEMP/$certificate.cer" \
+              "https://www.apple.com/certificateauthority/$certificate.cer"
+            # The distribution p12 can already carry the intermediate (it did on
+            # the first real run: "1 identity imported. 2 certificates imported."
+            # followed by `The specified item already exists in the keychain`).
+            # A duplicate is the one failure this import may ignore; anything
+            # else still stops the lane.
+            if ! security import "$RUNNER_TEMP/$certificate.cer" -k "$keychain" \
+              2>"$RUNNER_TEMP/$certificate.err"; then
+              grep -q "already exists" "$RUNNER_TEMP/$certificate.err" || {
+                cat "$RUNNER_TEMP/$certificate.err"
+                exit 1
+              }
+            fi
+          done
+          security find-identity -v -p codesigning "$keychain"
+          security find-identity -v -p codesigning "$keychain" | grep -q "Apple Distribution" || {
+            echo "::error::no Apple Distribution identity after importing the certificate"
+            exit 1
+          }
+          # The serial picks the profiles that carry THIS certificate. It is read
+          # from the p12 rather than stored, so a rotated identity needs only the
+          # two secrets replaced.
+          serial="$(openssl pkcs12 -in "$RUNNER_TEMP/distribution.p12" -passin "pass:$CERT_PASSWORD" \
+            -nokeys -clcerts 2>/dev/null | openssl x509 -noout -serial | cut -d= -f2)"
+          [ -n "$serial" ] || { echo "::error::could not read the certificate serial from the p12"; exit 1; }
+          echo "MYNE_IOS_CERT_SERIAL=$serial" >> "$GITHUB_ENV"
+          echo "signing with certificate serial $serial"
+      # The archive signs the app, the widget, the watch app and its complication,
+      # and each needs the App Store profile of its own bundle id. Only profiles
+      # carrying the imported certificate qualify; they are read from App Store
+      # Connect rather than stored as four more secrets.
+      - name: Install the App Store provisioning profiles
+        run: |
+          set -euo pipefail
+          node mobile/scripts/asc.mjs profiles --certificate "$MYNE_IOS_CERT_SERIAL" \
+            --dir "$RUNNER_TEMP/profiles"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles" \
+                   "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          for profile in "$RUNNER_TEMP"/profiles/*.mobileprovision; do
+            cp "$profile" "$HOME/Library/MobileDevice/Provisioning Profiles/"
+            cp "$profile" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"
+          done
+      # TestFlight rejects a CFBundleVersion that is not higher than the last one
+      # uploaded for the same marketing version, so nightly and release builds
+      # share one monotonic allocator. The four-part <version>.<allocator> shape
+      # is the one every release has uploaded (0.18.0.1, 0.17.0.1, ... are VALID
+      # in App Store Connect); keep it so nightlies and releases sort together.
+      - name: Compute the build number
+        run: |
+          set -euo pipefail
+          build_number="$(node mobile/scripts/ios-build-number.mjs)"
+          version="$(node -p "require('./mobile/src-tauri/tauri.conf.json').version")"
+          echo "MYNE_IOS_BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
+          echo "MYNE_IOS_CFBUNDLEVERSION=$version.$build_number" >> "$GITHUB_ENV"
+          echo "building $version.$build_number"
+      - name: Initialise the generated iOS project
+        env:
+          CI: "true"
+        run: |
+          set -euo pipefail
+          cd mobile
+          pnpm tauri ios init
+          bash scripts/ios-postinit.sh
+      - name: Build the signed App Store IPA
+        env:
+          CI: "true"
+          NPM_CONFIG_CONFIRM_MODULES_PURGE: "false"
+        run: |
+          set -euo pipefail
+          cd mobile
+          pnpm tauri ios build --target aarch64 --export-method app-store-connect --ci \
+            --build-number "$MYNE_IOS_BUILD_NUMBER"
+      # A signing pass is not a shippable IPA: the v0.8.2 TestFlight build shipped
+      # phone-only (no widget, no watch) with every gate green. Assert the bundle
+      # shape, the version, the distribution authority and the App Store profile
+      # before anything is uploaded.
+      - name: Verify the IPA
+        run: |
+          set -euo pipefail
+          ipa="$(find mobile/src-tauri/gen/apple/build -name '*.ipa' -print -quit)"
+          [ -n "$ipa" ] || { echo "::error::no IPA was produced"; exit 1; }
+          echo "MYNE_IOS_IPA=$ipa" >> "$GITHUB_ENV"
+          rm -rf "$RUNNER_TEMP/ipa"
+          unzip -q "$ipa" -d "$RUNNER_TEMP/ipa"
+          app="$RUNNER_TEMP/ipa/Payload/Myne.app"
+          for embedded in \
+            "$app/PlugIns/MyneWidgets.appex" \
+            "$app/Watch/MyneWatch.app" \
+            "$app/Watch/MyneWatch.app/PlugIns/MyneWatchComplications.appex"; do
+            [ -e "$embedded" ] || { echo "::error::missing $embedded"; exit 1; }
+          done
+          for bundle in "$app" \
+            "$app/PlugIns/MyneWidgets.appex" \
+            "$app/Watch/MyneWatch.app" \
+            "$app/Watch/MyneWatch.app/PlugIns/MyneWatchComplications.appex"; do
+            version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$bundle/Info.plist")"
+            [ "$version" = "$MYNE_IOS_CFBUNDLEVERSION" ] || {
+              echo "::error::$bundle has CFBundleVersion $version, expected $MYNE_IOS_CFBUNDLEVERSION"
+              exit 1
+            }
+          done
+          codesign -dv "$app" 2>&1 | grep -q "Authority=Apple Distribution" || {
+            echo "::error::the app is not signed by Apple Distribution"
+            exit 1
+          }
+          security cms -D -i "$app/embedded.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          if /usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "$RUNNER_TEMP/profile.plist" >/dev/null 2>&1; then
+            echo "::error::the embedded profile is Ad Hoc, not App Store"
+            exit 1
+          fi
+          /usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' "$RUNNER_TEMP/profile.plist" | grep -q false
+          echo "verified $MYNE_IOS_IPA"
+      - name: Upload to TestFlight
+        if: github.event_name != 'workflow_dispatch' || inputs.upload
+        run: |
+          set -euo pipefail
+          xcrun altool --upload-app -f "$MYNE_IOS_IPA" -t ios \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+      # Upload acceptance is not processing: a build Apple rejects after upload
+      # disappears from TestFlight silently. The poll turns that into a red job.
+      - name: Wait for App Store Connect processing
+        if: github.event_name != 'workflow_dispatch' || inputs.upload
+        run: |
+          set -euo pipefail
+          node mobile/scripts/asc.mjs build-status --build "$MYNE_IOS_CFBUNDLEVERSION" --timeout 1800
+          echo "::notice::TestFlight build $MYNE_IOS_CFBUNDLEVERSION is VALID"

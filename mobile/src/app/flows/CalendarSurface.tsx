@@ -186,8 +186,10 @@ function subheadingLabel(anchor: CivilDate, locale: string, today: CivilDate): s
 /** A weekday's short name, in the reader's locale. */
 function weekdayShort(date: CivilDate, locale: string): string {
   // `Date.UTC` keeps the calendar arithmetic civil, the same way `weekdayOf` does:
-  // no local instant, so no DST edge can move the day.
-  return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(
+  // no local instant, so no DST edge can move the day. The formatter needs the
+  // matching `timeZone: "UTC"`: without it the UTC midnight is rendered in the
+  // reader's zone, and every zone west of Greenwich names the previous weekday.
+  return new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(
     new Date(Date.UTC(date.year, date.month - 1, date.day)),
   );
 }

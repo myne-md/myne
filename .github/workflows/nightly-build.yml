@@ -6,6 +6,7 @@ name: nightly-build
 # without turning a nightly into an official artefact.
 #
 # The extension lives in myne-clipper and is intentionally absent here.
+# iOS is not here: its nightly is a signed TestFlight build in ios-testflight.yml.
 
 on:
   schedule:
@@ -217,42 +218,4 @@ jobs:
           name: myne-android-${{ github.sha }}
           path: mobile/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
-          retention-days: 14
-
-  ios:
-    runs-on: macos-15
-    timeout-minutes: 90
-    # An unsigned simulator build is useful as an internal smoke artefact but is
-    # not a TestFlight build. Keep it non-blocking until Apple signing material
-    # is provisioned; the other platform artefacts must not be held hostage to it.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: brew install xcodegen
-      - uses: ./.github/actions/nightly-toolchain
-        with:
-          shared-key: nightly-ios
-          cache: "false"
-      - run: pnpm install --frozen-lockfile
-      - name: Initialise the generated iOS project
-        run: |
-          cd mobile
-          pnpm tauri ios init
-          bash scripts/ios-postinit.sh
-      - name: Build simulator/debug app
-        env:
-          CI: "true"
-          NPM_CONFIG_CONFIRM_MODULES_PURGE: "false"
-        run: |
-          cd mobile
-          pnpm tauri ios build --debug --target aarch64-sim --ci
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: myne-ios-${{ github.sha }}
-          path: |
-            mobile/src-tauri/gen/apple/build/**/*.ipa
-            mobile/src-tauri/gen/apple/build/**/*.app
-          if-no-files-found: warn
           retention-days: 14

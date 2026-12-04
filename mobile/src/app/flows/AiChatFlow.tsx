@@ -184,9 +184,6 @@ const INPUT: CSSProperties = {
   // **16, never `--text-base`.** An inline style outranks the stylesheet's
   // `max(16px, 1em)` floor, so at 14 this field was the one place typing zoomed
   // the page and left it magnified (owner, 2026-12-04).
-  // **16, never `--text-base`.** An inline style outranks the stylesheet's
-  // `max(16px, 1em)` floor, so at 14 this field was the one place typing zoomed
-  // the page and left it magnified (owner, 2026-12-04).
   fontSize: "var(--text-md)",
   lineHeight: "var(--leading-normal)",
 };

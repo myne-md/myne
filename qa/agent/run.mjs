@@ -88,8 +88,27 @@ const SHELL_ALLOW = [
 ];
 
 const DEFAULT_MODEL = "opencode-go/deepseek-v4.1-flash";
-const DEFAULT_TIMEOUT_MIN = 75;
+const DEFAULT_TIMEOUT_MIN = 90;
 const ANDROID_PACKAGE = "md.myne.mobile";
+
+/**
+ * What a walk may spend on screenshots: six per item, and never fewer than 120.
+ *
+ * ONE TOTAL IS THE WRONG SHAPE, and the 2026-12-03 pilot is the measurement: 17
+ * items shared 70 screenshots, so four items each spent a dozen on one screen and
+ * the walk ran out on its last item, which then became `not_run`. A crash made
+ * that worse but did not cause it. The per-item cap in the prompt is the half that
+ * stops one item from eating the run; this number is the half that keeps the floor
+ * high enough to finish the list, which is why it does not fall below 120 for a
+ * short assignment.
+ */
+export const SCREENSHOTS_PER_ITEM = 6;
+export const SCREENSHOT_FLOOR = 120;
+
+/** The screenshot budget for a walk of `itemCount` items. */
+export function screenshotBudget(itemCount) {
+  return Math.max(SCREENSHOT_FLOOR, itemCount * SCREENSHOTS_PER_ITEM);
+}
 
 /** How long to wait for a window or an activity before calling the launch a failure. */
 const LAUNCH_TIMEOUT_MS = 120_000;
@@ -182,13 +201,14 @@ export function permissions() {
   ];
 }
 
-/** `qa/agent/prompt.md` with the four placeholders replaced. */
+/** `qa/agent/prompt.md` with the five placeholders replaced. */
 export function renderPrompt({ template, client, assignment }) {
   const replacements = {
     "{{CLIENT}}": client,
     "{{PLATFORM}}": PROFILES[client].platform,
     "{{REPO_ROOT}}": ROOT,
     "{{ASSIGNMENT}}": JSON.stringify(assignment.items, null, 2),
+    "{{SCREENSHOT_BUDGET}}": String(screenshotBudget(assignment.items.length)),
     "{{FIXTURE}}": [
       `Vault name \`${FIXTURE.vault_name}\`, password \`${FIXTURE.password}\`.`,
       "Create it at the first item that needs a vault and reuse it from there on;",

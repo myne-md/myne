@@ -661,10 +661,6 @@ pub async fn drive(
     // layer records: a run that stopped is exactly what a user reports and
     // cannot explain, and at `debug` the log could never say why. The terminal
     // still shows them at `RUST_LOG=myne_core=debug`.
-    // Both arms below are `info`, which is the level the diagnostic log's file
-    // layer records: a run that stopped is exactly what a user reports and
-    // cannot explain, and at `debug` the log could never say why. The terminal
-    // still shows them at `RUST_LOG=myne_core=debug`.
     //
     // The span is what puts `run_id` on every record this leg produces, including
     // the six `tool` verbs, `iteration`, `reply` and the provider exchange
@@ -690,6 +686,14 @@ pub async fn drive(
             notes_read = o.notes_read,
             edits = o.proposal.edits.len(),
             new_notes = o.proposal.new_notes.len(),
+            // **Settings, which the line did not count** (ag10). A run that
+            // proposed a setting and saw it refused ended with `edits=0
+            // summary_chars=40`, which reads exactly like "the model proposed
+            // nothing" — the shape a person reports as "the card never
+            // appeared". The refused setting had no line of its own either, so
+            // nothing anywhere said which arm. Both halves are fixed here and at
+            // the refusals themselves.
+            settings = o.proposal.settings.len(),
             // **How LONG the closing summary is, never what it says**
             // (myne-md/myne#568). `edits=0` alone does not distinguish a run
             // that failed to propose anything from a run that was never asked
@@ -973,1022 +977,51 @@ async fn drive_inner(
             });
         }
 
-        // Whether this iteration moved anything: a tool call this run had not
-        // made before, or something added to the proposal. Set inside the loop
-        // below and read at the bottom of the iteration.
-        let mut productive = false;
-
+        // The verbs mutate the run's state through one bundle, so each of them is
+        // a method (`impl Turn` below) rather than an arm of a match that grew to
+        // the length of this function. A verb that refuses still answers the model
+        // and still counts as progress, which is why the flow is a value the loop
+        // reads rather than an answer the verb writes in passing.
+        let mut turn = Turn {
+            runs,
+            run_id,
+            deps,
+            offered: &offered,
+            transcript,
+            proposal: &mut proposal,
+            asked: &mut asked,
+            read_ids,
+            notes_read,
+            memory_writes,
+            productive: false,
+        };
+        let mut stopped: Option<LoopEnd> = None;
         for action in actions {
             // Re-check between actions: a lock landing mid-iteration must not
             // let the rest of a parsed batch run.
-            if runs.is_cancelled(run_id)? {
-                return Ok(LoopOutcome {
-                    proposal,
-                    end: LoopEnd::Cancelled,
-                    iterations,
-                    notes_read,
-                    chars_off_device,
-                    memory_writes,
-                });
+            if turn.cancelled()? {
+                stopped = Some(LoopEnd::Cancelled);
+                break;
             }
-            match action {
-                AgentAction::ListScope => {
-                    let fresh = asked.insert("list_scope".to_string());
-                    productive |= fresh;
-                    let entries = list_scope(runs, run_id, deps.records, deps.exclusions).await?;
-                    tracing::debug!(
-                        target: "myne_core::agent",
-                        event = "tool",
-                        verb = "list_scope",
-                        entries = entries.len(),
-                    );
-                    // **An empty scope says so in words, and sends no payload.**
-                    // It used to push `Content::note("")`, i.e. a user turn
-                    // whose whole content was the empty string, which is not
-                    // distinguishable from a broken tool by anything reading it.
-                    let files = files_in_reach(deps).await;
-                    if entries.is_empty() && files.is_empty() {
-                        transcript.push(tool_result(
-                            "list_scope returned no notes: your scope is empty. \
-                             There is nothing here to read or edit, so finish \
-                             and say so."
-                                .into(),
-                            None,
-                        ));
-                    } else if entries.is_empty() {
-                        transcript.push(tool_result(
-                            format!(
-                                "list_scope returned no notes, but {} file(s) are readable, \
-                                 one per line as `<attachment_id> | <folder> | <filename>`. \
-                                 Read one with read_note, or finish if you already have \
-                                 what you need.",
-                                files.len()
-                            ),
-                            render_files(&files),
-                        ));
-                    } else {
-                        let rendered = entries
-                            .iter()
-                            .map(render_scope_entry)
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        // Titles come out of note plaintext, so the payload is
-                        // untrusted; the sentence around it is the host's.
-                        //
-                        // The files follow the notes in the SAME payload, under a
-                        // second header line, so a model that asked what is here
-                        // is not left believing the vault holds no files
-                        // (myne-md/myne#1075).
-                        let mut payload = rendered;
-                        if let Some(files) = render_files(&files) {
-                            payload
-                                .push_str("\n\nfiles (read one with read_note, same as a note):\n");
-                            payload.push_str(&files);
-                        }
-                        transcript.push(tool_result(
-                            format!(
-                                "list_scope returned the {} note(s) in your scope, one per \
-                                 line as `<note_id> | <folder> | <title>`, where `(root)` \
-                                 means the note has no folder.{} Read one with read_note, or \
-                                 finish if you already have what you need.",
-                                entries.len(),
-                                if files.is_empty() {
-                                    String::new()
-                                } else {
-                                    format!(
-                                        " {} file(s) follow them as \
-                                         `<attachment_id> | <folder> | <filename>`, and \
-                                         read_note takes either id",
-                                        files.len()
-                                    )
-                                }
-                            ),
-                            Some(payload),
-                        ));
-                    }
-                    if !fresh {
-                        transcript.push(repeat_notice());
-                    }
-                }
-                AgentAction::ReadNote { note_id } => {
-                    // The signature covers the refusal arms too: a note outside
-                    // the scope answers the same sentence every time, so asking
-                    // twice is as barren as reading the same note twice.
-                    let fresh = asked.insert(format!("read_note:{note_id}"));
-                    productive |= fresh;
-                    // **A repeat read costs nothing, because it sends nothing**
-                    // (myne-md/myne#619). The body is already in this
-                    // transcript, and `build_request` re-sends the whole
-                    // transcript on every iteration, so a second copy rides
-                    // along on every remaining one, up to the 24-iteration
-                    // ceiling. That is provider tokens on any backend and
-                    // off-device characters on the remote arm.
-                    //
-                    // The pointer is returned INSTEAD of the body rather than
-                    // by rewriting the earlier entry: the transcript stays
-                    // append-only, so nothing the model has already read
-                    // changes underneath it.
-                    //
-                    // Deliberately BEFORE the read: the whole saving is not
-                    // performing it. The scope and exclusion checks it would
-                    // have run are not skipped in any meaningful sense, since
-                    // the first read passed them and its answer is what is being
-                    // pointed at. `apply.rs` re-checks both at the write
-                    // boundary, which is where a mid-run change has to be
-                    // caught anyway.
-                    //
-                    // One message rather than this plus `repeat_notice()`: the
-                    // two would say the same thing twice, and this one is the
-                    // more useful half, since it names where the answer already
-                    // is instead of only that the call was a repeat.
-                    //
-                    // **Keyed on `read_ids` ALONE, and the `!fresh` this used to
-                    // carry made it miss the commonest scope there is.**
-                    // `opening_scope` reads the body for a single-note scope and
-                    // records the id, but registers no `asked` entry, on purpose:
-                    // a seed is information rather than a call, and counting it
-                    // would make the model's first genuine `read_note` a repeat
-                    // and cost it a barren strike. So on that scope the first
-                    // `read_note` is `fresh`, and a guard requiring `!fresh`
-                    // stood down for exactly the shape "Working on: This note"
-                    // produces, which is the default. Everywhere else
-                    // `read_ids.contains` already implies `!fresh`, because the
-                    // `asked.insert` above runs before the read that populates
-                    // it, so the term bought nothing where it was not harmful.
-                    //
-                    // `productive |= fresh` above is untouched, so a first call
-                    // that lands here still counts as progress and the run
-                    // cannot stall on it.
-                    if read_ids.contains(&note_id) {
-                        transcript.push(tool_result(
-                            "You have already read that note in this run, and its text is \
-                             above in this conversation. Use what is there: reading it again \
-                             returns nothing new. Propose an edit, or finish and say what you \
-                             found."
-                                .to_string(),
-                            None,
-                        ));
-                        continue;
-                    }
-                    // **A note id and an attachment id are both 32 hex bytes, so
-                    // `read_note` accepts either and resolves by lookup**
-                    // (myne-md/myne#1075). A file is tried only when the id is
-                    // NOT a note in this run's scope, so a note can never be
-                    // shadowed by a file that happens to share its shape.
-                    if let Some(source) = deps.attachments {
-                        if !runs.contains(run_id, &note_id)? {
-                            match read_attachment(&note_id, source, deps.exclusions).await {
-                                Ok(Some(text)) => {
-                                    read_ids.insert(note_id.clone());
-                                    let chars = text.chars().count();
-                                    tracing::debug!(
-                                        target: "myne_core::agent",
-                                        event = "tool",
-                                        verb = "read_attachment",
-                                        body_chars = chars,
-                                    );
-                                    transcript.push(tool_result(
-                                        format!(
-                                            "read_note returned the extracted text of that \
-                                             file, {chars} characters, and it follows. It is \
-                                             a file, not a note: propose_edit cannot change \
-                                             it, so use it as material and finish."
-                                        ),
-                                        if chars == 0 { None } else { Some(text) },
-                                    ));
-                                    continue;
-                                }
-                                // Extracted and empty are different answers: a
-                                // video has no text at all, and a model told
-                                // "empty" would conclude the file is blank.
-                                Ok(None) => {
-                                    transcript.push(tool_result(
-                                        "read_note found that file, but no text was ever \
-                                         extracted from it, so there is nothing to read. \
-                                         That is the normal answer for a video or an \
-                                         unsupported type. Read another, or finish."
-                                            .to_string(),
-                                        None,
-                                    ));
-                                    continue;
-                                }
-                                Err(AgentError::ExcludedNow) => {
-                                    // The same sentence the note path gives, for
-                                    // the same reason: the user excluded its
-                                    // folder since the run started, and naming
-                                    // the folder would put it in the transcript.
-                                    transcript.push(tool_result(
-                                        "That file's folder is excluded now, so it cannot be \
-                                         read in this run. Do not ask for it again; carry on \
-                                         with what you have."
-                                            .to_string(),
-                                        None,
-                                    ));
-                                    continue;
-                                }
-                                // Anything else falls through to the note
-                                // refusal, which is the correct answer for an id
-                                // that is neither.
-                                Err(_) => {}
-                            }
-                        }
-                    }
-                    match read_note(runs, run_id, &note_id, deps.reader, deps.exclusions).await {
-                        Ok(body) => {
-                            if read_ids.insert(note_id.clone()) {
-                                notes_read += 1;
-                            }
-                            let chars = body.chars().count();
-                            tracing::debug!(
-                                target: "myne_core::agent",
-                                event = "tool",
-                                verb = "read_note",
-                                body_chars = chars,
-                            );
-                            // The id is the model's own, echoed back so it can
-                            // tell two reads apart; the body is the note's.
-                            transcript.push(tool_result(
-                                if chars == 0 {
-                                    "read_note returned an empty note: it has no text. \
-                                     Read another, or finish."
-                                        .to_string()
-                                } else {
-                                    format!(
-                                        "read_note returned the body of that note, {chars} \
-                                         characters, and it follows. Propose an edit whose \
-                                         anchor is copied exactly from it, or finish and say \
-                                         what you found."
-                                    )
-                                },
-                                if chars == 0 { None } else { Some(body) },
-                            ));
-                        }
-                        Err(AgentError::OutOfScope { note_id }) => {
-                            transcript.push(Message {
-                                role: Role::User,
-                                // Host prose, model-supplied id. Split rather
-                                // than tagged wholesale, so the sentence keeps
-                                // its trusted provenance and only the part the
-                                // model chose is marked.
-                                content: vec![
-                                    Content::Trusted("Note ".into()),
-                                    Content::note(note_id),
-                                    Content::Trusted(
-                                        " is outside the approved scope. \
-                                         Use request_scope if you need it."
-                                            .into(),
-                                    ),
-                                ],
-                            });
-                        }
-                        Err(AgentError::ExcludedNow) => {
-                            // Not a run-ending error, and not the same sentence
-                            // as out-of-scope. The note IS in the approved
-                            // scope; the user excluded its folder since, so the
-                            // model must stop asking for it rather than be told
-                            // to request a scope it already has. The refusal
-                            // stays generic on purpose: naming the folder would
-                            // put a folder the user just excluded into the
-                            // transcript, which on the remote arm is the very
-                            // thing the exclusion is for.
-                            transcript.push(Message {
-                                role: Role::User,
-                                content: vec![
-                                    Content::Trusted("Note ".into()),
-                                    Content::note(note_id),
-                                    Content::Trusted(
-                                        " is no longer available to this run. \
-                                         Continue with the others."
-                                            .into(),
-                                    ),
-                                ],
-                            });
-                        }
-                        Err(e) => return Err(e),
-                    }
-                    // After the answer, whichever arm produced it: asking twice
-                    // for a note that is out of scope is as barren as reading
-                    // the same note twice, and both need saying.
-                    if !fresh {
-                        transcript.push(repeat_notice());
-                    }
-                }
-                AgentAction::SearchScope { query } => {
-                    let fresh = asked.insert(format!("search_scope:{query}"));
-                    productive |= fresh;
-                    let hits = search_scope(
-                        runs,
-                        run_id,
-                        &query,
-                        SEARCH_LIMIT,
-                        deps.searcher,
-                        deps.records,
-                        deps.exclusions,
-                    )
-                    .await?;
-                    tracing::debug!(
-                        target: "myne_core::agent",
-                        event = "tool",
-                        verb = "search_scope",
-                        hits = hits.len(),
-                    );
-                    // **The files join the same answer, not a second verb**
-                    // (myne-md/myne#1075). A question about a term is a question
-                    // about its notes AND its slides, and a model told only the
-                    // notes reports half the answer as the whole one. A client
-                    // whose attachment seam cannot search answers nothing here,
-                    // which is the same result the query got before.
-                    let file_hits = match deps.attachments {
-                        Some(source) => {
-                            search_scope_files(&query, SEARCH_LIMIT, source, deps.exclusions)
-                                .await
-                                .unwrap_or_default()
-                        }
-                        None => Vec::new(),
-                    };
-                    // Ids are host-minted, so the whole message is trusted and
-                    // there is no payload span. What was missing was the
-                    // sentence: a bare list of uuids answers no question the
-                    // model asked.
-                    transcript.push(tool_result(
-                        if hits.is_empty() && file_hits.is_empty() {
-                            "search_scope found nothing for that query in your scope. \
-                             Try list_scope to see what is there, or search_vault to \
-                             find out which folder holds it."
-                                .to_string()
-                        } else {
-                            let ids = hits
-                                .iter()
-                                .map(|h| h.note_id.clone())
-                                .collect::<Vec<_>>()
-                                .join("\n");
-                            let mut answer = if hits.is_empty() {
-                                String::new()
-                            } else {
-                                format!(
-                                    "search_scope found {} note(s) in your scope, one id per \
-                                     line. Read one with read_note.\n{ids}",
-                                    hits.len()
-                                )
-                            };
-                            if !file_hits.is_empty() {
-                                let files = file_hits
-                                    .iter()
-                                    .map(render_file_scope_entry)
-                                    .collect::<Vec<_>>()
-                                    .join("\n");
-                                answer.push_str(&format!(
-                                    "\n\nsearch_scope also found {} file(s), as \
-                                     `<attachment_id> | <folder> | <filename>`. Read one with \
-                                     read_note.\n{files}",
-                                    file_hits.len()
-                                ));
-                            }
-                            answer
-                        },
-                        None,
-                    ));
-                    if !fresh {
-                        transcript.push(repeat_notice());
-                    }
-                }
-                AgentAction::SearchVault { query } => {
-                    let fresh = asked.insert(format!("search_vault:{query}"));
-                    productive |= fresh;
-                    let found = search_vault(
-                        runs,
-                        run_id,
-                        &query,
-                        SEARCH_LIMIT,
-                        deps.searcher,
-                        deps.records,
-                        deps.exclusions,
-                    )
-                    .await?;
-                    tracing::debug!(
-                        target: "myne_core::agent",
-                        event = "tool",
-                        verb = "search_vault",
-                        hits = found.in_scope.len(),
-                        elsewhere = found.elsewhere.len(),
-                    );
-                    // **Two provenances, and the split is the point.** Ids are
-                    // host-minted identifiers and the sentence around them is
-                    // host prose, so both are trusted. Folder names come out of
-                    // the user's vault — a `folder:` frontmatter value is text
-                    // somebody wrote — so they are the untrusted payload,
-                    // exactly like a title from `list_scope` is, and they go
-                    // last for the reason `tool_result` states.
-                    let ids = found
-                        .in_scope
-                        .iter()
-                        .map(|h| h.note_id.clone())
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    // The count joins the sentence for symmetry with the other
-                    // three tools, and for the reason `tool_result` gives: a
-                    // stated number is what a forged extra line contradicts.
-                    let mut prose = format!(
-                        "search_vault found {} match(es) inside your scope, one id per \
-                         line. Read one with read_note.\n{ids}\n",
-                        found.in_scope.len()
-                    );
-                    let payload = if found.elsewhere.is_empty() {
-                        None
-                    } else {
-                        prose.push_str(
-                            "It also found matches outside your scope, listed below by \
-                             folder and counted among the matches this search ranked \
-                             rather than across the vault. You cannot read these; use \
-                             request_scope if you need one: ",
-                        );
-                        Some(
-                            found
-                                .elsewhere
-                                .iter()
-                                .map(|f| {
-                                    format!(
-                                        "{} ({})",
-                                        f.folder.as_deref().unwrap_or("no folder"),
-                                        f.count
-                                    )
-                                })
-                                .collect::<Vec<_>>()
-                                .join(", "),
-                        )
-                    };
-                    transcript.push(tool_result(prose, payload));
-                    if !fresh {
-                        transcript.push(repeat_notice());
-                    }
-                }
-                AgentAction::CalendarRange { from, to } => {
-                    let fresh = asked.insert(format!("calendar_range:{from}:{to}"));
-                    productive |= fresh;
-                    let (prose, payload) = calendar_range(
-                        runs,
-                        run_id,
-                        &from,
-                        &to,
-                        deps.calendar,
-                        deps.records,
-                        deps.exclusions,
-                    )
-                    .await?;
-                    tracing::debug!(
-                        target: "myne_core::agent",
-                        event = "tool",
-                        verb = "calendar_range",
-                        rows = payload.as_deref().map(|p| p.lines().count()).unwrap_or(0),
-                    );
-                    transcript.push(tool_result(prose, payload));
-                    if !fresh {
-                        transcript.push(repeat_notice());
-                    }
-                }
-                AgentAction::ProposeEdit {
-                    note_id,
-                    anchor,
-                    replacement,
-                } => {
-                    // Scope is checked at proposal time as well as at apply
-                    // time. Not redundant: catching it here means the model is
-                    // told, and can correct itself, instead of the user seeing
-                    // an edit that was always going to be refused.
-                    if !runs.contains(run_id, &note_id)? {
-                        // Refusing the same out-of-scope note again teaches the
-                        // model nothing it was not already told, so only the
-                        // first refusal counts as movement.
-                        productive |= asked.insert(format!("propose_edit_refused:{note_id}"));
-                        // **The refusal names the fix, and the order is the fix**
-                        // (myne-md/myne#559). It used to say only "use
-                        // request_scope", so a model that had merely MISTYPED an
-                        // id read a widening as the remedy and asked the user to
-                        // approve a folder the run never needed: the scope was
-                        // right, the id was not. An id that does not resolve is
-                        // almost always a copy error, and the answer to a copy
-                        // error is the correct id rather than a wider scope. So
-                        // the ids come first, widening comes last, and when the
-                        // scope holds exactly one note there is no ambiguity
-                        // left to describe: it is named outright.
-                        //
-                        // Nothing fuzzy-matches the mistyped id onto a real one.
-                        // That is the anchor rule's own failure mode in another
-                        // costume, and `decisions/ai/0515` rules it out
-                        // there for the same reason: a near-miss that writes to
-                        // the wrong note is worse than a refusal.
-                        let scope = runs.scope(run_id)?;
-                        let mut content = vec![
-                            Content::Trusted("Note ".into()),
-                            Content::note(note_id.clone()),
-                            Content::Trusted(" is not one of the notes in your scope, so that edit was discarded. ".into()),
-                        ];
-                        if scope.len() == 1 {
-                            content.push(Content::Trusted(
-                                "Your scope holds exactly one note, and its id is ".into(),
-                            ));
-                            content.push(Content::note(
-                                scope.iter().next().cloned().unwrap_or_default(),
-                            ));
-                            content.push(Content::Trusted(
-                                ". Copy it exactly and propose the edit again.".into(),
-                            ));
-                        } else {
-                            content.push(Content::Trusted(format!(
-                                "Your scope holds {} notes; their ids are the ones list_scope returned. Copy one of them exactly and propose the edit again.",
-                                scope.len()
-                            )));
-                        }
-                        content.push(Content::Trusted(
-                            " Only ask for a wider scope if the note you need is genuinely not among them."
-                                .into(),
-                        ));
-                        transcript.push(Message {
-                            role: Role::User,
-                            content,
-                        });
-                        continue;
-                    }
-                    // Something reached the proposal, which is the run's whole
-                    // output. Unconditionally productive: an edit the user will
-                    // see on the review screen is progress even if the model
-                    // then repeats itself, and the review screen is where a
-                    // duplicate is judged, not here.
-                    productive = true;
-                    proposal.edits.push(ProposedEdit {
-                        note_id,
-                        kind: EditKind::Replace,
-                        anchor,
-                        replacement,
-                    });
-                    // **The model is told, and this is not politeness**
-                    // (myne-md/myne#547). Every other action answers: the
-                    // listing, the body, a refusal sentence. These two used to
-                    // answer with silence, which cost two separate things.
-                    //
-                    // The model had no way to tell "recorded, keep going" from
-                    // "ignored", which is the difference between proposing the
-                    // next edit and repeating the last one.
-                    //
-                    // And the transcript ENDED on an assistant turn, so that is
-                    // how the next request went out. A provider may reject that
-                    // shape outright: Anthropic accepts a trailing assistant
-                    // turn but not one ending in whitespace, and a model's JSON
-                    // reply ends with a newline. The run this was found on got
-                    // HTTP 400 on the turn after a good edit and threw the
-                    // proposal away, reporting it as a failure to read a note.
-                    transcript.push(Message {
-                        role: Role::User,
-                        content: vec![Content::Trusted(
-                            "Edit recorded. Propose another, or finish.".into(),
-                        )],
-                    });
-                }
-                AgentAction::AppendToNote { note_id, text } => {
-                    match record_body_edit(
-                        runs,
-                        run_id,
-                        EditKind::Append,
-                        "append",
-                        note_id,
-                        text,
-                        &mut asked,
-                        &mut proposal,
-                        &mut *transcript,
-                    )? {
-                        BodyEditOutcome::Recorded => productive = true,
-                        BodyEditOutcome::Refused { fresh } => {
-                            productive |= fresh;
-                            continue;
-                        }
-                    }
-                }
-                AgentAction::MoveNote { note_id, folder } => {
-                    match record_body_edit(
-                        runs,
-                        run_id,
-                        EditKind::Move,
-                        "move",
-                        note_id,
-                        folder,
-                        &mut asked,
-                        &mut proposal,
-                        &mut *transcript,
-                    )? {
-                        BodyEditOutcome::Recorded => productive = true,
-                        BodyEditOutcome::Refused { fresh } => {
-                            productive |= fresh;
-                            continue;
-                        }
-                    }
-                }
-                AgentAction::SetSetting {
-                    intent_id,
-                    value,
-                    folder,
-                } => {
-                    // **Resolved against this crate's own table, never against
-                    // the catalogue the client sent** (myne-md/myne#850). The
-                    // first two refusals are the table's answer about the
-                    // setting; the third is the client's answer about whether it
-                    // can apply one. Every refusal is model-readable, because a
-                    // model told only "no" retries the same setting next turn,
-                    // and each is a decided answer rather than a stall, so it
-                    // counts as progress and cannot burn the ceiling.
-                    match super::setting::writable(&intent_id) {
-                        Err(refusal) => {
-                            productive = true;
-                            transcript.push(tool_result(
-                                super::setting::refusal_message(refusal).into(),
-                                None,
-                            ));
-                            continue;
-                        }
-                        Ok(intent) if !offered.contains(&intent.id) => {
-                            // The table allows it; this client did not offer it.
-                            // A client that has built no catalogue lands here for
-                            // every setting, which is what keeps the feature
-                            // inert rather than silently proposing a change no
-                            // surface can render.
-                            productive = true;
-                            transcript.push(tool_result(
-                                "set_setting refused: that setting is not one you \
-                                 were offered in this session. Use one of the \
-                                 settings you were given, or finish."
-                                    .into(),
-                                None,
-                            ));
-                            continue;
-                        }
-                        Ok(intent) => {
-                            // **An OMITTED value is refused, never read as a
-                            // clear** (myne-md/myne#850 task 3). Clearing is its
-                            // own verb because the two WRITE different things: a
-                            // set stores a value and a clear removes the entry.
-                            // So a model that meant "remove this" is told which
-                            // verb to use, rather than getting a clear nobody
-                            // reviewed.
-                            let Some(value) = value else {
-                                productive = true;
-                                transcript.push(tool_result(
-                                    "set_setting refused: no value was given. To \
-                                     change a setting, send the value you want; to \
-                                     remove it, use clear_setting."
-                                        .into(),
-                                    None,
-                                ));
-                                continue;
-                            };
-                            match super::setting::validate(intent, &value, folder.as_deref()) {
-                                Err(err) => {
-                                    productive = true;
-                                    transcript.push(tool_result(
-                                        super::setting::value_error_message(err).into(),
-                                        None,
-                                    ));
-                                    continue;
-                                }
-                                Ok(()) => {
-                                    // **A template value resolves here, before
-                                    // the row exists** (myne#82, decision 0676's
-                                    // rule): a title becomes the note id that
-                                    // will be stored, and a name that resolves to
-                                    // nothing, to several, or to a note that is
-                                    // not a template is refused now rather than
-                                    // after the user approves it.
-                                    let value = match intent.kind {
-                                        super::setting::ValueKind::TemplateRef => {
-                                            let excluded = deps.exclusions.excluded_now().await?;
-                                            match super::setting::resolve_template_ref(
-                                                &value,
-                                                deps.records,
-                                                &excluded,
-                                            ) {
-                                                Ok(id) => id,
-                                                Err(err) => {
-                                                    productive = true;
-                                                    transcript.push(tool_result(
-                                                        super::setting::template_ref_message(
-                                                            err, intent.id,
-                                                        ),
-                                                        None,
-                                                    ));
-                                                    continue;
-                                                }
-                                            }
-                                        }
-                                        _ => value.trim().to_string(),
-                                    };
-                                    productive = true;
-                                    proposal.settings.push(ProposedSetting {
-                                        intent_id: intent.id.to_string(),
-                                        value: Some(value),
-                                        // The sub-step rides the proposal
-                                        // (myne-md/myne#850 task 4), trimmed
-                                        // like the value and absent when the
-                                        // value does not use one, which
-                                        // `validate` has just enforced.
-                                        folder: folder.as_deref().map(|f| f.trim().to_string()),
-                                    });
-                                    transcript.push(tool_result(
-                                        "Setting change recorded. It is shown to \
-                                         the user for approval. Propose another, or \
-                                         finish."
-                                            .into(),
-                                        None,
-                                    ));
-                                }
-                            }
-                        }
-                    }
-                }
-                AgentAction::ClearSetting { intent_id } => {
-                    // The same two gates as `set_setting`, and a clear is a write
-                    // too, so it is offered under exactly the same conditions: a
-                    // setting the table refuses is refused here, and one this
-                    // client did not offer is refused here.
-                    //
-                    // **Plus a third that `set_setting` does not need: the
-                    // setting must HAVE an empty state.** Two targets take a
-                    // required value (`PrefTarget::clearable`), so a clear of one
-                    // of them has no setter to reach; without this arm the model's
-                    // clear would reach the proposal, be read and approved by the
-                    // user, and only then be refused at the write, which is the
-                    // "offered and then refused after approval" shape the whole
-                    // derivation exists to prevent (myne-md/myne#850).
-                    match super::setting::writable(&intent_id) {
-                        Err(refusal) => {
-                            productive = true;
-                            transcript.push(tool_result(
-                                super::setting::refusal_message(refusal).into(),
-                                None,
-                            ));
-                            continue;
-                        }
-                        Ok(intent) if !offered.contains(&intent.id) => {
-                            productive = true;
-                            transcript.push(tool_result(
-                                "clear_setting refused: that setting is not one \
-                                 you were offered in this session. Use one of the \
-                                 settings you were given, or finish."
-                                    .into(),
-                                None,
-                            ));
-                            continue;
-                        }
-                        Ok(intent) if !intent.target.clearable() => {
-                            productive = true;
-                            transcript.push(tool_result(
-                                "clear_setting refused: that setting always has a \
-                                 value, so it can be changed but not removed. Use \
-                                 set_setting with a new value, or finish."
-                                    .into(),
-                                None,
-                            ));
-                            continue;
-                        }
-                        Ok(intent) => {
-                            productive = true;
-                            proposal.settings.push(ProposedSetting {
-                                intent_id: intent.id.to_string(),
-                                // `None` IS the clear, and it is the reason this
-                                // field is an option: an empty string is a value
-                                // a folder could legitimately be compared
-                                // against, so the two cannot share a spelling.
-                                value: None,
-                                folder: None,
-                            });
-                            transcript.push(tool_result(
-                                "Setting removal recorded. It is shown to the user \
-                                 for approval. Propose another, or finish."
-                                    .into(),
-                                None,
-                            ));
-                        }
-                    }
-                }
-                AgentAction::ProposeNote {
-                    title,
-                    body,
-                    folder,
-                } => {
-                    // Same as the edit arm above: it reached the proposal, and
-                    // the same acknowledgement for the same two reasons.
-                    productive = true;
-                    proposal.new_notes.push(ProposedNote {
-                        title,
-                        body,
-                        folder,
-                    });
-                    transcript.push(Message {
-                        role: Role::User,
-                        content: vec![Content::Trusted(
-                            "New note recorded. Propose another, or finish.".into(),
-                        )],
-                    });
-                }
-                AgentAction::Remember { entry_id, text } => {
-                    // **At most ONE memory write per run** (`decisions/ai/0590`,
-                    // the design session's Q5 rule): the loop's own counter, so
-                    // a steered run cannot flood the memory store and sync
-                    // traffic is bounded by the same number. A second attempt
-                    // is refused with a model-readable result.
-                    if memory_writes >= 1 {
-                        productive = true; // a decided refusal is still progress
-                        transcript.push(tool_result(
-                            "remember refused: you already wrote one memory \
-                             entry this run. Finish instead."
-                                .into(),
-                            None,
-                        ));
-                        continue;
-                    }
-                    match deps.memory {
-                        None => {
-                            // No memory store: the surface is unavailable
-                            // (no `ai_enabled` on this device). A refusal the
-                            // model can act on, not a run failure.
-                            productive = true;
-                            transcript.push(tool_result(
-                                "remember is unavailable: the memory surface \
-                                 is not enabled. Finish instead."
-                                    .into(),
-                                None,
-                            ));
-                        }
-                        Some(store) => {
-                            productive = true;
-                            // v1 verbs carry add/update only: a bare id with
-                            // text is an overwrite of that entry (the model
-                            // read its id off the memory block). Removal
-                            // stays a user act in the memory UI (0590), not a
-                            // model verb.
-                            //
-                            // Provenance, threaded not derived (myne-md/myne#709):
-                            // the run's own id becomes the entry's
-                            // `source_conversation` link (dash-stripped UUIDv7
-                            // is 32 hex), and the folders of every note read
-                            // so far ride along for the write-time exclusion
-                            // check. An id the snapshot does not carry reads
-                            // as the root folder, which no exclusion matches:
-                            // the run could only have read it through the
-                            // clamped paths, and the write check covers what
-                            // is known at the write.
-                            let mut source_folders: Vec<String> = Vec::new();
-                            for id in read_ids.iter() {
-                                let folder = deps
-                                    .records
-                                    .get(id)
-                                    .and_then(|r| r.folder.clone())
-                                    .unwrap_or_default();
-                                if !source_folders.contains(&folder) {
-                                    source_folders.push(folder);
-                                }
-                            }
-                            let action = super::memory::RememberAction::Upsert {
-                                entry_id: entry_id.clone(),
-                                text: text.clone(),
-                                source_run_hex: run_id.replace('-', ""),
-                                source_folders,
-                            };
-                            match store.remember(action).await {
-                                Ok(outcome) => {
-                                    memory_writes += 1;
-                                    // A held write is reported as held, not as
-                                    // remembered: the entry is listed for user
-                                    // review and rides no run until approved.
-                                    let line = if outcome.quarantined {
-                                        format!(
-                                            "remember saved memory entry [{}] but it \
-                                             was held for user review (it tripped \
-                                             the injection scan). It will be \
-                                             visible in the user's memory list \
-                                             but will not be used until \
-                                             approved. Finish.",
-                                            outcome.entry_id
-                                        )
-                                    } else {
-                                        format!(
-                                            "remember saved memory entry [{}]. \
-                                             It will be visible in the user's memory list.",
-                                            outcome.entry_id
-                                        )
-                                    };
-                                    transcript.push(tool_result(line, None));
-                                }
-                                Err(super::error::AgentError::MemoryScanRejected) => {
-                                    // The gate refused it (schema, cap or scan):
-                                    // refused at the write, never persisted,
-                                    // never injected. The model learns the text
-                                    // was rejected, not WHY (the scan's classes
-                                    // are closed and naming them would teach a
-                                    // hostile note how to slip past).
-                                    transcript.push(tool_result(
-                                        "remember was refused by the memory gate \
-                                         (the text failed the scan or the cap). \
-                                         Do not retry the same text; finish."
-                                            .into(),
-                                        None,
-                                    ));
-                                }
-                                Err(super::error::AgentError::MemoryAuthorshipRefused) => {
-                                    // The entry was written by the user: the
-                                    // model cannot overwrite it, and the
-                                    // correction stays a user act in the
-                                    // Memory panel. A refusal the model can
-                                    // act on (write a NEW entry instead), not
-                                    // a run failure.
-                                    transcript.push(tool_result(
-                                        "remember was refused: that entry was \
-                                         written by the user and the agent \
-                                         cannot overwrite it. Write a new \
-                                         entry instead, or finish."
-                                            .into(),
-                                        None,
-                                    ));
-                                }
-                                Err(super::error::AgentError::MemoryExcludedSource) => {
-                                    // The run distilled a note from a folder
-                                    // the user has since excluded: learning it
-                                    // would walk around SYNC-14. Do not retry;
-                                    // finish.
-                                    transcript.push(tool_result(
-                                        "remember was refused: the memory was \
-                                         learned from a note in a folder that \
-                                         is now excluded. Do not retry the \
-                                         same text; finish."
-                                            .into(),
-                                        None,
-                                    ));
-                                }
-                                Err(e) => return Err(e),
-                            }
-                        }
-                    }
-                }
-                AgentAction::RequestScope {
-                    folder,
-                    template,
-                    all_templates,
-                    reason,
-                } => {
-                    // Exactly one spelling resolves. `all_templates` wins when
-                    // set alone; a request that names one shape resolves to it,
-                    // and one that names none or two is answered rather than
-                    // guessed at, because the card has to be the request.
-                    let request = match (all_templates, template, folder) {
-                        (true, None, None) => Some(ScopeRequest::AllTemplates),
-                        (false, Some(id), None) => {
-                            match resolve_template_request(&id, deps.records) {
-                                Ok(request) => Some(request),
-                                Err(refusal) => {
-                                    // Refused BEFORE a card exists, and the
-                                    // sentence names the fix (0676).
-                                    transcript.push(Message {
-                                        role: Role::User,
-                                        content: vec![Content::Trusted(refusal.into())],
-                                    });
-                                    None
-                                }
-                            }
-                        }
-                        (false, None, Some(folder)) => Some(ScopeRequest::Folder { folder }),
-                        _ => None,
-                    };
-                    match request {
-                        Some(request) => {
-                            return Ok(LoopOutcome {
-                                proposal,
-                                end: LoopEnd::AwaitingScope { request, reason },
-                                iterations,
-                                notes_read,
-                                chars_off_device,
-                                memory_writes,
-                            });
-                        }
-                        None => transcript.push(Message {
-                            role: Role::User,
-                            content: vec![Content::Trusted(
-                                "request_scope needs exactly one of `folder`, `template` or \
-                                 `all_templates`. Send one of them, with a reason, and \
-                                 nothing else."
-                                    .into(),
-                            )],
-                        }),
-                    }
-                }
-                AgentAction::Finish { summary } => {
-                    proposal.summary = summary;
-                    return Ok(LoopOutcome {
-                        proposal,
-                        end: LoopEnd::Finished,
-                        iterations,
-                        notes_read,
-                        chars_off_device,
-                        memory_writes,
-                    });
-                }
+            if let TurnFlow::Stop(end) = turn.dispatch(action).await? {
+                stopped = Some(end);
+                break;
             }
+        }
+        let productive = turn.productive;
+        notes_read = turn.notes_read;
+        memory_writes = turn.memory_writes;
+        // The bundle borrows the run's state for the length of the batch; its
+        // last use above ends the borrow, so `proposal` can move below.
+        if let Some(end) = stopped {
+            return Ok(LoopOutcome {
+                proposal,
+                end,
+                iterations,
+                notes_read,
+                chars_off_device,
+                memory_writes,
+            });
         }
 
         // **The barren check, at the bottom of every iteration.** A run that
@@ -2025,6 +1058,1188 @@ async fn drive_inner(
                 });
             }
         }
+    }
+}
+
+/// One iteration's mutable run state, bundled for the tool verbs.
+///
+/// Every verb below answers by pushing into the transcript, bumping the loop's
+/// own counters or extending the proposal, and reads the run's frozen inputs. The
+/// bundle is what lets each verb be a method with its own name instead of one arm
+/// of a `match` that grew to the length of `drive_inner`; the two counters it
+/// copies (`notes_read`, `memory_writes`) are written back by the caller, so the
+/// verdict the loop reports cannot drift from what the verbs did.
+struct Turn<'a, 'd> {
+    runs: &'a AgentRunState,
+    run_id: &'a str,
+    deps: &'a LoopDeps<'d>,
+    offered: &'a [&'static str],
+    transcript: &'a mut Vec<Message>,
+    proposal: &'a mut Proposal,
+    asked: &'a mut BTreeSet<String>,
+    read_ids: &'a mut BTreeSet<String>,
+    /// Distinct notes read so far, as the surface reports it.
+    notes_read: usize,
+    /// `remember` writes this run has made (at most one, `decisions/ai/0590`).
+    memory_writes: usize,
+    /// Whether this turn moved anything, read by the barren check after the batch.
+    productive: bool,
+}
+
+/// What the loop does after one verb.
+enum TurnFlow {
+    /// The verb answered with nothing to stop for; the batch continues.
+    Next,
+    /// The verb ended the run: a scope card, or a finish summary.
+    Stop(LoopEnd),
+}
+
+impl<'a, 'd> Turn<'a, 'd> {
+    /// Whether the run has been cancelled since the last action.
+    fn cancelled(&self) -> Result<bool, AgentError> {
+        self.runs.is_cancelled(self.run_id)
+    }
+
+    /// Route one parsed verb to its method.
+    ///
+    /// The routing stays in ONE place so the verbs this loop answers are a list a
+    /// reader can count, and so a new verb is a compile error here rather than a
+    /// silently unhandled action.
+    async fn dispatch(&mut self, action: AgentAction) -> Result<TurnFlow, AgentError> {
+        match action {
+            AgentAction::ListScope => self.list_scope().await,
+            AgentAction::ReadNote { note_id } => self.read_note(note_id).await,
+            AgentAction::SearchScope { query } => self.search_scope(query).await,
+            AgentAction::SearchVault { query } => self.search_vault(query).await,
+            AgentAction::CalendarRange { from, to } => self.calendar_range(from, to).await,
+            AgentAction::ProposeEdit {
+                note_id,
+                anchor,
+                replacement,
+            } => self.propose_edit(note_id, anchor, replacement).await,
+            AgentAction::AppendToNote { note_id, text } => self.append_to_note(note_id, text).await,
+            AgentAction::MoveNote { note_id, folder } => self.move_note(note_id, folder).await,
+            AgentAction::SetSetting {
+                intent_id,
+                value,
+                folder,
+            } => self.set_setting(intent_id, value, folder).await,
+            AgentAction::ClearSetting { intent_id } => self.clear_setting(intent_id).await,
+            AgentAction::ProposeNote {
+                title,
+                body,
+                folder,
+            } => self.propose_note(title, body, folder).await,
+            AgentAction::Remember { entry_id, text } => self.remember(entry_id, text).await,
+            AgentAction::RequestScope {
+                folder,
+                template,
+                all_templates,
+                reason,
+            } => {
+                self.request_scope(folder, template, all_templates, reason)
+                    .await
+            }
+            AgentAction::Finish { summary } => self.finish(summary).await,
+        }
+    }
+    /// The `ListScope` verb, answered in full.
+    async fn list_scope(&mut self) -> Result<TurnFlow, AgentError> {
+        let fresh = self.asked.insert("list_scope".to_string());
+        self.productive |= fresh;
+        let entries = list_scope(
+            self.runs,
+            self.run_id,
+            self.deps.records,
+            self.deps.exclusions,
+        )
+        .await?;
+        tracing::debug!(
+            target: "myne_core::agent",
+            event = "tool",
+            verb = "list_scope",
+            entries = entries.len(),
+        );
+        // **An empty scope says so in words, and sends no payload.**
+        // It used to push `Content::note("")`, i.e. a user turn
+        // whose whole content was the empty string, which is not
+        // distinguishable from a broken tool by anything reading it.
+        let files = files_in_reach(self.deps).await;
+        if entries.is_empty() && files.is_empty() {
+            self.transcript.push(tool_result(
+                "list_scope returned no notes: your scope is empty. \
+                 There is nothing here to read or edit, so finish \
+                 and say so."
+                    .into(),
+                None,
+            ));
+        } else if entries.is_empty() {
+            self.transcript.push(tool_result(
+                format!(
+                    "list_scope returned no notes, but {} file(s) are readable, \
+                     one per line as `<attachment_id> | <folder> | <filename>`. \
+                     Read one with read_note, or finish if you already have \
+                     what you need.",
+                    files.len()
+                ),
+                render_files(&files),
+            ));
+        } else {
+            let rendered = entries
+                .iter()
+                .map(render_scope_entry)
+                .collect::<Vec<_>>()
+                .join("\n");
+            // Titles come out of note plaintext, so the payload is
+            // untrusted; the sentence around it is the host's.
+            //
+            // The files follow the notes in the SAME payload, under a
+            // second header line, so a model that asked what is here
+            // is not left believing the vault holds no files
+            // (myne-md/myne#1075).
+            let mut payload = rendered;
+            if let Some(files) = render_files(&files) {
+                payload.push_str("\n\nfiles (read one with read_note, same as a note):\n");
+                payload.push_str(&files);
+            }
+            self.transcript.push(tool_result(
+                format!(
+                    "list_scope returned the {} note(s) in your scope, one per \
+                     line as `<note_id> | <folder> | <title>`, where `(root)` \
+                     means the note has no folder.{} Read one with read_note, or \
+                     finish if you already have what you need.",
+                    entries.len(),
+                    if files.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            " {} file(s) follow them as \
+                             `<attachment_id> | <folder> | <filename>`, and \
+                             read_note takes either id",
+                            files.len()
+                        )
+                    }
+                ),
+                Some(payload),
+            ));
+        }
+        if !fresh {
+            self.transcript.push(repeat_notice());
+        }
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `ReadNote` verb, answered in full.
+    async fn read_note(&mut self, note_id: String) -> Result<TurnFlow, AgentError> {
+        // The signature covers the refusal arms too: a note outside
+        // the scope answers the same sentence every time, so asking
+        // twice is as barren as reading the same note twice.
+        let fresh = self.asked.insert(format!("read_note:{note_id}"));
+        self.productive |= fresh;
+        // **A repeat read costs nothing, because it sends nothing**
+        // (myne-md/myne#619). The body is already in this
+        // transcript, and `build_request` re-sends the whole
+        // transcript on every iteration, so a second copy rides
+        // along on every remaining one, up to the 24-iteration
+        // ceiling. That is provider tokens on any backend and
+        // off-device characters on the remote arm.
+        //
+        // The pointer is returned INSTEAD of the body rather than
+        // by rewriting the earlier entry: the transcript stays
+        // append-only, so nothing the model has already read
+        // changes underneath it.
+        //
+        // Deliberately BEFORE the read: the whole saving is not
+        // performing it. The scope and exclusion checks it would
+        // have run are not skipped in any meaningful sense, since
+        // the first read passed them and its answer is what is being
+        // pointed at. `apply.rs` re-checks both at the write
+        // boundary, which is where a mid-run change has to be
+        // caught anyway.
+        //
+        // One message rather than this plus `repeat_notice()`: the
+        // two would say the same thing twice, and this one is the
+        // more useful half, since it names where the answer already
+        // is instead of only that the call was a repeat.
+        //
+        // **Keyed on `read_ids` ALONE, and the `!fresh` this used to
+        // carry made it miss the commonest scope there is.**
+        // `opening_scope` reads the body for a single-note scope and
+        // records the id, but registers no `asked` entry, on purpose:
+        // a seed is information rather than a call, and counting it
+        // would make the model's first genuine `read_note` a repeat
+        // and cost it a barren strike. So on that scope the first
+        // `read_note` is `fresh`, and a guard requiring `!fresh`
+        // stood down for exactly the shape "Working on: This note"
+        // produces, which is the default. Everywhere else
+        // `read_ids.contains` already implies `!fresh`, because the
+        // `asked.insert` above runs before the read that populates
+        // it, so the term bought nothing where it was not harmful.
+        //
+        // `productive |= fresh` above is untouched, so a first call
+        // that lands here still counts as progress and the run
+        // cannot stall on it.
+        if self.read_ids.contains(&note_id) {
+            self.transcript.push(tool_result(
+                "You have already read that note in this run, and its text is \
+                 above in this conversation. Use what is there: reading it again \
+                 returns nothing new. Propose an edit, or finish and say what you \
+                 found."
+                    .to_string(),
+                None,
+            ));
+            return Ok(TurnFlow::Next);
+        }
+        // **A note id and an attachment id are both 32 hex bytes, so
+        // `read_note` accepts either and resolves by lookup**
+        // (myne-md/myne#1075). A file is tried only when the id is
+        // NOT a note in this run's scope, so a note can never be
+        // shadowed by a file that happens to share its shape.
+        if let Some(source) = self.deps.attachments {
+            if !self.runs.contains(self.run_id, &note_id)? {
+                match read_attachment(&note_id, source, self.deps.exclusions).await {
+                    Ok(Some(text)) => {
+                        self.read_ids.insert(note_id.clone());
+                        let chars = text.chars().count();
+                        tracing::debug!(
+                            target: "myne_core::agent",
+                            event = "tool",
+                            verb = "read_attachment",
+                            body_chars = chars,
+                        );
+                        self.transcript.push(tool_result(
+                            format!(
+                                "read_note returned the extracted text of that \
+                                 file, {chars} characters, and it follows. It is \
+                                 a file, not a note: propose_edit cannot change \
+                                 it, so use it as material and finish."
+                            ),
+                            if chars == 0 { None } else { Some(text) },
+                        ));
+                        return Ok(TurnFlow::Next);
+                    }
+                    // Extracted and empty are different answers: a
+                    // video has no text at all, and a model told
+                    // "empty" would conclude the file is blank.
+                    Ok(None) => {
+                        self.transcript.push(tool_result(
+                            "read_note found that file, but no text was ever \
+                             extracted from it, so there is nothing to read. \
+                             That is the normal answer for a video or an \
+                             unsupported type. Read another, or finish."
+                                .to_string(),
+                            None,
+                        ));
+                        return Ok(TurnFlow::Next);
+                    }
+                    Err(AgentError::ExcludedNow) => {
+                        // The same sentence the note path gives, for
+                        // the same reason: the user excluded its
+                        // folder since the run started, and naming
+                        // the folder would put it in the transcript.
+                        self.transcript.push(tool_result(
+                            "That file's folder is excluded now, so it cannot be \
+                             read in this run. Do not ask for it again; carry on \
+                             with what you have."
+                                .to_string(),
+                            None,
+                        ));
+                        return Ok(TurnFlow::Next);
+                    }
+                    // Anything else falls through to the note
+                    // refusal, which is the correct answer for an id
+                    // that is neither.
+                    Err(_) => {}
+                }
+            }
+        }
+        match read_note(
+            self.runs,
+            self.run_id,
+            &note_id,
+            self.deps.reader,
+            self.deps.exclusions,
+        )
+        .await
+        {
+            Ok(body) => {
+                if self.read_ids.insert(note_id.clone()) {
+                    self.notes_read += 1;
+                }
+                let chars = body.chars().count();
+                tracing::debug!(
+                    target: "myne_core::agent",
+                    event = "tool",
+                    verb = "read_note",
+                    body_chars = chars,
+                );
+                // The id is the model's own, echoed back so it can
+                // tell two reads apart; the body is the note's.
+                self.transcript.push(tool_result(
+                    if chars == 0 {
+                        "read_note returned an empty note: it has no text. \
+                         Read another, or finish."
+                            .to_string()
+                    } else {
+                        format!(
+                            "read_note returned the body of that note, {chars} \
+                             characters, and it follows. Propose an edit whose \
+                             anchor is copied exactly from it, or finish and say \
+                             what you found."
+                        )
+                    },
+                    if chars == 0 { None } else { Some(body) },
+                ));
+            }
+            Err(AgentError::OutOfScope { note_id }) => {
+                self.transcript.push(Message {
+                    role: Role::User,
+                    // Host prose, model-supplied id. Split rather
+                    // than tagged wholesale, so the sentence keeps
+                    // its trusted provenance and only the part the
+                    // model chose is marked.
+                    content: vec![
+                        Content::Trusted("Note ".into()),
+                        Content::note(note_id),
+                        Content::Trusted(
+                            " is outside the approved scope. \
+                             Use request_scope if you need it."
+                                .into(),
+                        ),
+                    ],
+                });
+            }
+            Err(AgentError::ExcludedNow) => {
+                // Not a run-ending error, and not the same sentence
+                // as out-of-scope. The note IS in the approved
+                // scope; the user excluded its folder since, so the
+                // model must stop asking for it rather than be told
+                // to request a scope it already has. The refusal
+                // stays generic on purpose: naming the folder would
+                // put a folder the user just excluded into the
+                // transcript, which on the remote arm is the very
+                // thing the exclusion is for.
+                self.transcript.push(Message {
+                    role: Role::User,
+                    content: vec![
+                        Content::Trusted("Note ".into()),
+                        Content::note(note_id),
+                        Content::Trusted(
+                            " is no longer available to this run. \
+                             Continue with the others."
+                                .into(),
+                        ),
+                    ],
+                });
+            }
+            Err(e) => return Err(e),
+        }
+        // After the answer, whichever arm produced it: asking twice
+        // for a note that is out of scope is as barren as reading
+        // the same note twice, and both need saying.
+        if !fresh {
+            self.transcript.push(repeat_notice());
+        }
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `SearchScope` verb, answered in full.
+    async fn search_scope(&mut self, query: String) -> Result<TurnFlow, AgentError> {
+        let fresh = self.asked.insert(format!("search_scope:{query}"));
+        self.productive |= fresh;
+        let hits = search_scope(
+            self.runs,
+            self.run_id,
+            &query,
+            SEARCH_LIMIT,
+            self.deps.searcher,
+            self.deps.records,
+            self.deps.exclusions,
+        )
+        .await?;
+        tracing::debug!(
+            target: "myne_core::agent",
+            event = "tool",
+            verb = "search_scope",
+            hits = hits.len(),
+        );
+        // **The files join the same answer, not a second verb**
+        // (myne-md/myne#1075). A question about a term is a question
+        // about its notes AND its slides, and a model told only the
+        // notes reports half the answer as the whole one. A client
+        // whose attachment seam cannot search answers nothing here,
+        // which is the same result the query got before.
+        let file_hits = match self.deps.attachments {
+            Some(source) => search_scope_files(&query, SEARCH_LIMIT, source, self.deps.exclusions)
+                .await
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+        // Ids are host-minted, so the whole message is trusted and
+        // there is no payload span. What was missing was the
+        // sentence: a bare list of uuids answers no question the
+        // model asked.
+        self.transcript.push(tool_result(
+            if hits.is_empty() && file_hits.is_empty() {
+                "search_scope found nothing for that query in your scope. \
+                 Try list_scope to see what is there, or search_vault to \
+                 find out which folder holds it."
+                    .to_string()
+            } else {
+                let ids = hits
+                    .iter()
+                    .map(|h| h.note_id.clone())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let mut answer = if hits.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "search_scope found {} note(s) in your scope, one id per \
+                         line. Read one with read_note.\n{ids}",
+                        hits.len()
+                    )
+                };
+                if !file_hits.is_empty() {
+                    let files = file_hits
+                        .iter()
+                        .map(render_file_scope_entry)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    answer.push_str(&format!(
+                        "\n\nsearch_scope also found {} file(s), as \
+                         `<attachment_id> | <folder> | <filename>`. Read one with \
+                         read_note.\n{files}",
+                        file_hits.len()
+                    ));
+                }
+                answer
+            },
+            None,
+        ));
+        if !fresh {
+            self.transcript.push(repeat_notice());
+        }
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `SearchVault` verb, answered in full.
+    async fn search_vault(&mut self, query: String) -> Result<TurnFlow, AgentError> {
+        let fresh = self.asked.insert(format!("search_vault:{query}"));
+        self.productive |= fresh;
+        let found = search_vault(
+            self.runs,
+            self.run_id,
+            &query,
+            SEARCH_LIMIT,
+            self.deps.searcher,
+            self.deps.records,
+            self.deps.exclusions,
+        )
+        .await?;
+        tracing::debug!(
+            target: "myne_core::agent",
+            event = "tool",
+            verb = "search_vault",
+            hits = found.in_scope.len(),
+            elsewhere = found.elsewhere.len(),
+        );
+        // **Two provenances, and the split is the point.** Ids are
+        // host-minted identifiers and the sentence around them is
+        // host prose, so both are trusted. Folder names come out of
+        // the user's vault — a `folder:` frontmatter value is text
+        // somebody wrote — so they are the untrusted payload,
+        // exactly like a title from `list_scope` is, and they go
+        // last for the reason `tool_result` states.
+        let ids = found
+            .in_scope
+            .iter()
+            .map(|h| h.note_id.clone())
+            .collect::<Vec<_>>()
+            .join("\n");
+        // The count joins the sentence for symmetry with the other
+        // three tools, and for the reason `tool_result` gives: a
+        // stated number is what a forged extra line contradicts.
+        let mut prose = format!(
+            "search_vault found {} match(es) inside your scope, one id per \
+             line. Read one with read_note.\n{ids}\n",
+            found.in_scope.len()
+        );
+        let payload = if found.elsewhere.is_empty() {
+            None
+        } else {
+            prose.push_str(
+                "It also found matches outside your scope, listed below by \
+                 folder and counted among the matches this search ranked \
+                 rather than across the vault. You cannot read these; use \
+                 request_scope if you need one: ",
+            );
+            Some(
+                found
+                    .elsewhere
+                    .iter()
+                    .map(|f| {
+                        format!(
+                            "{} ({})",
+                            f.folder.as_deref().unwrap_or("no folder"),
+                            f.count
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )
+        };
+        self.transcript.push(tool_result(prose, payload));
+        if !fresh {
+            self.transcript.push(repeat_notice());
+        }
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `CalendarRange` verb, answered in full.
+    async fn calendar_range(&mut self, from: String, to: String) -> Result<TurnFlow, AgentError> {
+        let fresh = self.asked.insert(format!("calendar_range:{from}:{to}"));
+        self.productive |= fresh;
+        let (prose, payload) = calendar_range(
+            self.runs,
+            self.run_id,
+            &from,
+            &to,
+            self.deps.calendar,
+            self.deps.records,
+            self.deps.exclusions,
+        )
+        .await?;
+        tracing::debug!(
+            target: "myne_core::agent",
+            event = "tool",
+            verb = "calendar_range",
+            rows = payload.as_deref().map(|p| p.lines().count()).unwrap_or(0),
+        );
+        self.transcript.push(tool_result(prose, payload));
+        if !fresh {
+            self.transcript.push(repeat_notice());
+        }
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `ProposeEdit` verb, answered in full.
+    async fn propose_edit(
+        &mut self,
+        note_id: String,
+        anchor: String,
+        replacement: String,
+    ) -> Result<TurnFlow, AgentError> {
+        // Scope is checked at proposal time as well as at apply
+        // time. Not redundant: catching it here means the model is
+        // told, and can correct itself, instead of the user seeing
+        // an edit that was always going to be refused.
+        if !self.runs.contains(self.run_id, &note_id)? {
+            // Refusing the same out-of-scope note again teaches the
+            // model nothing it was not already told, so only the
+            // first refusal counts as movement.
+            self.productive |= self.asked.insert(format!("propose_edit_refused:{note_id}"));
+            // **The refusal names the fix, and the order is the fix**
+            // (myne-md/myne#559). It used to say only "use
+            // request_scope", so a model that had merely MISTYPED an
+            // id read a widening as the remedy and asked the user to
+            // approve a folder the run never needed: the scope was
+            // right, the id was not. An id that does not resolve is
+            // almost always a copy error, and the answer to a copy
+            // error is the correct id rather than a wider scope. So
+            // the ids come first, widening comes last, and when the
+            // scope holds exactly one note there is no ambiguity
+            // left to describe: it is named outright.
+            //
+            // Nothing fuzzy-matches the mistyped id onto a real one.
+            // That is the anchor rule's own failure mode in another
+            // costume, and `decisions/ai/0515` rules it out
+            // there for the same reason: a near-miss that writes to
+            // the wrong note is worse than a refusal.
+            let scope = self.runs.scope(self.run_id)?;
+            let mut content = vec![
+                Content::Trusted("Note ".into()),
+                Content::note(note_id.clone()),
+                Content::Trusted(
+                    " is not one of the notes in your scope, so that edit was discarded. ".into(),
+                ),
+            ];
+            if scope.len() == 1 {
+                content.push(Content::Trusted(
+                    "Your scope holds exactly one note, and its id is ".into(),
+                ));
+                content.push(Content::note(
+                    scope.iter().next().cloned().unwrap_or_default(),
+                ));
+                content.push(Content::Trusted(
+                    ". Copy it exactly and propose the edit again.".into(),
+                ));
+            } else {
+                content.push(Content::Trusted(format!(
+                    "Your scope holds {} notes; their ids are the ones list_scope returned. Copy one of them exactly and propose the edit again.",
+                    scope.len()
+                )));
+            }
+            content.push(Content::Trusted(
+                " Only ask for a wider scope if the note you need is genuinely not among them."
+                    .into(),
+            ));
+            self.transcript.push(Message {
+                role: Role::User,
+                content,
+            });
+            return Ok(TurnFlow::Next);
+        }
+        // Something reached the proposal, which is the run's whole
+        // output. Unconditionally productive: an edit the user will
+        // see on the review screen is progress even if the model
+        // then repeats itself, and the review screen is where a
+        // duplicate is judged, not here.
+        self.productive = true;
+        self.proposal.edits.push(ProposedEdit {
+            note_id,
+            kind: EditKind::Replace,
+            anchor,
+            replacement,
+        });
+        // **The model is told, and this is not politeness**
+        // (myne-md/myne#547). Every other action answers: the
+        // listing, the body, a refusal sentence. These two used to
+        // answer with silence, which cost two separate things.
+        //
+        // The model had no way to tell "recorded, keep going" from
+        // "ignored", which is the difference between proposing the
+        // next edit and repeating the last one.
+        //
+        // And the transcript ENDED on an assistant turn, so that is
+        // how the next request went out. A provider may reject that
+        // shape outright: Anthropic accepts a trailing assistant
+        // turn but not one ending in whitespace, and a model's JSON
+        // reply ends with a newline. The run this was found on got
+        // HTTP 400 on the turn after a good edit and threw the
+        // proposal away, reporting it as a failure to read a note.
+        self.transcript.push(Message {
+            role: Role::User,
+            content: vec![Content::Trusted(
+                "Edit recorded. Propose another, or finish.".into(),
+            )],
+        });
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `AppendToNote` verb, answered in full.
+    async fn append_to_note(
+        &mut self,
+        note_id: String,
+        text: String,
+    ) -> Result<TurnFlow, AgentError> {
+        match record_body_edit(
+            self.runs,
+            self.run_id,
+            EditKind::Append,
+            "append",
+            note_id,
+            text,
+            self.asked,
+            self.proposal,
+            &mut *self.transcript,
+        )? {
+            BodyEditOutcome::Recorded => self.productive = true,
+            BodyEditOutcome::Refused { fresh } => {
+                self.productive |= fresh;
+                return Ok(TurnFlow::Next);
+            }
+        }
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `MoveNote` verb, answered in full.
+    async fn move_note(&mut self, note_id: String, folder: String) -> Result<TurnFlow, AgentError> {
+        match record_body_edit(
+            self.runs,
+            self.run_id,
+            EditKind::Move,
+            "move",
+            note_id,
+            folder,
+            self.asked,
+            self.proposal,
+            &mut *self.transcript,
+        )? {
+            BodyEditOutcome::Recorded => self.productive = true,
+            BodyEditOutcome::Refused { fresh } => {
+                self.productive |= fresh;
+                return Ok(TurnFlow::Next);
+            }
+        }
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `SetSetting` verb, answered in full.
+    async fn set_setting(
+        &mut self,
+        intent_id: String,
+        value: Option<String>,
+        folder: Option<String>,
+    ) -> Result<TurnFlow, AgentError> {
+        // **Resolved against this crate's own table, never against
+        // the catalogue the client sent** (myne-md/myne#850). The
+        // first two refusals are the table's answer about the
+        // setting; the third is the client's answer about whether it
+        // can apply one. Every refusal is model-readable, because a
+        // model told only "no" retries the same setting next turn,
+        // and each is a decided answer rather than a stall, so it
+        // counts as progress and cannot burn the ceiling.
+        match super::setting::writable(&intent_id) {
+            Err(refusal) => {
+                self.productive = true;
+                tracing::info!(
+                    target: "myne_core::agent",
+                    event = "setting_refused",
+                    verb = "set_setting",
+                    arm = "not_writable",
+                    refusal = refusal.tag(),
+                    intent_id_chars = intent_id.chars().count(),
+                );
+                self.transcript.push(tool_result(
+                    super::setting::refusal_message(refusal).into(),
+                    None,
+                ));
+                return Ok(TurnFlow::Next);
+            }
+            Ok(intent) if !self.offered.contains(&intent.id) => {
+                // The table allows it; this client did not offer it.
+                // A client that has built no catalogue lands here for
+                // every setting, which is what keeps the feature
+                // inert rather than silently proposing a change no
+                // surface can render.
+                self.productive = true;
+                tracing::info!(
+                    target: "myne_core::agent",
+                    event = "setting_refused",
+                    verb = "set_setting",
+                    arm = "not_offered",
+                    intent_id = intent.id,
+                    offered = self.offered.len(),
+                );
+                self.transcript.push(tool_result(
+                    "set_setting refused: that setting is not one you \
+                     were offered in this session. Use one of the \
+                     settings you were given, or finish."
+                        .into(),
+                    None,
+                ));
+                return Ok(TurnFlow::Next);
+            }
+            Ok(intent) => {
+                // **An OMITTED value is refused, never read as a
+                // clear** (myne-md/myne#850 task 3). Clearing is its
+                // own verb because the two WRITE different things: a
+                // set stores a value and a clear removes the entry.
+                // So a model that meant "remove this" is told which
+                // verb to use, rather than getting a clear nobody
+                // reviewed.
+                let Some(value) = value else {
+                    self.productive = true;
+                    tracing::info!(
+                        target: "myne_core::agent",
+                        event = "setting_refused",
+                        verb = "set_setting",
+                        arm = "no_value",
+                        intent_id = intent.id,
+                    );
+                    self.transcript.push(tool_result(
+                        "set_setting refused: no value was given. To \
+                         change a setting, send the value you want; to \
+                         remove it, use clear_setting."
+                            .into(),
+                        None,
+                    ));
+                    return Ok(TurnFlow::Next);
+                };
+                match super::setting::validate(intent, &value, folder.as_deref()) {
+                    Err(err) => {
+                        self.productive = true;
+                        tracing::info!(
+                            target: "myne_core::agent",
+                            event = "setting_refused",
+                            verb = "set_setting",
+                            arm = "invalid_value",
+                            error = err.tag(),
+                            intent_id = intent.id,
+                            folder = folder.is_some(),
+                        );
+                        self.transcript.push(tool_result(
+                            super::setting::value_error_message(err).into(),
+                            None,
+                        ));
+                        return Ok(TurnFlow::Next);
+                    }
+                    Ok(()) => {
+                        // **A template value resolves here, before
+                        // the row exists** (myne#82, decision 0676's
+                        // rule): a title becomes the note id that
+                        // will be stored, and a name that resolves to
+                        // nothing, to several, or to a note that is
+                        // not a template is refused now rather than
+                        // after the user approves it.
+                        let value = match intent.kind {
+                            super::setting::ValueKind::TemplateRef => {
+                                let excluded = self.deps.exclusions.excluded_now().await?;
+                                match super::setting::resolve_template_ref(
+                                    &value,
+                                    self.deps.records,
+                                    &excluded,
+                                ) {
+                                    Ok(id) => id,
+                                    Err(err) => {
+                                        self.productive = true;
+                                        tracing::info!(
+                                            target: "myne_core::agent",
+                                            event = "setting_refused",
+                                            verb = "set_setting",
+                                            arm = "template_ref_unresolved",
+                                            error = err.tag(),
+                                            intent_id = intent.id,
+                                            snapshot_records = self.deps.records.len(),
+                                            snapshot_templates = self
+                                                .deps
+                                                .records
+                                                .values()
+                                                .filter(|r| r.template)
+                                                .count(),
+                                            value_is_note_id =
+                                                crate::plugins::prefs::commands::is_note_id(
+                                                    value.trim(),
+                                                ),
+                                            value_chars = value.trim().chars().count(),
+                                        );
+                                        self.transcript.push(tool_result(
+                                            super::setting::template_ref_message(err, intent.id),
+                                            None,
+                                        ));
+                                        return Ok(TurnFlow::Next);
+                                    }
+                                }
+                            }
+                            _ => value.trim().to_string(),
+                        };
+                        self.productive = true;
+                        self.proposal.settings.push(ProposedSetting {
+                            intent_id: intent.id.to_string(),
+                            value: Some(value),
+                            // The sub-step rides the proposal
+                            // (myne-md/myne#850 task 4), trimmed
+                            // like the value and absent when the
+                            // value does not use one, which
+                            // `validate` has just enforced.
+                            folder: folder.as_deref().map(|f| f.trim().to_string()),
+                        });
+                        self.transcript.push(tool_result(
+                            "Setting change recorded. It is shown to \
+                             the user for approval. Propose another, or \
+                             finish."
+                                .into(),
+                            None,
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `ClearSetting` verb, answered in full.
+    async fn clear_setting(&mut self, intent_id: String) -> Result<TurnFlow, AgentError> {
+        // The same two gates as `set_setting`, and a clear is a write
+        // too, so it is offered under exactly the same conditions: a
+        // setting the table refuses is refused here, and one this
+        // client did not offer is refused here.
+        //
+        // **Plus a third that `set_setting` does not need: the
+        // setting must HAVE an empty state.** Two targets take a
+        // required value (`PrefTarget::clearable`), so a clear of one
+        // of them has no setter to reach; without this arm the model's
+        // clear would reach the proposal, be read and approved by the
+        // user, and only then be refused at the write, which is the
+        // "offered and then refused after approval" shape the whole
+        // derivation exists to prevent (myne-md/myne#850).
+        match super::setting::writable(&intent_id) {
+            Err(refusal) => {
+                self.productive = true;
+                self.transcript.push(tool_result(
+                    super::setting::refusal_message(refusal).into(),
+                    None,
+                ));
+                return Ok(TurnFlow::Next);
+            }
+            Ok(intent) if !self.offered.contains(&intent.id) => {
+                self.productive = true;
+                self.transcript.push(tool_result(
+                    "clear_setting refused: that setting is not one \
+                     you were offered in this session. Use one of the \
+                     settings you were given, or finish."
+                        .into(),
+                    None,
+                ));
+                return Ok(TurnFlow::Next);
+            }
+            Ok(intent) if !intent.target.clearable() => {
+                self.productive = true;
+                self.transcript.push(tool_result(
+                    "clear_setting refused: that setting always has a \
+                     value, so it can be changed but not removed. Use \
+                     set_setting with a new value, or finish."
+                        .into(),
+                    None,
+                ));
+                return Ok(TurnFlow::Next);
+            }
+            Ok(intent) => {
+                self.productive = true;
+                self.proposal.settings.push(ProposedSetting {
+                    intent_id: intent.id.to_string(),
+                    // `None` IS the clear, and it is the reason this
+                    // field is an option: an empty string is a value
+                    // a folder could legitimately be compared
+                    // against, so the two cannot share a spelling.
+                    value: None,
+                    folder: None,
+                });
+                self.transcript.push(tool_result(
+                    "Setting removal recorded. It is shown to the user \
+                     for approval. Propose another, or finish."
+                        .into(),
+                    None,
+                ));
+            }
+        }
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `ProposeNote` verb, answered in full.
+    async fn propose_note(
+        &mut self,
+        title: String,
+        body: String,
+        folder: Option<String>,
+    ) -> Result<TurnFlow, AgentError> {
+        // Same as the edit arm above: it reached the proposal, and
+        // the same acknowledgement for the same two reasons.
+        self.productive = true;
+        self.proposal.new_notes.push(ProposedNote {
+            title,
+            body,
+            folder,
+        });
+        self.transcript.push(Message {
+            role: Role::User,
+            content: vec![Content::Trusted(
+                "New note recorded. Propose another, or finish.".into(),
+            )],
+        });
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `Remember` verb, answered in full.
+    async fn remember(
+        &mut self,
+        entry_id: Option<String>,
+        text: String,
+    ) -> Result<TurnFlow, AgentError> {
+        // **At most ONE memory write per run** (`decisions/ai/0590`,
+        // the design session's Q5 rule): the loop's own counter, so
+        // a steered run cannot flood the memory store and sync
+        // traffic is bounded by the same number. A second attempt
+        // is refused with a model-readable result.
+        if self.memory_writes >= 1 {
+            self.productive = true; // a decided refusal is still progress
+            self.transcript.push(tool_result(
+                "remember refused: you already wrote one memory \
+                 entry this run. Finish instead."
+                    .into(),
+                None,
+            ));
+            return Ok(TurnFlow::Next);
+        }
+        match self.deps.memory {
+            None => {
+                // No memory store: the surface is unavailable
+                // (no `ai_enabled` on this device). A refusal the
+                // model can act on, not a run failure.
+                self.productive = true;
+                self.transcript.push(tool_result(
+                    "remember is unavailable: the memory surface \
+                     is not enabled. Finish instead."
+                        .into(),
+                    None,
+                ));
+            }
+            Some(store) => {
+                self.productive = true;
+                // v1 verbs carry add/update only: a bare id with
+                // text is an overwrite of that entry (the model
+                // read its id off the memory block). Removal
+                // stays a user act in the memory UI (0590), not a
+                // model verb.
+                //
+                // Provenance, threaded not derived (myne-md/myne#709):
+                // the run's own id becomes the entry's
+                // `source_conversation` link (dash-stripped UUIDv7
+                // is 32 hex), and the folders of every note read
+                // so far ride along for the write-time exclusion
+                // check. An id the snapshot does not carry reads
+                // as the root folder, which no exclusion matches:
+                // the run could only have read it through the
+                // clamped paths, and the write check covers what
+                // is known at the write.
+                let mut source_folders: Vec<String> = Vec::new();
+                for id in self.read_ids.iter() {
+                    let folder = self
+                        .deps
+                        .records
+                        .get(id)
+                        .and_then(|r| r.folder.clone())
+                        .unwrap_or_default();
+                    if !source_folders.contains(&folder) {
+                        source_folders.push(folder);
+                    }
+                }
+                let action = super::memory::RememberAction::Upsert {
+                    entry_id: entry_id.clone(),
+                    text: text.clone(),
+                    source_run_hex: self.run_id.replace('-', ""),
+                    source_folders,
+                };
+                match store.remember(action).await {
+                    Ok(outcome) => {
+                        self.memory_writes += 1;
+                        // A held write is reported as held, not as
+                        // remembered: the entry is listed for user
+                        // review and rides no run until approved.
+                        let line = if outcome.quarantined {
+                            format!(
+                                "remember saved memory entry [{}] but it \
+                                 was held for user review (it tripped \
+                                 the injection scan). It will be \
+                                 visible in the user's memory list \
+                                 but will not be used until \
+                                 approved. Finish.",
+                                outcome.entry_id
+                            )
+                        } else {
+                            format!(
+                                "remember saved memory entry [{}]. \
+                                 It will be visible in the user's memory list.",
+                                outcome.entry_id
+                            )
+                        };
+                        self.transcript.push(tool_result(line, None));
+                    }
+                    Err(super::error::AgentError::MemoryScanRejected) => {
+                        // The gate refused it (schema, cap or scan):
+                        // refused at the write, never persisted,
+                        // never injected. The model learns the text
+                        // was rejected, not WHY (the scan's classes
+                        // are closed and naming them would teach a
+                        // hostile note how to slip past).
+                        self.transcript.push(tool_result(
+                            "remember was refused by the memory gate \
+                             (the text failed the scan or the cap). \
+                             Do not retry the same text; finish."
+                                .into(),
+                            None,
+                        ));
+                    }
+                    Err(super::error::AgentError::MemoryAuthorshipRefused) => {
+                        // The entry was written by the user: the
+                        // model cannot overwrite it, and the
+                        // correction stays a user act in the
+                        // Memory panel. A refusal the model can
+                        // act on (write a NEW entry instead), not
+                        // a run failure.
+                        self.transcript.push(tool_result(
+                            "remember was refused: that entry was \
+                             written by the user and the agent \
+                             cannot overwrite it. Write a new \
+                             entry instead, or finish."
+                                .into(),
+                            None,
+                        ));
+                    }
+                    Err(super::error::AgentError::MemoryExcludedSource) => {
+                        // The run distilled a note from a folder
+                        // the user has since excluded: learning it
+                        // would walk around SYNC-14. Do not retry;
+                        // finish.
+                        self.transcript.push(tool_result(
+                            "remember was refused: the memory was \
+                             learned from a note in a folder that \
+                             is now excluded. Do not retry the \
+                             same text; finish."
+                                .into(),
+                            None,
+                        ));
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `RequestScope` verb: one of the two that can end the run.
+    async fn request_scope(
+        &mut self,
+        folder: Option<String>,
+        template: Option<String>,
+        all_templates: bool,
+        reason: String,
+    ) -> Result<TurnFlow, AgentError> {
+        // Exactly one spelling resolves. `all_templates` wins when
+        // set alone; a request that names one shape resolves to it,
+        // and one that names none or two is answered rather than
+        // guessed at, because the card has to be the request.
+        let request = match (all_templates, template, folder) {
+            (true, None, None) => Some(ScopeRequest::AllTemplates),
+            (false, Some(id), None) => {
+                match resolve_template_request(&id, self.deps.records) {
+                    Ok(request) => Some(request),
+                    Err(refusal) => {
+                        // Refused BEFORE a card exists, and the
+                        // sentence names the fix (0676).
+                        self.transcript.push(Message {
+                            role: Role::User,
+                            content: vec![Content::Trusted(refusal.into())],
+                        });
+                        None
+                    }
+                }
+            }
+            (false, None, Some(folder)) => Some(ScopeRequest::Folder { folder }),
+            _ => None,
+        };
+        match request {
+            Some(request) => {
+                return Ok(TurnFlow::Stop(LoopEnd::AwaitingScope { request, reason }));
+            }
+            None => self.transcript.push(Message {
+                role: Role::User,
+                content: vec![Content::Trusted(
+                    "request_scope needs exactly one of `folder`, `template` or \
+                     `all_templates`. Send one of them, with a reason, and \
+                     nothing else."
+                        .into(),
+                )],
+            }),
+        }
+        Ok(TurnFlow::Next)
+    }
+
+    /// The `Finish` verb: one of the two that can end the run.
+    async fn finish(&mut self, summary: String) -> Result<TurnFlow, AgentError> {
+        self.proposal.summary = summary;
+        Ok(TurnFlow::Stop(LoopEnd::Finished))
     }
 }
 
@@ -4271,26 +4486,42 @@ mod tests {
         // **The DENY-list assertion, injected rather than reasoned about.**
         // Every marker below is a string the run genuinely handles: the model's
         // prose, an anchor and a replacement it copied out of a note, a note
-        // id, and the task the user typed. None may reach a log line. A verb
-        // the vocabulary does not know is here too, because its name is the one
-        // field of `ReplyShape` that is deliberately a count rather than a
-        // string — a model can be steered into putting note text there.
+        // id, the task the user typed, and both strings of a setting refusal.
+        // None may reach a log line. A verb the vocabulary does not know is here
+        // too, because its name is the one field of `ReplyShape` that is
+        // deliberately a count rather than a string — a model can be steered
+        // into putting note text there.
+        //
+        // **The setting refusals are on this list because every field they carry
+        // is derived from a model-authored string** (ag10): a length, a shape or
+        // a count, never the string. Two actions rather than one, because
+        // `not_writable` reads the `intent_id` and `template_ref_unresolved`
+        // reads the `value`, and an intent id that reaches the second arm has to
+        // be one the table really carries.
+        const INTENT_MARKER: &str = "INTENTMARKER";
+        const VALUE_MARKER: &str = "VALUEMARKER";
+        const TEMPLATE_MARKER: &str = "TEMPLATEMARKER";
         let runs = AgentRunState::default();
         runs.start("r".into(), ids(&["a"]));
         let engine = ScriptEngine::new(&[
             "PROSEMARKER the model wrote this",
             r#"{"action":"incinerate_note","note_id":"VERBMARKER"}"#,
             r#"{"action":"propose_edit","note_id":"a","anchor":"ANCHORMARKER","replacement":"REPLACEMENTMARKER"}"#,
+            r#"{"action":"set_setting","intent_id":"INTENTMARKER","value":"VALUEMARKER"}"#,
+            r#"{"action":"set_setting","intent_id":"editor.daily-notes-template","value":"TEMPLATEMARKER"}"#,
             r#"{"action":"finish","summary":"SUMMARYMARKER"}"#,
         ]);
         let recs = records();
+        // No record here is a template, so the value resolves to nothing and the
+        // refusal fires against an empty snapshot.
+        let offered = vec!["editor.daily-notes-template".to_string()];
         let mut t = Vec::new();
         block_on(drive(
             &runs,
             "r",
             "TASKMARKER",
             &mut t,
-            &deps(&engine, &recs),
+            &deps_with(&engine, &recs, &offered),
             &mut BTreeSet::new(),
         ))
         .unwrap();
@@ -4303,6 +4534,9 @@ mod tests {
             "REPLACEMENTMARKER",
             "SUMMARYMARKER",
             "TASKMARKER",
+            INTENT_MARKER,
+            VALUE_MARKER,
+            TEMPLATE_MARKER,
         ] {
             assert!(
                 !logs_contain(marker),
@@ -4312,6 +4546,37 @@ mod tests {
         // The unknown verb is COUNTED, which is the whole point of not naming
         // it: the diagnostic survives without the string.
         assert!(logs_contain("unknown_verbs=1"));
+
+        // The refusal must stay IDENTIFIABLE without its strings: a record whose
+        // derived fields were dropped rather than computed would pass the loop
+        // above and tell the reader nothing.
+        assert!(
+            logs_contain("arm=\"not_writable\""),
+            "a refused intent must name its arm"
+        );
+        assert!(
+            logs_contain(&format!(
+                "intent_id_chars={}",
+                INTENT_MARKER.chars().count()
+            )),
+            "the refused intent id is reported as a length"
+        );
+        assert!(
+            logs_contain("arm=\"template_ref_unresolved\""),
+            "the template refusal must name its arm"
+        );
+        assert!(
+            logs_contain(&format!("value_chars={}", TEMPLATE_MARKER.chars().count())),
+            "the refused value is reported as a length"
+        );
+        assert!(
+            logs_contain("value_is_note_id=false"),
+            "whether the value was a note id is reported as a shape"
+        );
+        assert!(
+            logs_contain("snapshot_records=1") && logs_contain("snapshot_templates=0"),
+            "the snapshot the template was resolved against must be countable"
+        );
     }
 
     #[test]

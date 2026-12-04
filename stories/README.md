@@ -214,12 +214,12 @@ connect-src 'none';
 
 | Guard | What it prevents | Where |
 |---|---|---|
-| `scripts/check-story-coverage.mjs` | a component or screen landing with no story | pre-commit + `pnpm-build` |
-| `scripts/check-story-catalogue.mjs` | a story landing with no description or tags, or a story rendering a known placeholder phrase | pre-commit + `pnpm-build` |
-| `scripts/check-story-tree.mjs` | a fabricated rail edge: a `parent` naming nothing, a cycle, or an edge with no import behind it in either direction | pre-commit + `pnpm-build` |
-| `scripts/check-token-consumers.mjs` | a `--duration-*`, `--ease-*` or `--text-*` token the sheet declares that nothing outside the sheet reads. Those three families are the ones a catalogue can only *display*, so an unused one looks authoritative and changes no pixel | pre-commit + `pnpm-build` |
-| `scripts/check-foundations-coverage.mjs` | a token landing with no specimen group. One direction only: it reads the sheet, not the catalogue, so a group deleted from `stories/src/foundations.tsx` is not caught and the guard's header says so | pre-commit + `pnpm-build` |
-| `scripts/check-stories-isolation.mjs` | the catalogue entering an app bundle (an app build config or a Tauri bundle manifest referencing `stories/`) | pre-commit + `pnpm-build` |
+| `scripts/check-story-coverage.mjs` | a component or screen landing with no story | CI `guards` |
+| `scripts/check-story-catalogue.mjs` | a story landing with no description or tags, or a story rendering a known placeholder phrase | CI `guards` |
+| `scripts/check-story-tree.mjs` | a fabricated rail edge: a `parent` naming nothing, a cycle, or an edge with no import behind it in either direction | CI `guards` |
+| `scripts/check-token-consumers.mjs` | a `--duration-*`, `--ease-*` or `--text-*` token the sheet declares that nothing outside the sheet reads. Those three families are the ones a catalogue can only *display*, so an unused one looks authoritative and changes no pixel | CI `guards` |
+| `scripts/check-foundations-coverage.mjs` | a token landing with no specimen group. One direction only: it reads the sheet, not the catalogue, so a group deleted from `stories/src/foundations.tsx` is not caught and the guard's header says so | CI `guards` |
+| `scripts/check-stories-isolation.mjs` | the catalogue entering an app bundle (an app build config or a Tauri bundle manifest referencing `stories/`) | CI `guards` |
 | `scripts/check-stories-bundle.mjs` | an unrecorded origin, a BIP-39 word list (so no phrase can be shown or typed) or an account-number-shaped string in the served bundle | `stories-build` (CI) |
 | `tests/stories/smoke.test.tsx` | a story that will not mount | `pnpm stories:test` (CI `vitest`) |
 | `tests/stories/a11yLevels.test.tsx` | a story whose `a11y: "error"` level has an axe violation; also that axe actually ran on every story it did not skip | `pnpm stories:test` (CI `vitest`) |
@@ -227,7 +227,7 @@ connect-src 'none';
 | `tests/stories/axes.test.ts` | the URL contract: that every view key round-trips through parse and serialise, and that an unknown key is ignored rather than fatal | `pnpm stories:test` (CI `vitest`) |
 | `tests/stories/type.test.ts`, `tests/stories/motion.test.ts` | the two things a page can only draw and a reader must take on trust: the `.t-*` role pairing read out of the component sheet, and the easing curve arithmetic (including the y-axis flip a hand-drawn curve gets wrong) | `pnpm stories:test` (CI `vitest`) |
 | `tests/stories/drift.test.tsx` | an unintended rendering change (WARNING only) | `pnpm stories:test` (CI `vitest`) |
-| `tsc -p stories/tsconfig.json` (via `pnpm stories:build`) | a story left passing a prop a shared component no longer takes, or a declaration line gone stale in `stories/src/source-map.ts`. Neither `pre-commit`'s `tsc` (which is `include: ["src"]`) nor `pnpm test` (which excludes `tests/stories/**`) reads the catalogue, so removing a prop from a shared component compiles clean everywhere locally and reddens only here. Run `npx tsc -p stories/tsconfig.json` after any component prop change | `stories-build` (CI) |
+| `tsc -p stories/tsconfig.json` (via `pnpm stories:build`) | a story left passing a prop a shared component no longer takes, or a declaration line gone stale in `stories/src/source-map.ts`. Neither the root `tsc` (which is `include: ["src"]`) nor `pnpm test` (which excludes `tests/stories/**`) reads the catalogue, so removing a prop from a shared component compiles clean everywhere locally and reddens only here. Run `npx tsc -p stories/tsconfig.json` after any component prop change | `stories-build` (CI) |
 
 `stories/` is a guarded shared root in `scripts/lib/shared-roots.mjs`, so the
 token, seam and i18n guards scan it like any other consumer of the shared tree.

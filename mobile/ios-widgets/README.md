@@ -137,7 +137,7 @@ The Control Center control + `NewNoteIntent` (which opens `myne://capture` via
   package's `tauri` script wraps every `ios dev|build|run`. The widget and the
   Apple Watch (`ios-watch/`, §9.18) targets are all in the one committed spec, so
   there is no per-feature checklist to re-apply. `scripts/check-ios-extensions.mjs`
-  (pre-commit + CI) fails by name if the committed spec or the generated project
+  (CI `guards`) fails by name if the committed spec or the generated project
   drifts — myne-md/myne#803.
 - **`Externals/arm64/{debug,release}/libapp.a` collision.** The app target globs
   `Externals/` as sources, so if BOTH a `tauri ios dev` (debug) and a
