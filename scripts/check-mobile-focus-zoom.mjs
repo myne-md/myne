@@ -82,11 +82,56 @@ function matchBrace(text, open) {
   return -1;
 }
 
-/** Blank comments so a documented `<textarea>` is not read as a control. */
+/**
+ * Blank comments so a documented `<textarea>` is not read as a control, with a
+ * scanner rather than a regex pair: the file input's accept list holds a
+ * slash-star glob inside a string, and the regex form opened a block comment on
+ * it that swallowed every control until the next star-slash. That is how the AI
+ * composer's 14px textarea stayed invisible while the gate reported OK.
+ */
 function blankComments(src) {
-  return src
-    .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "))
-    .replace(/\/\/[^\n]*/g, (comment) => " ".repeat(comment.length));
+  const out = [];
+  let mode = null;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    const next = src[i + 1];
+    if (mode === "line") {
+      if (ch === "\n") {
+        mode = null;
+        out.push(ch);
+      } else out.push(" ");
+      continue;
+    }
+    if (mode === "block") {
+      if (ch === "*" && next === "/") {
+        out.push("  ");
+        i += 1;
+        mode = null;
+      } else out.push(ch === "\n" ? "\n" : " ");
+      continue;
+    }
+    if (mode !== null) {
+      out.push(ch);
+      if (ch === "\\") {
+        out.push(next ?? "");
+        i += 1;
+      } else if (ch === mode) mode = null;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      mode = "line";
+      out.push("  ");
+      i += 1;
+    } else if (ch === "/" && next === "*") {
+      mode = "block";
+      out.push("  ");
+      i += 1;
+    } else {
+      if (ch === '"' || ch === "'" || ch === "`") mode = ch;
+      out.push(ch);
+    }
+  }
+  return out.join("");
 }
 
 /**
@@ -116,7 +161,7 @@ function loadModule(path, cache) {
       imports.set(local, { name: imported, from });
     }
   }
-  const mod = { objects, imports };
+  const mod = { objects, imports, src };
   cache.set(path, mod);
   return mod;
 }
@@ -133,6 +178,32 @@ function resolveImport(fromPath, spec) {
     if (existsSync(candidate) && /\.(tsx|ts)$/.test(candidate)) return candidate;
   }
   return null;
+}
+
+/**
+ * The object literal a local function returns, for `style={selectStyle(96)}`.
+ * Only a `return { ... }` body is followed; anything else is unresolvable.
+ */
+function findFunctionObject(name, path, cache) {
+  const mod = loadModule(path, cache);
+  const src = mod.src;
+  const decl = new RegExp(
+    `(?:function\\s+${name}\\s*\\([^)]*\\)[^{]*\\{|const\\s+${name}\\s*=\\s*\\([^)]*\\)\\s*=>\\s*\\()`,
+  );
+  const m = decl.exec(src);
+  if (m === null) return null;
+  let open = m.index + m[0].length - 1;
+  if (src[open] !== "{") open = src.indexOf("{", m.index + m[0].length);
+  if (open === -1) return null;
+  const close = matchBrace(src, open);
+  if (close === -1) return null;
+  const body = src.slice(open, close);
+  const ret = body.match(/return\s*\{/);
+  if (ret === null) return null;
+  const retOpen = open + ret.index + ret[0].length - 1;
+  const retClose = matchBrace(src, retOpen);
+  if (retClose === -1) return null;
+  return { body: src.slice(retOpen + 1, retClose), path };
 }
 
 /** Resolve an identifier to its object body, following relative imports. */
@@ -160,6 +231,15 @@ function entries(body) {
     const spread = text.match(/^\.\.\.\s*([A-Za-z_$][\w$]*)\s*$/);
     if (spread) {
       out.push({ spread: spread[1] });
+      return;
+    }
+    const spreadCall = text.match(/^\.\.\.\s*([A-Za-z_$][\w$]*)\s*\(/);
+    if (spreadCall) {
+      out.push({ spreadCall: spreadCall[1] });
+      return;
+    }
+    if (text.startsWith("...")) {
+      out.push({ spreadUnknown: text.slice(0, 60) });
       return;
     }
     const pair = text.match(/^([A-Za-z_$][\w$]*)\s*:\s*([\s\S]+)$/);
@@ -191,10 +271,20 @@ function entries(body) {
 function fontSizeOf(body, path, cache, unresolved, seen = new Set()) {
   let size;
   for (const entry of entries(body)) {
-    if (entry.spread) {
-      const found = findObject(entry.spread, path, cache);
+    if (entry.spreadUnknown) {
+      // A spread we cannot name (`...(width ? base : {})`) is only a finding
+      // when it could carry a size: a spread whose text sets no `fontSize` cannot
+      // lower the floor this guard enforces.
+      if (/fontSize\s*:/.test(entry.spreadUnknown)) unresolved.push(entry.spreadUnknown);
+      continue;
+    }
+    if (entry.spread || entry.spreadCall) {
+      const name = entry.spread ?? entry.spreadCall;
+      const found = entry.spread
+        ? findObject(name, path, cache)
+        : findFunctionObject(name, path, cache);
       if (found === null) {
-        unresolved.push(entry.spread);
+        unresolved.push(name);
         continue;
       }
       const nested = fontSizeOf(found.body, found.path, cache, unresolved, seen);
@@ -226,7 +316,7 @@ const findings = [];
 
 for (const file of tsxFiles(MOBILE_SRC)) {
   const src = blankComments(readFileSync(file, "utf8"));
-  const re = /<(input|textarea)\b/g;
+  const re = /<(input|textarea|select)\b/g;
   let match;
   while ((match = re.exec(src)) !== null) {
     const start = match.index;
@@ -241,6 +331,9 @@ for (const file of tsxFiles(MOBILE_SRC)) {
     let size;
 
     const style = tag.match(/\bstyle\s*=\s*\{/);
+    if (process.env.DEBUG_FOCUS && String(file).includes("AiChatFlow")) {
+      console.error("TAG", line, JSON.stringify(tag.slice(0, 120)), "style?", style?.index);
+    }
     if (style) {
       const open = start + style.index + style[0].length - 1;
       const close = matchBrace(src, open);
@@ -250,6 +343,11 @@ for (const file of tsxFiles(MOBILE_SRC)) {
         size = fontSizeOf(expr.slice(1, expr.lastIndexOf("}")), file, cache, unresolved);
       } else if (/^[A-Za-z_$][\w$]*$/.test(expr)) {
         const found = findObject(expr, file, cache);
+        size = found === null ? undefined : fontSizeOf(found.body, found.path, cache, unresolved);
+        if (found === null) unresolved.push(expr);
+      } else if (/^[A-Za-z_$][\w$]*\s*\(/.test(expr)) {
+        const name = expr.slice(0, expr.indexOf("(")).trim();
+        const found = findFunctionObject(name, file, cache);
         size = found === null ? undefined : fontSizeOf(found.body, found.path, cache, unresolved);
         if (found === null) unresolved.push(expr);
       } else if (expr !== "") {
