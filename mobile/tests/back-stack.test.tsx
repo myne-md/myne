@@ -187,11 +187,12 @@ describe("the in-app back stack", () => {
   });
 });
 
-// ── The Files page's in-app back ─────────────────────────────────────────────
-// The page variant rendered no back control at all (the `sheet` variant's close
-// button is the `Sheet`'s own), so the Files tab was a dead end except for Back —
-// which finished the activity. `TemplatesSheet` had already solved the same page
-// variant with a chevron above the title; this is the same shape.
+// ── The Files page carries no back control ───────────────────────────────────
+// It had one (`files.page.back`, a "‹ Notes" pill above the title) and it was
+// removed on 2026-12-04: the bottom tab bar already names every destination one
+// tap away, so the pill repeated the navigation and cost a row of vertical space
+// for an action nobody needed. The page variant is a DESTINATION, not a drill-in
+// — the sheet variant keeps the `Sheet`'s own close, which is a real modal exit.
 
 const catalogList = vi.hoisted(() => vi.fn());
 
@@ -220,23 +221,11 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("the Files page's in-app back", () => {
-  it("offers a back control that is the page's own close exit", async () => {
+describe("the Files page", () => {
+  it("renders no back control: the tab bar is the way out", async () => {
     catalogList.mockResolvedValue([]);
-    const onClose = vi.fn();
-    render(<AttachmentsSheet variant="page" onClose={onClose} />);
-    const back = await screen.findByTestId("files.page.back");
-    // The label is the shared "Notes" string `TemplatesSheet`'s page back uses,
-    // so the two page variants cannot drift into two names for one destination.
-    expect(back.textContent).toContain("commandPalette.sectionNotes");
-    fireEvent.click(back);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not repeat it on the sheet variant, which has the Sheet's own close", async () => {
-    catalogList.mockResolvedValue([]);
-    render(<AttachmentsSheet onClose={() => {}} />);
-    await waitFor(() => expect(screen.queryByTestId("files.page")).toBeNull());
+    render(<AttachmentsSheet variant="page" onClose={() => {}} />);
+    await screen.findByTestId("files.page");
     expect(screen.queryByTestId("files.page.back")).toBeNull();
   });
 });

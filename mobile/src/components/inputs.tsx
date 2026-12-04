@@ -606,7 +606,6 @@ export function TextField({
   onBlur,
   onPaste,
   style,
-  inputStyle,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -649,7 +648,6 @@ export function TextField({
   onBlur?: () => void;
   onPaste?: (event: ClipboardEvent<HTMLInputElement>) => void;
   style?: CSSProperties;
-  inputStyle?: CSSProperties;
 }) {
   const [focused, setFocused] = useState(false);
   const border = focused ? "var(--accent)" : filled ? "var(--line-1)" : "var(--line-2)";
@@ -708,10 +706,13 @@ export function TextField({
           background: "transparent",
           padding: "var(--space-3) var(--space-1)",
           fontFamily: mono ? "var(--font-mono)" : undefined,
-          fontSize: "var(--text-base)",
+          // The 16px floor is the component's, not the caller's: iOS zooms the
+          // page on focus below it, and a style prop that lowered it would be the
+          // defect this field exists to avoid. Callers still pass colour/padding
+          // through `style`.
+          fontSize: "var(--text-md)",
           letterSpacing: masked ? "var(--tracking-caps)" : undefined,
           color: "var(--fg-1)",
-          ...inputStyle,
         }}
       />
       {trailing}
@@ -753,7 +754,7 @@ export function MonoBox({
         background: "var(--bg-1)",
         padding: "0 14px",
         fontFamily: "var(--font-mono)",
-        fontSize: "var(--text-xs)",
+        fontSize: "var(--text-md)",
         color: "var(--fg-2)",
       }}
     />
@@ -1040,7 +1041,7 @@ function PhraseWordField({
           background: "var(--bg-1)",
           color: "var(--fg-1)",
           fontFamily: "var(--font-mono)",
-          fontSize: "var(--text-base)",
+          fontSize: "var(--text-md)",
           lineHeight: 1.6,
           resize: "none",
         }}

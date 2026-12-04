@@ -4,7 +4,7 @@ import { AppShell } from "./app/AppShell";
 import { ScreenshotNotice } from "./components/ScreenshotNotice";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PlatformProvider, type Platform } from "./formfactor/PlatformContext";
-import { SizeClassProvider, useSizeClassObserver } from "./formfactor/SizeClassContext";
+import { SizeClassProvider, isRegularSizeClass, useSizeClassObserver } from "./formfactor/SizeClassContext";
 import { useSyncLifecycle } from "./lib/use-sync-lifecycle";
 import { fitHeight, KEYBOARD_INSET_PROPERTY } from "./lib/viewport";
 import { hasTauriHost } from "./lib/app-window";
@@ -31,7 +31,19 @@ interface Viewport {
   height: number;
   offsetTop: number;
 }
-function useViewport(): Viewport {
+/**
+ * `ignoreKeyboard` is the TABLET rule (owner, 2026-12-04). Tracking the visual
+ * viewport on a phone keeps a focused field above the keyboard, and that is what
+ * the rest of this comment describes. On an iPad it does the opposite: the
+ * keyboard never resizes the layout viewport, so shrinking our container to
+ * `visualViewport.height` leaves a strip of page below the app that nothing
+ * paints (the owner's "alttan beyaz slot kalıyor") and translating by `offsetTop`
+ * shifts the whole screen while a soft keyboard is docking. iPadOS already
+ * scrolls the focused control into view inside the WebView, so the app keeps the
+ * LAYOUT height there and lets the keyboard cover the bottom the way every iPad
+ * app does.
+ */
+function useViewport(ignoreKeyboard = false): Viewport {
   const [vp, setVp] = useState<Viewport>(() => ({
     height: typeof window !== "undefined" ? window.innerHeight : 800,
     offsetTop: 0,
@@ -80,6 +92,16 @@ function useViewport(): Viewport {
   }, []);
   useEffect(() => {
     const vv = window.visualViewport;
+    if (ignoreKeyboard) {
+      const fixed = () => setVp({ height: document.documentElement.clientHeight, offsetTop: 0 });
+      fixed();
+      window.addEventListener("resize", fixed);
+      window.addEventListener("orientationchange", fixed);
+      return () => {
+        window.removeEventListener("resize", fixed);
+        window.removeEventListener("orientationchange", fixed);
+      };
+    }
     const update = () => {
       if (!vv) {
         setVp({ height: window.innerHeight, offsetTop: 0 });
@@ -116,7 +138,9 @@ function useViewport(): Viewport {
     };
     // `imeInset` is a dependency so the container re-fits the moment the keyboard
     // reports a new inset; the listener above is registered once and reads the ref.
-  }, [imeInset]);
+    // `ignoreKeyboard` is the tablet rule and is read in the body, so it re-runs
+    // the effect too.
+  }, [ignoreKeyboard, imeInset]);
   return vp;
 }
 
@@ -138,8 +162,8 @@ function detectPlatform(): Platform {
 export default function App() {
   const showGallery =
     typeof window !== "undefined" && new URLSearchParams(window.location.search).has("gallery");
-  const { height, offsetTop } = useViewport();
   const sizeClass = useSizeClassObserver();
+  const { height, offsetTop } = useViewport(isRegularSizeClass(sizeClass));
 
   // Background/foreground → sync scheduler suspend/resume (SYNC-37/38). Gallery
   // previews skip it (no Tauri backend; the hook's invokes would just no-op).

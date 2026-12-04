@@ -122,7 +122,7 @@ export function TagBrowserSheet({
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontFamily: "var(--font-sans)", fontSize: 15, color: "var(--fg-1)" }}
+                style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontFamily: "var(--font-sans)", fontSize: 16, color: "var(--fg-1)" }}
               />
             </div>
             {/* `minWidth`, not `width` (defect K47): a fixed 110px split two ways
@@ -179,7 +179,7 @@ export function TagBrowserSheet({
                     autoFocus
                     autoCapitalize="none"
                     autoCorrect="off"
-                    style={{ flex: 1, minWidth: 0, height: 40, border: "1px solid var(--line-2)", borderRadius: 9, background: "var(--bg-1)", padding: "0 12px", fontFamily: "var(--font-sans)", fontSize: 15, color: "var(--fg-1)", outline: "none", boxSizing: "border-box" }}
+                    style={{ flex: 1, minWidth: 0, height: 40, border: "1px solid var(--line-2)", borderRadius: 9, background: "var(--bg-1)", padding: "0 12px", fontFamily: "var(--font-sans)", fontSize: 16, color: "var(--fg-1)", outline: "none", boxSizing: "border-box" }}
                   />
                   <button
                     onClick={() => void saveView()}

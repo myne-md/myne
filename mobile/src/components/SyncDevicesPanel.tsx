@@ -423,7 +423,7 @@ export function SyncDevicesPanel({ vaultId }: { vaultId?: VaultId }) {
                     onBlur={() => void commitRename()}
                     style={{
                       font: "inherit",
-                      fontSize: 15,
+                      fontSize: 16,
                       color: "var(--fg-1)",
                       background: "var(--bg-1)",
                       border: "1px solid var(--line-1)",

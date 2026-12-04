@@ -230,7 +230,6 @@ export function NavRibbon({
   listView,
   hasNote,
   aiEnabled,
-  onHome,
   onAllNotes,
   onTasks,
   onNoteTasks,
@@ -253,7 +252,6 @@ export function NavRibbon({
   listView: "notes" | "archive" | "trash";
   hasNote: boolean;
   aiEnabled: boolean;
-  onHome: () => void;
   onAllNotes: () => void;
   onTasks: () => void;
   onNoteTasks?: () => void;
@@ -357,12 +355,6 @@ export function NavRibbon({
         >
           <VaultMark icon={icon} size={26} radius={5} testId="ribbon.vault-mark" />
         </button>
-
-        <RailButton label={t("notes.home.title")} testid="ribbon.nav-home" active={tab === "home"} onClick={onHome}>
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z" {...gi} />
-          </svg>
-        </RailButton>
 
         <RailButton label={t("common.allnotes")} testid="ribbon.nav-notes" active={tab === "notes" && listView === "notes"} onClick={onAllNotes}>
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">

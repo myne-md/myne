@@ -165,7 +165,8 @@ function PasswordRow({
           outline: "none",
           background: "transparent",
           fontFamily: "var(--font-mono)",
-          fontSize: revealed ? 16 : 14,
+          // 16px floor, masked or not: see `styles/mobile.css` (iOS focus zoom).
+          fontSize: 16,
           letterSpacing: revealed ? "0" : "0.14em",
           color: "var(--fg-1)",
         }}
@@ -215,7 +216,8 @@ function ConfirmRow({
           outline: "none",
           background: "transparent",
           fontFamily: "var(--font-mono)",
-          fontSize: 14,
+          // 16px floor, masked or not: see `styles/mobile.css` (iOS focus zoom).
+          fontSize: 16,
           letterSpacing: "0.14em",
           color: "var(--fg-1)",
         }}

@@ -59,7 +59,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 `lefthook install` once per clone activates the git hooks. `pre-commit` is the instant staged
-check only: rustfmt, whitespace, the EOF newline, the secret scan and the SPDX header. The rule
+check only: rustfmt, whitespace, the EOF newline, the secret scan, the SPDX header and the mobile
+16px focus floor (staged `mobile/src` changes). The rule
 set runs in CI, in the required `guards`, `web` and `rust` checks; `pre-push` runs only the frozen
 Damm-32 table check. Guards that need a private docs tree or a companion checkout run by hand with
 `lefthook run local-guards`. [`scripts/repo-guards.md`](scripts/repo-guards.md)

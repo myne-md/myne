@@ -202,6 +202,25 @@ select {
   border-radius: 0;
   background-color: transparent;
 }
+/* -- The 16px floor on text-entry controls ---------------------------------
+   iOS WKWebView ZOOMS the whole page when a control takes focus while its
+   font-size is under 16px, and the zoom outlives the keyboard, so the app is
+   left magnified with its right edge cut off. `index.html` documents why
+   blocking zoom with `maximum-scale` is not an option here (it is this
+   client's only text-enlargement path, WCAG 2.2 AA 1.4.4), so the floor on the
+   control is the fix.
+
+   `1em` is the control's INHERITED size, not its own, so a field that sits in
+   larger text keeps that size; anything below 16 is lifted to it. A control
+   that declares its own size in a style attribute still wins over this rule,
+   which is why each one that used to declare 13/14/15 was corrected at the
+   site as well: no declaration below 16 exists in this tree, and
+   `scripts/check-mobile-focus-zoom.mjs` keeps it that way. */
+input,
+textarea,
+select {
+  font-size: max(16px, 1em);
+}
 /* The copied desktop tokens.css draws a 2px+4px `--ring` box-shadow on
    `:focus-visible` inputs (a desktop keyboard-nav ring). On mobile every input
    lives inside its own bordered field shell that already shows focus, so that

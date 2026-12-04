@@ -142,8 +142,8 @@ export function NoteActionsSheet({
             icon="trash"
             label={t("common.movetotrash")}
             onClick={onTrash}
-            danger
             groupTop
+            danger
             disabled={busy}
           />
         </>
