@@ -70,6 +70,13 @@ jobs:
           # JWT `iss` claim and into altool's argument.
           issuer="$(printf '%s' "$ASC_ISSUER" | tr -d '\r\n')"
           echo "ASC_ISSUER_ID=$issuer" >> "$GITHUB_ENV"
+          # `tauri ios build` reads these three and hands them to xcodebuild as
+          # `-authenticationKey*`. The project signs automatically, and Xcode on
+          # a runner has no Apple ID account: without the key it stops on
+          # "No Accounts" / "No profiles" even with the profiles installed.
+          echo "APPLE_API_KEY=$ASC_KEY_ID" >> "$GITHUB_ENV"
+          echo "APPLE_API_ISSUER=$issuer" >> "$GITHUB_ENV"
+          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
       # One identity in a throwaway keychain, unlocked for the whole build. The
       # WWDR intermediate is the trap the runbook records: without it
       # `find-identity -v -p codesigning` reports 0 valid identities even though
