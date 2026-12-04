@@ -143,7 +143,7 @@ const INPUT: CSSProperties = {
   background: "var(--bg-2)",
   color: "var(--fg-1)",
   fontFamily: "var(--font-sans)",
-  fontSize: "var(--text-base)",
+  fontSize: "var(--text-md)",
   lineHeight: "var(--leading-normal)",
 };
 

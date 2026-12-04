@@ -448,7 +448,7 @@ function selectStyle(width: number): React.CSSProperties {
     background: "var(--bg-1)",
     padding: "0 10px",
     fontFamily: "var(--font-sans)",
-    fontSize: 15,
+    fontSize: "var(--text-md)",
     color: "var(--fg-1)",
     outline: "none",
     boxSizing: "border-box",
