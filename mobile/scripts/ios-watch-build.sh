@@ -36,16 +36,23 @@ cd "$GEN_DIR"
 CONFIG="${CONFIGURATION:-Release}"
 
 SIGN_ARGS=()
-if [ -n "${MYNE_IOS_NO_SIGN:-}" ]; then
+if [ -n "${MYNE_IOS_NO_SIGN:-}" ] || [ "${CODE_SIGNING_ALLOWED:-YES}" = "NO" ]; then
+  # The outer archive is unsigned: CI hands the build an App Store Connect key
+  # and lets the export step sign every bundle, and the outer xcodebuild passes
+  # `CODE_SIGN_IDENTITY=""` with signing disabled. The embedded watch has to
+  # match that, or the nested build fails on "automatically signed, but code
+  # signing identity \"\" has been manually specified".
   SIGN_ARGS=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
 else
   # Inherit the outer archive's signing, so the embedded watch matches the app.
+  # Manual: the identity comes from the outer build, not from Xcode's account
+  # resolution (a target left on Automatic conflicts with any manual identity).
   [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ] && SIGN_ARGS+=(EXPANDED_CODE_SIGN_IDENTITY="$EXPANDED_CODE_SIGN_IDENTITY")
   [ -n "${CODE_SIGN_IDENTITY:-}" ] && SIGN_ARGS+=(CODE_SIGN_IDENTITY="$CODE_SIGN_IDENTITY")
   TEAM="${DEVELOPMENT_TEAM:-${APPLE_DEVELOPMENT_TEAM:-}}"
   [ -n "$TEAM" ] && SIGN_ARGS+=(DEVELOPMENT_TEAM="$TEAM")
   [ -n "${PROVISIONING_PROFILE_SPECIFIER:-}" ] && SIGN_ARGS+=(PROVISIONING_PROFILE_SPECIFIER="$PROVISIONING_PROFILE_SPECIFIER")
-  SIGN_ARGS+=(CODE_SIGN_STYLE=Automatic)
+  SIGN_ARGS+=(CODE_SIGN_STYLE=Manual)
 fi
 
 echo "ios-watch-build: building MyneWatch under watchos SDK ($CONFIG)"
