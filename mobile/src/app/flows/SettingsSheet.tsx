@@ -11,7 +11,8 @@ import { SUPPORTED_LANGUAGES, SUPPORTED_CODES, type LanguageCode } from "@myne/i
 import { personAccountNumber } from "../../lib/personAccount";
 import { listVaults } from "../../lib/vault-list";
 import { writeText } from "../../lib/clipboardTransport";
-import { Sheet, Banner, Button, Icon, InfoNote, Toast, StrengthMeter, Switch, Segmented, Spinner, ThemeChiplet, FolderGlyph, MyneMark, VaultMark } from "../../components";
+import { Sheet, SheetHeader, Banner, Button, Icon, InfoNote, Toast, StrengthMeter, Switch, Segmented, Spinner, ThemeChiplet, FolderGlyph, MyneMark, VaultMark } from "../../components";
+import { ActionRow } from "./editor/sheets/ActionRow";
 import { remindersReachTheOs } from "../../lib/reminders";
 import { spellCheckingAvailable } from "../../lib/spellSupport";
 import { FOLDER_ICON_NAMES } from "@myne/decorations/folderIcons";
@@ -172,6 +173,15 @@ function readStoredChoice(): ThemeChoice {
 // ── Shared presentational bits (mirror the ST grouped-list geometry) ─────────
 
 const rowLabel: CSSProperties = { fontSize: 16, color: "var(--fg-1)" };
+/** A row's current answer, on the trailing edge before its chevron. */
+const rowValue: CSSProperties = {
+  fontSize: 16,
+  color: "var(--fg-3)",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  maxWidth: "55%",
+};
 /** The vertical stack a category panel's body sits in.
  *
  *  Hoisted from four inline copies (myne-md/myne#456): the AI panel would have
@@ -221,6 +231,45 @@ const MEMBER_REMOVE_DISCLOSURE_STYLE: CSSProperties = {
 
 /** The Appearance/Editor panel card — a labelled block that owns its own padding,
  *  as opposed to `Group`, which is the flush-edged container for `Row` lists. */
+const INTRO_STACK: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "space-between",
+  gap: "var(--space-4)",
+  minHeight: "60vh",
+};
+
+const INTRO_TITLE: CSSProperties = {
+  margin: 0,
+  fontSize: "var(--text-xl)",
+  fontWeight: "var(--weight-semibold)",
+  color: "var(--fg-1)",
+};
+
+const INTRO_BODY: CSSProperties = {
+  margin: 0,
+  fontSize: "var(--text-md)",
+  lineHeight: "var(--leading-relaxed)",
+  color: "var(--fg-2)",
+};
+
+/** Pinned to the bottom of the sheet's own scroll, so the two answers never
+ *  scroll away from the question they answer. */
+const STICKY_FOOTER: CSSProperties = {
+  position: "sticky",
+  bottom: 0,
+  display: "flex",
+  gap: "var(--space-2)",
+  paddingTop: "var(--space-3)",
+  paddingBottom: "var(--space-1)",
+  background: "var(--bg-1)",
+  borderTop: "1px solid var(--line-1)",
+};
+
+const KEY_ROW: CSSProperties = {
+  padding: "var(--space-3) var(--space-4)",
+};
+
 const CARD_STYLE: CSSProperties = {
   padding: "12px 14px",
   border: "1px solid var(--line-1)",
@@ -1137,31 +1186,66 @@ function AiPanel({
    * straight on step 1 — the intro is for the state it describes.
    */
   const [step, setStep] = useState<0 | 1>(prefs.ai_enabled && provider !== null ? 1 : 0);
+  /** Which option sheet is open over the panel: the provider list or the model
+   *  list. One at a time, because a second sheet over a sheet is a maze. */
+  const [picker, setPicker] = useState<"provider" | "model" | null>(null);
 
+  const providerOptions: { wire: string | null; label: string; testId: string }[] = [
+    { wire: null, label: t("settings.ai.providerNone"), testId: "none" },
+    { wire: "openrouter", label: PROVIDER_OPENROUTER, testId: "openrouter" },
+    { wire: "ollama-cloud", label: PROVIDER_OLLAMA_CLOUD, testId: "ollama-cloud" },
+    { wire: "opencode-zen", label: PROVIDER_OPENCODE_ZEN, testId: "opencode-zen" },
+    { wire: "opencode-go", label: PROVIDER_OPENCODE_GO, testId: "opencode-go" },
+  ];
+
+  /**
+   * **The introduction, with its answer pinned to the bottom of the sheet.**
+   *
+   * The two actions used to sit in the flow of the panel, so "Skip / Continue"
+   * scrolled away behind the next section's heading (owner, 2026-12-04: they
+   * "altta sticky olmalı sheette"). `position: sticky` on the footer keeps them
+   * on the sheet's own bottom edge without a second layout, and Continue is
+   * BLOCKED until the switch above it says yes, because a setup flow that lets
+   * you past the one question it asks has asked nothing.
+   */
   if (step === 0) {
     return (
-      <div style={PANEL_STACK} data-testid="settings.ai-step-intro">
-        <h3 style={{ margin: 0, fontSize: 20, fontWeight: 600, color: "var(--fg-1)" }}>{t("aiOnboarding.title")}</h3>
-        <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: "var(--fg-2)" }}>{t("aiOnboarding.intro")}</p>
-        {/* Load-bearing: rendered verbatim, never translated — the same literal
-            the desktop surface prints. */}
-        <p data-testid="aiOnboarding.trust-invariant" style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: "var(--fg-1)" }}>
-          {AI_TRUST_INVARIANT}
-        </p>
-        <Group>
-          <ToggleRow
-            first
-            title={t("aiOnboarding.enableLabel")}
-            on={prefs.ai_enabled}
-            onToggle={() => onEnabled(!prefs.ai_enabled)}
-            testId="settings.ai-enabled-intro"
-          />
-        </Group>
-        <div style={{ display: "flex", gap: "var(--space-2)", justifyContent: "flex-end" }}>
-          <Button variant="ghost" full={false} data-testid="settings.ai-intro-skip" onClick={() => setStep(1)}>
+      <div data-testid="settings.ai-step-intro" style={INTRO_STACK}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+          <h3 style={INTRO_TITLE}>{t("aiOnboarding.title")}</h3>
+          <p style={INTRO_BODY}>{t("aiOnboarding.intro")}</p>
+          {/* Load-bearing: rendered verbatim, never translated — the same literal
+              the desktop surface prints. */}
+          <p data-testid="aiOnboarding.trust-invariant" style={{ ...INTRO_BODY, color: "var(--fg-1)" }}>
+            {AI_TRUST_INVARIANT}
+          </p>
+          <Group>
+            <ToggleRow
+              first
+              title={t("aiOnboarding.enableLabel")}
+              on={prefs.ai_enabled}
+              onToggle={() => onEnabled(!prefs.ai_enabled)}
+              testId="settings.ai-enabled-intro"
+            />
+          </Group>
+        </div>
+        <div style={STICKY_FOOTER}>
+          <Button
+            variant="secondary"
+            full={false}
+            data-testid="settings.ai-intro-skip"
+            onClick={() => setStep(1)}
+            style={{ flex: 1 }}
+          >
             {t("aiOnboarding.skip")}
           </Button>
-          <Button full={false} data-testid="settings.ai-intro-next" onClick={() => setStep(1)}>
+          <Button
+            full={false}
+            data-testid="settings.ai-intro-next"
+            disabled={!prefs.ai_enabled}
+            onClick={() => setStep(1)}
+            style={{ flex: 1 }}
+          >
             {t("common.continue")}
           </Button>
         </div>
@@ -1169,33 +1253,20 @@ function AiPanel({
     );
   }
 
+  const chosenProvider = providerOptions.find((option) => option.wire === provider) ?? providerOptions[0]!;
+  const chosenModel =
+    prefs.ai_provider_model ?? (models.length > 0 ? t("settings.ai.providerModelUnfetched") : t("settings.ai.providerKeyNone"));
+
   return (
     <div style={PANEL_STACK} data-testid="settings.ai-step-setup">
-      {/* The way back, for a device that is not set up yet: the intro is one tap
-          behind, not a dialog you have to find again. */}
-      {(provider === null || !prefs.ai_enabled) && (
-        <button
-          type="button"
-          onClick={() => setStep(0)}
-          data-testid="settings.ai-back"
-          style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 4, border: "none", background: "transparent", color: "var(--accent)", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: 0, minHeight: 44 }}
-        >
-          <Icon name="chevron-left" size={16} color="var(--accent)" /> {t("aiOnboarding.title")}
-        </button>
-      )}
-      {/* **The desktop's WORDING over what this device actually has**
-          (myne-md/myne#848, re-pointed by myne-md/myne#867). The phone has no
-          model files, no auto-tag switch, no meeting prompt and no history
-          budget, so grouping here is ONE heading where the desktop has four,
-          and inventing empty ones for parity would be a heading over nothing.
-          What carries across is the wording, and that is now exact: the heading
-          below is the desktop's `Answering`, because it holds the same thing
-          (the provider, its key and the model to ask for).
-
-          **The enable row has no heading**, which is also the desktop's shape
-          since myne-md/myne#867: whether AI runs at all is the panel's first
-          question, and a heading over a single switch is a label for a list of
-          one. */}
+      {/* **Three rows, not a wall** (owner, 2026-12-04: "şu ai paneli başlı başına
+          kaos, çok fazla seçenek var ve hepsi alt alta"). The provider and the
+          model were four toggles and one toggle per fetched model, stacked, with
+          the key's own controls three sections apart from the key's removal.
+          Each question is now ONE row that names its current answer and opens a
+          sheet of options, and everything about the key sits in one group.
+          The enable row had no heading, which is the desktop's shape since
+          myne-md/myne#867: whether AI runs at all is the panel's first question. */}
       <Group>
         <ToggleRow
           first
@@ -1207,140 +1278,93 @@ function AiPanel({
         />
       </Group>
 
-      {/* Everything below is meaningless with the switch off, and rendering it
-          disabled would be an offer this device will not honour. Omitted rather
-          than greyed, which is the call `decisions.md` 2026-07-26 makes
-          normative for a capability a platform lacks. */}
       {prefs.ai_enabled && (
         <>
-          {/* **Deliberately NOT the desktop's "Choose provider" / "On this
-              device" wording** (myne-md/myne#867 review, D6). The desktop
-              chooser offers a local arm as its first option, so its default
-              reads "On this device"; this client has no local answering arm
-              (`AiScopeSheet.tsx` `ProviderArm` is `none | remote`), so every
-              option here IS a remote service and "None" is the true name of the
-              default. Same synced pref, two honest labels for two different
-              sets of choices. */}
           <SectionLabel>{t("settings.ai.groupAnswering")}</SectionLabel>
-          <SectionLabel>{t("settings.ai.providerLabel")}</SectionLabel>
           <Group>
-            <ToggleRow
-              first
-              title={PROVIDER_OPENROUTER}
-              on={provider === "openrouter"}
-              onToggle={() => onProvider(provider === "openrouter" ? null : "openrouter")}
-              testId="settings.ai-provider-openrouter"
-            />
-            <ToggleRow
-              title={PROVIDER_OLLAMA_CLOUD}
-              on={provider === "ollama-cloud"}
-              onToggle={() => onProvider(provider === "ollama-cloud" ? null : "ollama-cloud")}
-              testId="settings.ai-provider-ollama-cloud"
-            />
-            <ToggleRow
-              title={PROVIDER_OPENCODE_ZEN}
-              on={provider === "opencode-zen"}
-              onToggle={() => onProvider(provider === "opencode-zen" ? null : "opencode-zen")}
-              testId="settings.ai-provider-opencode-zen"
-            />
-            <ToggleRow
-              title={PROVIDER_OPENCODE_GO}
-              on={provider === "opencode-go"}
-              onToggle={() => onProvider(provider === "opencode-go" ? null : "opencode-go")}
-              testId="settings.ai-provider-opencode-go"
-            />
+            <Row first onClick={() => setPicker("provider")} testId="settings.ai-provider">
+              <span style={rowLabel}>{t("settings.ai.providerLabel")}</span>
+              <span style={rowValue} data-testid="settings.ai-provider-value">
+                {chosenProvider.label}
+              </span>
+              <RowChevron />
+            </Row>
           </Group>
           <PanelHint>{t("settings.ai.providerHelper")}</PanelHint>
 
           {provider !== null && (
             <>
+              {/* The key: the field, the write and the removal in ONE group, so
+                  "add" and "remove" are not three settings apart. */}
               <SectionLabel>{t("settings.ai.providerKeyLabel")}</SectionLabel>
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "var(--space-2)",
-                }}
-              >
-                <SheetInput
-                  type="password"
-                  mono
-                  value={keyDraft}
-                  onChange={setKeyDraft}
-                  placeholder={
-                    hasKey
-                      ? t("settings.ai.providerKeyReplace")
-                      : t("settings.ai.providerKeyAdd")
-                  }
-                />
-                <div data-testid="settings.ai-key-save">
-                  <Button
-                    disabled={keyDraft.trim() === ""}
-                    onClick={() => {
-                      onKey(keyDraft.trim());
-                      // Cleared immediately: the draft is the only copy of the
-                      // key in page context, and it has served its purpose the
-                      // moment the write is dispatched.
-                      setKeyDraft("");
-                    }}
-                  >
-                    {hasKey ? t("settings.ai.mobileKeyReplace") : t("settings.ai.mobileKeyAdd")}
-                  </Button>
+              <Group>
+                <div style={KEY_ROW}>
+                  <SheetInput
+                    type="password"
+                    mono
+                    value={keyDraft}
+                    onChange={setKeyDraft}
+                    placeholder={hasKey ? t("settings.ai.providerKeyReplace") : t("settings.ai.providerKeyAdd")}
+                  />
+                  <div data-testid="settings.ai-key-save" style={{ paddingTop: "var(--space-2)" }}>
+                    <Button
+                      disabled={keyDraft.trim() === ""}
+                      onClick={() => {
+                        onKey(keyDraft.trim());
+                        // Cleared immediately: the draft is the only copy of the
+                        // key in page context, and it has served its purpose the
+                        // moment the write is dispatched.
+                        setKeyDraft("");
+                      }}
+                    >
+                      {hasKey ? t("settings.ai.mobileKeyReplace") : t("settings.ai.mobileKeyAdd")}
+                    </Button>
+                  </div>
                 </div>
-              </div>
-              <PanelHint>{hasKey ? t("settings.ai.providerKeyStored") : t("settings.ai.providerKeyNone")}</PanelHint>
+                {hasKey && (
+                  <Row onClick={onRevoke} testId="settings.ai-revoke">
+                    <span style={{ ...rowLabel, color: "var(--danger)" }}>{t("settings.ai.providerKeyRevoke")}</span>
+                    <RowChevron />
+                  </Row>
+                )}
+              </Group>
+              <PanelHint>{hasKey ? t("settings.ai.mobileRevokeHelper") : t("settings.ai.providerKeyNone")}</PanelHint>
 
-              {hasKey && (
-                <>
-                  <SectionLabel>{t("settings.ai.providerModelLabel")}</SectionLabel>
-                  {modelsState === "loading" && (
-                    <Group>
-                      <Row first>
-                        <span style={rowLabel}>{t("settings.ai.providerModelLoad")}</span>
-                        <Spinner size={18} />
-                      </Row>
-                    </Group>
-                  )}
-                  {modelsState === "failed" && (
-                    <Group>
-                      <Row first onClick={onLoadModels} testId="settings.ai-models-retry">
-                        <span style={rowLabel}>{t("settings.ai.providerError.failed")}</span>
-                        <RowChevron />
-                      </Row>
-                    </Group>
-                  )}
-                  {modelsState === "idle" && models.length === 0 && (
-                    <Group>
-                      <Row first onClick={onLoadModels} testId="settings.ai-models-load">
-                        <span style={rowLabel}>{t("settings.ai.providerModelLoad")}</span>
-                        <RowChevron />
-                      </Row>
-                    </Group>
-                  )}
-                  {modelsState === "idle" && models.length > 0 && (
-                    <Group>
-                      {models.map((m, i) => (
-                        <ToggleRow
-                          key={m}
-                          first={i === 0}
-                          title={m}
-                          on={prefs.ai_provider_model === m}
-                          onToggle={() => onModel(m)}
-                        />
-                      ))}
-                    </Group>
-                  )}
-                  {/* Stated whether or not a model is chosen, because "no model
-                      chosen" is a REFUSAL state rather than a neutral one: the
-                      host ships no fallback, so an unchosen model means every
-                      request is turned away. */}
-                  <PanelHint>
-                    {prefs.ai_provider_model === null
-                      ? t("settings.ai.providerModelUnfetched")
-                      : t("settings.ai.providerModelHelper")}
-                  </PanelHint>
-                </>
-              )}
+              <SectionLabel>{t("settings.ai.providerModelLabel")}</SectionLabel>
+              <Group>
+                {models.length > 0 ? (
+                  <Row first onClick={() => setPicker("model")} testId="settings.ai-model">
+                    <span style={rowLabel}>{t("settings.ai.providerModelLabel")}</span>
+                    <span style={rowValue} data-testid="settings.ai-model-value">
+                      {chosenModel}
+                    </span>
+                    <RowChevron />
+                  </Row>
+                ) : modelsState === "loading" ? (
+                  <Row first>
+                    <span style={rowLabel}>{t("settings.ai.providerModelLoad")}</span>
+                    <Spinner size={18} />
+                  </Row>
+                ) : (
+                  <Row first onClick={onLoadModels} testId="settings.ai-models-load">
+                    <span style={rowLabel}>
+                      {modelsState === "failed"
+                        ? t("settings.ai.providerError.failed")
+                        : t("settings.ai.providerModelLoad")}
+                    </span>
+                    <RowChevron />
+                  </Row>
+                )}
+              </Group>
+              {/* Stated whether or not a model is chosen, because "no model
+                  chosen" is a REFUSAL state rather than a neutral one: the host
+                  ships no fallback, so an unchosen model means every request is
+                  turned away. */}
+              <PanelHint>
+                {prefs.ai_provider_model === null
+                  ? t("settings.ai.providerModelUnfetched")
+                  : t("settings.ai.providerModelHelper")}
+              </PanelHint>
 
               {/* **The approval this device has not given.** Shown when a
                   provider is selected and the stored consent does not NAME it,
@@ -1349,27 +1373,16 @@ function AiPanel({
                   device-local (myne-md/myne#456) while the provider, the model
                   and the key all sync.
 
-                  It exists because without it the panel is actively
-                  misleading. The provider row reads as ON, every field below it
-                  is filled in, and the one thing missing is invisible: the only
-                  route to the consent screen was to toggle the provider off and
-                  on, which nobody would think to do and which reads as breaking
-                  a working setup. */}
-              {/* `consentIsDeviceScoped`, not an equality against the provider
-                  name. A legacy bare-name value is what a device enrolled before
-                  the reclassification holds, and an equality would read it as
-                  current and hide this row, leaving the phone silently sending
-                  under an approval nobody at this device gave
-                  (myne-md/myne#456). */}
+                  `consentIsDeviceScoped`, not an equality: a legacy bare-name
+                  value is what a device enrolled before the reclassification
+                  holds, and an equality would read it as current and hide this
+                  row, leaving the phone silently sending under an approval
+                  nobody at this device gave. */}
               {!consentIsDeviceScoped(prefs.ai_provider_consent, provider) && (
                 <>
                   <SectionLabel>{t("settings.ai.mobileApproveLabel")}</SectionLabel>
                   <Group>
-                    <Row
-                      first
-                      onClick={() => onProvider(provider)}
-                      testId="settings.ai-approve-here"
-                    >
+                    <Row first onClick={() => onProvider(provider)} testId="settings.ai-approve-here">
                       <span style={rowLabel}>{t("settings.ai.mobileApproveLabel")}</span>
                       <RowChevron />
                     </Row>
@@ -1377,29 +1390,50 @@ function AiPanel({
                   <PanelHint>{t("settings.ai.mobileApproveHelper")}</PanelHint>
                 </>
               )}
-
-              <SectionLabel>{t("settings.ai.providerKeyLabel")}</SectionLabel>
-              <Group>
-                <Row first onClick={onRevoke} testId="settings.ai-revoke">
-                  <span style={{ ...rowLabel, color: "var(--danger)" }}>
-                    {t("settings.ai.providerKeyRevoke")}
-                  </span>
-                  <RowChevron />
-                </Row>
-              </Group>
-              {/* The exact promise the host keeps: clearing the provider clears
-                  the key and the consent with it, so "turn this off" leaves the
-                  state of never having turned it on. */}
-              <PanelHint>{t("settings.ai.mobileRevokeHelper")}</PanelHint>
             </>
           )}
 
           {/* Agent memory + personality (myne-md/myne#697): the desktop
-              MemorySection twin. Gated on the opt-in only. Memory is
-              written by local runs too, so hiding it behind a provider
-              selection would make an enabled device's memory invisible. */}
+              MemorySection twin. Gated on the opt-in only. Memory is written by
+              local runs too, so hiding it behind a provider selection would make
+              an enabled device's memory invisible. */}
           <MemorySection onToast={onToast} />
         </>
+      )}
+
+      {picker !== null && (
+        <Sheet onClose={() => setPicker(null)} padded>
+          <SheetHeader
+            title={picker === "provider" ? t("settings.ai.providerLabel") : t("settings.ai.providerModelLabel")}
+            actionLabel={t("common.done")}
+            onAction={() => setPicker(null)}
+          />
+          {picker === "provider"
+            ? providerOptions.map((option) => (
+                <ActionRow
+                  key={option.testId}
+                  icon={option.wire === provider ? "check" : "cloud"}
+                  label={option.label}
+                  testId={`settings.ai-provider-${option.testId}`}
+                  onClick={() => {
+                    setPicker(null);
+                    onProvider(option.wire);
+                  }}
+                />
+              ))
+            : models.map((m) => (
+                <ActionRow
+                  key={m}
+                  icon={m === prefs.ai_provider_model ? "check" : "message-square"}
+                  label={m}
+                  testId={`settings.ai-model-${m}`}
+                  onClick={() => {
+                    setPicker(null);
+                    onModel(m);
+                  }}
+                />
+              ))}
+        </Sheet>
       )}
     </div>
   );
@@ -2446,7 +2480,17 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
       : t(PANEL_TITLE[panel]);
 
   return (
-    <Sheet onClose={onClose} style={{ maxHeight: "88%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+    <Sheet
+      onClose={onClose}
+      style={{ maxHeight: "88%", display: "flex", flexDirection: "column", overflow: "hidden" }}
+      // The AI introduction pins its two answers to the bottom of this sheet.
+      // The clearance is the footer's own height (space-3 above, a 44 button,
+      // space-1 below), so a focused row above it is never scrolled underneath
+      // (WCAG 2.2 AA 2.4.11).
+      scrollPaddingBottom={
+        panel === "ai" ? "calc(var(--space-3) + 44px + var(--space-1))" : undefined
+      }
+    >
       {(close) => (
         <>
       {/* Header: back, title, Done. A GRID with equal side columns, so the

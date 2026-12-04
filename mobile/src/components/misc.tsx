@@ -165,12 +165,20 @@ export function Sheet({
   padded = true,
   onClose,
   style,
+  scrollPaddingBottom,
 }: {
   children: ReactNode | ((close: () => void) => ReactNode);
   grabber?: boolean;
   padded?: boolean;
   onClose?: () => void;
   style?: CSSProperties;
+  /**
+   * Clearance under this sheet's scrolling body, for a panel that pins a footer
+   * to its bottom: a focused row then scrolls clear of the footer instead of
+   * landing behind it (WCAG 2.2 AA 2.4.11). The panel passes its own footer's
+   * height.
+   */
+  scrollPaddingBottom?: CSSProperties["scrollPaddingBottom"];
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useEnterTransition(cardRef);
@@ -325,6 +333,11 @@ export function Sheet({
             flex: "1 1 auto",
             minHeight: 0,
             overflowY: "auto",
+            // A panel can pin a footer to the bottom of this scroller (the AI
+            // introduction does). `scroll-padding-bottom` keeps a focused row
+            // from scrolling to the very edge and landing behind it, which is
+            // WCAG 2.2 AA 2.4.11; the panel that needs it says so.
+            scrollPaddingBottom,
             maxHeight:
               style?.maxHeight == null
                 ? "calc(100vh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))"

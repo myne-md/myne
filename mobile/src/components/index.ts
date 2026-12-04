@@ -21,6 +21,7 @@ export {
 export { Banner, Toast, Spinner, BlockingOverlay } from "./feedback";
 export { Chip, AccountNumber, ACCOUNT_NUMBER_SPECIMEN, Fab, Sheet, SidePanel, useEnterTransition } from "./misc";
 export { SheetHeader } from "./SheetHeader";
+export { SQUARE_ICON_BUTTON, SQUARE_ICON_BUTTON_SM } from "./iconButton";
 export { ThemeChiplet } from "./ThemeChiplet";
 export { SyncBanners, type SyncBannersProps } from "./SyncBanners";
 export { SnapshotFailedBanner } from "./SnapshotFailedBanner";

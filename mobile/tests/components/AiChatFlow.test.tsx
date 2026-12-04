@@ -140,10 +140,15 @@ describe("AiChatFlow", () => {
     type("which notes mention the migration?");
     fireEvent.click(screen.getByTestId("ai.composer-send"));
 
-    await waitFor(() => expect(screen.getByTestId("ai.agent-answer")).toBeTruthy());
-    expect(screen.getByTestId("ai.agent-answer").textContent).toBe(
-      "Three of them mention the migration.",
+    // **Once, from the transcript.** The settled run keeps its summary in the
+    // store after it stops, and the settled pair is appended to the transcript in
+    // the same breath, so rendering both said the same sentence twice (owner,
+    // 2026-12-04: "mesaj iki kere basıldı"). The turn is the record.
+    await waitFor(() =>
+      expect(screen.getByText("Three of them mention the migration.")).toBeTruthy(),
     );
+    expect(screen.getAllByText("Three of them mention the migration.")).toHaveLength(1);
+    expect(screen.queryByTestId("ai.agent-answer")).toBeNull();
     // The task went to the host as the task, and the grant went as the grant.
     // Nothing else: scope arithmetic and the excluded-folder clamp are decided
     // host-side and none of them is sent from the WebView.
@@ -191,18 +196,47 @@ describe("AiChatFlow", () => {
     type("where did that note go?");
     fireEvent.click(screen.getByTestId("ai.composer-send"));
 
-    await waitFor(() => expect(screen.getByTestId("ai.agent-answer")).toBeTruthy());
-    // Scoped to the live answer: the same text also lands in the settled turn
-    // below it, so a whole-screen lookup finds it twice, which is this
-    // surface's existing shape, not something this change introduced.
-    const link = within(screen.getByTestId("ai.agent-answer")).getByTestId(
-      "ai.mention-link",
-    );
+    // The answer lives in the settled turn, and the flow links what it names
+    // there too: the turn is where a reader comes back to.
+    const turns = await screen.findAllByTestId("ai.history-turn");
+    const link = within(turns[turns.length - 1]!).getByTestId("ai.mention-link");
     expect(link.textContent).toBe("Personal/Things I have/Pixel 10 Graphene OS");
     // The press reports the NOTE, and the screen opens it: the flow resolves
     // nothing itself.
     fireEvent.click(link);
     expect(onOpenNote).toHaveBeenCalledWith("n1");
+  });
+
+  it("says the send is in flight, and refuses a second tap", async () => {
+    // Owner, 2026-12-04: "send diyince sending diyip dönen progress şeyi
+    // gelmiyor, send olarak blocked kalıyor". Between the tap and the run there is
+    // a capability probe, and for that window the draft is already gone: the
+    // button is the only thing that can say anything, and it is also what must
+    // refuse the second tap of a double press.
+    agentCapability.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => resolve({ passed: true }), 30);
+        }),
+    );
+    mount();
+    type("which notes mention the migration?");
+    fireEvent.click(screen.getByTestId("ai.composer-send"));
+
+    const send = screen.getByTestId("ai.composer-send");
+    // The button is an icon with no word in it, so its state is its name.
+    await waitFor(() =>
+      expect(send.getAttribute("aria-label")).toBe(i18n.t("agent.composer.sending")),
+    );
+    expect(send).toHaveProperty("disabled", true);
+
+    // Two more taps while the probe is still out: nothing is sent twice.
+    fireEvent.click(send);
+    fireEvent.click(send);
+
+    // The run starts, and the control becomes the Stop the flow already had.
+    expect(await screen.findByTestId("ai.composer-stop")).toBeTruthy();
+    expect(agentStart).toHaveBeenCalledTimes(1);
   });
 
   it("advances the three cost figures DURING the run, not only after it", async () => {
