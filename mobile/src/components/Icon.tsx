@@ -36,6 +36,7 @@ export type IconName =
   | "bookmark"
   | "lock"
   | "unlock"
+  | "menu"
   | "more-horizontal"
   | "more-vertical"
   | "copy"
@@ -97,6 +98,8 @@ const PATHS: Record<IconName, string> = {
   unlock: "M5 11a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z|M8 9V7a4 4 0 0 1 7.5-2",
   // The dot trio: a zero-length `h.01` only draws under a round cap, so the
   // stroke cap is fixed here rather than left to the default.
+  // Lucide `menu`: the three rules a sidebar door is drawn with everywhere.
+  menu: "M4 6h16|M4 12h16|M4 18h16",
   "more-horizontal": "M5 12h.01|M12 12h.01|M19 12h.01",
   "more-vertical": "M12 5h.01|M12 12h.01|M12 19h.01",
   // Lucide `copy`: two rounded sheets, the back one offset behind the front.

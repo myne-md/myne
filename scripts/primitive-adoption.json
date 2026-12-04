@@ -87,7 +87,7 @@
   "mobile/src/app/flows/PickerFlow.tsx": 1,
   "mobile/src/app/flows/RecordingSheet.tsx": 1,
   "mobile/src/app/flows/RecoverFlow.tsx": 5,
-  "mobile/src/app/flows/SettingsSheet.tsx": 14,
+  "mobile/src/app/flows/SettingsSheet.tsx": 13,
   "mobile/src/app/flows/ShareImportToast.tsx": 1,
   "mobile/src/app/flows/SnapshotsSheet.tsx": 1,
   "mobile/src/app/flows/TemplatesSheet.tsx": 4,

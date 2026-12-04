@@ -31,6 +31,25 @@ const SCRIM: CSSProperties = {
   background: "var(--scrim, rgba(0,0,0,0.45))",
 };
 
+const SIDEBAR_SCRIM: CSSProperties = {
+  ...SCRIM,
+  justifyContent: "flex-start",
+  flexDirection: "row",
+};
+
+/** Full height, one thumb wide, sliding over the conversation. */
+const SIDEBAR_CARD: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  width: "min(86%, 340px)",
+  height: "100%",
+  background: "var(--bg-1)",
+  borderInlineEnd: "1px solid var(--line-1)",
+  borderTopRightRadius: "var(--radius-3)",
+  borderBottomRightRadius: "var(--radius-3)",
+  paddingTop: "env(safe-area-inset-top, 0px)",
+};
+
 const CARD: CSSProperties = {
   display: "flex",
   flexDirection: "column",
@@ -111,12 +130,6 @@ const META: CSSProperties = {
   color: "var(--fg-2)",
 };
 
-const ACTIONS: CSSProperties = {
-  display: "flex",
-  gap: "var(--space-2)",
-  padding: "var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px))",
-  borderTop: "1px solid var(--line-1)",
-};
 
 const SMALL_BUTTON: CSSProperties = {
   border: "none",
@@ -142,6 +155,7 @@ export function AiHistorySheet({
   onNew,
   onDeleted,
   onClose,
+  variant = "sheet",
 }: {
   /** The open conversation, if any: its row renders active and deleting it
    *  clears the caller's transcript (the desktop delete-own discipline). */
@@ -153,6 +167,8 @@ export function AiHistorySheet({
   /** A row was deleted (after confirm): the caller drops it if it was open. */
   onDeleted: (id: string) => void;
   onClose: () => void;
+  /** `sheet` rises from the bottom edge; `sidebar` slides in from the left. */
+  variant?: "sheet" | "sidebar";
 }) {
   const { t } = useTranslation();
   const [rows, setRows] = useState<ConversationListRow[] | null>(null);
@@ -267,7 +283,7 @@ export function AiHistorySheet({
       aria-modal="true"
       aria-labelledby="ai-history-title"
       data-testid="ai.history-sheet"
-      style={SCRIM}
+      style={variant === "sidebar" ? SIDEBAR_SCRIM : SCRIM}
       onClick={(e) => {
         // Scrim tap dismisses; taps inside the card must not bubble up to it.
         if (e.target === e.currentTarget) onClose();
@@ -276,11 +292,37 @@ export function AiHistorySheet({
         if (e.key === "Escape") onClose();
       }}
     >
-      <div ref={cardRef} tabIndex={-1} style={CARD}>
+      <div ref={cardRef} tabIndex={-1} style={variant === "sidebar" ? SIDEBAR_CARD : CARD}>
         <div style={BODY}>
-          <h2 id="ai-history-title" data-testid="ai.history-title" style={TITLE}>
-            {t("editor.chrome.rightPanel.aiChat.historyTitle")}
-          </h2>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--space-2)" }}>
+            <h2 id="ai-history-title" data-testid="ai.history-title" style={TITLE}>
+              {t("editor.chrome.rightPanel.aiChat.historyTitle")}
+            </h2>
+            {/* The sidebar covers the chat, so it needs its own way out. */}
+            {variant === "sidebar" && (
+              <Button
+                variant="ghost"
+                full={false}
+                data-testid="ai.history-close"
+                aria-label={t("common.close")}
+                onClick={onClose}
+                style={{ padding: "0 var(--space-2)", height: 44 }}
+              >
+                <Icon name="x" size={20} />
+              </Button>
+            )}
+          </div>
+          <div style={{ marginBottom: "var(--space-3)" }}>
+            <Button
+              data-testid="ai.history-new-chat"
+              onClick={() => {
+                onNew();
+                onClose();
+              }}
+            >
+              {t("editor.chrome.rightPanel.aiChat.newChat")}
+            </Button>
+          </div>
           {/* **`EmptyState`, carrying the hub's copy** (myne-md/myne#867). Three
               states used to render three hand-written sentences here while the
               hub's rail rendered the same three facts in its own words: the two
@@ -631,21 +673,6 @@ export function AiHistorySheet({
               ))}
             </div>
           ) : null}
-        </div>
-        <div style={ACTIONS}>
-          <Button
-            variant="secondary"
-            data-testid="ai.history-new-chat"
-            onClick={() => {
-              onNew();
-              onClose();
-            }}
-          >
-            {t("editor.chrome.rightPanel.aiChat.newChat")}
-          </Button>
-          <Button variant="ghost" data-testid="ai.history-close" onClick={onClose}>
-            {t("common.close")}
-          </Button>
         </div>
       </div>
     </div>

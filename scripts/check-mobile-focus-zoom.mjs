@@ -13,10 +13,18 @@
 //
 // What it reads: every `<input>` / `<textarea>` in `mobile/src` (the gallery
 // under `screens/` is a design specimen and is skipped), the style attribute's
-// `fontSize` expressions, and the `--text-*` scale from the shared token sheet
-// so `var(--text-base)` is measured at its real 14px rather than trusted by
-// name. A conditional (`revealed ? 16 : 14`) is judged by its SMALLEST branch,
-// which is exactly the shape that shipped the defect this gate exists for.
+// `fontSize` expressions, the `--text-*` scale from the shared token sheet so
+// `var(--text-base)` is measured at its real 14px rather than trusted by name,
+// and the module-level `const NAME: CSSProperties = {...}` a control wears as
+// `style={NAME}`. A conditional (`revealed ? 16 : 14`) is judged by its SMALLEST
+// branch, which is exactly the shape that shipped the defect this gate exists
+// for.
+//
+// **The named constant is why this gate exists twice over.** The AI composer
+// drew its 14px from `const INPUT: CSSProperties = { fontSize: "var(--text-base)" }`
+// applied as `style={INPUT}`, so the inline attribute held no size at all and the
+// first version of this script reported the whole tree clean while the one field
+// the owner typed into zoomed the page (2026-12-04).
 //
 // A control with no `fontSize` at all is not this script's business: it inherits
 // the stylesheet's floor.
@@ -60,9 +68,23 @@ for (const file of tsxFiles(MOBILE_SRC)) {
   // Comments are blanked, not dropped, so a documented `<textarea>` (there are
   // several in the flow headers) is not mistaken for a control while the line
   // numbers stay the ones an editor shows.
+  // **Blanked by LINE POSITION, not by delimiter.** A first version opened a
+  // block comment at any `/*`, and `accept="image/*,..."` on the device-attachment
+  // input therefore started a comment that ran to the next `*/` — swallowing the
+  // composer's `<textarea>` entirely, which is one of the two controls this
+  // script exists for. A comment here always starts a line (a JSDoc block) or
+  // follows a brace (a JSX `{/* … */}`), so those are the only two shapes read.
   const src = readFileSync(file, "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "))
-    .replace(/\/\/[^\n]*/g, (comment) => " ".repeat(comment.length));
+    .replace(/(^[ \t]*\/\*[\s\S]*?\*\/|\{\/\*[\s\S]*?\*\/\})/gm, (comment) =>
+      comment.replace(/[^\n]/g, " "),
+    )
+    .replace(/^[ \t]*\/\/[^\n]*/gm, (comment) => " ".repeat(comment.length));
+  // Module-level style constants: `const NAME: CSSProperties = { ... };`. Scanned
+  // once per file, because a control's props hold only the identifier.
+  const consts = new Map();
+  for (const m of src.matchAll(/const\s+([A-Za-z0-9_]+)\s*(?::\s*CSSProperties\s*)?=\s*\{([\s\S]*?)\n\};/g)) {
+    consts.set(m[1], { body: m[2], line: src.slice(0, m.index).split("\n").length });
+  }
   const re = /<(input|textarea)\b/g;
   let match;
   while ((match = re.exec(src)) !== null) {
@@ -74,7 +96,16 @@ for (const file of tsxFiles(MOBILE_SRC)) {
     if (end === -1) continue;
     const tag = src.slice(start, end);
     const line = src.slice(0, start).split("\n").length;
-    for (const decl of tag.matchAll(/fontSize:\s*([^,\n}]+)/g)) {
+    // `style={NAME}` carries the size in a constant, so the element itself is
+    // measured through the constant's own body.
+    const named = /style=\{\s*([A-Za-z0-9_]+)\s*\}/.exec(tag);
+    const sources = [tag];
+    if (named !== null && consts.has(named[1])) {
+      const entry = consts.get(named[1]);
+      sources.push(entry.body);
+    }
+    for (const source of sources) {
+    for (const decl of source.matchAll(/fontSize:\s*([^,\n}]+)/g)) {
       const expr = decl[1];
       const sizes = [];
       for (const token of expr.matchAll(/var\((--text-[a-z0-9]+)\)/g)) {
@@ -91,6 +122,7 @@ for (const file of tsxFiles(MOBILE_SRC)) {
       if (sizes.length > 0 && Math.min(...sizes) < FLOOR) {
         findings.push({ file, line, expr: expr.trim(), why: `${Math.min(...sizes)}px < ${FLOOR}px` });
       }
+    }
     }
   }
 }

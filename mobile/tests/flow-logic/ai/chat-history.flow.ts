@@ -43,7 +43,7 @@ test.describe("phone conversation history", () => {
     });
     await openChatTab(page);
 
-    await page.getByTestId("ai.history-button").click();
+    await page.getByTestId("ai.sidebar-open").click();
     const rows = page.getByTestId("ai.conversation-row");
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText("Newer chat");
@@ -71,7 +71,7 @@ test.describe("phone conversation history", () => {
     await openChatTab(page);
     await expect(page.getByTestId("ai.history-turn").nth(0)).toContainText("newer question");
 
-    await page.getByTestId("ai.history-button").click();
+    await page.getByTestId("ai.sidebar-open").click();
     await page.getByTestId("ai.conversation-row").nth(1).getByTestId("ai.conversation-open").click();
 
     const turns = page.getByTestId("ai.history-turn");
@@ -87,7 +87,7 @@ test.describe("phone conversation history", () => {
     await openChatTab(page);
     await expect(page.getByTestId("ai.history-turn").nth(0)).toContainText("newer question");
 
-    await page.getByTestId("ai.history-button").click();
+    await page.getByTestId("ai.sidebar-open").click();
     await page.getByTestId("ai.history-new-chat").click();
     await expect(page.getByTestId("ai.history-turn")).toHaveCount(0);
     await expect(page.getByTestId("ai.chat-empty")).toBeVisible();
@@ -99,7 +99,7 @@ test.describe("phone conversation history", () => {
       chats: { rows: ROWS, payloads: PAYLOADS },
     });
     await openChatTab(page);
-    await page.getByTestId("ai.history-button").click();
+    await page.getByTestId("ai.sidebar-open").click();
     // **Rename lives behind the row's three-dot menu now** (myne-md/myne#848).
     await page.getByTestId("ai.conversation-row").nth(0).getByTestId("ai.conversation-menu").click();
     await page.getByTestId("ai.conversation-rename").click();
@@ -114,7 +114,7 @@ test.describe("phone conversation history", () => {
       chats: { rows: ROWS, payloads: PAYLOADS },
     });
     await openChatTab(page);
-    await page.getByTestId("ai.history-button").click();
+    await page.getByTestId("ai.sidebar-open").click();
     await page.getByTestId("ai.conversation-row").nth(0).getByTestId("ai.conversation-menu").click();
     await page.getByTestId("ai.conversation-delete").click();
     // Armed, not deleted: the row is still there awaiting confirm.
@@ -127,7 +127,7 @@ test.describe("phone conversation history", () => {
   test("shows the empty state when the roster is empty", async ({ page }) => {
     await installMockIpc(page, { prefs: { ai_enabled: true } });
     await openChatTab(page);
-    await page.getByTestId("ai.history-button").click();
+    await page.getByTestId("ai.sidebar-open").click();
     // Scoped to the sheet: the flow body renders its own empty state while
     // no conversation is open, so an unscoped lookup matches twice.
     await expect(

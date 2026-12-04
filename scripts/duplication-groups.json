@@ -959,7 +959,6 @@
       "editor/src/slash/plugin.ts + editor/src/template-tokens/plugin.ts + editor/src/wikilink/picker.ts #2",
       "editor/src/slash/plugin.ts + editor/src/wikilink/picker.ts #1",
       "editor/src/slash/plugin.ts + editor/src/wikilink/picker.ts #2",
-      "mobile/src/app/flows/AiHistorySheet.tsx + mobile/src/app/flows/MemorySheet.tsx",
       "mobile/src/app/flows/AttachmentsSheet.tsx",
       "mobile/src/app/flows/CreateVaultFlow.tsx + mobile/src/app/flows/IdentityFlow.tsx",
       "mobile/src/app/flows/CreateVaultFlow.tsx + src/screens/vault-creation/BriefingStep.tsx",

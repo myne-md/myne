@@ -96,7 +96,7 @@ const TEXTAREA: CSSProperties = {
   minHeight: 96,  // a control size, not a measure token
   resize: "vertical",
   font: "inherit",
-  fontSize: "var(--text-sm)",
+  fontSize: "var(--text-md)",
   color: "var(--fg-1)",
   background: "var(--paper)",
   border: "1px solid var(--line-1)",
