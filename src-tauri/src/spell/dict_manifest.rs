@@ -4,7 +4,7 @@
 //! Every Hunspell file we ship is pinned to its exact SHA-256. The verification
 //! test below recomputes the digest of each in-tree resource and asserts it
 //! equals the pin — so a swapped, corrupted, or silently-updated dictionary (or
-//! license) fails `cargo test`, the same gate CI + `pre-push` already run. This
+//! license) fails `cargo test`, the same gate CI already runs. This
 //! is the dictionary arm of the reproducible-build posture: the bytes that ship
 //! in the production bundle (`tauri.conf.json` `bundle.resources`) are exactly
 //! the bytes recorded and reviewed here — no runtime download, no drift.

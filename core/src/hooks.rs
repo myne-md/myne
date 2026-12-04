@@ -106,7 +106,7 @@ pub trait VaultLifecycleHooks: Send + Sync + 'static {
     /// reason is what makes this class invisible.** The desktop first cleared
     /// these inside `zeroize_vault_indices`, whose body is already non-empty for
     /// its own state, so deleting that one line left `cargo build`, `clippy
-    /// -D warnings`, `cargo test`, `pre-commit` and CI all green while a locked
+    /// -D warnings`, `cargo test`, the old pre-commit hook and CI all green while a locked
     /// vault's note bodies stayed resident in the agent transcript.
     /// `scripts/check-lock-teardown.mjs` is keyed on `<hook, holder>` pairs and
     /// can only speak for a hook that exists, which is why this one does.
