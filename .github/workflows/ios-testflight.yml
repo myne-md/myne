@@ -255,16 +255,25 @@ jobs:
               exit 1
             }
           done
-          codesign -dv "$app" 2>&1 | grep -q "Authority=Apple Distribution" || {
+          # Heredoc, not a pipe: `grep -q` stops at the first match and closes
+          # the pipe, codesign dies on SIGPIPE, and `pipefail` turns a correctly
+          # signed app into "not signed by Apple Distribution".
+          signature="$(codesign -dv "$app" 2>&1 || true)"
+          if ! grep -q "Authority=Apple Distribution" <<<"$signature"; then
             echo "::error::the app is not signed by Apple Distribution"
+            printf '%s\n' "$signature"
             exit 1
-          }
+          fi
           security cms -D -i "$app/embedded.mobileprovision" > "$RUNNER_TEMP/profile.plist"
           if /usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "$RUNNER_TEMP/profile.plist" >/dev/null 2>&1; then
             echo "::error::the embedded profile is Ad Hoc, not App Store"
             exit 1
           fi
-          /usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' "$RUNNER_TEMP/profile.plist" | grep -q false
+          task_allow="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' "$RUNNER_TEMP/profile.plist")"
+          if [ "$task_allow" != "false" ]; then
+            echo "::error::the profile allows debugging (get-task-allow is $task_allow)"
+            exit 1
+          fi
           echo "verified $MYNE_IOS_IPA"
       - name: Upload to TestFlight
         if: github.event_name != 'workflow_dispatch' || inputs.upload
