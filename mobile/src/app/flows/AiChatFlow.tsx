@@ -367,6 +367,11 @@ export function AiChatFlow({
   const submittingRef = useRef(false);
   /** The run whose answer is already a transcript turn: not drawn twice. */
   const [persistedRunId, setPersistedRunId] = useState<string | null>(null);
+  /** The question whose run stopped at the scope sheet. It is not persisted
+   *  until the approved leg settles: the same run continues, so writing the
+   *  pair now would mark it drawn and swallow the answer it was allowed to
+   *  fetch. */
+  const scopePauseTaskRef = useRef<string | null>(null);
   const [memorySheetOpen, setMemorySheetOpen] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   // Persist health (myne-md/myne#675 review): a failed flush keeps the write
@@ -728,18 +733,26 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
         (progress) => void reportRunProgress(progress, epoch),
       );
       settleStep(result, epoch);
-      // Persist the settled pair (myne-md/myne#675): the user turn plus the
-      // assistant turn as the transcript will show them. Staged then flushed
-      // in the same tick, so a backgrounding between staging and writing
-      // still reaches the vault through `flushChatHistoryNow`: a run lost
-      // to the pocket keeps its settled turns. The question moves into the
-      // transcript with the pair, so `asked` clears rather than echoing it
-      // twice.
-      await persistPair([
-        { id: newTurnId(), kind: "text", role: "user", text: task },
-        assistantTurnFromAgent(),
-      ]);
-      setAsked(null);
+      // A run that stopped to ask for scope has not answered yet: the same run
+      // continues after approval. Persisting here would mark it as already
+      // drawn (`persistedRunId`), and the approved leg's answer would never
+      // reach the transcript. Hold the question until that leg settles.
+      if (result.end.kind === "awaitingScope") {
+        scopePauseTaskRef.current = task;
+      } else {
+        // Persist the settled pair (myne-md/myne#675): the user turn plus the
+        // assistant turn as the transcript will show them. Staged then flushed
+        // in the same tick, so a backgrounding between staging and writing
+        // still reaches the vault through `flushChatHistoryNow`: a run lost
+        // to the pocket keeps its settled turns. The question moves into the
+        // transcript with the pair, so `asked` clears rather than echoing it
+        // twice.
+        await persistPair([
+          { id: newTurnId(), kind: "text", role: "user", text: task },
+          assistantTurnFromAgent(),
+        ]);
+        setAsked(null);
+      }
     } catch (e) {
       // **The cause, named, rather than one sentence for everything.** The gate
       // refuses in four distinct ways and the network fails in several more,
@@ -865,11 +878,10 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
         <div
           data-testid="ai.chat"
           style={{
+            // No `SCREEN_TOP` here: the HEADER above owns the one status-bar
+            // clearance for this page, and repeating it put the first message a
+            // whole inset below the header on a notched device.
             padding: "var(--space-3)",
-            // AFTER the shorthand, or it is the one that loses: a later key wins
-            // in an object literal. The vault chrome is the Notes surface's alone
-            // (2026-12-04), so this page is the top of the screen.
-            paddingTop: SCREEN_TOP,
             display: "flex",
             flexDirection: "column",
             gap: "var(--space-2)",
@@ -1260,13 +1272,34 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
               // makes a run expensive.
               (progress) => void reportRunProgress(progress, epoch),
             )
-              .then((result) => settleStep(result, epoch))
+              .then(async (result) => {
+                if (!settleStep(result, epoch)) return;
+                const task = scopePauseTaskRef.current;
+                scopePauseTaskRef.current = null;
+                await persistPair([
+                  { id: newTurnId(), kind: "text", role: "user", text: task ?? "" },
+                  assistantTurnFromAgent(),
+                ]);
+                setAsked(null);
+              })
               .catch(() => {
                 // Epoch-checked: the success path is guarded transitively by
                 // `settleStep`, and a failure that lands after the run was let
                 // go of would otherwise clear a NEWER run's `running`.
                 if (epoch !== currentRunEpoch()) return;
-                failRun(t("agent.progress.expandFailed"));
+                const task = scopePauseTaskRef.current;
+                scopePauseTaskRef.current = null;
+                const sentence = t("agent.progress.expandFailed");
+                failRun(sentence);
+                // A failed approval is a turn too, the discipline the send path
+                // applies: the held question and the refusal persist together.
+                if (task !== null) {
+                  void persistPair([
+                    { id: newTurnId(), kind: "text", role: "user", text: task },
+                    { id: newTurnId(), kind: "agent", role: "assistant", text: sentence, error: true },
+                  ]);
+                  setAsked(null);
+                }
               });
           }}
           // Declining ENDS the run rather than continuing it narrower. The
@@ -1294,11 +1327,24 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
               .catch(() => setHistoryError(true));
           }}
           onNew={() => {
+            // A run still in flight holds the OLD id and turns in its closure:
+            // letting it settle would append its answer to the conversation the
+            // user just left, or restore that transcript over the new one.
+            stop();
+            clearAgent();
+            setAsked(null);
+            setPersistedRunId(null);
+            scopePauseTaskRef.current = null;
             setActiveId(null);
             setOpenTurns([]);
           }}
           onDeleted={(id) => {
             if (activeId === id) {
+              stop();
+              clearAgent();
+              setAsked(null);
+              setPersistedRunId(null);
+              scopePauseTaskRef.current = null;
               setActiveId(null);
               setOpenTurns([]);
             }
