@@ -95,7 +95,18 @@ jobs:
           for certificate in AppleWWDRCAG3 AppleRootCA-G3; do
             curl -fsSLo "$RUNNER_TEMP/$certificate.cer" \
               "https://www.apple.com/certificateauthority/$certificate.cer"
-            security import "$RUNNER_TEMP/$certificate.cer" -k "$keychain"
+            # The distribution p12 can already carry the intermediate (it did on
+            # the first real run: "1 identity imported. 2 certificates imported."
+            # followed by `The specified item already exists in the keychain`).
+            # A duplicate is the one failure this import may ignore; anything
+            # else still stops the lane.
+            if ! security import "$RUNNER_TEMP/$certificate.cer" -k "$keychain" \
+              2>"$RUNNER_TEMP/$certificate.err"; then
+              grep -q "already exists" "$RUNNER_TEMP/$certificate.err" || {
+                cat "$RUNNER_TEMP/$certificate.err"
+                exit 1
+              }
+            fi
           done
           security find-identity -v -p codesigning "$keychain"
           security find-identity -v -p codesigning "$keychain" | grep -q "Apple Distribution" || {
