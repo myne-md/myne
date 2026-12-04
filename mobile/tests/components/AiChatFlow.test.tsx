@@ -224,7 +224,10 @@ describe("AiChatFlow", () => {
     fireEvent.click(screen.getByTestId("ai.composer-send"));
 
     const send = screen.getByTestId("ai.composer-send");
-    await waitFor(() => expect(send.textContent).toContain(i18n.t("agent.composer.sending")));
+    // The button is an icon with no word in it, so its state is its name.
+    await waitFor(() =>
+      expect(send.getAttribute("aria-label")).toBe(i18n.t("agent.composer.sending")),
+    );
     expect(send).toHaveProperty("disabled", true);
 
     // Two more taps while the probe is still out: nothing is sent twice.

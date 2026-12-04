@@ -87,6 +87,7 @@ import { MentionText } from "../../components/MentionText";
 import { Icon } from "../../components/Icon";
 import { SCREEN_TOP, ScreenScroll } from "../../components/layout";
 import { Spinner } from "../../components/feedback";
+import { SQUARE_ICON_BUTTON, SQUARE_ICON_BUTTON_SM } from "../../components/iconButton";
 import { Sheet } from "../../components/misc";
 import { AiReviewFlow, DiffLineView } from "./AiReviewFlow";
 import { AiScopeSheet, type ProviderArm } from "./AiScopeSheet";
@@ -120,13 +121,12 @@ const HEADER: CSSProperties = {
   alignItems: "center",
   gap: "var(--space-1)",
   paddingTop: SCREEN_TOP,
-  paddingInline: "var(--space-3)",
+  paddingInline: "var(--space-2)",
   paddingBottom: "var(--space-2)",
 };
 
-/** The page title, at the size every destination draws its own. */
 const HEADER_TITLE: CSSProperties = {
-  margin: 0,
+  margin: "0 0 0 var(--space-2)",
   fontSize: "var(--text-xl)",
   fontWeight: "var(--weight-bold)",
   letterSpacing: "-0.02em",
@@ -136,17 +136,16 @@ const HEADER_TITLE: CSSProperties = {
   textOverflow: "ellipsis",
 };
 
-const HEADER_ICON: CSSProperties = {
-  padding: "0 var(--space-2)",
-  height: "var(--m-touch)",
-};
+const HEADER_ICON: CSSProperties = SQUARE_ICON_BUTTON;
 
 const COMPOSER_BAR: CSSProperties = {
   flex: "none",
   display: "flex",
-  gap: "var(--space-2)",
-  alignItems: "flex-end",
-  padding: "var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom, 0px))",
+  alignItems: "center",
+  gap: "var(--space-1)",
+  // Tight on every side, and the safe-area inset is the ONLY bottom padding: the
+  // tab bar below draws its own.
+  padding: "var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom, 0px)) var(--space-2)",
   borderTop: "1px solid var(--line-1)",
   background: "var(--bg-1)",
 };
@@ -159,14 +158,17 @@ const INPUT: CSSProperties = {
   // geometry) so the pair reads as one bar: border-box keeps padding and
   // the hairline inside the 52 whatever the theme sets them to.
   boxSizing: "border-box",
-  minHeight: 52,
+  // **One line, exactly**: 16pt type on the 1.5 leading is a 24pt line box, and 8pt
+  // above and below lands the field on 40 — the height of the icons beside it.
+  minHeight: 40,
+  height: 40,
   // **Five lines, and then it scrolls** (myne-md/myne#848), the same rule as the
   // desktop composer. Written as `5 × leading × 1em` rather than as a px ceiling
   // because the leading here is the `--leading-normal` token (1.5), not the
   // desktop's literal 1.4, a number copied across would be five lines on one
   // client and four and a half on the other, and nothing would say so.
   maxHeight: "calc(5 * var(--leading-normal) * 1em)",
-  padding: "var(--space-2)",
+  padding: "var(--space-2) var(--space-3)",
   border: "1px solid var(--line-2)",
   borderRadius: "var(--radius-1)",
   background: "var(--bg-2)",
@@ -354,12 +356,10 @@ export function AiChatFlow({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [openTurns, setOpenTurns] = useState<ChatTurnJson[]>([]);
   const [sheetOpen, setSheetOpen] = useState(false);
-  /** The gap before the run, while `send()` awaits its probe. It is also what
-   *  refuses a double tap. */
+
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
-  /** The run whose answer is already a transcript turn: rendering both said it
-   *  twice. */
+  /** The run whose answer is already a transcript turn: not drawn twice. */
   const [persistedRunId, setPersistedRunId] = useState<string | null>(null);
   const [memorySheetOpen, setMemorySheetOpen] = useState(false);
   const [historyError, setHistoryError] = useState(false);
@@ -810,7 +810,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
 
   return (
     <>
-      {/* The page title, and the way into the conversations (owner, 2026-12-04). */}
+      {/* The page title, and the way into the conversations. */}
       <div style={HEADER}>
         <Button
           variant="ghost"
@@ -820,6 +820,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           aria-haspopup="dialog"
           aria-expanded={sheetOpen}
           onClick={() => setSheetOpen(true)}
+          data-quiet="true"
           style={HEADER_ICON}
         >
           <Icon name="menu" size={22} />
@@ -834,6 +835,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           data-testid="ai.memory-button"
           aria-label={t("editor.chrome.rightPanel.aiChat.memory")}
           onClick={() => setMemorySheetOpen(true)}
+          data-quiet="true"
           style={HEADER_ICON}
         >
           <Icon name="bookmark" size={22} />
@@ -845,6 +847,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
             data-testid="ai.revert-fallback"
             aria-label={t("editor.chrome.rightPanel.aiChat.revertRun")}
             onClick={() => setRevertConfirmRunId(undoRunId)}
+            data-quiet="true"
             style={HEADER_ICON}
           >
             <Icon name="rotate-ccw" size={22} />
@@ -1162,7 +1165,8 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           aria-label={t("agent.attachments.fromDevice")}
           disabled={readingDevice}
           onClick={() => deviceInput.current?.click()}
-          style={{ flex: "none", padding: "0 var(--space-2)", height: 44 }}
+          data-quiet="true"
+          style={SQUARE_ICON_BUTTON_SM}
         >
           <Icon name="image-plus" size={20} />
         </Button>
@@ -1178,35 +1182,30 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           placeholder={t("agent.composer.placeholder")}
           onChange={(e) => setDraft(e.target.value)}
         />
+        {/* **One control, three states, no word** (owner, 2026-12-04). A label
+            made this button twice the width of the icons beside it. */}
         {agent.running ? (
           <Button
             variant="secondary"
             full={false}
             data-testid="ai.composer-stop"
+            aria-label={t("agent.progress.cancel")}
             onClick={stop}
-            style={{ flex: "none" }}
+            style={SQUARE_ICON_BUTTON_SM}
           >
-            {t("agent.progress.cancel")}
+            <Icon name="stop" size={18} />
           </Button>
         ) : (
-          // The tap has a state of its own: Sending with a spinner, and the
-          // same flag refuses the second tap of a double press.
           <Button
             data-testid="ai.composer-send"
             full={false}
             disabled={submitting || draft.trim().length === 0 || grant === null || probing || refused || readingDevice}
             aria-busy={submitting}
+            aria-label={submitting ? t("agent.composer.sending") : t("editor.chrome.rightPanel.aiChat.send")}
             onClick={() => void send()}
-            style={{ flex: "none", gap: "var(--space-2)" }}
+            style={SQUARE_ICON_BUTTON_SM}
           >
-            {submitting ? (
-              <>
-                <Spinner size={16} />
-                {t("agent.composer.sending")}
-              </>
-            ) : (
-              t("editor.chrome.rightPanel.aiChat.send")
-            )}
+            {submitting ? <Spinner size={16} /> : <Icon name="send" size={18} />}
           </Button>
         )}
       </div>

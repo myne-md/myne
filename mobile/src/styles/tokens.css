@@ -476,3 +476,24 @@ a:focus-visible,
 .myne-btn[data-variant="secondary"] {
   background: transparent;
 }
+
+/* A QUIET icon button: no resting fill.
+   The shared layer gives the ghost variant a resting fill on purpose — a lone
+   ghost in a dialog is invisible without one — but in a list or a title bar every
+   row carrying a filled box reads as a hover state that got stuck (owner,
+   2026-12-04: "default olarak sanki hover ediyormuş gibi bir style var").
+
+   Two arms and not one, because specificity decides here: the shared resting-fill
+   rule is `.myne-btn[data-variant="ghost"]:enabled:not(...)`, and `:not()` counts
+   its argument, so that is (0,4,0) — a `[data-quiet="true"]` arm without
+   `:enabled` is (0,3,0) and loses. Matching the same (0,4,0) and coming later in
+   the cascade is what makes this win, and the press arm sits one step above it. */
+.myne-btn[data-variant="ghost"][data-quiet="true"]:enabled {
+  background: transparent;
+}
+
+/* The press, and NOT `:hover`: on a touch screen a hover arm sticks after the
+   tap and paints exactly the state this rule exists to remove. */
+.myne-btn[data-variant="ghost"][data-quiet="true"]:enabled:active {
+  background: var(--bg-2);
+}
