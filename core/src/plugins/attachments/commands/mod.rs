@@ -68,15 +68,30 @@ mod read;
 // The `#[tauri::command]` wrappers are re-exported under the SAME cfg their
 // definitions carry: an IPC wrapper does not exist in a wasm build, so an
 // unconditional re-export would fail to resolve there rather than vanish with it.
+//
+// Each wrapper travels with its `__cmd__` companion macro. `generate_handler!`
+// resolves `commands::<name>` by also looking for `commands::__cmd__<name>`, so
+// re-exporting the function alone compiles the core crate and then leaves every
+// shell that registers it (`src-tauri`, `mobile/src-tauri`) with `E0433: cannot
+// find __cmd__<name>`, which no crate-local test sees.
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-pub use cleanup::{attachment_clean_unused, attachment_unused_list};
+pub use cleanup::{
+    __cmd__attachment_clean_unused, __cmd__attachment_unused_list,
+    __tauri_command_name_attachment_clean_unused, __tauri_command_name_attachment_unused_list,
+    attachment_clean_unused, attachment_unused_list,
+};
 pub use cleanup::{
     attachment_clean_unused_from_host, attachment_clean_unused_with_dir,
     attachment_unused_list_from_host, reclaim_stray_attachment_blobs, CleanResult,
     UNUSED_CLEANUP_GRACE_SECS,
 };
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-pub use crud::{attachment_delete, attachment_rename, attachment_set_folders};
+pub use crud::{
+    __cmd__attachment_delete, __cmd__attachment_rename, __cmd__attachment_set_folders,
+    __tauri_command_name_attachment_delete, __tauri_command_name_attachment_rename,
+    __tauri_command_name_attachment_set_folders, attachment_delete, attachment_rename,
+    attachment_set_folders,
+};
 pub use crud::{
     attachment_delete_from_host, attachment_delete_with_dir, attachment_rename_from_host,
     attachment_set_folders_from_host, AttachmentFolderAssignment,
@@ -90,7 +105,10 @@ pub use import::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use read::extracted_text_from_host;
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-pub use read::{attachment_export, catalog_list};
+pub use read::{
+    __cmd__attachment_export, __cmd__catalog_list, __tauri_command_name_attachment_export,
+    __tauri_command_name_catalog_list, attachment_export, catalog_list,
+};
 pub use read::{
     attachment_export_from_host, attachment_serve_from_host, attachment_serve_with_dir,
     catalog_list_from_host, load_catalog_for_export, ServedAttachment,
