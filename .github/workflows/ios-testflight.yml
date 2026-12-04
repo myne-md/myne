@@ -143,6 +143,21 @@ jobs:
             cp "$profile" "$HOME/Library/MobileDevice/Provisioning Profiles/"
             cp "$profile" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"
           done
+          # The export signs manually, so it needs one profile name per bundle id.
+          # Read them back from the installed profiles instead of hard-coding the
+          # four names: the ASC lookup already picked the ones this certificate
+          # signs.
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import glob, json, os, plistlib, subprocess
+
+          mapping = {}
+          for path in glob.glob(os.path.expanduser("~/Library/MobileDevice/Provisioning Profiles/*.mobileprovision")):
+              xml = subprocess.run(["security", "cms", "-D", "-i", path], capture_output=True, check=True).stdout
+              profile = plistlib.loads(xml)
+              app_id = profile["Entitlements"]["application-identifier"]
+              mapping[app_id.split(".", 1)[1]] = profile["Name"]
+          print("MYNE_IOS_PROFILES_JSON=" + json.dumps(mapping))
+          PY
       # TestFlight rejects a CFBundleVersion that is not higher than the last one
       # uploaded for the same marketing version, so nightly and release builds
       # share one monotonic allocator. The four-part <version>.<allocator> shape
@@ -164,15 +179,53 @@ jobs:
           cd mobile
           pnpm tauri ios init
           bash scripts/ios-postinit.sh
-      - name: Build the signed App Store IPA
+      # Archive unsigned: giving the CLI an App Store Connect key makes it sign
+      # the app with a throwaway self-signed certificate and hand the archive to
+      # its own export, which signed the app with that dummy on one run and left
+      # it with no certificate at all on the next (runs 47362557110,
+      # 47374415483). The export below signs every bundle itself, manually,
+      # against the profiles this lane installed.
+      - name: Build the App Store archive
         env:
           CI: "true"
           NPM_CONFIG_CONFIRM_MODULES_PURGE: "false"
         run: |
           set -euo pipefail
           cd mobile
-          pnpm tauri ios build --target aarch64 --export-method app-store-connect --ci \
+          pnpm tauri ios build --target aarch64 --no-sign --ci \
             --build-number "$MYNE_IOS_BUILD_NUMBER"
+      - name: Sign and export the IPA
+        run: |
+          set -euo pipefail
+          archive="mobile/src-tauri/gen/apple/build/myne-mobile_iOS.xcarchive"
+          [ -d "$archive" ] || { echo "::error::no archive at $archive"; exit 1; }
+          python3 - <<'PY'
+          import json, os, plistlib
+
+          options = {
+              "method": "app-store-connect",
+              "signingStyle": "manual",
+              "teamID": os.environ["APPLE_DEVELOPMENT_TEAM"],
+              "provisioningProfiles": json.loads(os.environ["MYNE_IOS_PROFILES_JSON"]),
+              "manageAppVersionAndBuildNumber": False,
+              "uploadSymbols": False,
+          }
+          path = os.path.join(os.environ["RUNNER_TEMP"], "ExportOptions.plist")
+          with open(path, "wb") as handle:
+              plistlib.dump(options, handle)
+          PY
+          rm -rf "$RUNNER_TEMP/export"
+          xcodebuild -exportArchive \
+            -archivePath "$archive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export"
+          ipa="$(find "$RUNNER_TEMP/export" -name '*.ipa' -print -quit)"
+          [ -n "$ipa" ] || { echo "::error::the export produced no IPA"; exit 1; }
+          # Drop the unsigned IPA the archive step left behind so `find` cannot
+          # pick it up later.
+          rm -rf mobile/src-tauri/gen/apple/build/arm64
+          mkdir -p mobile/src-tauri/gen/apple/build/arm64
+          mv "$ipa" mobile/src-tauri/gen/apple/build/arm64/Myne.ipa
       # A signing pass is not a shippable IPA: the v0.8.2 TestFlight build shipped
       # phone-only (no widget, no watch) with every gate green. Assert the bundle
       # shape, the version, the distribution authority and the App Store profile
