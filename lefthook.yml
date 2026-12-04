@@ -248,11 +248,13 @@ local-guards:
       run: node scripts/check-twin-drift.mjs
 
     server-env-roster:
-      # Needs the myne-server and runbook/bundle checkouts; a missing one is a failure here, not a skip.
+      # Needs the myne-server source and the operations bundle. `--require-companion`
+      # fails the run when neither is present; a half-present pair prints PARTIAL.
       run: node scripts/check-server-env-roster.mjs --require-companion
 
     selfhost-bundle-drift:
-      # Needs the myne-server and myne-website checkouts; a missing one is a failure here, not a skip.
+      # Needs the operations bundle and the myne-website checkout. `--require-companion`
+      # fails the run when neither is present; a half-present pair prints PARTIAL.
       run: node scripts/check-selfhost-bundle-drift.mjs --require-companion
 
     clipper-wire:
