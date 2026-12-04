@@ -1005,7 +1005,7 @@
     "web/src/worker/worker.ts": 175,
     "mobile/src/App.tsx": 84,
     "mobile/src/app/AppShell.tsx": 333,
-    "mobile/src/app/flows/AiChatFlow.tsx": 400,
+    "mobile/src/app/flows/AiChatFlow.tsx": 411,
     "mobile/src/app/flows/AiHistorySheet.tsx": 139,
     "mobile/src/app/flows/AiReviewFlow.tsx": 132,
     "mobile/src/app/flows/AiScopeSheet.tsx": 74,
