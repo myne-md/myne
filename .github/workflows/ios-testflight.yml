@@ -235,7 +235,12 @@ jobs:
           set -euo pipefail
           ipa="$(find mobile/src-tauri/gen/apple/build -name '*.ipa' -print -quit)"
           [ -n "$ipa" ] || { echo "::error::no IPA was produced"; exit 1; }
-          echo "MYNE_IOS_IPA=$ipa" >> "$GITHUB_ENV"
+          # $GITHUB_ENV only reaches LATER steps; this step closes with
+          # `echo "verified $MYNE_IOS_IPA"` under `set -u`, so it needs the
+          # variable in its own shell too.
+          MYNE_IOS_IPA="$ipa"
+          export MYNE_IOS_IPA
+          echo "MYNE_IOS_IPA=$MYNE_IOS_IPA" >> "$GITHUB_ENV"
           rm -rf "$RUNNER_TEMP/ipa"
           unzip -q "$ipa" -d "$RUNNER_TEMP/ipa"
           app="$RUNNER_TEMP/ipa/Payload/Myne.app"
