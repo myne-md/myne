@@ -106,7 +106,7 @@ pub trait VaultLifecycleHooks: Send + Sync + 'static {
     /// reason is what makes this class invisible.** The desktop first cleared
     /// these inside `zeroize_vault_indices`, whose body is already non-empty for
     /// its own state, so deleting that one line left `cargo build`, `clippy
-    /// -D warnings`, `cargo test`, `pre-commit` and CI all green while a locked
+    /// -D warnings`, `cargo test`, the old pre-commit hook and CI all green while a locked
     /// vault's note bodies stayed resident in the agent transcript.
     /// `scripts/check-lock-teardown.mjs` is keyed on `<hook, holder>` pairs and
     /// can only speak for a hook that exists, which is why this one does.
@@ -138,6 +138,23 @@ pub trait VaultLifecycleHooks: Send + Sync + 'static {
     /// empty body cannot ship.
     fn live_session_teardown_on_lock(&self);
     fn clear_staged_descriptor(&self);
+    fn teardown_on_slot_drop<'a>(&'a self, state: &'a VaultRuntimeState) -> BoxFuture<'a> {
+        Box::pin(async move {
+            crate::plugins::vault_unlock::import_source::close_all(state).await;
+            let _ = state.clear_person_session().await;
+            self.live_session_teardown_on_lock();
+            self.zeroize_search_index();
+            self.zeroize_spell();
+            self.clear_staged_descriptor();
+            self.pdf_export_teardown_on_lock();
+            self.agent_teardown_on_lock();
+            self.detached_windows_teardown_on_lock();
+            crate::plugins::sync::device_identity::clear_session_key();
+            self.zeroize_vault_indices();
+            self.zeroize_attachment_refs();
+            self.abort_active_recording();
+        })
+    }
     /// `site` is the `&'static str` tracing tag the desktop free-fn expects.
     fn apply_screen_capture(&self, enabled: bool, site: &'static str);
 

@@ -1023,41 +1023,11 @@ pub async fn invite_member_from_host(
     vault_label: &str,
     created_at_secs: u64,
 ) -> Result<InviteCommandView, SyncDeviceError> {
-    // Peek the slot, then DROP the guard before any await: holding a
-    // `slots.read()` across `active_vault_id()`'s own `slots.read()` is the
-    // tokio RwLock deadlock shape (a queued writer blocks the second acquire
-    // while the first stays held).
-    let (root_key, items_key, authority, group_key) = {
-        let slot = state.slot_read_active().await;
-        match &*slot {
-            crate::plugins::vault_unlock::state::Slot::Unlocked(uv) => {
-                let authority = uv.authority();
-                let root_key = uv
-                    .owner_root_key()
-                    .map(|k| zeroize::Zeroizing::new(**k))
-                    .ok_or(SyncDeviceError::NotOwner)?;
-                (
-                    root_key,
-                    zeroize::Zeroizing::new(*uv.items_key),
-                    authority,
-                    uv.group_key.clone(),
-                )
-            }
-            _ => return Err(SyncDeviceError::NotEnrolled),
-        }
-    };
-    // Owner-only: a member gets the typed `NotOwner` refusal rather than a
-    // generic failure further down. The cryptographic enforcement (only a
-    // `root_key` holder can seal a roster peers accept) still holds behind it.
-    require_owner(authority)?;
-    let owner = state
-        .clone_person_identity()
-        .await
-        .ok_or(SyncDeviceError::NotEnrolled)?;
+    let scope = invite_scope(state).await?;
 
     // Refuse a self-invite (the helper names the consequence: the member
     // upsert would overwrite the owner row and silently demote the owner).
-    if super::invite::is_self_invite(&owner, member_public) {
+    if super::invite::is_self_invite(&scope.owner, member_public) {
         return Err(SyncDeviceError::BadRequest);
     }
 
@@ -1072,22 +1042,7 @@ pub async fn invite_member_from_host(
         .try_acquire()
         .map_err(|_| SyncDeviceError::Transport)?;
 
-    // Read `vault.meta` ONCE: its account hash binds the wrap and its roster is
-    // the store the invited member's row is written into.
-    let root = crate::paths::active_vault_root_from_base(
-        &host
-            .app_data_dir()
-            .map_err(|_| SyncDeviceError::Transport)?,
-        state.active_vault_id().await,
-    );
-    let meta_path = root.join("vault.meta");
-    let meta_bytes = io
-        .read(&meta_path)
-        .await
-        .map_err(|_| SyncDeviceError::Transport)?;
-    if meta_bytes.get(..4) == Some(protocol::VAULT_META_V0_2_MAGIC.as_slice()) {
-        return Err(SyncDeviceError::MigrationRequired);
-    }
+    let (root, meta_path, meta_bytes) = read_invite_meta(host, state, io).await?;
     // **One dispatch for every tail generation, carried rather than re-inferred**
     // (myne-md/myne#938 review). The arms below used to be a `NTV6` magic test and an
     // `NTV7`-only generation test, so an `NTV8` vault — every vault created since the
@@ -1123,19 +1078,167 @@ pub async fn invite_member_from_host(
             &root,
             &meta_path,
             &meta_bytes,
-            &owner,
+            &scope.owner,
             member_public,
             member_person_id_hex,
-            group_key.as_deref(),
+            scope.group_key.as_deref(),
             frame,
             person_wrap,
             &_permit,
         )
         .await;
     }
-    let version = protocol::meta_version_of(&meta_bytes).unwrap_or(protocol::MetaVersion::V0_1);
-    let mut meta =
-        protocol::parse_vault_meta_any(&meta_bytes).map_err(|_| SyncDeviceError::BadRequest)?;
+
+    let mut legacy = seal_legacy_invite(
+        &scope,
+        &meta_bytes,
+        member_public,
+        vault_label,
+        created_at_secs,
+    )?;
+
+    // Write the invited member's roster row. This is what CREATES the roster
+    // extension: without it no roster is ever written, `sync_list_roster` stays
+    // empty, and `sync_remove_member` is unreachable.
+    if let Err(e) = write_roster_row(
+        state,
+        &_permit,
+        io,
+        &root,
+        &meta_path,
+        legacy.version,
+        &mut legacy.meta,
+        &scope.root_key,
+        &legacy.account_number_hash,
+        legacy.owner_row,
+        legacy.member_row,
+    )
+    .await
+    {
+        tracing::debug!(stage = "invite", error = ?e, "roster row write failed");
+        return Err(e);
+    }
+
+    let invite_wire = protocol::person_invite::vault_invite_to_wire(&legacy.invite);
+    Ok(InviteCommandView {
+        owner_fingerprint_hex: legacy.invite.owner_fingerprint_hex,
+        member_fingerprint_hex: legacy.invite.member_fingerprint_hex,
+        owner_ed25519_pk_hex: legacy.invite.owner_ed25519_pk_hex.clone(),
+        owner_mldsa_vk_hex: legacy.invite.owner_mldsa_vk_hex.clone(),
+        // The relayable frame. The wire ROUTE is Grill 4's, but the frame itself
+        // is what the member needs to accept, so the command hands it back
+        // instead of dropping it: without this the invite cannot leave the
+        // device and the feature is inert in one direction.
+        invite_wire,
+    })
+}
+
+/// The owner-scoped key material and identity one invite seals with, cloned out
+/// of the unlocked slot together so the peek and the drop live in one place.
+struct InviteScope {
+    root_key: zeroize::Zeroizing<[u8; protocol::AEAD_KEY_LEN]>,
+    items_key: zeroize::Zeroizing<[u8; protocol::AEAD_KEY_LEN]>,
+    authority: crate::plugins::vault_unlock::state::VaultAuthority,
+    group_key: Option<zeroize::Zeroizing<[u8; protocol::AEAD_KEY_LEN]>>,
+    owner: protocol::PersonKeyPair,
+}
+
+/// Peek the slot, clone the keys an invite needs, drop the guard, and refuse a
+/// session that may not invite.
+async fn invite_scope(state: &VaultRuntimeState) -> Result<InviteScope, SyncDeviceError> {
+    // Peek the slot, then DROP the guard before any await: holding a
+    // `slots.read()` across `active_vault_id()`'s own `slots.read()` is the
+    // tokio RwLock deadlock shape (a queued writer blocks the second acquire
+    // while the first stays held).
+    let (root_key, items_key, authority, group_key) = {
+        let slot = state.slot_read_active().await;
+        match &*slot {
+            crate::plugins::vault_unlock::state::Slot::Unlocked(uv) => {
+                let authority = uv.authority();
+                let root_key = uv
+                    .owner_root_key()
+                    .map(|k| zeroize::Zeroizing::new(**k))
+                    .ok_or(SyncDeviceError::NotOwner)?;
+                (
+                    root_key,
+                    zeroize::Zeroizing::new(*uv.items_key),
+                    authority,
+                    uv.group_key.clone(),
+                )
+            }
+            _ => return Err(SyncDeviceError::NotEnrolled),
+        }
+    };
+    // Owner-only: a member gets the typed `NotOwner` refusal rather than a
+    // generic failure further down. The cryptographic enforcement (only a
+    // `root_key` holder can seal a roster peers accept) still holds behind it.
+    require_owner(authority)?;
+    let owner = state
+        .clone_person_identity()
+        .await
+        .ok_or(SyncDeviceError::NotEnrolled)?;
+    Ok(InviteScope {
+        root_key,
+        items_key,
+        authority,
+        group_key,
+        owner,
+    })
+}
+
+/// Resolve the vault root and read `vault.meta` once, refusing a `v0.2` base
+/// this flow does not migrate.
+async fn read_invite_meta(
+    host: &dyn crate::host::HostCtx,
+    state: &VaultRuntimeState,
+    io: &dyn crate::vault_io::VaultIo,
+) -> Result<(PathBuf, PathBuf, Vec<u8>), SyncDeviceError> {
+    // Read `vault.meta` ONCE: its account hash binds the wrap and its roster is
+    // the store the invited member's row is written into.
+    let root = crate::paths::active_vault_root_from_base(
+        &host
+            .app_data_dir()
+            .map_err(|_| SyncDeviceError::Transport)?,
+        state.active_vault_id().await,
+    );
+    let meta_path = root.join("vault.meta");
+    let meta_bytes = io
+        .read(&meta_path)
+        .await
+        .map_err(|_| SyncDeviceError::Transport)?;
+    if meta_bytes.get(..4) == Some(protocol::VAULT_META_V0_2_MAGIC.as_slice()) {
+        return Err(SyncDeviceError::MigrationRequired);
+    }
+    Ok((root, meta_path, meta_bytes))
+}
+
+/// The sealed invite plus the two roster rows a pre-B2B (`MYV1`/`NTV5`) vault
+/// writes, built before the meta read-modify-write that persists them.
+struct LegacyInvite {
+    version: protocol::MetaVersion,
+    meta: protocol::VaultMeta,
+    account_number_hash: [u8; protocol::VAULT_META_ACCOUNT_HASH_LEN],
+    owner_row: super::roster::RosterMemberEntry,
+    member_row: super::roster::RosterMemberEntry,
+    invite: protocol::person_invite::VaultInvite,
+}
+
+/// Seal the invite and mint both roster rows for a pre-B2B vault.
+///
+/// The owner's own row is written at the first invite, alongside the member's
+/// row. It carries the owner's public halves and an `itemsKey` wrap to the
+/// owner, marked `owner`, so the roster lists who administers the vault. A
+/// later invite leaves it untouched (`upsert_owner_once`).
+fn seal_legacy_invite(
+    scope: &InviteScope,
+    meta_bytes: &[u8],
+    member_public: &protocol::person_key::PersonPublicHalf,
+    vault_label: &str,
+    created_at_secs: u64,
+) -> Result<LegacyInvite, SyncDeviceError> {
+    let version = protocol::meta_version_of(meta_bytes).unwrap_or(protocol::MetaVersion::V0_1);
+    let meta =
+        protocol::parse_vault_meta_any(meta_bytes).map_err(|_| SyncDeviceError::BadRequest)?;
     let account_number_hash = meta.account_number_hash;
 
     // Panics on an OS CSPRNG failure (the `CryptoRng` bound the person
@@ -1143,9 +1246,9 @@ pub async fn invite_member_from_host(
     // posture). Not a recoverable state on a supported platform.
     let mut rng = rand_core::UnwrapErr(crate::rng::OsRng);
     let invite = super::invite::invite_create(
-        &owner,
+        &scope.owner,
         member_public,
-        &items_key,
+        &scope.items_key,
         &account_number_hash,
         vault_label,
         created_at_secs,
@@ -1153,30 +1256,23 @@ pub async fn invite_member_from_host(
     )
     .map_err(|_| SyncDeviceError::BadRequest)?;
 
-    // Write the invited member's roster row. This is what CREATES the roster
-    // extension: without it no roster is ever written, `sync_list_roster` stays
-    // empty, and `sync_remove_member` is unreachable.
     let wrapped = protocol::person_rekey::wrap_items_key_to_member(
-        &items_key,
+        &scope.items_key,
         member_public,
         &account_number_hash,
         &mut rng,
     )
     .map_err(|_| SyncDeviceError::BadRequest)?;
-    let row = super::invite::invited_member_row(
+    let member_row = super::invite::invited_member_row(
         member_public,
         super::invite::wrapped_hex(&wrapped),
         vault_label,
         created_at_secs,
         super::roster::RosterRole::Member,
     );
-    // The owner's own row is written at the first invite, alongside the
-    // member's row. It carries the owner's public halves and an `itemsKey`
-    // wrap to the owner, marked `owner`, so the roster lists who administers
-    // the vault. A later invite leaves it untouched (`upsert_owner_once`).
-    let owner_public = owner.public_half();
+    let owner_public = scope.owner.public_half();
     let owner_wrapped = protocol::person_rekey::wrap_items_key_to_member(
-        &items_key,
+        &scope.items_key,
         &owner_public,
         &account_number_hash,
         &mut rng,
@@ -1189,36 +1285,13 @@ pub async fn invite_member_from_host(
         created_at_secs,
         super::roster::RosterRole::Owner,
     );
-    if let Err(e) = write_roster_row(
-        state,
-        &_permit,
-        io,
-        &root,
-        &meta_path,
+    Ok(LegacyInvite {
         version,
-        &mut meta,
-        &root_key,
-        &account_number_hash,
+        meta,
+        account_number_hash,
         owner_row,
-        row,
-    )
-    .await
-    {
-        tracing::debug!(stage = "invite", error = ?e, "roster row write failed");
-        return Err(e);
-    }
-
-    let invite_wire = protocol::person_invite::vault_invite_to_wire(&invite);
-    Ok(InviteCommandView {
-        owner_fingerprint_hex: invite.owner_fingerprint_hex,
-        member_fingerprint_hex: invite.member_fingerprint_hex,
-        owner_ed25519_pk_hex: invite.owner_ed25519_pk_hex.clone(),
-        owner_mldsa_vk_hex: invite.owner_mldsa_vk_hex.clone(),
-        // The relayable frame. The wire ROUTE is Grill 4's, but the frame itself
-        // is what the member needs to accept, so the command hands it back
-        // instead of dropping it: without this the invite cannot leave the
-        // device and the feature is inert in one direction.
-        invite_wire,
+        member_row,
+        invite,
     })
 }
 
@@ -1348,15 +1421,82 @@ async fn write_ntv6_invite(
     person_wrap: Option<protocol::PersonWrap>,
     _permit: &tokio::sync::SemaphorePermit<'_>,
 ) -> Result<InviteCommandView, SyncDeviceError> {
-    use protocol::person_invite as pi;
-    let b2b = protocol::parse_b2b_tail_any(meta_bytes).map_err(|_| SyncDeviceError::BadRequest)?;
-    let account_number_hash = b2b.base.account_number_hash;
     // An `NTV6` invite wraps the shared `group_key`, so an owner session that
     // does not carry the group tier cannot seal one. This is the typed refusal
     // the variant exists for: the vault is valid and migrated, and the caller
     // needs the group-key session tier rather than "bad request" (task 20's
     // carry-over, given its producer here).
     let group_key = group_key.ok_or(SyncDeviceError::GroupRosterInviteUnavailable)?;
+    let opened = open_invite_roster(io, root, meta_bytes, owner, member_public, group_key).await?;
+    let (package, new_meta, member_fp) = seal_invite_roster(
+        host,
+        state,
+        io,
+        root,
+        owner,
+        member_public,
+        member_person_id_hex,
+        group_key,
+        opened,
+        frame,
+        person_wrap,
+    )
+    .await?;
+
+    let old_hash = crate::vault_meta_hash::vault_meta_sha256(meta_bytes);
+    io.write(meta_path, &new_meta, crate::vault_io::WriteOpts::default())
+        .await
+        .map_err(|_| SyncDeviceError::Transport)?;
+    if let Some(id) = state.active_vault_id().await {
+        state
+            .refresh_meta_hash_if(
+                id,
+                old_hash,
+                crate::vault_meta_hash::vault_meta_sha256(&new_meta),
+            )
+            .await;
+    }
+    let _ = crate::plugins::sync::state::mark_vault_meta_dirty(io, root).await;
+
+    let invite_wire = protocol::person_invite::encode_signed_group_package(&package)
+        .map(|frame| crate::account::person_identity::hex_lower(&frame))
+        .ok_or(SyncDeviceError::BadRequest)?;
+    Ok(InviteCommandView {
+        owner_fingerprint_hex: crate::account::person_identity::hex_lower(owner.fingerprint()),
+        member_fingerprint_hex: member_fp,
+        owner_ed25519_pk_hex: crate::account::person_identity::hex_lower(
+            owner.public_half().ed_pk(),
+        ),
+        owner_mldsa_vk_hex: crate::account::person_identity::hex_lower(
+            owner.public_half().mldsa_vk(),
+        ),
+        invite_wire,
+    })
+}
+
+/// The verified roster an `NTV6` invite re-signs, plus the identifiers every
+/// later step needs from the same read.
+struct OpenedInviteRoster {
+    b2b: protocol::B2bVaultMeta,
+    roster: protocol::person_invite::GroupRosterPayload,
+    epoch: u64,
+    account_number_hash: [u8; protocol::VAULT_META_ACCOUNT_HASH_LEN],
+    member_fp: String,
+}
+
+/// Open the group roster out of the `NTV6`-shaped tail, verify it against the
+/// owner's public half, and refuse an invitee that is already a live member.
+async fn open_invite_roster(
+    io: &dyn crate::vault_io::VaultIo,
+    root: &std::path::Path,
+    meta_bytes: &[u8],
+    owner: &protocol::person_key::PersonKeyPair,
+    member_public: &protocol::person_key::PersonPublicHalf,
+    group_key: &[u8; 32],
+) -> Result<OpenedInviteRoster, SyncDeviceError> {
+    use protocol::person_invite as pi;
+    let b2b = protocol::parse_b2b_tail_any(meta_bytes).map_err(|_| SyncDeviceError::BadRequest)?;
+    let account_number_hash = b2b.base.account_number_hash;
     let epoch = b2b.group_key_epoch;
     let current = pi::open_group_roster(
         group_key,
@@ -1398,7 +1538,39 @@ async fn write_ntv6_invite(
         // Already a live member: re-inviting would duplicate the row.
         return Err(SyncDeviceError::BadRequest);
     }
+    Ok(OpenedInviteRoster {
+        b2b,
+        roster,
+        epoch,
+        account_number_hash,
+        member_fp,
+    })
+}
 
+/// Mint the group package, append the invited member to the roster, sign it and
+/// seal it back into the frame the vault arrived in.
+#[allow(clippy::too_many_arguments)]
+async fn seal_invite_roster(
+    host: &dyn HostCtx,
+    state: &VaultRuntimeState,
+    io: &dyn crate::vault_io::VaultIo,
+    root: &std::path::Path,
+    owner: &protocol::person_key::PersonKeyPair,
+    member_public: &protocol::person_key::PersonPublicHalf,
+    member_person_id_hex: Option<&str>,
+    group_key: &[u8; 32],
+    opened: OpenedInviteRoster,
+    frame: super::meta_kind::TailFrame,
+    person_wrap: Option<protocol::PersonWrap>,
+) -> Result<(protocol::person_invite::SignedGroupPackage, Vec<u8>, String), SyncDeviceError> {
+    use protocol::person_invite as pi;
+    let OpenedInviteRoster {
+        b2b,
+        roster,
+        epoch,
+        account_number_hash,
+        member_fp,
+    } = opened;
     let mut rng = rand_core::UnwrapErr(crate::rng::OsRng);
     // The owner's DEVICE attestation, if it has one (`0731` stage 2): the package carries
     // it so the recipient can resolve a roster this device is about to sign. Absent on a
@@ -1498,36 +1670,7 @@ async fn write_ntv6_invite(
         person_wrap,
     )
     .map_err(|_| SyncDeviceError::BadRequest)?;
-
-    let old_hash = crate::vault_meta_hash::vault_meta_sha256(meta_bytes);
-    io.write(meta_path, &new_meta, crate::vault_io::WriteOpts::default())
-        .await
-        .map_err(|_| SyncDeviceError::Transport)?;
-    if let Some(id) = state.active_vault_id().await {
-        state
-            .refresh_meta_hash_if(
-                id,
-                old_hash,
-                crate::vault_meta_hash::vault_meta_sha256(&new_meta),
-            )
-            .await;
-    }
-    let _ = crate::plugins::sync::state::mark_vault_meta_dirty(io, root).await;
-
-    let invite_wire = pi::encode_signed_group_package(&package)
-        .map(|frame| crate::account::person_identity::hex_lower(&frame))
-        .ok_or(SyncDeviceError::BadRequest)?;
-    Ok(InviteCommandView {
-        owner_fingerprint_hex: crate::account::person_identity::hex_lower(owner.fingerprint()),
-        member_fingerprint_hex: member_fp,
-        owner_ed25519_pk_hex: crate::account::person_identity::hex_lower(
-            owner.public_half().ed_pk(),
-        ),
-        owner_mldsa_vk_hex: crate::account::person_identity::hex_lower(
-            owner.public_half().mldsa_vk(),
-        ),
-        invite_wire,
-    })
+    Ok((package, new_meta, member_fp))
 }
 
 /// Unseal the roster (or start empty), upsert one member row, re-seal it into
@@ -1662,27 +1805,7 @@ pub async fn sync_list_roster<R: Runtime>(
     };
     drop(slot);
 
-    // Which row is the caller? The UI marks it "You", and it must be decided by
-    // IDENTITY (the local person's fingerprint), not by the roster role: every
-    // device sees the owner's row as `role: owner`, so keying "You" on the role
-    // made an invited member read the owner's row as themselves
-    // (myne-md/myne#859). `None` when no person identity is installed, in which
-    // case no row is marked; roles and fingerprints still render.
-    //
-    // The person ID is the second thing the roster needs from the local identity:
-    // a vault migrated before the owner row carried one still resolves the
-    // CALLER'S OWN name, whose store row is keyed by person id while the roster
-    // row has none.
-    let local_identity = state.inner().clone_person_identity().await;
-    let local_fingerprint_hex = local_identity
-        .as_ref()
-        .map(|identity| crate::account::person_identity::hex_lower(identity.fingerprint()));
-    let local_person_id_hex = state
-        .inner()
-        .clone_person_id()
-        .await
-        .map(|id| crate::account::person_identity::hex_lower(&id));
-
+    let local = local_roster_identity(state.inner()).await;
     let root = crate::paths::active_vault_root_from_base(
         &host
             .app_data_dir()
@@ -1695,110 +1818,228 @@ pub async fn sync_list_roster<R: Runtime>(
         .read(&root.join("vault.meta"))
         .await
         .map_err(|_| SyncDeviceError::Transport)?;
-    // The `NTV6` generation carries the owner-signed roster, not the legacy
-    // membership envelope. Verify it under the owner's public half and surface
-    // the group-key epoch + per-row continuity so the UI can show the
-    // key-generation state. An OWNER session holds that identity directly; a
-    // MEMBER session holds only the owner's public half, pinned out-of-band at
-    // accept (`owner_identity_code`), exactly as `signed_head_ctx` resolves it.
-    // Both B2B generations carry the owner-signed roster. Reading only `NTV6`
-    // here made a person-born vault's roster render empty, which hid its own
-    // owner row from the panel (myne-md/myne#911 review).
     if protocol::has_b2b_tail(&bytes) {
-        let b2b = protocol::parse_b2b_tail_any(&bytes).map_err(|_| SyncDeviceError::BadRequest)?;
-        // The roster is sealed under the group tier; open it first, then verify
-        // the owner signature.
-        let group_key = group_key.ok_or(SyncDeviceError::NotOwner)?;
-        let envelope = protocol::person_invite::open_group_roster(
-            &group_key,
-            &b2b.base.account_number_hash,
-            b2b.group_key_epoch,
-            &b2b.signed_roster_envelope,
-        )
-        .ok_or(SyncDeviceError::BadRequest)?;
-        let is_owner = authority == crate::plugins::vault_unlock::state::VaultAuthority::Owner;
-        // One state read serves both the pinned owner code and the pinned owner-DEVICE
-        // attestation, which arrive together at accept.
-        let sync_state = super::state::read_sync_state(&io, &root)
-            .await
-            .map_err(|_| SyncDeviceError::Transport)?;
-        let owner_public = if is_owner {
-            // An owner session holds the identity directly, so it is the first source. A
-            // COLD start holds nothing, and refusing here is why the panel used to show
-            // "Unlock member identity" after the device key had already taken over
-            // signing: the roster carries the owner's FINGERPRINT, not their public half,
-            // so verifying it needs the half from somewhere. This device derived its own
-            // half the last time the phrase was entered and cached it, which is public
-            // material only.
-            let held = state.inner().clone_person_identity().await;
-            match held {
-                Some(identity) => identity.public_half(),
-                None => {
-                    let code = sync_state
-                        .own_identity_code
-                        .as_deref()
-                        .ok_or(SyncDeviceError::NotOwner)?;
-                    super::invite::decode_person_identity_code(code)
-                        .map_err(|_| SyncDeviceError::BadRequest)?
-                        .public
-                }
-            }
-        } else {
-            // A member holds the owner's public half only as the pinned out-of-band
-            // code recorded at invite accept.
-            let code = sync_state
-                .owner_identity_code
-                .ok_or(SyncDeviceError::BadRequest)?;
-            super::invite::decode_person_identity_code(&code)
-                .map_err(|_| SyncDeviceError::BadRequest)?
-                .public
-        };
-        let bindings_key = crate::plugins::device_binding::bindings_key_for_group(
-            &group_key,
-            b2b.base.account_number_hash,
-            b2b.group_key_epoch,
-        );
-        let owner_devices = super::roster_trust::device_halves_for_owner(
+        return b2b_roster_view(
             &io,
             &root,
-            Some(&bindings_key.borrow()),
-            sync_state.owner_device.as_ref(),
-            &owner_public,
+            &bytes,
+            group_key.as_deref(),
+            authority,
+            &local,
+            state.inner(),
         )
         .await;
-        let roster = protocol::person_invite::verify_group_roster(
-            super::roster_trust::trust(&owner_public, &owner_devices),
-            &envelope,
-            &b2b.base.account_number_hash,
-        )
-        .map_err(|_| SyncDeviceError::BadRequest)?;
+    }
+    // The legacy `MYV1`/`NTV5` roster is sealed under the owner root tier, so a
+    // member session (which has none) has nothing to list here.
+    legacy_roster_view(
+        &bytes,
+        root_key.as_ref(),
+        authority,
+        local.fingerprint_hex.as_deref(),
+    )
+}
 
-        // Signed display names (myne-md/myne#851 task 4), from the same group tier
-        // the roster itself came from. The epoch and the account hash are the ones
-        // ALREADY parsed above rather than a second read of `vault.meta`, because a
-        // second read could observe different bytes than the roster did.
-        let names_key = crate::plugins::member_names::names_key_for_group(
-            &group_key,
-            b2b.base.account_number_hash,
-            b2b.group_key_epoch,
-        );
-        let stored_names =
-            crate::plugins::member_names::read_member_names_in_dir(&io, &root, &names_key.borrow())
-                .await;
-        // A store that cannot be read answers "no names", never an error: this is a
-        // read for display and nothing is written back, so it cannot persist that
-        // emptiness over real rows (the hazard the store's own read guards against),
-        // and a damaged name store must not make the whole member list unlistable.
-        // Every row then reports `absent`, which is honest about what this device
-        // could prove.
-        let (verified_names, unverified_names) = match stored_names {
-            Ok(map) => {
-                // Each row's OWN public half, keyed by its person id. The owner's is
-                // passed separately so an owner-signed tombstone verifies too.
-                let publics: std::collections::HashMap<
-                    String,
-                    protocol::person_key::PersonPublicHalf,
-                > = roster
+/// What the roster needs to know about the local caller: the fingerprint that
+/// marks "You", the person id their own name record is keyed by, and the
+/// session identity itself.
+struct LocalRosterIdentity {
+    fingerprint_hex: Option<String>,
+    person_id_hex: Option<String>,
+    identity: Option<protocol::PersonKeyPair>,
+}
+
+/// The three identity reads the roster needs, taken together.
+async fn local_roster_identity(state: &VaultRuntimeState) -> LocalRosterIdentity {
+    // Which row is the caller? The UI marks it "You", and it must be decided by
+    // IDENTITY (the local person's fingerprint), not by the roster role: every
+    // device sees the owner's row as `role: owner`, so keying "You" on the role
+    // made an invited member read the owner's row as themselves
+    // (myne-md/myne#859). `None` when no person identity is installed, in which
+    // case no row is marked; roles and fingerprints still render.
+    //
+    // The person ID is the second thing the roster needs from the local identity:
+    // a vault migrated before the owner row carried one still resolves the
+    // CALLER'S OWN name, whose store row is keyed by person id while the roster
+    // row has none.
+    let identity = state.clone_person_identity().await;
+    let fingerprint_hex = identity
+        .as_ref()
+        .map(|identity| crate::account::person_identity::hex_lower(identity.fingerprint()));
+    let person_id_hex = state
+        .clone_person_id()
+        .await
+        .map(|id| crate::account::person_identity::hex_lower(&id));
+    LocalRosterIdentity {
+        fingerprint_hex,
+        person_id_hex,
+        identity,
+    }
+}
+
+/// The `NTV6` roster: unseal it under the group tier, verify it against the
+/// owner's public half, and render the live rows with their signed names.
+async fn b2b_roster_view(
+    io: &dyn crate::vault_io::VaultIo,
+    root: &std::path::Path,
+    bytes: &[u8],
+    group_key: Option<&[u8; 32]>,
+    authority: crate::plugins::vault_unlock::state::VaultAuthority,
+    local: &LocalRosterIdentity,
+    state: &VaultRuntimeState,
+) -> Result<RosterListView, SyncDeviceError> {
+    let b2b = protocol::parse_b2b_tail_any(bytes).map_err(|_| SyncDeviceError::BadRequest)?;
+    // The roster is sealed under the group tier; open it first, then verify
+    // the owner signature.
+    let group_key = group_key.ok_or(SyncDeviceError::NotOwner)?;
+    let envelope = protocol::person_invite::open_group_roster(
+        group_key,
+        &b2b.base.account_number_hash,
+        b2b.group_key_epoch,
+        &b2b.signed_roster_envelope,
+    )
+    .ok_or(SyncDeviceError::BadRequest)?;
+    let is_owner = authority == crate::plugins::vault_unlock::state::VaultAuthority::Owner;
+    // One state read serves both the pinned owner code and the pinned owner-DEVICE
+    // attestation, which arrive together at accept.
+    let sync_state = super::state::read_sync_state(io, root)
+        .await
+        .map_err(|_| SyncDeviceError::Transport)?;
+    let owner_public = roster_owner_public(state, &sync_state, is_owner).await?;
+    let bindings_key = crate::plugins::device_binding::bindings_key_for_group(
+        group_key,
+        b2b.base.account_number_hash,
+        b2b.group_key_epoch,
+    );
+    let owner_devices = super::roster_trust::device_halves_for_owner(
+        io,
+        root,
+        Some(&bindings_key.borrow()),
+        sync_state.owner_device.as_ref(),
+        &owner_public,
+    )
+    .await;
+    let roster = protocol::person_invite::verify_group_roster(
+        super::roster_trust::trust(&owner_public, &owner_devices),
+        &envelope,
+        &b2b.base.account_number_hash,
+    )
+    .map_err(|_| SyncDeviceError::BadRequest)?;
+
+    let (verified_names, unverified_names) =
+        verified_member_names(io, root, group_key, &b2b, &roster, &owner_public, local).await;
+
+    let epoch = roster.group_key_epoch;
+    let mut views: Vec<RosterMemberView> = roster
+        .members
+        .into_iter()
+        .filter(|m| m.state == protocol::person_invite::GroupMemberState::Live)
+        .map(|m| {
+            // A Live row whose person id the signed roster does not carry (a
+            // vault migrated before it did) still resolves on the device that
+            // owns the identity: the caller's OWN row can be matched by
+            // fingerprint, and the local person id is the one its name record
+            // is keyed by. Any OTHER row stays `absent`, which is honest —
+            // this device cannot prove a stranger's person id.
+            let effective_id = effective_person_id_hex(
+                m.person_id_hex.as_deref(),
+                &m.fingerprint_hex,
+                local.fingerprint_hex.as_deref(),
+                local.person_id_hex.as_deref(),
+            );
+            let (display_name, name_state) =
+                resolve_member_name(effective_id.as_deref(), &verified_names, &unverified_names);
+            RosterMemberView::from_group_member(
+                m,
+                local.fingerprint_hex.as_deref(),
+                display_name,
+                name_state,
+            )
+        })
+        .collect();
+    sort_owner_first(&mut views);
+    Ok(RosterListView {
+        members: views,
+        authority,
+        group_key_epoch: Some(epoch),
+    })
+}
+
+/// The owner's public half as this session can prove it: the held identity on
+/// an owner session, else the owner code pinned at accept.
+async fn roster_owner_public(
+    state: &VaultRuntimeState,
+    sync_state: &super::state::SyncState,
+    is_owner: bool,
+) -> Result<protocol::person_key::PersonPublicHalf, SyncDeviceError> {
+    if is_owner {
+        // An owner session holds the identity directly, so it is the first source. A
+        // COLD start holds nothing, and refusing here is why the panel used to show
+        // "Unlock member identity" after the device key had already taken over
+        // signing: the roster carries the owner's FINGERPRINT, not their public half,
+        // so verifying it needs the half from somewhere. This device derived its own
+        // half the last time the phrase was entered and cached it, which is public
+        // material only.
+        let held = state.clone_person_identity().await;
+        match held {
+            Some(identity) => Ok(identity.public_half()),
+            None => {
+                let code = sync_state
+                    .own_identity_code
+                    .as_deref()
+                    .ok_or(SyncDeviceError::NotOwner)?;
+                Ok(super::invite::decode_person_identity_code(code)
+                    .map_err(|_| SyncDeviceError::BadRequest)?
+                    .public)
+            }
+        }
+    } else {
+        // A member holds the owner's public half only as the pinned out-of-band
+        // code recorded at invite accept.
+        let code = sync_state
+            .owner_identity_code
+            .as_deref()
+            .ok_or(SyncDeviceError::BadRequest)?;
+        Ok(super::invite::decode_person_identity_code(code)
+            .map_err(|_| SyncDeviceError::BadRequest)?
+            .public)
+    }
+}
+
+/// The member-name store, partitioned into the rows this device could verify and
+/// the ids it could not.
+async fn verified_member_names(
+    io: &dyn crate::vault_io::VaultIo,
+    root: &std::path::Path,
+    group_key: &[u8; 32],
+    b2b: &protocol::B2bVaultMeta,
+    roster: &protocol::person_invite::GroupRosterPayload,
+    owner_public: &protocol::person_key::PersonPublicHalf,
+    local: &LocalRosterIdentity,
+) -> (protocol::MemberNamesMap, Vec<String>) {
+    // Signed display names (myne-md/myne#851 task 4), from the same group tier
+    // the roster itself came from. The epoch and the account hash are the ones
+    // ALREADY parsed above rather than a second read of `vault.meta`, because a
+    // second read could observe different bytes than the roster did.
+    let names_key = crate::plugins::member_names::names_key_for_group(
+        group_key,
+        b2b.base.account_number_hash,
+        b2b.group_key_epoch,
+    );
+    let stored_names =
+        crate::plugins::member_names::read_member_names_in_dir(io, root, &names_key.borrow()).await;
+    // A store that cannot be read answers "no names", never an error: this is a
+    // read for display and nothing is written back, so it cannot persist that
+    // emptiness over real rows (the hazard the store's own read guards against),
+    // and a damaged name store must not make the whole member list unlistable.
+    // Every row then reports `absent`, which is honest about what this device
+    // could prove.
+    match stored_names {
+        Ok(map) => {
+            // Each row's OWN public half, keyed by its person id. The owner's is
+            // passed separately so an owner-signed tombstone verifies too.
+            let publics: std::collections::HashMap<String, protocol::person_key::PersonPublicHalf> =
+                roster
                     .members
                     .iter()
                     .filter_map(|m| {
@@ -1812,83 +2053,51 @@ pub async fn sync_list_roster<R: Runtime>(
                         Some((id.to_ascii_lowercase(), public))
                     })
                     .collect();
-                let mut publics = publics;
-                // The caller's OWN public half, keyed by their person id. A vault
-                // migrated before the owner row carried a person id has no entry
-                // for the owner here, so the owner's name record — keyed by the
-                // session person id — would verify against nothing and read as
-                // "absent" on the very device that wrote it.
-                if let (Some(id), Some(identity)) =
-                    (local_person_id_hex.as_deref(), local_identity.as_ref())
-                {
-                    publics
-                        .entry(id.to_string())
-                        .or_insert_with(|| identity.public_half());
-                }
-                protocol::partition_verified(
-                    &map,
-                    |id| publics.get(&id.to_ascii_lowercase()).cloned(),
-                    Some(&owner_public),
-                )
+            let mut publics = publics;
+            // The caller's OWN public half, keyed by their person id. A vault
+            // migrated before the owner row carried a person id has no entry
+            // for the owner here, so the owner's name record — keyed by the
+            // session person id — would verify against nothing and read as
+            // "absent" on the very device that wrote it.
+            if let (Some(id), Some(identity)) =
+                (local.person_id_hex.as_deref(), local.identity.as_ref())
+            {
+                publics
+                    .entry(id.to_string())
+                    .or_insert_with(|| identity.public_half());
             }
-            Err(err) => {
-                tracing::warn!(
-                    stage = "roster",
-                    event = "member_names_unreadable",
-                    error = ?err,
-                    "the member-names store could not be read; listing members without names"
-                );
-                (protocol::MemberNamesMap::new(), Vec::new())
-            }
-        };
-
-        let epoch = roster.group_key_epoch;
-        let mut views: Vec<RosterMemberView> = roster
-            .members
-            .into_iter()
-            .filter(|m| m.state == protocol::person_invite::GroupMemberState::Live)
-            .map(|m| {
-                // A Live row whose person id the signed roster does not carry (a
-                // vault migrated before it did) still resolves on the device that
-                // owns the identity: the caller's OWN row can be matched by
-                // fingerprint, and the local person id is the one its name record
-                // is keyed by. Any OTHER row stays `absent`, which is honest —
-                // this device cannot prove a stranger's person id.
-                let effective_id = effective_person_id_hex(
-                    m.person_id_hex.as_deref(),
-                    &m.fingerprint_hex,
-                    local_fingerprint_hex.as_deref(),
-                    local_person_id_hex.as_deref(),
-                );
-                let (display_name, name_state) = resolve_member_name(
-                    effective_id.as_deref(),
-                    &verified_names,
-                    &unverified_names,
-                );
-                RosterMemberView::from_group_member(
-                    m,
-                    local_fingerprint_hex.as_deref(),
-                    display_name,
-                    name_state,
-                )
-            })
-            .collect();
-        sort_owner_first(&mut views);
-        return Ok(RosterListView {
-            members: views,
-            authority,
-            group_key_epoch: Some(epoch),
-        });
+            protocol::partition_verified(
+                &map,
+                |id| publics.get(&id.to_ascii_lowercase()).cloned(),
+                Some(owner_public),
+            )
+        }
+        Err(err) => {
+            tracing::warn!(
+                stage = "roster",
+                event = "member_names_unreadable",
+                error = ?err,
+                "the member-names store could not be read; listing members without names"
+            );
+            (protocol::MemberNamesMap::new(), Vec::new())
+        }
     }
+}
 
-    // The legacy `MYV1`/`NTV5` roster is sealed under the owner root tier, so a
-    // member session (which has none) has nothing to list here.
+/// The legacy `MYV1`/`NTV5` roster: sealed under the owner root tier, so a
+/// member session has nothing to list.
+fn legacy_roster_view(
+    bytes: &[u8],
+    root_key: Option<&zeroize::Zeroizing<[u8; protocol::AEAD_KEY_LEN]>>,
+    authority: crate::plugins::vault_unlock::state::VaultAuthority,
+    local_fingerprint_hex: Option<&str>,
+) -> Result<RosterListView, SyncDeviceError> {
     let root_key = root_key.ok_or(SyncDeviceError::NotOwner)?;
-    let meta = protocol::parse_vault_meta_any(&bytes).map_err(|_| SyncDeviceError::BadRequest)?;
+    let meta = protocol::parse_vault_meta_any(bytes).map_err(|_| SyncDeviceError::BadRequest)?;
     let hash = meta.account_number_hash;
     let roster = match meta.membership.as_ref().and_then(|m| m.roster.as_ref()) {
         Some(roster) => {
-            let plaintext = protocol::unseal_membership_roster(&root_key, roster, &hash)
+            let plaintext = protocol::unseal_membership_roster(root_key, roster, &hash)
                 .map_err(|_| SyncDeviceError::BadRequest)?;
             // The roster is AEAD-verified by now, so a parse failure means the
             // writer is broken. Error rather than substitute an empty map:
@@ -1902,7 +2111,7 @@ pub async fn sync_list_roster<R: Runtime>(
     let mut views: Vec<RosterMemberView> = roster
         .into_values()
         .filter(|m| !m.deleted)
-        .map(|m| RosterMemberView::from_entry(m, local_fingerprint_hex.as_deref()))
+        .map(|m| RosterMemberView::from_entry(m, local_fingerprint_hex))
         .collect();
     // The legacy roster is a map, so its iteration order is arbitrary. Sort it
     // deterministically AND owner-first, matching the `NTV6` arm's display order.

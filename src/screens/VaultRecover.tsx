@@ -425,6 +425,7 @@ export function VaultRecover({
                   "[VaultRecover] vault_delete refused: ambiguous target",
                 );
               }
+              dispatch({ type: "delete-bug-canary" });
               return;
             }
             await deleteVault(target);

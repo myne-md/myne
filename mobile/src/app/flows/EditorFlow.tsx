@@ -5017,6 +5017,12 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             // mobile's single formatting surface - suppress the engine's floating
             // selection toolbar so a word-select doesn't raise a second one.
             selectionToolbar={false}
+            // myne-md/myne#123 H2: the `#` tag completion list goes ABOVE the
+            // caret. CM places it in LAYOUT viewport coordinates, and Android's
+            // edge-to-edge window is never resized for the keyboard, so the
+            // default below-cursor placement drew the whole list under the keys
+            // (measured: list at y 1661-1824, keyboard from ~1490).
+            completionAboveCursor
             // #213: resolve wikilinks + recognize `![[Drawing]]` embeds. Mobile is
             // an open-full-screen host - the embed shows a thumbnail that opens the
             // drawing on its own screen (drawingIo has openNote, no inline canvas).

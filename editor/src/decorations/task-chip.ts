@@ -205,7 +205,7 @@ function displayLabel(kind: ChipKind, value: string, typed: boolean): string {
  * invisible to it, and so is a key held in a plain string constant. A key
  * renamed or dropped from the catalog would then surface as the raw dotted key
  * read aloud to the one user who cannot see that it is wrong. Written this way
- * the four sit under a gate that already runs in `pre-commit` and in CI.
+ * the four sit under a gate that runs in CI.
  *
  * That the guard now reads them was verified rather than assumed: an example
  * key spelled out in this very comment was reported as missing, which is the

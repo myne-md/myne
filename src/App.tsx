@@ -866,6 +866,14 @@ function App() {
               // "create another" — a returning user has acknowledged the
               // recovery model once already.
               withBriefing={stage.briefing ?? false}
+              // myne-md/myne#123 N1: whether the step counter may promise the kit
+              // and confirm steps. A vault born under an identity has no vault
+              // phrase, so it walks two steps, not four. Two sources, both facts
+              // rather than guesses: `stage.personBorn` set by the first-run arm
+              // (the identity was created one screen ago, before any reprobe), and
+              // the boot probe's `personEnrolled` for the create-another entries,
+              // which land here from an open vault.
+              expectsPhrase={!(stage.personBorn ?? personEnrolled)}
               // Back-from-create is reprobe-based (MYND-219 / SYNC-16):
               // boot routing decides the return surface — welcome at 0
               // vaults, the lone vault's unlock at 1, the picker at ≥2.

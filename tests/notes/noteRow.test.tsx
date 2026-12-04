@@ -9,6 +9,8 @@
 // Enter/Esc/blur commit semantics. Pure component — no IPC.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NoteRow, noteRowDomId, type NoteRowProps } from "../../src/notes/components/NoteRow";
 import type { TitleRecord } from "../../src/notes/loadNoteBatch";
@@ -316,6 +318,50 @@ describe("NoteRow — favorites star", () => {
   it("renaming hides the star even when favorited", () => {
     renderRow({ favorited: true, onToggleFavorite: vi.fn(), renaming: true });
     expect(screen.queryByLabelText(/favorites/i)).toBeNull();
+  });
+});
+
+describe("NoteRow — the hover star does not resize the row (myne-md/myne#127)", () => {
+  // The pointer floor is read from the sheet rather than typed here. The star's
+  // 24px slot is the whole reason the compact block padding is 3, so a token
+  // that moves has to fail in this file instead of quietly bringing the 2px
+  // hover jump back: jsdom computes no layout, so the invariant that protects
+  // the browser's result is arithmetic on the styles the row actually carries.
+  // `process.cwd()`, not `import.meta.url`: under the jsdom environment this
+  // file runs in, that URL is not a `file:` one and `readFileSync` rejects it.
+  const sheet = readFileSync(resolve(process.cwd(), "client-core/src/tokens.css"), "utf8");
+  const targetMin = Number(/--target-min:\s*(\d+(?:\.\d+)?)px/.exec(sheet)?.[1]);
+
+  /** The row's block padding, from its own shorthand. */
+  const blockPad = (row: HTMLElement) => Number.parseFloat(row.style.padding.split(" ")[0] ?? "0");
+
+  it("finds the pointer floor in the sheet", () => {
+    expect(Number.isFinite(targetMin)).toBe(true);
+  });
+
+  it.each([
+    ["compact", false],
+    ["two line", true],
+  ])("%s row: its resting height already holds the star", (_mode, showTimestamps) => {
+    renderRow({ showTimestamps, onToggleFavorite: vi.fn() });
+    const row = screen.getByTestId("notes.row");
+    // Content box + the floor must fit inside the row, or mounting the star on
+    // hover stretches the row and every measured row below it moves.
+    expect(2 * blockPad(row) + targetMin).toBeLessThanOrEqual(Number.parseFloat(row.style.minHeight));
+  });
+
+  it("hover mounts the star and leaves the row's geometry untouched", () => {
+    renderRow({ showTimestamps: false, onToggleFavorite: vi.fn() });
+    const row = screen.getByTestId("notes.row");
+    const geometry = () => `${row.style.padding}|${row.style.minHeight}`;
+    const before = geometry();
+    fireEvent.mouseEnter(row);
+    // The star keeps the accessibility floor it exists for; the change is that
+    // the row no longer has to grow to accommodate it.
+    expect(screen.getByLabelText("Add to favorites").style.minHeight).toBe("var(--target-min)");
+    expect(geometry()).toBe(before);
+    fireEvent.mouseLeave(row);
+    expect(geometry()).toBe(before);
   });
 });
 

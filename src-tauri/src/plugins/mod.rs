@@ -14,8 +14,8 @@
 // retrieval store, so with the feature off it does not compile at all. That is
 // how the AI-free auditable build broke and stayed broken for four pipelines
 // (`cargo check -p myne-desktop --no-default-features`, `.woodpecker/main.yml`
-// `tauri-compile`) while every local gate stayed green: `pre-push` builds the
-// DEFAULT features, so nothing a developer runs exercises the feature-off tree.
+// `tauri-compile`) while every local gate stayed green: the old pre-push hook
+// built DEFAULT features, so nothing local exercised the feature-off tree.
 //
 // The gate is also what the spec already required. An agent run drives a
 // generation model over note plaintext, so it IS the AI path, and
