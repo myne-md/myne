@@ -2480,7 +2480,17 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
       : t(PANEL_TITLE[panel]);
 
   return (
-    <Sheet onClose={onClose} style={{ maxHeight: "88%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+    <Sheet
+      onClose={onClose}
+      style={{ maxHeight: "88%", display: "flex", flexDirection: "column", overflow: "hidden" }}
+      // The AI introduction pins its two answers to the bottom of this sheet.
+      // The clearance is the footer's own height (space-3 above, a 44 button,
+      // space-1 below), so a focused row above it is never scrolled underneath
+      // (WCAG 2.2 AA 2.4.11).
+      scrollPaddingBottom={
+        panel === "ai" ? "calc(var(--space-3) + 44px + var(--space-1))" : undefined
+      }
+    >
       {(close) => (
         <>
       {/* Header: back, title, Done. A GRID with equal side columns, so the

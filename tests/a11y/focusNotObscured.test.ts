@@ -59,6 +59,11 @@ const STICKY_VERDICTS: Record<string, Verdict> = {
     kind: "not-applicable",
     why: "A sticky section header over the note list. The rows beneath it take focus only through the shared `tappable` helper, whose Tab stop exists for an EXTERNAL keyboard, and the mobile list scrolls the focused row into the middle of a short viewport rather than under a header the height of one line. Re-checked by hand per the device matrix rather than by a static clearance nobody can measure here.",
   },
+  "mobile/src/app/flows/SettingsSheet.tsx": {
+    kind: "fixed",
+    edge: "bottom",
+    why: "The AI introduction pins a two-button footer to the bottom of the sheet's scroller. While that panel is open, SettingsSheet passes scrollPaddingBottom (the footer's own height) to the sheet body, so a focused row scrolls clear instead of landing under the footer.",
+  },
   "mobile/src/app/flows/editor/views/tableView.tsx": {
     kind: "not-applicable",
     why: "The mobile mirror of the desktop saved-view table: the pinned Name column is sticky on the INLINE axis, and the rows it can cover are not keyboard-focus stops.",
