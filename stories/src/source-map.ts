@@ -151,7 +151,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "NoteExportModal": { file: "src/components/export/NoteExportModal.tsx", line: 136 },
   "NoteList": { file: "src/notes/components/NoteList.tsx", line: 872 },
   "NotePdfExportNotice": { file: "src/components/export/NotePdfExportNotice.tsx", line: 58 },
-  "NoteRow": { file: "src/notes/components/NoteRow.tsx", line: 390 },
+  "NoteRow": { file: "src/notes/components/NoteRow.tsx", line: 395 },
   "NoticeStack": { file: "src/components/notices/NoticeStack.tsx", line: 61 },
   "OutlineTab": { file: "src/notes/components/OutlineTab.tsx", line: 91 },
   "PairingDialog": { file: "src/components/PairingDialog.tsx", line: 110 },
