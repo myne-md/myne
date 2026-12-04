@@ -22,6 +22,7 @@ import {
   defaultTagGroupsAsRules,
 } from "../graphColorGroups";
 import { buildGraphOverlay, type GraphOverlay } from "../graphOverlay";
+import { isPrematureBuild, shouldAutoRebuild } from "../graphRecovery";
 import {
   consumeGraphViewFilter,
   subscribeGraphViewFilter,
@@ -243,8 +244,8 @@ export function GraphPane() {
       const [, m] = await Promise.all([hydrate, build()]);
       if (cancelled) return;
       // A build that came back with NODES but no EDGES, in a view that should
-      // have some, was almost certainly premature — see `prematureRef`.
-      prematureRef.current = m.nodes.length > 0 && m.edges.length === 0;
+      // have some, was almost certainly premature — see `graphRecovery.ts`.
+      prematureRef.current = isPrematureBuild(m.nodes.length, m.edges.length);
       setBuildNonce(getIndexNonce());
       setModel(m);
       setLayoutNonce((n) => n + 1); // one bump per (re)build — the flashbang probe
@@ -392,7 +393,15 @@ export function GraphPane() {
   // costs a single extra build and then stops. Everything else still waits for
   // an explicit Refresh.
   useEffect(() => {
-    if (!stale || !prematureRef.current || autoRebuiltRef.current) return;
+    if (
+      !shouldAutoRebuild({
+        stale,
+        premature: prematureRef.current,
+        alreadyRebuilt: autoRebuiltRef.current,
+      })
+    ) {
+      return;
+    }
     autoRebuiltRef.current = true;
     setBuildTrigger((n) => n + 1);
   }, [stale]);

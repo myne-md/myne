@@ -3,7 +3,7 @@ Copyright (C) 2026 Myne contributors
 
 Documentation and prose content in this repository is licensed under the
 Creative Commons Attribution 4.0 International licence (CC-BY-4.0). This
-covers README.md and the prose documentation under docs/, except material
+covers README.md and the prose documentation outside docs/, except material
 that carries its own licence notice, and except the visual assets covered
 by LICENSE-ASSETS.
 

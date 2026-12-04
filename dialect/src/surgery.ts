@@ -172,33 +172,21 @@ export function formatYamlStringScalar(value: string): string {
   return value;
 }
 
-function applyStateA(source: string, iso: string): string {
-  return (
-    FRONTMATTER_OPENER +
-    "updated: " + iso + NEWLINE +
-    FRONTMATTER_DELIMITER + NEWLINE +
-    NEWLINE +
-    source
-  );
-}
-
-function applyStateB(source: string, bodyEnd: number, iso: string): string {
-  const insert = "updated: " + iso + NEWLINE;
-  return source.substring(0, bodyEnd) + insert + source.substring(bodyEnd);
-}
-
 // State C strategy ξ: replace an existing managed field's value byte-by-byte.
 // Block-scalar collapse to single line is justified because these fields are
 // Myne-managed per §3.6.1 — it does not violate §6 C1 byte-stability for
 // other keys (those are preserved untouched).
 //
-// Every `applyStateC*` family (updated / title / folder / trashed / archived /
-// deleted / template + the generic keyed `patchFrontmatterField`) shares this
-// exact body; they differ ONLY in the key matcher (`keyRe`) and the plain-scalar
-// formatter (`format`). The quoted branch escapes the RAW value per the existing
-// quote style (double → `\`+`"`, single → `''`) independent of `format`, matching
-// every prior per-field body. (`updated:`'s old body emitted the raw ISO in the
-// quoted branch; escaping an RFC 3339 string is a no-op, so this is byte-identical.)
+// ONE keyed core, `patchKeyedField` below, and every managed-field family is a
+// delegation to it. Ten families used to carry their own state A / state B /
+// generic-state-C / state-D-delete quartet, body-for-body: writing `updated:`
+// and writing `trashed:` differed in the key string and nothing else, so a fix
+// to the continuation handling or the duplicate collapse had ten places to
+// reach and nine ways to be half-applied. A family now names its key and its
+// plain-scalar formatter and owns no surgery. The quoted branch escapes the RAW
+// value per the existing quote style (double → `\`+`"`, single → `''`) independent
+// of `format`, which is byte-identical to every prior per-field body (escaping
+// an RFC 3339 string is a no-op, so `updated:`'s old raw-ISO emission matches).
 /**
  * One past the last line of the LOGICAL YAML value whose key line is `lines[i]`
  * (myne#324).
@@ -371,16 +359,6 @@ function applyStateCImpl(
  *  plain-scalar safe, so the value passes through verbatim. */
 const rawScalar = (v: string): string => v;
 
-// `updated:` — value is always an RFC 3339 timestamp (plain-scalar safe).
-function applyStateC(
-  source: string,
-  bodyStart: number,
-  bodyEnd: number,
-  iso: string,
-): string | null {
-  return applyStateCImpl(source, bodyStart, bodyEnd, UPDATED_KEY_RE, rawScalar, iso);
-}
-
 /**
  * Replace each `ranges[i]` byte range with the corresponding
  * `replacements[i]` string. Ranges are validated (in-bounds,
@@ -435,21 +413,7 @@ export function patchSourceRanges(
 }
 
 export function patchUpdatedField(bytes: Uint8Array, iso: string): Uint8Array {
-  const source = utf8Decoder.decode(bytes);
-  const fm = locateFrontmatter(source);
-
-  if (fm === null) {
-    return utf8Encoder.encode(applyStateA(source, iso));
-  }
-
-  const stateCResult = applyStateC(source, fm.bodyStart, fm.bodyEnd, iso);
-  if (stateCResult !== null) {
-    const before = source.substring(0, fm.bodyStart);
-    const after = source.substring(fm.bodyEnd);
-    return utf8Encoder.encode(before + stateCResult + after);
-  }
-
-  return utf8Encoder.encode(applyStateB(source, fm.bodyEnd, iso));
+  return patchKeyedField(bytes, "updated", iso, rawScalar);
 }
 
 // === patchTitleField — Q7 (β mirror-existing) write target for FM `title:` ===
@@ -466,83 +430,25 @@ export function patchUpdatedField(bytes: Uint8Array, iso: string): Uint8Array {
 // - Block-scalar form collapses to plain (or quoted) per the canonical
 //   single-line shape — justified by `title:` being Myne-managed.
 
-function applyStateATitle(source: string, value: string): string {
-  return (
-    FRONTMATTER_OPENER +
-    "title: " + formatYamlStringScalar(value) + NEWLINE +
-    FRONTMATTER_DELIMITER + NEWLINE +
-    NEWLINE +
-    source
-  );
-}
-
-function applyStateBTitle(
-  source: string,
-  bodyEnd: number,
-  value: string,
-): string {
-  // `formatYamlStringScalar` (NOT `formatYamlScalar`) — inserting a fresh
-  // `title:` line into an existing FM block (the common case: a note that
-  // already carries `updated:` / `folder:` but no title yet) must quote a
-  // value YAML would re-type away from a string, exactly like states A and C.
-  // A date-shaped title (`2026-06-07`) inserted unquoted reads back as a Date
-  // → "Untitled" (and breaks daily-note title-keyed matching).
-  const insert = "title: " + formatYamlStringScalar(value) + NEWLINE;
-  return source.substring(0, bodyEnd) + insert + source.substring(bodyEnd);
-}
-
-// `title:` — user-authored; `formatYamlStringScalar` also quotes a value YAML
-// would re-type away from a string (a date-/int-/bool-shaped title).
-function applyStateCTitle(
-  source: string,
-  bodyStart: number,
-  bodyEnd: number,
-  value: string,
-): string | null {
-  return applyStateCImpl(
-    source,
-    bodyStart,
-    bodyEnd,
-    TITLE_KEY_RE,
-    formatYamlStringScalar,
-    value,
-  );
-}
-
+// `title:` is the one family whose formatter is NOT `formatYamlScalar`:
+// `formatYamlStringScalar` also quotes a value YAML would re-type away from a
+// string, and that holds in all three set states. Inserting a fresh `title:`
+// line into a block that already carries `updated:` / `folder:` must quote a
+// date-shaped title (`2026-06-07`), or it lands as a YAML Date, reads back as
+// "Untitled" and breaks daily-note title-keyed matching.
 export function patchTitleField(bytes: Uint8Array, value: string): Uint8Array {
-  const source = utf8Decoder.decode(bytes);
-  const fm = locateFrontmatter(source);
-
-  if (fm === null) {
-    return utf8Encoder.encode(applyStateATitle(source, value));
-  }
-
-  const stateCResult = applyStateCTitle(source, fm.bodyStart, fm.bodyEnd, value);
-  if (stateCResult !== null) {
-    const before = source.substring(0, fm.bodyStart);
-    const after = source.substring(fm.bodyEnd);
-    return utf8Encoder.encode(before + stateCResult + after);
-  }
-
-  return utf8Encoder.encode(applyStateBTitle(source, fm.bodyEnd, value));
+  return patchKeyedField(bytes, "title", value, formatYamlStringScalar);
 }
 
-// Extract the scalar value of a `title:` line into its logical string,
-// stripping surrounding quotes (single/double) and an unquoted trailing
-// `# comment`. Returns null for an empty value or a block-scalar form
-// (`title: |`). Shape-mirror of `extractFmScalar`.
+// Extract the scalar value of a `title:` line into its logical string. The
+// scalar rule is `extractFmScalar`; `title:` narrows it by reading an empty
+// value or a block scalar (`title: |`) as no title at all.
 function extractTitleScalar(valuePortion: string): string | null {
-  const trimmed = valuePortion.trim();
-  if (trimmed === "") return null;
-  if (/^[|>]/.test(trimmed)) return null;
-
-  const quotedM = /^(["'])(.*?)\1[ \t]*(?:#.*)?$/.exec(trimmed);
-  if (quotedM !== null) return quotedM[2] ?? null;
-
-  const commentM = /^([^#]*?)([ \t]+#.*)$/.exec(valuePortion);
-  const raw = commentM !== null ? (commentM[1] ?? "") : valuePortion;
-  const result = raw.trim();
-  return result === "" ? null : result;
+  // Same scalar rule as every other managed field (`extractFmScalar`), narrowed
+  // to a null for an EMPTY value: a `title:` with nothing after it is no title.
+  // The rule lives in one place now; it used to be copied here line for line.
+  const value = extractFmScalar(valuePortion);
+  return value === null || value === "" ? null : value;
 }
 
 /**
@@ -683,71 +589,6 @@ export function patchFirstH1Line(
 // byte-identical to an FM-less root note (Q7 — symmetric with
 // `buildInitialPlaintext(null) === ""`).
 
-function applyStateAFolder(source: string, value: string): string {
-  return (
-    FRONTMATTER_OPENER +
-    "folder: " + formatYamlScalar(value) + NEWLINE +
-    FRONTMATTER_DELIMITER + NEWLINE +
-    NEWLINE +
-    source
-  );
-}
-
-function applyStateBFolder(
-  source: string,
-  bodyEnd: number,
-  value: string,
-): string {
-  const insert = "folder: " + formatYamlScalar(value) + NEWLINE;
-  return source.substring(0, bodyEnd) + insert + source.substring(bodyEnd);
-}
-
-function applyStateCFolder(
-  source: string,
-  bodyStart: number,
-  bodyEnd: number,
-  value: string,
-): string | null {
-  return applyStateCImpl(
-    source,
-    bodyStart,
-    bodyEnd,
-    FOLDER_KEY_RE,
-    formatYamlScalar,
-    value,
-  );
-}
-
-// State D — delete the folder field. Removes only the `folder:` line; if that
-// empties the block (no residual key or comment), removes the whole block plus
-// the canonical trailing blank line so the result is byte-identical to a note
-// that never had frontmatter. No-op when there is no FM or no folder line.
-function deleteFolderField(source: string): string {
-  const fm = locateFrontmatter(source);
-  if (fm === null) return source;
-
-  const fmBody = source.substring(fm.bodyStart, fm.bodyEnd);
-  const lines = fmBody.split(NEWLINE);
-  const folderIdx = lines.findIndex((l) => FOLDER_KEY_RE.test(l));
-  if (folderIdx === -1) return source;
-
-  const remaining = lines
-    .slice(0, folderIdx)
-    .concat(lines.slice(folderIdx + 1));
-  const hasResidual = remaining.some((l) => l.trim() !== "");
-
-  if (!hasResidual) {
-    let removalEnd = fm.blockEnd;
-    if (source.charAt(removalEnd) === NEWLINE) removalEnd += NEWLINE.length;
-    return source.substring(removalEnd);
-  }
-
-  const newBody = remaining.join(NEWLINE);
-  return (
-    source.substring(0, fm.bodyStart) + newBody + source.substring(fm.bodyEnd)
-  );
-}
-
 /**
  * Set, insert, or delete the Myne-managed `folder:` frontmatter field.
  * `value === null` deletes the field (move-to-root, state D); a string sets it
@@ -757,30 +598,7 @@ export function patchFolderField(
   bytes: Uint8Array,
   value: string | null,
 ): Uint8Array {
-  const source = utf8Decoder.decode(bytes);
-
-  if (value === null) {
-    return utf8Encoder.encode(deleteFolderField(source));
-  }
-
-  const fm = locateFrontmatter(source);
-  if (fm === null) {
-    return utf8Encoder.encode(applyStateAFolder(source, value));
-  }
-
-  const stateCResult = applyStateCFolder(
-    source,
-    fm.bodyStart,
-    fm.bodyEnd,
-    value,
-  );
-  if (stateCResult !== null) {
-    const before = source.substring(0, fm.bodyStart);
-    const after = source.substring(fm.bodyEnd);
-    return utf8Encoder.encode(before + stateCResult + after);
-  }
-
-  return utf8Encoder.encode(applyStateBFolder(source, fm.bodyEnd, value));
+  return patchKeyedField(bytes, "folder", value, formatYamlScalar);
 }
 
 /**
@@ -791,7 +609,7 @@ export function patchFolderField(
  */
 export function buildInitialPlaintext(folder: string | null): string {
   if (folder === null || folder === "") return "";
-  return applyStateAFolder("", folder);
+  return applyStateAField("", "folder", formatYamlScalar, folder);
 }
 
 // === patchTrashedField — soft-trash write target for FM `trashed:` ===
@@ -807,105 +625,14 @@ export function buildInitialPlaintext(folder: string | null): string {
 // (Its State C body is the shared `applyStateCImpl` — every managed field-family
 // delegates to that one keyed helper; only the key matcher + formatter differ.)
 
-function applyStateATrashed(source: string, value: string): string {
-  return (
-    FRONTMATTER_OPENER +
-    "trashed: " + formatYamlScalar(value) + NEWLINE +
-    FRONTMATTER_DELIMITER + NEWLINE +
-    NEWLINE +
-    source
-  );
-}
-
-function applyStateBTrashed(
-  source: string,
-  bodyEnd: number,
-  value: string,
-): string {
-  const insert = "trashed: " + formatYamlScalar(value) + NEWLINE;
-  return source.substring(0, bodyEnd) + insert + source.substring(bodyEnd);
-}
-
-function applyStateCTrashed(
-  source: string,
-  bodyStart: number,
-  bodyEnd: number,
-  value: string,
-): string | null {
-  return applyStateCImpl(
-    source,
-    bodyStart,
-    bodyEnd,
-    TRASHED_KEY_RE,
-    formatYamlScalar,
-    value,
-  );
-}
-
-// State D — delete the trashed field (restore). Mirrors `deleteFolderField`:
-// removes only the `trashed:` line; if the block empties (no residual key or
-// comment), removes the whole block + the canonical trailing blank line so the
-// result is byte-identical to a note that never had frontmatter.
-function deleteTrashedField(source: string): string {
-  const fm = locateFrontmatter(source);
-  if (fm === null) return source;
-
-  const fmBody = source.substring(fm.bodyStart, fm.bodyEnd);
-  const lines = fmBody.split(NEWLINE);
-  const trashedIdx = lines.findIndex((l) => TRASHED_KEY_RE.test(l));
-  if (trashedIdx === -1) return source;
-
-  const remaining = lines
-    .slice(0, trashedIdx)
-    .concat(lines.slice(trashedIdx + 1));
-  const hasResidual = remaining.some((l) => l.trim() !== "");
-
-  if (!hasResidual) {
-    let removalEnd = fm.blockEnd;
-    if (source.charAt(removalEnd) === NEWLINE) removalEnd += NEWLINE.length;
-    return source.substring(removalEnd);
-  }
-
-  const newBody = remaining.join(NEWLINE);
-  return (
-    source.substring(0, fm.bodyStart) + newBody + source.substring(fm.bodyEnd)
-  );
-}
-
 /**
  * Set, insert, or delete the Myne-managed `trashed:` frontmatter field.
  * `value === null` deletes the field (restore, state D); a string sets it
  * (states A/B/C). `note_trash` passes an RFC 3339 timestamp; `note_restore`
  * passes `null`. Mirrors {@link patchFolderField}.
  */
-export function patchTrashedField(
-  bytes: Uint8Array,
-  value: string | null,
-): Uint8Array {
-  const source = utf8Decoder.decode(bytes);
-
-  if (value === null) {
-    return utf8Encoder.encode(deleteTrashedField(source));
-  }
-
-  const fm = locateFrontmatter(source);
-  if (fm === null) {
-    return utf8Encoder.encode(applyStateATrashed(source, value));
-  }
-
-  const stateCResult = applyStateCTrashed(
-    source,
-    fm.bodyStart,
-    fm.bodyEnd,
-    value,
-  );
-  if (stateCResult !== null) {
-    const before = source.substring(0, fm.bodyStart);
-    const after = source.substring(fm.bodyEnd);
-    return utf8Encoder.encode(before + stateCResult + after);
-  }
-
-  return utf8Encoder.encode(applyStateBTrashed(source, fm.bodyEnd, value));
+export function patchTrashedField(bytes: Uint8Array, value: string | null): Uint8Array {
+  return patchKeyedField(bytes, "trashed", value, formatYamlScalar);
 }
 
 // RFC 3339 timestamp — the only value shape that marks a note trashed. The
@@ -1074,71 +801,6 @@ export function readConflictOfFromFmBody(fmBody: string): string | null {
 // only touches its own line — so the archive action layer composes them (clear one,
 // set the other) to enforce the archive ⊥ trash mutual exclusion.
 
-function applyStateAArchived(source: string, value: string): string {
-  return (
-    FRONTMATTER_OPENER +
-    "archived: " + formatYamlScalar(value) + NEWLINE +
-    FRONTMATTER_DELIMITER + NEWLINE +
-    NEWLINE +
-    source
-  );
-}
-
-function applyStateBArchived(
-  source: string,
-  bodyEnd: number,
-  value: string,
-): string {
-  const insert = "archived: " + formatYamlScalar(value) + NEWLINE;
-  return source.substring(0, bodyEnd) + insert + source.substring(bodyEnd);
-}
-
-function applyStateCArchived(
-  source: string,
-  bodyStart: number,
-  bodyEnd: number,
-  value: string,
-): string | null {
-  return applyStateCImpl(
-    source,
-    bodyStart,
-    bodyEnd,
-    ARCHIVED_KEY_RE,
-    formatYamlScalar,
-    value,
-  );
-}
-
-// State D — delete the archived field (unarchive). Mirrors `deleteTrashedField`:
-// removes only the `archived:` line; if the block empties (no residual key or
-// comment), removes the whole block + the canonical trailing blank line so the
-// result is byte-identical to a note that never had frontmatter.
-function deleteArchivedField(source: string): string {
-  const fm = locateFrontmatter(source);
-  if (fm === null) return source;
-
-  const fmBody = source.substring(fm.bodyStart, fm.bodyEnd);
-  const lines = fmBody.split(NEWLINE);
-  const archivedIdx = lines.findIndex((l) => ARCHIVED_KEY_RE.test(l));
-  if (archivedIdx === -1) return source;
-
-  const remaining = lines
-    .slice(0, archivedIdx)
-    .concat(lines.slice(archivedIdx + 1));
-  const hasResidual = remaining.some((l) => l.trim() !== "");
-
-  if (!hasResidual) {
-    let removalEnd = fm.blockEnd;
-    if (source.charAt(removalEnd) === NEWLINE) removalEnd += NEWLINE.length;
-    return source.substring(removalEnd);
-  }
-
-  const newBody = remaining.join(NEWLINE);
-  return (
-    source.substring(0, fm.bodyStart) + newBody + source.substring(fm.bodyEnd)
-  );
-}
-
 /**
  * Set, insert, or delete the Myne-managed `archived:` frontmatter field.
  * `value === null` deletes the field (unarchive, state D); a string sets it
@@ -1147,34 +809,8 @@ function deleteArchivedField(source: string): string {
  * line, so it composes with `trashed:` (the action layer clears one and sets the
  * other to keep archive ⊥ trash) and any user-authored fields without clobbering.
  */
-export function patchArchivedField(
-  bytes: Uint8Array,
-  value: string | null,
-): Uint8Array {
-  const source = utf8Decoder.decode(bytes);
-
-  if (value === null) {
-    return utf8Encoder.encode(deleteArchivedField(source));
-  }
-
-  const fm = locateFrontmatter(source);
-  if (fm === null) {
-    return utf8Encoder.encode(applyStateAArchived(source, value));
-  }
-
-  const stateCResult = applyStateCArchived(
-    source,
-    fm.bodyStart,
-    fm.bodyEnd,
-    value,
-  );
-  if (stateCResult !== null) {
-    const before = source.substring(0, fm.bodyStart);
-    const after = source.substring(fm.bodyEnd);
-    return utf8Encoder.encode(before + stateCResult + after);
-  }
-
-  return utf8Encoder.encode(applyStateBArchived(source, fm.bodyEnd, value));
+export function patchArchivedField(bytes: Uint8Array, value: string | null): Uint8Array {
+  return patchKeyedField(bytes, "archived", value, formatYamlScalar);
 }
 
 // === patchDeletedField — sync deletion-tombstone write target for FM `deleted:` ===
@@ -1186,59 +822,6 @@ export function patchArchivedField(
 // Structurally identical to `patchArchivedField` (A/B/C set + state-D delete),
 // so it composes with every other managed field without clobbering.
 
-function applyStateADeleted(source: string, value: string): string {
-  return (
-    FRONTMATTER_OPENER +
-    "deleted: " + formatYamlScalar(value) + NEWLINE +
-    FRONTMATTER_DELIMITER + NEWLINE +
-    NEWLINE +
-    source
-  );
-}
-
-function applyStateBDeleted(source: string, bodyEnd: number, value: string): string {
-  const insert = "deleted: " + formatYamlScalar(value) + NEWLINE;
-  return source.substring(0, bodyEnd) + insert + source.substring(bodyEnd);
-}
-
-function applyStateCDeleted(
-  source: string,
-  bodyStart: number,
-  bodyEnd: number,
-  value: string,
-): string | null {
-  return applyStateCImpl(
-    source,
-    bodyStart,
-    bodyEnd,
-    DELETED_KEY_RE,
-    formatYamlScalar,
-    value,
-  );
-}
-
-function deleteDeletedField(source: string): string {
-  const fm = locateFrontmatter(source);
-  if (fm === null) return source;
-
-  const fmBody = source.substring(fm.bodyStart, fm.bodyEnd);
-  const lines = fmBody.split(NEWLINE);
-  const idx = lines.findIndex((l) => DELETED_KEY_RE.test(l));
-  if (idx === -1) return source;
-
-  const remaining = lines.slice(0, idx).concat(lines.slice(idx + 1));
-  const hasResidual = remaining.some((l) => l.trim() !== "");
-
-  if (!hasResidual) {
-    let removalEnd = fm.blockEnd;
-    if (source.charAt(removalEnd) === NEWLINE) removalEnd += NEWLINE.length;
-    return source.substring(removalEnd);
-  }
-
-  const newBody = remaining.join(NEWLINE);
-  return source.substring(0, fm.bodyStart) + newBody + source.substring(fm.bodyEnd);
-}
-
 /**
  * Set, insert, or delete the Myne-managed `deleted:` tombstone field (MYND-426).
  * `value` is an RFC 3339 timestamp (the deletion path); `null` deletes the field
@@ -1247,25 +830,7 @@ function deleteDeletedField(source: string): string {
  * propagates as a `deleted`-marked version, never a bare absence.
  */
 export function patchDeletedField(bytes: Uint8Array, value: string | null): Uint8Array {
-  const source = utf8Decoder.decode(bytes);
-
-  if (value === null) {
-    return utf8Encoder.encode(deleteDeletedField(source));
-  }
-
-  const fm = locateFrontmatter(source);
-  if (fm === null) {
-    return utf8Encoder.encode(applyStateADeleted(source, value));
-  }
-
-  const stateCResult = applyStateCDeleted(source, fm.bodyStart, fm.bodyEnd, value);
-  if (stateCResult !== null) {
-    const before = source.substring(0, fm.bodyStart);
-    const after = source.substring(fm.bodyEnd);
-    return utf8Encoder.encode(before + stateCResult + after);
-  }
-
-  return utf8Encoder.encode(applyStateBDeleted(source, fm.bodyEnd, value));
+  return patchKeyedField(bytes, "deleted", value, formatYamlScalar);
 }
 
 // === patchTemplateField — note-template write target for FM `template:` ===
@@ -1285,71 +850,6 @@ export function patchDeletedField(bytes: Uint8Array, value: string | null): Uint
 // ever touches its own line. A note can therefore be simultaneously
 // `template: true` and `trashed: <ts>`.
 
-function applyStateATemplate(source: string, value: string): string {
-  return (
-    FRONTMATTER_OPENER +
-    "template: " + formatYamlScalar(value) + NEWLINE +
-    FRONTMATTER_DELIMITER + NEWLINE +
-    NEWLINE +
-    source
-  );
-}
-
-function applyStateBTemplate(
-  source: string,
-  bodyEnd: number,
-  value: string,
-): string {
-  const insert = "template: " + formatYamlScalar(value) + NEWLINE;
-  return source.substring(0, bodyEnd) + insert + source.substring(bodyEnd);
-}
-
-function applyStateCTemplate(
-  source: string,
-  bodyStart: number,
-  bodyEnd: number,
-  value: string,
-): string | null {
-  return applyStateCImpl(
-    source,
-    bodyStart,
-    bodyEnd,
-    TEMPLATE_KEY_RE,
-    formatYamlScalar,
-    value,
-  );
-}
-
-// State D — delete the template field (convert-back-to-note). Mirrors
-// `deleteTrashedField`: removes only the `template:` line; if the block empties
-// (no residual key or comment), removes the whole block + the canonical trailing
-// blank line so the result is byte-identical to a note that never had frontmatter.
-function deleteTemplateField(source: string): string {
-  const fm = locateFrontmatter(source);
-  if (fm === null) return source;
-
-  const fmBody = source.substring(fm.bodyStart, fm.bodyEnd);
-  const lines = fmBody.split(NEWLINE);
-  const templateIdx = lines.findIndex((l) => TEMPLATE_KEY_RE.test(l));
-  if (templateIdx === -1) return source;
-
-  const remaining = lines
-    .slice(0, templateIdx)
-    .concat(lines.slice(templateIdx + 1));
-  const hasResidual = remaining.some((l) => l.trim() !== "");
-
-  if (!hasResidual) {
-    let removalEnd = fm.blockEnd;
-    if (source.charAt(removalEnd) === NEWLINE) removalEnd += NEWLINE.length;
-    return source.substring(removalEnd);
-  }
-
-  const newBody = remaining.join(NEWLINE);
-  return (
-    source.substring(0, fm.bodyStart) + newBody + source.substring(fm.bodyEnd)
-  );
-}
-
 /**
  * Set, insert, or delete the Myne-managed `template:` frontmatter field.
  * `value === null` deletes the field (convert-template-to-note, state D); a
@@ -1358,34 +858,8 @@ function deleteTemplateField(source: string): string {
  * {@link patchTrashedField} — touches only the `template:` line, so it composes
  * with `trashed:` and any user-authored fields without clobbering them.
  */
-export function patchTemplateField(
-  bytes: Uint8Array,
-  value: string | null,
-): Uint8Array {
-  const source = utf8Decoder.decode(bytes);
-
-  if (value === null) {
-    return utf8Encoder.encode(deleteTemplateField(source));
-  }
-
-  const fm = locateFrontmatter(source);
-  if (fm === null) {
-    return utf8Encoder.encode(applyStateATemplate(source, value));
-  }
-
-  const stateCResult = applyStateCTemplate(
-    source,
-    fm.bodyStart,
-    fm.bodyEnd,
-    value,
-  );
-  if (stateCResult !== null) {
-    const before = source.substring(0, fm.bodyStart);
-    const after = source.substring(fm.bodyEnd);
-    return utf8Encoder.encode(before + stateCResult + after);
-  }
-
-  return utf8Encoder.encode(applyStateBTemplate(source, fm.bodyEnd, value));
+export function patchTemplateField(bytes: Uint8Array, value: string | null): Uint8Array {
+  return patchKeyedField(bytes, "template", value, formatYamlScalar);
 }
 
 /**
@@ -1724,23 +1198,29 @@ function canonicalKind(valuePortion: string): NoteKind {
     : null;
 }
 
-// === patchFrontmatterField — generic keyed scalar surgery ===
+// === patchKeyedField — the one managed-field scalar surgery ===
 //
-// The key-parameterised generalisation of the per-field families above
-// (`folder:` / `trashed:` / `title:`). Where those target a fixed Myne-managed
-// canonical field, this writes an ARBITRARY user-authored scalar property — the
-// write target for a saved view's cover image (the property NAME comes from the
-// view's `image` setting, default `cover`), set without opening the note.
+// Every managed-field family above (`updated:` / `title:` / `folder:` /
+// `trashed:` / `archived:` / `deleted:` / `template:`) is a one-line delegation
+// here, and so is the generic `patchFrontmatterField` that writes an ARBITRARY
+// user-authored scalar property — the write target for a saved view's cover
+// image (the property NAME comes from the view's `image` setting, default
+// `cover`), set without opening the note.
 //
-// The helper itself carries NO value-strict contract: it just round-trips a
-// string through `formatYamlScalar`. That is true whatever key it is handed,
+// The core carries NO value-strict contract: it round-trips a string through
+// the family's plain-scalar formatter. That is true whatever key it is handed,
 // including `cover`, which IS a Myne-managed canonical field
 // (markdown-dialect.md §3.6.1) whose §3.6.1 Writer column points at
 // `src/notes/setNoteCover.ts` calling straight through here, exactly as the
 // `conflict:` / `conflict_of:` pair does. Value-strictness for those fields
-// lives in their READERS, not in this writer. Same A/B/C/D states as
-// `patchFolderField`. `value === null` deletes the field (with empty-block
-// collapse).
+// lives in their READERS, not in this writer. `value === null` deletes the
+// field (state D, with empty-block collapse).
+
+/** How a family renders its value as a YAML plain scalar. `formatYamlScalar`
+ *  quotes only what YAML cannot carry; `formatYamlStringScalar` ALSO quotes a
+ *  value YAML would re-type away from a string (`title:`); `rawScalar` emits
+ *  verbatim (an RFC 3339 stamp, `updated:`). */
+type ScalarFormat = (value: string) => string;
 
 // Build the `^(<indent><key><sep>)(value)$` matcher for an arbitrary property
 // name. The key is a YAML property name (identifier-ish), but regex
@@ -1784,10 +1264,15 @@ function isManagedKey(key: string): boolean {
   return MANAGED_FRONTMATTER_FIELDS.includes(key as (typeof MANAGED_FRONTMATTER_FIELDS)[number]);
 }
 
-function applyStateAField(source: string, key: string, value: string): string {
+function applyStateAField(
+  source: string,
+  key: string,
+  format: ScalarFormat,
+  value: string,
+): string {
   return (
     FRONTMATTER_OPENER +
-    key + ": " + formatYamlScalar(value) + NEWLINE +
+    key + ": " + format(value) + NEWLINE +
     FRONTMATTER_DELIMITER + NEWLINE +
     NEWLINE +
     source
@@ -1798,9 +1283,10 @@ function applyStateBField(
   source: string,
   bodyEnd: number,
   key: string,
+  format: ScalarFormat,
   value: string,
 ): string {
-  const insert = key + ": " + formatYamlScalar(value) + NEWLINE;
+  const insert = key + ": " + format(value) + NEWLINE;
   return source.substring(0, bodyEnd) + insert + source.substring(bodyEnd);
 }
 
@@ -1809,6 +1295,7 @@ function applyStateCField(
   bodyStart: number,
   bodyEnd: number,
   key: string,
+  format: ScalarFormat,
   value: string,
 ): string | null {
   return applyStateCImpl(
@@ -1816,11 +1303,17 @@ function applyStateCField(
     bodyStart,
     bodyEnd,
     fmKeyRe(key, isManagedKey(key)),
-    formatYamlScalar,
+    format,
     value,
   );
 }
 
+/**
+ * State D — delete one `key:` line. If that empties the block (no residual key
+ * or comment), the whole block goes plus the canonical trailing blank line, so
+ * the result is byte-identical to a note that never had frontmatter. No-op when
+ * there is no frontmatter or no such line.
+ */
 function deleteField(source: string, key: string): string {
   const fm = locateFrontmatter(source);
   if (fm === null) return source;
@@ -1847,16 +1340,14 @@ function deleteField(source: string, key: string): string {
 }
 
 /**
- * Set, insert, or delete an arbitrary frontmatter scalar property `key`.
- * `value === null` deletes the field (states A/B/C set; state D delete with
- * empty-block collapse — same shape as `patchFolderField`). Used by
- * `setNoteCover` to write a saved view's cover-image reference without opening
- * the note.
+ * Set, insert, or delete one frontmatter scalar under `key`, rendering the
+ * value with `format`. The A/B/C/D states every managed field shares, once.
  */
-export function patchFrontmatterField(
+function patchKeyedField(
   bytes: Uint8Array,
   key: string,
   value: string | null,
+  format: ScalarFormat,
 ): Uint8Array {
   const source = utf8Decoder.decode(bytes);
 
@@ -1866,7 +1357,7 @@ export function patchFrontmatterField(
 
   const fm = locateFrontmatter(source);
   if (fm === null) {
-    return utf8Encoder.encode(applyStateAField(source, key, value));
+    return utf8Encoder.encode(applyStateAField(source, key, format, value));
   }
 
   const stateCResult = applyStateCField(
@@ -1874,6 +1365,7 @@ export function patchFrontmatterField(
     fm.bodyStart,
     fm.bodyEnd,
     key,
+    format,
     value,
   );
   if (stateCResult !== null) {
@@ -1882,5 +1374,20 @@ export function patchFrontmatterField(
     return utf8Encoder.encode(before + stateCResult + after);
   }
 
-  return utf8Encoder.encode(applyStateBField(source, fm.bodyEnd, key, value));
+  return utf8Encoder.encode(applyStateBField(source, fm.bodyEnd, key, format, value));
+}
+
+/**
+ * Set, insert, or delete an arbitrary frontmatter scalar property `key`.
+ * `value === null` deletes the field (states A/B/C set; state D delete with
+ * empty-block collapse — the same core every managed family uses). Used by
+ * `setNoteCover` to write a saved view's cover-image reference without opening
+ * the note.
+ */
+export function patchFrontmatterField(
+  bytes: Uint8Array,
+  key: string,
+  value: string | null,
+): Uint8Array {
+  return patchKeyedField(bytes, key, value, formatYamlScalar);
 }

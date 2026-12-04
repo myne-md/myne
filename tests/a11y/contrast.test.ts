@@ -14,8 +14,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const CANON = fileURLToPath(new URL("../../design/colors_and_type.css", import.meta.url));
-// The design canon is private; a public checkout keeps the extracted values in
-// DESIGN.md but not the CSS source, so this token-source guard has nothing to read.
+// The design canon is private; a public checkout has no design/ source, so this
+// token-source guard has nothing to read. The runtime tokens stay public in
+// client-core/src/tokens.css.
 const css = existsSync(CANON) ? readFileSync(CANON, "utf8") : "";
 const describeCanon = css ? describe : describe.skip;
 

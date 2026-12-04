@@ -47,7 +47,7 @@
 //     budget for this exact file. It was briefly a warning here too; the
 //     duplication was removed rather than kept, because two mechanisms for one
 //     question is the failure `scripts/lib/shared-roots.mjs` and
-//     `scripts/lib/woodpecker-configs.mjs` both exist to prevent.
+//     `scripts/lib/ci-workflows.mjs` both exist to prevent.
 //   - **Whether a name should be shared at all.** A judgement, not a scan.
 //   - **A client's own local constant that duplicates one in copy under a
 //     DIFFERENT name.** A paraphrase is invisible to any name-based check, which

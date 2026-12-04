@@ -20,6 +20,7 @@ import {
 import { analyse, bodyOf } from "../../scripts/check-frontend-lock-teardown.mjs";
 import {
   imageTags,
+  lockfileInstallSteps,
   lockedVersion,
 } from "../../scripts/check-playwright-image.mjs";
 
@@ -313,5 +314,21 @@ describe("check-playwright-image", () => {
   it("reports no tags when the image is renamed, rather than passing empty", () => {
     // An empty tag list must not read as agreement: the guard fails on it.
     expect(imageTags("    image: node:25\n")).toEqual([]);
+  });
+
+  it("counts only the lockfile-resolved pnpm exec install", () => {
+    const yml = [
+      "      - run: pnpm --filter myne-mobile exec playwright install --with-deps chromium",
+      "      - name: plain pnpm",
+      "        run: pnpm exec playwright install",
+      "      # run: pnpm exec playwright install",
+      "      - run: npx playwright install",
+      "      - run: pnpm dlx playwright install",
+      "      - run: pnpm exec playwright@1.61.1 install",
+    ].join("\n");
+    expect(lockfileInstallSteps(yml)).toEqual([
+      "pnpm --filter myne-mobile exec playwright install --with-deps chromium",
+      "pnpm exec playwright install",
+    ]);
   });
 });
