@@ -966,11 +966,14 @@ impl SubkeyRole {
 
 /// Derive a 32-byte subkey from `root_key` for the given role.
 ///
-/// This is the **only** public path through which any subkey is
-/// derived in the Myne v0.1 protocol. Construction follows spec § 3.2
-/// verbatim: HKDF-Extract over `root_key` with `salt = zero_32`, then
-/// HKDF-Expand with `info = "myne.v0.1 " || role.role_str()` to a
-/// 32-byte output.
+/// One of the public paths through which a subkey is derived. The structural
+/// guarantee is ROLE-BASED, not "one function": the `info` bytes come from the
+/// registered role table ([`SubkeyRole::role_str`]) and the raw HKDF step
+/// ([`derive_with_context`]) stays `pub(crate)`, so nothing outside this crate
+/// derives under arbitrary context. Construction follows spec § 3.2 verbatim.
+///
+/// Not the only one: [`derive_subkey_v0_2`], [`derive_owner_subkey_v0_2`],
+/// [`derive_group_subkey_v0_2`], [`derive_subkey_versioned`] reach HKDF the same way.
 ///
 /// The output is wrapped in [`Zeroizing`] so the bytes are
 /// best-effort wiped when the returned value is dropped.
@@ -986,13 +989,10 @@ pub fn derive_subkey(root_key: &[u8; 32], role: SubkeyRole) -> Zeroizing<[u8; 32
 /// same registered role strings as [`derive_subkey`], under the next-major
 /// context prefix [`HKDF_PREFIX_V0_2`] instead of v0.1's.
 ///
-/// This is the **only** public path for a v0.2 subkey, mirroring the v0.1
-/// single-helper discipline (the underlying `hkdf.expand` stays module-private).
-/// It exists for the whole-vault migration (§10.4.1, #420): after minting a fresh
-/// v0.2 `root_key`, the migration derives `itemsKey_wrap_key` and every singleton
-/// KEK through this helper. Because the context prefix differs, a v0.2 subkey is
-/// unrelated to its v0.1 namesake even when the `root_key` bytes coincide — the
-/// §10.5 context-separation property, asserted by
+/// One of the four public paths for a v0.2 subkey (see [`derive_subkey`]), for the
+/// whole-vault migration (§10.4.1, #420). Because the context
+/// prefix differs, a v0.2 subkey is unrelated to its v0.1 namesake even when the
+/// `root_key` bytes coincide — the §10.5 context-separation property, asserted by
 /// `v0_2_subkey_differs_from_v0_1_same_role_same_root`.
 pub fn derive_subkey_v0_2(root_key: &[u8; 32], role: SubkeyRole) -> Zeroizing<[u8; 32]> {
     let role_bytes = role.role_str();

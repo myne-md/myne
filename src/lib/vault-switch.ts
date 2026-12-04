@@ -29,27 +29,10 @@
 // button relies on). So a switch never silently drops an edit and never
 // needs a "you have unsaved changes" prompt.
 
-import { clearAgentForLock } from "../notes/agent/agentStore";
-import { clearAwareness } from "../notes/collab/awarenessStore";
-import { clearBulkUndoForLock } from "../notes/views/bulkUndoJournal";
-import { clearChat } from "../notes/ai/chatStore";
-import { clearComposerSeed } from "../notes/ai/composerSeed";
-import { clearVaultMetadataMemos } from "../notes/vaultMetadataCache";
-import { clearChatPersistForLock } from "../notes/ai/chatPersist";
-import { resetDateTimeDisplayForLock } from "@myne/editor/host/lib/datetimeFormat";
 import { resetSessionIgnored } from "../editor/decorations/spell";
-import { resetScrollMemory } from "../notes/scrollMemory";
-import { resetRecentNotes } from "../notes/recentNotes";
-import { resetDecodedAspects } from "../editor/attachments/decoded-aspect";
-import {
-  resetMermaidZoom,
-  resetPreviewCache,
-  resetTranscripts,
-} from "../editor/attachments/session-caches";
-import { teardownMeetingSessionForLock } from "../notes/meetingSession";
 import { flushGraphLayoutNow } from "../notes/graphLayoutPersist";
 import type { Action, VaultId } from "./stage";
-import { lockVault } from "./vault-unlock";
+import { lockVault, teardownVaultStores } from "./vault-unlock";
 
 /**
  * Side effects + dispatch threaded in by the caller (App.tsx). Kept as a
@@ -112,79 +95,24 @@ export async function leaveActiveVault(deps: {
   } finally {
     onSavingChange(false);
   }
-  // Vault change: clear the editor's module-level session-ignore spell set so
-  // "ignore this session" words from the prior vault don't suppress squiggles in
-  // the target vault.
+  // Every module-scope store derived from the vault being left, from the ONE
+  // list (`teardownVaultStores`). This path used to carry its own fifteen-line
+  // copy of that list and had already lost five of its entries — `clearChat`,
+  // `resetPreviewCache`, `resetTranscripts` and two others were asserted here
+  // and nowhere else, so a store holding decrypted attachment content crossed a
+  // vault boundary while `lockVault()`'s list said otherwise.
+  //
+  // Called here rather than left to the `lockVault()` above, deliberately: a
+  // switch is a superset of a lock, and a later refactor that stopped routing
+  // this path through `lockVault` would otherwise drop the whole teardown with
+  // nothing to notice. The function is idempotent, so the double run on a
+  // switch costs a second pass over already-empty stores.
+  teardownVaultStores();
+  // The one store whose reason is specific to a vault CHANGE rather than a
+  // lock: "ignore this session" words from the prior vault would otherwise
+  // suppress squiggles in the TARGET vault, which is not a statement about
+  // locking at all.
   resetSessionIgnored();
-  // And the agent run's frontend state, for the stronger version of the same
-  // reason. `proposal.edits` holds anchors and replacements copied VERBATIM out
-  // of the previous vault's note bodies, the store is module scope, and this
-  // path does not reload the WebView, so without this they stay resident into
-  // the next vault's session. The host drops its half through
-  // `teardown_on_lock` on the `lockVault()` above; this is the WebView half,
-  // and `decisions/ai/0515` rests its "nothing survives a lock" claim on both.
-  clearAgentForLock();
-  // The live-presence peers (`collab-presence-ui` task 3): the names, cursors and
-  // selections of the editors of the vault being left. The store is module scope and
-  // this path does not reload the WebView, so without this the next vault would show
-  // the previous one's participants. The `lockVault()` above clears it too; asserted
-  // separately here for the same reason the two below are.
-  clearAwareness();
-  // And the bulk field journal, for the reason that is specific to a CHANGE: the
-  // snapshots it names belong to the vault being left. `lockVault()` above clears
-  // it too; asserted separately here because a later refactor could stop routing
-  // through that call without anything noticing.
-  clearBulkUndoForLock();
-  // And the chat transcript, for the reason that is specific to a CHANGE: the
-  // questions and answers describe the vault being left, so carrying them into
-  // the next one would show a second vault a first vault's conversation. The
-  // `lockVault()` above clears it too; this path is asserted separately because
-  // a later refactor could stop routing through that call without anything
-  // noticing (`scripts/check-frontend-lock-teardown.mjs`).
-  clearChat();
-  // And an unsent home-bar seed, which names the vault being left for the same
-  // reason and would otherwise arrive in the next vault's composer.
-  clearComposerSeed();
-  // The note-metadata memos (myne-md/myne#81), on the vault-CHANGE path: the next
-  // thing opened is a different vault, so titles from this one must not answer a
-  // list in that one.
-  clearVaultMetadataMemos();
-  // The persist module's write state with it: a stash that survived a switch
-  // would replay vault A's turns into vault B's store on the next unlock.
-  // (`lockVault()` above clears both too; this call is asserted separately
-  // for the same reason `clearChat()`'s own call here is.)
-  clearChatPersistForLock();
-  // The per-note scroll positions and the picker's recency order, on the same
-  // reasoning one step weaker: both are keyed by note id, so the next vault
-  // would not READ either of them, but both are a live record of what the vault
-  // being left contains and what was opened in it. The `lockVault()` above
-  // clears them too; asserted here for the same reason as the two calls above.
-  resetScrollMemory();
-  resetRecentNotes();
-  // And the decoded image shapes, which enumerate every attachment this vault
-  // rendered: an attachment-id key with a value derived from decrypted content
-  // has no business surviving into a different vault's session.
-  resetDecodedAspects();
-  // And the two that hold the decrypted content itself: cached file previews
-  // and completed voice-note transcripts. Carrying either into a DIFFERENT
-  // vault's session is wider than what `docs/threat-model.md` AS7 records for
-  // this surface, which is the whole reason a switch clears rather than trusts
-  // an unmount.
-  resetPreviewCache();
-  resetTranscripts();
-  // The meeting session (myne-md/myne#789): the same class as resetTranscripts
-  // above. Its transcript map holds third-party speech and its bar is
-  // body-mounted, so a vault change that skipped this left the previous vault's
-  // meeting text resident and visible over the next vault's editor.
-  teardownMeetingSessionForLock();
-  // And the remembered mermaid diagram zoom (myne-md/myne#708): keyed by a hash
-  // of the diagram source, so it enumerates this vault's diagrams and would
-  // otherwise restore the PREVIOUS vault's scale onto one here.
-  resetMermaidZoom();
-  // And the ambient date/time display store. Asserted on this path as well
-  // as on the lock, because a vault CHANGE is the case where the resident
-  // value is the PREVIOUS vault's zone and formats rather than this one's.
-  resetDateTimeDisplayForLock();
 }
 
 /**

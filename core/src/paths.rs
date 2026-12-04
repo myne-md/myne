@@ -177,10 +177,10 @@ pub fn current_vault_root_from_base(base: &Path) -> PathBuf {
 // has exactly one implementation, shared by every host. Only the *base lookup*
 // varies, and that is the single method these take.
 //
-// Nothing calls these yet. They land with the seam so the first plugin move is
-// a one-line substitution rather than a resolver rewrite, and so a reviewer can
-// see that the host arm and the Tauri arm compute the same path from the same
-// helper.
+// These are not a seam waiting to be used: they ARE the path layer for every
+// ported command, and only the base lookup varies. The two with no caller outside
+// this file (`current_vault_root_from_host`, `current_vault_id_from_host`) are
+// what a later port reaches for; `active_vault_root*` falls back to the same one.
 //
 // `HostPathError` collapses to the same opaque failures the Tauri arms already
 // produce (`AppError::Io { Other }`, `io::Error::other(..)`), so a ported

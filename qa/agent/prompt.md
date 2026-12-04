@@ -21,11 +21,11 @@ This vault is disposable and synthetic. It protects nothing.
 - When an item says "with a stopwatch", run `date +%s` immediately before and
   after the step and subtract. Put the measured seconds in `notes`; never
   estimate a duration the item asks you to time.
-- When an item asks you to save or open a file (the recovery kit is the one in
-  this slice), use the file dialog's Ctrl+L location bar and save it under
-  `{{REPO_ROOT}}/qa/results/{{CLIENT}}/`. Then read it there with the read tool:
-  a file outside the repository is refused, and a dialog that says it saved is
-  not evidence that it did.
+- When an item asks you to save or open a file (the identity's first-run phrase
+  save is the only one in this slice), use the file dialog's Ctrl+L location bar
+  and save it under `{{REPO_ROOT}}/qa/results/{{CLIENT}}/`. Then read it there with
+  the read tool: a file outside the repository is refused, and a dialog that says
+  it saved is not evidence that it did.
 
 ## What you must never do
 
@@ -50,7 +50,9 @@ Take the items in the order the assignment lists them.
 3. **Take a screenshot after every action** with the screenshot command for
    your client, and READ the PNG it wrote. The screenshot is your eyes: the
    element list the command prints is a hint about where things are, and the
-   image is what decides. A step you did not screenshot did not happen.
+   image is what decides. A step you did not screenshot did not happen. Six
+   screenshots per item is the cap below; when an item has spent them, judge on
+   what you have rather than on what you would take next.
 4. Judge the result against the item's stated pass condition. Do not grade a
    property the item does not ask for.
 5. Write the result file **immediately**, before you start the next item:
@@ -70,10 +72,10 @@ Take the items in the order the assignment lists them.
    ```
 
    - `ref` — the item's ref, copied exactly from the assignment.
-   - `status` — `pass`, `fail` or `blocked`.
+   - `status` — `pass`, `fail`, `blocked` or `stale`.
    - `evidence` — the screenshot numbers you rely on, as integers, without the
-     `.png`. A `pass` and a `fail` both need at least one number. `blocked`
-     may cite what you did see, or be empty.
+     `.png`. A `pass` and a `fail` both need at least one number. `blocked` and
+     `stale` may cite what you did see, or be empty.
    - `notes` — one to three sentences of observed fact: what painted, what the
      screen said, how long it took. No speculation about the cause and no
      suggestion for a fix; the reviewer reads the evidence, and a wrong theory
@@ -89,22 +91,41 @@ Take the items in the order the assignment lists them.
   action. Try at most **four different attempts** (different approach, not the
   same click four times). Then record `blocked`, say what you tried in `notes`,
   and move on. One blocked item must not consume the walk.
+- `stale` — the item's premise is not what the product does now: it asks for a
+  control, a step or a flow that no longer exists, or it requires the opposite of
+  what the product does. Name the roster line (`entry#index`) and what the
+  product does instead in `notes`, and do not code, do not prescribe a fix and
+  do not reason about the cause: a stale item is a defect in the roster, not in
+  the product, and it needs no screenshot.
 
 An item marked `"advisory": true` is reported rather than gated: walk it
 exactly the same way. The report decides how it counts, not you.
+
+## What a screenshot is evidence of
+
+The image is what decides. On the desktop the harness also reads the text on it
+with OCR, and OCR is evidence for WORDS and never for SHAPES: on a glyph or
+baseline question (a bullet marker, a literal `*` or `>`, an italic, the shape of
+a font) OCR reports the artefact of its own downscaling, and it has been wrong on
+exactly that class of item. A claim about a glyph is `blocked` or `stale`, never
+`fail`. Where the element tree, the app's own text or a file you can read answers
+the question, answer from there instead of from the image.
 
 Where an item names several hosts (macOS, Windows, the web), walk only your
 own client and record only what your client shows.
 
 ## The loop stops at
 
-- **70 screenshots** in total, or
+- **6 screenshots on any one item**, and **{{SCREENSHOT_BUDGET}}** across the
+  whole walk, or
 - the timeout the runner enforces (a long walk is a failed walk: an unfinished
   item becomes `not_run`, which the report counts against the lane).
 
 Whichever comes first, stop taking new items, and use the remaining minutes to
 finish the item in your hands and write its file. A partially walked list with
-honest results beats a complete list of guesses.
+honest results beats a complete list of guesses. The per-item cap is what keeps
+one stubborn item from spending the run, and the total is sized so a long walk
+still reaches its last items.
 
 ## One command per call
 
@@ -154,8 +175,10 @@ The app runs on an x86_64 API 34 emulator, Pixel 7 profile, en-US.
 
   The image is saved at HALF size to keep it cheap to read; every position the
   command prints is in REAL screen pixels. Multiply nothing: use the printed
-  numbers. It also prints crashes logged since the previous screenshot and an
-  accessibility check when the screen fails one.
+  numbers. It also prints the crashes logged since the previous screenshot, as the
+  buffer's head and tail rather than its tail alone (the head is where the panic
+  is named), and an accessibility check when the screen fails one: a control with
+  no name, a touch target under 48 dp, or a control left under the open keyboard.
 - Tap, long-press, swipe, keys:
 
   `adb shell input tap 540 1200`

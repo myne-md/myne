@@ -556,12 +556,7 @@ function healthyFiles(): Record<string, string> {
     // value and never the value. Every other store skips them with a stated
     // reason, which is why these bodies carry one call each.
     "src/lib/vault-delete.ts": `export async function deleteVault(vaultId: string): Promise<void> {
-  resetDateTimeDisplayForLock();
-  resetPersonIdentityState();
-  clearAwareness();
-  clearBulkUndoForLock();
-  clearVaultMetadataMemos();
-  clearComposerSeed();
+  teardownVaultStores();
   await invoke("plugin:vault-unlock|vault_delete");
 }
 `,
@@ -582,12 +577,11 @@ function healthyFiles(): Record<string, string> {
     "editor/src/attachments/session-caches.ts": `export function resetPreviewCache(): void {}
 export function resetTranscripts(): void {}
 export function resetMermaidZoom(): void {}\n`,
-    "src/lib/vault-unlock.ts": `export async function lockVault(): Promise<void> {
+    "src/lib/vault-unlock.ts": `export function teardownVaultStores(): void {
   clearAgentForLock();
   clearAwareness();
   clearChat();
   clearChatPersistForLock();
-  await invoke("plugin:vault_unlock|vault_lock");
   resetScrollMemory();
   resetRecentNotes();
   resetDecodedAspects();
@@ -601,29 +595,18 @@ export function resetMermaidZoom(): void {}\n`,
   clearVaultMetadataMemos();
   clearComposerSeed();
 }
+export async function lockVault(): Promise<void> {
+  teardownVaultStores();
+  await invoke("plugin:vault_unlock|vault_lock");
+}
 `,
 
     "src/lib/vault-switch.ts": `export async function leaveActiveVault(deps: {
   reason: string;
 }): Promise<void> {
-  clearAgentForLock();
-  clearAwareness();
-  clearChat();
-  clearChatPersistForLock();
-  clearComposerSeed();
-  resetSessionIgnored();
   await lockVault();
-  resetScrollMemory();
-  resetRecentNotes();
-  resetDecodedAspects();
-  resetPreviewCache();
-  resetTranscripts();
-  teardownMeetingSessionForLock();
-  resetMermaidZoom();
-  resetDateTimeDisplayForLock();
-  clearBulkUndoForLock();
-  clearVaultMetadataMemos();
-  clearComposerSeed();
+  teardownVaultStores();
+  resetSessionIgnored();
 }
 `,
     "src/App.tsx": `const onCreateAutoUnlockSuccess = () => {
@@ -697,47 +680,45 @@ describe("check-frontend-lock-teardown: the cross product", () => {
   });
 
   it("names the exact myne#529 defect: the switch path skipping the clear", () => {
-    // `clearAgentForLock` was written, documented as "the lock and vault-switch
-    // variant", wired to the Editor lock paths and NOT to `leaveActiveVault`.
+    // The path used to carry its own copy of the teardown. It now calls the
+    // shared list explicitly, so removing that call must redden the suite.
     const files = healthyFiles();
     files["src/lib/vault-switch.ts"] = files["src/lib/vault-switch.ts"].replace(
-      "  clearAgentForLock();\n",
+      "  teardownVaultStores();\n",
       "",
     );
     const errors = run(files);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain("leaveActiveVault does not call clearAgentForLock()");
+    expect(errors.some((error) => error.includes("leaveActiveVault does not call teardownVaultStores()"))).toBe(true);
   });
 
   it("names the choke point skipping the clear", () => {
     const files = healthyFiles();
     files["src/lib/vault-unlock.ts"] = files["src/lib/vault-unlock.ts"].replace(
-      "  clearAgentForLock();\n",
+      "  teardownVaultStores();\n",
       "",
     );
     const errors = run(files);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain("lockVault does not call clearAgentForLock()");
+    expect(errors.some((error) => error.includes("lockVault does not call teardownVaultStores()"))).toBe(true);
   });
 
-  it("names a person-state reset removed from the desktop lock choke point", () => {
+  it("names a person-state reset removed from the shared desktop teardown", () => {
     const files = healthyFiles();
     files["src/lib/vault-unlock.ts"] = files["src/lib/vault-unlock.ts"].replace(
       "  resetPersonIdentityState();\n",
       "",
     );
     const errors = run(files);
-    expect(errors.some((error) => error.includes("lockVault does not call resetPersonIdentityState()"))).toBe(true);
+    expect(errors.some((error) => error.includes("resetPersonIdentityState"))).toBe(true);
   });
 
-  it("names a person-state reset removed from the desktop delete path", () => {
+  it("names the shared teardown removed from the desktop delete path", () => {
     const files = healthyFiles();
     files["src/lib/vault-delete.ts"] = files["src/lib/vault-delete.ts"].replace(
-      "  resetPersonIdentityState();\n",
+      "  teardownVaultStores();\n",
       "",
     );
     const errors = run(files);
-    expect(errors.some((error) => error.includes("deleteVault does not call resetPersonIdentityState()"))).toBe(true);
+    expect(errors.some((error) => error.includes("deleteVault does not call teardownVaultStores()"))).toBe(true);
   });
 
   it("names a person-state reset removed from the direct create boundary", () => {
@@ -754,14 +735,14 @@ describe("check-frontend-lock-teardown: the cross product", () => {
     ).toBe(true);
   });
 
-  it("names a person-state reset removed from the switch choke point", () => {
+  it("names the switch-specific reset removed from the switch path", () => {
     const files = healthyFiles();
     files["src/lib/vault-switch.ts"] = files["src/lib/vault-switch.ts"].replace(
-      "  await lockVault();\n",
+      "  resetSessionIgnored();\n",
       "",
     );
     const errors = run(files);
-    expect(errors.some((error) => error.includes("leaveActiveVault does not call lockVault()"))).toBe(true);
+    expect(errors.some((error) => error.includes("resetSessionIgnored"))).toBe(true);
   });
 
   it("does not demand a call the roster reasons its way out of", () => {
@@ -828,30 +809,24 @@ describe("check-frontend-lock-teardown: the cross product", () => {
     files["src/lib/vault-unlock.ts"] = `export async function lockVault(): Promise<void> {
   await invoke("plugin:vault_unlock|vault_lock");
 `;
-    expect(run(files)).toEqual([
+    expect(run(files)).toContain(
       "could not extract lockVault's body in src/lib/vault-unlock.ts",
-      "could not extract lockVault's body in src/lib/vault-unlock.ts",
-    ]);
+    );
   });
 
   it("names the myne#533 defect: the chat transcript cleared on neither path", () => {
     // `clearChat` had no roster entry and no call on either leaving path: the
     // only thing dropping the transcript was the Editor's unmount cleanup,
-    // which is a rendering fact rather than a guarantee. Both paths are
-    // asserted, so removing either is named on its own.
+    // which is a rendering fact rather than a guarantee. Both paths run the
+    // shared list, so removing it there is named once per path.
     const files = healthyFiles();
     files["src/lib/vault-unlock.ts"] = files["src/lib/vault-unlock.ts"].replace(
       "  clearChat();\n",
       "",
     );
-    files["src/lib/vault-switch.ts"] = files["src/lib/vault-switch.ts"].replace(
-      "  clearChat();\n",
-      "",
-    );
     const errors = run(files);
     expect(errors).toHaveLength(2);
-    expect(errors[0]).toContain("lockVault does not call clearChat()");
-    expect(errors[1]).toContain("leaveActiveVault does not call clearChat()");
+    expect(errors.every((error) => error.includes("teardownVaultStores does not call clearChat()"))).toBe(true);
   });
 
   // The presence store on every mobile leaving path (myne-md/myne#849 review, D9).

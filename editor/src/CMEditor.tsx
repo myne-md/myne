@@ -140,6 +140,11 @@ export type CMEditorProps = {
   onCursorChange?: (cursor: number | null, selection: [number, number] | null) => void;
   /** Composed alongside `myneExtensions`. v0 baseline does not use this. */
   extensions?: readonly Extension[];
+  /** Place completion popups ABOVE the cursor (myne-md/myne#123 H2). Mobile
+   *  passes `true`: its keyboard does not shrink the layout viewport, so CM's
+   *  default below-cursor placement draws the tag list under the keys. Every
+   *  other host leaves it unset, which is CM's own default placement. */
+  completionAboveCursor?: boolean;
   /** WL-5: the live resolver note-set. Pushed into the editor's note-set
    *  compartment (re-mount-free) whenever it changes, so the wikilink chip's
    *  broken-link resolution + hover R1 stay live on the SYNC-5 nonce (WL-6). */
@@ -309,7 +314,7 @@ export type CMEditorProps = {
 };
 
 export function CMEditor(props: CMEditorProps) {
-  const { value, valueBase, onChange, onBlur, onSelectionChange, onCursorChange, extensions, noteSet, recentNotes, vaultHeadings, vaultBlockAnchors, taskQueryResults, onTaskQueryToggle, onTaskQueryOpen, tagSuggestions, awareness, onAcceptTagSuggestion, onDismissTagSuggestion, onOpenWikilink, scrollAnchor = null, revealLine = null, lineNumbers = false, vimMode = false, keymapOverrides, drawingIo = null, viewMode = "live", readOnly = false, aiEnabled = false, transcriptionEnabled = true, noteId, noteTitle = null, selectionToolbar = true, style, onReady, onSwapReady } = props;
+  const { value, valueBase, onChange, onBlur, onSelectionChange, onCursorChange, extensions, noteSet, recentNotes, vaultHeadings, vaultBlockAnchors, taskQueryResults, onTaskQueryToggle, onTaskQueryOpen, tagSuggestions, awareness, onAcceptTagSuggestion, onDismissTagSuggestion, onOpenWikilink, scrollAnchor = null, revealLine = null, lineNumbers = false, vimMode = false, keymapOverrides, drawingIo = null, viewMode = "live", readOnly = false, aiEnabled = false, transcriptionEnabled = true, noteId, noteTitle = null, selectionToolbar = true, completionAboveCursor = false, style, onReady, onSwapReady } = props;
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -434,6 +439,9 @@ export function CMEditor(props: CMEditorProps) {
             // surface is a platform constant, so every state this view ever
             // builds - mount or post-swap - carries the SAME choice.
             selectionToolbar,
+            // Same reasoning, same shape: where the completion popup sits is a
+            // platform constant (myne-md/myne#123 H2). Mobile passes true.
+            completionAboveCursor,
           }),
           ...(extensionsRef.current ?? []),
           updateListener,

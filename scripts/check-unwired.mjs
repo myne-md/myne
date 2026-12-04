@@ -129,7 +129,13 @@ const EXEMPT = new Map([
   // enforceable TODAY instead of after that work. Every entry names what it
   // would do if it ran; deleting an entry is the whole fix.
   ["web/src/platform/conformance.ts", "UNWIRED — the seam-conformance probe. Nothing calls it, in production or in a test; only a comment in `web/src/platform/event.ts` mentions it."],
-  ["web/src/quota-precheck.ts", "UNWIRED — the storage-quota precheck. Its unit test imports it; the boot path does not, so the precheck the web client is documented to run does not run."],
+  // `web/src/quota-precheck.ts` stood here as the guard's own example case: a
+  // whole storage-quota precheck, documented in the present tense, unit-tested,
+  // and called by nothing. Removed rather than wired (myne#33): the size a
+  // first sync would need is not known at any seam the web client has before it
+  // writes, so wiring it was a feature, and a promise with no caller is the
+  // defect. The module, its two specs, its roster paths and this entry went
+  // together.
   ["web/src/sw/update-policy.ts", "UNWIRED — the service-worker update policy. Test-only importer."],
   ["src/lib/reminderLifecycle.ts", "UNWIRED — the reminder lifecycle (cancel-everything-on-lock). `Editor.tsx` names it in a comment; no import."],
   ["src/lib/reminderPermission.ts", "UNWIRED — the notification-permission request. Nothing asks for the permission reminders need."],

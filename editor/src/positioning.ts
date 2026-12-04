@@ -29,6 +29,54 @@ export type PositionResult = {
 
 const VIEWPORT_PADDING = 8;
 
+/** The CSS custom property the mobile host sets to the IME inset, in px. */
+export const KEYBOARD_INSET_PROPERTY = "--keyboard-inset";
+
+/**
+ * The viewport an omitted `viewport` argument resolves to.
+ *
+ * It used to be `window.innerWidth/innerHeight`, and on Android that height is the
+ * LAYOUT height, which under edge-to-edge is the full screen even with the keyboard
+ * up: the tag completion list was measured at `y 1661-1824` while the keyboard
+ * started at `~1490`, and the slash / wikilink / template menus share this helper,
+ * so they shared the defect (myne-md/myne#123 H2).
+ *
+ * `visualViewport` reports the VISIBLE box (so iOS, where WKWebView shrinks it, needs
+ * nothing more), and the host's `--keyboard-inset` covers the edge-to-edge case where
+ * the layout viewport is not resized at all. `min` of the two, exactly like
+ * `mobile/src/lib/viewport.ts`: subtracting the inset twice would leave a gap above
+ * the keys on the platform that already reports the smaller box.
+ *
+ * An explicit `viewport` argument still wins, which is how tests pin a size.
+ */
+export function defaultViewport(): { width: number; height: number } {
+  if (typeof window === "undefined") return { width: 1280, height: 800 };
+  const vv = window.visualViewport;
+  const width = vv?.width ?? window.innerWidth;
+  const layoutHeight = window.innerHeight;
+  const inset = keyboardInset();
+  return {
+    width,
+    height: Math.max(0, Math.min(vv?.height ?? layoutHeight, layoutHeight - inset)),
+  };
+}
+
+/**
+ * The host-reported keyboard inset in px, or `0`.
+ *
+ * Read from the custom property rather than from a module variable so it needs no
+ * plumbing: the mobile app sets it on `document.documentElement` when the IME inset
+ * event arrives (`mobile/src/App.tsx`). getComputedStyle rather than
+ * `style.getPropertyValue` because either spelling of the setter then reads the same.
+ */
+export function keyboardInset(doc?: Document): number {
+  const root = doc ?? (typeof document === "undefined" ? undefined : document);
+  if (!root) return 0;
+  const raw = getComputedStyle(root.documentElement).getPropertyValue(KEYBOARD_INSET_PROPERTY).trim();
+  const px = Number.parseFloat(raw);
+  return Number.isFinite(px) && px > 0 ? px : 0;
+}
+
 /**
  * Compute the surface's `(left, top)` given an anchor rectangle and the
  * surface's intrinsic width + height. Prefers placing the surface BELOW the
@@ -52,10 +100,7 @@ export function computePosition(args: {
     preferredPlacement,
     gap = 4,
   } = args;
-  const viewport = args.viewport ?? {
-    width: typeof window !== "undefined" ? window.innerWidth : 1280,
-    height: typeof window !== "undefined" ? window.innerHeight : 800,
-  };
+  const viewport = args.viewport ?? defaultViewport();
 
   // Horizontal: align surface's left to anchor's left, then clamp.
   let left = anchor.left;

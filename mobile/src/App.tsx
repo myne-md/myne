@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Gallery } from "./gallery/Gallery";
 import { AppShell } from "./app/AppShell";
 import { ScreenshotNotice } from "./components/ScreenshotNotice";
@@ -6,6 +6,9 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PlatformProvider, type Platform } from "./formfactor/PlatformContext";
 import { SizeClassProvider, useSizeClassObserver } from "./formfactor/SizeClassContext";
 import { useSyncLifecycle } from "./lib/use-sync-lifecycle";
+import { fitHeight, KEYBOARD_INSET_PROPERTY } from "./lib/viewport";
+import { hasTauriHost } from "./lib/app-window";
+import { listen } from "./platform/event";
 
 /**
  * Track the VISUAL viewport so the app fills *exactly* the space above the
@@ -33,6 +36,48 @@ function useViewport(): Viewport {
     height: typeof window !== "undefined" ? window.innerHeight : 800,
     offsetTop: 0,
   }));
+  /**
+   * The IME inset the Android bridge reports, in CSS px (`tauri-plugin-ime-inset`).
+   *
+   * It is NOT read from `visualViewport`: under edge-to-edge the window is never
+   * resized for the keyboard, so `visualViewport.height` keeps reporting the full
+   * screen and the bottom chrome is laid out under the keys. The Kotlin side reads
+   * `WindowInsetsCompat.Type.ime()` and emits the app-global `ime-inset` event on
+   * every CHANGE; this is the only consumer.
+   *
+   * A ref as well as state, because the listener is registered ONCE and `update`
+   * must read the value that just arrived rather than the one captured at mount.
+   */
+  const [imeInset, setImeInset] = useState(0);
+  const imeInsetRef = useRef(0);
+  useEffect(() => {
+    // Only inside a Tauri host: the design gallery and browser dev have no such
+    // event, and asking the host from either would throw at the seam.
+    if (!hasTauriHost()) return;
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void listen<number>("ime-inset", (event) => {
+      const next = typeof event.payload === "number" && Number.isFinite(event.payload) ? event.payload : 0;
+      imeInsetRef.current = next;
+      document.documentElement.style.setProperty(KEYBOARD_INSET_PROPERTY, `${next}px`);
+      setImeInset(next);
+    })
+      .then((stop) => {
+        // The effect may already have been torn down when the promise resolves.
+        if (cancelled) stop();
+        else unlisten = stop;
+      })
+      .catch(() => {
+        // No event API on this host, or a refused registration: the container
+        // then does exactly what it did before the bridge existed.
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+      document.documentElement.style.removeProperty(KEYBOARD_INSET_PROPERTY);
+    };
+    // Registered ONCE: the handler reads the ref, so it never needs re-subscribing.
+  }, []);
   useEffect(() => {
     const vv = window.visualViewport;
     const update = () => {
@@ -52,7 +97,13 @@ function useViewport(): Viewport {
         setVp({ height: document.documentElement.clientHeight, offsetTop: 0 });
         return;
       }
-      setVp({ height: vv.height, offsetTop: vv.offsetTop });
+      // One clamp for both platforms: WKWebView already shrinks `vv.height` for its
+      // keyboard (so the `min` changes nothing there), and Android's WebView does
+      // not (so the `min` is the fix). Never subtract the inset twice.
+      setVp({
+        height: fitHeight(vv.height, window.innerHeight, imeInsetRef.current),
+        offsetTop: vv.offsetTop,
+      });
     };
     update();
     vv?.addEventListener("resize", update);
@@ -63,7 +114,9 @@ function useViewport(): Viewport {
       vv?.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
     };
-  }, []);
+    // `imeInset` is a dependency so the container re-fits the moment the keyboard
+    // reports a new inset; the listener above is registered once and reads the ref.
+  }, [imeInset]);
   return vp;
 }
 

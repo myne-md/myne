@@ -1,8 +1,10 @@
 """Accessibility check of one screen, printed under the element list by screen.py.
 
-Flags two things a screen reader user or a shaky thumb runs into:
+Flags three things a screen reader user or a shaky thumb runs into:
 - controls with no name (nothing for TalkBack or VoiceOver to read out),
-- touch targets under the platform minimum: 48 dp on Android, 44 pt on iOS.
+- touch targets under the platform minimum: 48 dp on Android, 44 pt on iOS,
+- on Android, controls the open keyboard covers: a laid-out control below the
+  keyboard's top edge cannot be tapped and cannot be seen.
 Elements cut by the edge of a scrolling list or of the screen are skipped,
 and so are big containers, keyboards and system switches. Returns one line,
 or None when the screen passes."""
@@ -11,7 +13,7 @@ import re
 MAX_LISTED = 4
 
 
-def _line(noname, small, unit, minimum):
+def _line(noname, small, unit, minimum, covered=None):
     parts = []
     if noname:
         at = " ".join(f"({x},{y})" for x, y in noname[:MAX_LISTED])
@@ -22,6 +24,11 @@ def _line(noname, small, unit, minimum):
         at = ", ".join(f"{q}{w}x{h} {unit} at ({x},{y})" for q, (_, w, h, x, y) in zip(quoted, small[:MAX_LISTED]))
         more = f" and {len(small) - MAX_LISTED} more" if len(small) > MAX_LISTED else ""
         parts.append(f"{len(small)} touch target{'s' if len(small) > 1 else ''} under {minimum} {unit}: {at}{more}")
+    if covered:
+        quoted = ['"%s" ' % n if n else "" for n, _, _ in covered[:MAX_LISTED]]
+        at = ", ".join(f"{q}at ({x},{y})" for q, (_, x, y) in zip(quoted, covered[:MAX_LISTED]))
+        more = f" and {len(covered) - MAX_LISTED} more" if len(covered) > MAX_LISTED else ""
+        parts.append(f"{len(covered)} control{'s' if len(covered) > 1 else ''} below the open keyboard: {at}{more}")
     if not parts:
         return None
     return "accessibility check (confirm on the screenshot): " + "; ".join(parts)
@@ -53,13 +60,46 @@ def _name(n):
     return ""
 
 
+# A software keyboard is a window of its own in the uiautomator dump, and it says
+# so in its package (Gboard is `com.google.android.inputmethod.latin`, SwiftKey
+# `com.touchtype.swiftkey`) or in its class (`android.inputmethodservice.*`).
+# What it never does is use the app's own package, which is what lets the check
+# below tell an app control from a key.
+KEYBOARD_MARKERS = ("inputmethod", "keyboard", "swiftkey")
+
+
+def _is_keyboard(n):
+    """True when the node belongs to the open keyboard rather than to the app."""
+    for attr in ("package", "class", "resource-id"):
+        value = (n.get(attr) or "").lower()
+        if any(marker in value for marker in KEYBOARD_MARKERS):
+            return True
+    return False
+
+
+def _keyboard_top(root):
+    """Top edge of the keyboard window in the tree, or None when no keyboard is open.
+
+    A dump with no keyboard window in it answers None rather than guessing a
+    height: the check below can only report what the tree shows, and a guessed
+    keyboard would flag correct screens as covered."""
+    tops = []
+    for n in root.iter("node"):
+        b = _bounds(n)
+        if b and _is_keyboard(n):
+            tops.append(b[1])
+    return min(tops) if tops else None
+
+
 def android(root, density, w, h):
     """root: <hierarchy> element of `uiautomator dump`; density: dpi from `wm density`; w, h: screen in pixels."""
-    noname, small, seen = [], [], set()
+    noname, small, covered, seen = [], [], [], set()
     screen = (0, 0, w, h)
+    keyboard_top = _keyboard_top(root)
 
-    def visit(n, scrolls):
+    def visit(n, scrolls, keyboard):
         b = _bounds(n)
+        is_keyboard = keyboard or _is_keyboard(n)
         if b and n.get("scrollable") == "true":
             scrolls = scrolls + [b]
         active = n.get("clickable") == "true" or n.get("long-clickable") == "true" or n.get("checkable") == "true"
@@ -75,14 +115,22 @@ def android(root, density, w, h):
                 wdp, hdp = round((x2 - x1) * 160 / density), round((y2 - y1) * 160 / density)
                 if min(wdp, hdp) < 48 and not _cut(b, scrolls + [screen], hdp <= wdp):
                     small.append((name[:30], wdp, hdp, cx, cy))
+                # A control laid out WHOLLY under the open keyboard is drawn where
+                # nothing can reach it. The 2026-12-03 pilot had this measurement
+                # and no check: the Undo bar sat at y 2283-2399 on a 2400px screen
+                # while the keyboard started at y 1490. Keys are the keyboard, and
+                # content inside a scroll area is reachable by scrolling, so
+                # neither is an app control left under the keys.
+                if keyboard_top is not None and not is_keyboard and not scrolls and not big and y1 >= keyboard_top:
+                    covered.append((name[:30], cx, cy))
         for c in n:
             if c.tag == "node":
-                visit(c, scrolls)
+                visit(c, scrolls, is_keyboard)
 
     for top in root:
         if top.tag == "node":
-            visit(top, [])
-    return _line(noname, small, "dp", 48)
+            visit(top, [], False)
+    return _line(noname, small, "dp", 48, covered)
 
 
 # ---------- iOS: `axe describe-ui` ----------
