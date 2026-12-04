@@ -11,7 +11,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { permissions } from "./run.mjs";
+import { readScope, validateScope } from "./plan.mjs";
+import { buildAssignment, permissions, renderPrompt, SCREENSHOTS_PER_ITEM, screenshotBudget } from "./run.mjs";
 
 test("the sandbox is the opencode V2 permission shape", () => {
   const rules = permissions();
@@ -59,4 +60,42 @@ test("the navigation-mode examples match Android's values", () => {
   assert.match(prompt, /navigation_mode 2` \(gesture\)/);
   assert.match(prompt, /navigation_mode 0` \(three-button\)/);
   assert.doesNotMatch(prompt, /navigation_mode 1/);
+});
+
+// The 2026-12-03 pilot spent its 70 screenshots across 17 items and never reached
+// the last one, so the budget moved to a per-item cap plus a total. Both halves are
+// asserted: a total alone is what failed, and a per-item cap alone leaves a long
+// list unable to finish.
+test("the screenshot budget is six per item, floored at 120", () => {
+  assert.equal(SCREENSHOTS_PER_ITEM, 6);
+  assert.equal(screenshotBudget(1), 120, "a short assignment still gets the floor");
+  assert.equal(screenshotBudget(0), 120);
+  assert.equal(screenshotBudget(20), 120, "20 items at six each is still the floor");
+  assert.equal(screenshotBudget(21), 126);
+  assert.equal(screenshotBudget(50), 300);
+  for (const count of [1, 9, 13, 40]) {
+    assert.ok(screenshotBudget(count) >= count * SCREENSHOTS_PER_ITEM, `${count} items must afford six each`);
+  }
+});
+
+test("the rendered prompt carries the budget and leaves no placeholder behind", () => {
+  const template = readFileSync(new URL("./prompt.md", import.meta.url), "utf8");
+  const read = readScope();
+  assert.deepEqual(read.errors, []);
+
+  for (const client of ["desktop-linux", "android"]) {
+    const { errors, items } = validateScope({ scope: read.scope, client });
+    assert.deepEqual(errors, []);
+    const assignment = buildAssignment({ client, plan: { items } });
+    const prompt = renderPrompt({ template, client, assignment });
+    const budget = screenshotBudget(items.length);
+
+    assert.ok(
+      prompt.includes(`**${budget}** across the`),
+      `${client}: the walk must be told its ${budget}-screenshot total`,
+    );
+    assert.match(prompt, /\*\*6 screenshots on any one item\*\*/);
+    assert.doesNotMatch(prompt, /\{\{[A-Z_]+\}\}/, `${client}: an unreplaced placeholder reached the walker`);
+    assert.doesNotMatch(prompt, /70 screenshots/, "the single total is gone");
+  }
 });

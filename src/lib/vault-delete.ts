@@ -36,15 +36,10 @@
 // MYND-108-bis.
 
 import { invoke } from "../platform/core";
-import { resetDateTimeDisplayForLock } from "@myne/editor/host/lib/datetimeFormat";
-import { resetPersonIdentityState } from "../components/sync/personIdentityState";
-import { clearAwareness } from "../notes/collab/awarenessStore";
-import { clearBulkUndoForLock } from "../notes/views/bulkUndoJournal";
-import { clearComposerSeed } from "../notes/ai/composerSeed";
-import { clearVaultMetadataMemos } from "../notes/vaultMetadataCache";
 import { has as hasCapability } from "../platform/capabilities";
 import { appDataDir, join } from "../platform/path";
 import type { VaultDeleteError } from "../types/vault-delete-error";
+import { teardownVaultStores } from "./vault-unlock";
 
 export type {
   VaultDeleteError,
@@ -250,27 +245,15 @@ export async function deleteVault(vaultId: string): Promise<void> {
   // best-effort disk cache happened to name. Making it required moves that
   // class of mistake to compile time, which is why the type is `string` and
   // not `string | undefined`.
-  // The ambient date/time DISPLAY store, on the one leaving path that reaches
-  // neither `lockVault` nor `leaveActiveVault`. It is module scope in
-  // `@myne/editor` and holds the reader's formats and TIME ZONE, all derived
-  // from the decrypted prefs of the vault being ERASED, so without this they
-  // stay resident afterwards, still deciding what counts as "today" for whatever
-  // the app shows next. `myne-core` drops its half in `vault_delete`; this is
-  // the WebView half (myne-md/myne#609, found in review).
-  resetDateTimeDisplayForLock();
-  resetPersonIdentityState();
-  // The live-presence peers (`collab-presence-ui` task 3), on the same reasoning one
-  // step over: the store is module scope and holds the editors of the vault being
-  // erased, so without this they stay resident after the vault that named them is
-  // gone. `myne-core` drops its half in `vault_delete`; this is the WebView half.
-  clearAwareness();
-  // The bulk field journal, on the erase path: its snapshots are going away with
-  // the vault, so a journal entry naming them is a restore that cannot succeed.
-  clearBulkUndoForLock();
-  clearComposerSeed();
-  // The note-metadata memos (myne-md/myne#81). The sharpest version of the same
-  // reason: the vault these titles describe is being ERASED, so nothing will ever
-  // republish over them, and a revision key is not a lifetime.
-  clearVaultMetadataMemos();
+  // Every module-scope store derived from the vault being erased, from the ONE
+  // list (`teardownVaultStores`). This path used to carry its own six-line copy
+  // and was missing the five entries the report names — `clearAgentForLock`,
+  // `clearChat`, `clearChatPersistForLock`, `resetPreviewCache` and
+  // `resetTranscripts` — on the one path where nothing will ever republish over
+  // what a store kept, because the vault they describe no longer exists. The
+  // display store (`resetDateTimeDisplayForLock`) used to be argued for
+  // separately here; it is in the shared list, so the argument is stated where
+  // the call is rather than copied.
+  teardownVaultStores();
   await invoke<void>("plugin:vault-delete|vault_delete", { vaultId });
 }

@@ -15,12 +15,14 @@
 // so a raced write is a refusal rather than an overwrite.
 
 import { formatCivilDate, parseCivilDate } from "@myne/dialect/civilDate";
-import { parseEventInstant, readEventFromFmBody, setOverride } from "@myne/dialect/event";
-import { locateFrontmatter } from "@myne/dialect/lezer/frontmatter";
+import { parseEventInstant, setOverride } from "@myne/dialect/event";
 import { patchFrontmatterField } from "@myne/dialect/surgery";
-import { isBaseMismatchError } from "../../types/note-update-error";
-import { sha256Hex } from "../baseHash";
-import { EventWriteRefused, type EventWriteIo } from "./dragWrite";
+import {
+  commitEventWrite,
+  EventWriteRefused,
+  openEventSource,
+  type EventWriteIo,
+} from "./dragWrite";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -48,28 +50,17 @@ export async function overrideOccurrence(args: {
     throw new EventWriteRefused("start-missing", noteId);
   }
 
-  await io.flushDirtyPanes?.();
-
-  const source = await io.readNote(noteId);
-  const range = locateFrontmatter(source);
-  if (range === null) throw new EventWriteRefused("start-missing", noteId);
-  const read = readEventFromFmBody(source.slice(range.bodyStart, range.bodyEnd));
-  if (read.state !== "ok") throw new EventWriteRefused("start-missing", noteId);
+  const { source, event } = await openEventSource({ noteId, io });
 
   const next = setOverride(
-    read.event.overrides.length === 0
+    event.overrides.length === 0
       ? null
-      : read.event.overrides
+      : event.overrides
           .map((entry) => `${formatCivilDate(entry.date)} ${entry.time ?? ""}`.trim())
           .join(", "),
     instant,
   );
 
   const body = decoder.decode(patchFrontmatterField(encoder.encode(source), "override", next));
-  try {
-    await io.writeNote(noteId, body, await sha256Hex(source));
-  } catch (err) {
-    if (!isBaseMismatchError(err)) throw err;
-    throw new EventWriteRefused("base-mismatch", noteId);
-  }
+  await commitEventWrite({ noteId, source, body, io });
 }

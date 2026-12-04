@@ -67,6 +67,13 @@ export const LEAVING_PATHS = [
     file: "src/lib/vault-unlock.ts",
     fn: "lockVault",
     why: "The frontend lock choke point. Every path that ends a vault session calls it: the Lock button, the vault switch, the StorageLost takeover and the invalid-state fail-closed CTA.",
+    // The list itself lives one hop away in `teardownVaultStores()`, which this
+    // function calls and which the two non-choke-point leaving paths call too.
+    viaAll: {
+      file: "src/lib/vault-unlock.ts",
+      fn: "teardownVaultStores",
+      why: "the shared list every leaving path runs",
+    },
   },
   {
     id: "desktop-create",
@@ -85,12 +92,31 @@ export const LEAVING_PATHS = [
     file: "src/lib/vault-switch.ts",
     fn: "leaveActiveVault",
     why: "Vault CHANGE specifically, which is a superset of a lock: it is the only path where the next thing opened is a different vault.",
+    // This path used to carry its own fifteen-call copy of the teardown and had
+    // already lost five entries. The list now lives in one function, and this
+    // path calls it explicitly rather than relying on its own `lockVault()`
+    // above, so a refactor that stopped routing through that choke point cannot
+    // drop the teardown silently.
+    viaAll: {
+      file: "src/lib/vault-unlock.ts",
+      fn: "teardownVaultStores",
+      why: "the shared list every leaving path runs",
+    },
   },
   {
     id: "desktop-delete",
     file: "src/lib/vault-delete.ts",
     fn: "deleteVault",
     why: "The one desktop leaving path that reaches NEITHER of the two above, and the sharpest of the three: the vault it leaves no longer exists, so nothing will ever republish over what a store kept. Added by myne-md/myne#609 after a reviewer traced it; every store on this roster had been asserted on two paths and was resident after the third.",
+    // It carried a SIX-call list of its own and was missing five of the shared
+    // ones, on the path where nothing republishes over what a store kept. It
+    // now calls the shared list, so the roster below is asserted through one
+    // hop instead of needing a per-store copy.
+    viaAll: {
+      file: "src/lib/vault-unlock.ts",
+      fn: "teardownVaultStores",
+      why: "the shared list every leaving path runs",
+    },
   },
   {
     id: "mobile-delete",
@@ -139,7 +165,7 @@ const SKIP_DESKTOP_ONLY =
   "the store is DESKTOP-only (it lives under `src/notes/`, which mobile does not compile), so there is nothing on this client to clear. Verified by searching the mobile tree for the symbol rather than assumed from the path. Stated rather than left silent: the two mobile paths joined this roster in myne-md/myne#609, and a skip with no reason is exactly what this guard length-checks for.";
 
 const SKIP_ERASED =
-  "the vault is being ERASED, and this store describes that vault's CONTENT, which is going away with it. The display store is the one entry asserted on the delete paths instead, because what it holds describes the READER (their formats and their zone) and therefore outlives the vault.";
+  "NOT SEPARATELY ASSERTED on the delete path: `deleteVault` runs the shared `teardownVaultStores()` list, which contains this store, so the store IS cleared here. This entry records that the delete path's own list never carried it by name, which is the gap the shared list closes rather than a statement that nothing happens.";
 
 const SKIP_NO_SPELL_LAYER =
   "mobile compiles `editor/src` and therefore does hold this store, but it runs no spell layer: there is no `spell_enabled` surface and no dictionary plugin under `mobile/src`, so nothing on this client ever puts a word in the set. If a mobile spell surface lands, this skip is what should fail first.";
@@ -824,6 +850,61 @@ export function analyse({ files, leavingPaths, teardownCalls }) {
         }
         continue;
       }
+      // A path whose whole roster is satisfied by ONE shared call: the path must
+      // call the shared function, and that function's own body must call the
+      // store. This is the same two-hop shape as `via` below, applied to every
+      // store at once because here the wrapper IS the roster — `leaveActiveVault`
+      // and `deleteVault` call `teardownVaultStores()` instead of repeating
+      // twenty calls each. Without the second hop the first would be satisfied
+      // by an empty shared function, which is the defect this whole guard exists
+      // for wearing a new name.
+      if (path.viaAll !== undefined) {
+        const all = path.viaAll;
+        // What proves this store on this path. Usually the store's own call;
+        // for a store the roster already routes through a wrapper
+        // (`clearMeetingAiOffer` through `teardownMeetingSessionForLock`) it is
+        // the wrapper, which the shared list calls in turn.
+        const expectedHere = t.via?.[path.id]?.fn ?? t.call;
+        // A store kept in the path's OWN body (one whose reason is specific to
+        // this path — `resetSessionIgnored` is the live example) satisfies the
+        // roster without going through the shared list at all.
+        if (new RegExp(`\\b${expectedHere}\\s*\\(`).test(body)) continue;
+        if (!new RegExp(`\\b${all.fn}\\s*\\(`).test(body)) {
+          errors.push(
+            `${path.file}::${path.fn} does not call ${all.fn}()\n` +
+              `  That path ends a vault session (${path.why})\n` +
+              `  and ${t.call} drops ${t.holds}.\n` +
+              "  The shared list is the only place that teardown is written now.",
+          );
+          continue;
+        }
+        const allSrc = files[all.file];
+        if (allSrc === undefined) {
+          errors.push(`${all.file} does not exist (viaAll for ${path.id} is stale)`);
+          continue;
+        }
+        const atAll = allSrc.search(
+          new RegExp(`(?:export\\s+)?(?:async\\s+)?(?:function\\s+${all.fn}\\b|const\\s+${all.fn}\\s*=)`),
+        );
+        if (atAll < 0) {
+          errors.push(
+            `${all.file} no longer declares ${all.fn} (viaAll for ${path.id} is stale)`,
+          );
+          continue;
+        }
+        const allBody = bodyOf(allSrc, atAll);
+        if (allBody === null) {
+          errors.push(`could not extract ${all.fn}'s body in ${all.file}`);
+        } else if (!new RegExp(`\\b${expectedHere}\\s*\\(`).test(allBody)) {
+          errors.push(
+            `${all.file}::${all.fn} does not call ${expectedHere}()\n` +
+              `  ${path.id} runs that shared list instead of repeating it, and ${t.call} drops ${t.holds}.\n` +
+              "  A shared list that skipped it would fail every path at once, which is why it is asserted from here.",
+          );
+        }
+        continue;
+      }
+
       const hop = t.via?.[path.id];
       const expected = hop?.fn ?? t.call;
       if (!new RegExp(`\\b${expected}\\s*\\(`).test(body)) {
@@ -887,6 +968,8 @@ function rosterFiles() {
     // the file set is the guard's whole world, and a wrapper it cannot read is
     // indistinguishable from one that is not there.
     ...TEARDOWN_CALLS.flatMap((t) => Object.values(t.via ?? {}).map((h) => h.file)),
+    // The `viaAll` shared lists too, for the same reason one line up.
+    ...LEAVING_PATHS.flatMap((p) => (p.viaAll ? [p.viaAll.file] : [])),
   ]) {
     const p = join(ROOT, rel);
     if (existsSync(p)) files[rel] = readFileSync(p, "utf8");
