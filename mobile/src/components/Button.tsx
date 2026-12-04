@@ -30,6 +30,9 @@ export function Button({
   variant?: Variant;
   full?: boolean;
   children: ReactNode;
+  /** `"true"` draws the button with no resting fill; `styles/tokens.css` owns
+   *  the rule and the press state that goes with it. */
+  "data-quiet"?: string;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button

@@ -86,6 +86,9 @@ import { Button } from "../../components/Button";
 import { MentionText } from "../../components/MentionText";
 import { Icon } from "../../components/Icon";
 import { SCREEN_TOP, ScreenScroll } from "../../components/layout";
+import { isRegularSizeClass, useSizeClass } from "../../formfactor/SizeClassContext";
+import { Spinner } from "../../components/feedback";
+import { SQUARE_ICON_BUTTON, SQUARE_ICON_BUTTON_SM } from "../../components/iconButton";
 import { Sheet } from "../../components/misc";
 import { AiReviewFlow, DiffLineView } from "./AiReviewFlow";
 import { AiScopeSheet, type ProviderArm } from "./AiScopeSheet";
@@ -112,12 +115,44 @@ const DEVICE_CHIPS_STYLE: CSSProperties = {
   color: "var(--fg-2)",
 };
 
+/** The composer's padding, inset only where no TabBar pays it. */
+function composerBar(isRegular: boolean): CSSProperties {
+  return isRegular
+    ? { ...COMPOSER_BAR, paddingBottom: "calc(var(--space-2) + env(safe-area-inset-bottom, 0px))" }
+    : COMPOSER_BAR;
+}
+
+/** The page header: the sidebar door, the title, and the actions. */
+const HEADER: CSSProperties = {
+  flex: "none",
+  display: "flex",
+  alignItems: "center",
+  gap: "var(--space-1)",
+  paddingTop: SCREEN_TOP,
+  paddingInline: "var(--space-2)",
+  paddingBottom: "var(--space-2)",
+};
+
+const HEADER_TITLE: CSSProperties = {
+  margin: "0 0 0 var(--space-2)",
+  fontSize: "var(--text-xl)",
+  fontWeight: "var(--weight-bold)",
+  letterSpacing: "-0.02em",
+  color: "var(--fg-display)",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+};
+
+const HEADER_ICON: CSSProperties = SQUARE_ICON_BUTTON;
+
 const COMPOSER_BAR: CSSProperties = {
   flex: "none",
   display: "flex",
-  gap: "var(--space-2)",
-  alignItems: "flex-end",
-  padding: "var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom, 0px))",
+  alignItems: "center",
+  gap: "var(--space-1)",
+  // No bottom inset on a phone: the TabBar under this bar pays it already.
+  padding: "var(--space-1) var(--space-2)",
   borderTop: "1px solid var(--line-1)",
   background: "var(--bg-1)",
 };
@@ -130,19 +165,25 @@ const INPUT: CSSProperties = {
   // geometry) so the pair reads as one bar: border-box keeps padding and
   // the hairline inside the 52 whatever the theme sets them to.
   boxSizing: "border-box",
-  minHeight: 52,
+  // **One line, exactly**: 16pt type on the 1.5 leading is a 24pt line box, and 8pt
+  // above and below lands the field on 40 — the height of the icons beside it.
+  minHeight: 40,
+  height: 40,
   // **Five lines, and then it scrolls** (myne-md/myne#848), the same rule as the
   // desktop composer. Written as `5 × leading × 1em` rather than as a px ceiling
   // because the leading here is the `--leading-normal` token (1.5), not the
   // desktop's literal 1.4, a number copied across would be five lines on one
   // client and four and a half on the other, and nothing would say so.
   maxHeight: "calc(5 * var(--leading-normal) * 1em)",
-  padding: "var(--space-2)",
+  padding: "var(--space-2) var(--space-3)",
   border: "1px solid var(--line-2)",
   borderRadius: "var(--radius-1)",
   background: "var(--bg-2)",
   color: "var(--fg-1)",
   fontFamily: "var(--font-sans)",
+  // **16, never `--text-base`.** An inline style outranks the stylesheet's
+  // `max(16px, 1em)` floor, so at 14 this field was the one place typing zoomed
+  // the page and left it magnified (owner, 2026-12-04).
   fontSize: "var(--text-md)",
   lineHeight: "var(--leading-normal)",
 };
@@ -221,22 +262,6 @@ const COST: CSSProperties = {
 
 // Slim icon toolbar above the composer: history, memory, new chat. It used
 // to be a text-button row at the top of the screen, far from where it acts.
-const TOOLBAR: CSSProperties = {
-  flex: "none",
-  display: "flex",
-  alignItems: "center",
-  gap: "var(--space-1)",
-  padding: "var(--space-1) var(--space-3)",
-  borderTop: "1px solid var(--line-1)",
-  background: "var(--bg-1)",
-};
-
-/** One toolbar icon button: ghost, content-sized, 44px tall. */
-const TOOLBAR_BUTTON_STYLE: CSSProperties = {
-  padding: "0 var(--space-2)",
-  height: 44,
-};
-
 // Chat bubbles, the desktop language: user right on bg-2, assistant left on
 // paper-2. Plain full-width paragraphs made who-said-what hard to scan.
 const BUBBLE_BASE: CSSProperties = {
@@ -334,7 +359,19 @@ export function AiChatFlow({
   // disagree about.
   const [activeId, setActiveId] = useState<string | null>(null);
   const [openTurns, setOpenTurns] = useState<ChatTurnJson[]>([]);
+  const { sizeClass } = useSizeClass();
+  const isRegular = isRegularSizeClass(sizeClass);
   const [sheetOpen, setSheetOpen] = useState(false);
+
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  /** The run whose answer is already a transcript turn: not drawn twice. */
+  const [persistedRunId, setPersistedRunId] = useState<string | null>(null);
+  /** The question whose run stopped at the scope sheet. It is not persisted
+   *  until the approved leg settles: the same run continues, so writing the
+   *  pair now would mark it drawn and swallow the answer it was allowed to
+   *  fetch. */
+  const scopePauseTaskRef = useRef<string | null>(null);
   const [memorySheetOpen, setMemorySheetOpen] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   // Persist health (myne-md/myne#675 review): a failed flush keeps the write
@@ -559,6 +596,9 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
    *  state writes, not deltas, so the display update and the staged payload
    *  are built from the same array. */
   async function persistPair(pair: [ChatTurnJson, ChatTurnJson]): Promise<void> {
+    // The live bubbles stand down as the transcript takes over; see
+    // `persistedRunId`.
+    setPersistedRunId(getAgent().view?.runId ?? null);
     const next = [...openTurns, ...pair];
     setOpenTurns(next);
     stageTranscript(activeId, next);
@@ -623,6 +663,13 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
   const send = useCallback(async () => {
     const task = draft.trim();
     if (task.length === 0 || agent.running || grant === null || readingDevice) return;
+    // The ref, not the state: a second tap lands before a re-render, so the
+    // state alone would let both calls through.
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+    if (task.length === 0 || agent.running || grant === null || readingDevice) return;
     const verdict = await ensureCapability();
     // **The draft is cleared AFTER the gate, not before.** The refusal is
     // rendered by the notice below, and a user who switches provider and sends
@@ -685,20 +732,34 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
         // disclose nothing at all while having paid for every round-trip.
         (progress) => void reportRunProgress(progress, epoch),
       );
-      settleStep(result, epoch);
-      // Persist the settled pair (myne-md/myne#675): the user turn plus the
-      // assistant turn as the transcript will show them. Staged then flushed
-      // in the same tick, so a backgrounding between staging and writing
-      // still reaches the vault through `flushChatHistoryNow`: a run lost
-      // to the pocket keeps its settled turns. The question moves into the
-      // transcript with the pair, so `asked` clears rather than echoing it
-      // twice.
-      await persistPair([
-        { id: newTurnId(), kind: "text", role: "user", text: task },
-        assistantTurnFromAgent(),
-      ]);
-      setAsked(null);
+      // `settleStep` returns false when the epoch moved: the chat was left, a
+      // new conversation started, or the vault locked. Its result must not reach
+      // THIS transcript, which is no longer the one on screen.
+      if (!settleStep(result, epoch)) return;
+      // A run that stopped to ask for scope has not answered yet: the same run
+      // continues after approval. Persisting here would mark it as already
+      // drawn (`persistedRunId`), and the approved leg's answer would never
+      // reach the transcript. Hold the question until that leg settles.
+      if (result.end.kind === "awaitingScope") {
+        scopePauseTaskRef.current = task;
+      } else {
+        // Persist the settled pair (myne-md/myne#675): the user turn plus the
+        // assistant turn as the transcript will show them. Staged then flushed
+        // in the same tick, so a backgrounding between staging and writing
+        // still reaches the vault through `flushChatHistoryNow`: a run lost
+        // to the pocket keeps its settled turns. The question moves into the
+        // transcript with the pair, so `asked` clears rather than echoing it
+        // twice.
+        await persistPair([
+          { id: newTurnId(), kind: "text", role: "user", text: task },
+          assistantTurnFromAgent(),
+        ]);
+        setAsked(null);
+      }
     } catch (e) {
+      // A New chat, a vault lock or a deletion bumped the epoch while this send
+      // was in flight: the refusal belongs to a conversation that is gone.
+      if (epoch !== currentRunEpoch()) return;
       // **The cause, named, rather than one sentence for everything.** The gate
       // refuses in four distinct ways and the network fails in several more,
       // and each has a different fix in a different place. Collapsed, the user
@@ -724,6 +785,10 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
       ]);
       setAsked(null);
     }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   }, [draft, agent.running, grant, t, ensureCapability, openTurns, activeId, readingDevice, deviceDocs]);
 
   const stop = useCallback(() => {
@@ -738,7 +803,10 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
   // the answer to a question. Gated on the run having finished so a summary
   // from a previous message is not shown under the next one still running.
   const answered = agent.end !== null && !agent.running;
-  const summary = answered ? agent.proposal.summary.trim() : "";
+  /** Whether the LIVE run's answer still belongs on screen, or the transcript
+   *  holds it already. */
+  const liveAnswer = agent.view === null || agent.view.runId !== persistedRunId;
+  const summary = answered && liveAnswer ? agent.proposal.summary.trim() : "";
 
   // A run with something to review. `awaitingScope` is deliberately excluded:
   // a run that stopped to ask has not finished making its proposal, and opening
@@ -767,15 +835,59 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
 
   return (
     <>
+      {/* The page title, and the way into the conversations. */}
+      <div style={HEADER}>
+        <Button
+          variant="ghost"
+          full={false}
+          data-testid="ai.sidebar-open"
+          aria-label={t("agent.sidebarLabel")}
+          aria-haspopup="dialog"
+          aria-expanded={sheetOpen}
+          onClick={() => setSheetOpen(true)}
+          data-quiet="true"
+          style={HEADER_ICON}
+        >
+          <Icon name="menu" size={22} />
+        </Button>
+        <h1 style={HEADER_TITLE} data-testid="ai.title">
+          {t("agent.title")}
+        </h1>
+        <span style={{ flex: "1 1 auto" }} />
+        <Button
+          variant="ghost"
+          full={false}
+          data-testid="ai.memory-button"
+          aria-label={t("editor.chrome.rightPanel.aiChat.memory")}
+          onClick={() => setMemorySheetOpen(true)}
+          data-quiet="true"
+          style={HEADER_ICON}
+        >
+          <Icon name="bookmark" size={22} />
+        </Button>
+        {undoRunId !== null && !undoHosted ? (
+          <Button
+            variant="ghost"
+            full={false}
+            data-testid="ai.revert-fallback"
+            aria-label={t("editor.chrome.rightPanel.aiChat.revertRun")}
+            onClick={() => setRevertConfirmRunId(undoRunId)}
+            data-quiet="true"
+            style={HEADER_ICON}
+          >
+            <Icon name="rotate-ccw" size={22} />
+          </Button>
+        ) : null}
+      </div>
+
       <ScreenScroll>
         <div
           data-testid="ai.chat"
           style={{
+            // No `SCREEN_TOP` here: the HEADER above owns the one status-bar
+            // clearance for this page, and repeating it put the first message a
+            // whole inset below the header on a notched device.
             padding: "var(--space-3)",
-            // AFTER the shorthand, or it is the one that loses: a later key wins
-            // in an object literal. The vault chrome is the Notes surface's alone
-            // (2026-12-04), so this page is the top of the screen.
-            paddingTop: SCREEN_TOP,
             display: "flex",
             flexDirection: "column",
             gap: "var(--space-2)",
@@ -1027,71 +1139,6 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
         </p>
       )}
 
-      {/* History / memory / new chat, where they act: directly above the
-          composer rather than a screen away at the top. Slim icon row, the
-          labels kept as accessible names. */}
-      <div style={TOOLBAR}>
-        <Button
-          variant="ghost"
-          full={false}
-          data-testid="ai.history-button"
-          aria-label={t("editor.chrome.rightPanel.aiChat.historyTitle")}
-          onClick={() => setSheetOpen(true)}
-          style={TOOLBAR_BUTTON_STYLE}
-        >
-          <Icon name="clock" size={22} />
-        </Button>
-        {/* The memory entry point (myne-md/myne#697): the desktop popover
-            has no phone posture, so it opens the memory sheet instead. */}
-        <Button
-          variant="ghost"
-          full={false}
-          data-testid="ai.memory-button"
-          aria-label={t("editor.chrome.rightPanel.aiChat.memory")}
-          onClick={() => setMemorySheetOpen(true)}
-          style={TOOLBAR_BUTTON_STYLE}
-        >
-          <Icon name="bookmark" size={22} />
-        </Button>
-        {openTurns.length > 0 || activeId !== null || asked !== null ? (
-          <Button
-            variant="ghost"
-            full={false}
-            data-testid="ai.new-chat"
-            aria-label={t("editor.chrome.rightPanel.aiChat.newChat")}
-            onClick={() => {
-              // Desktop's New chat stops host-side before forgetting: an
-              // abandoned run settles later and repopulates the transcript
-              // of a conversation the user just left.
-              stop();
-              clearAgent();
-              setAsked(null);
-              setActiveId(null);
-              setOpenTurns([]);
-            }}
-            style={TOOLBAR_BUTTON_STYLE}
-          >
-            <Icon name="plus" size={22} />
-          </Button>
-        ) : null}
-        {/* The fallback revert offer (myne-md/myne#741). Shown only when the
-            host holds an undoable record that no open turn can host, which is
-            New chat and a switched conversation; the turn icon is the primary
-            surface. Without it the record's offer is live but unreachable. */}
-        {undoRunId !== null && !undoHosted ? (
-          <Button
-            variant="ghost"
-            full={false}
-            data-testid="ai.revert-fallback"
-            aria-label={t("editor.chrome.rightPanel.aiChat.revertRun")}
-            onClick={() => setRevertConfirmRunId(undoRunId)}
-            style={TOOLBAR_BUTTON_STYLE}
-          >
-            <Icon name="rotate-ccw" size={22} />
-          </Button>
-        ) : null}
-      </div>
-
       {deviceDocs.length > 0 || readingDevice || deviceError !== null ? (
         <div data-testid="ai.composer-device-attachments" style={DEVICE_CHIPS_STYLE}>
           {deviceDocs.map((doc) => (
@@ -1124,7 +1171,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
         </div>
       ) : null}
 
-      <div style={COMPOSER_BAR}>
+      <div style={composerBar(isRegular)} data-testid="ai.composer-bar">
         <input
           ref={deviceInput}
           type="file"
@@ -1142,7 +1189,8 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           aria-label={t("agent.attachments.fromDevice")}
           disabled={readingDevice}
           onClick={() => deviceInput.current?.click()}
-          style={{ flex: "none", padding: "0 var(--space-2)", height: 44 }}
+          data-quiet="true"
+          style={SQUARE_ICON_BUTTON_SM}
         >
           <Icon name="image-plus" size={20} />
         </Button>
@@ -1158,25 +1206,30 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           placeholder={t("agent.composer.placeholder")}
           onChange={(e) => setDraft(e.target.value)}
         />
+        {/* **One control, three states, no word** (owner, 2026-12-04). A label
+            made this button twice the width of the icons beside it. */}
         {agent.running ? (
           <Button
             variant="secondary"
             full={false}
             data-testid="ai.composer-stop"
+            aria-label={t("agent.progress.cancel")}
             onClick={stop}
-            style={{ flex: "none" }}
+            style={SQUARE_ICON_BUTTON_SM}
           >
-            {t("agent.progress.cancel")}
+            <Icon name="stop" size={18} />
           </Button>
         ) : (
           <Button
             data-testid="ai.composer-send"
             full={false}
-            disabled={draft.trim().length === 0 || grant === null || probing || refused || readingDevice}
+            disabled={submitting || draft.trim().length === 0 || grant === null || probing || refused || readingDevice}
+            aria-busy={submitting}
+            aria-label={submitting ? t("agent.composer.sending") : t("editor.chrome.rightPanel.aiChat.send")}
             onClick={() => void send()}
-            style={{ flex: "none" }}
+            style={SQUARE_ICON_BUTTON_SM}
           >
-            {t("editor.chrome.rightPanel.aiChat.send")}
+            {submitting ? <Spinner size={16} /> : <Icon name="send" size={18} />}
           </Button>
         )}
       </div>
@@ -1225,23 +1278,69 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
               // makes a run expensive.
               (progress) => void reportRunProgress(progress, epoch),
             )
-              .then((result) => settleStep(result, epoch))
+              .then(async (result) => {
+                if (!settleStep(result, epoch)) return;
+                // The loop may ask to widen again after a grant. The run is
+                // still paused, so the question stays held and nothing is
+                // written until a leg actually settles.
+                if (result.end.kind === "awaitingScope") return;
+                const task = scopePauseTaskRef.current;
+                scopePauseTaskRef.current = null;
+                await persistPair([
+                  { id: newTurnId(), kind: "text", role: "user", text: task ?? "" },
+                  assistantTurnFromAgent(),
+                ]);
+                setAsked(null);
+              })
               .catch(() => {
                 // Epoch-checked: the success path is guarded transitively by
                 // `settleStep`, and a failure that lands after the run was let
                 // go of would otherwise clear a NEWER run's `running`.
                 if (epoch !== currentRunEpoch()) return;
-                failRun(t("agent.progress.expandFailed"));
+                const task = scopePauseTaskRef.current;
+                scopePauseTaskRef.current = null;
+                const sentence = t("agent.progress.expandFailed");
+                failRun(sentence);
+                // A failed approval is a turn too, the discipline the send path
+                // applies: the held question and the refusal persist together.
+                if (task !== null) {
+                  void persistPair([
+                    { id: newTurnId(), kind: "text", role: "user", text: task },
+                    { id: newTurnId(), kind: "agent", role: "assistant", text: sentence, error: true },
+                  ]);
+                  setAsked(null);
+                }
               });
           }}
           // Declining ENDS the run rather than continuing it narrower. The
           // model asked because it could not finish inside what it had, so
           // "carry on without it" is a promise neither client can keep.
-          onDecline={() => void agentCancel(runId)}
+          onDecline={() => {
+            const task = scopePauseTaskRef.current;
+            scopePauseTaskRef.current = null;
+            void agentCancel(runId);
+            // Declining ENDS the run, so the held question is never answered.
+            // It still happened: persist it with the sentence the loop stopped
+            // on rather than letting it vanish from history.
+            if (task !== null) {
+              void persistPair([
+                { id: newTurnId(), kind: "text", role: "user", text: task },
+                {
+                  id: newTurnId(),
+                  kind: "agent",
+                  role: "assistant",
+                  text: t("agent.progress.legFailed"),
+                  error: true,
+                },
+              ]);
+              setAsked(null);
+            }
+          }}
         />
       )}
       {sheetOpen ? (
         <AiHistorySheet
+          variant="sidebar"
           activeId={activeId}
           onOpen={(id) => {
             void chatsRead(id)
@@ -1258,11 +1357,24 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
               .catch(() => setHistoryError(true));
           }}
           onNew={() => {
+            // A run still in flight holds the OLD id and turns in its closure:
+            // letting it settle would append its answer to the conversation the
+            // user just left, or restore that transcript over the new one.
+            stop();
+            clearAgent();
+            setAsked(null);
+            setPersistedRunId(null);
+            scopePauseTaskRef.current = null;
             setActiveId(null);
             setOpenTurns([]);
           }}
           onDeleted={(id) => {
             if (activeId === id) {
+              stop();
+              clearAgent();
+              setAsked(null);
+              setPersistedRunId(null);
+              scopePauseTaskRef.current = null;
               setActiveId(null);
               setOpenTurns([]);
             }

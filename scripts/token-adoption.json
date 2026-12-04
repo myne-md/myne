@@ -96,7 +96,7 @@
   "mobile/src/app/flows/RecordingSheet.tsx": 13,
   "mobile/src/app/flows/RecoverFlow.tsx": 27,
   "mobile/src/app/flows/RestoreBackupFlow.tsx": 9,
-  "mobile/src/app/flows/SettingsSheet.tsx": 100,
+  "mobile/src/app/flows/SettingsSheet.tsx": 94,
   "mobile/src/app/flows/SnapshotsSheet.tsx": 7,
   "mobile/src/app/flows/TemplatesSheet.tsx": 24,
   "mobile/src/app/flows/UnlockFlow.tsx": 33,

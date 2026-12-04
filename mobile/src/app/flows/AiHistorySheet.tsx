@@ -17,6 +17,9 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
+import { SQUARE_ICON_BUTTON } from "../../components/iconButton";
+import { useEnterTransition } from "../../components/misc";
+import { isRtl } from "../../lib/util";
 import { EmptyState } from "@myne/client-core/emptyState";
 import { chatsDelete, chatsList, chatsRename, type ConversationListRow } from "../../lib/chats";
 import { formatRelativeTime } from "../../lib/relative-time";
@@ -29,6 +32,25 @@ const SCRIM: CSSProperties = {
   flexDirection: "column",
   justifyContent: "flex-end",
   background: "var(--scrim, rgba(0,0,0,0.45))",
+};
+
+const SIDEBAR_SCRIM: CSSProperties = {
+  ...SCRIM,
+  justifyContent: "flex-start",
+  flexDirection: "row",
+};
+
+/** Full height, one thumb wide, sliding over the conversation. */
+const SIDEBAR_CARD: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  width: "min(86%, 340px)",
+  height: "100%",
+  background: "var(--bg-1)",
+  borderInlineEnd: "1px solid var(--line-1)",
+  borderTopRightRadius: "var(--radius-3)",
+  borderBottomRightRadius: "var(--radius-3)",
+  paddingTop: "env(safe-area-inset-top, 0px)",
 };
 
 const CARD: CSSProperties = {
@@ -69,8 +91,22 @@ const ROW_TITLE: CSSProperties = {
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
-  fontSize: "var(--text-base)",
+  fontSize: "var(--text-md)",
   color: "var(--fg-1)",
+};
+
+/** A row's title as a button, WITHOUT the browser's button skin (the platform
+ *  paints a raw `<button>` as a grey pill, which read as a stuck hover). */
+const ROW_TITLE_BUTTON: CSSProperties = {
+  ...ROW_TITLE,
+  background: "transparent",
+  border: "none",
+  padding: 0,
+  textAlign: "start",
+  font: "inherit",
+  fontSize: "var(--text-md)",
+  color: "var(--fg-1)",
+  cursor: "pointer",
 };
 
 /** The target glyph, so a row states what the conversation is about. */
@@ -83,12 +119,7 @@ const TARGET: CSSProperties = {
 /** The three-dot trigger: only what the primitive does not already do, which is
  *  the 44px touch floor every tap target here keeps and the width it gives back
  *  to the title. */
-const MENU_TRIGGER: CSSProperties = {
-  flex: "none",
-  width: 44,
-  height: 44,
-  padding: 0,
-};
+const MENU_TRIGGER: CSSProperties = SQUARE_ICON_BUTTON;
 
 /** The menu: a bordered panel under the trigger, not a second sheet. */
 const MENU: CSSProperties = {
@@ -98,6 +129,32 @@ const MENU: CSSProperties = {
   borderRadius: "var(--radius-1)",
   background: "var(--bg-2)",
   overflow: "hidden",
+};
+
+/** The list's filter: an icon, a field, and a quiet fill instead of a border. */
+const SEARCH_FIELD: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "var(--space-2)",
+  height: 40,
+  paddingInline: "var(--space-3)",
+  borderRadius: "var(--radius-2)",
+  background: "var(--bg-2)",
+  border: "1px solid var(--line-1)",
+  marginBottom: "var(--space-3)",
+};
+
+const SEARCH_INPUT: CSSProperties = {
+  flex: 1,
+  minWidth: 0,
+  border: "none",
+  outline: "none",
+  background: "transparent",
+  color: "var(--fg-1)",
+  fontFamily: "var(--font-sans)",
+  // 16: iOS zooms the page when a control under 16px takes focus.
+  fontSize: "var(--text-md)",
+  height: "100%",
 };
 
 const ROW_META: CSSProperties = {
@@ -111,12 +168,6 @@ const META: CSSProperties = {
   color: "var(--fg-2)",
 };
 
-const ACTIONS: CSSProperties = {
-  display: "flex",
-  gap: "var(--space-2)",
-  padding: "var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px))",
-  borderTop: "1px solid var(--line-1)",
-};
 
 const SMALL_BUTTON: CSSProperties = {
   border: "none",
@@ -142,6 +193,7 @@ export function AiHistorySheet({
   onNew,
   onDeleted,
   onClose,
+  variant = "sheet",
 }: {
   /** The open conversation, if any: its row renders active and deleting it
    *  clears the caller's transcript (the desktop delete-own discipline). */
@@ -153,6 +205,8 @@ export function AiHistorySheet({
   /** A row was deleted (after confirm): the caller drops it if it was open. */
   onDeleted: (id: string) => void;
   onClose: () => void;
+  /** `sheet` rises from the bottom edge; `sidebar` slides in from the left. */
+  variant?: "sheet" | "sidebar";
 }) {
   const { t } = useTranslation();
   const [rows, setRows] = useState<ConversationListRow[] | null>(null);
@@ -170,19 +224,6 @@ export function AiHistorySheet({
    * answer to a question one answer already covers.
    */
   const [query, setQuery] = useState("");
-  /**
-   * Which conversations this sheet is showing: the ones anchored to the open
-   * note, or every conversation in the vault.
-   *
-   * This is the mode control the task asks for, and it is about the ANCHOR
-   * rather than about a run's scope — which is the only reading the host
-   * permits. `defaultGrantFor` records why: a folder grant with an empty path
-   * IS the vault root, `is_root_grant` refuses one before resolving, and a
-   * client that offered "run on the whole vault" would be offering a Send that
-   * cannot work. So "on vault" here means a conversation that is about no
-   * particular note, which is exactly what an absent `note_id` is.
-   */
-  const [mode, setMode] = useState<"note" | "vault">("vault");
 
   async function refresh(): Promise<void> {
     try {
@@ -216,6 +257,8 @@ export function AiHistorySheet({
   // (No full focus trap: the sheet holds no tabbable loop worth trapping;
   // Escape and scrim-tap are the exits.)
   const cardRef = useRef<HTMLDivElement>(null);
+  /** The "before" frame the entrance interpolates from; see `Sheet`. */
+  const [shown] = useEnterTransition(cardRef);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     cardRef.current?.focus();
@@ -250,16 +293,18 @@ export function AiHistorySheet({
     }
   }
 
-  // What the list is actually showing: the mode narrows it to conversations
-  // anchored to a note, the query narrows it by title, and the two compose.
+  // What the list is actually showing: the query narrows the roster by title.
   // Computed here rather than inside the render so the "filtered to nothing"
-  // branch and the list read the same array — two `.filter()` calls would be
-  // two chances for them to disagree about whether there is anything to show.
+  // branch and the list read the same array — two `.filter()` calls would be two
+  // chances for them to disagree about whether there is anything to show.
+  //
+  // The `All / This note` pair that used to narrow this further is GONE (owner,
+  // 2026-12-04: "all ve this note ne işe yarıyor asla anlamadım"). It answered
+  // "which conversations am I looking at", a question the row's own anchor glyph
+  // already answers per row, and the run's scope — the thing the pair looked
+  // like — is stated on the chat screen where it belongs.
   const q = query.trim().toLowerCase();
-  const visible = (rows ?? []).filter((r) => {
-    if (mode === "note" && (r.note_id === undefined || r.note_id === "")) return false;
-    return q === "" || r.title.toLowerCase().includes(q);
-  });
+  const visible = (rows ?? []).filter((r) => q === "" || r.title.toLowerCase().includes(q));
 
   return (
     <div
@@ -267,7 +312,12 @@ export function AiHistorySheet({
       aria-modal="true"
       aria-labelledby="ai-history-title"
       data-testid="ai.history-sheet"
-      style={SCRIM}
+      style={{
+        ...(variant === "sidebar" ? SIDEBAR_SCRIM : SCRIM),
+        // The scrim comes up under the drawer's slide.
+        opacity: shown ? 1 : 0,
+        transition: "opacity var(--duration-base) var(--ease-standard)",
+      }}
       onClick={(e) => {
         // Scrim tap dismisses; taps inside the card must not bubble up to it.
         if (e.target === e.currentTarget) onClose();
@@ -276,11 +326,53 @@ export function AiHistorySheet({
         if (e.key === "Escape") onClose();
       }}
     >
-      <div ref={cardRef} tabIndex={-1} style={CARD}>
+      <div
+        ref={cardRef}
+        tabIndex={-1}
+        style={{
+          ...(variant === "sidebar" ? SIDEBAR_CARD : CARD),
+          ...(variant === "sidebar"
+            ? {
+                // `--ease-emphasized` is `SidePanel`'s curve for the same journey.
+                transform: shown ? "translateX(0)" : `translateX(${isRtl() ? "100%" : "-100%"})`,
+                transition: "transform var(--duration-slow) var(--ease-emphasized)",
+              }
+            : {}),
+        }}
+      >
         <div style={BODY}>
-          <h2 id="ai-history-title" data-testid="ai.history-title" style={TITLE}>
-            {t("editor.chrome.rightPanel.aiChat.historyTitle")}
-          </h2>
+          {/* Title on the left, the two actions on the right: a full-width primary
+              button under a heading started the list a third of the way down. */}
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-3)" }}>
+            <h2 id="ai-history-title" data-testid="ai.history-title" style={{ ...TITLE, flex: 1, minWidth: 0 }}>
+              {t("editor.chrome.rightPanel.aiChat.historyTitle")}
+            </h2>
+            <Button
+              variant="ghost"
+              full={false}
+              data-testid="ai.history-new-chat"
+              aria-label={t("editor.chrome.rightPanel.aiChat.newChat")}
+              onClick={() => {
+                onNew();
+                onClose();
+              }}
+              data-quiet="true"
+              style={SQUARE_ICON_BUTTON}
+            >
+              <Icon name="plus" size={20} />
+            </Button>
+            <Button
+              variant="ghost"
+              full={false}
+              data-testid="ai.history-close"
+              aria-label={t("common.close")}
+              onClick={onClose}
+              data-quiet="true"
+              style={SQUARE_ICON_BUTTON}
+            >
+              <Icon name="x" size={20} />
+            </Button>
+          </div>
           {/* **`EmptyState`, carrying the hub's copy** (myne-md/myne#867). Three
               states used to render three hand-written sentences here while the
               hub's rail rendered the same three facts in its own words: the two
@@ -319,35 +411,10 @@ export function AiHistorySheet({
             />
           ) : null}
           {rows !== null && rows.length > 0 ? (
-            <>
-              {/* The mode control. Two words, not an icon: on a phone this is
-                  the one thing that decides what the list means, and a glyph
-                  for "anchored to this note" is a glyph nobody can read. */}
-              <div
-                role="group"
-                aria-label={t("agent.hub.modeLabel")}
-                data-testid="ai.history-mode"
-                style={{ display: "flex", gap: "var(--space-1)", marginBottom: "var(--space-3)" }}
-              >
-                {(["vault", "note"] as const).map((m) => (
-                  <Button
-                    key={m}
-                    variant={mode === m ? "primary" : "secondary"}
-                    full={false}
-                    data-testid={`ai.history-mode-${m}`}
-                    aria-pressed={mode === m}
-                    onClick={() => setMode(m)}
-                  >
-                    {m === "vault" ? t("agent.hub.modeVault") : t("common.thisnote")}
-                  </Button>
-                ))}
-              </div>
-              {/* A raw `<input>`: this tree has a `Button` primitive and no
-                  input one, so there is nothing to adopt. Recorded in
-                  `scripts/primitive-adoption.json` rather than converted, which
-                  is what that guard asks for when an element genuinely is not a
-                  primitive — the rename field two branches down is the same
-                  case and has been for as long as this sheet has existed. */}
+            // A search FIELD, drawn as one: a bare `<input>` came out as the
+            // browser's own white box with no magnifier.
+            <div style={SEARCH_FIELD}>
+              <Icon name="search" size={16} color="var(--fg-3)" />
               <input
                 type="search"
                 data-testid="ai.history-search"
@@ -355,9 +422,9 @@ export function AiHistorySheet({
                 placeholder={t("agent.hub.searchPlaceholder")}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                style={{ width: "100%", marginBottom: "var(--space-3)" }}
+                style={SEARCH_INPUT}
               />
-            </>
+            </div>
           ) : null}
           {rows !== null && rows.length === 0 ? (
             <EmptyState
@@ -434,7 +501,14 @@ export function AiHistorySheet({
                     // beside it.
                     flexWrap: "wrap",
                     cursor: "pointer",
-                    background: row.id === activeId ? "var(--bg-2)" : "transparent",
+                    borderRadius: "var(--radius-1)",
+                    paddingInline: "var(--space-2)",
+                    // **The ACTIVE row is the marked one** (owner, 2026-12-04):
+                    // the open conversation wears an accent wash and a heavier
+                    // title, and every other row is plain. The old style tinted
+                    // the row a step off the page, which read as a hover state
+                    // that had got stuck.
+                    background: row.id === activeId ? "var(--accent-soft)" : "transparent",
                   }}
                 >
                   {renamingId === row.id ? (
@@ -541,7 +615,7 @@ export function AiHistorySheet({
                           e.stopPropagation();
                           onOpen(row.id);
                         }}
-                        style={{ ...ROW_TITLE, textAlign: "left", cursor: "pointer" }}
+                        style={ROW_TITLE_BUTTON}
                       >
                         {row.title}
                       </button>
@@ -584,6 +658,7 @@ export function AiHistorySheet({
                           setDeletingId(null);
                           setMenuId(menuId === row.id ? null : row.id);
                         }}
+                        data-quiet="true"
                         style={MENU_TRIGGER}
                       >
                         <Icon name="more-horizontal" size={18} />
@@ -631,21 +706,6 @@ export function AiHistorySheet({
               ))}
             </div>
           ) : null}
-        </div>
-        <div style={ACTIONS}>
-          <Button
-            variant="secondary"
-            data-testid="ai.history-new-chat"
-            onClick={() => {
-              onNew();
-              onClose();
-            }}
-          >
-            {t("editor.chrome.rightPanel.aiChat.newChat")}
-          </Button>
-          <Button variant="ghost" data-testid="ai.history-close" onClick={onClose}>
-            {t("common.close")}
-          </Button>
         </div>
       </div>
     </div>

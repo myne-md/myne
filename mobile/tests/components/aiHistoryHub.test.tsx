@@ -4,7 +4,7 @@
 //
 // Mobile does not get a tab system, and nothing here becomes one: the hub is
 // the conversation sheet the phone already had, grown the three things that
-// made the desktop hub a hub — a mode, a filter, and an anchor a reader can
+// made the desktop hub a hub — a list, a filter, and an anchor a reader can
 // see. What this pins is that the three actually narrow the list, because each
 // of them is a `.filter()` whose failure mode is showing everything, which
 // looks exactly like a list that happens to be short.
@@ -53,35 +53,19 @@ async function renderHub() {
 const titles = () =>
   screen.queryAllByTestId("ai.conversation-open").map((b) => b.textContent);
 
-describe("the mode says what the list is about", () => {
-  it("shows every conversation by default", async () => {
-    // `vault` is the resting mode because the sheet is reachable with no note
-    // open at all, and a mode that hides everything on arrival is a list that
-    // looks broken.
+describe("the list is one list", () => {
+  it("shows every conversation, with no mode to narrow it", async () => {
+    // The `All / This note` pair answered a question the row's own anchor glyph
+    // already answers per row, and the run's scope is stated on the chat screen
+    // (owner, 2026-12-04: "all ve this note ne işe yarıyor asla anlamadım").
     await renderHub();
     expect(titles()).toHaveLength(3);
-    expect(
-      screen.getByTestId("ai.history-mode-vault").getAttribute("aria-pressed"),
-    ).toBe("true");
-  });
-
-  it("narrows to the anchored ones", async () => {
-    await renderHub();
-    fireEvent.click(screen.getByTestId("ai.history-mode-note"));
-    expect(titles()).toEqual(["Anchored to a note", "Another anchored one"]);
-  });
-
-  it("says which mode is on, in a way a reader can hear", async () => {
-    // `aria-pressed`, not a background colour. Two buttons that differ only in
-    // fill are two buttons a screen reader reads identically.
-    await renderHub();
-    fireEvent.click(screen.getByTestId("ai.history-mode-note"));
-    expect(screen.getByTestId("ai.history-mode-note").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByTestId("ai.history-mode-vault").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByTestId("ai.history-mode")).toBeNull();
+    expect(screen.queryByTestId("ai.history-mode-vault")).toBeNull();
   });
 });
 
-describe("the filter narrows by title, and composes with the mode", () => {
+describe("the filter narrows by title", () => {
   it("filters case-insensitively", async () => {
     await renderHub();
     fireEvent.change(screen.getByTestId("ai.history-search"), {
@@ -90,15 +74,14 @@ describe("the filter narrows by title, and composes with the mode", () => {
     expect(titles()).toEqual(["About the whole vault"]);
   });
 
-  it("applies the mode AND the query together", async () => {
-    // Two filters that do not compose is the defect worth pinning: each works
-    // alone, so a test of either passes while the pair shows the wrong list.
+  it("narrows by title and keeps the row's own anchor visible", async () => {
     await renderHub();
-    fireEvent.click(screen.getByTestId("ai.history-mode-note"));
     fireEvent.change(screen.getByTestId("ai.history-search"), {
       target: { value: "another" },
     });
     expect(titles()).toEqual(["Another anchored one"]);
+    // What the removed pair used to say is still readable per row.
+    expect(screen.getAllByTestId("ai.conversation-anchor")).toHaveLength(1);
   });
 
   it("distinguishes filtered-to-nothing from an empty vault", async () => {

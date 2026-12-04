@@ -28,6 +28,7 @@
 // is the whole reason they live in that package rather than in either client.
 
 import type { CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -103,7 +104,11 @@ export function AiConsentScreen({
   // the recipient is not consent, so this is not allowed to be a wire value.
   const name = providerLabelOf(provider) ?? provider;
 
-  return (
+  // **A PORTAL, because the settings sheet paints with a `backdrop-filter`**,
+  // which makes it a containing block for fixed descendants: `inset: 0` meant
+  // "the card", so the disclosure rendered inside the panel, jammed under the
+  // app's header (owner, 2026-12-04). To the body, `fixed` means the screen.
+  return createPortal(
     <div
       data-testid="ai-consent.screen"
       role="dialog"
@@ -138,7 +143,7 @@ export function AiConsentScreen({
           flex: 1,
           minHeight: 0,
           overflowY: "auto",
-          padding: "var(--space-0) var(--space-1) var(--space-3)",
+          padding: "calc(env(safe-area-inset-top, 0px) + var(--space-5)) var(--space-4) var(--space-4)",
         }}
       >
         <h2
@@ -219,7 +224,7 @@ export function AiConsentScreen({
           flexDirection: "column",
           gap: "var(--space-2)",
           padding:
-            "var(--space-3) var(--space-1) calc(var(--space-3) + env(safe-area-inset-bottom, 0px))",
+            "var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px))",
           borderTop: "1px solid var(--line-1)",
         }}
       >
@@ -233,6 +238,7 @@ export function AiConsentScreen({
           {t("common.cancel")}
         </Button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

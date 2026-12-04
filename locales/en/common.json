@@ -4991,7 +4991,8 @@
       "unchecked": "The edit check could not be completed, so the agent is unavailable for now. Check that your model or provider is reachable, then try again.",
       "unsupported": "This model cannot make precise edits reliably, so the agent is unavailable. Choose a larger model or a provider.",
       "unsupportedDetail": "It passed {{passes}} of {{attempts}} checks; {{required}} are needed.",
-      "unsupportedProvisional": "That pass mark has not been measured across models yet, so it may be stricter or looser than it should be."
+      "unsupportedProvisional": "That pass mark has not been measured across models yet, so it may be stricter or looser than it should be.",
+      "sending": "Sending"
     },
     "attachments": {
       "title": "Attach a document",
@@ -5184,7 +5185,9 @@
       "revertedSettings_one": "{{count}} setting put back.",
       "revertedSettings_other": "{{count}} settings put back.",
       "sessionOnly": "This one-tap undo lasts until you lock the vault or close the app. After that, restore notes one at a time from a note's version history."
-    }
+    },
+    "title": "Myne Assistant",
+    "sidebarLabel": "Chats"
   },
   "picker": {
     "neverOpened": "Never opened",

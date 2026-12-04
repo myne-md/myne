@@ -195,7 +195,33 @@ function TurnItOn() {
 function AskAboutNotes() {
   return (
     <Screen>
-      <NavHeader label="Intelligence" />
+      {/* The shipped chat page's own header (2026-12-04): the page title is
+          "Myne Assistant" and the hamburger beside it opens the conversation
+          list. A board that drew a back chevron over "Intelligence" was showing
+          a destination the app does not have. */}
+      <div
+        style={{
+          flex: "none",
+          display: "flex",
+          alignItems: "center",
+          gap: "var(--space-2)",
+          paddingTop: LIST_TOP,
+          padding: "var(--space-0) var(--space-4) var(--space-2)",
+          borderBottom: "1px solid var(--line-1)",
+        }}
+      >
+        <Icon name="menu" size={22} color="var(--fg-1)" />
+        <span
+          style={{
+            fontSize: "var(--text-xl)",
+            fontWeight: "var(--weight-bold)",
+            letterSpacing: "-0.02em",
+            color: "var(--fg-display)",
+          }}
+        >
+          Myne Assistant
+        </span>
+      </div>
       <div
         style={{
           flex: "none",
