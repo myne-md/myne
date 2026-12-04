@@ -153,6 +153,15 @@ pre-commit:
         done
         exit $fail
 
+    mobile-focus-zoom:
+      glob: "mobile/src/**/*.tsx"
+      # iOS WKWebView zooms the page when a focused control's font-size is under
+      # 16px, and stays zoomed after the keyboard closes. `maximum-scale` cannot
+      # stop it (mobile/index.html: zoom is the only text-enlargement path), so
+      # the size floor is the fix, and a declaration under 16 anywhere in
+      # mobile/src is the regression to catch.
+      run: node scripts/check-mobile-focus-zoom.mjs
+
     spdx-header:
       # Every tracked Rust source file MUST carry the AGPL-3.0 SPDX header on
       # line 1 (root AGENTS.md "License" + LICENSING.md). This is the

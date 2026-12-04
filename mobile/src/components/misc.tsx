@@ -224,7 +224,15 @@ export function Sheet({
     // client BELOW the bar: a sheet's own Cancel or Create row was then painted
     // over by the navigation, and the click landed on the bar instead. A sheet is a
     // modal, and the ladder has a level for that.
-    <div style={{ position: "absolute", inset: 0, zIndex: "var(--z-modal)", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+    <div
+      // A modal OWNS the gestures inside it (owner, 2026-12-04): dragging a sheet
+      // down to dismiss also fired the notes list's pull-to-open, because the
+      // sheet is rendered inside the pane that listens for that pull. The marker
+      // is what `lib/pull-to-palette.ts` looks for — a modal is the one subtree a
+      // page-level gesture must not reach into.
+      data-overlay="modal"
+      style={{ position: "absolute", inset: 0, zIndex: "var(--z-modal)", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}
+    >
       <div
         // The scrim is a touch convenience, not a control (myne#728): the
         // sheet's own Done/Cancel and the back gesture are the reachable

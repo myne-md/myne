@@ -32,17 +32,17 @@ test.describe("mobile drawing-note create affordance", () => {
     await expect(page.getByTestId("notes.new-drawing-tile")).toBeVisible();
   });
 
-  test("the New drawing tile hides via the shared home-tile pref (MYND-538)", async ({ page }) => {
+  test("a stale home-tile hide pref no longer removes the tile (2026-12-04)", async ({ page }) => {
     await installMockIpc(page, { syncStatus: { state: "idle" } });
-    // The drawing tile joined Templates/Daily/Views on the MYND-479 hide/show
-    // mechanism: a device-local `myne.home-tiles-hidden` list in localStorage,
-    // persisted across restarts. Seeding it with "new-drawing" (as a Settings →
-    // Appearance toggle would) must drop the tile while the list still renders.
+    // The MYND-479 hide/show mechanism (`myne.home-tiles-hidden`) went with the
+    // Home surface: the four quick-action tiles are fixed chrome on the notes
+    // page now. A device that still carries the old localStorage key must render
+    // the tile anyway rather than inherit a hidden control it cannot bring back.
     await page.addInitScript(() =>
       localStorage.setItem("myne.home-tiles-hidden", JSON.stringify(["new-drawing"])),
     );
     await page.goto("/");
     await expect(page.getByTestId("workspace.app-header")).toBeVisible();
-    await expect(page.getByTestId("notes.new-drawing-tile")).toHaveCount(0);
+    await expect(page.getByTestId("notes.new-drawing-tile")).toBeVisible();
   });
 });

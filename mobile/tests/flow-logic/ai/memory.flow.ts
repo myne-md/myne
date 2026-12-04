@@ -27,6 +27,11 @@ async function openMemorySection(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).first().click();
   await page.getByTestId("settings.category-ai").click();
+  // The panel opens on its introduction whenever the device is not fully set up,
+  // and since 2026-12-04 Continue there is BLOCKED until the switch above it is
+  // on. These specs are about memory, not about the gate, so they take Skip.
+  const skip = page.getByTestId("settings.ai-intro-skip");
+  if (await skip.isVisible()) await skip.click();
   await expect(page.getByTestId("settings.memory-section")).toBeVisible();
 }
 

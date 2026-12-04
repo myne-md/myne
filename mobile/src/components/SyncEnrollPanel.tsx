@@ -121,7 +121,7 @@ export function SyncEnrollPanel({ onEnrolled }: SyncEnrollPanelProps) {
         spellCheck={false}
         autoCapitalize="characters"
         autoCorrect="off"
-        style={{ ...INPUT_STYLE, fontFamily: "var(--font-mono)", fontSize: 15 }}
+        style={{ ...INPUT_STYLE, fontFamily: "var(--font-mono)", fontSize: 16 }}
         data-testid="sync.enroll.account-input"
       />
       {/* MYND-548: named here, at the one moment the user is provably holding

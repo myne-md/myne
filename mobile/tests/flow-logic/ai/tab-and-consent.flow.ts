@@ -215,29 +215,34 @@ test.describe("consent does not arrive with the key", () => {
     );
     expect(writes).toEqual([]);
   });
-  test("the first-run AI sheet is offered from the AI row, never on unlock", async ({
+  test("the first-run introduction is offered from the AI row, never on unlock", async ({
     page,
   }) => {
     // Owner, 2026-11-10: "uygulamayı açtığım anda set up AI dialogu gelmesin".
     // It used to open itself when the editor mounted, so the sheet about a feature
     // nobody had asked for landed over the notes at the first unlock. The offer now
     // waits for the row that has AI as its subject.
+    //
+    // Since 2026-12-04 there is no separate onboarding sheet at all: the
+    // introduction is the AI panel's own first step, so the assertion follows it
+    // into the panel's body rather than a modal over it.
     await installMockIpc(page, { aiOnboardingSeen: false });
     await page.goto("/");
 
-    // Unlocked and in the editor: no sheet.
-    await expect(page.getByTestId("aiOnboarding.screen")).toHaveCount(0);
+    // Unlocked and in the editor: no introduction.
+    await expect(page.getByTestId("settings.ai-step-intro")).toHaveCount(0);
 
     await page.getByRole("button", { name: "Settings" }).first().click();
     // Still nothing while the sheet is on its root: the offer belongs to the AI row,
     // not to Settings as a whole.
-    await expect(page.getByTestId("aiOnboarding.screen")).toHaveCount(0);
+    await expect(page.getByTestId("settings.ai-step-intro")).toHaveCount(0);
 
     await page.getByTestId("settings.category-ai").click();
-    await expect(page.getByTestId("aiOnboarding.screen")).toBeVisible();
-    // Its provider button closes the explainer onto the panel that is already
-    // open behind it, which is where the consent step lives.
-    await page.getByTestId("aiOnboarding.chat.setup").click();
-    await expect(page.getByTestId("aiOnboarding.screen")).toHaveCount(0);
+    await expect(page.getByTestId("settings.ai-step-intro")).toBeVisible();
+    // One dialog, two steps: answering the introduction lands on the setup step
+    // inside the same panel, and the introduction does not come back.
+    await page.getByTestId("settings.ai-intro-skip").click();
+    await expect(page.getByTestId("settings.ai-step-intro")).toHaveCount(0);
+    await expect(page.getByTestId("settings.ai-step-setup")).toBeVisible();
   });
 });

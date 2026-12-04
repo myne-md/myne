@@ -8,9 +8,11 @@ import { syncStatusView } from "@myne/sync-status-view";
 import { DiagnosticsBlock } from "../../components/DiagnosticsBlock";
 import { setLanguage } from "@myne/i18n";
 import { SUPPORTED_LANGUAGES, SUPPORTED_CODES, type LanguageCode } from "@myne/i18n/config";
-import { Sheet, Banner, Button, Icon, InfoNote, Toast, StrengthMeter, Switch, Segmented, Spinner, ThemeChiplet, FolderGlyph, MyneMark } from "../../components";
+import { personAccountNumber } from "../../lib/personAccount";
+import { listVaults } from "../../lib/vault-list";
+import { writeText } from "../../lib/clipboardTransport";
+import { Sheet, Banner, Button, Icon, InfoNote, Toast, StrengthMeter, Switch, Segmented, Spinner, ThemeChiplet, FolderGlyph, MyneMark, VaultMark } from "../../components";
 import { remindersReachTheOs } from "../../lib/reminders";
-import { readAiOnboardingSeen } from "../../components/AiOnboardingSheet";
 import { spellCheckingAvailable } from "../../lib/spellSupport";
 import { FOLDER_ICON_NAMES } from "@myne/decorations/folderIcons";
 import {
@@ -31,6 +33,7 @@ import { AiLimitsBlock } from "../../components";
 const MIN_PIN_LEN = 6;
 import { AttachmentOcrBlock } from "../../components";
 import { AiConsentScreen } from "../../components";
+import { AI_TRUST_INVARIANT } from "../../lib/load-bearing-copy";
 import { MemorySection } from "./MemorySection";
 import {
   THEME_STORAGE_KEY,
@@ -57,7 +60,6 @@ import { listCustomThemes, type CustomThemeEntry } from "../../lib/themes";
 import { applyCustomTheme, clearCustomTheme, hasCustomTheme } from "../../lib/customTheme";
 import { ioBanner } from "../../lib/io-banner";
 import { usePrefs } from "../../lib/use-prefs";
-import { useHiddenHomeTiles, setHomeTileHidden } from "../../lib/home-tiles";
 import { LEGAL_LINKS, legalUrl } from "@myne/legal-urls";
 import { openUrl } from "../../lib/open-url";
 import { vaultDisplayLabel } from "../../lib/vault-label";
@@ -1123,8 +1125,64 @@ function AiPanel({
   const [keyDraft, setKeyDraft] = useState("");
   const provider = prefs.ai_provider;
 
+  /**
+   * Two steps, ONE dialog (owner, 2026-12-04: "setup AI ayrı bir dialog
+   * olmamalı… tek dialogda dönmeli, ileri geri").
+   *
+   * The first-run explainer used to be its own `Sheet` stacked over this panel,
+   * so the same setup asked to be dismissed twice and the trust sentence landed
+   * on a surface the user had to leave before choosing a provider. Now step 0
+   * says what the feature is and asks the one question worth asking first, and
+   * step 1 is the provider, key and model. A device that is already set up opens
+   * straight on step 1 — the intro is for the state it describes.
+   */
+  const [step, setStep] = useState<0 | 1>(prefs.ai_enabled && provider !== null ? 1 : 0);
+
+  if (step === 0) {
+    return (
+      <div style={PANEL_STACK} data-testid="settings.ai-step-intro">
+        <h3 style={{ margin: 0, fontSize: 20, fontWeight: 600, color: "var(--fg-1)" }}>{t("aiOnboarding.title")}</h3>
+        <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: "var(--fg-2)" }}>{t("aiOnboarding.intro")}</p>
+        {/* Load-bearing: rendered verbatim, never translated — the same literal
+            the desktop surface prints. */}
+        <p data-testid="aiOnboarding.trust-invariant" style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: "var(--fg-1)" }}>
+          {AI_TRUST_INVARIANT}
+        </p>
+        <Group>
+          <ToggleRow
+            first
+            title={t("aiOnboarding.enableLabel")}
+            on={prefs.ai_enabled}
+            onToggle={() => onEnabled(!prefs.ai_enabled)}
+            testId="settings.ai-enabled-intro"
+          />
+        </Group>
+        <div style={{ display: "flex", gap: "var(--space-2)", justifyContent: "flex-end" }}>
+          <Button variant="ghost" full={false} data-testid="settings.ai-intro-skip" onClick={() => setStep(1)}>
+            {t("aiOnboarding.skip")}
+          </Button>
+          <Button full={false} data-testid="settings.ai-intro-next" onClick={() => setStep(1)}>
+            {t("common.continue")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div style={PANEL_STACK}>
+    <div style={PANEL_STACK} data-testid="settings.ai-step-setup">
+      {/* The way back, for a device that is not set up yet: the intro is one tap
+          behind, not a dialog you have to find again. */}
+      {(provider === null || !prefs.ai_enabled) && (
+        <button
+          type="button"
+          onClick={() => setStep(0)}
+          data-testid="settings.ai-back"
+          style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 4, border: "none", background: "transparent", color: "var(--accent)", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: 0, minHeight: 44 }}
+        >
+          <Icon name="chevron-left" size={16} color="var(--accent)" /> {t("aiOnboarding.title")}
+        </button>
+      )}
       {/* **The desktop's WORDING over what this device actually has**
           (myne-md/myne#848, re-pointed by myne-md/myne#867). The phone has no
           model files, no auto-tag switch, no meeting prompt and no history
@@ -1687,10 +1745,9 @@ export interface SettingsSheetProps {
    * before the panel's own consent step. Once the device has seen it, the row opens
    * the panel alone.
    */
-  onAiOnboarding?: () => void;
 }
 
-export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, initialPanel, onShowApprovalCode, onUnlockIdentity, onAiOnboarding }: SettingsSheetProps) {
+export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, initialPanel, onShowApprovalCode, onUnlockIdentity }: SettingsSheetProps) {
   const { t, i18n } = useTranslation();
   const { biometric, isAndroid } = usePlatform();
   const [panel, setPanel] = useState<Panel>(initialPanel ?? "root");
@@ -1818,10 +1875,47 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
 
   // ── Vault prefs (Appearance / Editor / Privacy) ────────────────────────────
   const { prefs } = usePrefs();
-  // Home quick-action tile visibility toggles (MYND-479, Appearance panel).
-  const hiddenHomeTiles = useHiddenHomeTiles();
   const [draft, setDraft] = useState<Partial<PrefsView>>({});
   const eff: PrefsView = { ...prefs, ...draft };
+
+  // ── Account panel (account number + the vaults grouped under it) ──────────
+  const [accountNumber, setAccountNumber] = useState<string | null>(null);
+  const [accountLoad, setAccountLoad] = useState<"idle" | "ok" | "failed">("idle");
+  const [accountCopied, setAccountCopied] = useState(false);
+  const [vaultRows, setVaultRows] = useState<{ id: string; label: string | null; icon: string | null; current: boolean }[]>([]);
+  useEffect(() => {
+    if (panel !== "account" || !HAS_TAURI) return;
+    let live = true;
+    void personAccountNumber()
+      .then((number) => {
+        if (!live) return;
+        setAccountNumber(number);
+        setAccountLoad("ok");
+      })
+      .catch(() => live && setAccountLoad("failed"));
+    void listVaults()
+      .then((result) => {
+        if (!live || !("ok" in result)) return;
+        setVaultRows(
+          result.ok.map((v) => ({ id: v.id, label: v.label, icon: v.icon, current: v.id === vaultId })),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [panel, vaultId]);
+
+  /** Copy the account number, reporting on the CONTROL (a tick), not in a toast:
+   *  the copied value is on the row the button belongs to. */
+  const copyAccountNumber = useCallback(async (number: string): Promise<boolean> => {
+    try {
+      await writeText(number);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
 
   // The vault preference is the source of the selected row, and the boot cache is
   // only its mirror. Without this, a phone whose cache disagreed with the vault
@@ -1984,7 +2078,18 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
 
     // Natural height of the new panel, capped so a long panel scrolls inside the
     // sheet rather than overflowing it (the sheet itself is maxHeight 88%).
+    //
+    // Measured with our OWN height released, which is not a detail: a block
+    // element's `scrollHeight` never reports less than its `clientHeight`, so a
+    // panel that arrives while the element still carries the previous panel's
+    // capped height measured THAT height and the sheet could never shrink back.
+    // The symptom was a long panel followed by Back leaving Settings expanded at
+    // the tall detent (owner, 2026-12-04). `auto` sits in the layout effect, so
+    // it is applied and measured before the browser paints.
     const cap = Math.round(window.innerHeight * 0.8);
+    const from = firstRenderRef.current ? null : el.getBoundingClientRect().height;
+    el.style.transition = "none";
+    el.style.height = "auto";
     const target = Math.min(el.scrollHeight, cap);
 
     if (firstRenderRef.current) {
@@ -1993,13 +2098,11 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
       return; // first paint keeps height:auto so it rides the Sheet open anim
     }
 
-    const from = prevHeightRef.current ?? target;
     prevHeightRef.current = target;
 
-    // FLIP the height.
+    // FLIP the height, from the height the element had a moment ago.
     if (heightSettleRef.current !== null) window.clearTimeout(heightSettleRef.current);
-    el.style.transition = "none";
-    el.style.height = `${from}px`;
+    if (from !== null) el.style.height = `${from}px`;
     void el.offsetHeight; // force reflow so the next height change transitions
     el.style.transition = "height var(--duration-slow) var(--ease-emphasized)";
     el.style.height = `${target}px`;
@@ -2448,12 +2551,7 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                 label={t("settings.shell.panels.ai")}
                 value={aiSummary(eff, t)}
                 testId="settings.category-ai"
-                onClick={() => {
-                  setPanel("ai");
-                  // The first visit is offered the explainer (see `onAiOnboarding`);
-                  // every later one goes straight to the panel.
-                  if (!readAiOnboardingSeen()) onAiOnboarding?.();
-                }}
+                onClick={() => setPanel("ai")}
               />
             </Group>
 
@@ -2490,6 +2588,70 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
             that with, which is why the two clients place it differently. */}
         {panel === "account" && (
           <div style={PANEL_STACK}>
+            {/* The account panel had NOTHING but the delete button (owner,
+                2026-12-04: "account kısmı komple yok"). Desktop's Account panel
+                is the account NUMBER plus the vaults this device groups under it;
+                both halves are readable on this client and both are here now. The
+                number is the code another device needs when it joins, so a phone
+                that could not show it made the user go to a computer for a code
+                they were holding in their hand. */}
+            <SectionLabel>{t("common.accountnumber")}</SectionLabel>
+            <Group>
+              <Row first testId="settings.account-number">
+                <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 16, color: "var(--fg-1)", letterSpacing: "0.02em" }} data-testid="settings.account-number.value">
+                    {accountNumber === null ? t("settings.account.numberEmpty") : accountNumber}
+                  </span>
+                  <span style={{ fontSize: 13, color: "var(--fg-3)", lineHeight: 1.4 }}>
+                    {accountLoad === "failed"
+                      ? t("settings.account.numberUnavailable")
+                      : t("settings.account.numberHelper")}
+                  </span>
+                </div>
+                {accountNumber !== null && (
+                  <button
+                    type="button"
+                    data-testid="settings.account-number.copy"
+                    aria-label={t("settings.account.copyAccountNumber")}
+                    onClick={() => {
+                      void copyAccountNumber(accountNumber).then((done) => {
+                        if (done) window.setTimeout(() => setAccountCopied(false), 1600);
+                        setAccountCopied(done);
+                      });
+                    }}
+                    style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4, minWidth: 44, minHeight: 44, border: "none", background: "transparent", color: accountCopied ? "var(--success)" : "var(--accent)", cursor: "pointer", flexShrink: 0 }}
+                  >
+                    <Icon name={accountCopied ? "check" : "copy"} size={18} />
+                    <span className="visually-hidden" role="status">{accountCopied ? t("settings.account.numberCopied") : ""}</span>
+                  </button>
+                )}
+              </Row>
+            </Group>
+
+            <SectionLabel>{t("settings.account.vaultsLabel")}</SectionLabel>
+            <Group>
+              {vaultRows.length === 0 ? (
+                <Row first>
+                  <span style={{ fontSize: 15, color: "var(--fg-3)" }}>{t("settings.account.vaultsHelperShort")}</span>
+                </Row>
+              ) : (
+                vaultRows.map((row, index) => (
+                  <Row key={row.id} first={index === 0} testId="settings.account-vault">
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                      <VaultMark icon={row.icon} size={26} radius={6} />
+                      <span style={{ ...rowLabel, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {row.label ?? t("settings.account.unknownVault")}
+                      </span>
+                    </div>
+                    {row.current && (
+                      <span style={{ fontSize: 13, color: "var(--fg-3)" }}>{t("settings.account.currentVault")}</span>
+                    )}
+                  </Row>
+                ))
+              )}
+            </Group>
+            <PanelHint>{t("settings.account.devicesNote")}</PanelHint>
+
             <SectionLabel>{t("settings.vault.dangerZoneHeading")}</SectionLabel>
             <button
               onClick={() => setPanel("delete-vault")}
@@ -2738,31 +2900,6 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                 subtitle={t("settings.appearance.showEditTimesSubtitle")}
                 on={eff.show_note_timestamps}
                 onToggle={() => writeDraftPref("show_note_timestamps", !eff.show_note_timestamps, () => setShowNoteTimestamps(!eff.show_note_timestamps))}
-              />
-            </Group>
-            {/* Home quick-action tiles — show/hide each individually (MYND-479). */}
-            <SectionLabel>{t("settings.appearance.homeQuickActions")}</SectionLabel>
-            <Group>
-              <ToggleRow
-                first
-                title={t("notes.newTab.createDrawing")}
-                on={!hiddenHomeTiles.has("new-drawing")}
-                onToggle={() => setHomeTileHidden("new-drawing", !hiddenHomeTiles.has("new-drawing"))}
-              />
-              <ToggleRow
-                title={t("templates.manager.listLabel")}
-                on={!hiddenHomeTiles.has("templates")}
-                onToggle={() => setHomeTileHidden("templates", !hiddenHomeTiles.has("templates"))}
-              />
-              <ToggleRow
-                title={t("editor.nav.openToday")}
-                on={!hiddenHomeTiles.has("open-today")}
-                onToggle={() => setHomeTileHidden("open-today", !hiddenHomeTiles.has("open-today"))}
-              />
-              <ToggleRow
-                title={t("editor.chrome.barItems.views")}
-                on={!hiddenHomeTiles.has("views")}
-                onToggle={() => setHomeTileHidden("views", !hiddenHomeTiles.has("views"))}
               />
             </Group>
             {/* Graph colour groups (myne-md/myne#727, writable on mobile since

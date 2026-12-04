@@ -45,7 +45,7 @@ const INPUT = {
   background: "var(--bg-1)",
   padding: "var(--space-3) var(--space-4)",
   fontFamily: "var(--font-mono)",
-  fontSize: "var(--text-base)",
+  fontSize: "var(--text-md)",
   color: "var(--fg-1)",
 };
 

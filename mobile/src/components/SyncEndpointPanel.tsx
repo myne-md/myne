@@ -78,7 +78,7 @@ export function SyncEndpointPanel() {
         autoCapitalize="none"
         autoCorrect="off"
         inputMode="url"
-        style={{ ...INPUT_STYLE, fontFamily: "var(--font-mono)", fontSize: 15 }}
+        style={{ ...INPUT_STYLE, fontFamily: "var(--font-mono)", fontSize: 16 }}
         data-testid="sync.endpoint-input"
       />
       {!isConnectedUnedited && (

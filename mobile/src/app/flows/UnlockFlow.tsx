@@ -291,7 +291,9 @@ function PasswordInput({
           outline: "none",
           background: "transparent",
           fontFamily: "var(--font-mono)",
-          fontSize: revealed ? 16 : 14,
+          // 16 even while masked: iOS zooms the page for a focused control under
+          // 16px and keeps the zoom. Floor + guard: `styles/mobile.css`.
+          fontSize: 16,
           letterSpacing: revealed ? "0" : "0.14em",
           color: "var(--fg-1)",
         }}

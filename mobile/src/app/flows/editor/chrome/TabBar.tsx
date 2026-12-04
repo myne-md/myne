@@ -16,7 +16,6 @@ import { useTranslation } from "react-i18next";
  *  fails at every site that has to answer for it.
  */
 export type WorkspaceTab =
-  | "home"
   | "notes"
   | "tasks"
   | "note-tasks"

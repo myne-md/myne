@@ -114,6 +114,9 @@ const RUNTIME_TOKENS = {
   "--editor-font-family": "editor/src/typography.ts",
   "--editor-text-size": "editor/src/typography.ts",
   "--editor-line-spacing": "editor/src/typography.ts",
+  // Set on the task panel's own root and read by its header row two elements down,
+  // so the same gutter is not spelled twice in the same component.
+  "--task-row-inset": "mobile/src/components/TaskSurface.tsx",
 };
 
 /**

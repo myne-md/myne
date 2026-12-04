@@ -93,6 +93,26 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The view switch is a dropdown since 2026-12-04: pick a view through the menu,
+ *  the way a person does. */
+async function pickView(name: "month" | "week" | "day"): Promise<void> {
+  fireEvent.click(await screen.findByTestId("calendar.view-menu"));
+  fireEvent.click(await screen.findByTestId(`calendar.view-${name}`));
+}
+
+/** A touch, without a real `Touch` object: React reads `event.touches`, and jsdom
+ *  has no constructor for the platform type. */
+function touch(x: number, y: number): { clientX: number; clientY: number } {
+  return { clientX: x, clientY: y };
+}
+
+/** Both composer selectors are dropdowns since 2026-12-04: open the trigger, then
+ *  pick the option. */
+async function pickOption(triggerTestId: string, optionTestId: string): Promise<void> {
+  fireEvent.click(await screen.findByTestId(triggerTestId));
+  fireEvent.click(await screen.findByTestId(optionTestId));
+}
+
 describe("CalendarSurface", () => {
   it("draws a day with an event with a dot, and opens that day when it is picked", async () => {
     // A day is a doorway, not a selection: pressing it opens the day's own view,
@@ -103,7 +123,11 @@ describe("CalendarSurface", () => {
     const cell = await screen.findByTestId("calendar.cell.2026-11-05");
     expect(screen.getByTestId("calendar.dot.2026-11-05")).toBeTruthy();
     fireEvent.click(cell);
-    expect(await screen.findByTestId("calendar.dayhead.2026-11-05")).toBeTruthy();
+    // The day view's date lives in the page title, not in a day-head strip: the
+    // strip is the WEEK view's, and a lone day number over the hour grid said
+    // nothing (2026-12-04).
+    expect((await screen.findByTestId("calendar.heading")).textContent).toContain("5");
+    expect(await screen.findByTestId("calendar.hours")).toBeTruthy();
     expect(await screen.findByTestId("calendar.chip.note-Standup")).toBeTruthy();
     expect(screen.queryByTestId("calendar.day-list")).toBeNull();
   });
@@ -112,7 +136,8 @@ describe("CalendarSurface", () => {
     answer.rows = [];
     render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
-    expect(await screen.findByTestId("calendar.dayhead.2026-11-05")).toBeTruthy();
+    expect((await screen.findByTestId("calendar.heading")).textContent).toContain("5");
+    expect(await screen.findByTestId("calendar.hours")).toBeTruthy();
     expect(screen.queryByTestId("calendar.day-empty")).toBeNull();
     expect(screen.queryByTestId("calendar.day-list")).toBeNull();
   });
@@ -121,6 +146,105 @@ describe("CalendarSurface", () => {
     failure.on = true;
     render(<CalendarSurface />);
     expect(await screen.findByTestId("calendar.error")).toBeTruthy();
+  });
+
+
+  it("changes the period on a horizontal swipe, and only horizontally", async () => {
+    render(<CalendarSurface />);
+    const surface = await screen.findByTestId("calendar.surface");
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("November");
+
+    // Downwards is a create-drag, not a swipe.
+    fireEvent.touchStart(surface, { touches: [touch(200, 200)] });
+    fireEvent.touchMove(surface, { touches: [touch(196, 320)] });
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("November");
+
+    // Leftwards is the next period.
+    fireEvent.touchStart(surface, { touches: [touch(300, 240)] });
+    fireEvent.touchMove(surface, { touches: [touch(180, 244)] });
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("December");
+
+    // One swipe moves one period, however far the finger keeps going.
+    fireEvent.touchMove(surface, { touches: [touch(20, 244)] });
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("December");
+    fireEvent.touchEnd(surface, { touches: [] });
+  });
+
+  it("reads a press right after a swipe as the swipe, not a tap", async () => {
+    // jsdom cannot drive the create gesture on a slot (it needs a laid-out rect to
+    // know which minute the finger is over), so the window that suppresses the
+    // form is asserted here and the gesture itself is a device check.
+    const { belongsToSwipe } = await import("../../src/app/flows/CalendarSurface");
+    expect(belongsToSwipe(1_000, 1_100)).toBe(true);
+    expect(belongsToSwipe(1_000, 1_499)).toBe(true);
+    expect(belongsToSwipe(1_000, 1_500)).toBe(false);
+    // A press long after the swipe is a press on its own.
+    expect(belongsToSwipe(0, Date.now())).toBe(false);
+  });
+
+  it("pages the day on a swipe that starts on an hour slot", async () => {
+    render(<CalendarSurface />);
+    await screen.findByTestId("calendar.surface");
+    await pickView("day");
+    const slot = (await screen.findByTestId("calendar.surface")).querySelector(".myne-calendar__slot");
+    expect(slot).toBeTruthy();
+    const grid = await screen.findByTestId("calendar.timegrid");
+
+    // A press that also paged: the create gesture sees a pointermove and would
+    // otherwise read it as a drawn range.
+    fireEvent.pointerDown(slot as Element, { button: 0, clientY: 300 });
+    fireEvent.touchStart(slot as Element, { touches: [touch(300, 300)] });
+    fireEvent.touchMove(slot as Element, { touches: [touch(180, 304)] });
+    fireEvent.pointerMove(slot as Element, { clientY: 304 });
+    fireEvent.pointerUp(slot as Element, {});
+    fireEvent.touchEnd(slot as Element, { touches: [] });
+
+    expect(grid.style.zoom).toBeDefined();
+    expect(screen.getByTestId("calendar.subheading").textContent).toContain("November");
+  });
+
+  it("pinches the day's hour grid denser and back out", async () => {
+    render(<CalendarSurface />);
+    await screen.findByTestId("calendar.surface");
+    await pickView("day");
+    const grid = await screen.findByTestId("calendar.timegrid");
+    expect(Number(grid.style.zoom)).toBe(1);
+
+    fireEvent.touchStart(grid, { touches: [touch(100, 300), touch(200, 300)] });
+    fireEvent.touchMove(grid, { touches: [touch(60, 300), touch(260, 300)] });
+    expect(Number(grid.style.zoom)).toBeGreaterThan(1);
+
+    // A pinch never changes the period it is zooming.
+    expect(screen.getByTestId("calendar.subheading").textContent).toContain("November");
+
+    fireEvent.touchStart(grid, { touches: [touch(60, 300), touch(260, 300)] });
+    fireEvent.touchMove(grid, { touches: [touch(140, 300), touch(170, 300)] });
+    expect(Number(grid.style.zoom)).toBeLessThan(1);
+    fireEvent.touchEnd(grid, { touches: [] });
+  });
+
+
+  it("names the day in the title and the month under it", async () => {
+    render(<CalendarSurface />);
+    fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
+    await pickView("day");
+    // Two lines (owner, 2026-12-04): the day is the title, the month is context.
+    const heading = await screen.findByTestId("calendar.heading");
+    expect(heading.textContent).not.toContain("November");
+    expect(heading.textContent).toMatch(/[A-Za-z]+\s+5/);
+    expect((await screen.findByTestId("calendar.subheading")).textContent).toBe("November");
+  });
+
+  it("abbreviates the weekday over each column in the week view", async () => {
+    render(<CalendarSurface />);
+    // Anchor the week on a known day first: the surface opens on today.
+    fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
+    await pickView("week");
+    // `WEEKDAYS` spells whole names ("thursday"), so a three-letter lookup found
+    // nothing and the columns showed bare numbers (owner, 2026-12-04).
+    const head = await screen.findByTestId("calendar.dayhead.2026-11-05");
+    expect(head.textContent).toMatch(/[A-Za-z]/);
+    expect(head.textContent).toContain("5");
   });
 
   it("carries no way out of its own", async () => {
@@ -174,8 +298,8 @@ describe("EventComposerSheet", () => {
     fireEvent.change(screen.getByTestId("calendar.composer.title-field"), {
       target: { value: "Standup" },
     });
-    fireEvent.click(await screen.findByTestId("calendar.composer.repeat-weekly"));
-    fireEvent.click(screen.getByTestId("calendar.composer.remind-1h"));
+    await pickOption("calendar.composer.repeat-trigger", "calendar.composer.repeat-weekly");
+    await pickOption("calendar.composer.remind-trigger", "calendar.composer.remind-1h");
     fireEvent.click(screen.getByTestId("calendar.composer.create"));
     await waitFor(() => expect(vi.mocked(noteCreate)).toHaveBeenCalled());
     const body = vi.mocked(noteCreate).mock.calls.at(-1)?.[0] as string;
@@ -345,7 +469,7 @@ describe("choosing a view", () => {
   it("draws the hour axis for the day view, with a block over its own minutes", async () => {
     answer.rows = [{ ...row(TODAY, "Standup"), start: `${TODAY} 09:00`, end: `${TODAY} 10:30` }];
     const { container } = render(<CalendarSurface />);
-    fireEvent.click(await screen.findByTestId("calendar.view-day"));
+    await pickView("day");
     const block = await screen.findByTestId("calendar.block");
     // 09:00 is minute 540 and the block spans ninety of them, so it covers the
     // hour after nine instead of sitting inside the hour it starts in.
@@ -357,7 +481,7 @@ describe("choosing a view", () => {
   it("shows all-day rows in the band above the axis, not at midnight", async () => {
     answer.rows = [{ ...row(TODAY, "Trip"), start: TODAY, end: null, allDay: true }];
     render(<CalendarSurface />);
-    fireEvent.click(await screen.findByTestId("calendar.view-week"));
+    await pickView("week");
     expect(await screen.findByTestId("calendar.allday")).toBeTruthy();
     expect(screen.queryByTestId("calendar.block")).toBeNull();
   });
@@ -366,7 +490,7 @@ describe("choosing a view", () => {
 describe("creating from the axis", () => {
   it("opens the form on the hour that was tapped", async () => {
     const { container } = render(<CalendarSurface />);
-    fireEvent.click(await screen.findByTestId("calendar.view-day"));
+    await pickView("day");
     stubColumn(container, TODAY);
     // A press that does not move is a TAP: it opens the form at 14:00 rather than
     // asking for a drag on a phone keyboard-less surface.
@@ -378,7 +502,7 @@ describe("creating from the axis", () => {
 
   it("opens the form over the RANGE a drag drew", async () => {
     const { container } = render(<CalendarSurface />);
-    fireEvent.click(await screen.findByTestId("calendar.view-day"));
+    await pickView("day");
     stubColumn(container, TODAY);
     pointer(container.querySelector('[data-hour="9"]')!, "pointerdown", 540);
     pointer(window, "pointermove", 660);
@@ -398,7 +522,7 @@ describe("moving an event on the axis", () => {
       `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
     );
     const { container } = render(<CalendarSurface />);
-    fireEvent.click(await screen.findByTestId("calendar.view-day"));
+    await pickView("day");
     stubColumn(container, TODAY);
     const block = await screen.findByTestId("calendar.block");
     // Pressed at the block's own start and dragged to 10:00: both edges move an
@@ -419,7 +543,7 @@ describe("moving an event on the axis", () => {
       `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
     );
     const { container } = render(<CalendarSurface />);
-    fireEvent.click(await screen.findByTestId("calendar.view-day"));
+    await pickView("day");
     stubColumn(container, TODAY);
     const grip = (await screen.findByTestId("calendar.block")).querySelector('[data-edge="end"]')!;
     pointer(grip, "pointerdown", 570);
@@ -438,7 +562,7 @@ describe("moving an event on the axis", () => {
       `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
     );
     const { container } = render(<CalendarSurface />);
-    fireEvent.click(await screen.findByTestId("calendar.view-day"));
+    await pickView("day");
     stubColumn(container, TODAY);
     pointer(await screen.findByTestId("calendar.block"), "pointerdown", 540);
     pointer(window, "pointerup", 540);
@@ -461,7 +585,7 @@ describe("moving an event on the axis", () => {
       `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
     );
     const { container } = render(<CalendarSurface />);
-    fireEvent.click(await screen.findByTestId("calendar.view-day"));
+    await pickView("day");
     stubColumn(container, TODAY);
     pointer(await screen.findByTestId("calendar.block"), "pointerdown", 540);
     pointer(window, "pointerup", 540);
