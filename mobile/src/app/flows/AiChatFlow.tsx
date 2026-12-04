@@ -86,6 +86,7 @@ import { Button } from "../../components/Button";
 import { MentionText } from "../../components/MentionText";
 import { Icon } from "../../components/Icon";
 import { SCREEN_TOP, ScreenScroll } from "../../components/layout";
+import { Spinner } from "../../components/feedback";
 import { Sheet } from "../../components/misc";
 import { AiReviewFlow, DiffLineView } from "./AiReviewFlow";
 import { AiScopeSheet, type ProviderArm } from "./AiScopeSheet";
@@ -110,6 +111,34 @@ const DEVICE_CHIPS_STYLE: CSSProperties = {
   padding: "var(--space-2) var(--space-3) 0",
   fontSize: "var(--text-xs)",
   color: "var(--fg-2)",
+};
+
+/** The page header: the sidebar door, the title, and the actions. */
+const HEADER: CSSProperties = {
+  flex: "none",
+  display: "flex",
+  alignItems: "center",
+  gap: "var(--space-1)",
+  paddingTop: SCREEN_TOP,
+  paddingInline: "var(--space-3)",
+  paddingBottom: "var(--space-2)",
+};
+
+/** The page title, at the size every destination draws its own. */
+const HEADER_TITLE: CSSProperties = {
+  margin: 0,
+  fontSize: "var(--text-xl)",
+  fontWeight: "var(--weight-bold)",
+  letterSpacing: "-0.02em",
+  color: "var(--fg-display)",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+};
+
+const HEADER_ICON: CSSProperties = {
+  padding: "0 var(--space-2)",
+  height: "var(--m-touch)",
 };
 
 const COMPOSER_BAR: CSSProperties = {
@@ -143,7 +172,13 @@ const INPUT: CSSProperties = {
   background: "var(--bg-2)",
   color: "var(--fg-1)",
   fontFamily: "var(--font-sans)",
-  fontSize: "var(--text-base)",
+  // **16, never `--text-base`.** An inline style outranks the stylesheet's
+  // `max(16px, 1em)` floor, so at 14 this field was the one place typing zoomed
+  // the page and left it magnified (owner, 2026-12-04).
+  // **16, never `--text-base`.** An inline style outranks the stylesheet's
+  // `max(16px, 1em)` floor, so at 14 this field was the one place typing zoomed
+  // the page and left it magnified (owner, 2026-12-04).
+  fontSize: "var(--text-md)",
   lineHeight: "var(--leading-normal)",
 };
 
@@ -221,22 +256,6 @@ const COST: CSSProperties = {
 
 // Slim icon toolbar above the composer: history, memory, new chat. It used
 // to be a text-button row at the top of the screen, far from where it acts.
-const TOOLBAR: CSSProperties = {
-  flex: "none",
-  display: "flex",
-  alignItems: "center",
-  gap: "var(--space-1)",
-  padding: "var(--space-1) var(--space-3)",
-  borderTop: "1px solid var(--line-1)",
-  background: "var(--bg-1)",
-};
-
-/** One toolbar icon button: ghost, content-sized, 44px tall. */
-const TOOLBAR_BUTTON_STYLE: CSSProperties = {
-  padding: "0 var(--space-2)",
-  height: 44,
-};
-
 // Chat bubbles, the desktop language: user right on bg-2, assistant left on
 // paper-2. Plain full-width paragraphs made who-said-what hard to scan.
 const BUBBLE_BASE: CSSProperties = {
@@ -335,6 +354,13 @@ export function AiChatFlow({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [openTurns, setOpenTurns] = useState<ChatTurnJson[]>([]);
   const [sheetOpen, setSheetOpen] = useState(false);
+  /** The gap before the run, while `send()` awaits its probe. It is also what
+   *  refuses a double tap. */
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  /** The run whose answer is already a transcript turn: rendering both said it
+   *  twice. */
+  const [persistedRunId, setPersistedRunId] = useState<string | null>(null);
   const [memorySheetOpen, setMemorySheetOpen] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   // Persist health (myne-md/myne#675 review): a failed flush keeps the write
@@ -559,6 +585,9 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
    *  state writes, not deltas, so the display update and the staged payload
    *  are built from the same array. */
   async function persistPair(pair: [ChatTurnJson, ChatTurnJson]): Promise<void> {
+    // The live bubbles stand down as the transcript takes over; see
+    // `persistedRunId`.
+    setPersistedRunId(getAgent().view?.runId ?? null);
     const next = [...openTurns, ...pair];
     setOpenTurns(next);
     stageTranscript(activeId, next);
@@ -622,6 +651,13 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
 
   const send = useCallback(async () => {
     const task = draft.trim();
+    if (task.length === 0 || agent.running || grant === null || readingDevice) return;
+    // The ref, not the state: a second tap lands before a re-render, so the
+    // state alone would let both calls through.
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
     if (task.length === 0 || agent.running || grant === null || readingDevice) return;
     const verdict = await ensureCapability();
     // **The draft is cleared AFTER the gate, not before.** The refusal is
@@ -724,6 +760,10 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
       ]);
       setAsked(null);
     }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   }, [draft, agent.running, grant, t, ensureCapability, openTurns, activeId, readingDevice, deviceDocs]);
 
   const stop = useCallback(() => {
@@ -738,7 +778,10 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
   // the answer to a question. Gated on the run having finished so a summary
   // from a previous message is not shown under the next one still running.
   const answered = agent.end !== null && !agent.running;
-  const summary = answered ? agent.proposal.summary.trim() : "";
+  /** Whether the LIVE run's answer still belongs on screen, or the transcript
+   *  holds it already. */
+  const liveAnswer = agent.view === null || agent.view.runId !== persistedRunId;
+  const summary = answered && liveAnswer ? agent.proposal.summary.trim() : "";
 
   // A run with something to review. `awaitingScope` is deliberately excluded:
   // a run that stopped to ask has not finished making its proposal, and opening
@@ -767,6 +810,48 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
 
   return (
     <>
+      {/* The page title, and the way into the conversations (owner, 2026-12-04). */}
+      <div style={HEADER}>
+        <Button
+          variant="ghost"
+          full={false}
+          data-testid="ai.sidebar-open"
+          aria-label={t("agent.sidebarLabel")}
+          aria-haspopup="dialog"
+          aria-expanded={sheetOpen}
+          onClick={() => setSheetOpen(true)}
+          style={HEADER_ICON}
+        >
+          <Icon name="menu" size={22} />
+        </Button>
+        <h1 style={HEADER_TITLE} data-testid="ai.title">
+          {t("agent.title")}
+        </h1>
+        <span style={{ flex: "1 1 auto" }} />
+        <Button
+          variant="ghost"
+          full={false}
+          data-testid="ai.memory-button"
+          aria-label={t("editor.chrome.rightPanel.aiChat.memory")}
+          onClick={() => setMemorySheetOpen(true)}
+          style={HEADER_ICON}
+        >
+          <Icon name="bookmark" size={22} />
+        </Button>
+        {undoRunId !== null && !undoHosted ? (
+          <Button
+            variant="ghost"
+            full={false}
+            data-testid="ai.revert-fallback"
+            aria-label={t("editor.chrome.rightPanel.aiChat.revertRun")}
+            onClick={() => setRevertConfirmRunId(undoRunId)}
+            style={HEADER_ICON}
+          >
+            <Icon name="rotate-ccw" size={22} />
+          </Button>
+        ) : null}
+      </div>
+
       <ScreenScroll>
         <div
           data-testid="ai.chat"
@@ -1027,71 +1112,6 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
         </p>
       )}
 
-      {/* History / memory / new chat, where they act: directly above the
-          composer rather than a screen away at the top. Slim icon row, the
-          labels kept as accessible names. */}
-      <div style={TOOLBAR}>
-        <Button
-          variant="ghost"
-          full={false}
-          data-testid="ai.history-button"
-          aria-label={t("editor.chrome.rightPanel.aiChat.historyTitle")}
-          onClick={() => setSheetOpen(true)}
-          style={TOOLBAR_BUTTON_STYLE}
-        >
-          <Icon name="clock" size={22} />
-        </Button>
-        {/* The memory entry point (myne-md/myne#697): the desktop popover
-            has no phone posture, so it opens the memory sheet instead. */}
-        <Button
-          variant="ghost"
-          full={false}
-          data-testid="ai.memory-button"
-          aria-label={t("editor.chrome.rightPanel.aiChat.memory")}
-          onClick={() => setMemorySheetOpen(true)}
-          style={TOOLBAR_BUTTON_STYLE}
-        >
-          <Icon name="bookmark" size={22} />
-        </Button>
-        {openTurns.length > 0 || activeId !== null || asked !== null ? (
-          <Button
-            variant="ghost"
-            full={false}
-            data-testid="ai.new-chat"
-            aria-label={t("editor.chrome.rightPanel.aiChat.newChat")}
-            onClick={() => {
-              // Desktop's New chat stops host-side before forgetting: an
-              // abandoned run settles later and repopulates the transcript
-              // of a conversation the user just left.
-              stop();
-              clearAgent();
-              setAsked(null);
-              setActiveId(null);
-              setOpenTurns([]);
-            }}
-            style={TOOLBAR_BUTTON_STYLE}
-          >
-            <Icon name="plus" size={22} />
-          </Button>
-        ) : null}
-        {/* The fallback revert offer (myne-md/myne#741). Shown only when the
-            host holds an undoable record that no open turn can host, which is
-            New chat and a switched conversation; the turn icon is the primary
-            surface. Without it the record's offer is live but unreachable. */}
-        {undoRunId !== null && !undoHosted ? (
-          <Button
-            variant="ghost"
-            full={false}
-            data-testid="ai.revert-fallback"
-            aria-label={t("editor.chrome.rightPanel.aiChat.revertRun")}
-            onClick={() => setRevertConfirmRunId(undoRunId)}
-            style={TOOLBAR_BUTTON_STYLE}
-          >
-            <Icon name="rotate-ccw" size={22} />
-          </Button>
-        ) : null}
-      </div>
-
       {deviceDocs.length > 0 || readingDevice || deviceError !== null ? (
         <div data-testid="ai.composer-device-attachments" style={DEVICE_CHIPS_STYLE}>
           {deviceDocs.map((doc) => (
@@ -1169,14 +1189,24 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
             {t("agent.progress.cancel")}
           </Button>
         ) : (
+          // The tap has a state of its own: Sending with a spinner, and the
+          // same flag refuses the second tap of a double press.
           <Button
             data-testid="ai.composer-send"
             full={false}
-            disabled={draft.trim().length === 0 || grant === null || probing || refused || readingDevice}
+            disabled={submitting || draft.trim().length === 0 || grant === null || probing || refused || readingDevice}
+            aria-busy={submitting}
             onClick={() => void send()}
-            style={{ flex: "none" }}
+            style={{ flex: "none", gap: "var(--space-2)" }}
           >
-            {t("editor.chrome.rightPanel.aiChat.send")}
+            {submitting ? (
+              <>
+                <Spinner size={16} />
+                {t("agent.composer.sending")}
+              </>
+            ) : (
+              t("editor.chrome.rightPanel.aiChat.send")
+            )}
           </Button>
         )}
       </div>
@@ -1242,6 +1272,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
       )}
       {sheetOpen ? (
         <AiHistorySheet
+          variant="sidebar"
           activeId={activeId}
           onOpen={(id) => {
             void chatsRead(id)
