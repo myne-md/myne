@@ -176,9 +176,14 @@ const rowBaseStyle: CSSProperties = {
 /** Compact override applied when the timestamp subtitle is hidden
  *  (sidebar-note-timestamps OFF): a single-line title needs far less vertical
  *  room than the title+subtitle stack, so the row tightens to roughly the
- *  FolderRow height (30px) instead of dwelling at the two-line `minHeight`. */
+ *  FolderRow height (30px) instead of dwelling at the two-line `minHeight`.
+ *
+ *  **Block padding 3, not 4** (myne-md/myne#127): the content box is then
+ *  exactly `--target-min`, which is what the hover star needs to fit. At 4 it
+ *  was 22, the 24px star stretched it, and the row went 30 to 32 on hover while
+ *  every row below the pointer moved with it. `estimatedRowHeight` stays 30. */
 const rowCompactStyle: CSSProperties = {
-  padding: "4px 14px",
+  padding: "3px 14px",
   minHeight: 30,
 };
 

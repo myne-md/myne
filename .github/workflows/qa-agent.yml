@@ -79,6 +79,12 @@ jobs:
           echo "walking: desktop-linux=$DESKTOP android=$ANDROID" >> "$GITHUB_STEP_SUMMARY"
       - name: Resolver and sandbox tests
         run: node --test qa/agent/*.test.mjs
+      # The Android accessibility check is a pure function over a uiautomator
+      # tree, and its IME-occlusion rule is the regression evidence for a control
+      # left under the open keyboard. Its fixtures are stdlib unittest and need
+      # no emulator and no Pillow, so they run here rather than in the walk.
+      - name: Harness tests
+        run: python3 -m unittest discover -s qa/harness/android -p '*_test.py'
       - name: Validate the curated refs against the roster
         run: |
           if [ "${{ steps.select.outputs.desktop }}" = "true" ]; then
