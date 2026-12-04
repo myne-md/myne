@@ -4,8 +4,9 @@
 //
 // # The failure this prevents
 //
-// Fourteen invocations across `.woodpecker/main.yml`, `.woodpecker/e2e.yml` and
-// `scripts/ci-e2e-lane.sh` ran `/cache/bin/sccache` and `/cache/bin/cargo-nextest`
+// Fourteen invocations across the CI workflows and `scripts/ci-e2e-lane.sh`
+// (they lived in `.woodpecker/main.yml` and `.woodpecker/e2e.yml` before the
+// public tree moved to GitHub Actions) ran `/cache/bin/sccache` and `/cache/bin/cargo-nextest`
 // straight off a host-provided mount that no line in this repository provisions,
 // pins or checksums. Every push compiled through a compiler wrapper of unknown
 // version, chosen by whatever `/srv/wp-cache` on the CI box happened to hold, and
@@ -35,12 +36,24 @@
 // Deliberately narrow in the same way as `check-playwright-image.mjs`: every
 // failure names the file, the step and the tool, and an input it could not read is
 // a failure rather than a pass.
+//
+// # Where it reads now
+//
+// The corpus is every `.github/workflows/*.yml` file (through
+// `lib/ci-workflows.mjs`, so a workflow file that arrives is scanned rather than
+// skipped) plus `scripts/ci-e2e-lane.sh`. It used to be the two Woodpecker
+// workflow files, which commit 4633890e6 removed from the public tree when the
+// public lane became GitHub Actions. Rule 3 above therefore counts a tool NAMED as
+// an argument of the provisioner call as well as one executed by path: the pin
+// whose executing steps left with those files (`cargo-nextest`) is still
+// provisioned and hash-verified by a live file, and "nothing in this repository
+// acts on it" is the fact that rule is about.
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readWoodpeckerConfigs } from "./lib/woodpecker-configs.mjs";
+import { readCiWorkflows } from "./lib/ci-workflows.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const PROVISIONER = "scripts/ci-pinned-tools.sh";
@@ -161,6 +174,30 @@ export function audit({ provisionerText, files }) {
   let sawReference = false;
 
   for (const { rel, text, isLaneScript } of files) {
+    // The E2E lane script provisions and then uses the tools itself, in one
+    // process, from `TOOLS_DIR` on PATH — so a tool it NAMES as an argument of
+    // the provisioner call is one it acts on, and rule 3 below counts it.
+    //
+    // This exists because of a change in this repository's lane rather than as a
+    // loosening: `cargo-nextest`'s executing steps lived in `.woodpecker/main.yml`,
+    // and when commit 4633890e6 removed the Woodpecker configs from the public
+    // tree the pin kept a live consumer (`ci-e2e-lane.sh` still provisions and
+    // hash-verifies it) while losing its `TOOLS_DIR/cargo-nextest` execution line.
+    // The pin cannot simply be deleted: the private mirror lane runs the same
+    // provisioner, and dropping the pin would leave its `cargo-nextest` steps
+    // executing an unverified binary — the exact defect myne-md/myne#758 closed.
+    // So the call site that provisions it is what keeps it justified, and it is
+    // named here rather than left implied.
+    //
+    // Scoped to the lane script on purpose: a WORKFLOW step that provisions a tool
+    // and never executes it is still a failure, which is what the
+    // `names a pin nothing references` case injects.
+    if (isLaneScript) {
+      for (const m of text.matchAll(/ci-pinned-tools\.sh"?((?:[ \t]+[a-z][a-z0-9-]*)+)/g)) {
+        for (const tool of m[1].trim().split(/[ \t]+/)) used.add(tool);
+      }
+    }
+
     const steps = isLaneScript
       ? [{ name: rel, text }]
       : splitSteps(text).filter((s) => /\/cache\/(?:tools\/)?bin\//.test(s.text));
@@ -215,9 +252,9 @@ export function audit({ provisionerText, files }) {
   for (const tool of pins.keys()) {
     if (!used.has(tool)) {
       fail(
-        `${PROVISIONER} pins \`${tool}\` but no workflow file or the E2E lane script references ` +
-          `\`/cache/bin/${tool}\`. Remove the pin, or the entry reads as coverage for a binary ` +
-          "nothing runs.",
+        `${PROVISIONER} pins \`${tool}\` but no workflow file provisions or executes it, and ` +
+          `the E2E lane script does not name it either. Remove the pin, or the entry reads as ` +
+          "coverage for a binary nothing runs.",
       );
     }
   }
@@ -235,7 +272,7 @@ function main() {
   }
 
   const files = [
-    ...readWoodpeckerConfigs(ROOT).map((f) => ({ ...f, isLaneScript: false })),
+    ...readCiWorkflows(ROOT).map((f) => ({ ...f, isLaneScript: false })),
     {
       rel: LANE_SCRIPT,
       text: readFileSync(join(ROOT, LANE_SCRIPT), "utf8"),

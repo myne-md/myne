@@ -28,16 +28,24 @@
 #                      #[test]); only the hook's TEXTUAL sentinel-block sync is
 #                      hook-exclusive, and that low-stakes formatting check is
 #                      not worth porting the generator+diff into a CI image.
-#   - protected-branch -> a pre-PUSH hook, and the one entry on this list with no
-#                      remote gate available AT ALL, by construction. The gate
-#                      would be server-side branch protection, and the org's plan
-#                      does not offer it for private repos (403 from both the
-#                      branch-protection and the rulesets API on every repo); a CI
-#                      check cannot stand in, because CI runs after the push has
-#                      already landed. Recorded here rather than ported.
+#   - protected-branch -> NO LONGER A HOOK IN THIS REPOSITORY. `lefthook.yml`'s
+#                      pre-push block was removed in 56e7d2eff ("now that
+#                      server-side protection exists"), and that reason does not
+#                      hold: the org is on the GitHub free plan, where both the
+#                      branch-protection and the rulesets API answer 403 on every
+#                      private repo, so there was nothing server-side to replace
+#                      it. A CI check cannot stand in either, because CI runs after
+#                      the push has landed. The gap is stated rather than implied:
+#                      a direct push to `develop` is stopped by review alone today,
+#                      and `scripts/lib/branch-rulesets.mjs` holds the definitions
+#                      that close it the day a repo goes public or the plan changes.
+#                      `tests/scripts/protectedBranchGuard.test.ts` was retired with
+#                      the block: it skipped in every public checkout (the manifest
+#                      it read is untracked) and would have gone red 29 times with
+#                      nothing left to assert.
 #
-#                      It is also the only hook in this repo hand-copied into ten
-#                      OTHER repos, with nothing holding the copies identical.
+#                      The hook IS still hand-copied into ten OTHER repos, with
+#                      nothing holding those copies identical.
 #                      That is deliberate and not a factoring waiting to happen:
 #                      they are separate git repos, `scripts/` ships only in this
 #                      one, and a comparison script here could inspect only the

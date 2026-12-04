@@ -36,7 +36,7 @@ web/
     ├── screens/        build-time substitutes for the screens web deliberately omits
     ├── components/     web-only surfaces (sync, backup, settings, device pairing)
     ├── hooks/          web-only hooks
-    └── *.ts(x)         environment gate, quota precheck, single-tab vault lock
+    └── *.ts(x)         environment gate, single-tab vault lock
 ```
 
 ## Commands

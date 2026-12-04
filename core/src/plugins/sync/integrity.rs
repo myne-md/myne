@@ -3,21 +3,28 @@
 //!
 //! Decides when the engine must raise the hard, honest integrity alert
 //! (`SYNC_INTEGRITY_ALERT`, `src/lib/load-bearing-copy.ts`) — never silently
-//! accepting a rollback / non-extending head. Two inputs:
+//! accepting a rollback / non-extending head, from one input:
 //!
 //! - a pull-path failure ([`PullError`]): a rejected rollback, a MAC/structural
 //!   head-verify failure, or a head_id inconsistency are integrity events; a
 //!   transient (network / 401 / 429 / cursor-expired / bad-response) is NOT — it
 //!   is an availability/recoverable condition, not server misbehaviour.
-//! - a cross-read convergence verdict ([`ConvergenceVerdict`]): a `Fork` (heads
-//!   that never re-converge) raises the advisory; `Concurrency`/`Converging` do not.
+//!
+//! The convergence-verdict half this module used to carry is gone with the
+//! classifier that fed it (myne-md/myne audit, section 8.1 item 1): a VV-log
+//! `Fork` classifier existed, nothing in the engine ever called it, and a
+//! `verdict_raises_integrity_alert` with no producer could only be tested, never
+//! reached. The §6 out-of-band advisory that IS shipped is the SYNC-40 device
+//! eye-compare over `head_fingerprint` (`useHeadFingerprintCompare`), which needs
+//! no verdict from this module. If a convergence detector lands later it belongs
+//! beside the cycle that records `vv_log`, and this doc is where the decision
+//! will be visible.
 //!
 //! The copy honesty (it says "possible", never claims general tamper-detection)
 //! is pinned in `load-bearing-copy.ts`; this module only decides *whether* to show
 //! it, so the engine has one place that maps signals → the alert.
 
 use super::engine::PullError;
-use super::fork_audit::ConvergenceVerdict;
 
 /// `true` when a pull failure is an integrity event (rollback / forged or
 /// malformed head), as opposed to a transient/availability error.
@@ -33,11 +40,6 @@ pub fn pull_error_is_integrity_failure(e: &PullError) -> bool {
             // reaches this function, because the cycle retries with the refreshed halves first.
             | PullError::HeadSignerUnknown
     )
-}
-
-/// `true` when a convergence verdict warrants the integrity advisory (a fork).
-pub fn verdict_raises_integrity_alert(v: ConvergenceVerdict) -> bool {
-    matches!(v, ConvergenceVerdict::Fork)
 }
 
 #[cfg(test)]
@@ -71,16 +73,5 @@ mod tests {
         ] {
             assert!(!pull_error_is_integrity_failure(&e), "{e:?} must not alarm");
         }
-    }
-
-    #[test]
-    fn only_fork_raises_the_advisory() {
-        assert!(verdict_raises_integrity_alert(ConvergenceVerdict::Fork));
-        assert!(!verdict_raises_integrity_alert(
-            ConvergenceVerdict::Concurrency
-        ));
-        assert!(!verdict_raises_integrity_alert(
-            ConvergenceVerdict::Converging
-        ));
     }
 }

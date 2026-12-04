@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
+use crate::aead::{
+    aad_prefs_blob, aead_seal_ctx, AEAD_KEY_LEN, AEAD_NONCE_LEN, CTX_COMMITMENT_TAG_LEN,
+};
 use crate::subkey::{derive_subkey, SubkeyRole};
 use crate::test_vector_fmt::{hex_lower, json_escape};
+use zeroize::Zeroizing;
 
 // Fixed root_key + account_number_hash so KAT-style tests are
 // deterministic. Real-world callers source these from `getrandom`

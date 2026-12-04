@@ -1891,6 +1891,29 @@ function checkProjection(roster, target = PROJECTION) {
 }
 
 /**
+ * Whether `--check` has a projection to hold, given what is on disk.
+ *
+ * The projection lives at `docs/dev/twin-inventory.md`, and `docs/dev/` is a
+ * PRIVATE tree: a public checkout has `docs/` without it. Two wrong answers were
+ * available and both were live at once. Comparing an absent file against the
+ * generated body fails every public run on a file no reader can see, so the
+ * obvious wiring (add `--check` to CI) would have been red forever; and the
+ * wiring that was actually shipped ran CI WITHOUT `--check`, so the projection
+ * was gated by nothing and the pre-commit hook was the only reader.
+ *
+ * So absence SKIPS with a line a reader cannot mistake for a pass, and presence
+ * gates. `injected` is the `--roots` test seam, whose target is a scratch tree
+ * the test populates itself: there, an absent projection is a real absence and
+ * the old comparison (which then fails) is the honest answer.
+ *
+ * Exported so a unit test can pin the decision without a private checkout.
+ */
+export function projectionCheckVerdict({ present, injected }) {
+  if (present) return "check";
+  return injected ? "check" : "skip";
+}
+
+/**
  * `<seam module name>` for each `src/platform/*.ts` that is a bare re-export of
  * exactly one `@tauri-apps/*` specifier, in both directions.
  *
@@ -2404,7 +2427,19 @@ function main() {
   // `--check` is the other way round: comparing against a roster already known
   // to be wrong would report staleness that is a symptom of the real failure.
   if (process.argv.includes("--check")) {
-    checkProjection(roster, injected ? join(deskDir, "projection.md") : PROJECTION);
+    const target = injected ? join(deskDir, "projection.md") : PROJECTION;
+    const present = existsSync(at(target));
+    const verdict = projectionCheckVerdict({ present, injected });
+    if (verdict === "skip") {
+      // Loud on purpose. `ci-guards.sh` now passes `--check`, and a silent ok
+      // here would read as "the projection matches" in the one checkout where
+      // there is no projection to match.
+      console.log(
+        `twin-inventory: --check SKIPPED (projection absent; private tree) — ${target} is not in this checkout, so the generated document was not compared. The roster half above still ran.`,
+      );
+    } else {
+      checkProjection(roster, target);
+    }
   }
 
   const by = (k) => roster.filter((e) => e.verdict === k).length;

@@ -74,6 +74,7 @@ pub mod error;
 pub mod graph_layout_blob;
 pub mod hex;
 pub mod home_layout;
+pub(crate) mod json_tree;
 pub mod kdf;
 pub mod manifest;
 pub mod member_names_blob;

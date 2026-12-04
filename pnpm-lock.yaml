@@ -371,12 +371,6 @@ importers:
       '@tauri-apps/plugin-deep-link':
         specifier: 2.4.9
         version: 2.4.9
-      '@tauri-apps/plugin-dialog':
-        specifier: ^2.7.1
-        version: 2.7.1
-      '@tauri-apps/plugin-fs':
-        specifier: ^2.5.1
-        version: 2.5.1
       d3-force:
         specifier: 3.0.0
         version: 3.0.0

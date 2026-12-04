@@ -103,7 +103,6 @@ const CLOCK_BANNED = [
 /** Files that still call a std clock directly, each naming the task that removes it. */
 const CLOCK_ALLOWED = new Map([
   ["core/src/host.rs", "IS the seam — the one legitimate place a std clock is read"],
-  ["core/src/plugins/attachments/commands.rs", "task 18/44 (attachments)"],
   ["core/src/plugins/notes/commands.rs", "task 13 (notes)"],
   ["core/src/plugins/sync/commands.rs", "tasks 84-86 (sync); the sleep is inside `#[cfg(test)] mod tests`"],
   // Un-gated in `mod.rs` by task 84 so the browser shares the SCHEDULER, but the

@@ -148,6 +148,14 @@ pub fn run() {
         // capability entry). On iOS/desktop this registers a no-op; the iOS
         // half lives in `screen_guard` (see the `.setup()` init below).
         .plugin(tauri_plugin_screen_guard::init())
+        // myne-md/myne#123 (H1): the Android IME inset bridge. Under edge-to-edge
+        // the window is not resized for the on-screen keyboard, so the WebView keeps
+        // the full screen height and the bottom chrome is laid out under the keys
+        // (measured: Undo at y 2283-2399 on a 2400 px screen, keyboard from 1490).
+        // In-repo Kotlin plugin; Rust-only surface — it emits the app-global
+        // `ime-inset` event on change and exposes no WebView command. On iOS/desktop
+        // this registers a no-op (WKWebView shrinks `visualViewport` itself).
+        .plugin(tauri_plugin_ime_inset::init())
         // myne-md/myne#938 task 9: the Android Keystore bridge for the DEVICE
         // SIGNING key (`decisions/protocol/0733` decision 4, rung 2 on Android). Same
         // shape as the screen-guard bridge: an in-repo Kotlin plugin, Rust-only
