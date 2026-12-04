@@ -21,16 +21,16 @@ multiplies model cost without multiplying the evidence a pre-walk is worth.
 | `android` | API 34 `google_apis` x86_64 emulator, Pixel 7 profile, `en-US`, gesture navigation, animations on |
 
 One locale each, chosen for the property the roster asks about most: German
-compound words on the desktop (the recovery-kit sheet item), the stock English
-keyboard on Android.
+compound words on the desktop (the identity phrase step and the settings
+disclosure row), the stock English keyboard on Android.
 
 ## The roster slice
 
-`qa/agent-scope.json` holds the curated refs, in walk order, with the SHA-256 of
-each item's `see` text. `qa/agent/plan.mjs` resolves them against
-`scripts/manual-test-roster.mjs` and refuses a ref whose instruction text changed:
-an agent must not walk text the roster no longer says. Re-pinning a changed item
-is a deliberate edit in the diff.
+Nine items for `desktop-linux` and thirteen for `android`, in walk order.
+`qa/agent-scope.json` holds the curated refs and the SHA-256 of each item's `see`
+text. `qa/agent/plan.mjs` resolves them against `scripts/manual-test-roster.mjs`
+and refuses a ref whose instruction text changed: an agent must not walk text the
+roster no longer says. Re-pinning a changed item is a deliberate edit in the diff.
 
 Editing the roster item text does not silently change what the agent reads. It
 fails `node qa/agent/plan.mjs --client <client> --check`, which the `plan` job
@@ -50,8 +50,9 @@ The run needs one repository secret, `OPENCODE_API_KEY`: an opencode Go key, the
 same one the PR reviewer uses. Without it the agent job fails at the first model
 call, with the reason in `opencode-stderr.log`.
 
-Jobs: `plan` (validates the refs) → `build-desktop` and/or `build-android` →
-`agent-desktop` and/or `agent-android` → `report`.
+Jobs: `plan` (validates the refs and runs the lane's own tests) →
+`build-desktop` and/or `build-android` → `agent-desktop` and/or `agent-android` →
+`report`.
 
 ## How to read the report
 
@@ -65,16 +66,32 @@ One table per client, one row per assigned item:
 | `pass` | The agent saw the item's stated pass condition hold. |
 | `fail` | The agent saw it not hold, and cited at least one screenshot. |
 | `blocked` | It could not reach the state after four different attempts. This is a normal outcome: it marks where the human's walk starts. |
+| `stale` | The item's premise is not what the product does now, so there was nothing to walk. The agent names the roster line and what the product does instead. This is a roster defect, not a product one, and it needs no screenshot. |
 | `not_run` | No result file. Nobody looked, so it is not a pass. |
 | `invalid` | A result file that fails a check: the ref is not the assigned one, the status is not in the enum, the evidence is not screenshot numbers, or a cited screenshot is not on disk. Not counted as a pass. |
 
 The **exit code** is 1 when a non-advisory item is `fail`, `not_run` or
 `invalid`, and 0 otherwise. Advisory items (the `core` items, which the human
 gate treats as blocking) are reported and never gate this lane; `blocked` never
-gates it either.
+gates it either, and `stale` does not: a walk whose only non-pass rows are stale
+has reported the roster's own drift rather than a ship gate that failed.
 
 Screenshots are in the run artifacts, numbered in the order they were taken; an
-item's `evidence` lists the numbers it relies on.
+item's `evidence` lists the numbers it relies on. A walk spends at most **six
+screenshots on any one item**, and `max(120, items x 6)` in total: the 2026-12-03
+pilot shared one pool of 70 across 17 items, four items spent a dozen each on one
+screen, and the walk never reached its last item. The per-item cap is what stops
+one stubborn item from spending the run.
+
+## The crash and accessibility output
+
+On Android, `qa/harness/android/screen.py` prints three logcat buffers since the
+previous screenshot: the crash buffer, the error tags, and `RustStdoutStderr`. The
+line that names a panic sits at the HEAD of that evidence, so the command prints
+the first 8 and last 15 lines with a counted gap between them, and clears the
+buffers afterwards. It also prints the accessibility check when a screen fails
+one: a control with no name, a touch target under 48 dp, or a control laid out
+wholly below the open keyboard, which cannot be seen or tapped on the phone.
 
 ## The safety contract
 
@@ -117,10 +134,10 @@ stays off cloud device farms.
 | `qa/agent/plan.mjs` | Resolves the refs against the roster. `--check` is the gate the `plan` job runs. |
 | `qa/agent/run.mjs` | Launches the app, spawns `opencode run`, collects the result files. |
 | `qa/agent/report.mjs` | Builds `summary.json` and `summary.md`; sets the exit code. |
-| `qa/agent/prompt.md` | The walker prompt, with `{{CLIENT}}`, `{{PLATFORM}}`, `{{ASSIGNMENT}}` and `{{FIXTURE}}`. |
+| `qa/agent/prompt.md` | The walker prompt, with `{{CLIENT}}`, `{{PLATFORM}}`, `{{ASSIGNMENT}}`, `{{FIXTURE}}` and `{{SCREENSHOT_BUDGET}}`. |
 | `qa/agent/desktop-entry.sh`, `qa/agent/android-entry.sh` | What the two agent jobs run once the display or the emulator is up. |
 | `qa/patches/test-only-no-screen-guard.patch` | Test-only; applied by `build-android` only. |
-| `qa/harness/` | The screenshot and typing drivers, vendored. |
+| `qa/harness/` | The screenshot and typing drivers, vendored, plus the a11y fixtures. |
 | `qa/results/` | Run output. Gitignored; uploaded as an artifact. |
 
 ## The vendored harness
@@ -132,9 +149,10 @@ at commit `92403feb364cb3a5e6bf6c747bbb210d9394daea`, MIT, licence in
 
 | Upstream | Here | Change |
 |---|---|---|
-| `scripts/android/screen.py` | `qa/harness/android/screen.py` | `sys.path` insert points at the script's own directory; usage path |
+| `scripts/android/screen.py` | `qa/harness/android/screen.py` | `sys.path` insert points at the script's own directory; usage path; the crash block prints the buffer's head and tail and reads `RustStdoutStderr` |
 | `scripts/android/type.py` | `qa/harness/android/type.py` | usage path |
-| `scripts/a11y.py`, `scripts/color_filter.py` | `qa/harness/android/` | none (both sit beside `screen.py`) |
+| `scripts/a11y.py` | `qa/harness/android/a11y.py` | adds the Android IME-occlusion check and its `a11y_test.py` |
+| `scripts/color_filter.py` | `qa/harness/android/color_filter.py` | none (sits beside `screen.py`) |
 | `scripts/desktop/screen.py` | `qa/harness/desktop/screen.py` | usage path and the `results/<persona>` wording |
 | `scripts/desktop/type.py` | `qa/harness/desktop/type.py` | usage path |
 | `patches/myne-no-screen-guard.patch` | `qa/patches/test-only-no-screen-guard.patch` | renamed only |

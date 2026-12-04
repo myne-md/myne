@@ -54,15 +54,28 @@ pnpm install
 pnpm tauri dev     # the full app (spawns Vite + the Rust core)
 pnpm test          # Vitest (unit + component specs)
 pnpm build         # typecheck + production bundle
-cargo nextest run --workspace   # the Rust gate pre-push runs (brew install cargo-nextest)
+cargo nextest run --workspace   # the Rust suite; CI owns it, run it by hand for a risky change
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-`lefthook install` once per clone activates the git hooks. They are not decoration: the
-`pre-commit` set is the fast half of the rule set (formatting, the platform seam, the token and
-primitive ratchets, the i18n catalogues), and `pre-push` runs the full local battery. CI runs the
-same checks plus the lanes that need a container. [`scripts/repo-guards.md`](scripts/repo-guards.md)
+`lefthook install` once per clone activates the git hooks. `pre-commit` is the instant staged
+check only: rustfmt, whitespace, the EOF newline, the secret scan, the SPDX header and the mobile
+16px focus floor (staged `mobile/src` changes). The rule
+set runs in CI, in the required `guards`, `web` and `rust` checks; `pre-push` runs only the frozen
+Damm-32 table check. Guards that need a private docs tree or a companion checkout run by hand with
+`lefthook run local-guards`. [`scripts/repo-guards.md`](scripts/repo-guards.md)
 says what each one blocks and, more usefully, what it catches that no compiler would.
+
+## Who decides
+
+Myne is maintained by Ömer Duran ([@omerdduran](https://github.com/omerdduran)) and
+Furkan Ünsalan ([@furkanunsalan](https://github.com/furkanunsalan)).
+
+An ordinary change merges with one maintainer approval and a green CI run. A
+load-bearing change starts as an issue and needs both maintainers' approval before
+merge. Load-bearing means the protocol, the on-disk format, cryptography, sync
+semantics, the threat model, licensing, release or signing tooling, or anything
+that changes a security claim. A maintainer does not approve their own pull request.
 
 ## Writing the pull request
 

@@ -1,27 +1,24 @@
 #!/usr/bin/env bash
-# CI backstop for pre-commit checks that otherwise live ONLY in the lefthook
-# pre-commit set (lefthook.yml) and are therefore bypassable with --no-verify /
-# LEFTHOOK=0 / a clone that never ran `lefthook install`. AGENTS.md's model is
-# "hooks are the local net, CI is the remote gate" — but these had no remote
-# gate at all. This script provides it. It needs THREE tools, and the list is
-# not incidental: `git` (candidate set), `file` (the binary sniff that skips
-# vendored blobs in the EOF-newline scan), and `node` — the SPDX half is
+# CI backstop for the cheap tree checks that otherwise have no remote gate:
+# SPDX headers, EOF newlines, trailing whitespace and the single workspace
+# Cargo.lock. The first three also run in lefthook's pre-commit hook, where
+# --no-verify / LEFTHOOK=0 / a clone that never ran `lefthook install` can skip
+# them; the Cargo.lock singleton moved here when the local hook was slimmed.
+# AGENTS.md's model is "hooks are the local net, CI is the remote gate" — these
+# now have both. It needs THREE tools, and the list is not incidental: `git`
+# (candidate set), `file` (the binary sniff that skips vendored blobs in the
+# EOF-newline scan), and `node` — the SPDX half is
 # `scripts/check-spdx-headers.mjs`, one file shared with the pre-commit hook,
 # NOT the shell loop it used to be. The CI step installs all three.
 #
 # Deliberately NOT covered here:
-#   - i18n-catalog  -> checked in the `pnpm-build` CI step (needs node).
-#   - platform-seam -> checked in the `pnpm-build` CI step (needs node), same
-#                      reason as i18n-catalog. It IS remotely gated; it is just
-#                      gated there rather than here.
-#   - core-task-seam -> same: `pnpm-build` CI step, needs node.
-#   - web-command-coverage -> same: `pnpm-build` CI step, needs node.
-#   - core-io-seam  -> same: `pnpm-build` CI step, needs node.
-#   - web-capabilities -> same: `pnpm-build` CI step, needs node.
-#   - clippy-wasm   -> a pre-PUSH hook, and it already has a remote gate: the
-#                      same `cargo clippy -p myne-core -p protocol --target
-#                      wasm32-unknown-unknown -- -D warnings` runs in the
-#                      `wasm-protocol` CI step (phase3-web-client task 77). Listed
+#   - i18n-catalog, platform-seam, core-task-seam, core-io-seam,
+#     web-command-coverage, web-capabilities -> checked by
+#     `scripts/ci-guards.sh`, the `guards` job both lanes call.
+#   - clippy-wasm   -> already has a remote gate: the same
+#                      `cargo clippy -p myne-core -p protocol --target
+#                      wasm32-unknown-unknown -- -D warnings` runs in ci-full's
+#                      `rust` job (phase3-web-client task 77). Listed
 #                      here anyway, because "not in this script" and "not gated
 #                      remotely" are different facts and only one of them is a
 #                      hole — the point of this list is that a reader can tell
@@ -31,16 +28,24 @@
 #                      #[test]); only the hook's TEXTUAL sentinel-block sync is
 #                      hook-exclusive, and that low-stakes formatting check is
 #                      not worth porting the generator+diff into a CI image.
-#   - protected-branch -> a pre-PUSH hook, and the one entry on this list with no
-#                      remote gate available AT ALL, by construction. The gate
-#                      would be server-side branch protection, and the org's plan
-#                      does not offer it for private repos (403 from both the
-#                      branch-protection and the rulesets API on every repo); a CI
-#                      check cannot stand in, because CI runs after the push has
-#                      already landed. Recorded here rather than ported.
+#   - protected-branch -> NO LONGER A HOOK IN THIS REPOSITORY. `lefthook.yml`'s
+#                      pre-push block was removed in 56e7d2eff ("now that
+#                      server-side protection exists"), and that reason does not
+#                      hold: the org is on the GitHub free plan, where both the
+#                      branch-protection and the rulesets API answer 403 on every
+#                      private repo, so there was nothing server-side to replace
+#                      it. A CI check cannot stand in either, because CI runs after
+#                      the push has landed. The gap is stated rather than implied:
+#                      a direct push to `develop` is stopped by review alone today,
+#                      and `scripts/lib/branch-rulesets.mjs` holds the definitions
+#                      that close it the day a repo goes public or the plan changes.
+#                      `tests/scripts/protectedBranchGuard.test.ts` was retired with
+#                      the block: it skipped in every public checkout (the manifest
+#                      it read is untracked) and would have gone red 29 times with
+#                      nothing left to assert.
 #
-#                      It is also the only hook in this repo hand-copied into ten
-#                      OTHER repos, with nothing holding the copies identical.
+#                      The hook IS still hand-copied into ten OTHER repos, with
+#                      nothing holding those copies identical.
 #                      That is deliberate and not a factoring waiting to happen:
 #                      they are separate git repos, `scripts/` ships only in this
 #                      one, and a comparison script here could inspect only the
@@ -56,6 +61,17 @@ fail=0
 echo "== SPDX header on every tracked Rust source file =="
 if ! node scripts/check-spdx-headers.mjs; then
   fail=1
+fi
+
+echo "== one Cargo.lock at the workspace root =="
+extra=$(find . -name Cargo.lock -not -path './target/*' -not -path './node_modules/*' -not -path './Cargo.lock' 2>/dev/null \
+  | while read -r f; do git check-ignore -q "$f" || echo "$f"; done)
+if [ -n "$extra" ]; then
+  echo "  extra Cargo.lock files outside the workspace root:"
+  printf '%s\n' "$extra"
+  fail=1
+else
+  echo "  ok"
 fi
 
 echo "== EOF newline (tracked tree; hook exclusions) =="

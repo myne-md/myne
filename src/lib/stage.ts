@@ -170,6 +170,14 @@ export type Stage =
        */
       name: "create-vault";
       briefing?: boolean;
+      /**
+       * Set ONLY by `first-run|create-vault.start`: the vault about to be created
+       * is born under the identity the user just made, so it carries no vault
+       * phrase and the flow walks name + password rather than four steps
+       * (myne-md/myne#123 N1). Payload, not part of the `name` discriminator, so
+       * `LEGAL` is unaffected — the same shape `briefing` uses.
+       */
+      personBorn?: boolean;
     }
   | {
       name: "unlock";
@@ -611,7 +619,11 @@ export function transition(prev: Stage, action: Action): Stage {
         // and the phrase it names is now the identity's (there is no vault
         // phrase to retire for a person-born vault).
         case "create-vault.start":
-          return { name: "create-vault", briefing: true };
+          // `personBorn`: this device holds an identity as of one screen ago, and a
+          // vault born under one has no vault phrase at all (myne-md/myne#911 task
+          // 5). The step counter says 1 of 2 and 2 of 2 instead of promising the kit
+          // and confirm screens the user will never see (myne-md/myne#123 N1).
+          return { name: "create-vault", briefing: true, personBorn: true };
         // Every other action, including the reprobe-based abandon, is illegal:
         // leaving is App's `reprobe()`, not a transition, because boot routing
         // is the one place that knows whether an identity now exists.

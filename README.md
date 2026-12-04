@@ -33,7 +33,7 @@ The threat model is normative: marketing copy and code may not exceed its guaran
 
 No prebuilt binaries are distributed. The web client's verifiability story rests on [`docs/web-bundle-hashes.md`](docs/web-bundle-hashes.md), an append-only record: a bundle whose hash was not recorded first should not reach an origin. The web client ships as a container you serve yourself (`pnpm web:build`, `web/container/`); Myne offers no hosted client. The sync **server** lives in its own companion repo (below); the web and mobile clients do not: they are the in-repo `web/` and `mobile/` targets above.
 
-Historical binaries distributed before the source-only switch are not maintained; [`SOURCE-OFFER.md`](SOURCE-OFFER.md) says how to obtain their corresponding source.
+Historical binaries distributed before the source-only switch are not maintained; [`LICENSING.md`](LICENSING.md#source-offer-for-historical-binaries) says how to obtain their corresponding source.
 
 ## Repository layout
 
@@ -90,8 +90,10 @@ Almost every file at the root is there because a tool looks for it **by name**, 
 | `lefthook.yml`, `i18next.config.js` | git-hook and i18n-extractor configuration, each discovered by filename |
 | `flake.nix`, `flake.lock` | the source-only Nix development shell; `nix develop` reads a flake from the repository root. There is no prebuilt Nix package or AppImage wrapper. |
 | `README.md`, `LICENSE`, `LICENSING.md`, `SECURITY.md`, `AGENTS.md` | the files GitHub and contributor tooling render or look for at a root |
-| `PRODUCT.md`, `DESIGN.md`, `DESIGN.json` | the strategy and the visual system, read from the root by the design workflow and projected against [`DESIGN.md`](DESIGN.md) |
 | `.config/` | tool configuration that has **no** name-discovery constraint, which is why it is the one directory holding it: `nextest.toml` for `cargo-nextest`, and `vitest/` for the five test lanes that are not the default one |
+
+The product and design canon is maintained in the private `myne-agents` companion;
+the public tree keeps the runtime tokens in `client-core/src/tokens.css`.
 
 ## Development
 
@@ -119,7 +121,7 @@ cargo test -p protocol  # protocol crate tests
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Git hooks are managed by [lefthook](https://github.com/evilmartians/lefthook) ([`lefthook.yml`](lefthook.yml)). Setup is a one-time `brew install lefthook cargo-nextest && lefthook install` per clone. `pre-commit` runs the fast lint set; `pre-push` runs the full battery (clippy, `cargo nextest run --workspace`, `pnpm build`). CI is the remote gate.
+Git hooks are managed by [lefthook](https://github.com/evilmartians/lefthook) ([`lefthook.yml`](lefthook.yml)). Setup is a one-time `brew install lefthook cargo-nextest && lefthook install` per clone. `pre-commit` runs the instant staged checks (formatting, whitespace, EOF newline, the secret scan and the SPDX header) and `pre-push` runs only the Damm-32 table check; the rule set and the full build/test battery live in CI. Guards that need a private tree or a companion checkout run with `lefthook run local-guards`.
 
 Read [`docs/`](docs/) before changing anything that touches cryptography, the on-disk format, key handling, or sync. Start with [`docs/threat-model.md`](docs/threat-model.md), then [`docs/spec/protocol.md`](docs/spec/protocol.md).
 

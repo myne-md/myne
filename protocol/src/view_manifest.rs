@@ -35,8 +35,9 @@
 //! question ("is this file a manifest this build can represent, and does it
 //! declare anything the host owns?") and the import command composes the rest.
 
+use crate::json_tree::find;
 use crate::saved_view::{
-    as_object, find, parse_exactly_one, saved_view_from_json, SavedView, SavedViewParseError,
+    as_object, parse_exactly_one, saved_view_from_json, SavedView, SavedViewParseError,
 };
 use alloc::string::String;
 use serde::Serialize;

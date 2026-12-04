@@ -38,14 +38,41 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readWoodpeckerConfigs } from "./lib/woodpecker-configs.mjs";
+import { readCiWorkflows } from "./lib/ci-workflows.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCKERFILE = join(ROOT, "ci", "Dockerfile");
 const RECORD = join(ROOT, "ci", "image.json");
+/** The image that inherits this one. It is a **reference site** for
+ *  `ci/image.json`'s digest: `ci/e2e/Dockerfile` builds `FROM
+ *  ghcr.io/myne-md/myne-ci@sha256:…`, so the recorded digest is not a record of
+ *  nothing once the workflows stop naming the base image directly (they do not:
+ *  the GitHub lane runs on `ubuntu-24.04` runners, not on this container). */
+const E2E_DOCKERFILE = join(ROOT, "ci", "e2e", "Dockerfile");
 
 /** The image repository the workflows are allowed to reference. */
 export const IMAGE_REPO = "ghcr.io/myne-md/myne-ci";
+
+/** Escape a literal for use inside a RegExp, backslashes included. */
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** The second published image, and where it is pinned.
+ *
+ *  Two images, two records, two reference sites: the base image is referenced by
+ *  `ci/e2e/Dockerfile`'s `FROM`, and the E2E image is referenced by the
+ *  `container:` block of the nightly workflow. Holding only the first would leave
+ *  the digest the E2E lane actually runs on unchecked, which is the one a broken
+ *  publish would reach first. */
+export const IMAGE_RECORDS = [
+  { image: IMAGE_REPO, record: "ci/image.json", referencedFrom: "ci/e2e/Dockerfile" },
+  {
+    image: "ghcr.io/myne-md/myne-ci-e2e",
+    record: "ci/e2e/image.json",
+    referencedFrom: ".github/workflows/e2e-nightly.yml",
+  },
+];
 
 /** `FROM rust:<version>-slim` from the Dockerfile. */
 export function dockerfileRust(text) {
@@ -71,17 +98,17 @@ export function packageManagerVersion(text) {
   return m ? m[1] : null;
 }
 
-/** Every `ghcr.io/myne-md/myne-ci@sha256:<digest>` reference in the CI config. */
-export function referencedDigests(yml) {
-  const re = new RegExp(`${IMAGE_REPO.replace(/[./]/g, "\\$&")}@(sha256:[0-9a-f]{64})`, "g");
+/** Every `<image>@sha256:<digest>` reference in the CI config. */
+export function referencedDigests(yml, image = IMAGE_REPO) {
+  const re = new RegExp(`${escapeRegExp(image)}@(sha256:[0-9a-f]{64})`, "g");
   return [...yml.matchAll(re)].map((m) => m[1]);
 }
 
 /** A reference to the image by TAG rather than by digest, which is the mutable
  *  form this guard exists to keep out: a republished tag changes what a gate ran
  *  on without changing a single tracked byte. */
-export function taggedReferences(yml) {
-  const re = new RegExp(`${IMAGE_REPO.replace(/[./]/g, "\\$&")}:[\\w.\\-]+`, "g");
+export function taggedReferences(yml, image = IMAGE_REPO) {
+  const re = new RegExp(`${escapeRegExp(image)}:[\\w.\\-]+`, "g");
   return [...yml.matchAll(re)].map((m) => m[0]);
 }
 
@@ -93,8 +120,8 @@ export function taggedReferences(yml) {
  *  "no workflow references the image", which points the reader at a missing
  *  reference when what is actually there is a broken one. A guard that names the
  *  wrong problem costs more than one that names none. */
-export function malformedReferences(yml) {
-  const re = new RegExp(`${IMAGE_REPO.replace(/[./]/g, "\\$&")}@(\\S+)`, "g");
+export function malformedReferences(yml, image = IMAGE_REPO) {
+  const re = new RegExp(`${escapeRegExp(image)}@(\\S+)`, "g");
   return [...yml.matchAll(re)]
     .map((m) => m[1])
     .filter((d) => !/^sha256:[0-9a-f]{64}$/.test(d));
@@ -123,9 +150,16 @@ function main() {
 
   const dockerfile = readFileSync(DOCKERFILE, "utf8");
   const record = JSON.parse(readFileSync(RECORD, "utf8"));
-  const yml = readWoodpeckerConfigs()
-    .map(({ text }) => text)
-    .join("\n");
+  // The corpus is every GitHub workflow plus `ci/e2e/Dockerfile`, because those
+  // are the two places a published image can be referenced from. The Woodpecker
+  // workflow files used to be the whole of it; they left the public tree in
+  // commit 4633890e6, and the references moved with the lane rather than
+  // disappearing — the base image is now named by the image that inherits it,
+  // and the E2E image by the nightly workflow's `container:` block.
+  const yml = [
+    ...readCiWorkflows().map(({ text }) => text),
+    existsSync(E2E_DOCKERFILE) ? readFileSync(E2E_DOCKERFILE, "utf8") : "",
+  ].join("\n");
 
   // ── 1. Pinned versions, Dockerfile against their sources ──────────────────
   const checks = [
@@ -165,50 +199,62 @@ function main() {
     }
   }
 
-  // ── 2. Digest, workflows against the record, both directions ──────────────
-  if (!/^sha256:[0-9a-f]{64}$/.test(record.digest ?? "")) {
-    fail("ci/image.json carries no `digest` of the form sha256:<64 hex>.");
-  }
+  // ── 2. Digest, the corpus against each record, both directions ────────────
+  const summaries = [];
+  for (const { image, record: recordPath, referencedFrom } of IMAGE_RECORDS) {
+    const path = join(ROOT, recordPath);
+    if (!existsSync(path)) {
+      fail(
+        `no ${recordPath}. That file is what records the published digest; without ` +
+          `it nothing states which build of the image ${referencedFrom} runs.`,
+      );
+    }
+    const entry = JSON.parse(readFileSync(path, "utf8"));
+    if (!/^sha256:[0-9a-f]{64}$/.test(entry.digest ?? "")) {
+      fail(`${recordPath} carries no \`digest\` of the form sha256:<64 hex>.`);
+    }
 
-  const tagged = taggedReferences(yml);
-  if (tagged.length > 0) {
-    fail(
-      `${[...new Set(tagged)].join(", ")} referenced by TAG rather than by digest.\n` +
-        "  A tag is mutable: republishing it changes what a gate ran on without\n" +
-        "  changing a tracked byte. Use " +
-        `${IMAGE_REPO}@${record.digest}.`,
-    );
-  }
+    const tagged = taggedReferences(yml, image);
+    if (tagged.length > 0) {
+      fail(
+        `${[...new Set(tagged)].join(", ")} referenced by TAG rather than by digest.\n` +
+          "  A tag is mutable: republishing it changes what a gate ran on without\n" +
+          `  changing a tracked byte. Use ${image}@${entry.digest}.`,
+      );
+    }
 
-  const malformed = malformedReferences(yml);
-  if (malformed.length > 0) {
-    fail(
-      `${[...new Set(malformed)].join(", ")} is not a well-formed sha256 digest.\n` +
-        `  Expected ${IMAGE_REPO}@${record.digest}. A placeholder left here would\n` +
-        "  otherwise read to this guard as no reference at all.",
-    );
-  }
+    const malformed = malformedReferences(yml, image);
+    if (malformed.length > 0) {
+      fail(
+        `${[...new Set(malformed)].join(", ")} is not a well-formed sha256 digest.\n` +
+          `  Expected ${image}@${entry.digest}. A placeholder left here would\n` +
+          "  otherwise read to this guard as no reference at all.",
+      );
+    }
 
-  const referenced = referencedDigests(yml);
-  if (referenced.length === 0) {
-    fail(
-      `ci/image.json records ${record.digest} but no workflow references ` +
-        `${IMAGE_REPO}@<digest>. A recorded image nothing runs is a record of ` +
-        "nothing, so this fails rather than passing on an empty scan.",
-    );
-  }
+    const referenced = referencedDigests(yml, image);
+    if (referenced.length === 0) {
+      fail(
+        `${recordPath} records ${entry.digest} but nothing in the CI corpus references ` +
+          `${image}@<digest>. A recorded image nothing runs is a record of ` +
+          "nothing, so this fails rather than passing on an empty scan.",
+      );
+    }
 
-  const stale = referenced.filter((d) => d !== record.digest);
-  if (stale.length > 0) {
-    fail(
-      `workflow digest(s) ${[...new Set(stale)].join(", ")} against ` +
-        `${record.digest} in ci/image.json.`,
-    );
+    const stale = referenced.filter((d) => d !== entry.digest);
+    if (stale.length > 0) {
+      fail(
+        `${recordPath}'s reference site(s) carry ${[...new Set(stale)].join(", ")} ` +
+          `against ${entry.digest} in ${recordPath}.`,
+      );
+    }
+
+    summaries.push(`${image.split("/").pop()} ${referenced.length}x at ${entry.digest.slice(0, 19)}…`);
   }
 
   console.log(
     `ci image: ok (rust ${checks[0].baked}, node ${checks[1].baked}, pnpm ${checks[2].baked}; ` +
-      `${referenced.length} reference(s) at ${record.digest.slice(0, 19)}...)`,
+      `${summaries.join("; ")})`,
   );
 }
 

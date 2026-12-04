@@ -93,7 +93,14 @@ describe("switchVault orchestration: lock-then-route (vault_lock then dispatch)"
 
       order.push("lock");
     });
-    vi.doMock("../../src/lib/vault-unlock", () => ({ lockVault }));
+    // `teardownVaultStores` is part of the module's surface since the teardown
+    // list was consolidated there; the route under test does not assert it, so a
+    // no-op stub is the honest double. Without it the mock answers `undefined`
+    // and `leaveActiveVault` throws rather than routing.
+    vi.doMock("../../src/lib/vault-unlock", () => ({
+      lockVault,
+      teardownVaultStores: vi.fn(),
+    }));
     const { switchVault } = await import("../../src/lib/vault-switch");
 
     const savingStates: boolean[] = [];
@@ -130,6 +137,7 @@ describe("switchVault orchestration: lock-then-route (vault_lock then dispatch)"
       lockVault: vi.fn(async () => {
         throw new Error("lock failed");
       }),
+      teardownVaultStores: vi.fn(),
     }));
     const { switchVault } = await import("../../src/lib/vault-switch");
 

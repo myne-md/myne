@@ -11,8 +11,8 @@
 // next feature that adds `import { invoke } from "@tauri-apps/api/core"`
 // somewhere convenient, and nothing notices until the web build breaks.
 //
-// Deliberately a grep-shaped script in the same pattern as lefthook's
-// secret-scan / eof-newline / cargo-lock-singleton guards — NOT an ESLint
+// Deliberately a grep-shaped script in the same pattern as the lefthook
+// secret-scan / eof-newline checks — NOT an ESLint
 // rule. The repo has no JS linter, and adding one is a dependency decision
 // (root AGENTS.md: "Adding a dependency is a security decision"), not a side
 // effect of a seam guard. Zero dependencies, node built-ins only.
