@@ -5230,6 +5230,7 @@
     "noEvents": "Nothing on this day",
     "create": "Add event",
     "export": "Export as .ics",
+    "viewMenu": "View",
     "view": {
       "label": "Calendar view",
       "month": "Month",
@@ -5252,6 +5253,7 @@
       "repeatWeekly": "Weekly",
       "repeatMonthly": "Monthly",
       "remindNone": "No reminder",
+      "remindLabel": "Remind me",
       "calendarLabel": "Calendar (a name)",
       "refused": "This event changed elsewhere, so nothing was saved. Reopen it.",
       "date": "Date",
@@ -5841,6 +5843,7 @@
     "newAction": "New",
     "emptyAfter": " to create a reusable note template, then start notes from it (and pick one as your daily-note template in Settings).",
     "use": "Use",
+    "rowActions": "Actions for {{title}}",
     "deleteConfirm": "Delete this template?",
     "convertToNote": "Convert to note"
   },

@@ -471,7 +471,7 @@ export function SyncEndpointPanel() {
         autoCapitalize="none"
         autoCorrect="off"
         inputMode="url"
-        style={{ ...INPUT_STYLE, fontFamily: "var(--font-mono)", fontSize: 15 }}
+        style={{ ...INPUT_STYLE, fontFamily: "var(--font-mono)", fontSize: 16 }}
         data-testid="sync.endpoint-input"
       />
       {!isConnectedUnedited && (
@@ -617,7 +617,7 @@ export function SyncEnrollPanel({ onEnrolled }: SyncEnrollPanelProps) {
         spellCheck={false}
         autoCapitalize="characters"
         autoCorrect="off"
-        style={{ ...INPUT_STYLE, fontFamily: "var(--font-mono)", fontSize: 15 }}
+        style={{ ...INPUT_STYLE, fontFamily: "var(--font-mono)", fontSize: 16 }}
         data-testid="sync.enroll.account-input"
       />
       {/* MYND-548: named here, at the one moment the user is provably holding
@@ -1126,7 +1126,7 @@ export function SyncDevicesPanel({ vaultId }: { vaultId?: VaultId }) {
                     onBlur={() => void commitRename()}
                     style={{
                       font: "inherit",
-                      fontSize: 15,
+                      fontSize: 16,
                       color: "var(--fg-1)",
                       background: "var(--bg-1)",
                       border: "1px solid var(--line-1)",

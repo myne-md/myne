@@ -51,6 +51,9 @@ export type TaskSurfaceProps = {
    */
   view?: TaskView;
   onViewChange?: (next: TaskView) => void;
+  /** The page's own title, rendered above the panel's toolbar. Absent on a
+   *  note-scoped mount, which sits inside the note it belongs to. */
+  pageTitle?: string;
 };
 
 export function TaskSurface({
@@ -63,6 +66,7 @@ export function TaskSurface({
   compactWidth = false,
   view: controlledView,
   onViewChange,
+  pageTitle,
 }: TaskSurfaceProps): ReactNode {
   // Uncontrolled fallback for standalone mounts; EditorFlow passes both props
   // and this state stays unused there.
@@ -108,6 +112,20 @@ export function TaskSurface({
         ["--task-row-inset" as string]: "var(--space-3)",
       }}
     >
+      {/* The page header, in the same grammar the Files and Templates pages use:
+          one bold title, then the controls that belong to it (owner, 2026-12-04:
+          the Tasks destination had no title at all and opened straight onto a
+          search field, so nothing on the screen said which list you were in). */}
+      {pageTitle !== undefined && (
+        <div style={{ flex: "none", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--space-3)", paddingInline: "var(--task-row-inset)", paddingBottom: "var(--space-2)" }}>
+          <h1
+            data-testid={`${testIdPrefix ?? "tasks"}.title`}
+            style={{ margin: 0, fontSize: 32, fontWeight: 700, letterSpacing: "-0.025em", color: "var(--fg-display)" }}
+          >
+            {pageTitle}
+          </h1>
+        </div>
+      )}
       <TaskListPanel
       tasks={visible}
       view={view}

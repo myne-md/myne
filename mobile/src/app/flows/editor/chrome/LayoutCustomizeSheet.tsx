@@ -2,15 +2,15 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon, Sheet } from "../../../../components";
 
-/** The "reorder and hide" sheet both device-local layouts share: the expanded
- *  size class's navigation rail (`chrome/NavRibbon.tsx`) and the home screen's
- *  cards (`editor/HomeSurfaceMobile.tsx`).
+/** The "reorder and hide" sheet for the expanded size class's navigation rail
+ *  (`chrome/NavRibbon.tsx`). It was shared with the Home surface until that
+ *  surface was removed on 2026-12-04.
  *
- *  One component rather than two copies: the rows are the whole editing
- *  affordance (a drag handle the browser cannot drag, two 40pt arrows and a
- *  switch), and a second implementation would drift in exactly the details that
- *  make it usable — the disabled ends, the announced switch state, the label
- *  truncation. The store stays with the caller, so this owns presentation only. */
+ *  The rows are the whole editing affordance (a drag handle the browser cannot
+ *  drag, two 40pt arrows and a switch), and a second implementation would drift
+ *  in exactly the details that make it usable — the disabled ends, the announced
+ *  switch state, the label truncation. The store stays with the caller, so this
+ *  owns presentation only. */
 
 export interface CustomizeRow {
   id: string;

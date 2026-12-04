@@ -8,7 +8,8 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Sheet, Icon, SCREEN_TOP } from "../../components";
+import { Button, Icon, Sheet, SCREEN_TOP } from "../../components";
+import { ActionRow, ActionRowSeparator } from "./editor/sheets/ActionRow";
 
 export interface TemplateItem {
   id: string;
@@ -23,7 +24,6 @@ export function TemplatesSheet({
   onDelete,
   onNew,
   onClose,
-  onBack,
   variant = "sheet",
 }: {
   templates: TemplateItem[];
@@ -34,10 +34,10 @@ export function TemplatesSheet({
   onNew: () => void;
   onClose: () => void;
   /** Page-variant back target (returns to the Notes tab). */
-  onBack?: () => void;
   variant?: "sheet" | "page";
 }) {
   const { t } = useTranslation();
+  const [actionsFor, setActionsFor] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   const listInner =
@@ -50,29 +50,65 @@ export function TemplatesSheet({
       </div>
     ) : (
       templates.map((tpl) => (
-        <div key={tpl.id} style={{ borderTop: "1px solid var(--line-1)", padding: "10px 4px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: 600, color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {tpl.title || t("common.untitledtemplate")}
-            </div>
-            <button onClick={() => onUse(tpl.id)} style={btn("var(--accent)")}>{t("templates.use")}</button>
-            <button onClick={() => onEdit(tpl.id)} style={btn("var(--fg-2)")}>{t("common.edit")}</button>
+        <div
+          key={tpl.id}
+          data-testid="templates.row"
+          style={{ borderTop: "1px solid var(--line-1)", padding: "10px 4px", minHeight: 52, display: "flex", alignItems: "center", gap: 10 }}
+        >
+          <div style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: 600, color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {tpl.title || t("common.untitledtemplate")}
           </div>
-          {confirmDelete === tpl.id ? (
-            <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 12, justifyContent: "flex-end" }}>
-              <span style={{ fontSize: 13, color: "var(--fg-3)", marginInlineEnd: "auto" }}>{t("templates.deleteConfirm")}</span>
-              <button onClick={() => { setConfirmDelete(null); onDelete(tpl.id); }} style={btn("var(--danger)")}>{t("attachments.deleteDialog.delete")}</button>
-              <button onClick={() => setConfirmDelete(null)} style={btn("var(--fg-3)")}>{t("common.prompt.cancel")}</button>
-            </div>
-          ) : (
-            <div style={{ marginTop: 4, display: "flex", gap: 14, justifyContent: "flex-end" }}>
-              <button onClick={() => onUnmark(tpl.id)} style={btn("var(--fg-3)")}>{t("templates.convertToNote")}</button>
-              <button onClick={() => setConfirmDelete(tpl.id)} style={btn("var(--danger)")}>{t("attachments.deleteDialog.delete")}</button>
-            </div>
-          )}
+          <button onClick={() => onUse(tpl.id)} style={useBtn}>{t("templates.use")}</button>
+          {/* ONE overflow affordance instead of four inline text links (owner,
+              2026-12-04: the two-row action cluster read as accidental). It is
+              the same idiom the note and folder rows already use — a row actions
+              sheet — so every list in this client offers its secondary actions the
+              same way, and the row itself is one line at a fixed height. */}
+          <button
+            onClick={() => setActionsFor(tpl.id)}
+            aria-label={t("templates.rowActions", { title: tpl.title || t("common.untitledtemplate") })}
+            data-testid="templates.row-actions"
+            style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 44, height: 44, border: "none", background: "transparent", color: "var(--fg-3)", cursor: "pointer", padding: 0, marginInlineEnd: -10 }}
+          >
+            <Icon name="more-horizontal" size={20} />
+          </button>
         </div>
       ))
     );
+
+  const actionsRow = actionsFor === null ? null : templates.find((x) => x.id === actionsFor);
+  const rowActionsSheet = actionsRow === undefined || actionsRow === null ? null : (
+    <Sheet onClose={() => { setActionsFor(null); setConfirmDelete(null); }} padded>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "0 4px 8px" }}>
+        <span style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {actionsRow.title || t("common.untitledtemplate")}
+        </span>
+        <button onClick={() => { setActionsFor(null); setConfirmDelete(null); }} style={{ border: "none", background: "transparent", color: "var(--accent)", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: 0, minHeight: 44 }}>
+          {t("common.done")}
+        </button>
+      </div>
+      {confirmDelete === actionsRow.id ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "8px 4px 4px" }}>
+          <span style={{ fontSize: 15, lineHeight: 1.5, color: "var(--fg-2)" }}>{t("templates.deleteConfirm")}</span>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Button variant="secondary" data-testid="templates.delete-cancel" onClick={() => setConfirmDelete(null)} style={{ flex: 1 }}>
+              {t("common.prompt.cancel")}
+            </Button>
+            <Button variant="danger" data-testid="templates.delete-confirm" onClick={() => { setConfirmDelete(null); setActionsFor(null); onDelete(actionsRow.id); }} style={{ flex: 1 }}>
+              {t("attachments.deleteDialog.delete")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <ActionRow icon="edit" label={t("common.edit")} testId="templates.action-edit" onClick={() => { setActionsFor(null); onEdit(actionsRow.id); }} />
+          <ActionRow icon="file-text" label={t("templates.convertToNote")} testId="templates.action-convert" onClick={() => { setActionsFor(null); onUnmark(actionsRow.id); }} />
+          <ActionRowSeparator />
+          <ActionRow icon="trash" danger groupTop label={t("attachments.deleteDialog.delete")} testId="templates.action-delete" onClick={() => setConfirmDelete(actionsRow.id)} />
+        </div>
+      )}
+    </Sheet>
+  );
 
   const newAction = (
     <button onClick={onNew} style={{ border: "none", background: "transparent", color: "var(--accent)", fontSize: 14, fontWeight: 600, cursor: "pointer", padding: 0 }}>
@@ -84,25 +120,19 @@ export function TemplatesSheet({
     return (
       <>
         <div style={{ flex: "none", paddingTop: SCREEN_TOP, paddingInline: 20 }}>
-          {onBack && (
-            <button
-              onClick={onBack}
-              style={{ display: "flex", alignItems: "center", gap: 3, border: "none", background: "transparent", color: "var(--accent)", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: 0 }}
-            >
-              <Icon name="chevron-left" size={18} color="var(--accent)" strokeWidth={2} flip /> {t("commandPalette.sectionNotes")}
-            </button>
-          )}
-          <div style={{ marginTop: onBack ? 14 : 0, display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
             <h1 style={{ margin: 0, fontSize: 32, fontWeight: 700, letterSpacing: "-0.025em", color: "var(--fg-display)" }}>{t("templates.manager.listLabel")}</h1>
             {newAction}
           </div>
         </div>
         <div style={{ overflowY: "auto", flex: 1, minHeight: 0, padding: "12px 20px 0" }}>{listInner}</div>
+        {rowActionsSheet}
       </>
     );
   }
 
   return (
+    <>
     <Sheet onClose={onClose} style={{ maxHeight: "82%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flex: "none" }}>
         <span style={{ width: 72 }} />
@@ -112,9 +142,22 @@ export function TemplatesSheet({
 
       <div style={{ marginTop: 12, overflowY: "auto", flex: 1, minHeight: 0 }}>{listInner}</div>
     </Sheet>
+    {rowActionsSheet}
+    </>
   );
 }
 
-function btn(color: string): React.CSSProperties {
-  return { border: "none", background: "transparent", color, fontSize: 13, fontWeight: 600, cursor: "pointer", padding: "6px 4px" };
-}
+/** The row's one primary action. Sized to the pointer floor rather than the
+ *  old 13px text link, which was the smallest target on the screen. */
+const useBtn: React.CSSProperties = {
+  minHeight: 44,
+  padding: "0 12px",
+  border: "none",
+  borderRadius: 10,
+  background: "var(--accent-soft)",
+  color: "var(--accent)",
+  fontSize: 15,
+  fontWeight: 600,
+  cursor: "pointer",
+  flexShrink: 0,
+};

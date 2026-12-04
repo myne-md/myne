@@ -29,7 +29,6 @@ import {
   SnapshotFailedBanner,
   SyncBanners,
   ConflictsSheet,
-  AiOnboardingSheet,
   LIST_TOP,
 } from "../../components";
 import { noteList, noteRead, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote } from "../../lib/notes";
@@ -92,7 +91,6 @@ import { isRtl } from "../../lib/util";
 import { setFavorites, mutateArchivedFolders, mutateDeliberateFolders, mutationFrom, prefsRead, registerDeliberateFolders, setFolderIcons, setItemColors, setItemOrder, PREFS_SYNC_APPLIED_EVENT } from "../../lib/prefs";
 import { backfillDeliberateFolders } from "../../lib/folderBackfill";
 import { bumpPrefsNonce, withPrefsBatch } from "../../lib/prefsNonce";
-import { useHiddenHomeTiles } from "../../lib/home-tiles";
 import { usePullToOpen } from "../../lib/pull-to-palette";
 import { searchNotes } from "../../lib/search-notes";
 import { buildTagIndex } from "../../lib/tags";
@@ -191,7 +189,6 @@ import { ListDrawer } from "./editor/sheets/ListDrawer";
 import { applyCaret, snapshotCaret, type CaretSnapshot } from "./editor/caretRestore";
 import { EmptyDetail } from "./editor/EmptyDetail";
 import { NavRibbon } from "./editor/chrome/NavRibbon";
-import { HomeSurfaceMobile } from "./editor/HomeSurfaceMobile";
 import { AppHeader } from "./editor/chrome/AppHeader";
 import { useAutosave } from "./editor/chrome/useAutosave";
 import { ActionPill } from "./editor/chrome/ActionPill";
@@ -209,8 +206,9 @@ import { AiChatFlow } from "./AiChatFlow";
 import { TaskSurface } from "../../components/TaskSurface";
 import { DEFAULT_TASK_VIEW, type TaskView } from "@myne/task-view";
 import { takeReminderLanding } from "../../lib/reminderLanding";
-import { useVaultTasks, vaultTasks } from "../../lib/tasks";
+import { vaultTasks } from "../../lib/tasks";
 import { NoteContextPanel } from "./editor/panels/NoteContextPanel";
+import { TreeBranch } from "./editor/TreeBranch";
 import { CommandPalette } from "./editor/sheets/CommandPalette";
 import { FilterSheet } from "./editor/sheets/FilterSheet";
 import { NoteActionsSheet } from "./editor/sheets/NoteActionsSheet";
@@ -263,9 +261,6 @@ type Editing = { id: string | null };
  *  transition: moving to a higher-indexed tab enters from the right, a
  *  lower-indexed tab from the left (an iOS push/pop feel across the tab row). */
 const TAB_ORDER: Record<WorkspaceTab, number> = {
-  // Home is the leftmost page: it sits before the list, so entering it slides in
-  // from the left like a back-navigation.
-  home: -1,
   notes: 0,
   // MYND-620: `tasks` is placed between notes and graph rather than appended,
   // because this record is what decides the push/pop slide direction - a tab
@@ -543,16 +538,13 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     const prev = prevTabRef.current;
     prevTabRef.current = tab;
     if (tab === prev) return;
-    // Regular layouts don't page-flip - the prev ref still updates above so a
-    // later rotation back to compact can't replay a stale slide. The folded band
-    // DOES page-flip: it is one column with the same list chrome, so a tab switch
-    // there is the same navigation the phone does.
-    if (isRegular) return;
     const el = tabPaneRef.current;
     if (!el || typeof el.animate !== "function") return;
+    // A FADE and no slide on the regular layouts (owner, 2026-12-04): side-by-side
+    // panes that move read as the app flinching.
     const forward = TAB_ORDER[tab] >= TAB_ORDER[prev];
     // Under RTL a "forward" (later) tab enters from the LEFT, so flip the axis.
-    const enter = (forward ? 20 : -20) * (isRtl() ? -1 : 1);
+    const enter = isRegular ? 0 : (forward ? 20 : -20) * (isRtl() ? -1 : 1);
     el.animate(
       [
         { opacity: 0, transform: `translateX(${enter}px)` },
@@ -560,7 +552,11 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       ],
       // `backwards` fill applies the opacity:0 first frame immediately, so there
       // is no one-frame flash of the fully-opaque new content before the fade.
-      { duration: motionDurationMs("--duration-slow"), easing: motionEasing("--ease-emphasized"), fill: "backwards" },
+      {
+        duration: motionDurationMs(isRegular ? "--duration-base" : "--duration-slow"),
+        easing: motionEasing("--ease-emphasized"),
+        fill: "backwards",
+      },
     );
   }, [tab]);
 
@@ -1175,7 +1171,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // the editor's mount, so the second a vault unlocked a sheet about AI covered the
   // notes; the localStorage flag is still written when the sheet closes, and the row
   // is what decides whether to offer it (`SettingsSheet`'s `onAiOnboarding`).
-  const [aiOnboardingOpen, setAiOnboardingOpen] = useState(false);
   // Panel the next SettingsSheet opens on; the onboarding's provider button
   // routes straight to `ai`, the bar entry leaves it `root`.
   const [settingsPanel, setSettingsPanel] = useState<Panel | undefined>(undefined);
@@ -1301,8 +1296,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     | { kind: "folder"; path: string }
     | null
   >(null);
-  // Home quick-action tiles hidden per-tile from Settings → Appearance (MYND-479).
-  const hiddenHomeTiles = useHiddenHomeTiles();
   // Active saved view (its id) filtering the notes list, or null. Mutually
   // exclusive with the folder drill-down + tag filter.
   const [activeViewId, setActiveViewId] = useState<string | null>(null);
@@ -3770,18 +3763,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // the list - the compact editor screen skips it entirely, so typing there
   // never pays for the tree/filter/sort recomputation. `chrome` strips the
   // AppHeader / TabBar on expanded, where the sidebar absorbs both.
-  // ── Home surface inputs ────────────────────────────────────────────────────
-  // `favNotes` is built inside the list-pane render helper because the strip
-  // owns it there; Home needs the same set one level up, so it is derived here
-  // rather than threaded out of a renderer.
-  const homeFavouriteNotes = prefs.favorites
-    .map((id) => workingNotes.find((n) => n.id === id))
-    .filter((n): n is NoteEntry => n != null);
-  const homeTasks = useVaultTasks().tasks;
-  // A count of the folders this vault REGISTERS, which is the same set the
-  // sidebar shows; deriving it from note bodies would need every body loaded.
-  const homeFolderCount = prefs.deliberate_folders.length;
-
   // Pulling down from the top of the list opens the palette: the gesture a phone
   // already teaches for "reach for something app-wide", and it costs no chrome.
   const pullToPalette = usePullToOpen(() => setPaletteOpen(true));
@@ -3921,12 +3902,16 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                   dragging={dragRowKey === f.path}
                 />
               </div>
-              {!isCollapsed && (
+              {/* `TreeBranch` owns the expand/collapse transition: a fade and a
+                  slide, never a height animation, because sticky headers resolve
+                  against the nearest scrolling box and a clipping wrapper would
+                  become it. */}
+              <TreeBranch expanded={!isCollapsed}>
                 <div style={{ position: "relative" }}>
                   {railAt(depth)}
                   {renderTree(f.path, depth + 1)}
                 </div>
-              )}
+              </TreeBranch>
             </div>,
           );
         } else {
@@ -3957,11 +3942,23 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     };
     const filterActive = activeTag != null || activeView != null;
     const viewTitle = listView === "trash" ? t("notes.list.trash") : listView === "archive" ? t("notes.archive.title") : t("notes.list.notesHeading");
+    // The pull belongs to the NOTES LIST, which is the surface the gesture's own
+    // comment describes ("pull down from the top of a list"). It used to be spread
+    // on the whole tab pane, so a downward drag anywhere in it opened the palette:
+    // drawing a calendar event with a finger fires this the moment the drag passes
+    // 64pt, which made the calendar's main gesture unusable (owner, 2026-12-04).
     return (
-      <div {...pullToPalette} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+      <div {...(tab === "notes" ? pullToPalette : {})} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         {/* Fixed header - sits OUTSIDE the animated pane so it stays put while
             the tab content slides between pages. */}
-        {chrome.header && tab !== "templates" && tab !== "home" && (
+        {/* The vault chrome (switcher, filter, search, gear) belongs to the
+            NOTES surface alone (owner, 2026-12-04: "şu top chrome'u notes sayfası
+            dışında her yerden kaldıralım"). Every other destination is a page in
+            its own right reached from the tab bar or the rail, so repeating the
+            vault switcher above it re-announced where you already are and spent
+            the status-bar clearance on it. Each destination now pays that inset
+            itself. */}
+        {chrome.header && tab === "notes" && (
           <AppHeader
             label={vaultDisplayLabel(prefs.label)}
             icon={prefs.icon}
@@ -4053,56 +4050,37 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                 </div>
               </div>
 
-              {/* Five tiles on a tablet, six on a phone: the rail already carries
-                  Files, so the phone adds it and the row stays exactly full. Each
-                  tile is hideable from Settings → Appearance. */}
+              {/* Four tiles on a tablet, five on a phone: the rail already carries
+                  Files, so the phone adds it and the row stays exactly full. */}
               {listView === "notes" && (
-                // A grid, not a flex row: six tiles plus five gaps does not divide
+                // A grid, not a flex row: five tiles plus four gaps does not divide
                 // the gutter evenly, and flex rounds each share up, which put the
                 // last tile past the edge. `minmax(0, 1fr)` keeps the fraction.
                 <div
                   style={{
                     marginTop: 12,
                     display: "grid",
-                    gridTemplateColumns: `repeat(${
-                      1 +
-                      (hiddenHomeTiles.has("new-drawing") ? 0 : 1) +
-                      (hiddenHomeTiles.has("templates") ? 0 : 1) +
-                      (hiddenHomeTiles.has("open-today") ? 0 : 1) +
-                      (hiddenHomeTiles.has("views") ? 0 : 1) +
-                      (isRegular ? 0 : 1)
-                    }, minmax(0, 1fr))`,
+                    gridTemplateColumns: `repeat(${4 + (isRegular ? 0 : 1)}, minmax(0, 1fr))`,
                     gap: 8,
                   }}
                 >
-                  <ActionPill onClick={() => setTab("home")} label={t("notes.home.title")} testid="notes.home-tile">
-                    <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinejoin="round" />
+                  <ActionPill onClick={newDrawing} label={t("notes.newTab.createDrawing")} testid="notes.new-drawing-tile">
+                    <path d="M12 20h9" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinecap="round" />
+                    <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinejoin="round" />
                   </ActionPill>
-                  {!hiddenHomeTiles.has("new-drawing") && (
-                    <ActionPill onClick={newDrawing} label={t("notes.newTab.createDrawing")} testid="notes.new-drawing-tile">
-                      <path d="M12 20h9" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinecap="round" />
-                      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinejoin="round" />
-                    </ActionPill>
-                  )}
-                  {!hiddenHomeTiles.has("templates") && (
-                    <ActionPill onClick={() => setTab("templates")} label={t("templates.manager.listLabel")}>
-                      <rect x="8" y="4" width="11" height="14" rx="2" stroke="currentColor" strokeWidth="1.7" fill="none" />
-                      <path d="M5 8v10a2 2 0 002 2h8" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                    </ActionPill>
-                  )}
-                  {!hiddenHomeTiles.has("open-today") && (
-                    <ActionPill onClick={() => void openToday()} label={t("editor.nav.openToday")}>
-                      <rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.7" />
-                      <path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-                    </ActionPill>
-                  )}
-                  {!hiddenHomeTiles.has("views") && (
-                    <ActionPill onClick={() => setViewsOpen(true)} label={t("editor.chrome.barItems.views")}>
-                      <path d="M12 2 2 7l10 5 10-5-10-5z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
-                      <path d="M2 12l10 5 10-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-                      <path d="M2 17l10 5 10-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-                    </ActionPill>
-                  )}
+                  <ActionPill onClick={() => setTab("templates")} label={t("templates.manager.listLabel")}>
+                    <rect x="8" y="4" width="11" height="14" rx="2" stroke="currentColor" strokeWidth="1.7" fill="none" />
+                    <path d="M5 8v10a2 2 0 002 2h8" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                  </ActionPill>
+                  <ActionPill onClick={() => void openToday()} label={t("editor.nav.openToday")}>
+                    <rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.7" />
+                    <path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                  </ActionPill>
+                  <ActionPill onClick={() => setViewsOpen(true)} label={t("editor.chrome.barItems.views")}>
+                    <path d="M12 2 2 7l10 5 10-5-10-5z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+                    <path d="M2 12l10 5 10-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M2 17l10 5 10-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                  </ActionPill>
                   {!isRegular && (
                     <ActionPill onClick={() => setTab("files")} label={t("settings.shell.panels.files")} testid="notes.files-tile">
                       <path d="M3.5 7a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.7.9l.9 1.4a2 2 0 0 0 1.7.9H19a2 2 0 0 1 2 2v6.8a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
@@ -4354,9 +4332,9 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
 
         {tab === "graph" && (
           <GraphTab
-            // Same rule as the list header: the AppHeader clears the status bar
-            // on compact/medium, and on expanded this row is the top of the page.
-            topInset={chrome.header ? 8 : LIST_TOP}
+            // The AppHeader is the Notes surface's, not this page's, so graph
+            // is always the top of the page and clears the status bar itself.
+            topInset={LIST_TOP}
             model={graphModel}
             onOpen={(id) => void openFromList(id)}
             tags={graphTags.tags}
@@ -4429,7 +4407,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         {tab === "files" && (
           <AttachmentsSheet
             variant="page"
-            topInset={sizeClass === "expanded"}
             onClose={() => setTab("notes")}
             // Saving a transcript from the Files tab creates a note and opens
             // it, so the action lands somewhere the user can see. `openFromList`
@@ -4446,44 +4423,14 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             Files destination above - one component serving both a full-screen
             destination and an editor sheet. */}
         {tab === "calendar" && (
-          // The AppHeader above it already paid the status bar, so this is the
-          // second thing on the page and pays nothing.
-          <CalendarSurface pageTop={0} />
-        )}
-        {tab === "home" && (
-          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", paddingTop: LIST_TOP }}>
-            <HomeSurfaceMobile
-              notes={notes}
-              tasks={homeTasks}
-              favouriteNotes={homeFavouriteNotes}
-              views={orderedViews}
-              folderCount={homeFolderCount}
-              // Every door off the home surface lands on the notes tab: the
-              // editor panes on the regular layouts render only there, so a
-              // handler that changed `editing` and left the tab on "home"
-              // looked like a tap that did nothing (PR #59 review).
-              onOpenNote={(id) => { setTab("notes"); void openFromList(id); }}
-              onNewNote={() => { setTab("notes"); void newNote(); }}
-              onNewDrawing={() => { setTab("notes"); void newDrawing(); }}
-              onOpenToday={() => { setTab("notes"); void openToday(); }}
-              onOpenTasks={() => setTab("tasks")}
-              onOpenViews={() => setViewsOpen(true)}
-              // A saved view is a notes-list state: leaving `listView` or
-              // `activeTag` from an earlier destination made the tap a no-op
-              // behind the notes tab, so reset the three fields the rail resets.
-              onOpenView={(v) => { setTab("notes"); setListView("notes"); setActiveTag(null); setActiveViewId(v.id); }}
-              onOpenAllNotes={() => { setTab("notes"); setListView("notes"); setActiveTag(null); setActiveViewId(null); }}
-            />
-          </div>
+          // Its own status-bar clearance: the AppHeader is the Notes surface's.
+          <CalendarSurface pageTop={LIST_TOP} />
         )}
         {tab === "tasks" && (
           <TaskSurface
             scope={{ kind: "vault" }}
-            // The AppHeader (vault switcher + search + gear) already clears the
-            // status bar on the compact and medium layouts; only the expanded
-            // layout, where the rail replaces that header, needs the surface to
-            // pay for the inset itself.
-            insideHeader={sizeClass !== "expanded"}
+            pageTitle={t("common.tasks")}
+            insideHeader={false}
             compactWidth={!isRegular}
             tagsOf={tagsOfNote}
             view={vaultTaskView}
@@ -4504,7 +4451,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         {tab === "note-tasks" && editing?.id && (
           <TaskSurface
             scope={{ kind: "note", noteId: editing.id }}
-            insideHeader={sizeClass !== "expanded"}
+            insideHeader={false}
             compactWidth={!isRegular}
             view={noteTaskView}
             onViewChange={setNoteTaskView}
@@ -4514,13 +4461,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         {tab === "templates" && (
           <TemplatesSheet
             variant="page"
-            // The "‹ Notes" row is a phone affordance, not a tablet one (owner,
-            // 2026-11-27: "'< Notes' yazan şeyler bence gerekli değil iPad'de ve
-            // iOS'ta"). On the regular size classes the ribbon/sidebar already
-            // names every destination one tap away, so a back link inside the
-            // page repeats it and costs a row of vertical space. Compact keeps
-            // it: there the list is the only way back.
-            {...(isRegular ? {} : { onBack: () => setTab("notes") })}
             templates={templateNotes}
             onClose={() => setTab("notes")}
             onEdit={(id) => {
@@ -4631,28 +4571,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             }}
             onClose={() => setSwitcherOpen(false)}
           />
-        )}
-
-        {aiOnboardingOpen && (
-          // Above the Settings sheet, which is what offers it (the AI row), so
-          // `--z-overlay` rather than `--z-modal`: this IS a surface opened from
-          // inside a modal, which is the level the ladder names for that. At the
-          // sheet's own `--z-modal` the panel behind it painted over its buttons and
-          // swallowed the clicks, because the panel mounts later in the tree than
-          // this fragment does.
-          <div
-            data-testid="editor.ai-onboarding"
-            style={{ position: "absolute", inset: 0, zIndex: "var(--z-overlay)" }}
-          >
-            <AiOnboardingSheet
-              onClose={() => setAiOnboardingOpen(false)}
-              // The AI panel is ALREADY open behind this sheet — the row that
-              // offered the explainer set it — so the provider button only needs to
-              // get out of the way. Reopening Settings here would remount the panel
-              // underneath and lose the reader's place.
-              onOpenProviderSetup={() => setAiOnboardingOpen(false)}
-            />
-          </div>
         )}
 
         {conflictsOpen && (
@@ -5375,7 +5293,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             setIdentityDoorOpen(true);
           }}
           // Offered over the AI panel, once per device (see the sheet's state above).
-          onAiOnboarding={() => setAiOnboardingOpen(true)}
         />
       )}
       {/* The identity repair, over the editor (myne-md/myne#1029). Above the
@@ -5633,7 +5550,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             listView={listView}
             hasNote={editing?.id != null}
             aiEnabled={prefs.ai_enabled === true}
-            onHome={() => setTab("home")}
             onAllNotes={() => { setTab("notes"); setListView("notes"); setActiveTag(null); setActiveViewId(null); }}
             onTasks={() => setTab("tasks")}
             {...(editing?.id == null ? {} : { onNoteTasks: () => setTab("note-tasks") })}

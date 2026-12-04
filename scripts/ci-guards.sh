@@ -52,6 +52,7 @@ run node scripts/check-ornament-vocabulary.mjs
 run node scripts/check-token-parity.mjs
 run node scripts/check-token-adoption.mjs
 run node scripts/check-primitive-adoption.mjs
+run node scripts/check-mobile-focus-zoom.mjs
 run node scripts/check-hex-helpers.mjs
 run node scripts/check-story-coverage.mjs
 run node scripts/check-foundations-coverage.mjs

@@ -85,7 +85,7 @@ import { bumpPrefsNonce } from "../../lib/prefsNonce";
 import { Button } from "../../components/Button";
 import { MentionText } from "../../components/MentionText";
 import { Icon } from "../../components/Icon";
-import { ScreenScroll } from "../../components/layout";
+import { SCREEN_TOP, ScreenScroll } from "../../components/layout";
 import { Sheet } from "../../components/misc";
 import { AiReviewFlow, DiffLineView } from "./AiReviewFlow";
 import { AiScopeSheet, type ProviderArm } from "./AiScopeSheet";
@@ -772,6 +772,10 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           data-testid="ai.chat"
           style={{
             padding: "var(--space-3)",
+            // AFTER the shorthand, or it is the one that loses: a later key wins
+            // in an object literal. The vault chrome is the Notes surface's alone
+            // (2026-12-04), so this page is the top of the screen.
+            paddingTop: SCREEN_TOP,
             display: "flex",
             flexDirection: "column",
             gap: "var(--space-2)",
