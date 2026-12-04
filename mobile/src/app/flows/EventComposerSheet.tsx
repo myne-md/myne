@@ -129,6 +129,7 @@ function SelectRow({
   options,
   optionIds,
   sheetTitle,
+  unlisted,
 }: {
   testId: string;
   value: number;
@@ -137,9 +138,16 @@ function SelectRow({
   /** The id suffix per option, in the same order as `options`. */
   optionIds: readonly string[];
   sheetTitle: string;
+  /**
+   * The stored phrase when `value` is the `-1` sentinel, meaning the file
+   * carries a rule this sheet cannot draw. Shown as written so the trigger does
+   * not claim the first option (which would read "Never" for a live rule).
+   */
+  unlisted?: string;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const selected = value >= 0 && value < options.length ? options[value] : (unlisted ?? "—");
   return (
     <>
       <Button
@@ -151,7 +159,7 @@ function SelectRow({
         onClick={() => setOpen(true)}
         style={{ minHeight: 40, height: 40, padding: "0 10px", gap: 6, fontSize: 15 }}
       >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{options[value] ?? options[0]}</span>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{selected}</span>
         <Icon name="chevron-down" size={14} color="var(--fg-3)" />
       </Button>
       {open && (
@@ -425,6 +433,7 @@ export function EventComposerSheet({
             sheetTitle={t("calendar.form.repeat")}
             options={REPEAT_LABELS.map((label) => t(label))}
             optionIds={REPEAT_IDS}
+            unlisted={edit?.repeat ?? undefined}
           />
         </FieldRow>
 
@@ -436,6 +445,7 @@ export function EventComposerSheet({
             sheetTitle={t("calendar.composer.remindLabel")}
             options={REMIND_LABELS.map((label) => t(label))}
             optionIds={REMIND_IDS}
+            unlisted={edit?.remind ?? undefined}
           />
         </FieldRow>
 

@@ -75,24 +75,73 @@ pub fn decode_snapshot(
     Some((snap.manifest, snap.records))
 }
 
+/// Narrow a freshly-scanned on-disk manifest to the notes the snapshot being
+/// persisted holds a RECORD for (#ef1/ef2).
+///
+/// The two halves of a `MYI1` snapshot come from different places: the manifest
+/// is scanned off the notes dir, so it names every note ON DISK, while the
+/// records are the RAM index, which names every note the index has been told
+/// about. Extraction is Build-B (TS-side), so those sets can differ, and one
+/// direction of the difference is a silent, permanent loss: a note created
+/// through the raw `note_create` IPC (the same command an import, the CLI and a
+/// sync pull use — only the TS wrapper `noteCreate` re-indexes) is on disk with
+/// no record.
+///
+/// Persisted verbatim, that pair makes the manifest CLAIM coverage it does not
+/// have. The reconcile below compares the nonce alone, so the next unlock finds
+/// the nonce unchanged, reports nothing stale, and the note never enters the
+/// index: no sidebar row, its folder gone from the tree, no graph node, and
+/// nothing logged, on every unlock for the life of the vault.
+///
+/// A manifest entry with no record is therefore not a claim, it is a lie, and
+/// this drops it. The note is then absent from the persisted manifest, which is
+/// exactly the reconcile's "new" case, so the next unlock re-indexes it. The
+/// record side is left ALONE on purpose: a record whose file is missing (an
+/// unreadable header, a note being rewritten) keeps the row it has today, and
+/// `reconcile_delta`'s `deleted` list is manifest-driven, so widening this
+/// function to drop records would change what a vanished note does.
+pub fn covered_manifest(
+    on_disk: NonceManifest,
+    records: &BTreeMap<String, NoteRecord>,
+) -> NonceManifest {
+    on_disk
+        .into_iter()
+        .filter(|(id, _)| records.contains_key(id))
+        .collect()
+}
+
 /// The Build-B reconcile delta between a loaded snapshot's `manifest` and the
 /// notes dir's current `on_disk` nonces:
 /// - **stale** = on disk with a nonce differing from (or absent in) the
-///   manifest → changed / new → TS must re-read + re-parse + re-apply these.
+///   manifest, OR with no record in the loaded snapshot → changed / new /
+///   never-indexed → TS must re-read + re-parse + re-apply these.
 /// - **deleted** = in the manifest but gone from disk → drop from the store.
 ///
-/// Unchanged notes (nonce matches) are in neither list — their loaded record is
-/// kept as-is (the whole point of the fast path: no re-extraction). A full
-/// rebuild is just this with an empty `manifest` → every on-disk id is stale.
+/// Unchanged notes (nonce matches AND a record exists) are in neither list —
+/// their loaded record is kept as-is (the whole point of the fast path: no
+/// re-extraction). A full rebuild is just this with an empty `manifest` → every
+/// on-disk id is stale.
+///
+/// `records` is the record set the store is about to be filled with, and it is
+/// a second, independent coverage test on purpose. The nonce alone cannot tell
+/// "unchanged" from "nobody ever looked at it": a snapshot written before
+/// [`covered_manifest`] existed already holds manifest entries with no record
+/// behind them, and every vault that locks on the old code has one. Reading the
+/// record set here heals those blobs at the next unlock instead of asking the
+/// user to rebuild their index.
 pub struct ReconcileDelta {
     pub stale: Vec<String>,
     pub deleted: Vec<String>,
 }
 
-pub fn reconcile_delta(manifest: &NonceManifest, on_disk: &NonceManifest) -> ReconcileDelta {
+pub fn reconcile_delta(
+    manifest: &NonceManifest,
+    on_disk: &NonceManifest,
+    records: &BTreeMap<String, NoteRecord>,
+) -> ReconcileDelta {
     let stale: Vec<String> = on_disk
         .iter()
-        .filter(|(id, nonce)| manifest.get(*id) != Some(*nonce))
+        .filter(|(id, nonce)| manifest.get(*id) != Some(*nonce) || !records.contains_key(*id))
         .map(|(id, _)| id.clone())
         .collect();
     let deleted: Vec<String> = manifest
@@ -516,11 +565,70 @@ mod tests {
         let loaded = manifest_of(&[("a", 1), ("b", 1), ("c", 1)]);
         // On disk now: a@2 (changed), b@1 (unchanged), d@1 (new); c deleted.
         let on_disk = manifest_of(&[("a", 2), ("b", 1), ("d", 1)]);
-        let delta = reconcile_delta(&loaded, &on_disk);
+        let delta = reconcile_delta(&loaded, &on_disk, &records());
         let mut stale = delta.stale.clone();
         stale.sort();
         assert_eq!(stale, vec!["a".to_string(), "d".to_string()]);
         assert_eq!(delta.deleted, vec!["c".to_string()]);
+    }
+
+    /// The ef1/ef2 shape, end to end through the two pure halves of the cycle.
+    ///
+    /// A note is on disk that the RAM index never received: it was created
+    /// through the raw `note_create` IPC, which is the same command an import,
+    /// the CLI and a sync pull use, and only the TS wrapper `noteCreate`
+    /// re-indexes. `vault_indices_persist` scans the notes dir for its manifest
+    /// and snapshots the RAM index for its records, so the two halves of the
+    /// written snapshot can disagree: the manifest covers a note that no record
+    /// describes.
+    ///
+    /// The reconcile compares the NONCE alone, so the next hydrate finds the
+    /// nonce unchanged and reports nothing stale. The note then never enters the
+    /// index: it is in no folder row, its folder disappears from the tree, and
+    /// the graph never gets a node for it, on every unlock, forever.
+    #[test]
+    fn an_on_disk_note_with_no_record_is_stale_across_a_lock_and_unlock() {
+        // Lock: the notes dir holds one note; the RAM index holds no record for
+        // it. Persist writes the pair it is given.
+        let records_in_ram: BTreeMap<String, NoteRecord> = BTreeMap::new();
+        let on_disk = manifest_of(&[("a", 1)]);
+        let blob = encode_snapshot(&KEY, &ACCOUNT_HASH, &on_disk, &records_in_ram).expect("encode");
+
+        // Unlock: hydrate decodes the pair and reconciles it against the disk.
+        let (manifest, records) = decode_snapshot(&KEY, &ACCOUNT_HASH, &blob).expect("decode");
+        let delta = reconcile_delta(&manifest, &on_disk, &records);
+
+        assert_eq!(
+            delta.stale,
+            vec!["a".to_string()],
+            "a note on disk that the snapshot holds no record for must be \
+             reported STALE, or TS never re-indexes it and it never appears"
+        );
+        assert!(delta.deleted.is_empty());
+        // The record set the store will serve after the load, for the record.
+        assert!(records.is_empty());
+    }
+
+    /// The WRITER half of the same defect: what a lock persists must not claim
+    /// coverage the snapshot cannot back.
+    #[test]
+    fn the_persisted_manifest_only_claims_notes_the_snapshot_has_records_for() {
+        // `a` is indexed; `b` was created through the raw IPC and never was.
+        let on_disk = manifest_of(&[("a", 1), ("b", 1)]);
+        let mut recs = BTreeMap::new();
+        recs.insert("a".to_string(), record_with_property("Alpha"));
+
+        let manifest = covered_manifest(on_disk.clone(), &recs);
+
+        assert_eq!(
+            manifest.keys().cloned().collect::<Vec<_>>(),
+            vec!["a".to_string()],
+            "only the indexed note may be persisted as covered"
+        );
+        // And the narrowed manifest is what makes the NEXT hydrate re-index `b`
+        // rather than trust it.
+        let delta = reconcile_delta(&manifest, &on_disk, &recs);
+        assert_eq!(delta.stale, vec!["b".to_string()]);
     }
 
     #[test]
@@ -528,7 +636,7 @@ mod tests {
         // The absent/undecodable-blob fallback: empty loaded manifest → every
         // on-disk note is stale → a full TS rebuild.
         let on_disk = manifest_of(&[("a", 1), ("b", 1)]);
-        let delta = reconcile_delta(&NonceManifest::new(), &on_disk);
+        let delta = reconcile_delta(&NonceManifest::new(), &on_disk, &records());
         let mut stale = delta.stale.clone();
         stale.sort();
         assert_eq!(stale, vec!["a".to_string(), "b".to_string()]);

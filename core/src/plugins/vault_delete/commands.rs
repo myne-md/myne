@@ -338,38 +338,9 @@ async fn run_post_delete_teardown(
         // teardown site that skips this call is precisely where that sentence
         // stops being true. `close_all` rather than a keyed drop: whichever
         // vault just went away, an import across it cannot continue.
-        crate::plugins::vault_unlock::import_source::close_all(state).await;
-        // myne-md/myne#698: the backend-held B2B person identity is Critical-class
-        // key material and dies with the vault on this path too (AS21 "every lock
-        // path"); it lives outside the slot map, so nothing else reaches it here.
-        let _ = state.clear_person_session().await;
-        hooks.zeroize_search_index();
-        // MYND-166: wipe the staged editor-workspace descriptor too.
-        hooks.clear_staged_descriptor();
-        // MYND-255: destroy the hidden pdf-export render window (a
-        // plaintext-bearing second WebView) and wipe its stashed HTML
-        // payload on the same delete-proceeded path — the deleted vault's
-        // plaintext must not outlive the vault in a second window.
-        hooks.pdf_export_teardown_on_lock();
-        hooks.agent_teardown_on_lock();
-        // myne#679: destroy the deleted vault's detached (pop-out) note windows
-        // on the same delete-proceeded path: its plaintext must not outlive the
-        // vault in a second window.
-        hooks.detached_windows_teardown_on_lock();
-        // live-collab: drop every open live co-editing session on the same
-        // delete-proceeded path so a session's decrypted plaintext does not
-        // outlive the deleted vault.
-        hooks.live_session_teardown_on_lock();
-        // MYND-31: wipe the plaintext-derived VaultIndices on the same
-        // delete-proceeded path so it does not outlive the deleted vault.
-        hooks.zeroize_vault_indices();
-        // MYND-169: wipe the plaintext-derived attachment reference graph
-        // on the same delete-proceeded path so it does not outlive the
-        // deleted vault.
-        hooks.zeroize_attachment_refs();
-        // MYND-259: abort any in-progress voice recording so the mic + RAM
-        // PCM buffer do not outlive the deleted vault.
-        hooks.abort_active_recording();
+        // One shared teardown list, so delete cannot drift from the manual lock
+        // or the change-password force-relock when a plaintext surface is added.
+        hooks.teardown_on_slot_drop(state).await;
         // myne-md/myne#411: destroy this vault's sealed-label wrap key, and
         // remove the `vault.label` file if the sweep above left one.
         //

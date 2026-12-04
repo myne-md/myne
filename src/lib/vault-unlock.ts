@@ -66,8 +66,35 @@ function teardownStep(name: string, run: () => void): void {
   }
 }
 
-/** Drop the slot. Idempotent on already-locked. */
-export async function lockVault(): Promise<void> {
+/**
+ * Drop every module-scope store that holds anything derived from the unlocked
+ * vault — the ONE list, on every path that ends a session.
+ *
+ * # Why this is a function and not a block inside `lockVault`
+ *
+ * It was a block inside `lockVault`, and the same list existed twice more: a
+ * copy in `leaveActiveVault` (`src/lib/vault-switch.ts`) that had already lost
+ * five steps, and a shorter one in `deleteVault` (`src/lib/vault-delete.ts`)
+ * that ran six of the twenty. The copies are the failure mode, not the length:
+ * `clearAgentForLock` was in this list and missing from the delete path, whose
+ * vault is the one nothing will ever republish over, and `resetPreviewCache` /
+ * `resetTranscripts` were missing from both copies. A teardown step added here
+ * used to need three edits, and the two that were forgotten were silent — a
+ * store holding decrypted attachment content staying resident across a vault
+ * switch with every guard green.
+ *
+ * So the list lives here. `lockVault` calls it, and the two paths that leave a
+ * vault WITHOUT passing through that choke point call the same function:
+ * `leaveActiveVault` (a switch is a superset of a lock) and `deleteVault` (the
+ * one path that reaches neither of the other two).
+ * `scripts/check-frontend-lock-teardown.mjs` asserts the cross product of path
+ * and store and follows those call sites into this body, so a store dropped from
+ * HERE fails by name on every path.
+ *
+ * Idempotent by construction: every entry drops a module-scope store to its
+ * initial value, so a switch that also locks is a no-op the second time.
+ */
+export function teardownVaultStores(): void {
   // Drop the in-memory graph layout + cancel any pending disk flush BEFORE the
   // slot goes away, so a vault switch can't carry one vault's positions into
   // another's encrypted cache (see `resetGraphLayoutOnLock`).
@@ -188,6 +215,11 @@ export async function lockVault(): Promise<void> {
   // `dialect/src/taskFields.ts` keeps it out of note bytes for that reason.
   teardownStep("resetDateTimeDisplayForLock", () => resetDateTimeDisplayForLock());
   teardownStep("resetPersonIdentityState", () => resetPersonIdentityState());
+}
+
+/** Drop the slot. Idempotent on already-locked. */
+export async function lockVault(): Promise<void> {
+  teardownVaultStores();
   await invoke<void>("plugin:vault-unlock|lock");
 }
 
