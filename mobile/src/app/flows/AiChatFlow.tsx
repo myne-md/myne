@@ -86,6 +86,7 @@ import { Button } from "../../components/Button";
 import { MentionText } from "../../components/MentionText";
 import { Icon } from "../../components/Icon";
 import { SCREEN_TOP, ScreenScroll } from "../../components/layout";
+import { isRegularSizeClass, useSizeClass } from "../../formfactor/SizeClassContext";
 import { Spinner } from "../../components/feedback";
 import { SQUARE_ICON_BUTTON, SQUARE_ICON_BUTTON_SM } from "../../components/iconButton";
 import { Sheet } from "../../components/misc";
@@ -113,6 +114,13 @@ const DEVICE_CHIPS_STYLE: CSSProperties = {
   fontSize: "var(--text-xs)",
   color: "var(--fg-2)",
 };
+
+/** The composer's padding, inset only where no TabBar pays it. */
+function composerBar(isRegular: boolean): CSSProperties {
+  return isRegular
+    ? { ...COMPOSER_BAR, paddingBottom: "calc(var(--space-2) + env(safe-area-inset-bottom, 0px))" }
+    : COMPOSER_BAR;
+}
 
 /** The page header: the sidebar door, the title, and the actions. */
 const HEADER: CSSProperties = {
@@ -143,9 +151,8 @@ const COMPOSER_BAR: CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: "var(--space-1)",
-  // Tight on every side, and the safe-area inset is the ONLY bottom padding: the
-  // tab bar below draws its own.
-  padding: "var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom, 0px)) var(--space-2)",
+  // No bottom inset on a phone: the TabBar under this bar pays it already.
+  padding: "var(--space-1) var(--space-2)",
   borderTop: "1px solid var(--line-1)",
   background: "var(--bg-1)",
 };
@@ -355,6 +362,8 @@ export function AiChatFlow({
   // disagree about.
   const [activeId, setActiveId] = useState<string | null>(null);
   const [openTurns, setOpenTurns] = useState<ChatTurnJson[]>([]);
+  const { sizeClass } = useSizeClass();
+  const isRegular = isRegularSizeClass(sizeClass);
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -1147,7 +1156,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
         </div>
       ) : null}
 
-      <div style={COMPOSER_BAR}>
+      <div style={composerBar(isRegular)} data-testid="ai.composer-bar">
         <input
           ref={deviceInput}
           type="file"

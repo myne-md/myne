@@ -18,6 +18,8 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
 import { SQUARE_ICON_BUTTON } from "../../components/iconButton";
+import { useEnterTransition } from "../../components/misc";
+import { isRtl } from "../../lib/util";
 import { EmptyState } from "@myne/client-core/emptyState";
 import { chatsDelete, chatsList, chatsRename, type ConversationListRow } from "../../lib/chats";
 import { formatRelativeTime } from "../../lib/relative-time";
@@ -255,6 +257,8 @@ export function AiHistorySheet({
   // (No full focus trap: the sheet holds no tabbable loop worth trapping;
   // Escape and scrim-tap are the exits.)
   const cardRef = useRef<HTMLDivElement>(null);
+  /** The "before" frame the entrance interpolates from; see `Sheet`. */
+  const [shown] = useEnterTransition(cardRef);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     cardRef.current?.focus();
@@ -308,7 +312,12 @@ export function AiHistorySheet({
       aria-modal="true"
       aria-labelledby="ai-history-title"
       data-testid="ai.history-sheet"
-      style={variant === "sidebar" ? SIDEBAR_SCRIM : SCRIM}
+      style={{
+        ...(variant === "sidebar" ? SIDEBAR_SCRIM : SCRIM),
+        // The scrim comes up under the drawer's slide.
+        opacity: shown ? 1 : 0,
+        transition: "opacity var(--duration-base) var(--ease-standard)",
+      }}
       onClick={(e) => {
         // Scrim tap dismisses; taps inside the card must not bubble up to it.
         if (e.target === e.currentTarget) onClose();
@@ -317,7 +326,20 @@ export function AiHistorySheet({
         if (e.key === "Escape") onClose();
       }}
     >
-      <div ref={cardRef} tabIndex={-1} style={variant === "sidebar" ? SIDEBAR_CARD : CARD}>
+      <div
+        ref={cardRef}
+        tabIndex={-1}
+        style={{
+          ...(variant === "sidebar" ? SIDEBAR_CARD : CARD),
+          ...(variant === "sidebar"
+            ? {
+                // `--ease-emphasized` is `SidePanel`'s curve for the same journey.
+                transform: shown ? "translateX(0)" : `translateX(${isRtl() ? "100%" : "-100%"})`,
+                transition: "transform var(--duration-slow) var(--ease-emphasized)",
+              }
+            : {}),
+        }}
+      >
         <div style={BODY}>
           {/* Title on the left, the two actions on the right: a full-width primary
               button under a heading started the list a third of the way down. */}
