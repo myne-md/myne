@@ -253,7 +253,13 @@ targets:
         INFOPLIST_FILE: ext-plists/MyneWatch-Info.plist
         MARKETING_VERSION: __MYNE_MARKETING_VERSION__
         CURRENT_PROJECT_VERSION: __MYNE_CURRENT_PROJECT_VERSION__
-        CODE_SIGN_STYLE: Automatic
+        # Manual, matching what `tauri ios build` writes onto the app's own
+        # configuration before it archives: with an App Store Connect key it also
+        # passes `CODE_SIGN_IDENTITY=""` (the archive is unsigned and the export
+        # step signs every bundle), and a target left on Automatic fails with
+        # "automatically signed, but code signing identity \"\" has been manually
+        # specified".
+        CODE_SIGN_STYLE: Manual
         DEVELOPMENT_TEAM: __MYNE_DEVELOPMENT_TEAM__
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "4"
@@ -294,7 +300,8 @@ targets:
         INFOPLIST_FILE: ext-plists/MyneWatchComplications-Info.plist
         MARKETING_VERSION: __MYNE_MARKETING_VERSION__
         CURRENT_PROJECT_VERSION: __MYNE_CURRENT_PROJECT_VERSION__
-        CODE_SIGN_STYLE: Automatic
+        # Manual, for the same reason as MyneWatch above.
+        CODE_SIGN_STYLE: Manual
         DEVELOPMENT_TEAM: __MYNE_DEVELOPMENT_TEAM__
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "4"
