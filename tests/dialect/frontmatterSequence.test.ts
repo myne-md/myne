@@ -244,6 +244,23 @@ describe("planKeyLineRemove", () => {
     );
   });
 
+  it("does not follow a bracket that is not at the head of the value", () => {
+    // An unmatched `[` inside a COMMENT costs the file nothing, and the first
+    // version of the flow walk treated every line below as part of the value:
+    // removing this row deleted the rest of the frontmatter.
+    const doc = "---\ntitle: T\ndescription: hello # see [draft\nstatus: draft\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "description:"))).toBe(
+      "---\ntitle: T\nstatus: draft\n---\n\nx\n",
+    );
+  });
+
+  it("does not follow a plain value that merely contains a bracket", () => {
+    const doc = "---\ntitle: T\nnote: a [b\nstatus: draft\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "note:"))).toBe(
+      "---\ntitle: T\nstatus: draft\n---\n\nx\n",
+    );
+  });
+
   it("refuses an offset that does not start a top-level key line", () => {
     const doc = "---\ntitle: T\n  indented: x\n---\n\nx\n";
     // The indented line is a continuation, not a property of its own.

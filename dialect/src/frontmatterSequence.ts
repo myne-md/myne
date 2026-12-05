@@ -438,7 +438,7 @@ export function planKeyLineRemove(
 
   let end = lineEndOf(lineFrom);
   let cursor = end + NEWLINE.length;
-  // Unbalanced `[` / `{` on the key line means the value continues on later
+  // A value that OPENS a flow collection on the key line continues on later
   // lines, and its closing bracket can sit at column zero:
   //
   //   aliases: [
@@ -447,9 +447,17 @@ export function planKeyLineRemove(
   //
   // Without this the walk stopped at the `]`, deleted the key and the items and
   // left the bracket behind: unparseable frontmatter, and the panel lost every
-  // row on the note. Quoted spans are skipped, so a value that merely contains a
-  // bracket (`title: "a [note"`) cannot swallow the properties below it.
-  let depth = flowDelta(firstLine);
+  // row on the note.
+  //
+  // The seed is DELIBERATELY narrow: only a value that BEGINS with `[` or `{`
+  // opens a collection. Counting brackets anywhere in the line is what the first
+  // version did, and it swallowed the rest of the note on a perfectly ordinary
+  // property — `description: hello # see [draft` has an unmatched `[` inside a
+  // COMMENT, which costs the file nothing, and the walk then treated every
+  // following line as part of that property's value. A bracket that is not at
+  // the head of the value is text, and text never continues a block.
+  const valueText = firstLine.slice(firstLine.indexOf(":") + 1).trim();
+  let depth = /^[[{]/.test(valueText) ? flowDelta(valueText) : 0;
   while (cursor < fm.bodyEnd) {
     const lineEnd = lineEndOf(cursor);
     const line = doc.substring(cursor, lineEnd);
@@ -470,7 +478,10 @@ export function planKeyLineRemove(
     // move the next property up.
     if (!blank) {
       end = lineEnd;
-      depth += flowDelta(line);
+      // Only an OPEN collection keeps counting. Once it closes, brackets in the
+      // lines below belong to block scalars, sequence items and comments, and
+      // none of them may extend this deletion.
+      if (depth > 0) depth = Math.max(0, depth + flowDelta(line));
     }
     cursor = lineEnd + NEWLINE.length;
   }
