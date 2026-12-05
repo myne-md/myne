@@ -275,18 +275,13 @@ const SCOPE_DETAIL: CSSProperties = {
   gap: "var(--space-1)",
 };
 
-const SCOPE_TOGGLE: CSSProperties = {
+const SCOPE_TOGGLE: CSSProperties = { // geometry only; paint, hover and press are `.myne-btn`'s
   flex: "none",
-  border: "none",
-  background: "transparent",
   color: "var(--fg-3)",
   padding: 0,
   width: 28,
   height: 28,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  cursor: "pointer",
+  minHeight: 28, // the strip's corner glyph, not a target: the button floor is 48
 };
 
 const COST: CSSProperties = {
@@ -1216,8 +1211,11 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
               2026-12-05: "bu hide kısmı en alt yerine sağ üstte olmalı"). It used
               to sit under the sentences, so expanding moved the way back down the
               block. Same slot, two glyphs: ⓘ opens, chevron closes. */}
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            full={false}
+            data-quiet="true"
             data-testid="ai.scope-collapse"
             aria-expanded="true"
             aria-label={t("agent.scope.collapse")}
@@ -1225,7 +1223,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
             onClick={() => setScopeOpen(false)}
           >
             <Icon name="chevron-up" size={16} />
-          </button>
+          </Button>
         </div>
       ) : (
         <div data-testid="ai.scope-strip" style={SCOPE_STRIP}>
@@ -1241,8 +1239,11 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
             {preview !== null ? ` · ${t("agent.composer.scopeExcluded", { count: preview.excludedCount })}` : null}
             {arm === "remote" ? ` · ${t("agent.scope.egressShort", { provider: providerName ?? "" })}` : null}
           </span>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            full={false}
+            data-quiet="true"
             data-testid="ai.scope-expand"
             aria-expanded="false"
             aria-label={t("agent.scope.expand")}
@@ -1250,7 +1251,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
             onClick={() => setScopeOpen(true)}
           >
             <Icon name="info" size={16} />
-          </button>
+          </Button>
         </div>
       )}
 

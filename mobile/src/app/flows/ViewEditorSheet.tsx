@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Sheet, Banner, Segmented, Chip, SHEET_ACTIONS } from "../../components";
+import { Sheet, Banner, Segmented, Chip, Button, SHEET_ACTIONS } from "../../components";
 import { upsertSavedView, deleteSavedView, setViewOrder, type SavedView, type PropertyOp } from "../../lib/prefs";
 import { withNextVersion } from "@myne/view-version";
 import { parseFilters, buildFilters, type ViewCondition } from "../../lib/view-filter";
@@ -47,6 +47,7 @@ export interface ViewEditorSheetProps {
 const btn = (bg: string, fg: string, border = "none"): React.CSSProperties => ({
   width: "100%",
   height: 50,
+  minHeight: 50, // the box, stated for the `Button`s this skin is also passed to: theirs is 52
   border,
   borderRadius: 8,
   background: bg,
@@ -439,12 +440,24 @@ export function ViewEditorSheet({ initial, tags, folders, propertyKeys, viewOrde
                   <span style={{ fontSize: "var(--text-base)", lineHeight: 1.5, color: "var(--fg-1)" }}>
                     {t("viewEditor.deleteConfirm", { name: initial.name })}
                   </span>
-                  <button onClick={() => void remove()} disabled={busy} data-testid="viewEditor.delete-confirm" style={btn("var(--danger)", "var(--accent-on)")}>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    onClick={() => void remove()}
+                    disabled={busy}
+                    data-testid="viewEditor.delete-confirm"
+                    style={btn("var(--danger)", "var(--accent-on)")}
+                  >
                     {t("notes.views.menu.deleteView")}
-                  </button>
-                  <button onClick={() => setDeleteArmed(false)} style={btn("transparent", "var(--fg-1)", "1px solid var(--line-2)")}>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setDeleteArmed(false)}
+                    style={btn("transparent", "var(--fg-1)", "1px solid var(--line-2)")}
+                  >
                     {t("common.prompt.cancel")}
-                  </button>
+                  </Button>
                 </div>
               </>
             )}

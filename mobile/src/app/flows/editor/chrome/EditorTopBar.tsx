@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { ornamentRole } from "@myne/ornaments";
 import { useTranslation } from "react-i18next";
-import { Icon, LIST_TOP } from "../../../../components";
+import { Button, Icon, LIST_TOP } from "../../../../components";
 import { tappable } from "../../../a11y/tappable";
 
 /** Status-bar clearance for a top action bar: the real OS safe-area inset on
@@ -13,6 +13,7 @@ const EDITOR_TOP = LIST_TOP;
 const chromeBtn: CSSProperties = {
   width: 38,
   height: 38,
+  minHeight: 38, // the mobile button floor is 48; this bar's square is 38
   borderRadius: 9,
   border: "none",
   background: "transparent",
@@ -92,8 +93,11 @@ export function EditorTopBar({
       }}
     >
       {onSave && (
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          full={false}
+          data-quiet="true"
           onClick={() => {
             // **The writer answers "did it land", and `false` is a write that
             // failed**: `persistOpenBuffer` catches its own refusal and returns
@@ -124,7 +128,7 @@ export function EditorTopBar({
           }}
         >
           {saved ? <Icon name="check" size={20} color="var(--success)" /> : t("editor.topBar.save")}
-        </button>
+        </Button>
       )}
       {onBack && (
         <button onClick={onBack} disabled={busy} data-testid="editor.back" aria-label={t("editor.topBar.backToNotes")} style={{ ...chromeBtn, opacity: busy ? 0.5 : 1 }}>

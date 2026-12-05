@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Sheet, SHEET_HEADING } from "../../../../components";
+import { Button, Sheet, SHEET_HEADING } from "../../../../components";
 import { ColorGroupsBlock } from "../../../../components";
 import { usePrefs } from "../../../../lib/use-prefs";
 
@@ -36,14 +36,20 @@ export function GraphSettingsSheet({
             <h2 style={SHEET_HEADING}>
               {t("notes.graph.settings.title")}
             </h2>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              full={false}
+              data-quiet="true"
               onClick={close}
               data-testid="graph.settings-done"
-              style={{ border: "none", background: "transparent", color: "var(--accent)", fontFamily: "var(--font-sans)", fontSize: "var(--m-text-secondary)", fontWeight: "var(--weight-semibold)", cursor: "pointer", padding: 0, minWidth: 44, minHeight: 36 }}
+              // The heading's own type and the row's own box: the sheet header is
+              // one line tall beside a 17px title, not the 52px a full-bleed
+              // action takes. Paint stays the primitive's.
+              style={{ color: "var(--accent)", fontSize: "var(--m-text-secondary)", padding: 0, minWidth: 44, minHeight: 36 }}
             >
               {t("common.done")}
-            </button>
+            </Button>
           </div>
           <div style={{ overflowY: "auto", minHeight: 0, flex: "1 1 auto" }} data-testid="graph.settings-body">
             <div style={{ fontSize: "var(--text-xs)", fontWeight: "var(--weight-semibold)", letterSpacing: "var(--tracking-caps)", textTransform: "uppercase", color: "var(--fg-3)", paddingBottom: "var(--space-2)" }}>
