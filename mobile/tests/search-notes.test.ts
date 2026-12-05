@@ -126,6 +126,19 @@ describe("searchNotes() diacritics (myne#84)", () => {
     expect(searchNotes("sirket zzz", notes, bodies)).toEqual([]);
   });
 
+  it("matches a non-final folded term EXACTLY, prefixing only the last", () => {
+    // `şirketler` folds to `sirketler`, which only STARTS WITH `sirket`: the body
+    // carries no `şirket` word, so the AND fails the way it does on desktop.
+    const notes = [{ id: "n", title: "", snippet: "" }];
+    const bodies = new Map([["n", "şirketler raporu"]]);
+    expect(searchNotes("sirket rapor", notes, bodies)).toEqual([]);
+    // The whole word still passes the exact (non-final) comparison…
+    expect(searchNotes("sirketler rapor", notes, bodies).map((h) => h.id)).toEqual(["n"]);
+    // …and a prefix still reaches it as the FINAL term.
+    expect(searchNotes("sirketler", notes, bodies).map((h) => h.id)).toEqual(["n"]);
+    expect(searchNotes("sirk", notes, bodies).map((h) => h.id)).toEqual(["n"]);
+  });
+
   it("does not fold a query the exact pass answers in the title", () => {
     const notes = [
       { id: "title", title: "sirket", snippet: "" },
