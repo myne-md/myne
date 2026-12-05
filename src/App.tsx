@@ -37,6 +37,7 @@ import {
   consumePendingOpenFile,
   type OpenFileRequest,
 } from "./plain/openFileDeepLink";
+import { installOpenFileShortcut } from "./plain/openFileShortcut";
 import { PairingDialog } from "./components/PairingDialog";
 import { ScreenCaptureEscape } from "./components/ScreenCaptureEscape";
 import { SkipToContent } from "./components/SkipToContent";
@@ -433,6 +434,11 @@ function App() {
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, []);
+
+  // The plain-file door on Linux and Windows (myne-md/myne#165): the app menu
+  // with `Open File…` is macOS-only, so Ctrl+O opens the first file there.
+  // Inert on macOS and on the web client, which keep their own door.
+  useEffect(() => installOpenFileShortcut(), []);
 
   // Theme application chokepoint (MYND-110). `App` is the single owner of
   // `<html data-theme>` across stage transitions. On the editor stage (the
