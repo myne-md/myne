@@ -81,6 +81,7 @@ import {
   planKeyLineRemove,
   planSequenceItemInsert,
   planSequenceItemRemove,
+  splitComment,
 } from "@myne/dialect/frontmatterSequence";
 import { cachedLocateFrontmatter } from "../frontmatter-cache";
 import {
@@ -142,6 +143,37 @@ function displayYamlScalar(raw: string): string {
     return v.slice(1, -1).replace(/''/g, "'");
   }
   return v;
+}
+
+/**
+ * Encode a committed field value as the bytes that follow `key: `.
+ *
+ * Two jobs, and both are load-bearing.
+ *
+ * The value is quoted through the SAME quoter the surgery module uses for a
+ * managed field, and never written raw (myne-md/myne#777's follow-up). Raw was
+ * reachable from an ordinary note and lost data: `Personal: x` produced a
+ * frontmatter body that does not parse at all, `#a` read back as `null`, and
+ * `a #b` was truncated to `a`. The quoter fires only when YAML needs it, so a
+ * hand-typed `true`, `123` or `2026-01-02` still lands as the type it reads as.
+ * Quoting everything would freeze every property as a string, because the type
+ * authority derives a property's type from its bytes.
+ *
+ * A TRAILING ` # comment` is split off first and re-appended verbatim, because
+ * the value portion the widget renders includes it: `status: draft # owner`
+ * shows `draft # owner` in the field, and quoting that whole text would turn the
+ * comment into data (`status: "draft # owner"`), quietly changing the property's
+ * value. A text that is NOTHING BUT a comment (`#rust`, a tag-shaped value) is
+ * not split: the user typed a value, and `"" #rust` would be an empty property.
+ */
+function formatYamlValue(raw: string): string {
+  const { value, comment } = splitComment(raw);
+  if (value.trim() === "") return formatYamlScalar(raw.trim());
+  const scalar = formatYamlScalar(value.trim());
+  if (comment === "") return scalar;
+  // `splitComment` keeps the whitespace that preceded the `#`; a comment it
+  // returned with none (the whole-value case it declines above) gets one space.
+  return /^[ \t]/.test(comment) ? `${scalar}${comment}` : `${scalar} ${comment}`;
 }
 
 /** Testid for a read-only row the app owns (myne-md/myne#872). */
@@ -742,7 +774,11 @@ class PropertiesWidget extends LineHeightWidget {
         valueInput.blur();
       } else if (e.key === "Escape") {
         e.preventDefault();
-        valueInput.value = prop.value;
+        // Restore what the field DISPLAYS, which is the decoded value: putting
+        // the raw bytes back would show a quoted scalar's quotes, and the blur
+        // this handler performs would then commit those bytes through the
+        // quoter and write a second layer of escapes.
+        valueInput.value = displayYamlScalar(prop.value);
         valueInput.blur();
       }
     });
@@ -1208,15 +1244,7 @@ class PropertiesWidget extends LineHeightWidget {
     if (live === undefined || live.key !== prop.key || live.value !== prop.value) {
       return;
     }
-    // The value is written through the SAME YAML quoter the surgery module uses
-    // for a managed field, and not raw (myne-md/myne#777's follow-up). Raw was
-    // reachable from an ordinary note: `Personal: x` produced a frontmatter body
-    // that does not parse at all, `#a` read back as `null` (silent loss), and
-    // `a #b` was truncated to `a`. The quoter only fires when YAML needs it, so
-    // a hand-typed `true`, `123` or `2026-01-02` still lands as the type it
-    // reads as - the type authority derives the type from the bytes, and quoting
-    // everything would freeze every property as a string.
-    const formatted = formatYamlScalar(next);
+    const formatted = formatYamlValue(next);
     if (live.value === formatted) return;
     view.dispatch({
       changes: { from: live.valueFrom, to: live.valueTo, insert: formatted },
@@ -1250,7 +1278,7 @@ class PropertiesWidget extends LineHeightWidget {
     const range = cachedLocateFrontmatter(view.state.doc);
     if (range === null) return;
     const doc = view.state.doc.toString();
-    const formatted = formatYamlScalar(next);
+    const formatted = formatYamlValue(next);
     const live = parseSimpleProperties(doc, range).find(
       (p) => p.key === "title",
     );
