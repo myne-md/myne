@@ -441,6 +441,48 @@ describe("in-place editing", () => {
     expect(written.map((card) => card.id)).toEqual(["a", "peer"]);
   });
 
+  it("does not resurrect a card this session removed when a refused write races a peer", async () => {
+    // The refusal path adopts the peer's list through `merge()`, which is what skips
+    // a card this session deleted: adopting it raw put the deleted card back on the
+    // next write (review finding, myne-md/myne#159).
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    const view = render(<HomeSurface />);
+    // An unconfirmed removal, then an edit whose write is refused.
+    fireEvent.click(screen.getByTestId("home.card.menu.b"));
+    fireEvent.click(menuRow("remove"));
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    let reject!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((_resolve, fail) => {
+          reject = () => fail(new Error("InvalidValue"));
+        }),
+    );
+    widen("a");
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    // The peer's list still carries "b", and the resize is refused.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 2 },
+        { id: "b", kind: "storage", span: 1 },
+      ],
+    };
+    view.rerender(<HomeSurface />);
+    reject();
+    await waitFor(() => expect(getToasts().some((t) => t.testId === "home.save-failed")).toBe(true));
+    widen("a");
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
+    const written = setHomeCards.mock.calls[2]![0] as { id: string }[];
+    expect(written.map((card) => card.id)).toEqual(["a"]);
+  });
+
   it("removes a card that only the peer snapshot carries", async () => {
     // The board draws `stored`, so a card that arrived mid-write is on screen and
     // must be removable; resolving only against the local list made Remove a
