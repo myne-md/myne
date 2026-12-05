@@ -136,6 +136,17 @@ export type ContextMenuProps = {
    * had drifted apart on this, and on the chevron below.
    */
   label?: string;
+  /**
+   * The horizontal edge of the menu that OWNS this one, in client coordinates.
+   *
+   * A submenu opens to the right of its parent, and when the right side has no
+   * room the deck used to clamp it back INTO the parent: the child covered the
+   * rows it was opened from and the rest of the parent became unreachable
+   * (owner, 2026-12-05). Given this edge, a submenu that cannot fit on the right
+   * opens on the LEFT of its parent instead, and only a menu that fits on
+   * neither side is clamped into the viewport. Absent for a top-level menu.
+   */
+  flipFrom?: number;
 };
 
 const MENU_STYLE: CSSProperties = {
@@ -261,6 +272,7 @@ export function ContextMenu({
   autoFocus = true,
   label,
   tree = false,
+  flipFrom,
 }: ContextMenuProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -280,6 +292,8 @@ export function ContextMenu({
     id: string;
     x: number;
     y: number;
+    /** This menu's own leading edge, so the child can flip to the other side. */
+    flipFrom: number;
     /** True when a click opened it, so the nested menu takes focus. Hover
      *  leaves it false. */
     focus: boolean;
@@ -335,8 +349,10 @@ export function ContextMenu({
     });
   }, []);
 
-  // Viewport-edge clamp: after first paint, measure the menu's actual
-  // size and shift left/up if it would overflow the viewport.
+  // Viewport-edge clamp: after first paint, measure the menu's actual size and
+  // shift it left/up if it would overflow the viewport. A submenu that does not
+  // fit where it was anchored FLIPS to the other side of its parent rather than
+  // being pushed back over it.
   useLayoutEffect(() => {
     const node = ref.current;
     if (node === null) return;
@@ -345,10 +361,15 @@ export function ContextMenu({
     let top = y;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    if (left + rect.width > vw - 4) left = Math.max(4, vw - rect.width - 4);
+    if (left + rect.width > vw - 4) {
+      const flipped = flipFrom === undefined ? null : flipFrom - rect.width - 2;
+      // The flipped edge wins whenever it clears the viewport's own margin: a
+      // menu beside its parent is readable, one covering its parent is not.
+      left = flipped !== null && flipped >= 4 ? flipped : Math.max(4, vw - rect.width - 4);
+    }
     if (top + rect.height > vh - 4) top = Math.max(4, vh - rect.height - 4);
     setPosition({ left, top });
-  }, [x, y]);
+  }, [x, y, flipFrom]);
 
   /**
    * Dismiss whatever submenu is open, putting focus back where the user was.
@@ -440,6 +461,7 @@ export function ContextMenu({
         id,
         x: (menuRect?.right ?? itemRect.right) + 2,
         y: itemRect.top - 4,
+        flipFrom: menuRect?.left ?? itemRect.left,
         focus,
       };
     },
@@ -756,6 +778,7 @@ export function ContextMenu({
                 <ContextMenu
                   x={submenu.x}
                   y={submenu.y}
+                  flipFrom={submenu.flipFrom}
                   // Esc or an outside click closes the SUBMENU only. Closing the
                   // parent here would swallow the click that opened a sibling
                   // row, because that click is "outside" the submenu too.
