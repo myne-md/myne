@@ -55,4 +55,86 @@ describe("matchSnippet()", () => {
   it("returns null when the term is absent", () => {
     expect(matchSnippet("nothing to see here", "xyz")).toBeNull();
   });
+
+  it("locates the accented word a folded hit matched", () => {
+    // The engine matched through the folded pass, so the body's own spelling is
+    // what the snippet has to show (myne-md/myne#84).
+    expect(matchSnippet("Yıllık notlar: şirketin geliri", "sirket")).toContain("şirketin");
+  });
+
+  it("prefers a literal occurrence over a folded one", () => {
+    // The window is ~70 chars of context, so both spellings can appear inside it.
+    // What must hold is that it ANCHORS on the literal occurrence: no leading
+    // ellipsis, and the window starts at the literal word rather than later.
+    const s = matchSnippet("sirket once, sonra şirketin ikinci satırı", "sirket")!;
+    expect(s.startsWith("sirket once")).toBe(true);
+    expect(s.startsWith("…")).toBe(false);
+  });
+});
+
+// The engine's diacritic rule, on this client: exact first, folded only when the
+// exact scan found nothing, and never both (myne-md/myne#84).
+describe("searchNotes() diacritics (myne#84)", () => {
+  const trNotes = [
+    { id: "accented", title: "Rapor", snippet: "" },
+    { id: "ascii", title: "Rapor", snippet: "" },
+  ];
+  const trBodies = new Map([
+    ["accented", "şirketin yıllık geliri"],
+    ["ascii", "sirket raporu burada"],
+  ]);
+
+  it("an exact spelling is answered exactly, without the folded note", () => {
+    // `sirket` occurs literally in one note, so the folded pass must not run: the
+    // accented note stays out even though folding could reach it.
+    expect(searchNotes("sirket", trNotes, trBodies).map((h) => h.id)).toEqual(["ascii"]);
+  });
+
+  it("the folded fallback answers a query with no exact hit", () => {
+    const accentedOnly = [trNotes[0]!];
+    const bodies = new Map([["accented", trBodies.get("accented")!]]);
+    const hits = searchNotes("sirket", accentedOnly, bodies);
+    expect(hits.map((h) => h.id)).toEqual(["accented"]);
+    // …and the snippet shows the body's own spelling.
+    expect(hits[0]!.snippet).toContain("şirketin");
+  });
+
+  it("folds every Turkish pair, including the İ/ı family, when nothing is exact", () => {
+    const notes = [{ id: "n", title: "", snippet: "" }];
+    const bodies = new Map([["n", "İSTANBUL dağ çalışma öğretmen Ürgüp"]]);
+    for (const term of ["istanbul", "dag", "calisma", "ogretmen", "urgup"]) {
+      expect(searchNotes(term, notes, bodies).map((h) => h.id)).toEqual(["n"]);
+    }
+  });
+
+  it("finds a decomposed (NFD) body word", () => {
+    const notes = [{ id: "n", title: "", snippet: "" }];
+    const bodies = new Map([["n", "rapor: s\u0327irket"]]);
+    expect(searchNotes("sirket", notes, bodies).map((h) => h.id)).toEqual(["n"]);
+  });
+
+  it("keeps AND semantics and the last-term prefix in the folded pass", () => {
+    const notes = [
+      { id: "both", title: "", snippet: "" },
+      { id: "one", title: "", snippet: "" },
+    ];
+    const bodies = new Map([
+      ["both", "şirket yıllık raporu"],
+      ["one", "şirket notları"],
+    ]);
+    expect(searchNotes("sirket yillik rapor", notes, bodies).map((h) => h.id)).toEqual(["both"]);
+    expect(searchNotes("sirket zzz", notes, bodies)).toEqual([]);
+  });
+
+  it("does not fold a query the exact pass answers in the title", () => {
+    const notes = [
+      { id: "title", title: "sirket", snippet: "" },
+      { id: "folded", title: "", snippet: "" },
+    ];
+    const bodies = new Map([
+      ["title", "plain words"],
+      ["folded", "şirket raporu"],
+    ]);
+    expect(searchNotes("sirket", notes, bodies).map((h) => h.id)).toEqual(["title"]);
+  });
 });

@@ -26,6 +26,7 @@ use crate::plugins::vault_unlock::state::{
 use crate::search::SearchIndexState;
 use crate::vault_io::StdVaultIo;
 use serde_json::json;
+use std::collections::BTreeMap;
 
 /// A note record in the sidebar's shape: title, folder, and live.
 fn record(folder: Option<&str>, title: &str) -> NoteRecord {
@@ -404,5 +405,91 @@ fn door_call_answers_vault_locked_before_it_touches_prefs() {
         )
         .await;
         assert_eq!(outcome, McpCallOutcome::VaultLocked);
+    });
+}
+
+// ── myne#84: the folded fallback, through the door's own source ─────────────
+
+/// A grant that reads everything except `Private/`.
+fn scope_excluding_private() -> super::scope::ConnectionScope {
+    use protocol::{McpConnectionGrant, McpScopeModel};
+    let mut map: BTreeMap<String, McpConnectionGrant> = BTreeMap::new();
+    map.insert(
+        "claude-desktop".to_string(),
+        McpConnectionGrant {
+            model: McpScopeModel::Exclude,
+            folders: Vec::new(),
+            excluded_folders: vec!["Private".to_string()],
+            approved_at: 1_700_000_000,
+            last_used_at: None,
+            write_folders: Vec::new(),
+            disabled_verbs: Vec::new(),
+        },
+    );
+    super::scope::resolve_scope("claude-desktop", &map)
+}
+
+/// The desktop index, the door's source and the tool's clamp, in that order.
+///
+/// The index decides exact-first, so `sirket` with a literal `sirket` note in the
+/// vault is answered by THAT note and the fallback never runs. When the literal
+/// note is gone from the index the same query reaches the accented note. Both
+/// answers are then clamped: the literal note sits in a folder the grant leaves
+/// out, and an empty answer is what a caller gets rather than the accented note,
+/// because the clamp runs on the index's answer and cannot switch the fallback on.
+#[test]
+fn a_folded_hit_reaches_the_door_and_is_still_clamped_to_the_grant() {
+    let (state, rt) = unlocked_state();
+    let host = TestHost::new(std::env::temp_dir());
+    let indices = VaultIndicesState::default();
+    let search = SearchIndexState::default();
+
+    search.upsert("accented", "Rapor", "şirketin yıllık geliri");
+    search.upsert("literal", "Report", "the sirket report");
+    indices.apply("accented", record(Some("Projects/"), "Rapor"));
+    indices.apply("literal", record(Some("Private/"), "Report"));
+
+    let scope = scope_excluding_private();
+    let source = source(&host, &state, &indices, &search);
+
+    rt.block_on(async {
+        // Exact first, at the source the door actually calls.
+        let hits = source.search("sirket", 10).await.expect("unlocked");
+        assert_eq!(
+            hits.iter().map(|h| h.note_id.as_str()).collect::<Vec<_>>(),
+            vec!["literal"],
+            "an exact hit ends the query; the folded note is not merged in"
+        );
+
+        // The clamp runs on that answer: the literal note is out of scope, and the
+        // row set is EMPTY rather than the accented note.
+        let rows = super::tools::note_search(
+            &scope,
+            super::tools::NoteSearchRequest {
+                query: "sirket".to_string(),
+                folder: None,
+                limit: None,
+            },
+            &source,
+        )
+        .await
+        .expect("granted");
+        assert_eq!(rows.total_count, 0, "rows: {:?}", rows.items);
+
+        // With the literal note gone from the index, the folded fallback answers,
+        // and the accented note is in scope so the clamp keeps it. (This test has no
+        // vault on disk, so a row that survives the clamp would fail on its body
+        // read; the excerpt itself is asserted end to end in
+        // `cli_bridge::mcp_door_test`, over a real vault and the real shim.)
+        search.remove("literal");
+        let hits = source.search("sirket", 10).await.expect("unlocked");
+        assert_eq!(
+            hits.iter().map(|h| h.note_id.as_str()).collect::<Vec<_>>(),
+            vec!["accented"]
+        );
+        assert!(
+            scope.covers_key("projects"),
+            "precondition: the accented note's folder is inside the grant"
+        );
     });
 }

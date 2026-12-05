@@ -26,6 +26,7 @@ import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/re
 import { CommandPalette } from "../../src/components/CommandPalette";
 import type { CommandContext } from "../../src/commands";
 import { searchNotes } from "../../src/notes/searchNotes";
+import { noteRead } from "../../src/notes/readNote";
 import { catalogList } from "../../src/lib/attachments";
 import type { NoteSearchResult } from "../../src/types/note-search-result";
 import { runAxe, formatViolations } from "../a11y/axe-config";
@@ -40,6 +41,12 @@ vi.mock("../../src/notes/searchNotes", async () => {
   >("../../src/notes/searchNotes");
   return { ...actual, searchNotes: vi.fn() };
 });
+
+// The palette reads a body-hit's note through `noteRead` to build its snippet.
+// Mocked at the module boundary so a test can hand it an accented body without a
+// vault; `extractMatchSnippet` keeps its real implementation (the folded pass it
+// grew in myne#84 is what the snippet test below asserts through the UI).
+vi.mock("../../src/notes/readNote", () => ({ noteRead: vi.fn() }));
 
 // The palette reads the Saved Views run-context for operator queries
 // (MYND-303/307). These tests render the palette without its provider tree and
@@ -68,6 +75,7 @@ vi.mock("../../src/notes/views/useRunViewContext", () => {
 });
 
 const mockedSearch = vi.mocked(searchNotes);
+const mockedRead = vi.mocked(noteRead);
 
 // The palette's ribbon pin toggle writes through `src/lib/prefs`. Mocked at
 // the lib boundary so the tests assert the call rather than the IPC.
@@ -104,6 +112,8 @@ describe("CommandPalette UI", () => {
     // the debounced search from throwing on the default vi.fn() return.
     mockedSearch.mockReset();
     mockedSearch.mockResolvedValue([]);
+    mockedRead.mockReset();
+    mockedRead.mockResolvedValue("");
     setRibbonItems.mockReset().mockResolvedValue(undefined);
     // No files unless a test opts in, for the same reason the notes default is
     // empty: the FILES section is a fixture, not a side effect.
@@ -250,6 +260,51 @@ describe("CommandPalette UI", () => {
     // Exactly the one body-only hit carries the marker.
     expect(screen.getByText("↳ matched in body")).toBeTruthy();
     expect(mockedSearch).toHaveBeenCalledWith("note");
+  });
+
+  it("shows a folded hit's own word as the snippet (myne#84)", async () => {
+    // The engine answered `sirket` through its folded fallback, so the body holds
+    // no literal `sirket`. The palette used to fall back to the plain "matched in
+    // body" badge here, because it re-searched the body for the query as typed.
+    mockedSearch.mockResolvedValue([
+      {
+        note_id: "tr",
+        title: "Rapor",
+        score: 2,
+        matched_in: { title: false, body: true },
+        attachment_id: null,
+      },
+    ]);
+    mockedRead.mockResolvedValue("Yıllık notlar: şirketin geliri arttı.");
+    render(<CommandPalette open onClose={vi.fn()} ctx={buildCtx()} />);
+    const input = screen.getByRole("dialog").querySelector("input")!;
+    fireEvent.change(input, { target: { value: "sirket" } });
+
+    const snippet = await screen.findByTestId("palette.snippet");
+    expect(snippet.textContent).toContain("şirketin");
+    // The highlighted span is the body's own spelling, not the query's.
+    expect(snippet.querySelector("mark")!.textContent).toBe("şirketin");
+    // A snippet explains the match, so the badge is not shown beside it.
+    expect(screen.queryByText("↳ matched in body")).toBeNull();
+  });
+
+  it("prefers the literal occurrence when the body has both spellings", async () => {
+    mockedSearch.mockResolvedValue([
+      {
+        note_id: "tr",
+        title: "Rapor",
+        score: 2,
+        matched_in: { title: false, body: true },
+        attachment_id: null,
+      },
+    ]);
+    mockedRead.mockResolvedValue("sirket once, sonra şirketin ikinci satırı");
+    render(<CommandPalette open onClose={vi.fn()} ctx={buildCtx()} />);
+    const input = screen.getByRole("dialog").querySelector("input")!;
+    fireEvent.change(input, { target: { value: "sirket" } });
+    const snippet = await screen.findByTestId("palette.snippet");
+    // The exact occurrence wins: the snippet does not wander to the folded word.
+    expect(snippet.querySelector("mark")!.textContent).toBe("sirket");
   });
 
   it("excludes trashed notes from the NOTES section (MYND-133 isTrashed)", async () => {
