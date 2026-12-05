@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Icon, Sheet } from "../../../../components";
+import { Icon, Sheet, SHEET_TITLE } from "../../../../components";
 import { ActionRow } from "./ActionRow";
 import { HAS_TAURI } from "../../../../lib/app-window";
 import { upsertSavedView, setViewOrder } from "../../../../lib/prefs";
@@ -104,7 +104,7 @@ export function TagBrowserSheet({
     <Sheet onClose={onClose} style={{ maxHeight: "86%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       {(close) => (
         <>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flex: "none", paddingBottom: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--space-2)", flex: "none", paddingBottom: "var(--space-2)" }}>
             <button
               type="button"
               data-testid="tags.mode-trigger"
@@ -112,13 +112,13 @@ export function TagBrowserSheet({
               aria-expanded={modeOpen}
               aria-label={t("notes.tagBrowser.combineTagsWith")}
               onClick={() => setModeOpen(true)}
-              style={{ display: "inline-flex", alignItems: "center", gap: 3, minWidth: 60, minHeight: 36, border: "none", background: "transparent", color: "var(--fg-2)", fontFamily: "var(--font-sans)", fontSize: 13, fontWeight: 600, cursor: "pointer", padding: 0 }}
+              style={{ display: "inline-flex", alignItems: "center", gap: 3, minWidth: 60, minHeight: 36, border: "none", background: "transparent", color: "var(--fg-2)", fontFamily: "var(--font-sans)", fontSize: "var(--text-sm)", fontWeight: "var(--weight-semibold)", cursor: "pointer", padding: 0 }}
             >
               {modeLabel(mode)}
               <Icon name="chevron-down" size={14} color="var(--fg-3)" />
             </button>
             <span style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)" }}>{t("notes.tagBrowser.title")}</span>
-            <button onClick={close} data-testid="tags.done" style={{ minWidth: 60, minHeight: 36, textAlign: "end", border: "none", background: "transparent", color: "var(--accent)", fontFamily: "var(--font-sans)", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: 0 }}>{t("common.done")}</button>
+            <button onClick={close} data-testid="tags.done" style={{ minWidth: 60, minHeight: 36, textAlign: "end", border: "none", background: "transparent", color: "var(--accent)", fontFamily: "var(--font-sans)", fontSize: "var(--m-text-secondary)", fontWeight: "var(--weight-semibold)", cursor: "pointer", padding: 0 }}>{t("common.done")}</button>
           </div>
 
           {/* Search + All/Any toggle */}
@@ -140,7 +140,7 @@ export function TagBrowserSheet({
             <Sheet onClose={() => setModeOpen(false)} padded>
               {() => (
                 <>
-                  <div style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)", textAlign: "center", paddingBottom: 8 }}>
+                  <div style={{ ...SHEET_TITLE, paddingBottom: "var(--space-2)" }}>
                     {t("notes.tagBrowser.combineTagsWith")}
                   </div>
                   {(["all", "any"] as const).map((m) => (

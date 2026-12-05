@@ -45,7 +45,8 @@ export function EditorTopBar({
    * etmek diye bir buton olmadığı için çıkamıyorsun"; a drawing is the surface
    * where staying is the point). Present on the drawing canvas only: a text
    * note's autosave writes what the user can see, and a second control doing
-   * the same thing is chrome.
+   * the same thing is chrome. A promise that resolves `false` — or rejects — is a
+   * write that did NOT land, and the control must not show the saved tick for it.
    */
   onSave?: () => Promise<unknown> | void;
   /** Back chevron (autosave + return to the list). Compact-only. */
@@ -94,10 +95,19 @@ export function EditorTopBar({
         <button
           type="button"
           onClick={() => {
-            void Promise.resolve(onSave()).then(() => {
-              setSaved(true);
-              window.setTimeout(() => setSaved(false), 1600);
-            });
+            // **The writer answers "did it land", and `false` is a write that
+            // failed**: `persistOpenBuffer` catches its own refusal and returns
+            // false, so a tick for a resolved promise claimed the drawing was on
+            // disk while its bytes existed only in memory (owner round, D8). A throw
+            // is the same answer, and leaves the control unsaved rather than raising
+            // an unhandled rejection over the flow's own message.
+            void Promise.resolve(onSave())
+              .catch(() => false)
+              .then((result) => {
+                if (result === false) return;
+                setSaved(true);
+                window.setTimeout(() => setSaved(false), 1600);
+              });
           }}
           disabled={busy}
           data-testid="editor.save"
@@ -107,8 +117,8 @@ export function EditorTopBar({
             width: "auto",
             minWidth: 44,
             padding: "0 8px",
-            fontSize: 15,
-            fontWeight: 600,
+            fontSize: "var(--m-text-secondary)",
+            fontWeight: "var(--weight-semibold)",
             color: saved ? "var(--success)" : "var(--accent)",
             opacity: busy ? 0.5 : 1,
           }}

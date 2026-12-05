@@ -2676,11 +2676,11 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                       non-breaking hyphens, `user-select: all`, slashed zero —
                       comes with `.t-account-number`. */}
                   {accountNumber === null ? (
-                    <span style={{ fontFamily: "var(--font-mono)", fontSize: 16, color: "var(--fg-1)", letterSpacing: "0.02em" }} data-testid="settings.account-number.value">
+                    <span style={{ fontFamily: "var(--font-mono)", fontSize: "var(--text-md)", color: "var(--fg-1)", letterSpacing: "var(--tracking-wide)" }} data-testid="settings.account-number.value">
                       {t("settings.account.numberEmpty")}
                     </span>
                   ) : (
-                    <span className="t-account-number" style={{ fontSize: 16, color: "var(--fg-1)" }} data-testid="settings.account-number.value">
+                    <span className="t-account-number" style={{ fontSize: "var(--text-md)", color: "var(--fg-1)" }} data-testid="settings.account-number.value">
                       {formatPersonAccountNumber(accountNumber)}
                     </span>
                   )}

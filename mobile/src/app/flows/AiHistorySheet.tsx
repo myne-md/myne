@@ -27,7 +27,7 @@ import { useEnterTransition } from "../../components/misc";
 import { isRtl } from "../../lib/util";
 import { EmptyState } from "@myne/client-core/emptyState";
 import { chatsDelete, chatsList, chatsRename, type ConversationListRow } from "../../lib/chats";
-import { Sheet } from "../../components";
+import { Sheet, SHEET_ACTIONS, SHEET_BODY, SHEET_FIELD, SHEET_TITLE } from "../../components";
 import { ActionRow, ActionRowSeparator } from "./editor/sheets/ActionRow";
 import { formatRelativeTime } from "../../lib/relative-time";
 
@@ -598,7 +598,7 @@ export function AiHistorySheet({
               <>
                 <div
                   data-testid="ai.conversation-menu-title"
-                  style={{ padding: "0 18px 12px", fontSize: 13, fontWeight: 600, color: "var(--fg-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                  style={{ padding: "0 18px 12px", fontSize: "var(--text-sm)", fontWeight: "var(--weight-semibold)", color: "var(--fg-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                 >
                   {actionsFor.title}
                 </div>
@@ -623,7 +623,7 @@ export function AiHistorySheet({
               </>
             ) : panel === "rename" ? (
               <>
-                <div style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)", textAlign: "center" }}>
+                <div style={SHEET_TITLE}>
                   {t("common.rename")}
                 </div>
                 <input
@@ -639,9 +639,9 @@ export function AiHistorySheet({
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  style={{ marginTop: 14, width: "100%", height: 48, border: "1px solid var(--line-2)", borderRadius: 8, background: "var(--bg-1)", padding: "0 14px", fontFamily: "var(--font-sans)", fontSize: 16, color: "var(--fg-1)", outline: "none", boxSizing: "border-box" }}
+                  style={SHEET_FIELD}
                 />
-                <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ ...SHEET_ACTIONS, marginTop: "var(--space-4)" }}>
                   <Button
                     variant="primary"
                     data-testid="ai.conversation-rename-confirm"
@@ -659,13 +659,13 @@ export function AiHistorySheet({
               </>
             ) : (
               <>
-                <div data-testid="ai.conversation-delete-title" style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)", textAlign: "center" }}>
+                <div data-testid="ai.conversation-delete-title" style={SHEET_TITLE}>
                   {t("editor.chrome.rightPanel.aiChat.historyDeleteTitle")}
                 </div>
-                <div data-testid="ai.conversation-delete-body" style={{ marginTop: 8, fontSize: 14, lineHeight: 1.5, color: "var(--fg-3)", textAlign: "center" }}>
+                <div data-testid="ai.conversation-delete-body" style={SHEET_BODY}>
                   {t("editor.chrome.rightPanel.aiChat.historyDeleteBody")}
                 </div>
-                <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={SHEET_ACTIONS}>
                   <Button
                     variant="danger"
                     data-testid="ai.conversation-delete-confirm"

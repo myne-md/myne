@@ -14,11 +14,25 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 
 const answer = { rows: [] as unknown[], unreadable: [] as unknown[] };
 const failure = { on: false };
+/** The windows the surface asked the host for, in order: the strip needs three
+ *  pages' worth of rows, and only the request says which pages those are. */
+const asked: { start: string; end: string }[] = [];
 
 vi.mock("../../src/lib/calendar", () => ({
-  vaultIndicesCalendarRange: async () => {
+  vaultIndicesCalendarRange: async (start: string, end: string) => {
     if (failure.on) throw new Error("locked");
-    return answer;
+    asked.push({ start, end });
+    // **A host answers for the window it was asked for.** Returning every row
+    // regardless is what would let a page with an EMPTY neighbour window still
+    // draw blocks, so the neighbour assertions below would pass on the bug this
+    // suite exists to catch: the strip previewing a page it never read.
+    const from = start.slice(0, 10);
+    const to = end.slice(0, 10);
+    const rows = answer.rows.filter((candidate) => {
+      const day = (candidate as { start: string }).start.slice(0, 10);
+      return day >= from && day <= to;
+    });
+    return { rows, unreadable: answer.unreadable };
   },
 }));
 
@@ -86,6 +100,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
   answer.rows = [];
   failure.on = false;
+  asked.length = 0;
 });
 
 afterEach(() => {
@@ -199,6 +214,34 @@ describe("CalendarSurface", () => {
     expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");
   });
 
+  it("turns to the page the finger dragged towards in a right-to-left locale", async () => {
+    // FINDING 1 (owner round, D7). The three pages are flex children, so an RTL
+    // document lays them out from the RIGHT: the page physically to the right of the
+    // middle one is the PREVIOUS one. Judged on the sign of the travel alone, the
+    // strip revealed that page and then committed to the other one, so the drag
+    // showed one month and landed on another.
+    document.documentElement.dir = "rtl";
+    try {
+      render(<CalendarSurface />);
+      const surface = await screen.findByTestId("calendar.surface");
+      const strip = await screen.findByTestId("calendar.strip");
+      // At rest the middle page is on screen, and in RTL that is the MIRRORED
+      // offset: `-33.3333%` carried it a whole track to the left of the pager.
+      expect(strip.style.transform).toContain("33.3333%");
+      expect(strip.style.transform).not.toContain("-33.3333%");
+      expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");
+
+      // The same leftward drag that means "December" in an LTR locale means
+      // "October" here, and the strip slides towards the page it lands on.
+      fireEvent.touchStart(surface, { touches: [touch(300, 240)] });
+      fireEvent.touchMove(surface, { touches: [touch(180, 244)] });
+      fireEvent.touchEnd(surface, { touches: [] });
+      await waitFor(() => expect(screen.getByTestId("calendar.heading").textContent).toContain("Oct"));
+    } finally {
+      document.documentElement.dir = "";
+    }
+  });
+
   it("draws the neighbour it is sliding towards", async () => {
     render(<CalendarSurface />);
     await screen.findByTestId("calendar.surface");
@@ -210,6 +253,29 @@ describe("CalendarSurface", () => {
     expect(pages[0].hasAttribute("inert")).toBe(true);
     expect(pages[1].hasAttribute("inert")).toBe(false);
     expect(pages[2].hasAttribute("inert")).toBe(true);
+  });
+
+  it("reads the neighbour pages, so the drag previews a page instead of a blank one", async () => {
+    // FINDING 2 (owner round, D7). The strip draws the page either side of the
+    // anchor, and the finger slides that page into view BEFORE committing to it.
+    // Both neighbours used to be drawn from the anchor's own window: a week or day
+    // neighbour had no rows at all and a month neighbour lost every day outside the
+    // current grid, so the preview was empty paper.
+    //
+    // The clock is frozen on 2026-11-20, so the anchor's week is 16-22 November and
+    // the page to its right is 23-29.
+    answer.rows = [row("2026-11-25", "Sprint")];
+    render(<CalendarSurface />);
+    await screen.findByTestId("calendar.surface");
+    await pickView("week");
+    const pages = [...(await screen.findByTestId("calendar.strip")).children] as HTMLElement[];
+    // The block on the third page is SCENERY (no test id, out of the a11y tree), so
+    // it is counted by class: it must be drawn, and it must not be on the live page.
+    await waitFor(() => expect(pages[2]!.querySelectorAll(".myne-calendar__block")).toHaveLength(1));
+    expect(pages[1]!.querySelectorAll(".myne-calendar__block")).toHaveLength(0);
+    // And the read that produced it spans three pages rather than one.
+    expect(asked.at(-1)!.start).toBe("2026-11-09");
+    expect(asked.at(-1)!.end).toBe("2026-11-29 23:59");
   });
 
   it("reads a press right after a swipe as the swipe, not a tap", async () => {

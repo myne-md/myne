@@ -56,7 +56,7 @@ export function GraphTab({
         <h1 style={{ margin: 0, fontSize: 32, fontWeight: 700, letterSpacing: "-0.025em", color: "var(--fg-display)" }}>{t("editor.chrome.barItems.graph")}</h1>
         <span style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", flexShrink: 0 }}>
           {linked > 0 && (
-            <span style={{ fontSize: 13, color: "var(--fg-3)" }}>
+            <span style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)" }}>
               {t("editor.graphTab.linkedNotes", { count: linked })} · {t("editor.graphTab.links", { count: links })}
             </span>
           )}
@@ -81,7 +81,7 @@ export function GraphTab({
       {toast !== null && (
         <div
           role="status"
-          style={{ position: "fixed", insetInline: 16, bottom: "calc(var(--space-6) + env(safe-area-inset-bottom, 0px))", padding: "10px 14px", borderRadius: "var(--radius-2)", background: "var(--bg-2)", border: "1px solid var(--line-1)", color: "var(--fg-1)", fontSize: 13, textAlign: "center" }}
+          style={{ position: "fixed", insetInline: 16, bottom: "calc(var(--space-6) + env(safe-area-inset-bottom, 0px))", padding: "10px 14px", borderRadius: "var(--radius-2)", background: "var(--bg-2)", border: "1px solid var(--line-1)", color: "var(--fg-1)", fontSize: "var(--text-sm)", textAlign: "center" }}
           onClick={() => setToast(null)}
         >
           {toast}
