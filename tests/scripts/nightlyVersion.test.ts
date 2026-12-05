@@ -1,6 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -9,6 +11,8 @@ import {
   stampMobile,
   stampTree,
 } from "../../scripts/nightly-version.mjs";
+
+const SCRIPT = fileURLToPath(new URL("../../scripts/nightly-version.mjs", import.meta.url));
 
 const roots: string[] = [];
 
@@ -90,6 +94,23 @@ describe("nightly-version", () => {
     );
     expect(JSON.parse(readFileSync(join(root, "mobile/package.json"), "utf8")).version).toBe(
       "0.19.0",
+    );
+  });
+
+  it("stamps through the CLI entrypoint", () => {
+    // The CLI guard compares import.meta.url with pathToFileURL(argv[1]); on
+    // Windows the old string concatenation made the guard false and the stamp
+    // a silent no-op. This exercises the same entrypoint the workflow calls.
+    const root = tempTree();
+    const version = "2026.12.5-nightly.t2142.g88e8290";
+    const output = execFileSync(
+      process.execPath,
+      [SCRIPT, "--root", root, "--stamp", version],
+      { encoding: "utf8" },
+    );
+    expect(output.trim()).toBe(version);
+    expect(JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8")).version).toBe(
+      version,
     );
   });
 
