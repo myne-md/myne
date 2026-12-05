@@ -152,6 +152,14 @@ const scrollAreaStyle: CSSProperties = {
   minWidth: 0,
   overflowX: "auto",
   overflowY: "hidden",
+  // No scrollbar ON the strip (owner, 2026-12-04: "burda bir horizontal
+  // scrollbar var ne alakaysa bu olmamalı"). `tokens.css` styles every
+  // scrollbar 10px wide, so `overflow-x: auto` drew a permanent grey rail under
+  // the tabs even when the row fit. The row still scrolls: the wheel is wired
+  // below, the `myne-tabstrip-fade` mask marks where more tabs are, drag-to-
+  // reveal works, and the `…` menu lists every open tab.
+  scrollbarWidth: "none",
+  msOverflowStyle: "none",
   // One pixel of room BELOW the tabs, inside this box's clip. The active tab
   // hangs 1px past its row to paint over the strip's bottom rule (see the tab
   // style), and `overflow-x: auto` forces `overflow-y` to clip as well — so
@@ -529,12 +537,25 @@ export function TabStrip({
         aria-label={t("notes.tabStrip.openNotes")}
         ref={attachRow}
         onKeyDown={roving.onKeyDown}
+        // A vertical wheel over the strip scrolls the TABS, not nothing. With
+        // the scrollbar gone this is the only mouse path to the tabs that the
+        // fade says are there (owner: "olmasına rağmen şuan scrollable değil").
+        // Only when the row actually overflows, and only while it still can: a
+        // wheel at either end is left to the page (`scrollLeft` clamps, and
+        // `preventDefault` is skipped so nothing is swallowed).
+        onWheel={(event) => {
+          const row = event.currentTarget;
+          if (row.scrollWidth <= row.clientWidth) return;
+          const before = row.scrollLeft;
+          row.scrollLeft = before + (event.deltaY !== 0 ? event.deltaY : event.deltaX);
+          if (row.scrollLeft !== before) event.preventDefault();
+        }}
         // The fade is a MASK, not a gradient overlay, for the reason
         // `useScrollEdges` gives: an overlay has to be painted in the strip's own
         // colour, which is wrong the moment a theme changes it and wrong over a
         // hovered tab. The gradient lives in `src/styles/tokens.css` with the
         // vertical one, so its stops stay unreachable to a theme.
-        className="myne-tabstrip-fade"
+        className="myne-tabstrip-fade myne-scrollarea"
         data-fade-left={stripOverflow.left ? "true" : "false"}
         data-fade-right={stripOverflow.right ? "true" : "false"}
         style={
