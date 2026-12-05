@@ -66,8 +66,14 @@ function keyLineRe(key: string): RegExp {
  * title (`Meeting #2 notes`) silently truncates it.
  */
 /**
- * How much a line opens (`[`, `{`) or closes (`]`, `}`) a flow collection, with
- * quoted spans skipped so a bracket inside a string is not counted.
+ * How much a line opens (`[`, `{`) or closes (`]`, `}`) a flow collection.
+ *
+ * Quote-aware and comment-aware in ONE pass, because either blind spot costs the
+ * same data: a bracket inside a quoted scalar (`['Meeting #2']`) is text, and a
+ * bracket after a `#` is text as well, while getting the quoted case wrong also
+ * finds a false comment (` #2']`) and drops the very `]` that closes the
+ * collection. Both were reported against this walk, and both over-deleted every
+ * property below the row being removed.
  */
 function flowDelta(text: string): number {
   let delta = 0;
@@ -79,8 +85,16 @@ function flowDelta(text: string): number {
       else if (ch === quote) quote = null;
       continue;
     }
-    if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === "[" || ch === "{") delta += 1;
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    // A `#` starts a comment only at the start of the value or after
+    // whitespace; `a#b` is a plain scalar that happens to contain one.
+    if (ch === "#" && (i === 0 || text[i - 1] === " " || text[i - 1] === "\t")) {
+      break;
+    }
+    if (ch === "[" || ch === "{") delta += 1;
     else if (ch === "]" || ch === "}") delta -= 1;
   }
   return delta;
@@ -477,7 +491,7 @@ export function planKeyLineRemove(
   //     leaves the column-zero `]` orphaned instead, which is the other half of
   //     this same data-loss class.
   const valueText = stripNodePrefix(
-    splitComment(firstLine.slice(firstLine.indexOf(":") + 1)).value.trim(),
+    firstLine.slice(firstLine.indexOf(":") + 1).trim(),
   );
   let depth = /^[[{]/.test(valueText) ? flowDelta(valueText) : 0;
   while (cursor < fm.bodyEnd) {
@@ -503,12 +517,10 @@ export function planKeyLineRemove(
       // Only an OPEN collection keeps counting. Once it closes, brackets in the
       // lines below belong to block scalars, sequence items and comments, and
       // none of them may extend this deletion.
-      if (depth > 0) {
-        // The comment goes before the brackets are counted, on EVERY line: a `[`
-        // in `  a, # note [` is text, and counting it kept the walk going past
-        // the real closing bracket and into the properties below.
-        depth = Math.max(0, depth + flowDelta(splitComment(line).value));
-      }
+      // `flowDelta` reads quotes and comments itself, on EVERY line: a `[` in
+      // `  a, # note [` is text, and counting it kept the walk going past the
+      // real closing bracket and into the properties below.
+      if (depth > 0) depth = Math.max(0, depth + flowDelta(line));
     }
     cursor = lineEnd + NEWLINE.length;
   }
