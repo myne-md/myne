@@ -40,6 +40,10 @@
       "owner": "common.duedate",
       "reason": "Reached through an interpolated prefix (`editor.taskField.title.${kind}`), so no call site names it and the catalogue entry is the only place the field label can live."
     },
+    "editor.taskField.title.priority": {
+      "owner": "common.priority",
+      "reason": "The field-menu and the task-chip label map build the key by interpolation (`editor.taskField.title.${kind}`), so the value is shared with `common.priority` while the key has to exist under the family the indirection names."
+    },
     "identityHome.stepRecoveryPhrase": {
       "owner": "common.recoveryphrase",
       "reason": "A mobile copy spec resolves this key by name while `common.*` owns the value, so the key stays as an alias and the spec keeps proving the surface reaches a real catalogue entry."
@@ -171,7 +175,7 @@
   },
   "surfaces": {
     "src/components/settings/settingsTopics.ts": 182,
-    "src/components/settings/AboutPanel.tsx": 1163,
+    "src/components/settings/AboutPanel.tsx": 1170,
     "src/components/settings/AccountPanel.tsx": 1203,
     "src/components/settings/AiModelCatalogue.tsx": 410,
     "src/components/settings/AiOnboardingSurface.tsx": 511,

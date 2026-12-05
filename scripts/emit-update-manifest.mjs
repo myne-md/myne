@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Emit a Tauri static-endpoint update manifest (`latest.json` / `latest-beta.json`)
-// from a descriptor that names, per platform target, the artifact URL and the
-// path to its detached `.sig` file.
+// Emit a Tauri static-endpoint update manifest (`latest.json`,
+// `latest-beta.json` or `latest-nightly.json`) from a descriptor that names,
+// per platform target, the artifact URL and the path to its detached `.sig`
+// file.
 //
 // Why a separate step and not `tauri build` alone: the signing key is held
 // offline and outside CI (TB8), so the artifact and its signature are produced
@@ -54,15 +55,19 @@ import { readFileSync, writeFileSync } from "node:fs";
 export function manifestFilename(channel) {
   if (channel === "stable") return "latest.json";
   if (channel === "beta") return "latest-beta.json";
-  throw new Error(`unknown channel: ${channel} (expected "stable" or "beta")`);
+  if (channel === "nightly") return "latest-nightly.json";
+  throw new Error(
+    `unknown channel: ${channel} (expected "stable", "beta" or "nightly")`,
+  );
 }
 
 /**
- * Every channel a release publishes, in publish order.
+ * Every channel a RELEASE publishes, in publish order.
  *
  * `--channel both` writes all of them from one descriptor, which is how
  * `decisions/clients/0702` is enforced on the publishing side rather than
- * remembered.
+ * remembered. `nightly` is deliberately absent: it is not a release channel,
+ * and a release must never repoint a nightly install at its own version.
  */
 export const CHANNELS = ["stable", "beta"];
 

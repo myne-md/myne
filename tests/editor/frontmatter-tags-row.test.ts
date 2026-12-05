@@ -63,14 +63,32 @@ const chips = (mm: Mounted) =>
   ).map((c) => c.querySelector(".cm-fm-properties-tag-label")?.textContent);
 const addInput = (mm: Mounted) =>
   tagsRow(mm)?.querySelector<HTMLInputElement>(".cm-fm-properties-tag-input");
-const addButton = (mm: Mounted) =>
-  tagsRow(mm)?.querySelector<HTMLButtonElement>(".cm-fm-properties-tag-add");
-const clickAdd = (mm: Mounted) => {
-  const button = addButton(mm);
-  if (button === null || button === undefined) throw new Error("no add button");
-  button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+/**
+ * Commit the add field the way the keyboard does.
+ *
+ * The trailing `+` button this helper used to press is GONE (the owner, on
+ * seeing it sit alone at the row's right edge: "tiklayinca bisey yapmiyo bu
+ * gereksiz bisey"). It was a no-op whenever the field was empty, which is what
+ * that click was, and the field commits on Enter and on blur already - two
+ * routes, both of which are pinned below, one by this helper and one by
+ * `changeAdd`.
+ */
+const enterAdd = (mm: Mounted, value: string) => {
+  const input = addInput(mm);
+  if (input === null || input === undefined) throw new Error("no add input");
+  input.value = value;
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
 };
-const typeAdd = (mm: Mounted, value: string) => {
+
+/** The second commit route: the browser's `change`, which fires when the field
+ *  loses focus (the mobile Go key, or a tap elsewhere). */
+const changeAdd = (mm: Mounted, value: string) => {
   const input = addInput(mm);
   if (input === null || input === undefined) throw new Error("no add input");
   input.value = value;
@@ -80,7 +98,7 @@ const typeAdd = (mm: Mounted, value: string) => {
 const NO_TAGS = "---\ntitle: N\n---\n\nbody\n";
 
 describe("the tag row exists on a note that has no `tags:` line", () => {
-  it("renders the row with its key, an add field and an add button", () => {
+  it("renders the row with its key and an add field, and no separate add button", () => {
     m = mount(NO_TAGS);
     const row = tagsRow(m);
     expect(row).not.toBeNull();
@@ -88,19 +106,31 @@ describe("the tag row exists on a note that has no `tags:` line", () => {
       row!.querySelector(".cm-fm-properties-key-static")?.textContent,
     ).toBe("tags");
     expect(addInput(m)).not.toBeNull();
-    expect(addButton(m)).not.toBeNull();
+    // The trailing `+` is deliberately absent: the field is the affordance.
+    expect(row!.querySelector(".cm-fm-properties-tag-add")).toBeNull();
     expect(chips(m)).toEqual([]);
   });
 
-  it("writes the `tags:` block on the first add, through the button", () => {
+  it("writes the `tags:` block on the first add, from the field's Enter key", () => {
     m = mount(NO_TAGS);
     const before = m.view.state.doc.toString();
-    typeAdd(m, "rust");
-    clickAdd(m);
+    enterAdd(m, "rust");
     expect(m.view.state.doc.toString()).toBe(
       "---\ntitle: N\ntags:\n  - rust\n---\n\nbody\n",
     );
     expect(before).not.toBe(m.view.state.doc.toString());
+    expect(m.writes).toBe(1);
+  });
+
+  it("writes it from the field's blur too, which is the mobile route", () => {
+    // The soft keyboard's Go key and a tap elsewhere both land here rather than
+    // on a keydown, so the `change` route is not a duplicate of Enter — it is
+    // the only path on a phone that never sends one.
+    m = mount(NO_TAGS);
+    changeAdd(m, "rust");
+    expect(m.view.state.doc.toString()).toBe(
+      "---\ntitle: N\ntags:\n  - rust\n---\n\nbody\n",
+    );
     expect(m.writes).toBe(1);
   });
 });
@@ -109,8 +139,7 @@ describe("the tag row does not rewrite a note it did not change", () => {
   it("is a no-op when the typed tag is already present under the fold", () => {
     m = mount("---\ntags:\n  - Rust\n---\n\nbody\n");
     const before = m.view.state.doc.toString();
-    typeAdd(m, "rust");
-    clickAdd(m);
+    enterAdd(m, "rust");
     expect(m.view.state.doc.toString()).toBe(before);
     expect(m.writes).toBe(0);
   });
@@ -118,9 +147,9 @@ describe("the tag row does not rewrite a note it did not change", () => {
   it("is a no-op on an empty field", () => {
     m = mount("---\ntags:\n  - rust\n---\n\nbody\n");
     const before = m.view.state.doc.toString();
-    clickAdd(m);
-    typeAdd(m, "   ");
-    clickAdd(m);
+    enterAdd(m, "");
+    enterAdd(m, "   ");
+    changeAdd(m, "");
     expect(m.view.state.doc.toString()).toBe(before);
     expect(m.writes).toBe(0);
   });
@@ -154,8 +183,7 @@ describe("the tag row keeps the file's own shape", () => {
 describe("a tag written by the row is a tag the extractors return", () => {
   it("lands in the frontmatter list the desktop tag index reads", () => {
     m = mount(NO_TAGS);
-    typeAdd(m, "rust");
-    clickAdd(m);
+    enterAdd(m, "rust");
     const doc = m.view.state.doc.toString();
     // The document `mobile/tests/tags.test.ts` feeds the mobile extractor.
     expect(doc).toBe("---\ntitle: N\ntags:\n  - rust\n---\n\nbody\n");
