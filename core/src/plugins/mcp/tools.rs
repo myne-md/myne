@@ -106,14 +106,27 @@ pub trait McpNoteSource: Send + Sync {
     /// One note's plaintext (frontmatter and body), or
     /// [`McpToolError::UnknownNote`] when it is gone.
     async fn read_body(&self, note_id: &str) -> Result<String, McpToolError>;
-    /// Rank the vault against a query, scope-blind.
+    /// Rank the vault against a query, scope-blind: the EXACT pass alone.
     ///
     /// Scope filtering is this module's job, not the index's: the index does not
     /// know about connections, and teaching it would be a second place for the
     /// clamp to be wrong.
-    async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, McpToolError>;
+    ///
+    /// The passes are separate because the door DISCARDS hits the index cannot judge
+    /// — a trashed note, a folder outside the grant — and a discarded exact hit must
+    /// not suppress the folded one (myne-md/myne#170).
+    async fn search_exact(&self, query: &str, limit: usize)
+        -> Result<Vec<SearchHit>, McpToolError>;
+    /// The diacritic-FOLDED pass alone: what reaches a note that spells the query
+    /// with different accents (`sirket` for `şirket`, myne-md/myne#84), scope-blind
+    /// like [`Self::search_exact`].
+    async fn search_folded(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>, McpToolError>;
     /// Every file in the vault's catalog, with the folder it is filed in.
-    /// Scope-blind for the same reason [`Self::search`] is.
+    /// Scope-blind for the same reason [`Self::search_exact`] is.
     async fn files(&self) -> Result<Vec<FileRow>, McpToolError>;
     /// One file's extracted text. `None` when nothing was ever extracted from it,
     /// which the caller must be able to tell apart from an empty file.
@@ -507,6 +520,15 @@ fn clamped_limit(requested: Option<usize>, default: usize, maximum: usize) -> us
 /// Filtering happens AFTER ranking, so the index stays scope-blind and there is
 /// exactly one place the clamp lives. `limit` is applied to the clamped result,
 /// so the caller gets what it asked for rather than a silently short list.
+///
+/// **The folded pass is retried when the exact pass has nothing the caller may
+/// see** (myne-md/myne#170). The index ends its answer at the first non-empty
+/// exact pass, which is wrong HERE, on the one caller that discards hits
+/// afterwards: a single trashed note holding the literal `sirket` would end the
+/// query, be dropped by the liveness clamp below, and leave the caller with zero
+/// rows while a live `şirket` note sits in the vault. So the door asks for the two
+/// passes itself and chooses from where ELIGIBILITY is known. A live, in-scope
+/// exact hit still ends the query and is never widened.
 pub async fn note_search(
     scope: &ConnectionScope,
     request: NoteSearchRequest,
@@ -535,52 +557,34 @@ pub async fn note_search(
     // Over-fetch so the clamp does not turn `limit` into a ceiling nobody
     // reaches. The factor is a recall convenience with no security meaning: the
     // clamp below is what bounds the result, not this number.
-    let ranked = source.search(query, limit.saturating_mul(4)).await?;
-
+    let over = limit.saturating_mul(4);
     // Two passes over the ranked set, and the split is what makes `totalCount` both
     // honest and cheap. The first pass answers "does this hit qualify" from the
     // record map and the scope, which costs a lookup; the second reads bodies and
     // builds rows, which costs a decryption. So the count of matches is exact for
     // everything up to the over-fetch, while only the rows actually returned pay for
     // an excerpt.
-    let mut qualifying: Vec<(SearchHit, NoteFacts)> = Vec::new();
-    for hit in ranked {
-        // Fail closed on an id neither the snapshot nor the note itself can
-        // place: an id with no known folder cannot be proven inside the scope, so
-        // it is dropped rather than handed back with an unknown provenance. The
-        // note itself is asked for the ids the snapshot has not caught up with,
-        // which is how a note this door created is findable by the next search.
-        // Dropped rather than propagated, like a note deleted mid-search: a note whose
-        // own bytes cannot be read is not a row. A lock cannot hide here — `records()`
-        // above has already failed the call if the vault is shut.
-        // Dropped rather than propagated, like a note deleted mid-search: a note
-        // whose own bytes cannot be read is not a row.
-        let Some(facts) = facts_for(&records, source, &hit.note_id)
-            .await
-            .unwrap_or(None)
-        else {
-            continue;
-        };
-        // The liveness rule every note surface in the app applies, at the one
-        // place a ranked hit becomes a row. A trashed, tombstoned, archived,
-        // template or conflict note is not part of the working set, so it is
-        // EXCLUDED here rather than refused — the set-addressed half of the same
-        // rule `note_read` applies to the one note it was asked for. The index
-        // carries these notes (its producer indexes every `.myn`), so without
-        // this a caller could search a note the sidebar would not show.
-        if !facts.live {
-            continue;
-        }
-        let key = facts.folder_key();
-        if !scope.covers_key(&key) {
-            continue;
-        }
-        if let Some(narrow) = narrow.as_ref() {
-            if &key != narrow {
-                continue;
-            }
-        }
-        qualifying.push((hit, facts));
+    let mut qualifying = qualifying_hits(
+        source.search_exact(query, over).await?,
+        &records,
+        source,
+        scope,
+        narrow.as_deref(),
+    )
+    .await;
+    // Nothing exact the caller may see. Only now is the folded pass worth asking
+    // for, and that decision belongs here, where liveness, the grant and the folder
+    // argument are known, rather than in an index that cannot tell a discarded hit
+    // from a live one.
+    if qualifying.is_empty() {
+        qualifying = qualifying_hits(
+            source.search_folded(query, over).await?,
+            &records,
+            source,
+            scope,
+            narrow.as_deref(),
+        )
+        .await;
     }
 
     let mut rows = Vec::with_capacity(qualifying.len().min(limit));
@@ -614,6 +618,55 @@ pub async fn note_search(
         truncated,
         total_count,
     })
+}
+
+/// The ranked hits the caller may be given a row for.
+///
+/// One function because both passes of [`note_search`] apply the SAME rule: a hit
+/// qualifies when its facts can be placed, it is live, the grant covers its folder,
+/// and it matches the folder argument when there is one.
+async fn qualifying_hits(
+    ranked: Vec<SearchHit>,
+    records: &BTreeMap<String, NoteRecord>,
+    source: &dyn McpNoteSource,
+    scope: &ConnectionScope,
+    narrow: Option<&str>,
+) -> Vec<(SearchHit, NoteFacts)> {
+    let mut qualifying = Vec::new();
+    for hit in ranked {
+        // Fail closed on an id neither the snapshot nor the note itself can
+        // place: an id with no known folder cannot be proven inside the scope, so
+        // it is dropped rather than handed back with an unknown provenance. The
+        // note itself is asked for the ids the snapshot has not caught up with,
+        // which is how a note this door created is findable by the next search.
+        // Dropped rather than propagated, like a note deleted mid-search: a note
+        // whose own bytes cannot be read is not a row.
+        let Some(facts) = facts_for(records, source, &hit.note_id)
+            .await
+            .unwrap_or(None)
+        else {
+            continue;
+        };
+        // The liveness rule every note surface in the app applies, at the one
+        // place a ranked hit becomes a row. A trashed, tombstoned, archived,
+        // template or conflict note is not part of the working set, so it is
+        // EXCLUDED here rather than refused — the set-addressed half of the same
+        // rule `note_read` applies to the one note it was asked for. The index
+        // carries these notes (its producer indexes every `.myn`), so without
+        // this a caller could search a note the sidebar would not show.
+        if !facts.live {
+            continue;
+        }
+        let key = facts.folder_key();
+        if !scope.covers_key(&key) {
+            continue;
+        }
+        if narrow.is_some_and(|narrow| key != narrow) {
+            continue;
+        }
+        qualifying.push((hit, facts));
+    }
+    qualifying
 }
 
 /// Tool 2: read one note in full, if it is in scope.

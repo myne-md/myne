@@ -122,7 +122,19 @@ impl McpNoteSource for Source {
             })
     }
 
-    async fn search(&self, _query: &str, _limit: usize) -> Result<Vec<SearchHit>, McpToolError> {
+    async fn search_exact(
+        &self,
+        _query: &str,
+        _limit: usize,
+    ) -> Result<Vec<SearchHit>, McpToolError> {
+        Ok(Vec::new())
+    }
+
+    async fn search_folded(
+        &self,
+        _query: &str,
+        _limit: usize,
+    ) -> Result<Vec<SearchHit>, McpToolError> {
         Ok(Vec::new())
     }
 

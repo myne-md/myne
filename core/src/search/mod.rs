@@ -134,13 +134,33 @@ pub trait SearchIndex {
     fn add(&mut self, doc: Document);
     /// Remove a document by id (no-op if absent).
     fn remove(&mut self, id: &str);
-    /// Query the index: AND of all terms, with a prefix match on the final
-    /// term (type-ahead). Returns BM25-ranked hits, best score first; ties
-    /// broken by ascending id for determinism.
+    /// The EXACT pass alone: raw tokens, their stems, and the bare folded keys
+    /// attachment docs carry. AND of all terms, with a prefix match on the final
+    /// term (type-ahead), BM25-ranked, ties broken by ascending id.
+    fn query_exact(&self, query: &str) -> Vec<SearchHit>;
+    /// The diacritic-FOLDED pass alone: the family that reaches a body spelling a
+    /// word with different accents (`sirket` for `şirket`, myne-md/myne#84). Same
+    /// AND/prefix semantics and ranker as [`Self::query_exact`]; only the keys
+    /// differ. Not disjoint from it — the family carries the bare folded keys an
+    /// unaccented body holds — so what this pass ADDS is the accented document, and
+    /// a caller that runs it after the exact one must filter again.
+    fn query_folded(&self, query: &str) -> Vec<SearchHit>;
+    /// Query the index: [`Self::query_exact`], or [`Self::query_folded`] when the
+    /// exact pass found NOTHING at all.
     ///
-    /// The exact pass runs first and its result is final when non-empty. Only a
-    /// query that finds NOTHING exactly is retried folded (myne-md/myne#84).
-    fn query(&self, query: &str) -> Vec<SearchHit>;
+    /// For a caller that renders every hit, which is what the command palette is. A
+    /// caller that DISCARDS hits for a reason the index cannot see (a folder grant,
+    /// a trashed note) must ask for the two passes itself: an exact hit thrown away
+    /// afterwards would otherwise suppress the folded pass and leave the caller with
+    /// nothing (myne-md/myne#170, and the MCP door is that caller).
+    fn query(&self, query: &str) -> Vec<SearchHit> {
+        let exact = self.query_exact(query);
+        if exact.is_empty() {
+            self.query_folded(query)
+        } else {
+            exact
+        }
+    }
     /// Serialize the in-memory index to bytes (plain form — Task 7 wraps
     /// this in the encrypted blob). Named `to_bytes`/`from_bytes` to avoid a
     /// name clash with serde's `Serialize::serialize`/`Deserialize::deserialize`.
@@ -474,13 +494,6 @@ impl InvertedIndex {
             docs.extend(plist.keys().copied());
         }
         (terms, docs)
-    }
-
-    /// The EXACT pass alone: raw tokens, their stems, and the bare folded keys
-    /// attachment docs carry. Reached by [`SearchIndex::query`] and by the tests
-    /// that prove the folded fallback does not widen it (myne-md/myne#84).
-    fn query_exact(&self, query: &str) -> Vec<SearchHit> {
-        self.rank(&query_expansions(query))
     }
 
     /// Rank one query whose per-term candidate KEYS are already resolved: the last
@@ -845,17 +858,11 @@ impl SearchIndex for InvertedIndex {
         });
     }
 
-    fn query(&self, query: &str) -> Vec<SearchHit> {
-        // Exact first (myne-md/myne#84). This pass is the search the engine has
-        // always run: raw tokens and stems, plus the bare folded keys attachment
-        // docs carry. An exact hit ENDS the query — the folded pass below is not
-        // merged in, does not reorder it, and cannot add a row to it.
-        let exact = self.query_exact(query);
-        if !exact.is_empty() {
-            return exact;
-        }
-        // Nothing exact. Only now does a diacritic-folded spelling reach a body
-        // that spells the word differently, which is the whole of myne#84.
+    fn query_exact(&self, query: &str) -> Vec<SearchHit> {
+        self.rank(&query_expansions(query))
+    }
+
+    fn query_folded(&self, query: &str) -> Vec<SearchHit> {
         self.rank(&folded_term_keys(query))
     }
 
@@ -950,11 +957,31 @@ impl SearchIndexState {
         }
     }
 
-    /// Query the live index (BM25-ranked). Empty on a poisoned lock.
+    /// Query the live index (BM25-ranked): the exact pass, or the folded one when
+    /// the exact pass found nothing. For a caller that renders every hit — a caller
+    /// that discards hits asks for [`Self::query_exact`] and [`Self::query_folded`]
+    /// and decides afterwards (myne-md/myne#170). Empty on a poisoned lock.
     pub fn query(&self, query: &str) -> Vec<SearchHit> {
         self.index
             .lock()
             .map(|index| index.query(query))
+            .unwrap_or_default()
+    }
+
+    /// The EXACT pass alone, over the live index. Empty on a poisoned lock.
+    pub fn query_exact(&self, query: &str) -> Vec<SearchHit> {
+        self.index
+            .lock()
+            .map(|index| index.query_exact(query))
+            .unwrap_or_default()
+    }
+
+    /// The diacritic-FOLDED pass alone, over the live index. Empty on a poisoned
+    /// lock.
+    pub fn query_folded(&self, query: &str) -> Vec<SearchHit> {
+        self.index
+            .lock()
+            .map(|index| index.query_folded(query))
             .unwrap_or_default()
     }
 
@@ -1617,6 +1644,35 @@ mod tests {
         // the fallback — which is exactly the condition the fallback is for.
         idx.remove("exact");
         assert_eq!(ids(&idx.query("sirket rapor")), vec!["folded_only"]);
+    }
+
+    /// The two passes are reachable SEPARATELY, which is what the MCP door needs
+    /// (myne-md/myne#170): it must be able to ask again after discarding every exact
+    /// hit, and what came back must include the accented note the exact pass missed.
+    #[test]
+    fn the_two_passes_are_separately_reachable() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("exact", "t", "sirket raporu"));
+        idx.add(doc("folded_only", "t", "şirket raporu"));
+
+        let exact_hits = idx.query_exact("sirket rapor");
+        let exact = ids(&exact_hits);
+        assert_eq!(exact, vec!["exact"]);
+        // The folded family carries the bare keys too, so the ASCII note is in both
+        // answers; the accented one is what the second pass ADDS. That is why a
+        // caller that retries must filter again rather than append.
+        let folded_hits = idx.query_folded("sirket rapor");
+        let folded = ids(&folded_hits);
+        assert!(
+            folded.contains(&"folded_only"),
+            "the folded pass must reach the accented note: {folded:?}"
+        );
+        assert!(
+            !exact.contains(&"folded_only"),
+            "the exact pass must not have reached it, or this proves nothing"
+        );
+        // And `query` still ends at the first non-empty pass, for its own callers.
+        assert_eq!(ids(&idx.query("sirket rapor")), vec!["exact"]);
     }
 
     /// The fallback keeps the exact pass's semantics: AND across terms, prefix on
