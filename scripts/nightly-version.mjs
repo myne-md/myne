@@ -42,7 +42,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -176,6 +176,10 @@ function main(argv) {
   console.log(nightlyVersion({ at, sha }));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// pathToFileURL, not string-concatenating "file://" with argv[1]: on Windows
+// argv[1] is `D:\a\myne\myne\scripts\nightly-version.mjs`, so the concatenated
+// string is not a file URL and the comparison was false. The CLI then exited 0
+// without stamping anything and the Windows nightly kept the release version.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main(process.argv.slice(2));
 }
