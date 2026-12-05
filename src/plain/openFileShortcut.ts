@@ -10,6 +10,11 @@
 // Inert on macOS (the menu's accelerator fires) and on the web client (no
 // `plainFile` capability, so the browser keeps its own Ctrl+O). A gate-off
 // device rejects with `GateOff` and is swallowed, as the menu handler was.
+//
+// The listener is a LOW-precedence fallback on the bubble phase: vim mode owns
+// `<C-o>` (`@replit/codemirror-vim` is loaded and `<C-o>` is deliberately not in
+// `SURRENDERED_CHORDS`), so an event the editor already consumed must not open a
+// picker.
 
 import { isMacPlatform } from "../commands/chord";
 import { has } from "../platform/capabilities";
@@ -22,6 +27,7 @@ import { plainFileOpenDialog } from "../platform/plainFile";
  */
 export interface OpenFileChordEvent {
   key?: string;
+  code?: string;
   ctrlKey?: boolean;
   metaKey?: boolean;
   altKey?: boolean;
@@ -38,12 +44,23 @@ export interface OpenFileChordEvent {
  * literal Meta (Cmd) is refused so the same code cannot fire twice if the
  * macOS menu is ever restored. Composing input is ignored because the key that
  * arrives mid-IME can read as `o` without the user pressing it.
+ *
+ * TWO arms, because neither one alone is the O key on every layout. `code` names
+ * the PHYSICAL key (`KeyO` in the US position) and is stable under a layout that
+ * remaps the character, which is what carries a Cyrillic, Greek, Hebrew or
+ * Arabic layout where that key types `щ`/`ω`/`ם`/`و`: matching `key` alone would
+ * leave the only first-file door off macOS dead there. `key` is the CHARACTER and
+ * is what carries a layout that MOVES the letter, such as Dvorak, where O sits on
+ * the physical `KeyS` and `code` alone would refuse the key labelled O. The
+ * `e.code` precedent for a letter chord is the palette's Alt+P
+ * (`src/components/CommandPalette.tsx`), which needed it for macOS Option+P
+ * reporting `π`.
  */
 export function isOpenFileChord(e: OpenFileChordEvent): boolean {
   if (e.isComposing) return false;
   if (!e.ctrlKey) return false;
   if (e.metaKey || e.altKey || e.shiftKey) return false;
-  return e.key?.toLowerCase() === "o";
+  return e.code === "KeyO" || e.key?.toLowerCase() === "o";
 }
 
 /**
@@ -70,17 +87,37 @@ const REAL_DEPS: OpenFileShortcutDeps = {
  * door) and wherever `plainFile` is absent (the web client, which keeps the
  * browser's own Ctrl+O). One listener for the window's lifetime: `src/App.tsx`
  * installs it once at the app root.
+ *
+ * Three refusals besides the chord itself, each with a failure it prevents:
+ *
+ *  - `e.defaultPrevented`: the editor consumed the key, so this yields. Vim mode
+ *    owns `<C-o>` in insert and normal mode, and it is not a surrendered chord.
+ *  - `e.repeat`: a held Ctrl+O must not queue pickers.
+ *  - `busy`: the picker is a modal OS window, so a second press before the first
+ *    call settles must not stack a second one. The same guard
+ *    `OpenFileButton`'s `busy` state applies to the in-surface button, held in
+ *    the closure rather than in state because there is no re-render here. The
+ *    chord is still `preventDefault`ed while busy, so the webview never runs a
+ *    default for a key this module owns.
  */
 export function installOpenFileShortcut(
   deps: Partial<OpenFileShortcutDeps> = {},
 ): () => void {
   const { mac, enabled, open } = { ...REAL_DEPS, ...deps };
   if (mac() || !enabled()) return () => {};
+  let busy = false;
   const handler = (e: KeyboardEvent) => {
+    if (e.repeat || e.defaultPrevented) return;
     if (!isOpenFileChord(e)) return;
     e.preventDefault();
+    if (busy) return;
+    busy = true;
     // Gate off / cancelled picker: silent, exactly as the menu handler was.
-    void open().catch(() => {});
+    void open()
+      .catch(() => {})
+      .finally(() => {
+        busy = false;
+      });
   };
   window.addEventListener("keydown", handler);
   return () => window.removeEventListener("keydown", handler);
