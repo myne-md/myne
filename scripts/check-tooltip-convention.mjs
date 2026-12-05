@@ -90,6 +90,12 @@ const EXEMPT = new Map([
       "Tooltip primitive; all three sites carry `aria-label`, so `title` adds the " +
       "pointer hint without naming the control. Same mobile iteration as ActionPill.",
   ],
+  [
+    "mobile/src/components/RowIconAction.tsx",
+    "A row's icon-only action on the same client: every caller passes `aria-label` " +
+      "and the label is the action's own name, so `title` is the pointer hint, not " +
+      "the accessible name. Same mobile iteration as ActionPill and NavRibbon.",
+  ],
 ]);
 
 const SCAN_EXT = new Set([".tsx"]);
