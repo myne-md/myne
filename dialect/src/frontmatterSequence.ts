@@ -85,16 +85,15 @@ function flowDelta(text: string): number {
       else if (ch === quote) quote = null;
       continue;
     }
-    // A quote opens a quoted scalar only at a TOKEN BOUNDARY: the start of the
-    // value, or after whitespace, `[`, `{` or `,`. Anywhere else it is an
-    // ordinary character inside a plain scalar, which is what makes `[O'Brien]`
-    // one item rather than an unterminated quote - the phantom quote swallowed
-    // that list's `]`, the depth never came back to zero, and the remove control
-    // deleted the next property as well.
-    if (
-      (ch === '"' || ch === "'") &&
-      (i === 0 || /[\s[{,]/.test(text[i - 1]!))
-    ) {
+    // A quote opens a quoted scalar only where YAML allows one to START: at the
+    // value's first character, or after a flow indicator (`[`, `{`, `,`, `:`) or
+    // another quote, ignoring the whitespace between.
+    //
+    // "After whitespace" is NOT enough, and both halves of that were reported:
+    // `[O'Brien]` and `[ask O'Brien]` are one plain-scalar item each, so a quote
+    // opened there is a phantom. It swallowed the list's `]`, the depth never
+    // came back to zero, and the remove control deleted the next property too.
+    if ((ch === '"' || ch === "'") && opensQuotedScalar(text, i)) {
       quote = ch;
       continue;
     }
@@ -119,6 +118,21 @@ function stripNodePrefix(text: string): string {
   let value = text;
   while (/^[&!]\S*(\s|$)/.test(value)) value = value.replace(/^[&!]\S*(\s|$)/, "");
   return value.trim();
+}
+
+/**
+ * Whether the quote at `i` starts a quoted scalar, reading backwards past
+ * whitespace to the previous significant character.
+ *
+ * True only at the value's start or after a flow indicator / another quote, which
+ * is what keeps an apostrophe INSIDE a plain scalar (`O'Brien`, `ask O'Brien`)
+ * from opening a string that never closes.
+ */
+function opensQuotedScalar(text: string, i: number): boolean {
+  let j = i - 1;
+  while (j >= 0 && (text[j] === " " || text[j] === "\t")) j -= 1;
+  if (j < 0) return true;
+  return "[{,:\"'".includes(text[j]!);
 }
 
 function splitComment(value: string): { value: string; comment: string } {
