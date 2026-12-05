@@ -59,9 +59,9 @@ use tauri::{
 #[cfg(target_os = "android")]
 const PLUGIN_IDENTIFIER: &str = "md.myne.pdfexport";
 
-/// `run_mobile_plugin("render", …)` args. Exactly three strings: the note title
-/// (the print job's name), the self-contained HTML document, and the destination
-/// path the Rust side has already containment-checked.
+/// `run_mobile_plugin("render", …)` args. The note title (the print job's name),
+/// the self-contained HTML document, the destination path the Rust side has already
+/// containment-checked, and the lock generation the render was dispatched in.
 ///
 /// Compiled on non-Android targets for `test` only, so the wire contract below
 /// can be held on the host: the renderer itself cannot be tested there, but the
@@ -74,6 +74,24 @@ struct RenderArgs {
     title: String,
     html: String,
     path: String,
+    /// The generation sampled before this render was dispatched, which the Kotlin
+    /// compares against the newest lock. Sent rather than re-derived there because
+    /// the Kotlin has no way to know when THIS render was dispatched: the side that
+    /// does is the one that samples the counter before handing it over.
+    generation: u64,
+}
+
+/// `run_mobile_plugin("cancel", …)` args: the generation the lock produced.
+///
+/// One number, and it is the reason the teardown does not depend on arrival order.
+/// `pdf_export::teardown_on_lock` bumps the generation before it spawns this call,
+/// so a render that was dispatched earlier but reaches the Kotlin later still
+/// carries a lower number and is dropped, while a render dispatched after the lock
+/// carries this one and is not.
+#[cfg(any(target_os = "android", test))]
+#[derive(serde::Serialize)]
+struct CancelArgs {
+    generation: u64,
 }
 
 /// What the Kotlin side reports once the PDF is on disk.
@@ -130,13 +148,23 @@ impl<R: Runtime> PdfExport<R> {
     /// WebView's printing thread and the answer comes back through the Android
     /// main loop, so this is async on purpose and the caller must not hold the
     /// main thread while it runs (see the module docs).
+    ///
+    /// `generation` is the lock generation sampled BEFORE this call was made. It
+    /// travels with the command so the Kotlin can drop a render dispatched before a
+    /// lock even if this command reaches it after the cancel did.
     pub async fn render(
         &self,
         title: String,
         html: String,
         path: String,
+        generation: u64,
     ) -> Result<RenderOutcome, String> {
-        let args = RenderArgs { title, html, path };
+        let args = RenderArgs {
+            title,
+            html,
+            path,
+            generation,
+        };
         self.0
             .run_mobile_plugin_async::<RenderOutcome>("render", args)
             .await
@@ -155,14 +183,24 @@ impl<R: Runtime> PdfExport<R> {
     /// lock during one is reachable rather than theoretical.
     ///
     /// Safe when nothing is rendering: the Kotlin resolves `cancelled: false` and
-    /// does nothing. A render that IS in flight is answered as failed with the
-    /// `cancelled` token, which is why no save picker follows a lock.
+    /// tears nothing down. **`false` is not the same as nothing to do**, though:
+    /// the generation this call carries voids every render dispatched in an older
+    /// one, including a render that has not started yet, so a render queued when the
+    /// vault locked answers `cancelled` instead of loading the note's HTML. A render
+    /// that IS in flight is answered as failed with the `cancelled` token, which is
+    /// why no save picker follows a lock.
+    ///
+    /// **Neither of those is the whole guarantee.** This is a round trip: it reaches
+    /// the Kotlin on another loop, and a render that resolves before it lands is
+    /// beyond its reach. The caller therefore also advances
+    /// `pdf_export::teardown_on_lock`'s generation before spawning this, and drops the
+    /// outcome of a render that resolves after it. See that function.
     ///
     /// **Does not block the calling thread's runtime**, same contract as
     /// [`PdfExport::render`] and for the same reason.
-    pub async fn cancel(&self) -> Result<CancelOutcome, String> {
+    pub async fn cancel(&self, generation: u64) -> Result<CancelOutcome, String> {
         self.0
-            .run_mobile_plugin_async::<CancelOutcome>("cancel", ())
+            .run_mobile_plugin_async::<CancelOutcome>("cancel", CancelArgs { generation })
             .await
             .map_err(|e| e.to_string())
     }
@@ -194,15 +232,16 @@ mod tests {
 
     /// A renamed Rust field, or a Kotlin argument renamed to match it, is a
     /// bridge that silently stops carrying what the caller sent. `serde` does not
-    /// rename any of these three (`title`/`html`/`path` are already single
+    /// rename any of these (`title`/`html`/`path`/`generation` are already single
     /// lowercase words), so this pins the shape against a later
     /// `rename_all = "snake_case"` or a field added on one side only.
     #[test]
-    fn the_render_args_carry_the_three_fields_the_kotlin_plugin_parses() {
+    fn the_render_args_carry_the_fields_the_kotlin_plugin_parses() {
         let args = RenderArgs {
             title: "Note".to_string(),
             html: "<html></html>".to_string(),
             path: "/data/user/0/md.myne.mobile/files/Documents/Note.pdf".to_string(),
+            generation: 4,
         };
         let wire = serde_json::to_value(&args).unwrap();
         let mut keys: Vec<&str> = wire
@@ -214,9 +253,14 @@ mod tests {
         keys.sort_unstable();
         assert_eq!(
             keys,
-            ["html", "path", "title"],
-            "the Kotlin `RenderArgs` declares exactly these three; a fourth field here is one Kotlin \
+            ["generation", "html", "path", "title"],
+            "the Kotlin `RenderArgs` declares exactly these four; a fifth field here is one Kotlin \
              never reads, and a renamed one is an argument that arrives empty"
+        );
+        assert_eq!(
+            wire["generation"], 4,
+            "the generation must cross as a number: a string would parse into the Kotlin `Long` \
+             field as 0 and every render would look older than every lock"
         );
 
         for field in ["title", "html", "path"] {
@@ -225,6 +269,36 @@ mod tests {
                 "the Kotlin `@InvokeArg class RenderArgs` no longer declares `{field}`"
             );
         }
+        assert!(
+            KOTLIN.contains("var generation: Long = 0"),
+            "the Kotlin `RenderArgs` no longer declares the `generation` the lock watermark is \
+             compared against"
+        );
+    }
+
+    /// The cancel leg's args, which is where the lock number crosses. A rename or a
+    /// dropped field here is a teardown that reaches the Kotlin with generation 0 and
+    /// therefore voids nothing, while the guard on this side still looks installed.
+    #[test]
+    fn the_cancel_args_carry_the_lock_generation() {
+        let wire = serde_json::to_value(CancelArgs { generation: 7 }).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::json!({ "generation": 7 }),
+            "one field: the generation the lock produced"
+        );
+        assert!(
+            KOTLIN.contains("class CancelArgs"),
+            "the Kotlin `@InvokeArg` class `cancel` parses is gone"
+        );
+        let cancel_at = KOTLIN
+            .find("fun cancel(invoke: Invoke) {")
+            .expect("the plugin `cancel` @Command is gone");
+        assert!(
+            KOTLIN[cancel_at..].contains("invoke.parseArgs(CancelArgs::class.java)"),
+            "`cancel` must read the generation it is handed, or it cannot void the renders \
+             dispatched in an older one"
+        );
     }
 
     /// The other direction of the same contract: the object Kotlin resolves.
@@ -305,6 +379,79 @@ mod tests {
             cancel_body.contains("settle("),
             "`settle` is what destroys the WebView, closes the descriptor and deletes the \
              partial file; the lock leg must not grow a release path of its own"
+        );
+    }
+
+    /// The window `cancel` alone did not close (the D3 finding on
+    /// myne-md/myne#98): a render command dispatched but not yet `active`. Its
+    /// teardown found no job, answered `cancelled: false`, and the render then
+    /// started AFTER the lock and loaded the decrypted HTML.
+    ///
+    /// No Android target here can run either side, so what this holds is the SHAPE
+    /// that closes it: the lock generation crosses on both commands, `render` carries
+    /// the one it was dispatched in, `cancel` carries the one the lock produced, and
+    /// `render` checks its own at the top of its UI-thread body before the WebView or
+    /// the destination exists. A comparison rather than a sticky flag, because a flag
+    /// has to be cleared by the render it cancels: the `val cancelRequested` assertion
+    /// below is the one that catches that shape coming back. The other half of the same
+    /// race is `pdf_export::presentation_superseded`, which is a host-runnable
+    /// decision.
+    #[test]
+    fn a_lock_voids_a_render_dispatched_before_it() {
+        assert!(
+            KOTLIN.contains("private var cancelledBelow = 0L"),
+            "the lock watermark is gone: a render queued when the vault locked has nothing to be \
+             compared against, so it starts after the lock"
+        );
+        assert!(
+            !KOTLIN.contains("val cancelRequested"),
+            "a sticky `cancelRequested` boolean must not come back (the comment in the Kotlin says \
+             why): `cancel` sets it on every lock, including the ordinary one with nothing in \
+             flight, and the only render that would clear it is the next export after an unlock, \
+             so every lock silently cancels the export that follows it"
+        );
+
+        let cancel_at = KOTLIN
+            .find("fun cancel(invoke: Invoke) {")
+            .expect("the plugin `cancel` @Command is gone: a lock would leave the renderer up");
+        let cancel_body = KOTLIN[cancel_at..]
+            .split("private fun cancelledOutcome")
+            .next()
+            .expect("the cancel body changed shape");
+        assert!(
+            cancel_body.contains("cancelledBelow = args.generation"),
+            "`cancel` must move the watermark on every lock, including the one that finds no \
+             active job: that is the ordinary lock, and the render it has to stop has not started"
+        );
+
+        let render_at = KOTLIN
+            .find("fun render(invoke: Invoke) {")
+            .expect("the plugin `render` @Command is gone");
+        let check_at = KOTLIN[render_at..]
+            .find("if (args.generation < cancelledBelow)")
+            .map(|i| render_at + i)
+            .expect(
+                "the locked-generation check is gone: a render queued at lock time would load the \
+                 note and offer the picker for the vault that just closed",
+            );
+        for later in [
+            "val job = RenderJob(",
+            "WebView(activity)",
+            "loadDataWithBaseURL",
+        ] {
+            let at = KOTLIN
+                .find(later)
+                .expect("the renderer's own body changed shape");
+            assert!(
+                check_at < at,
+                "`{later}` now runs before the locked-generation check: a lock between the \
+                 dispatch and the body would be answered after the decrypted HTML is loaded"
+            );
+        }
+        assert!(
+            KOTLIN[check_at..].contains("error = CANCELLED"),
+            "a voided render must settle with the `cancelled` token, or the reason a lock lost its \
+             picker is lost with it"
         );
     }
 
