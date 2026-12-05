@@ -370,6 +370,41 @@ describe("in-place editing", () => {
     expect(written[1]?.span).toBe(2);
   });
 
+  it("keeps a peer's typed text when this device only resized the card", async () => {
+    // Review finding (myne-md/myne#159): the merge answered "ours or theirs" for the
+    // WHOLE options bag, so a height resize on one device replaced the markdown the
+    // other device had just typed.
+    let release!: () => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "m", kind: "markdown", span: 2, options: { markdown: "mine" } }],
+    };
+    const view = render(<HomeSurface />);
+    // Our edit in flight: the height.
+    grow("m");
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    // The peer's list lands: their text, the old height.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "m", kind: "markdown", span: 2, options: { markdown: "theirs" } }],
+    };
+    view.rerender(<HomeSurface />);
+    // A second edit closes the window and forces the merge.
+    widen("m");
+    release();
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const written = setHomeCards.mock.calls[1]![0] as {
+      options?: Record<string, string>;
+    }[];
+    expect(written[0]?.options).toEqual({ markdown: "theirs", rows: "3" });
+  });
+
   it("removes a card that only the peer snapshot carries", async () => {
     // The board draws `stored`, so a card that arrived mid-write is on screen and
     // must be removable; resolving only against the local list made Remove a
@@ -658,6 +693,19 @@ describe("in-place editing", () => {
     const card = screen.getByTestId("home.card.start-chat");
     expect(card.querySelector("header")).toBeNull();
     expect(screen.getByTestId("home.card.handle.start-chat")).toBeTruthy();
+    // The flag the stylesheet keys on to reserve the corner controls' strip: without
+    // it the invisible zone sat over the composer's send button (review finding,
+    // myne-md/myne#159).
+    expect(card.getAttribute("data-headerless")).toBe("true");
+  });
+
+  it("leaves a titled card's body at the top of its card", async () => {
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 1 }],
+    };
+    render(<HomeSurface />);
+    expect(screen.getByTestId("home.card.a").getAttribute("data-headerless")).toBeNull();
   });
 
   it("offers no width or height rows in the card menu", async () => {

@@ -2406,6 +2406,14 @@
   scrollbar-width: thin;
 }
 
+/* A headerless card has no title row, so the top-right controls zone would sit OVER
+   its first row — and the invisible zone still takes the pointer, which put it over
+   the chat's send button (review finding, myne-md/myne#159). The strip is reserved
+   instead: the body starts below the controls. */
+.myne-home__card[data-headerless="true"] .myne-home__body {
+  padding-block-start: calc(var(--target-min) + var(--space-1));
+}
+
 /* The title, and the whole drag affordance. `grab` is the cursor a movable thing
    gets; the glyph that says so appears with the rest of the chrome. */
 .myne-home__grip {

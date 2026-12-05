@@ -48,18 +48,22 @@ export interface BarDragOrigin {
 }
 
 /**
- * Track a press on the bar item `id` until it is released.
+ * Track a press on the bar item `id` until it is released; the returned function
+ * abandons the gesture.
  *
- * Attaches `pointermove`/`pointerup`/`pointercancel` to the window, so the gesture
- * survives the pointer leaving the item — the pointer is never captured, because a
- * captured pointer retargets the click that a plain press has to keep.
+ * The window listeners survive the pointer leaving the item — nothing is captured,
+ * because a captured pointer retargets the click a plain press has to keep. A
+ * CANCELLED gesture is not a drop: `pointercancel` or the window losing focus used
+ * to run the release path, which rewrote and synced the order to whatever item the
+ * pointer last passed over, and a gesture that never ended left its listeners
+ * behind (review findings, myne-md/myne#159).
  */
 export function beginBarItemDrag(
   id: string,
   origin: BarDragOrigin,
   hooks: BarDragHooks,
-): void {
-  if (origin.button !== 0) return;
+): () => void {
+  if (origin.button !== 0) return () => {};
   let dragging = false;
   let target: BarDropTarget | null = null;
 
@@ -86,12 +90,16 @@ export function beginBarItemDrag(
     hooks.onTarget(target);
   };
 
-  const endPointer = (e: PointerEvent) => {
-    if (e.pointerId !== origin.pointerId) return;
+  const stopListening = () => {
     window.removeEventListener("pointermove", trackPointer);
-    window.removeEventListener("pointerup", endPointer);
-    window.removeEventListener("pointercancel", endPointer);
-    if (dragging) {
+    window.removeEventListener("pointerup", releasePointer);
+    window.removeEventListener("pointercancel", cancelPointer);
+    window.removeEventListener("blur", cancelPointer);
+  };
+
+  const finish = (commit: boolean) => {
+    stopListening();
+    if (commit && dragging) {
       // The release lands on whatever is under the pointer, and a bar item is
       // usually a button: without this the drag would also press it.
       const swallow = (ev: MouseEvent) => {
@@ -109,7 +117,19 @@ export function beginBarItemDrag(
     hooks.onEnd();
   };
 
+  const releasePointer = (e: PointerEvent) => {
+    if (e.pointerId !== origin.pointerId) return;
+    finish(true);
+  };
+
+  /** Abandoned: no drop, no click to swallow, just back to rest. */
+  const cancelPointer = () => {
+    finish(false);
+  };
+
   window.addEventListener("pointermove", trackPointer);
-  window.addEventListener("pointerup", endPointer);
-  window.addEventListener("pointercancel", endPointer);
+  window.addEventListener("pointerup", releasePointer);
+  window.addEventListener("pointercancel", cancelPointer);
+  window.addEventListener("blur", cancelPointer);
+  return cancelPointer;
 }

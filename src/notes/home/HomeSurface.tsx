@@ -67,9 +67,9 @@ import {
   moveCard,
   removeCard,
   resizeCard,
+  mergeCardOptions,
   resizeCardRows,
   sameArrangement,
-  sameOptions,
   setCardOptions,
 } from "./homeLayout";
 import { dismissToast, toast } from "../../components/toast/toastStore";
@@ -189,7 +189,9 @@ export function HomeSurface() {
         out.push({
           ...theirs,
           span: mine.span !== before.span ? mine.span : theirs.span,
-          options: sameOptions(mine, before) ? theirs.options : mine.options,
+          // KEY BY KEY: this session owns the options it changed and nothing else,
+          // so a height resize and a peer's typed text survive each other.
+          options: mergeCardOptions(mine, before, theirs),
         });
       }
       seen.add(mine.id);
@@ -1036,6 +1038,9 @@ function CardFrame({
       // The right-click walks up to this: which widget is under the pointer.
       data-card-id={card.id}
       data-resizing={resizing ? "true" : undefined}
+      // Headerless: the stylesheet reserves the corner controls' strip over the body
+      // (review finding, myne-md/myne#159).
+      data-headerless={headerless ? "true" : undefined}
       className="myne-home__card"
       style={{
         gridColumn: `span ${span}`,

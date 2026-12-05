@@ -5644,9 +5644,15 @@ function BottomBar({
 
   /** Drag one bar item to a new place: the gesture is `barItemDrag`, this is the
    *  bar's own state around it (owner, 2026-12-05). */
+  // The live gesture's cancel, so unmounting the bar cannot leave window listeners
+  // (or a half-finished drag) behind.
+  const cancelBarDrag = useRef<null | (() => void)>(null);
+  useEffect(() => () => cancelBarDrag.current?.(), []);
+
   const beginBarDrag = useCallback(
     (id: string) => (event: React.PointerEvent<HTMLDivElement>) => {
-      beginBarItemDrag(
+      cancelBarDrag.current?.();
+      cancelBarDrag.current = beginBarItemDrag(
         id,
         {
           button: event.button,
