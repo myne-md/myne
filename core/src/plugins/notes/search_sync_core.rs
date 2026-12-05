@@ -71,6 +71,16 @@ use std::path::Path;
 /// (`docs/spec/protocol.md` §9.6.6, myne-md/myne#87).
 pub const SEARCH_DELTA_FILE: &str = "vault.search.delta";
 
+/// The delta log's path inside a vault.
+///
+/// One builder for the FILE, used by both the replay side and the append side:
+/// the first landing handed `replay_log` the vault DIRECTORY, which read as a
+/// failure and made replay return `None` — the same answer as "there is no log"
+/// — so the log was never replayed anywhere and nothing failed loudly (myne#173).
+fn delta_log_path(vault_dir: &Path) -> std::path::PathBuf {
+    vault_dir.join(SEARCH_DELTA_FILE)
+}
+
 /// Why a hydrate / persist did not complete. No payload — the variant name is
 /// the whole message, which keeps it DENY-list-safe for tracing.
 #[derive(Debug)]
@@ -236,7 +246,7 @@ pub async fn hydrate_search_index_core(
         Some(header) if header.len() == protocol::SEARCH_BLOB_HEADER_LEN => {
             crate::search::persist::replay_log(
                 io,
-                &vault_dir,
+                &delta_log_path(vault_dir),
                 &search_index_key,
                 &account_hash,
                 header,
@@ -432,7 +442,7 @@ pub async fn persist_search_index_core(
     // memory store without a Tauri runtime. Everything above is the key and state
     // plumbing; everything below is one decision and its IO.
     let base_path = vault_dir.join("vault.search");
-    let log_path = vault_dir.join(SEARCH_DELTA_FILE);
+    let log_path = delta_log_path(vault_dir);
     let cursor = search.delta_cursor();
     let dirty_ids: Vec<String> = dirty.notes.iter().map(|n| n.note_id.clone()).collect();
 
@@ -680,6 +690,68 @@ mod tests {
             // the correct answer and also proves the manifest carried them.
             assert!(rehydrated.query("alpha").is_empty());
             assert!(rehydrated.query("beta").is_empty());
+        });
+    }
+
+    // ── myne#173: hydrate replays the log, from the log FILE ────────
+    //
+    // `replay_log` was handed the vault DIRECTORY. `io.read` on a directory
+    // fails, replay answered `None`, and `None` is also the answer for "this
+    // vault has no log" — so the feature was inert on every host and nothing
+    // failed loudly. The codec tests could not catch it: they build the path
+    // themselves, so only a drive through hydrate exercises the call site.
+    #[test]
+    fn hydrate_replays_the_record_a_flush_appended() {
+        block_on(async {
+            let io = crate::vault_io::StdVaultIo;
+            let (dir, state) = seeded().await;
+            let note = create(dir.path(), &state, "# Note\nalpha\n").await;
+
+            // Flush 1: there is no base on disk yet, so this writes the base AND
+            // the first record, and leaves the cursor the next flush appends
+            // after.
+            let search = SearchIndexState::default();
+            search.upsert(&note, "Note", "alpha");
+            persist_search_index_core(&io, dir.path(), &state, &search)
+                .await
+                .expect("persist base");
+            // Flush 2: the base exists and its tag matches, so this can only be
+            // a record APPENDED to the log.
+            search.upsert(&note, "Note", "quasar");
+            persist_search_index_core(&io, dir.path(), &state, &search)
+                .await
+                .expect("append record");
+            assert!(
+                dir.path().join(SEARCH_DELTA_FILE).exists(),
+                "precondition: the flushes left a log for hydrate to replay"
+            );
+
+            // The note's file is untouched, so its content nonce still matches
+            // the base's manifest entry: hydrate skips decrypting it, and only
+            // the replayed record can put the note's NEW body in the index.
+            let rehydrated = SearchIndexState::default();
+            hydrate_search_index_core(
+                &io,
+                &crate::host::NoopHost,
+                dir.path(),
+                &state,
+                &rehydrated,
+                &mut NoAttachmentDocs,
+            )
+            .await
+            .expect("hydrate");
+
+            assert!(
+                rehydrated.query("quasar").iter().any(|h| h.id == note),
+                "hydrate must replay the appended record: with the vault directory \
+                 passed to replay_log this query is empty and the log is inert"
+            );
+            // The later record REPLACES the note's document, so it also drops the
+            // terms only the base held: replay is in record order, not a merge.
+            assert!(
+                rehydrated.query("alpha").is_empty(),
+                "the appended record must overwrite the base's document for the note"
+            );
         });
     }
 

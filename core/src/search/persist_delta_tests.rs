@@ -12,7 +12,7 @@ use crate::note_nonce::NonceManifest;
 use crate::search::{DeltaCursor, DirtyInput};
 use crate::vault_io::test_io::MemoryVaultIo;
 use crate::vault_io::VaultIo;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const KEY: [u8; AEAD_KEY_LEN] = [0x42; AEAD_KEY_LEN];
 const ACCT: [u8; protocol::SEARCH_BLOB_ACCOUNT_HASH_LEN] = [0x7c; 16];
@@ -777,4 +777,55 @@ fn the_remaining_crash_states_all_land_on_the_base_answer() {
             "{label}: the base nonce is the answer the reconcile keeps"
         );
     }
+}
+
+#[test]
+fn replay_refuses_an_oversized_log_without_reading_it() {
+    // §9.6.9 bounds the log, and the bound has to hold BEFORE the read:
+    // `SearchDeltaReader::open` already refuses an oversized log, but only once the
+    // whole file is in memory, which is the allocation the cap exists to prevent
+    // (myne#173 D11). The header here is VALID, so nothing but the length can be
+    // what refuses it, and the read counter is what tells "refused" from "read and
+    // then refused".
+    let (index, manifest) = one_note_base("a", "rust async");
+    let (io, _) = vault_with_base(&index, &manifest);
+    let base_header = rt().block_on(async {
+        io.read_prefix(&base_path(), protocol::SEARCH_BLOB_HEADER_LEN)
+            .await
+            .expect("prefix")
+    });
+    let tag = search_delta_base_tag(&base_header).expect("tag");
+    let mut oversized = SearchDeltaHeader::new(1, tag)
+        .to_bytes()
+        .expect("header")
+        .to_vec();
+    oversized.resize(SEARCH_DELTA_MAX_BYTES + 1, 0);
+    rt().block_on(async {
+        io.write(&log_path(), &oversized, WriteOpts::default())
+            .await
+            .expect("log")
+    });
+
+    let reads_before = io.read_calls();
+    let mut loaded = index;
+    let mut notes = manifest;
+    let cursor = rt().block_on(replay_log(
+        &io,
+        &log_path(),
+        &KEY,
+        &ACCT,
+        &base_header,
+        &mut loaded,
+        &mut notes,
+    ));
+
+    assert_eq!(
+        cursor, None,
+        "an oversized log is discarded whole, so replay has no cursor to append from"
+    );
+    assert_eq!(
+        io.read_calls(),
+        reads_before,
+        "the cap must refuse the log without pulling it into memory"
+    );
 }
