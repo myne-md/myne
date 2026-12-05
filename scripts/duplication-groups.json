@@ -1011,7 +1011,6 @@
       "mobile/src/lib/prefs.ts + src/lib/prefs.ts #7",
       "mobile/src/lib/prefs.ts + src/lib/prefs.ts #8",
       "mobile/src/lib/prefs.ts + src/lib/prefs.ts #9",
-      "mobile/src/lib/prefsNonce.ts + src/notes/prefsNonce.ts",
       "mobile/src/lib/quick-unlock.ts + src/lib/quick-unlock.ts",
       "mobile/src/lib/seed.ts",
       "mobile/src/lib/stage.ts + src/lib/stage.ts #1",
