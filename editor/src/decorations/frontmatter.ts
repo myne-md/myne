@@ -78,6 +78,7 @@ import {
 } from "@myne/dialect/surgery";
 import type { ManagedFrontmatterField } from "@myne/dialect/managedFields";
 import {
+  planKeyLineRemove,
   planSequenceItemInsert,
   planSequenceItemRemove,
 } from "@myne/dialect/frontmatterSequence";
@@ -91,6 +92,9 @@ import {
 } from "../frontmatter-properties";
 import i18n from "@myne/editor/i18n";
 import { dateTimeDisplay, formatInstant } from "../host/lib/datetimeFormat";
+// The icon table the selection toolbar draws from: one Lucide family, composed
+// as nodes rather than markup because this widget is raw DOM outside React.
+import { makePropertyIcon, type PropertyIconName } from "../toolbar/icons";
 
 /** Testid for the promoted note-title field (myne#653). Exported so the desktop
  *  E2E helper and the pane's focus-on-create effect name it once. */
@@ -140,13 +144,52 @@ function displayYamlScalar(raw: string): string {
   return v;
 }
 
+/**
+ * Encode a committed field text as the bytes that follow `key: `.
+ *
+ * The text is quoted through the SAME quoter the surgery module uses for a
+ * managed field, and never written raw (myne-md/myne#777's follow-up). Raw was
+ * reachable from an ordinary note and lost data: `Personal: x` produced a
+ * frontmatter body that does not parse at all, `#a` read back as `null`, and
+ * `a #b` was truncated to `a`. The quoter fires only when YAML needs it, so a
+ * hand-typed `true`, `123` or `2026-01-02` still lands as the type it reads as;
+ * quoting everything unconditionally would freeze every property as a string,
+ * because the type authority derives a property's type from its bytes.
+ *
+ * What this deliberately does NOT do is treat a trailing ` # mention` as a YAML
+ * comment. The row's value portion includes it, so the tempting fix is to split
+ * the comment off, quote the value and re-append the comment. Two review rounds
+ * proved it wrong: a TITLE is user text, `Meeting #2 notes` is an ordinary
+ * title, and a splitter cannot tell it from `draft # owner` - so the first
+ * version persisted a typed title as `title: Meeting #2 notes`, where YAML reads
+ * the title back as `Meeting`, and the note silently lost its name. Splitting on
+ * the way in cannot be made safe, and NOT splitting only re-interprets text the
+ * user just edited themselves, visibly and undoably. So the text is the value.
+ */
+function formatYamlValue(raw: string): string {
+  return formatYamlScalar(raw.trim());
+}
+
 /** Testid for a read-only row the app owns (myne-md/myne#872). */
 export const MANAGED_ROW_TESTID = "editor.frontmatter-managed-row";
 
-/** Testid for the always-present `tags` row's add button (K12). */
-export const TAGS_ADD_TESTID = "editor.frontmatter-tag-add";
-
+/** Testid for the always-present `tags` row's add field (K12). */
 const TAGS_KEY = "tags";
+
+/** Which Lucide glyph stands for each value type the type authority assigns
+ *  (`markdown-dialect.md` 3.6.4), plus the `tags` row and the fallback. */
+const PROPERTY_ICON: Record<
+  PropertyType | "tags" | "unknown",
+  PropertyIconName
+> = {
+  string: "property-string",
+  number: "property-number",
+  date: "property-date",
+  list: "property-list",
+  checkbox: "property-checkbox",
+  tags: "property-tags",
+  unknown: "property-string",
+};
 
 // The ONE managed field with a catalog label, spelled as a literal rather than a
 // map entry so `i18next-scanner` and `check-i18n` can see the key. A field
@@ -170,6 +213,17 @@ function tagsRowItems(prop: PropertyRow): readonly string[] {
  *  to cost its full height and push the note body off screen; the cap is in ROWS
  *  rather than pixels so it follows Settings > Editor > text size. */
 const MAX_VISIBLE_PROPERTY_ROWS = 10;
+
+/** A row element's index among the widget's rows, for the focus rule that runs
+ *  after a removal has rebuilt the whole list. `-1` when the row is not inside a
+ *  Properties list, which the caller treats as "no slot to land on". */
+function rowIndexOf(row: HTMLElement): number {
+  const list = row.parentElement;
+  if (list === null) return -1;
+  return Array.from(
+    list.querySelectorAll(".cm-fm-properties-row"),
+  ).indexOf(row);
+}
 
 /**
  * Whether YAML resolves this raw scalar to a STRING, which is exactly the
@@ -597,30 +651,23 @@ class PropertiesWidget extends LineHeightWidget {
     return row;
   }
 
-  /** The drag-handle glyph shared by every row (visual only). */
   /**
-   * The row's leading glyph, which now NAMES the property's type rather than
-   * repeating the same `≡` down the whole list (myne-md/myne#777).
+   * The row's leading glyph, which NAMES the property's type rather than
+   * repeating the same mark down the whole list (myne-md/myne#777).
    *
-   * Text glyphs rather than the `Icon` component on purpose: this is a
-   * CodeMirror widget built from raw DOM, with no React in reach, and pulling
-   * the icon set in here would mean shipping a second renderer for it.
+   * Drawn from the editor's Lucide table (`../toolbar/icons`), not from the
+   * `Icon` component: this is a CodeMirror widget composed of raw DOM, with no
+   * React in reach. The glyphs were TEXT until now (`≡`, `⋮`, `◫`, `#`, `☑`),
+   * which at this size read as decoration, could be hollowed out to tofu by a
+   * client whose sans-serif has no opinion about `◫`, and only ever said
+   * "number" unambiguously. A list row points at `list` because that IS what a
+   * sequence value is; `unknown` (no type handed over) keeps the string mark.
    */
-  private makeIcon(type?: PropertyType): HTMLElement {
+  private makeIcon(type?: PropertyType | "tags"): HTMLElement {
     const icon = document.createElement("span");
     icon.className = "cm-fm-properties-icon";
     icon.dataset.propertyType = type ?? "unknown";
-    icon.textContent =
-      type === "date"
-        ? "◫"
-        : type === "number"
-          ? "#"
-          : type === "checkbox"
-            ? "☑"
-            : type === "list"
-              ? "⋮"
-              : "≡";
-    // Decorative: the key is right beside it and is the accessible name.
+    icon.appendChild(makePropertyIcon(PROPERTY_ICON[type ?? "unknown"]));
     icon.setAttribute("aria-hidden", "true");
     return icon;
   }
@@ -702,7 +749,14 @@ class PropertiesWidget extends LineHeightWidget {
         : "text";
     valueInput.className = "cm-fm-properties-value";
     valueInput.dataset.propertyType = typed.type;
-    valueInput.value = prop.value;
+    // The DECODED value, so a quoted scalar reads as its own text rather than as
+    // its on-disk form (`"Personal: x"` shows `Personal: x`). The write side
+    // re-encodes with `formatYamlScalar`, so the pair round-trips; before this
+    // the field carried the raw bytes and the commit wrote them back verbatim,
+    // which is what let a value containing `: ` or ` #` break the block
+    // (`key: Personal: x` does not parse at all, and `key: #a` reads back as
+    // null).
+    valueInput.value = displayYamlScalar(prop.value);
     valueInput.spellcheck = false;
     valueInput.autocomplete = "off";
     valueInput.addEventListener("change", () => {
@@ -714,7 +768,11 @@ class PropertiesWidget extends LineHeightWidget {
         valueInput.blur();
       } else if (e.key === "Escape") {
         e.preventDefault();
-        valueInput.value = prop.value;
+        // Restore what the field DISPLAYS, which is the decoded value: putting
+        // the raw bytes back would show a quoted scalar's quotes, and the blur
+        // this handler performs would then commit those bytes through the
+        // quoter and write a second layer of escapes.
+        valueInput.value = displayYamlScalar(prop.value);
         valueInput.blur();
       }
     });
@@ -731,10 +789,20 @@ class PropertiesWidget extends LineHeightWidget {
         this.commitValue(view, prop, box.checked ? "true" : "false");
       });
       row.appendChild(box);
+      row.appendChild(
+        this.makeRowRemoveButton(prop.key, (rowEl) => {
+          this.commitRemoveRow(view, prop, rowEl);
+        }),
+      );
       return row;
     }
 
     row.appendChild(valueInput);
+    row.appendChild(
+      this.makeRowRemoveButton(prop.key, (rowEl) => {
+        this.commitRemoveRow(view, prop, rowEl);
+      }),
+    );
 
     return row;
   }
@@ -799,13 +867,18 @@ class PropertiesWidget extends LineHeightWidget {
   ): HTMLElement {
     const row = document.createElement("div");
     row.className = "cm-fm-properties-row";
-    row.appendChild(this.makeIcon());
+    row.appendChild(this.makeIcon("list"));
     // A sequence row's key rename is row-scoped too (`prop.lineFrom`); its
     // ITEM add/remove helpers stay key-addressed, which is stated at
     // `commitAddItem`, because a document carrying the same key twice is
     // ambiguous YAML for them either way.
     row.appendChild(this.makeKeyInput(view, prop.key, prop.lineFrom));
     row.appendChild(this.renderItemCell(view, prop.key, prop.items));
+    row.appendChild(
+      this.makeRowRemoveButton(prop.key, (rowEl) => {
+        this.commitRemoveSequenceRow(view, prop, rowEl);
+      }),
+    );
     return row;
   }
 
@@ -848,21 +921,6 @@ class PropertiesWidget extends LineHeightWidget {
     });
     cell.appendChild(addInput);
 
-    // A button, because the keyboard's Go key does not blur a field. It wears the
-    // editor's own compact-button class so it is themed and keyboard-visible.
-    const addButton = document.createElement("button");
-    addButton.type = "button";
-    addButton.className = "cm-fm-properties-tag-add cm-toolbar-button";
-    addButton.setAttribute("data-testid", TAGS_ADD_TESTID);
-    addButton.setAttribute(
-      "aria-label",
-      i18n.t("editor.frontmatter.addListItemAriaLabel", { key }),
-    );
-    addButton.textContent = "+";
-    addButton.addEventListener("mousedown", (e) => e.preventDefault());
-    addButton.addEventListener("click", commitAdd);
-    cell.appendChild(addButton);
-
     return cell;
   }
 
@@ -879,7 +937,7 @@ class PropertiesWidget extends LineHeightWidget {
     const row = document.createElement("div");
     row.className = "cm-fm-properties-row";
     row.dataset.tags = "true";
-    row.appendChild(this.makeIcon("list"));
+    row.appendChild(this.makeIcon("tags"));
 
     const key = document.createElement("span");
     key.className = "cm-fm-properties-key-static";
@@ -914,13 +972,127 @@ class PropertiesWidget extends LineHeightWidget {
       "aria-label",
       i18n.t("editor.frontmatter.removeListItemAriaLabel", { item }),
     );
-    remove.textContent = "×";
+    remove.appendChild(makePropertyIcon("property-remove", 12));
     remove.addEventListener("mousedown", (e) => {
       e.preventDefault();
       this.commitRemoveItem(view, key, item);
     });
     chip.appendChild(remove);
     return chip;
+  }
+
+  /**
+   * The `×` that removes one row's property line ENTIRELY.
+   *
+   * Only rows the user may write get one. A managed row whose value the app owns
+   * renders through `renderManagedRow` (static text, no control, myne-md/myne#872)
+   * and a value no reader recognises is the user's own line, so that one keeps
+   * this. The two managed fields that stay editable by design - `kind:` and
+   * `conflict_of:` - therefore become CLEARABLE here for the first time: no
+   * action writes either, so until now a `kind:` marker could not be taken off a
+   * note by any route in the app.
+   *
+   * Hidden until hover or focus by CSS, always visible on a coarse pointer.
+   * `mousedown` + `preventDefault` like every other control in this file, so
+   * pressing it cannot blur a sibling field and commit its half-typed value.
+   */
+  private makeRowRemoveButton(
+    key: string,
+    remove: (rowElement: HTMLElement) => void,
+  ): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "cm-fm-properties-remove";
+    button.dataset.key = key;
+    button.setAttribute("data-testid", "editor.frontmatter-remove-property");
+    const label = i18n.t("editor.frontmatter.removePropertyAriaLabel", { key });
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    button.appendChild(makePropertyIcon("property-remove", 13));
+    button.addEventListener("mousedown", (e) => e.preventDefault());
+    button.addEventListener("click", () => {
+      const row = button.closest(".cm-fm-properties-row");
+      if (row instanceof HTMLElement) remove(row);
+    });
+    return button;
+  }
+
+  /**
+   * Remove one SCALAR row's property line, addressed by the row's own bytes.
+   *
+   * Same staleness discipline as {@link commitValue}: the captured value range is
+   * re-checked against a fresh parse, so a widget whose document moved under it
+   * refuses rather than deleting a neighbouring line of the same key.
+   */
+  private commitRemoveRow(
+    view: EditorView,
+    prop: SimpleProperty,
+    row: HTMLElement,
+  ): void {
+    const range = cachedLocateFrontmatter(view.state.doc);
+    if (range === null) return;
+    const doc = view.state.doc.toString();
+    const live = parseSimpleProperties(doc, range).find(
+      (p) => p.valueFrom === prop.valueFrom,
+    );
+    if (
+      live === undefined ||
+      live.key !== prop.key ||
+      live.value !== prop.value
+    ) {
+      return;
+    }
+    this.applyRowRemoval(view, live.lineFrom, rowIndexOf(row));
+  }
+
+  /**
+   * Remove one SEQUENCE row's block: the `<key>:` line plus its `- item` lines
+   * (`planKeyLineRemove` owns that walk). Addressed by the row's own line offset
+   * for the same reason the scalar case is.
+   */
+  private commitRemoveSequenceRow(
+    view: EditorView,
+    prop: SequenceProperty,
+    row: HTMLElement,
+  ): void {
+    const range = cachedLocateFrontmatter(view.state.doc);
+    if (range === null) return;
+    const doc = view.state.doc.toString();
+    const live = parseSimpleProperties(doc, range).find(
+      (p) => p.lineFrom === prop.lineFrom,
+    );
+    if (live === undefined || live.key !== prop.key) return;
+    this.applyRowRemoval(view, live.lineFrom, rowIndexOf(row));
+  }
+
+  /** One dispatch for both row shapes, plus the focus rule they share. */
+  private applyRowRemoval(
+    view: EditorView,
+    lineFrom: number,
+    rowIndex: number,
+  ): void {
+    const edit = planKeyLineRemove(view.state.doc.toString(), lineFrom);
+    if (edit === null) return;
+    view.dispatch({
+      changes: { from: edit.from, to: edit.to, insert: edit.insert },
+      userEvent: "frontmatter.remove-property",
+    });
+    // The widget DOM is rebuilt (one row fewer means `eq()` is false), which
+    // destroys the button the user just pressed. Land focus on whatever row now
+    // occupies that slot - or on "+ Add property" when it was the last one - so
+    // a keyboard user is not dropped at the top of the note. Deferred a frame,
+    // like `addProperty`, so CM has finished writing the rebuilt widget.
+    requestAnimationFrame(() => {
+      const rows = view.dom.querySelectorAll<HTMLElement>(
+        ".cm-fm-properties-row",
+      );
+      const next = rows[Math.min(rowIndex, rows.length - 1)];
+      const focusable = next?.querySelector<HTMLElement>(
+        ".cm-fm-properties-key, .cm-fm-properties-value, .cm-fm-properties-tag-input, .cm-fm-properties-checkbox",
+      );
+      (focusable ??
+        view.dom.querySelector<HTMLElement>(".cm-fm-properties-add"))?.focus();
+    });
   }
 
   /**
@@ -1066,9 +1238,10 @@ class PropertiesWidget extends LineHeightWidget {
     if (live === undefined || live.key !== prop.key || live.value !== prop.value) {
       return;
     }
-    if (live.value === next) return;
+    const formatted = formatYamlValue(next);
+    if (live.value === formatted) return;
     view.dispatch({
-      changes: { from: live.valueFrom, to: live.valueTo, insert: next },
+      changes: { from: live.valueFrom, to: live.valueTo, insert: formatted },
       userEvent: "frontmatter.set-value",
     });
   }
@@ -1099,7 +1272,7 @@ class PropertiesWidget extends LineHeightWidget {
     const range = cachedLocateFrontmatter(view.state.doc);
     if (range === null) return;
     const doc = view.state.doc.toString();
-    const formatted = formatYamlScalar(next);
+    const formatted = formatYamlValue(next);
     const live = parseSimpleProperties(doc, range).find(
       (p) => p.key === "title",
     );
