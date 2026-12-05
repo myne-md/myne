@@ -592,6 +592,8 @@ AAD_group_key_wrap =
 
 `AAD_search_index_blob` is the AAD bound into the AEAD wrap of `vault.search` (§9.6), the encrypted search-index blob. It mirrors `AAD_prefs_blob` exactly, with the role string `"search-index-blob"` (length-prefixed UTF-8: 2-B big-endian length + 17 ASCII bytes) and the same 16-byte `account_number_hash` from `vault.meta` (§9.3 offset 6) binding the index blob to its specific vault. As with prefs, `items_key_id` is **not** bound: the search-index KEK derives directly from `root_key` via `"myne.v0.1 search-index-key"` (§3.4), independent of the `itemsKey` lineage.
 
+`AAD_search_index_delta_record` is the AAD bound into every record of the search-index delta log (`vault.search.delta`, §9.6.6). It carries the role string `"search-index-delta-record"` (length-prefixed UTF-8: 2-B big-endian length `0x0019` + 25 ASCII bytes, 27 B), the same 16-byte `account_number_hash`, and two fields the blob builder does not have: the log's `epoch` (8 B) and the `base_tag` (16 B) that names the base snapshot the log extends. Total length `10 + 1 + 27 + 16 + 8 + 16 = 78 bytes`. The two extra fields stop a record from replaying into a base it was not written for: a reader compares the clear copies before it decrypts, and the AEAD covers the AAD copies, so a relabelled record fails instead of applying. As with `AAD_search_index_blob`, `items_key_id` is **not** bound, because the record seals under the same `search_index_key` as the base it extends.
+
 `AAD_wrap_attachment_key` and `AAD_encrypt_attachment` are the two AADs of an attachment blob (`MYA1`, §9.9). They follow the `.myn` lineage pattern exactly: the attachment blob is wrapped under the vault `itemsKey`, so — unlike the `root_key`-derived prefs/search/catalog blobs — its AADs bind `items_key_id` (not `account_number_hash`), with the 32-byte `attachment_id` taking the structural place of `note_uuid` in `AAD_wrap_item_key` / `AAD_encrypt_content`. Binding `attachment_id` prevents substituting one attachment's blob for another within the same vault; `content_type` (the attachment's actual MIME, length-prefixed UTF-8) is bound into `AAD_encrypt_attachment` so a blob cannot be reinterpreted as a different content type at the AEAD layer. **It is bound as its UTF-8 NFC bytes.** NFC because that is already the form §9.10.2 mandates for the `vault.attachments` entry, and that entry is the only copy a decoder has — §9.9 carries no `content_type` of its own, so the sealer and the opener agree only if the sealer binds what the catalog will store. An implementation MUST normalize to NFC before building this AAD; sealing one form and cataloguing the other produces a blob that no implementation, including the one that wrote it, can ever open. This is a clarification of v0.1, not a revision of it: every `content_type` written to date is ASCII, for which NFC is the identity, so no existing blob and no existing test vector changes by a byte.
 
 `AAD_attachments_catalog` is the AAD bound into the AEAD wrap of `vault.attachments` (`MYC1`, §9.10). It mirrors `AAD_prefs_blob`, with the role string `"attachments-catalog"` (length-prefixed UTF-8: 2-B big-endian length + 19 ASCII bytes) and the 16-byte `account_number_hash` binding the catalog to its vault. As with prefs and search, `items_key_id` is **not** bound: the catalog KEK derives directly from `root_key` via `"myne.v0.1 attachments-catalog-key"` (§3.4), independent of the `itemsKey` lineage.
@@ -962,6 +964,7 @@ A Myne vault is a directory on the user's filesystem containing:
 ├── vault.meta            ← single file with vault-level state (MYV1, §9.3)
 ├── vault.prefs           ← encrypted preferences (MYP1, §9.5)
 ├── vault.search          ← encrypted full-text index (MYS1, §9.6)
+├── vault.search.delta    ← append-only delta log for that index (MYS2, §9.6.6)
 ├── vault.workspace       ← encrypted editor workspace state (MYW1, §9.7)
 ├── vault.indices         ← encrypted structured-metadata index (MYI1, §9.8)
 ├── vault.attachments     ← encrypted attachments catalog (MYC1, §9.10)
@@ -1676,7 +1679,7 @@ Phase 2 sync-merge classification (`sync-protocol.md` §10.2): **device-local**,
 Each grant object carries `approved_at` (integer, required: Unix epoch **seconds** of the approval, stamped from the host's own clock, a user-meaningful timestamp so it lives inside the encrypted blob), optional `last_used_at` (integer: Unix epoch seconds of the last call that reached the host, omitted when never used), **exactly one of two folder arrays, selected by the `model` member**, an optional third array `write_folders` (below) that is present under the current model only, and an optional fourth member `disabled_verbs` (below) that names the catalog verbs the connection may NOT use. `model` is a string enum with two values and is **omitted when it is `folders`**, which is what makes a blob written by the earlier build re-encode byte for byte: `folders` (the **retired allow-list** model, where the array is the connection's whole reach, frozen at approval) and `exclude` (the model this build writes, where the array is `excluded_folders`, the folders the connection may NOT read, so **an empty or absent array means the whole vault**).
 **The discriminator is stored rather than inferred, and the reason is the one thing shape-inference cannot do here.** An allow list and a deny list are both arrays of folder paths, and read the wrong way round an allow list of `"Private/"` means "everything except `Private/`", the exact inverse of the consent the user gave, with nothing in the bytes looking wrong. So a grant whose `model` and arrays disagree (both arrays present, or an exclusion list beside no `model`), a grant carrying an unknown `model` token, and a grant repeating a member are each **rejected by the parser**, rather than resolved by a precedence rule that would eventually read one meaning as the other. A reader MUST accept `folders` grants, MUST NOT serve one as a deny list, and MUST refuse a call made under one rather than answering it: the host answers `reapproval_required` and the user re-approves, which is the only act that rewrites the grant under the current model. A reader that does not know a `model` token MUST refuse the grant rather than fall back to the default. **The direction of that refusal is deliberate and the downgrade cost is accepted**: a build that predates this member refuses the whole grant object, so the enclosing `vault.prefs` does not decode there, reads degrade to defaults (§9.5.5) and every prefs write is refused while the origin stays degraded (`core/src/plugins/prefs/commands.rs`, `PrefsWriteError::PrefsUnreadable`). A user who reinstalls an older build loses Settings edits on that device, not the vault's preferences, and the newer build restores them. The alternative, a member an older build silently dropped, is a member it would then also have to serve, and serving it means reading an exclusion list as an allow list.
 **`write_folders` is an ALLOW list, and the two scopes are deliberately asymmetric.** It names the folders the connection MAY write, it is emitted under `model: exclude` only, and **an absent or empty array means write nowhere**, the exact inversion of `excluded_folders`, where empty means the whole vault. The asymmetry is the whole argument: revoking a read exclusion is a reversible act, so a deny list fails visibly and the person takes it back, while a write cannot be taken back by reading, so the surprise worth preventing is a write into a folder nobody named and only an allow list prevents it. Three rules follow and each is enforced rather than described. A write folder MUST also be one the connection may read (§9.5.2's subtree rule decides what "may read" covers), and a grant naming one that is excluded is **refused at approval** with the folder named, not narrowed: a client that could write somewhere it cannot read would put notes where it can never find them again, and a silently dropped entry would leave the approval screen showing a grant the stored bytes do not carry. The set is canonical like every other folder set here (**NFC, sorted, exact-deduplicated**), it is omitted when empty, and it sorts **after `model`**, so a grant written before this member existed re-encodes byte for byte. Its match is **exact**: a folder created after the approval is not writable until the user names it, because a subtree grant would be a permission nobody clicked.
-**`disabled_verbs` is an opt-out set of the catalog verbs beside both folder arrays** (`decisions/ai/0792`, myne-md/myne#1052). It names the verbs this connection may NOT use, so an absent or empty value means every verb is available and a grant written before the member existed keeps its full set: the reading has to be that one, because the other reading would turn an upgrade into a revocation. The set is canonical like every other set here (**sorted, exact-deduplicated**; verb names are ASCII), it is **omitted when empty**, and it sorts between `approved_at` and `excluded_folders`, so a grant that switched nothing off re-encodes byte for byte. The host refuses a disabled verb **before** it acts on any argument, with its own `verb_disabled` reason, and a name this build does not dispatch is inert. **A grant under the retired `folders` model MUST NOT carry it**, and a reader that meets that pair refuses the grant: that model has no verb vocabulary to subtract from. **The downgrade cost is the one already accepted for `model`, and it is the same shape**: this member rides inside the grant object, so a build that predates it refuses the whole grant, the enclosing `vault.prefs` does not decode there, reads degrade to defaults (§9.5.5) and every prefs write is refused while the origin stays degraded. `decisions/ai/0792` records that cost and the revisit it asks for before a release where an older build can still be running against the same vault.
+**`disabled_verbs` is an opt-out set of the catalog verbs beside both folder arrays** (`decisions/ai/0792`, myne-md/myne#1052). It names the verbs this connection may NOT use, so an absent or empty value means every verb is available and a grant written before the member existed keeps its full set: the reading has to be that one, because the other reading would turn an upgrade into a revocation. The set is canonical like every other set here (**sorted, exact-deduplicated**; verb names are ASCII), it is **omitted when empty**, and it sorts between `approved_at` and `excluded_folders`, so a grant that switched nothing off re-encodes byte for byte. The host refuses a disabled verb **before** it acts on any argument, with its own `verb_disabled` reason, and a name this build does not dispatch is inert. **`vault_state` is the one catalog verb this set cannot name**: it is the version probe the helper reads before it serves any other verb, so a gate that depends on it may not be switchable, a stored opt-out for it is ignored where the set is read and is never reported in `disabledVerbs`, and the Settings bank does not offer it. A grant written by an older build that named it therefore keeps serving the probe rather than refusing every enabled verb. **A grant under the retired `folders` model MUST NOT carry it**, and a reader that meets that pair refuses the grant: that model has no verb vocabulary to subtract from. **The downgrade cost is the one already accepted for `model`, and it is the same shape**: this member rides inside the grant object, so a build that predates it refuses the whole grant, the enclosing `vault.prefs` does not decode there, reads degrade to defaults (§9.5.5) and every prefs write is refused while the origin stays degraded. `decisions/ai/0792` records that cost and the revisit it asks for before a release where an older build can still be running against the same vault.
 **The effective read scope is the union with `ai_excluded_folders` and `cli_excluded_folders`, and that is a property of the CODEC's consumers rather than of the stored bytes.** `excluded_folders` is only one of the three lists that say "not this folder" about the same vault, and a client that resolved a grant from its own array alone would hand over a folder the user has already excluded twice, from Myne's own AI and from the terminal client, on a screen that mentions neither. A reader MUST subtract all three, and `decisions/security/0753` records why. Nothing about the grant's encoding moves: the union is resolved at call time, it can only narrow, and the approval screen's counts are computed through the same resolver so the number a person approves is the number a call is served under. A grant carries **no expiry member**: an approval is standing until it is revoked, and that too is a decision rather than an omission (`decisions/security/0753`).
 **A write beside the retired `folders` model is refused, not merged.** That model's array is the connection's whole reach, `write_folders` was introduced with the deny list, and one approval with two incompatible readings is the shape this format refuses everywhere else. A writer therefore never mints that pair, and a reader that meets it treats the grant as malformed (§9.5.5) rather than selecting one reading.
 
@@ -1764,6 +1767,8 @@ A vault has no `vault.prefs` after creation if the implementation chose lazy fir
 
 The search index is **plaintext-derived, RAM-resident state**: built from decrypted note content while the vault is unlocked, queried in memory, and **zeroized on lock alongside the keys** (it is as sensitive as the open notes — [`../threat-model.md`](../threat-model.md) A6). `vault.search` is purely a **persistence cache** of that RAM state — it lets a warm unlock reload the index without decrypting every note. It is never the source of truth; the `.myn` files are. A missing, stale, or unreadable `vault.search` is always recoverable by rebuilding from the notes (§9.6.4).
 
+The index persists as a **base snapshot plus an optional append-only log**. `vault.search` holds the base and keeps the §9.6.1 layout byte for byte. `vault.search.delta` holds one sealed record per flush for the notes that changed after that base (§9.6.6). Hydrate loads the base, then replays the records that belong to it (§9.6.7). A whole-snapshot rewrite encodes and writes the entire index on every flush, so its cost grows with the vault rather than with the change: the in-repo benchmark reports 87 ms to encode and a 10,261 KB write per flush at 10,000 notes. At the same size a one-note record is about 1.1 KB, and §9.6.10 makes that ratio normative. The log is optional in both directions: a vault that has none loads exactly as §9.6.4 describes, and a reader that discards one falls back to that same path (§9.6.9).
+
 #### 9.6.1 Outer envelope layout
 
 All multi-byte integers are big-endian.
@@ -1835,17 +1840,193 @@ The v0.1 inner snapshot additionally records the **`extractor_version`** (§9.15
 
 **Rebuild does not itself perform OCR (MYND-441).** The model-backed extraction generations cost seconds per page, which would stall the rebuild — and with it the first search after unlock — for as long as it takes to read every scanned document in the vault. The rebuild therefore runs only the deterministic extractors and reports image / scanned-PDF candidates as `unsupported`, a status the backfill declines to cache (§9.15.4). Those attachments end the rebuild with **no cache blob**, and a background worker drains exactly that set while the vault stays unlocked, refreshing each embedding note's `att:` docs as it goes. The absence of a cache blob *is* the queue state, so nothing extra is persisted and an interrupted run loses only ordering. A PDF is deferred only after its (cheap) text layer has been tried and produced nothing, so a PDF with selectable text is still fully indexed by the rebuild.
 
-**Fall-to-rebuild** is the fallback when incremental reconcile is impossible or untrusted: `vault.search` absent, magic / version mismatch, AEAD verification failure, an unreadable manifest, or a mismatched/absent snapshot `extractor_version` or `schema_version` (MYND-448a). The client then rebuilds the index from scratch by decrypting every `.myn` (and re-reading attachment-text caches, §9.15). The `content_nonce` is NOT a security signal — it is only an optimization hint; a rebuild never trusts the cache. Because rebuild always recovers the correct index, `vault.search` carries no integrity-of-search burden: a disk attacker who deletes or corrupts it costs the user one slower unlock, nothing more.
+**Fall-to-rebuild** is the fallback when incremental reconcile is impossible or untrusted: `vault.search` absent, magic / version mismatch, AEAD verification failure, an unreadable manifest, or a mismatched/absent snapshot `extractor_version` or `schema_version` (MYND-448a). A failure in `vault.search.delta` is **not** one of these: a log the reader discards or a replay it stops leaves the base intact, and the run continues from the base (§9.6.9). The client then rebuilds the index from scratch by decrypting every `.myn` (and re-reading attachment-text caches, §9.15). The `content_nonce` is NOT a security signal — it is only an optimization hint; a rebuild never trusts the cache. Because rebuild always recovers the correct index, `vault.search` carries no integrity-of-search burden: a disk attacker who deletes or corrupts it costs the user one slower unlock, nothing more.
 
 #### 9.6.5 Residency, size cap, and fall-back semantic
 
-**Residency.** The decrypted index is RAM-resident only while the vault is `Slot::Unlocked`. It is zeroized on the same path as the keys at **every** slot-drop site — manual lock, idle auto-lock, vault deletion, and the credential-rotation force-relock (an external `vault.meta` mutation detected mid-change drops the slot) — with terms, titles, and note ids overwritten before the backing allocations free. Manual lock/quit flush it to `vault.search` first (persist-then-wipe); idle auto-lock skips the flush (fail-closed — no blob-write latency on the idle path) and the next unlock rebuilds the missing delta. Nothing search-derived survives a lock.
+**Residency.** The decrypted index is RAM-resident only while the vault is `Slot::Unlocked`. It is zeroized on the same path as the keys at **every** slot-drop site — manual lock, idle auto-lock, vault deletion, and the credential-rotation force-relock (an external `vault.meta` mutation detected mid-change drops the slot) — with terms, titles, and note ids overwritten before the backing allocations free. Manual lock/quit flush it to `vault.search` first (persist-then-wipe), which appends the pending record to `vault.search.delta` when the log is in use (§9.6.7); idle auto-lock skips the flush (fail-closed — no blob-write latency on the idle path) and the next unlock rebuilds the missing delta. Nothing search-derived survives a lock.
 
-**Size cap.** Implementations SHOULD reject `ciphertext_len > 268435456 + 32` (256 MiB plaintext cap + 32-byte CTX tag), bounding the parser's pre-AEAD allocation — parallel to the §9.2 / §9.5.4 cap rationale. The 256 MiB cap is well above the benchmarked 10k-note index and leaves generous headroom.
+**Size cap.** Implementations SHOULD reject `ciphertext_len > 268435456 + 32` (256 MiB plaintext cap + 32-byte CTX tag), bounding the parser's pre-AEAD allocation — parallel to the §9.2 / §9.5.4 cap rationale. The 256 MiB cap is well above the benchmarked 10k-note index and leaves generous headroom. The cap governs `vault.search` alone: `vault.search.delta` carries its own per-record and total caps, and a reader applies those before it allocates anything (§9.6.9).
 
 **Fall-back semantic.** Reading `vault.search` returns the loaded index on success, or triggers fall-to-rebuild (§9.6.4) on any failure — the non-distinguishing-error discipline of §6.4 / §9.5.5, applied to search. An attacker with disk-write access can only force a rebuild (a slower unlock); arbitrary index injection requires breaking the AEAD (§6.4). Cross-vault: a `vault.search` from vault A fails AEAD under vault B's `search_index_key` (different `root_key`) and `AAD_search_index_blob` (different `account_number_hash`).
 
-**At-rest leakage.** The blob's size leaks a coarse signal about indexed vocabulary / total volume, analogous to the `.myn`-count leak — accepted for v0.1 ([`../threat-model.md`](../threat-model.md) A5 / §7).
+**At-rest leakage.** The blob's size leaks a coarse signal about indexed vocabulary / total volume, analogous to the `.myn`-count leak — accepted for v0.1 ([`../threat-model.md`](../threat-model.md) A5 / §7). The log adds a second signal of the same class and one step finer: its length tracks how much changed since the last compaction, and its mtime tracks whether the vault is being edited at all. Neither reveals content, both are dominated by the `.myn` files' own size and mtime, and §9.6.9's compaction ratio keeps the log below the base it extends. Accepted under the same posture.
+
+#### 9.6.6 Delta-log header (`vault.search.delta`, magic `MYS2`)
+
+`vault.search.delta` sits beside `vault.search` at the vault root. It is append-only while it lives, and a client rewrites it only through the compaction sequence of §9.6.8. §10.3 allocates the magic `MYS2` to this family and to no other.
+
+All multi-byte integers are big-endian.
+
+```text
+Offset  Size     Field                 Description
+------  -------  --------------------  -------------------------------------
+0       4 bytes  magic                 ASCII "MYS2"
+4       1 byte   protocol_version      0x01 for this specification
+5       1 byte   delta_format_version  0x01 = the record framing of §9.6.7. A
+                                       framing change bumps THIS byte. A reader
+                                       that does not know the value discards the
+                                       log and keeps the base (§9.6.9).
+6       8 bytes  epoch                 Generation counter, u64. The writer
+                                       increments it at every compaction (§9.6.8).
+14      16 bytes base_tag              SHA-256 of bytes [0, 34) of the base
+                                       `vault.search` header (§9.6.1), truncated
+                                       to 16 bytes.
+```
+
+The header is 30 bytes. Records start at offset 30 (§9.6.7) and the file carries no trailer.
+
+**One plain file, never a container.** A client MUST store the log as a single file at `vault.search.delta`. It MUST NOT wrap it in the alternating two-copy container a host uses for the singleton blobs: that container keeps two slots and rewrites the older one, and an append has no slot to append to. The log does not need the container either, because §9.6.7's per-record framing already makes a torn write a record the reader drops, which is the property the container exists to buy. The base keeps `vault.search`'s container unchanged, so the base's rewrite still lands atomically.
+
+**The storage requirement.** The log needs two operations from the host's store: append at the current end, and truncate to a byte offset. Both stores in this repository provide them: the native filesystem that desktop and mobile share, and the browser's origin-private filesystem. A native filesystem reaches them through `OpenOptions::append` and `File::set_len`. The browser's origin-private filesystem reaches them through the synchronous access handle, whose `write(buffer, { at })` appends at the value `getSize()` returns and whose `truncate(size)` is the truncate half; the web client already calls `truncate`, `write({ at })`, `getSize` and `flush` on that handle for its ordinary writes. A host that could provide neither operation would be unable to hold this file, and its client would have to rewrite the whole base on every flush and leave `vault.search.delta` absent, which §9.6.9 defines as a loadable vault. No Myne target is in that position.
+
+`base_tag` names one base write. The `search_nonce` at offset 6 of that base header is fresh for every write (§5.3) and sits inside the range the tag hashes, so two base writes never share a tag. The tag hashes 34 bytes and not the whole blob, which holds the cost of the binding at one short prefix read.
+
+**AAD construction.** The record AAD is defined in §5.2:
+
+```
+AAD_search_index_delta_record =
+  AAD_prefix || protocol_version (1 B) || "search-index-delta-record" ||
+  account_number_hash (16 B) || epoch (8 B) || base_tag (16 B)
+```
+
+`"search-index-delta-record"` is length-prefixed UTF-8 per §5.2 (2-B big-endian length `0x0019` + 25 ASCII bytes, 27 bytes total). Total AAD length: `10 + 1 + 27 + 16 + 8 + 16 = 78 bytes`. `account_number_hash` is the 16-byte field from `vault.meta` (§9.3 offset 6) and binds the log to its vault, as it binds the base.
+
+The epoch and the `base_tag` appear twice, once in the clear record framing and once inside the AAD, and the duplication is deliberate. The clear copies let a reader decide what to do before it decrypts anything. The AAD copies make them authenticated, so a record relabelled into another epoch or another base fails the AEAD instead of replaying into an index it does not belong to.
+
+The KEK is the base's `search_index_key` (§9.6.3), and this family derives no key of its own. The AAD role string separates the two files, and one component owns both, so a second subkey would add a registry entry and a derivation without narrowing who can read which file.
+
+#### 9.6.7 Record framing and record plaintext
+
+One flush appends one record. A record is self-contained: it carries the complete indexed state of every note it names, so replay never needs an earlier record to interpret a later one.
+
+```text
+Offset  Size     Field          Description
+------  -------  -------------  ------------------------------------------
+0       4 bytes  record_len     u32 BE = 64 + plaintext_len, the length of
+                               everything after this field.
+4       8 bytes  epoch          u64 BE. MUST equal the header epoch.
+12      24 bytes record_nonce   XChaCha20-Poly1305 nonce (§5.3: fresh per
+                               record).
+36      P bytes  ciphertext     plaintext_len + 32 (CTX commitment tag T',
+                               §5.1), AEAD-sealed under search_index_key
+                               with record_nonce and
+                               AAD_search_index_delta_record.
+```
+
+A record occupies `4 + record_len` bytes. A reader applies all of these checks before it decrypts anything, in this order: the header's magic, `protocol_version` and `delta_format_version` (§9.6.6); per record `65 <= record_len` and `4 + record_len <= MAX_DELTA_RECORD_BYTES` (§9.6.9); then `epoch == header epoch`. A failure at any of them ends replay at that record (§9.6.8), and none of them requires a key.
+
+**Record plaintext.** The plaintext is engine-opaque, as the base snapshot's is (§9.6.2), because the index engine and its postings encoding are a client choice. Three obligations are not a client choice, because replay correctness rests on them:
+
+1. **Self-contained per note.** Every operation names one `note_id` and either replaces that note's whole indexed state or removes it. A replacing operation carries the note's `content_nonce` (§9.6.4) and every document the base snapshot would hold for that note, including its `att:` documents (§9.6.2 part 2). A removing operation carries the id alone. A client MUST NOT write a nonce without the documents behind it, for the reason §9.6.4 gives.
+2. **Ordered inside a record.** Operations apply in the order the record states.
+3. **Equivalent to a compaction.** Applying the base snapshot and then the records of one epoch in append order MUST produce the same index that a compaction taken after the last of those records would have written. This is the §9.6.4 equivalence applied to the log, and it is what a torn tail and a discarded log both rest on.
+
+#### 9.6.8 Epoch, compaction, and crash recovery
+
+**Flush.** A flush that follows an indexed change either appends one record or compacts. The sequence assumes one writer, which the vault's single-instance lock already gives every client. The append is not atomic, so two writers appending at once would interleave records; nothing in this section relaxes the single-instance rule.
+
+1. Read bytes `[0, 34)` of `vault.search` and compute `base_tag`. Read the 30-byte header of `vault.search.delta` when that file exists.
+2. Run the compaction sequence below instead of steps 3 and 4 when no base exists, when the log's `base_tag` differs from the tag just computed, or when one record would break a bound of §9.6.9.
+3. When no log exists, write a 30-byte header at epoch `1` with this `base_tag`, then append one record.
+4. Otherwise truncate the file to the end of the last record the session replayed (step 4 of the replay list below), append one record at the header's epoch, and fsync.
+5. Mark the flush persisted only after the append returns.
+
+**Compaction.** A compaction writes a new base and starts a new epoch.
+
+1. Encode and seal a fresh base (§9.6.1) from the live index and write it through the host's atomic-rewrite primitive. A native client renames a temp file over the target. A browser writes the next copy of the container it already uses for `vault.search` (§9.6.1 is unchanged, so the host container is unchanged).
+2. Truncate `vault.search.delta` to 0 bytes.
+3. Write a 30-byte header at `epoch + 1` with the new `base_tag`.
+4. Append one record for the changes that are still dirty, when there are any.
+
+A crash inside steps 1 to 4 leaves one of six states. Every one of them hydrates to the base plus the §9.6.4 reconcile.
+
+| Crash point | State on disk | Hydrate result |
+|---|---|---|
+| during an append | base, complete records, one torn tail | replay stops before the torn record (§9.6.7): base plus the records that completed |
+| after step 1, before step 2 | new base, old header and old records | `base_tag` mismatch: log discarded |
+| during step 2 (truncate) | new base, and the old log cut at an arbitrary length | either the header is gone or it still names the retired base, and the `base_tag` check discards it: no log either way |
+| after a truncate that did not take effect | new base, new header, new records, then records of the retired epoch | the epoch check stops the replay at the first retired record, and the next append truncates to that boundary |
+| during step 3 (header) | new base, an unreadable header | no log |
+| after step 3, before step 4 | new base, a valid header, no records | base alone |
+
+The epoch is what makes row four recoverable rather than corrupt. Truncation is the one step whose failure a client cannot read back from the file, and a filesystem or a browser storage layer may complete it late. Records of the retired epoch then sit after a header that names the new one, and the epoch check stops the replay at the first of them.
+
+A crash after a base write and before the truncate leaves replayable records whose `base_tag` names a base that is no longer on disk. The new base's tag excludes them as a set, so not one of them reaches the index.
+
+**Replay.** Hydrate runs this after the §9.6.4 base load.
+
+1. Read the 30-byte header. Stop on absent, on an unknown magic or version, on `epoch == 0`, or on a `base_tag` that differs from the loaded base's tag.
+2. Read records in file order. For each, apply the §9.6.7 checks, then AEAD-open it, then decode it, then apply its operations in order.
+3. Stop at the first record that fails any step. Do not skip it and continue: everything after it has no verified predecessor.
+4. Remember the file offset of the last complete record. The session's next append truncates to that offset first (flush step 4 above), so a torn tail costs one record and not the log.
+5. Run the §9.6.4 reconcile over the result, exactly as the base-only path does.
+
+Neither a discarded log nor a partial replay can produce an index that differs from a rebuild, because step 5 is the reconcile that §9.6.4 defines to produce the rebuild result. A client MUST NOT skip step 5 on the ground that the log replayed in full.
+
+#### 9.6.9 Migration, fallback, and bounds
+
+**Migration.** This section adds a file and changes no blob. A vault written by an earlier build holds `vault.search` and no `vault.search.delta`. It loads unchanged: §9.6.1 and §9.6.2 describe the same bytes, so no rebuild runs and no note is re-indexed. The first flush after the upgrade creates the log with a 30-byte header at epoch `1` and one record (§9.6.8). A client MUST NOT force a rebuild because the log is absent, and MUST NOT rewrite the base to introduce the log.
+
+**Two files, one cache.** Both files carry the same disposition: a rebuildable cache, `OUT` of every backup (§9.11.3) and never synced (`sync-protocol.md` §9). A client removes both when it removes the index. It MUST NOT remove one and keep the other across a vault deletion, and a log whose base is gone is inert rather than dangerous: its `base_tag` matches nothing.
+
+**Fallback.** A read can fail in the base, in the log, or in both. The two failures are different and so are the answers.
+
+| Failure | Answer |
+|---|---|
+| log absent | base plus reconcile (§9.6.4, unchanged) |
+| log header unreadable, unknown version, or `base_tag` mismatch | discard the log, then base plus reconcile; compact at the next flush |
+| a record fails a §9.6.7 check, the AEAD, or the decode | replay stops there: base plus the records before it, then reconcile, and truncate to that boundary at the next append |
+| the log is over a bound of this section | discard the log, then base plus reconcile |
+| base absent, undecodable, or `extractor_version` / `schema_version` stale | discard the log and rebuild from the notes (§9.6.4) |
+
+A log never changes the answer for a base that fails. It extends a base, so it cannot substitute for one.
+
+**Bounds.** All named, all mandatory.
+
+| Bound | Value | Why this value |
+|---|---|---|
+| `MAX_DELTA_RECORD_BYTES` | 4 MiB | A record above this is close to half of the 10,261 KB base at 10,000 notes, and the incremental path stops paying at that point. A flush that would exceed it compacts instead. |
+| `MAX_DELTA_BYTES` | 32 MiB | The log's hard cap. A reader refuses a log above it before it allocates, and a writer compacts before it reaches it. |
+| `MAX_DELTA_REPLAY_RECORDS` | 8192 | Bounds replay work at a fixed record count. At one record per active flush this is many hours of continuous editing. |
+| `DELTA_COMPACT_RATIO` | 1 | A client SHOULD compact when `log_bytes >= base_bytes`. Warm load then reads at most twice the base, and the log never grows faster than the index it extends. |
+| `MIN_DELTA_COMPACT_BYTES` | 256 KiB | A floor under the ratio rule, so a small vault does not compact on every flush. |
+
+A client MUST compact when a cap of this table would be broken, MUST compact when the log reaches `MAX_DELTA_BYTES`, and SHOULD compact at `DELTA_COMPACT_RATIO`, which `MIN_DELTA_COMPACT_BYTES` keeps from firing too often.
+
+#### 9.6.10 The write-cost invariant
+
+This section exists for one property, and a client either holds it or does not.
+
+**The bytes one flush writes are proportional to what changed, not to the index.** Stated as a bound a test can check: at 10,000 notes, a flush that follows a change to one note MUST write one record and MUST NOT rewrite the base, and the bytes it writes MUST stay below one thousandth of the base snapshot held beside it.
+
+The in-repo benchmark measures both halves. At 10,000 notes it reports a 10,261 KB base and 87 ms to encode it, which is 1.03 KB of index and manifest per note. The framing of §9.6.7 adds 68 bytes and one 32-byte tag, so a one-note record lands near 1.1 KB against a 10,261 KB rewrite, about 1/9,400 of the work. The bench report MUST carry a `delta-record` line beside `blob-encode`, and a test that runs without `--ignored` MUST assert the ratio against the 10,000-note corpus:
+
+```text
+cargo test -p myne-core --release --lib search::bench \
+  -- --ignored --nocapture --test-threads=1
+```
+
+Two obligations ride the same invariant.
+
+- **An unchanged vault writes nothing.** A flush with no indexed change since the previous one writes no record and no base. The dirty gate that makes an idle vault free is what makes the cadence worth stating at all.
+- **The dirty set is the change.** A record names every note whose indexed state changed since the base or the last record, and no note whose state did not. A client MUST NOT write the whole index into a record to avoid tracking the change: that is a compaction with a log's overhead.
+
+#### 9.6.11 Conformance vectors
+
+`myne-test-vectors` carries the category `vault-search-delta` beside `vault-search`, and the new category pins this section. The twelve cases of `vault-search` MUST stay byte-identical, because this section changes no `MYS1` byte. The category lands with the codec: every byte in it is generated by the codec that writes the log.
+
+| Case kind | Count | What it pins |
+|---|---|---|
+| `encrypt` | 2 | A one-record log and a three-record log: the 30-byte header and the record framing, byte for byte, at a fixed nonce and epoch. |
+| `decrypt_ok` | 2 | Header plus records round-trip to the record plaintexts, in order. |
+| `decrypt_aead_fail` | 3 | A wrong `base_tag` in the AAD, a wrong epoch in the AAD, and one flipped ciphertext bit. All three collapse to a single non-distinguishing failure (§6.4). |
+| `parse_fail` | 5 | `magic_mismatch`, `delta_format_unsupported`, `base_tag_mismatch`, `record_len_overflow`, `epoch_mismatch`. These run before any decryption and MUST surface distinctly, so a caller discards the log and keeps the base. |
+| `replay` | 3 | A log with a torn final record, a log whose header names another base, and a log whose fourth record carries a retired epoch. Each pins the surviving record set, which is what the §9.6.8 crash table asserts. |
+
+`replay` is a fifth case kind beside the codec's four, because the observable behaviour of a log is a record set and not a plaintext. It takes a base header and a log and returns the operations a replay applies.
+
+The `aad-construction` category gains one decomposition for `AAD_search_index_delta_record` (78 bytes, role `"search-index-delta-record"`), and `ctx-aead` gains one `aad_canonical_bytes` case for the same builder. The `hkdf-sha256` category gains nothing: this family derives no key of its own (§9.6.6).
 
 ### 9.7 Editor workspace-state blob (`vault.workspace`)
 
@@ -2257,6 +2438,7 @@ this is the §10.6 no-extension-points discipline applied to the container).
 | `vault.attachments` | IN if present | Authoritative attachment metadata (§9.10) |
 | `attachments/<attachment-id-hex>` | IN | Attachment blobs (§9.9) |
 | `vault.search` | OUT | Pure rebuildable cache; first unlock after restore rebuilds (§9.6.4) |
+| `vault.search.delta` | OUT | Append-only delta log for the search-index cache (`MYS2`, §9.6.6). Same rebuildable-cache class as `vault.search`: a restored copy without its base is discarded on the first hydrate, because its `base_tag` names a base the backup did not carry (§9.6.9) |
 | `attachments-text/<attachment-id-hex>` | OUT | Rebuildable per-attachment extraction cache (`MYE1`, §9.15); re-extracted from the source attachment on the first index need after restore — same rebuildable-cache class as `vault.search` |
 | `vault.graph` | OUT | Pure rebuildable knowledge-graph layout cache (`MYG1`, §9.19); re-laid-out locally on the next graph open. Class 3 (`sync-protocol.md` §326) |
 | `vault.quickunlock` | OUT | Device-local credential (§9.14); wrap key is bound to *this* device's hardware (`thisDeviceOnly`), so a copy is inert elsewhere — re-set per device after restore |
@@ -4011,6 +4193,7 @@ v0.1 remains a fully specified, fully readable format: `parse_vault_meta_any` ac
 | B2B person-wrapped vault metadata (`vault.meta`) | `none` | `NTV7` (allocated, v0.2 B2B) | §9.3.5 | myne-md/myne#911 |
 | Vault prefs (`vault.prefs`) | `MYP1` | `MYP5` (allocated, v0.2) | §9.5 | MYND-160 |
 | Search index (`vault.search`) | `MYS1` | `MYS5` | §9.6 | MYND-29 |
+| Search-index delta log (`vault.search.delta`) | `MYS2` | `MYS6` (reserved) | §9.6.6 | myne-md/myne#87 |
 | Workspace state (`vault.workspace`) | `MYW1` | `MYW5` | §9.7 | MYND-166 |
 | Vault indices (`vault.indices`) | `MYI1` | `MYI5` | §9.8 | MYND-31 design / MYND-271 persistence |
 | Attachment blob | `MYA1` | `MYA5` (allocated, v0.2) | §9.9 | MYND-164 |
@@ -4036,12 +4219,16 @@ v0.1 remains a fully specified, fully readable format: `parse_vault_meta_any` ac
 | B2B password-only vault metadata (`vault.meta`) | none | `NTV8` (allocated, v0.2 B2B) | §9.3.6 | myne-md/myne#938 |
 | CRDT note-type (`.myn`, v0.2) | none | `NC05` (allocated, v0.2) | §10.7 | automerge-sync-migration / #418 |
 
+**`MYS2`: two files in one family (myne-md/myne#87).** The search index now persists as a base snapshot plus an append-only log (§9.6.6), so one family owns two files. The trailing digit of these four magics is the **file index inside the family**, not the protocol-major marker: `MYS1` and `MYS5` are the v0.1 and v0.2 base snapshots, and `MYS2` and `MYS6` are the delta logs beside them. `MYS3` and `MYS4` stay unallocated, and no other family may take a digit from this letter without amending this note. Every other row keeps the one-letter-per-file convention, because no other family has a second file.
+
+The free letter pool was the alternative, and it does not work here. The one fully free letter is `R`: §9.17 returned `MYR1` and `MYR5` to the pool when the AI embedding index retired. A vault that predates that retirement can still hold a `vault.embeddings` file, and that file begins `MYR1`. Giving `MYR1` to a log would leave two files on disk that start with the same four bytes and mean different things to different builds, which is the collision this table exists to prevent. `MYO1` and `MYU1` were rejected for a smaller reason: their `MY?5` halves are live rows for other families (`MYO5` member display names, `MYU5` device bindings), and a letter that already means one family should not acquire a second.
+
 Section §9.8 (vault indices) **landed with MYND-271** (the persistence the MYND-31 design pre-allocated); §9.7 (workspace) landed with MYND-166, and attachments occupy §9.9/§9.10. The per-note and vault-meta families keep their historical `NT05`/`NTV5` next-major names (`NTV5` is allocated and shipping. What `NT05` now means is deliberately NOT answered here: §10.7 says `NC05` replaces the `MY01` note body under v0.2 and retires nothing, the table above still lists `NT05` as the per-note next-major reservation, and this section is the single source of truth for magic allocation, so a sentence retiring a reserved magic would be an allocation decision and belongs in a decision entry rather than in a clarifying parenthesis. The identical question for `vault.meta` is left open the same way in `docs/glossary.md`); all newer blob families (prefs/search/workspace/indices/attachments/dictionary/attachment-text/head-state/graph-layout/agent-memory/agent-personality) use the `MY?5` next-major convention. The rows marked **(allocated, v0.2)** are shipping: §10.3.1 makes v0.2 the birth format, and §10.4.1 has the migration write all of them, so `NTV5`, `NTV7`, `MYP5`, `MYA5`, `MYC5`, `MYD5`, `MYT5`, `MYM5`, `MYJ5`, `MYN5`, `MYX5` and `MYZ5` name bytes on disk today rather than a reservation. `NTV7` is the genotype a vault born under a person identity carries (§9.3.5, §10.3.1) and the target of the explicit upgrade in §10.4.2; it is created by the creation path and by that upgrade rather than by the §10.4.1 cut. `NTV8` (§9.3.6) supersedes it as the BIRTH genotype (`decisions/protocol/0758`): a vault created today is framed `NTV8`, a vault created before that change stays `NTV7` and is upgraded in place by §10.4.3, and a `NTV8` reader MUST accept both because a sync peer may still hold the older frame. `MYO5` is allocated in the same class but is **not** one of the magics that cut writes: the `vault.member-names` family is `NTV6`-only (§9.29.6), so a vault with no `group_key` has nowhere to hold it, and the blob is created by the first `member_names_set_mine` rather than by the §10.4.1
 migration. It names bytes in every `NTV6` vault, and an absent file reads as the empty
 map. `MYU5` is the same case one section over: the device-to-person binding map (§9.30)
 is `NTV6`-only too, is created by the first claim that writes a row rather than by the
 migration, and likewise reads as the empty map when absent. The remaining next-major
-values (`NT05`, `MYS5`, `MYW5`, `MYI5`, `MYB5`, `MYQ5`, `MYE5`, `MYH5`, `MYK5`,
+values (`NT05`, `MYS5`, `MYS6`, `MYW5`, `MYI5`, `MYB5`, `MYQ5`, `MYE5`, `MYH5`, `MYK5`,
 `MYG5`, `MYF5` and `MYL5`) are still placeholders that the next major version finalizes.
 `MYR5` is no longer one of them: the AI-embeddings family was retired
 (`design-notes/ai/0703-*.md`), which returned `R` to the free `MY?5` letter pool.

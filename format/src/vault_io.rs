@@ -113,11 +113,17 @@ impl WriteOpts {
 
 /// The filesystem, as `myne-core` uses it.
 ///
-/// Eight methods, derived from a measured survey of the crate's production call
+/// Ten methods, derived from a measured survey of the crate's production call
 /// sites rather than from a guess at what a filesystem is. The long tail of
 /// `std::fs` collapses because most of it is one operation in different
 /// clothes: `read_to_string` is [`read`](VaultIo::read) plus a UTF-8 decode, and
 /// `metadata`/`symlink_metadata` are, at every production site, existence checks.
+///
+/// The last two, [`append`](VaultIo::append) and [`truncate`](VaultIo::truncate),
+/// arrived with the append-only search delta log (`protocol.md` §9.6.6,
+/// myne-md/myne#87): a log is the one shape a whole-file [`write`](VaultIo::write)
+/// cannot express at proportional cost, and both have correct whole-file
+/// defaults so no implementation had to change to keep compiling.
 ///
 /// **Deliberately not here:** streaming reads. The eight `File::open` sites are
 /// attachment reads that stream to avoid holding a large file in memory twice,
@@ -142,6 +148,60 @@ pub trait VaultIo: Send + Sync {
     /// so a crash leaves either the previous file or no file, never a
     /// half-written one.
     async fn write(&self, path: &Path, bytes: &[u8], opts: WriteOpts) -> IoResult<()>;
+
+    /// Append `bytes` to the end of a file, creating it when it is absent.
+    ///
+    /// **The default is correct and whole-file.** It reads the current bytes,
+    /// appends, and writes the result back through [`Self::write`], so an
+    /// implementation that cannot seek stays correct and pays a rewrite. That is
+    /// the fallback `protocol.md` §9.6.6 names for a store with neither
+    /// primitive, and it is why adding this method broke no implementation.
+    ///
+    /// A store that CAN append MUST override it: `StdVaultIo` does, through
+    /// `OpenOptions::append`. The browser arm inherits the default today and
+    /// overrides it in the host slice, where OPFS reaches the same primitive
+    /// through its synchronous access handle.
+    ///
+    /// Neither path is atomic, and the caller must not want it to be. A crash
+    /// mid-append leaves a prefix of complete writes plus one torn tail; the
+    /// append-only consumers in this vault frame every record and drop an
+    /// incomplete tail (`protocol.md` §9.6.7), which is what makes an
+    /// unatomic append safe here.
+    async fn append(&self, path: &Path, bytes: &[u8]) -> IoResult<()> {
+        let mut current = match self.read(path).await {
+            Ok(existing) => existing,
+            Err(IoFailureKind::NotFound) => Vec::new(),
+            Err(e) => return Err(e),
+        };
+        current.extend_from_slice(bytes);
+        self.write(path, &current, WriteOpts::default()).await
+    }
+
+    /// Set a file's length to `len` bytes.
+    ///
+    /// `len` shorter truncates; `len` longer zero-fills, which is the `set_len`
+    /// contract both arms implement. A caller that appends to a log after a crash
+    /// truncates to the end of the last complete record before it writes again
+    /// (`protocol.md` §9.6.8, flush step 4), so it never extends.
+    ///
+    /// **The default is correct and whole-file**, for the same reason as
+    /// [`Self::append`]: read, resize, write back. `StdVaultIo` overrides it
+    /// with `File::set_len`.
+    ///
+    /// A missing file is [`IoFailureKind::NotFound`], not success: a caller that
+    /// wants idempotence says so at the call site, the same rule
+    /// [`Self::remove_file`] follows.
+    async fn truncate(&self, path: &Path, len: u64) -> IoResult<()> {
+        let current = match self.read(path).await {
+            Ok(existing) => existing,
+            Err(IoFailureKind::NotFound) => return Err(IoFailureKind::NotFound),
+            Err(e) => return Err(e),
+        };
+        let len = usize::try_from(len).map_err(|_| IoFailureKind::Other)?;
+        let mut next = current;
+        next.resize(len, 0);
+        self.write(path, &next, WriteOpts::default()).await
+    }
 
     /// Whether a person credential written through [`Self::write`] survives the session.
     ///

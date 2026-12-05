@@ -888,10 +888,17 @@ function Tab({
     // is sized by its own name and an overflowing strip scrolls with the fade at
     // the edge saying so.
     //
-    // `max-content` for the active tab rather than a measured width: the browser
-    // already knows the label's width and a measurement here would have to be
-    // redone on every rename.
-    minWidth: active ? "max-content" : TAB_MIN_WIDTH,
+    // **The width is the tab's own, never its state's** (owner, 2026-12-05: "
+    // tabların active state'ine göre bir gariplik var, genişliyor daralıyor").
+    // Activation used to swap the floor from `TAB_MIN_WIDTH` to `max-content`,
+    // and `max-content` is the label's full width: a tab grew the instant it was
+    // selected and every tab after it shifted sideways, so clicking along the
+    // strip moved the targets you were aiming at. `max-content` is now the width
+    // in BOTH states, and the × is `visibility: hidden` rather than unmounted,
+    // so the state carries no geometry at all. A measured width would have to be
+    // redone on every rename; the browser already knows the label's width.
+    width: "max-content",
+    minWidth: TAB_MIN_WIDTH,
     flexShrink: stacked ? 0 : 0,
     borderTopLeftRadius: 8,
     borderTopRightRadius: 8,

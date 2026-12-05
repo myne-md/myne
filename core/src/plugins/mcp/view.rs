@@ -149,10 +149,11 @@ pub struct McpExternalAccessView {
     pub write_requests: Vec<McpWriteRequestView>,
     /// The read budget, so the surface states the cap it enforces.
     pub read_budget: McpReadBudgetView,
-    /// The verb catalog on its own, every switch enabled. The approval flow needs
-    /// it for a connection that does not exist yet: a first-run vault has no
-    /// stored row to read a catalog from, and a switch bank built from one would
-    /// be empty on exactly the screen a new user sees.
+    /// The verb catalog on its own, every switchable switch enabled. The approval
+    /// flow needs it for a connection that does not exist yet: a first-run vault
+    /// has no stored row to read a catalog from, and a switch bank built from one
+    /// would be empty on exactly the screen a new user sees. A verb in
+    /// `UNSWITCHABLE_VERBS` is left out for the reason `tool_switches` states.
     pub tool_catalog: Vec<McpToolSwitchView>,
 }
 
@@ -279,6 +280,7 @@ pub fn external_access_view(
         },
         tool_catalog: super::tools::CATALOG_VERBS
             .iter()
+            .filter(|verb| super::tools::is_switchable(verb))
             .map(|verb| {
                 let available = super::tools::ToolName::from_wire(verb).is_some();
                 McpToolSwitchView {
@@ -394,7 +396,7 @@ fn connection_view(
     }
 }
 
-/// The switch bank for one connection: every catalog verb, once.
+/// The switch bank for one connection: every SWITCHABLE catalog verb, once.
 ///
 /// A verb this build does not dispatch is reported with `enabled: false`
 /// regardless of the stored set, because a switch shown on for something the host
@@ -402,9 +404,16 @@ fn connection_view(
 /// against. The stored set is still reported through `enabled`, so a person who
 /// had switched such a verb on in a later build and came back does not see it
 /// silently rewritten.
+///
+/// A verb in `UNSWITCHABLE_VERBS` is not rendered at all. `vault_state` is the MCP
+/// helper's version probe, so a switch for it would read "you may take this away"
+/// about the one verb the other twelve need the helper to be able to call, and a
+/// stored switch for it is ignored where the switch is read
+/// (`ConnectionScope::is_verb_disabled`), not only where it is drawn.
 fn tool_switches(scope: &ConnectionScope) -> Vec<McpToolSwitchView> {
     super::tools::CATALOG_VERBS
         .iter()
+        .filter(|verb| super::tools::is_switchable(verb))
         .map(|verb| {
             let available = super::tools::ToolName::from_wire(verb).is_some();
             McpToolSwitchView {

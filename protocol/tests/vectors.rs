@@ -512,6 +512,11 @@ mod embedded {
             include_str!("../../myne-test-vectors/vectors/vault-search/v0.1/cases.json"),
         ),
         (
+            "vault-search-delta",
+            "v0.1",
+            include_str!("../../myne-test-vectors/vectors/vault-search-delta/v0.1/cases.json"),
+        ),
+        (
             "vault-themes",
             "v0.1",
             include_str!("../../myne-test-vectors/vectors/vault-themes/v0.1/cases.json"),
@@ -2145,8 +2150,9 @@ fn ctx_aead_vectors() {
     use protocol::{
         aad_graph_layout_blob, aad_note_content_encrypt, aad_note_item_key_wrap, aad_password_wrap,
         aad_personal_dictionary_blob, aad_prefs_blob, aad_quick_unlock_blob, aad_recovery_wrap,
-        aad_search_index_blob, aad_vault_indices_blob, aad_vault_items_key_wrap,
-        aad_workspace_blob, aead_open_ctx, aead_seal_ctx, KdfParams, ProtocolError,
+        aad_search_index_blob, aad_search_index_delta_record, aad_vault_indices_blob,
+        aad_vault_items_key_wrap, aad_workspace_blob, aead_open_ctx, aead_seal_ctx, KdfParams,
+        ProtocolError,
     };
 
     let Some(raw) = cases_json("ctx-aead") else {
@@ -2385,6 +2391,22 @@ fn ctx_aead_vectors() {
                         );
                         aad_search_index_blob(&account_number_hash)
                     }
+                    "aad_search_index_delta_record" => {
+                        let account_number_hash: [u8; 16] = hex_decode_array(
+                            case["input_account_number_hash_hex"].as_str().unwrap_or_else(
+                                || panic!("[{id}] missing input_account_number_hash_hex"),
+                            ),
+                        );
+                        let epoch = case["input_epoch"]
+                            .as_u64()
+                            .unwrap_or_else(|| panic!("[{id}] missing input_epoch"));
+                        let base_tag: [u8; 16] = hex_decode_array(
+                            case["input_base_tag_hex"]
+                                .as_str()
+                                .unwrap_or_else(|| panic!("[{id}] missing input_base_tag_hex")),
+                        );
+                        aad_search_index_delta_record(&account_number_hash, epoch, &base_tag)
+                    }
                     "aad_workspace_blob" => {
                         let account_number_hash: [u8; 16] = hex_decode_array(
                             case["input_account_number_hash_hex"].as_str().unwrap_or_else(
@@ -2458,7 +2480,7 @@ fn ctx_aead_vectors() {
     // (aad_capture_blob / aad_share_import_blob) sit outside the vault-scoped
     // enumeration entirely. The exhaustive decomposition family is
     // aad-construction; this one pins the AEAD round-trip.
-    let required: [&str; 12] = [
+    let required: [&str; 13] = [
         "aad_password_wrap",
         "aad_recovery_wrap",
         "aad_vault_items_key_wrap",
@@ -2466,6 +2488,7 @@ fn ctx_aead_vectors() {
         "aad_note_content_encrypt",
         "aad_prefs_blob",
         "aad_search_index_blob",
+        "aad_search_index_delta_record",
         "aad_workspace_blob",
         "aad_graph_layout_blob",
         "aad_vault_indices_blob",
@@ -3877,8 +3900,8 @@ fn aad_construction_vectors() {
         aad_attachment_text_blob, aad_chats_blob, aad_chats_catalog, aad_custom_themes_blob,
         aad_graph_layout_blob, aad_note_content_encrypt, aad_note_item_key_wrap, aad_password_wrap,
         aad_personal_dictionary_blob, aad_prefs_blob, aad_quick_unlock_blob, aad_recovery_wrap,
-        aad_search_index_blob, aad_vault_indices_blob, aad_vault_items_key_wrap,
-        aad_workspace_blob,
+        aad_search_index_blob, aad_search_index_delta_record, aad_vault_indices_blob,
+        aad_vault_items_key_wrap, aad_workspace_blob,
     };
 
     let Some(raw) = cases_json("aad-construction") else {
@@ -3940,6 +3963,18 @@ fn aad_construction_vectors() {
                 .as_u64()
                 .unwrap_or_else(|| panic!("[{id}] missing input_provider_kind")) as u8
         };
+        let delta_epoch = || -> u64 {
+            case["input_epoch"]
+                .as_u64()
+                .unwrap_or_else(|| panic!("[{id}] missing input_epoch"))
+        };
+        let delta_base_tag = || -> [u8; 16] {
+            hex_decode_array(
+                case["input_base_tag_hex"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("[{id}] missing input_base_tag_hex")),
+            )
+        };
         let attachment_id = || -> [u8; 32] {
             hex_decode_array(
                 case["input_attachment_id_hex"]
@@ -3975,6 +4010,9 @@ fn aad_construction_vectors() {
             "aad_note_item_key_wrap" => aad_note_item_key_wrap(&items_key_id(), &note_uuid()),
             "aad_prefs_blob" => aad_prefs_blob(&account_number_hash()),
             "aad_search_index_blob" => aad_search_index_blob(&account_number_hash()),
+            "aad_search_index_delta_record" => {
+                aad_search_index_delta_record(&account_number_hash(), delta_epoch(), &delta_base_tag())
+            }
             "aad_workspace_blob" => aad_workspace_blob(&account_number_hash()),
             "aad_graph_layout_blob" => aad_graph_layout_blob(&account_number_hash()),
             "aad_vault_indices_blob" => aad_vault_indices_blob(&account_number_hash()),
@@ -4058,13 +4096,14 @@ fn aad_construction_vectors() {
     // outside this family's enumeration. Their canonical bytes are pinned by
     // the aad_*_default_matches_pinned_hex unit tests in aead.rs plus the
     // pending-capture / share-import encrypt cases.
-    let required: [&str; 19] = [
+    let required: [&str; 20] = [
         "aad_password_wrap",
         "aad_recovery_wrap",
         "aad_vault_items_key_wrap",
         "aad_note_item_key_wrap",
         "aad_prefs_blob",
         "aad_search_index_blob",
+        "aad_search_index_delta_record",
         "aad_workspace_blob",
         "aad_graph_layout_blob",
         "aad_vault_indices_blob",
@@ -6011,6 +6050,297 @@ fn vault_search_vectors() {
         assert!(
             seen_parse_errors.contains(err),
             "vault-search missing parse_fail coverage for SearchBlobError '{err}' — every structural reject must be pinned"
+        );
+    }
+}
+
+/// Maps a codec error onto the vector vocabulary. One place, so a new variant
+/// fails here by name rather than silently comparing as "other".
+fn search_delta_error_name(e: &protocol::SearchDeltaError) -> &'static str {
+    use protocol::SearchDeltaError as E;
+    match e {
+        E::BaseTagMismatch => "base_tag_mismatch",
+        E::EpochMismatch => "epoch_mismatch",
+        E::EpochZero => "epoch_zero",
+        E::RecordLenOverflow => "record_len_overflow",
+        E::RecordTruncated => "record_truncated",
+        E::CannotDecrypt => "cannot_decrypt",
+        E::TooManyRecords => "too_many_records",
+        E::LogTooLarge => "log_too_large",
+        E::HeaderTooShort => "header_too_short",
+        E::MagicMismatch => "magic_mismatch",
+        E::ProtocolVersionMismatch => "protocol_version_mismatch",
+        E::DeltaFormatUnsupported => "delta_format_unsupported",
+        E::BaseHeaderTooShort => "base_header_too_short",
+        E::EmptyRecord => "empty_record",
+        E::RecordTooLarge => "record_too_large",
+        E::RandomnessUnavailable => "randomness_unavailable",
+    }
+}
+
+/// `vault-search-delta` — the `MYS2` append-only delta log for the search index
+/// (`docs/spec/protocol.md` §9.6.6 to §9.6.9, myne-md/myne#87).
+///
+/// The category is the one place the crash table is executable from outside the
+/// implementation: `replay` cases pin the surviving record set and the byte
+/// offset replay stopped at, which is what a port must reproduce to keep a
+/// crashed vault converging on the same index a rebuild produces.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn vault_search_delta_vectors() {
+    use protocol::{
+        derive_subkey, encode_search_delta_record_raw, replay_search_delta, search_delta_base_tag,
+        SearchDeltaHeader, SearchDeltaReader, SubkeyRole,
+    };
+
+    let Some(raw) = cases_json("vault-search-delta") else {
+        return;
+    };
+    let doc: serde_json::Value = serde_json::from_str(&raw)
+        .unwrap_or_else(|e| panic!("[vault-search-delta] parse cases.json: {e}"));
+
+    assert_eq!(doc["schema"], "vault-search-delta");
+    assert_eq!(doc["protocol_version"], "v0.1");
+
+    let cases = doc["cases"].as_array().expect("cases must be a JSON array");
+    assert!(
+        cases.len() >= 15,
+        "vault-search-delta must carry at least 15 vectors (2 encrypt + 2 decrypt_ok + 3 decrypt_aead_fail + 5 parse_fail + 3 replay); found {}",
+        cases.len()
+    );
+    assert_unique_vector_ids("vault-search-delta", cases);
+
+    let mut seen_kinds = std::collections::HashSet::new();
+    let mut seen_parse_errors = std::collections::HashSet::new();
+
+    for case in cases {
+        let id = case["vector_id"]
+            .as_str()
+            .expect("vector_id must be a string");
+        let case_kind = case["case_kind"]
+            .as_str()
+            .unwrap_or_else(|| panic!("[{id}] missing case_kind"));
+        seen_kinds.insert(case_kind.to_string());
+
+        let root_key: [u8; 32] = hex_decode_array(
+            case["input_root_key_hex"]
+                .as_str()
+                .unwrap_or_else(|| panic!("[{id}] missing input_root_key_hex")),
+        );
+        let account_hash: [u8; 16] = hex_decode_array(
+            case["input_account_number_hash_hex"]
+                .as_str()
+                .unwrap_or_else(|| panic!("[{id}] missing input_account_number_hash_hex")),
+        );
+        // The base header is an INPUT, and the tag is DERIVED from it: a port
+        // that stores the tag instead of deriving it is not pinned.
+        let base_header = hex_decode(
+            case["input_base_header_hex"]
+                .as_str()
+                .unwrap_or_else(|| panic!("[{id}] missing input_base_header_hex")),
+        );
+        let base_tag = search_delta_base_tag(&base_header)
+            .unwrap_or_else(|e| panic!("[{id}] base_tag derivation failed: {e:?}"));
+        let search_index_key = derive_subkey(&root_key, SubkeyRole::SearchIndexKey);
+
+        match case_kind {
+            "encrypt" => {
+                let epoch = case["input_epoch"]
+                    .as_u64()
+                    .unwrap_or_else(|| panic!("[{id}] missing input_epoch"));
+                if let Some(info) = case
+                    .get("informational_base_tag_hex")
+                    .and_then(|v| v.as_str())
+                {
+                    assert_eq!(
+                        hex_encode(&base_tag),
+                        info,
+                        "[{id}] informational_base_tag_hex disagrees with search_delta_base_tag(base header)",
+                    );
+                }
+                let header = SearchDeltaHeader::new(epoch, base_tag);
+                let mut actual = header.to_bytes().expect("header bytes").to_vec();
+                let records = case["input_records"]
+                    .as_array()
+                    .unwrap_or_else(|| panic!("[{id}] missing input_records"));
+                for rec in records {
+                    let plaintext = hex_decode(
+                        rec["plaintext_hex"]
+                            .as_str()
+                            .unwrap_or_else(|| panic!("[{id}] missing plaintext_hex")),
+                    );
+                    let nonce: [u8; 24] = hex_decode_array(
+                        rec["nonce_hex"]
+                            .as_str()
+                            .unwrap_or_else(|| panic!("[{id}] missing nonce_hex")),
+                    );
+                    let framed = encode_search_delta_record_raw(
+                        &search_index_key,
+                        &account_hash,
+                        &header,
+                        &plaintext,
+                        &nonce,
+                    )
+                    .unwrap_or_else(|e| panic!("[{id}] record encode failed: {e:?}"));
+                    actual.extend_from_slice(&framed);
+                }
+                let expected = hex_decode(
+                    case["expected_log_hex"]
+                        .as_str()
+                        .unwrap_or_else(|| panic!("[{id}] missing expected_log_hex")),
+                );
+                assert_eq!(
+                    actual,
+                    expected,
+                    "[{id}] vault-search-delta encrypt mismatch ({} bytes)\n  expected_hex: {}\n  actual_hex:   {}",
+                    expected.len(),
+                    hex_encode(&expected),
+                    hex_encode(&actual),
+                );
+            }
+            "decrypt_ok" | "decrypt_aead_fail" | "replay" => {
+                let log = hex_decode(
+                    case["input_log_hex"]
+                        .as_str()
+                        .unwrap_or_else(|| panic!("[{id}] missing input_log_hex")),
+                );
+                let expected_plaintexts: Vec<Vec<u8>> = case["expected_record_plaintexts_hex"]
+                    .as_array()
+                    .unwrap_or_else(|| panic!("[{id}] missing expected_record_plaintexts_hex"))
+                    .iter()
+                    .map(|v| {
+                        hex_decode(
+                            v.as_str()
+                                .unwrap_or_else(|| panic!("[{id}] non-string plaintext entry")),
+                        )
+                    })
+                    .collect();
+
+                let (actual, valid_len, stopped) =
+                    match replay_search_delta(&search_index_key, &account_hash, &base_header, &log)
+                    {
+                        Ok(replay) => (
+                            replay
+                                .records
+                                .iter()
+                                .map(|p| p.to_vec())
+                                .collect::<Vec<Vec<u8>>>(),
+                            replay.valid_len,
+                            replay.stopped.as_ref().map(search_delta_error_name),
+                        ),
+                        // A whole-log refusal (bad header, another base, over a
+                        // bound) replays nothing and has no usable length.
+                        Err(e) => (Vec::new(), 0usize, Some(search_delta_error_name(&e))),
+                    };
+
+                assert_eq!(
+                    actual,
+                    expected_plaintexts,
+                    "[{id}] replayed record set mismatch ({} expected, {} actual)",
+                    expected_plaintexts.len(),
+                    actual.len(),
+                );
+
+                match case_kind {
+                    "decrypt_ok" => {
+                        let expected_len = case["expected_valid_len"]
+                            .as_u64()
+                            .unwrap_or_else(|| panic!("[{id}] missing expected_valid_len"));
+                        assert!(
+                            stopped.is_none(),
+                            "[{id}] clean replay stopped: {stopped:?}"
+                        );
+                        assert_eq!(
+                            valid_len as u64, expected_len,
+                            "[{id}] valid_len (the truncation target) mismatch"
+                        );
+                    }
+                    "decrypt_aead_fail" => {
+                        // Non-distinguishing: the case kind itself is the
+                        // assertion, so a port cannot report WHICH arm fired.
+                        assert_eq!(
+                            stopped,
+                            Some("cannot_decrypt"),
+                            "[{id}] expected the single non-distinguishing AEAD failure per spec §6.4"
+                        );
+                    }
+                    _ => {
+                        let expected_len = case["expected_valid_len"]
+                            .as_u64()
+                            .unwrap_or_else(|| panic!("[{id}] missing expected_valid_len"));
+                        let expected_stopped =
+                            case["expected_stopped"].as_str().map(|s| s.to_string());
+                        assert_eq!(
+                            stopped.map(|s| s.to_string()),
+                            expected_stopped,
+                            "[{id}] replay stop mismatch"
+                        );
+                        assert_eq!(
+                            valid_len as u64, expected_len,
+                            "[{id}] valid_len (the truncation target) mismatch"
+                        );
+                    }
+                }
+            }
+            "parse_fail" => {
+                let log = hex_decode(
+                    case["input_log_hex"]
+                        .as_str()
+                        .unwrap_or_else(|| panic!("[{id}] missing input_log_hex")),
+                );
+                let expected_error = case["expected_error"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("[{id}] missing expected_error"));
+                seen_parse_errors.insert(expected_error.to_string());
+
+                // Open, then pull ONE record: the header checks fire at open and
+                // the record checks fire on the first pull, and BOTH are
+                // pre-decryption rejects the caller acts on distinctly.
+                let actual_error = match SearchDeltaReader::open(
+                    &search_index_key,
+                    &account_hash,
+                    &base_tag,
+                    &log,
+                ) {
+                    Err(e) => search_delta_error_name(&e),
+                    Ok(mut reader) => match reader.next_record() {
+                        Err(e) => search_delta_error_name(&e),
+                        Ok(_) => "no_error",
+                    },
+                };
+                assert_eq!(
+                    actual_error, expected_error,
+                    "[{id}] expected parse_fail '{expected_error}', got '{actual_error}'"
+                );
+            }
+            other => panic!("[{id}] unknown case_kind '{other}'; schema enforces enum"),
+        }
+    }
+
+    let required_kinds: [&str; 5] = [
+        "encrypt",
+        "decrypt_ok",
+        "decrypt_aead_fail",
+        "parse_fail",
+        "replay",
+    ];
+    for kind in required_kinds {
+        assert!(
+            seen_kinds.contains(kind),
+            "vault-search-delta missing every case of case_kind '{kind}': coverage regression"
+        );
+    }
+    let required_parse_errors: [&str; 5] = [
+        "magic_mismatch",
+        "delta_format_unsupported",
+        "base_tag_mismatch",
+        "record_len_overflow",
+        "epoch_mismatch",
+    ];
+    for err in required_parse_errors {
+        assert!(
+            seen_parse_errors.contains(err),
+            "vault-search-delta missing parse_fail coverage for SearchDeltaError '{err}' — every structural reject must be pinned"
         );
     }
 }

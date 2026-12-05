@@ -59,10 +59,13 @@ use tauri::{Manager, Runtime};
 
 /// Menu id of the app menu's File → Open File… item (`lib.rs`).
 ///
-/// The item is the discoverable entry point for the surface: the in-surface
+/// That menu is macOS-only (myne-md/myne#165): off macOS the same menu renders
+/// as an in-window GTK/Win32 bar, which the product does not want, so the
+/// Ctrl+O chord in `src/plain/openFileShortcut.ts` is the entry point there and
+/// calls the same command. Either way the item matters because the in-surface
 /// Open button renders only once a file is already open, so without a menu (or
-/// an OS ingress) there is no way to open the FIRST file. The menu is built
-/// host-side in `lib.rs`, so no `core:menu` capability is involved.
+/// a chord, or an OS ingress) there is no way to open the FIRST file. The menu
+/// is built host-side in `lib.rs`, so no `core:menu` capability is involved.
 pub const OPEN_FILE_MENU_ID: &str = "plain-file-open";
 
 /// Construct the `plain_file` plugin.
