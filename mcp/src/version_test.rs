@@ -23,7 +23,9 @@ use crate::transport_test::{
 };
 
 /// A version the app can report that is not this helper's. Neither value is one
-/// the helper knows, so a match can only have come from the door.
+/// the helper knows, so a match can only have come from the door. The two are on
+/// opposite sides of [`HELPER_VERSION`] so a test can pick the direction, and both
+/// carry a pre-release tail: that is the shape a real `-rc` build reports.
 fn other_version(older: bool) -> String {
     if older {
         "0.0.1-old".to_string()
@@ -86,9 +88,16 @@ fn an_older_host_refuses_every_other_verb_before_the_door_sees_it() {
         sentence.contains(HELPER_VERSION) && sentence.contains(&host),
         "the sentence must name both versions: {sentence}"
     );
+    // The app is the older of the two here, and restarting the client alone does
+    // not fix that: the running app behind the door stays the old release, so the
+    // remedy has to name MYNE as well.
+    assert!(
+        sentence.contains("restart Myne"),
+        "a host older than the helper must be told to restart Myne: {sentence}"
+    );
     assert!(
         sentence.contains("restart the MCP client"),
-        "the sentence must name the one action: {sentence}"
+        "the helper is respawned by the client, so it must be named too: {sentence}"
     );
     assert_eq!(
         probe_requests(&door),
@@ -100,10 +109,12 @@ fn an_older_host_refuses_every_other_verb_before_the_door_sees_it() {
 }
 
 #[test]
-fn a_newer_host_refuses_the_same_way() {
-    // The direction does not matter: a helper older than the app describes a
-    // surface that has grown, and a helper newer than the app describes one that
-    // has shrunk. Both are the helper talking about a build it was not built for.
+fn a_newer_host_refuses_the_same_way_and_names_only_the_client_restart() {
+    // The direction does not matter for the refusal: a helper older than the app
+    // describes a surface that has grown, and a helper newer than the app describes
+    // one that has shrunk. Both are the helper talking about a build it was not
+    // built for. The REMEDY does differ: this helper is the stale one, so
+    // restarting the client, which spawns it, is the whole fix.
     let host = other_version(false);
     let dir = TempDir::new("version-newer");
     let door = FakeDoor::start_with(
@@ -120,6 +131,14 @@ fn a_newer_host_refuses_the_same_way() {
             text(&reply).contains(&host) && text(&reply).contains(HELPER_VERSION),
             "for {name}: {reply}"
         );
+        assert!(
+            text(&reply).contains("restart the MCP client"),
+            "for {name}: the stale process is the helper, so the client is the restart: {reply}"
+        );
+        assert!(
+            !text(&reply).contains("restart Myne"),
+            "for {name}: the app is not the stale one, so restarting it is not the advice: {reply}"
+        );
     }
     assert_eq!(
         probe_requests(&door),
@@ -128,6 +147,56 @@ fn a_newer_host_refuses_the_same_way() {
     );
 
     session.close();
+}
+
+#[test]
+fn a_host_version_that_cannot_be_ordered_names_both_restarts() {
+    // A build stamp this comparison cannot read (a date, a branch name, an
+    // `X.Y.Z+build` tag) leaves the direction unknown, and the remedy must then name
+    // both acts rather than one that may be wrong.
+    let host = "nightly".to_string();
+    let dir = TempDir::new("version-unorderable");
+    let door = FakeDoor::start_with(dir.path(), versioned(Some(&host), successful("served")));
+    let mut session = Session::start(dir.path());
+
+    let reply = session.request(tools_call(1, "note_search", json!({ "query": "needle" })));
+    assert_eq!(reason(&reply), "stale_helper", "got {reply}");
+    let sentence = text(&reply);
+    assert!(
+        sentence.contains("restart Myne") && sentence.contains("restart the MCP client"),
+        "an unorderable pair must name both restarts: {sentence}"
+    );
+    assert_eq!(probe_requests(&door), 1);
+
+    session.close();
+}
+
+#[test]
+fn the_version_comparison_orders_release_numbers_numerically() {
+    use std::cmp::Ordering;
+
+    use crate::server::compare_versions;
+
+    // Byte order would put `0.9.0` above `0.19.0`, and this product has shipped
+    // through both, so the direction of the remedy depends on comparing numbers.
+    assert_eq!(compare_versions("0.9.0", "0.19.0"), Some(Ordering::Less));
+    assert_eq!(compare_versions("0.19.0", "0.9.0"), Some(Ordering::Greater));
+    assert_eq!(compare_versions("0.19.0", "0.19.0"), Some(Ordering::Equal));
+    // A missing component is zero, and a pre-release is older than its release.
+    assert_eq!(compare_versions("0.19", "0.19.0"), Some(Ordering::Equal));
+    assert_eq!(
+        compare_versions("0.19.0-rc.1", "0.19.0"),
+        Some(Ordering::Less)
+    );
+    assert_eq!(
+        compare_versions("0.19.0-rc.2", "0.19.0-rc.10"),
+        Some(Ordering::Less)
+    );
+    // Anything that is not a release number answers `None`, so the refusal says
+    // both restarts instead of asserting a direction it cannot read.
+    assert_eq!(compare_versions("nightly", "0.19.0"), None);
+    assert_eq!(compare_versions("", "0.19.0"), None);
+    assert_eq!(compare_versions("1.2.3.4", "0.19.0"), None);
 }
 
 #[test]
@@ -205,12 +274,13 @@ fn an_app_that_reports_no_version_refuses_with_host_version_unknown() {
     let reply = session.request(tools_call(1, "note_search", json!({ "query": "needle" })));
     assert_eq!(reply["result"]["isError"], true, "got {reply}");
     assert_eq!(reason(&reply), "host_version_unknown");
+    // An app that reports no version is an app older than this helper, so the
+    // sentence may not send a human to restart only the client: that leaves the
+    // old app running behind the door.
+    let sentence = text(&reply);
     assert!(
-        text(&reply)
-            .to_lowercase()
-            .contains("restart the mcp client"),
-        "the sentence must name the one action: {:?}",
-        text(&reply)
+        sentence.contains("restart Myne") && sentence.contains("restart the MCP client"),
+        "the sentence must name both restarts: {sentence}"
     );
     assert_eq!(probe_requests(&door), 1);
 

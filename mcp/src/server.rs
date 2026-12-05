@@ -25,6 +25,8 @@
 //! broken server and the session would be re-established rather than resumed.
 //! The envelope and the connection name live in [`crate::dispatch`].
 
+use std::cmp::Ordering;
+
 use serde_json::{json, Value};
 
 use crate::dispatch;
@@ -45,6 +47,11 @@ pub const HELPER_VERSION: &str = env!("MYNE_APP_VERSION");
 
 /// The one verb answered before this session knows which app is behind the door,
 /// and the only one served on a version mismatch.
+///
+/// It is also the one verb the user cannot switch off
+/// (`core::plugins::mcp::tools::UNSWITCHABLE_VERBS`): a probe that one Settings
+/// switch could take away would refuse every OTHER enabled verb on the
+/// connection, which is the failure the switches exist not to be.
 const HOST_VERSION_PROBE: &str = "vault_state";
 
 /// The field of `vault_state`'s `structuredContent` the probe reads.
@@ -251,9 +258,10 @@ impl Server {
                         id,
                         errors::local_refusal(
                             "host_version_unknown",
-                            "The MCP helper could not read the running Myne app's version. \
-                             Restart the MCP client so it starts the helper from the current app \
-                             bundle, then call this tool again.",
+                            "The MCP helper could not read the running Myne app's version, so it \
+                             cannot prove the two releases agree. Quit and restart Myne, then \
+                             restart the MCP client, so both come from the same release, then \
+                             call this tool again.",
                         ),
                     )
                 }
@@ -305,21 +313,142 @@ enum HostVersion {
     Unserved(Value),
 }
 
-/// The `stale_helper` refusal, naming both versions literally.
+/// Which of the two processes is the older one, as far as their versions say.
+///
+/// It decides the remediation, because the two directions are not fixed by the
+/// same act. A helper older than the app is replaced by restarting the CLIENT,
+/// which spawns it. An app older than the helper is only fixed by restarting
+/// MYNE: the helper came from the bundle on disk and the app behind the door is
+/// the running, older process, so restarting the client alone would spawn the
+/// same helper again and change nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Skew {
+    /// The running app is older than this helper.
+    HostOlder,
+    /// This helper is older than the running app.
+    HelperOlder,
+    /// The two cannot be ordered, or are equal. Answered with both restarts:
+    /// naming one act that may be the wrong one is the defect this fixes.
+    Unknown,
+}
+
+/// The direction of the skew between `host` and this helper.
+fn skew(host: &str) -> Skew {
+    match compare_versions(host, HELPER_VERSION) {
+        Some(Ordering::Less) => Skew::HostOlder,
+        Some(Ordering::Greater) => Skew::HelperOlder,
+        // `Equal` is unreachable through the gate above, which serves on an equal
+        // string; it is folded in here rather than asserted because a version pair
+        // that compares equal and differs as text has no older side to name.
+        Some(Ordering::Equal) | None => Skew::Unknown,
+    }
+}
+
+/// The `stale_helper` refusal, naming both versions literally and the restart
+/// that actually fixes the skew.
 ///
 /// The host's version is another process's text and this sentence is DISPLAYED,
 /// so it is bounded and flattened like a relayed message: a newline in it would
 /// forge a line of output a human reads.
 fn stale_helper_refusal(host: &str) -> Value {
     let host = errors::bounded_relayed_message(host);
+    let remedy = match skew(&host) {
+        Skew::HostOlder => {
+            "The app is the older of the two, so quit and restart Myne so it runs the release \
+             that shipped this helper, then restart the MCP client so it starts the helper from \
+             that bundle, then call this tool again."
+        }
+        Skew::HelperOlder => {
+            "The helper is the older of the two, so restart the MCP client so it starts the \
+             helper from the current app bundle, then call this tool again."
+        }
+        Skew::Unknown => {
+            "Quit and restart Myne, then restart the MCP client, so both come from the same \
+             release, then call this tool again."
+        }
+    };
     errors::local_refusal(
         "stale_helper",
         &format!(
             "This MCP helper was built for Myne {HELPER_VERSION} and the running Myne app is \
-             {host}: restart the MCP client so it starts the helper from the current app \
-             bundle, then call this tool again."
+             {host}. {remedy}"
         ),
     )
+}
+
+/// Order two release versions the way semver does, or `None` when either is not a
+/// version this code reads.
+///
+/// The smallest comparison that answers the one question the refusal asks: which
+/// process is older. Numeric components compare as NUMBERS, so `0.9.0` is older
+/// than `0.19.0` — byte order puts those the other way round, and this product has
+/// shipped through both. A pre-release tail makes a version older than its own
+/// release (`0.19.0-rc.1` before `0.19.0`). Anything else — an empty string, a
+/// fourth component, a component that is not a number — answers `None`, and the
+/// refusal then names both restarts rather than guessing a direction.
+pub(crate) fn compare_versions(left: &str, right: &str) -> Option<Ordering> {
+    let (left_core, left_pre) = split_version(left)?;
+    let (right_core, right_pre) = split_version(right)?;
+    match left_core.cmp(&right_core) {
+        Ordering::Equal => Some(compare_pre_release(left_pre, right_pre)),
+        ordered => Some(ordered),
+    }
+}
+
+/// `major.minor.patch` as numbers, plus the pre-release tail when there is one. A
+/// missing trailing component reads as zero, so `0.19` and `0.19.0` are one version.
+fn split_version(version: &str) -> Option<([u64; 3], Option<&str>)> {
+    let (core, pre) = match version.trim().split_once('-') {
+        Some((core, pre)) if !pre.is_empty() => (core, Some(pre)),
+        Some(_) => return None,
+        None => (version.trim(), None),
+    };
+    let mut parts = [0u64; 3];
+    let mut filled = 0;
+    for part in core.split('.') {
+        if filled == parts.len() {
+            return None;
+        }
+        parts[filled] = part.parse().ok()?;
+        filled += 1;
+    }
+    Some((parts, pre))
+}
+
+/// Compare two pre-release tails: absent beats present, and identifiers compare
+/// left to right as semver orders them.
+fn compare_pre_release(left: Option<&str>, right: Option<&str>) -> Ordering {
+    let (left, right) = match (left, right) {
+        (None, None) => return Ordering::Equal,
+        (Some(_), None) => return Ordering::Less,
+        (None, Some(_)) => return Ordering::Greater,
+        (Some(left), Some(right)) => (left, right),
+    };
+    let mut left = left.split('.');
+    let mut right = right.split('.');
+    loop {
+        match (left.next(), right.next()) {
+            (None, None) => return Ordering::Equal,
+            // Fewer identifiers is lower once the shared ones are equal.
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(left), Some(right)) => match compare_identifier(left, right) {
+                Ordering::Equal => {}
+                ordered => return ordered,
+            },
+        }
+    }
+}
+
+/// One pre-release identifier each. A numeric one compares as a number and sorts
+/// below an alphanumeric one; two alphanumeric ones compare as bytes.
+fn compare_identifier(left: &str, right: &str) -> Ordering {
+    match (left.parse::<u64>(), right.parse::<u64>()) {
+        (Ok(left), Ok(right)) => left.cmp(&right),
+        (Ok(_), Err(_)) => Ordering::Less,
+        (Err(_), Ok(_)) => Ordering::Greater,
+        (Err(_), Err(_)) => left.as_bytes().cmp(right.as_bytes()),
+    }
 }
 
 /// The `serverInfo` block, shared by every discovery answer.
