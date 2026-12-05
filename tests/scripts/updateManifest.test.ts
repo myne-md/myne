@@ -59,7 +59,8 @@ describe("emit-update-manifest", () => {
   it("names the manifest per channel", () => {
     expect(manifestFilename("stable")).toBe("latest.json");
     expect(manifestFilename("beta")).toBe("latest-beta.json");
-    expect(() => manifestFilename("nightly")).toThrow();
+    expect(manifestFilename("nightly")).toBe("latest-nightly.json");
+    expect(() => manifestFilename("canary")).toThrow();
   });
 
   it("writes both channels from one descriptor for a normal release", () => {
@@ -79,7 +80,8 @@ describe("emit-update-manifest", () => {
     expect(outputNames("stable", undefined)).toEqual(["latest.json"]);
     expect(outputNames("beta", undefined)).toEqual(["latest-beta.json"]);
     expect(outputNames("beta", "/tmp/other.json")).toEqual(["/tmp/other.json"]);
-    expect(() => outputNames("nightly", undefined)).toThrow(/unknown channel/);
+    expect(outputNames("nightly", undefined)).toEqual(["latest-nightly.json"]);
+    expect(() => outputNames("canary", undefined)).toThrow(/unknown channel/);
   });
 
   it("inlines each signature, trimmed, and keeps the OS-ARCH keys", () => {
