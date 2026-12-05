@@ -97,7 +97,7 @@ export function spanStepPx(
 }
 
 /** Whether two cards carry the same options, as the codec spells them. */
-export function sameOptions(a: HomeCard, b: HomeCard): boolean {
+function sameOptions(a: HomeCard, b: HomeCard): boolean {
   const left = a.options ?? {};
   const right = b.options ?? {};
   const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
