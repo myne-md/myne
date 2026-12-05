@@ -202,6 +202,27 @@ fn present_nothing<R: tauri::Runtime>(
 ) {
 }
 
+/// Lock teardown for the Android renderer's second WebView (threat-model §5 A6),
+/// called from [`crate::hooks::MobileHooks::pdf_export_teardown_on_lock`].
+///
+/// Desktop's twin has the same name, caller and timing, because `myne-core` fires
+/// the hook at every slot-drop site there is. This client needs one difference:
+/// desktop destroys a window synchronously, while the Android leg is a plugin round
+/// trip that must not hold the lock, so it spawns and returns. Without it a lock
+/// during a render leaves decrypted note HTML in a live WebView for up to the
+/// render's twenty-second timeout.
+pub fn teardown_on_lock<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    #[cfg(target_os = "android")]
+    {
+        android::cancel_active_render(app);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        // iOS renders with `UIPrintPageRenderer` and holds no second WebView.
+        let _ = app;
+    }
+}
+
 /// Android: the renderer, through the committed Kotlin in
 /// `tauri-plugin-pdf-export`.
 #[cfg(target_os = "android")]
@@ -263,6 +284,49 @@ mod android {
                 ),
                 Err(_) => tracing::warn!(
                     event = "pdf_export_failed",
+                    stage = "plugin",
+                    platform = "android",
+                    "the pdf-export plugin could not be reached"
+                ),
+            }
+        });
+    }
+
+    /// Cancel the active render, if there is one, without waiting for it.
+    ///
+    /// `PdfExport::cancel` is async for the reason `render` is, so awaiting it
+    /// here would park the lock thread on the loop that has to deliver the answer.
+    /// A missing plugin is a wiring fault, logged rather than returned because the
+    /// hook is infallible.
+    pub fn cancel_active_render<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+        let Some(bridge) = app
+            .try_state::<tauri_plugin_pdf_export::PdfExport<R>>()
+            .map(|s| s.inner().clone())
+        else {
+            tracing::warn!(
+                event = "pdf_export_teardown_failed",
+                stage = "plugin",
+                platform = "android",
+                "the pdf-export plugin is not registered; no renderer was torn down"
+            );
+            return;
+        };
+        tauri::async_runtime::spawn(async move {
+            match bridge.cancel().await {
+                // Info only when there was something to tear down: most locks happen
+                // with no export in flight, and a line per lock is log noise.
+                Ok(outcome) if outcome.cancelled => tracing::info!(
+                    event = "pdf_export_teardown",
+                    platform = "android",
+                    "lock teardown destroyed an in-flight renderer WebView"
+                ),
+                Ok(_) => tracing::debug!(
+                    event = "pdf_export_teardown",
+                    platform = "android",
+                    "no render in flight at lock"
+                ),
+                Err(_) => tracing::warn!(
+                    event = "pdf_export_teardown_failed",
                     stage = "plugin",
                     platform = "android",
                     "the pdf-export plugin could not be reached"
