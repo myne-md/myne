@@ -9,11 +9,12 @@
 use super::error::McpToolError;
 use super::scope::{resolve_scope, ConnectionScope};
 use super::tools::{
-    attachment_list, attachment_read, calendar_read, call_tool, excerpt, note_facts_from_body,
-    note_read, note_search, vault_list, vault_state, view_list, AttachmentListRequest,
-    AttachmentReadRequest, CalendarReadRequest, CallInputs, FileRow, McpCallOutcome, McpNoteSource,
-    NoteFacts, NoteReadRequest, NoteSearchRequest, ViewRow, WireCall, DEFAULT_LIST_LIMIT,
-    MAX_EXCERPT_BYTES, MAX_LIST_LIMIT, MAX_SEARCH_LIMIT,
+    attachment_list, attachment_read, calendar_read, call_tool, excerpt, is_switchable,
+    note_facts_from_body, note_read, note_search, vault_list, vault_state, view_list,
+    AttachmentListRequest, AttachmentReadRequest, CalendarReadRequest, CallInputs, FileRow,
+    McpCallOutcome, McpNoteSource, NoteFacts, NoteReadRequest, NoteSearchRequest, ViewRow,
+    WireCall, CATALOG_VERBS, DEFAULT_LIST_LIMIT, MAX_EXCERPT_BYTES, MAX_LIST_LIMIT,
+    MAX_SEARCH_LIMIT,
 };
 use crate::plugins::agent::tools::SearchHit;
 use crate::plugins::vault_indices::calendar::CalendarRow;
@@ -1456,7 +1457,9 @@ fn grant_with_disabled(excluded: &[&str], disabled: &[&str]) -> McpConnectionGra
 fn a_switched_off_verb_is_refused_with_its_own_reason_and_the_others_still_serve() {
     // The switch is the whole feature: disabling one verb must not disable the
     // connection, and the refusal has to be distinguishable from "no grant",
-    // because the caller's next action differs (stop, versus ask the user).
+    // because the caller's next action differs (stop, versus ask the user). The one
+    // exception is not an exception here but a verb the switch never names:
+    // `vault_state` is unswitchable (`a_switch_cannot_take_the_version_probe_away`).
     let mut map = BTreeMap::new();
     map.insert(
         "claude-desktop".to_string(),
@@ -1522,6 +1525,54 @@ fn a_verb_name_the_build_does_not_know_disables_nothing() {
         matches!(outcome, McpCallOutcome::Result(_)),
         "an unknown disabled verb must not refuse a real one: {outcome:?}"
     );
+}
+
+#[test]
+fn a_switch_cannot_take_the_version_probe_away() {
+    // `vault_state` is not one of the verbs a person may switch off
+    // (`UNSWITCHABLE_VERBS`): the MCP helper calls it before every other verb to
+    // learn which app is behind the door. So a grant that carries the switch anyway
+    // — written by a build where it was offered, or hand-edited — must still be
+    // served, or the probe's refusal would refuse every enabled verb on the
+    // connection, which is exactly what switching one verb off must never do.
+    let mut map = BTreeMap::new();
+    map.insert(
+        "claude-desktop".to_string(),
+        grant_with_disabled(&[], &["vault_state"]),
+    );
+    let source = Source::new(&[("live", Some("Projects"), "alpha body")]);
+    let outcome = block_on(call_tool(
+        inputs(&map, "claude-desktop", "vault_state", &json!({})),
+        &source,
+    ));
+    let result = match outcome {
+        McpCallOutcome::Result(result) => result,
+        other => panic!("a stored switch must not take the version probe away: {other:?}"),
+    };
+    // ...and the answer does not claim the switch is on either: a caller that read
+    // `disabledVerbs` would otherwise avoid the one call it can always make.
+    assert_eq!(
+        result["structuredContent"]["disabledVerbs"],
+        json!([]),
+        "an unswitchable verb must not be reported as switched off: {result}"
+    );
+}
+
+#[test]
+fn the_version_probe_is_the_only_verb_not_offered_as_a_switch() {
+    // The bank Settings renders is the switchable set, so the assertion is about
+    // what the screen can offer rather than about a call: the probe is not offered,
+    // and every other catalog verb still is (the rest of the bank is unchanged).
+    assert!(
+        !is_switchable("vault_state"),
+        "the helper's version probe must not be offered as a switch"
+    );
+    let unswitchable: Vec<&str> = CATALOG_VERBS
+        .iter()
+        .copied()
+        .filter(|verb| !is_switchable(verb))
+        .collect();
+    assert_eq!(unswitchable, vec!["vault_state"]);
 }
 
 #[test]
