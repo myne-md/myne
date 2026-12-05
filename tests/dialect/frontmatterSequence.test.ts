@@ -299,6 +299,20 @@ describe("planKeyLineRemove", () => {
     );
   });
 
+  it("counts the closing bracket of a list whose item carries an apostrophe", () => {
+    // `O'Brien` is a plain scalar, so that apostrophe opens nothing; treating it
+    // as a quote swallowed the `]` and the walk deleted the property below.
+    const doc = "---\ntitle: T\ncrew: [O'Brien]\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "crew:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+    const multi =
+      "---\ntitle: T\ncrew: [\n  O'Brien,\n  don't,\n]\nkeep: one\n---\n\nx\n";
+    expect(removeAt(multi, at(multi, "crew:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
   it("ignores a bracket in a comment on the key line itself", () => {
     const doc = "---\ntitle: T\naliases: [ # note [\n  a,\n]\nkeep: one\n---\n\nx\n";
     expect(removeAt(doc, at(doc, "aliases:"))).toBe(
@@ -335,6 +349,8 @@ describe("planKeyLineRemove", () => {
       { body: ["title: T", "tags:", "  - a", "", "  - b"], key: "tags" },
       { body: ["title: T", "description: hello # see [draft", "status: draft"], key: "description" },
       { body: ["title: T", "tags: ['Meeting #2']", "keep: one"], key: "tags" },
+      { body: ["title: T", "crew: [O'Brien]", "keep: one"], key: "crew" },
+      { body: ["title: T", "crew: [", "  O'Brien,", "]", "keep: one"], key: "crew" },
       { body: ["title: T", "aliases: [", "  'Meeting #2',", "]", "keep: one"], key: "aliases" },
       { body: ["title: T", "aliases: [ # note [", "  a,", "]", "keep: one"], key: "aliases" },
       { body: ["title: T", "keep: one", "status: draft"], key: "status" },

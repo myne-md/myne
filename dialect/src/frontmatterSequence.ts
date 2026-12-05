@@ -85,7 +85,16 @@ function flowDelta(text: string): number {
       else if (ch === quote) quote = null;
       continue;
     }
-    if (ch === '"' || ch === "'") {
+    // A quote opens a quoted scalar only at a TOKEN BOUNDARY: the start of the
+    // value, or after whitespace, `[`, `{` or `,`. Anywhere else it is an
+    // ordinary character inside a plain scalar, which is what makes `[O'Brien]`
+    // one item rather than an unterminated quote - the phantom quote swallowed
+    // that list's `]`, the depth never came back to zero, and the remove control
+    // deleted the next property as well.
+    if (
+      (ch === '"' || ch === "'") &&
+      (i === 0 || /[\s[{,]/.test(text[i - 1]!))
+    ) {
       quote = ch;
       continue;
     }
