@@ -362,23 +362,27 @@ describe("frontmatter widget: a committed value is quoted only when YAML needs i
     );
   });
 
-  it("keeps a trailing comment a comment, and only quotes the value", () => {
-    // The value portion the field renders INCLUDES the comment (`status: draft #
-    // owner` shows `draft # owner`), so quoting the whole text would turn the
-    // comment into data and change the property's value behind the user's back.
+  it("quotes typed text carrying an inline `#`, rather than reading it as a comment", () => {
+    // The splitter that treated the tail of ` #` as a YAML comment was withdrawn:
+    // it cannot tell `draft # owner` from a TITLE, and a title `Meeting #2 notes`
+    // came back as `Meeting`. Typed text is the value, so ` #` in it is data and
+    // the quoter makes that explicit.
     expect(commitValue("---\ntopic: x\n---\nbody\n", "a #b")).toBe(
-      "---\ntopic: a #b\n---\nbody\n",
+      '---\ntopic: "a #b"\n---\nbody\n',
     );
-    expect(commitValue("---\nplace: x\n---\nbody\n", "Personal: Weekly # home")).toBe(
-      '---\nplace: "Personal: Weekly" # home\n---\nbody\n',
+    expect(commitValue("---\ntopic: x\n---\nbody\n", "#rust")).toBe(
+      '---\ntopic: "#rust"\n---\nbody\n',
     );
   });
 
-  it("treats a value that is only a comment as a value", () => {
-    // `#rust` is a tag-shaped value someone typed, not an empty property whose
-    // comment happens to name it.
-    expect(commitValue("---\ntopic: x\n---\nbody\n", "#rust")).toBe(
-      '---\ntopic: "#rust"\n---\nbody\n',
+  it("keeps a title that contains `#` whole", () => {
+    m = mount("---\ntitle: Meeting #2 notes\n---\nbody\n");
+    const field = titleInput(m);
+    expect(field.value).toBe("Meeting #2 notes");
+    field.value = "Meeting #3 notes";
+    field.dispatchEvent(new Event("change"));
+    expect(m.view.state.doc.toString()).toBe(
+      '---\ntitle: "Meeting #3 notes"\n---\nbody\n',
     );
   });
 
