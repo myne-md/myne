@@ -71,6 +71,10 @@ use std::path::Path;
 /// (`docs/spec/protocol.md` §9.6.6, myne-md/myne#87).
 pub const SEARCH_DELTA_FILE: &str = "vault.search.delta";
 
+/// One note rebuilt by hydrate, in the shape the first flush needs it: the id,
+/// the title, the body and the note's attachment documents.
+type ReindexedInput = (String, String, String, Vec<(String, String, String)>);
+
 /// The delta log's path inside a vault.
 ///
 /// One builder for the FILE, used by both the replay side and the append side:
@@ -316,7 +320,7 @@ pub async fn hydrate_search_index_core(
     // describe exactly them (a delta record, not a whole-snapshot rewrite). It is
     // a transient clone of what was just decrypted, dropped once `replace` has
     // taken the index and the marks are in.
-    let reindexed_inputs: Vec<(String, String, String, Vec<(String, String, String)>)> = fetched
+    let reindexed_inputs: Vec<ReindexedInput> = fetched
         .iter()
         .map(|(note_id, (title, body))| {
             (
