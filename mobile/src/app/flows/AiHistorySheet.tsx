@@ -2,9 +2,14 @@
 //
 // Bottom-sheet anatomy mirroring `AiScopeSheet` (fixed scrim + bottom card,
 // same radii and tokens): list the roster newest-first, open one, start a new
-// chat, rename inline, delete with an inline two-tap confirm (the
-// `archive.folder-delete-confirm` pattern: a separate confirm sheet for a row
-// action would be a second modal layer over the sheet).
+// chat, and act on one through a row's three-dot trigger.
+//
+// The row's actions are a SECOND, NESTED bottom sheet (owner, 2026-12-04: "rename
+// ve delete kısmı bottom sheet olarak açılmalı inline değil"). They used to be an
+// inline panel under the title plus an inline rename field and an inline
+// delete-confirm pair, which pushed the list sideways and read as a form that had
+// fallen into a row. Rename and delete keep their own panel of that one sheet
+// (prompt, then confirm), so a destructive tap never runs on the first touch.
 //
 // This sheet OWNS no transcript state: rows come in as props, and every
 // mutation reports back out (`onOpen`/`onNew`/`onRenamed`/`onDeleted`) so the
@@ -22,6 +27,8 @@ import { useEnterTransition } from "../../components/misc";
 import { isRtl } from "../../lib/util";
 import { EmptyState } from "@myne/client-core/emptyState";
 import { chatsDelete, chatsList, chatsRename, type ConversationListRow } from "../../lib/chats";
+import { Sheet } from "../../components";
+import { ActionRow, ActionRowSeparator } from "./editor/sheets/ActionRow";
 import { formatRelativeTime } from "../../lib/relative-time";
 
 const SCRIM: CSSProperties = {
@@ -63,11 +70,18 @@ const CARD: CSSProperties = {
   borderTop: "1px solid var(--line-1)",
 };
 
+const HEADER: CSSProperties = {
+  flex: "none",
+  padding: "var(--space-4) var(--space-4) var(--space-2)",
+};
+
 const BODY: CSSProperties = {
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
-  padding: "var(--space-4)",
+  // The header above already paid the card's top inset; an even `space-4` here
+  // would double it and leave a gap under the pinned search field.
+  padding: "0 var(--space-4) var(--space-4)",
 };
 
 const TITLE: CSSProperties = {
@@ -121,16 +135,6 @@ const TARGET: CSSProperties = {
  *  to the title. */
 const MENU_TRIGGER: CSSProperties = SQUARE_ICON_BUTTON;
 
-/** The menu: a bordered panel under the trigger, not a second sheet. */
-const MENU: CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  border: "1px solid var(--line-1)",
-  borderRadius: "var(--radius-1)",
-  background: "var(--bg-2)",
-  overflow: "hidden",
-};
-
 /** The list's filter: an icon, a field, and a quiet fill instead of a border. */
 const SEARCH_FIELD: CSSProperties = {
   display: "flex",
@@ -163,30 +167,6 @@ const ROW_META: CSSProperties = {
   color: "var(--fg-3)",
 };
 
-const META: CSSProperties = {
-  fontSize: "var(--text-sm)",
-  color: "var(--fg-2)",
-};
-
-
-const SMALL_BUTTON: CSSProperties = {
-  border: "none",
-  background: "transparent",
-  color: "var(--fg-2)",
-  fontSize: "var(--text-sm)",
-  fontWeight: "var(--weight-semibold)",
-  cursor: "pointer",
-  padding: "var(--space-2) var(--space-3)",
-  // 44px touch floor on the client where every tap is a finger: the token
-  // padding alone sizes below it on one-line labels.
-  minHeight: 44,
-};
-
-const DELETE_CONFIRM_BUTTON: CSSProperties = {
-  ...SMALL_BUTTON,
-  color: "var(--danger)",
-};
-
 export function AiHistorySheet({
   activeId,
   onOpen,
@@ -211,11 +191,11 @@ export function AiHistorySheet({
   const { t } = useTranslation();
   const [rows, setRows] = useState<ConversationListRow[] | null>(null);
   const [error, setError] = useState(false);
-  const [renamingId, setRenamingId] = useState<string | null>(null);
+  /** The row whose action sheet is open, and which panel of it (myne-md/myne#848).
+   *  One sheet, three panels: the menu, the rename prompt, the delete confirm. */
+  const [actionsFor, setActionsFor] = useState<ConversationListRow | null>(null);
+  const [panel, setPanel] = useState<"menu" | "rename" | "delete">("menu");
   const [draft, setDraft] = useState("");
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  /** Which row's three-dot menu is open (myne-md/myne#848). */
-  const [menuId, setMenuId] = useState<string | null>(null);
   /**
    * The hub's filter (myne-md/myne#771 task 14).
    *
@@ -270,12 +250,12 @@ export function AiHistorySheet({
   async function commitRename(id: string): Promise<void> {
     const title = draft.trim();
     if (title.length === 0) {
-      setRenamingId(null);
+      setActionsFor(null);
       return;
     }
     try {
       await chatsRename(id, title);
-      setRenamingId(null);
+      setActionsFor(null);
       await refresh();
     } catch {
       setError(true);
@@ -285,7 +265,7 @@ export function AiHistorySheet({
   async function commitDelete(id: string): Promise<void> {
     try {
       await chatsDelete(id);
-      setDeletingId(null);
+      setActionsFor(null);
       await refresh();
       onDeleted(id);
     } catch {
@@ -340,7 +320,13 @@ export function AiHistorySheet({
             : {}),
         }}
       >
-        <div style={BODY}>
+          {/* **Pinned: the title, the two actions and the search field do not
+              scroll with the roster** (owner, 2026-12-05: "sidebarda search + close
+              kısmı sticky olmalı mobilde"). They were the first children of the
+              scroller, so on a long roster the search box and the way out of the
+              drawer both left the screen, and the only exit left was pulling the list
+              back down. The scrolling region now starts BELOW this header. */}
+          <div data-testid="ai.history-header" style={HEADER}>
           {/* Title on the left, the two actions on the right: a full-width primary
               button under a heading started the list a third of the way down. */}
           <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-3)" }}>
@@ -373,6 +359,24 @@ export function AiHistorySheet({
               <Icon name="x" size={20} />
             </Button>
           </div>
+          {rows !== null && rows.length > 0 ? (
+            // A search FIELD, drawn as one: a bare `<input>` came out as the
+            // browser's own white box with no magnifier.
+            <div style={SEARCH_FIELD}>
+              <Icon name="search" size={16} color="var(--fg-3)" />
+              <input
+                type="search"
+                data-testid="ai.history-search"
+                aria-label={t("agent.hub.searchLabel")}
+                placeholder={t("agent.hub.searchPlaceholder")}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                style={SEARCH_INPUT}
+              />
+            </div>
+          ) : null}
+          </div>
+          <div style={BODY} data-testid="ai.history-body">
           {/* **`EmptyState`, carrying the hub's copy** (myne-md/myne#867). Three
               states used to render three hand-written sentences here while the
               hub's rail rendered the same three facts in its own words: the two
@@ -409,22 +413,6 @@ export function AiHistorySheet({
               title={t("agent.hub.loading")}
               testId="ai.history-loading"
             />
-          ) : null}
-          {rows !== null && rows.length > 0 ? (
-            // A search FIELD, drawn as one: a bare `<input>` came out as the
-            // browser's own white box with no magnifier.
-            <div style={SEARCH_FIELD}>
-              <Icon name="search" size={16} color="var(--fg-3)" />
-              <input
-                type="search"
-                data-testid="ai.history-search"
-                aria-label={t("agent.hub.searchLabel")}
-                placeholder={t("agent.hub.searchPlaceholder")}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                style={SEARCH_INPUT}
-              />
-            </div>
           ) : null}
           {rows !== null && rows.length === 0 ? (
             <EmptyState
@@ -465,6 +453,13 @@ export function AiHistorySheet({
             />
           ) : null}
           {rows !== null && visible.length > 0 ? (
+            // **The whole row is a touch target** (myne-md/myne#848), never the
+            // control: the CONTROL is the title button inside it, because the row
+            // also holds the three-dot trigger, and a `role="button"` on the row
+            // would be a control inside a control that swallows the trigger's
+            // name. This is `ViewsSheet`'s shape (and the note row's), and the
+            // file is exempt in `tests/a11y-tappable.test.tsx::NOT_CONTROLS` with
+            // that reason.
             <div data-testid="ai.conversation-list">
               {visible.map((row) => (
                 <div
@@ -472,28 +467,7 @@ export function AiHistorySheet({
                   data-testid="ai.conversation-row"
                   data-conversation-id={row.id}
                   data-active={row.id === activeId ? "true" : undefined}
-                  /* **The whole row is the target** (myne-md/myne#848), as a
-                     touch convenience rather than as the control: the CONTROL is
-                     the title button inside it, and the row also holds the
-                     three-dot trigger and its menu, so making the row itself a
-                     `role="button"` would be a control inside a control and
-                     would swallow those buttons' labels into the row's name.
-                     This is `ViewsSheet`'s shape (and the note row's), and the
-                     file is exempt in
-                     `tests/a11y-tappable.test.tsx::NOT_CONTROLS` with that
-                     reason. Rename and delete moved behind the three-dot
-                     trigger: four controls on every line is most of a 390px
-                     screen, and the list stopped reading as titles. */
-                  onClick={() => {
-                    // **A click inside the rename or delete branch is not a row
-                    // choice** (myne-md/myne#848): it bubbles here, and opening
-                    // the conversation would close the sheet mid-rename. The
-                    // buttons in those branches stop propagation on their own;
-                    // this is the row's own guard, so the branch's text does not
-                    // need four more.
-                    if (renamingId === row.id || deletingId === row.id) return;
-                    onOpen(row.id);
-                  }}
+                  onClick={() => onOpen(row.id)}
                   style={{
                     ...ROW,
                     // The menu is a child of this row, so the row has to be able
@@ -511,203 +485,207 @@ export function AiHistorySheet({
                     background: row.id === activeId ? "var(--accent-soft)" : "transparent",
                   }}
                 >
-                  {renamingId === row.id ? (
-                    <>
-                      <input
-                        data-testid="ai.conversation-rename-input"
-                        aria-label={t("common.rename")}
-                        value={draft}
-                        onChange={(e) => setDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") void commitRename(row.id);
-                          if (e.key === "Escape") setRenamingId(null);
-                        }}
-                        autoFocus
-                        style={{ flex: 1, minWidth: 0 }}
-                      />
-                      <button
-                        type="button"
-                        data-testid="ai.conversation-rename-confirm"
-                        aria-label={t("common.rename")}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void commitRename(row.id);
-                        }}
-                        style={SMALL_BUTTON}
-                      >
-                        {t("common.rename")}
-                      </button>
-                    </>
-                  ) : deletingId === row.id ? (
-                    <>
-                      <span style={ROW_TITLE}>{row.title}</span>
-                      <span data-testid="ai.conversation-delete-title" style={ROW_TITLE}>
-                        {t("editor.chrome.rightPanel.aiChat.historyDeleteTitle")}
-                      </span>
-                      <span data-testid="ai.conversation-delete-body" style={META}>
-                        {t("editor.chrome.rightPanel.aiChat.historyDeleteBody")}
-                      </span>
-                      <button
-                        type="button"
-                        data-testid="ai.conversation-delete-confirm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void commitDelete(row.id);
-                        }}
-                        style={DELETE_CONFIRM_BUTTON}
-                      >
-                        {t("editor.chrome.rightPanel.aiChat.historyDelete")}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="ai.conversation-delete-cancel"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDeletingId(null);
-                        }}
-                        style={SMALL_BUTTON}
-                      >
-                        {t("common.cancel")}
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      {/* What the conversation is about, as a glyph with an
-                          accessible name: the same three kinds the desktop hub
-                          draws. A conversation carries at most one anchor. */}
-                      <span
-                        // **`role="img"`** (myne-md/myne#848): an `aria-label` on a
-                        // bare span is prohibited and axe drops the name with it,
-                        // which is the same fix the desktop twin carries.
-                        role="img"
-                        aria-label={
-                          row.folder !== undefined && row.folder !== ""
-                            ? t("agent.hub.targetFolder")
-                            : row.note_id !== undefined && row.note_id !== ""
-                              ? t("agent.hub.targetNote")
-                              : t("agent.hub.targetVault")
-                        }
-                        data-testid="ai.conversation-target"
-                        data-target={
-                          row.folder !== undefined && row.folder !== ""
-                            ? "folder"
-                            : row.note_id !== undefined && row.note_id !== ""
-                              ? "note"
-                              : "vault"
-                        }
-                        style={TARGET}
-                      >
-                        <Icon
-                          name={
-                            row.folder !== undefined && row.folder !== ""
-                              ? "folder"
-                              : row.note_id !== undefined && row.note_id !== ""
-                                ? "file-text"
-                                : "message-square"
-                          }
-                          size={16}
-                        />
-                      </span>
-                      <button
-                        type="button"
-                        data-testid="ai.conversation-open"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpen(row.id);
-                        }}
-                        style={ROW_TITLE_BUTTON}
-                      >
-                        {row.title}
-                      </button>
-                      {row.note_id !== undefined && row.note_id !== "" ? (
-                        // **The anchored row's chip, kept beside the glyph**
-                        // (myne-md/myne#848). The glyph says the KIND for every
-                        // row; the chip carries the note id the caller uses to
-                        // open it, and it is what the user reads as "about this
-                        // note" rather than as "about something".
-                        <span
-                          // **`myne-pill`, not `myne-chiplet`** (myne-md/myne#867).
-                          // `chiplet` is a fixed 40x28 COLOUR SWATCH with
-                          // `overflow: hidden` (it is the theme swatch), so a
-                          // text label inside it was cut off: the row read "On a"
-                          // where it meant "On a note". The desktop hub was moved
-                          // to the pill when this was first found, and the phone
-                          // kept the swatch; `docs/design/README.md`'s "a text chip
-                          // is not a theme swatch" is the rule, and
-                          // `tests/styles/componentLayer.test.ts` holds the two
-                          // classes apart.
-                          className="myne-pill"
-                          data-testid="ai.conversation-anchor"
-                          data-note-id={row.note_id}
-                        >
-                          {t("agent.hub.anchorLabel")}
-                        </span>
-                      ) : null}
-                      <span style={ROW_META}>
-                        {formatRelativeTime(new Date(row.updated_at))}
-                      </span>
-                      <Button
-                        variant="ghost"
-                        full={false}
-                        data-testid="ai.conversation-menu"
-                        aria-label={t("agent.hub.menu")}
-                        aria-expanded={menuId === row.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setRenamingId(null);
-                          setDeletingId(null);
-                          setMenuId(menuId === row.id ? null : row.id);
-                        }}
-                        data-quiet="true"
-                        style={MENU_TRIGGER}
-                      >
-                        <Icon name="more-horizontal" size={18} />
-                      </Button>
-                    </>
-                  )}
-                  {menuId === row.id ? (
-                    <div
-                      data-testid="ai.conversation-menu-list"
-                      style={{ ...MENU, flexBasis: "100%", marginTop: "var(--space-1)" }}
-                      // **A tap inside the menu is not a tap on the row.** The
-                      // row opens the conversation on click, so every control
-                      // that sits inside it has to stop the event or choosing
-                      // Rename would also open the conversation behind the menu.
-                      onClick={(e) => e.stopPropagation()}
+                  {/* What the conversation is about, as a glyph with an
+                      accessible name: the same three kinds the desktop hub
+                      draws. A conversation carries at most one anchor. */}
+                  <span
+                    // **`role="img"`** (myne-md/myne#848): an `aria-label` on a
+                    // bare span is prohibited and axe drops the name with it,
+                    // which is the same fix the desktop twin carries.
+                    role="img"
+                    aria-label={
+                      row.folder !== undefined && row.folder !== ""
+                        ? t("agent.hub.targetFolder")
+                        : row.note_id !== undefined && row.note_id !== ""
+                          ? t("agent.hub.targetNote")
+                          : t("agent.hub.targetVault")
+                    }
+                    data-testid="ai.conversation-target"
+                    data-target={
+                      row.folder !== undefined && row.folder !== ""
+                        ? "folder"
+                        : row.note_id !== undefined && row.note_id !== ""
+                          ? "note"
+                          : "vault"
+                    }
+                    style={TARGET}
+                  >
+                    <Icon
+                      name={
+                        row.folder !== undefined && row.folder !== ""
+                          ? "folder"
+                          : row.note_id !== undefined && row.note_id !== ""
+                            ? "file-text"
+                            : "message-square"
+                      }
+                      size={16}
+                    />
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="ai.conversation-open"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpen(row.id);
+                    }}
+                    style={ROW_TITLE_BUTTON}
+                  >
+                    {row.title}
+                  </button>
+                  {row.note_id !== undefined && row.note_id !== "" ? (
+                    // **The anchored row's chip, kept beside the glyph**
+                    // (myne-md/myne#848). The glyph says the KIND for every row;
+                    // the chip carries the note id the caller uses to open it,
+                    // and it is what the user reads as "about this note" rather
+                    // than as "about something".
+                    //
+                    // **`myne-pill`, not `myne-chiplet`** (myne-md/myne#867).
+                    // `chiplet` is a fixed 40x28 COLOUR SWATCH with
+                    // `overflow: hidden` (it is the theme swatch), so a text label
+                    // inside it was cut off: the row read "On a" where it meant
+                    // "On a note".
+                    <span
+                      className="myne-pill"
+                      data-testid="ai.conversation-anchor"
+                      data-note-id={row.note_id}
                     >
-                      <button
-                        type="button"
-                        data-testid="ai.conversation-rename"
-                        onClick={() => {
-                          setDeletingId(null);
-                          setMenuId(null);
-                          setDraft(row.title);
-                          setRenamingId(row.id);
-                        }}
-                        style={{ ...SMALL_BUTTON, textAlign: "left" }}
-                      >
-                        {t("common.rename")}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="ai.conversation-delete"
-                        onClick={() => {
-                          setRenamingId(null);
-                          setMenuId(null);
-                          setDeletingId(row.id);
-                        }}
-                        style={{ ...DELETE_CONFIRM_BUTTON, textAlign: "left" }}
-                      >
-                        {t("editor.chrome.rightPanel.aiChat.historyDelete")}
-                      </button>
-                    </div>
+                      {t("agent.hub.anchorLabel")}
+                    </span>
                   ) : null}
+                  <span style={ROW_META}>
+                    {formatRelativeTime(new Date(row.updated_at))}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    full={false}
+                    data-testid="ai.conversation-menu"
+                    aria-label={t("agent.hub.menu")}
+                    aria-expanded={actionsFor?.id === row.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      // The row's actions are a sheet of their own, so the row
+                      // never reflows around a menu (owner, 2026-12-04).
+                      setPanel("menu");
+                      setActionsFor(row);
+                    }}
+                    data-quiet="true"
+                    style={MENU_TRIGGER}
+                  >
+                    <Icon name="more-horizontal" size={18} />
+                  </Button>
                 </div>
               ))}
             </div>
           ) : null}
         </div>
       </div>
+
+      {/* The row's actions, as a nested bottom sheet over this one: the menu,
+          then the rename prompt, then the delete confirmation. `Sheet` renders
+          its own scrim above the history card, and a click inside it does not
+          reach the outer scrim (which only dismisses on a click whose TARGET is
+          the scrim itself). */}
+      {actionsFor !== null && (
+        <Sheet
+          onClose={() => {
+            setActionsFor(null);
+            setPanel("menu");
+          }}
+          padded={panel === "menu"}
+        >
+          {() =>
+            panel === "menu" ? (
+              <>
+                <div
+                  data-testid="ai.conversation-menu-title"
+                  style={{ padding: "0 18px 12px", fontSize: 13, fontWeight: 600, color: "var(--fg-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                >
+                  {actionsFor.title}
+                </div>
+                <ActionRow
+                  icon="edit"
+                  label={t("common.rename")}
+                  testId="ai.conversation-rename"
+                  onClick={() => {
+                    setDraft(actionsFor.title);
+                    setPanel("rename");
+                  }}
+                />
+                <ActionRowSeparator />
+                <ActionRow
+                  icon="trash"
+                  label={t("editor.chrome.rightPanel.aiChat.historyDelete")}
+                  testId="ai.conversation-delete"
+                  danger
+                  groupTop
+                  onClick={() => setPanel("delete")}
+                />
+              </>
+            ) : panel === "rename" ? (
+              <>
+                <div style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)", textAlign: "center" }}>
+                  {t("common.rename")}
+                </div>
+                <input
+                  data-testid="ai.conversation-rename-input"
+                  aria-label={t("common.rename")}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void commitRename(actionsFor.id);
+                    if (e.key === "Escape") setPanel("menu");
+                  }}
+                  autoFocus
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  style={{ marginTop: 14, width: "100%", height: 48, border: "1px solid var(--line-2)", borderRadius: 8, background: "var(--bg-1)", padding: "0 14px", fontFamily: "var(--font-sans)", fontSize: 16, color: "var(--fg-1)", outline: "none", boxSizing: "border-box" }}
+                />
+                <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+                  <Button
+                    variant="primary"
+                    data-testid="ai.conversation-rename-confirm"
+                    onClick={() => void commitRename(actionsFor.id)}
+                  >
+                    {t("common.rename")}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => setPanel("menu")}
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div data-testid="ai.conversation-delete-title" style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)", textAlign: "center" }}>
+                  {t("editor.chrome.rightPanel.aiChat.historyDeleteTitle")}
+                </div>
+                <div data-testid="ai.conversation-delete-body" style={{ marginTop: 8, fontSize: 14, lineHeight: 1.5, color: "var(--fg-3)", textAlign: "center" }}>
+                  {t("editor.chrome.rightPanel.aiChat.historyDeleteBody")}
+                </div>
+                <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: 10 }}>
+                  <Button
+                    variant="danger"
+                    data-testid="ai.conversation-delete-confirm"
+                    onClick={() => void commitDelete(actionsFor.id)}
+                  >
+                    {t("editor.chrome.rightPanel.aiChat.historyDelete")}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    data-testid="ai.conversation-delete-cancel"
+                    onClick={() => setPanel("menu")}
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                </div>
+              </>
+            )
+          }
+        </Sheet>
+      )}
     </div>
   );
 }

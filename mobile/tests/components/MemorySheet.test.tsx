@@ -60,48 +60,51 @@ describe("MemorySheet", () => {
     expect(dialog.getAttribute("aria-modal")).toBe("true");
   });
 
+  // The sheet's own exit, `Done`, now sits in the PINNED HEADER above the roster
+  // (owner, 2026-12-05: the sheet was "padding sorunlarıyla dolu", and a title and
+  // an exit that scroll away with ten entries was the largest of them). So the Tab
+  // ring reads: Done first, then each row's delete glyph.
   it("traps Tab on the last control back to the first", async () => {
     sheet();
     await screen.findAllByTestId("ai.memory-row");
-    // Two rows plus the close button: last in Tab order is the close button.
-    const close = screen.getByTestId("ai.memory-close");
-    close.focus();
-    expect(document.activeElement).toBe(close);
+    const deletes = screen.getAllByTestId("ai.memory-delete");
+    const lastDelete = deletes[deletes.length - 1]!;
+    lastDelete.focus();
+    expect(document.activeElement).toBe(lastDelete);
     fireEvent.keyDown(screen.getByTestId("ai.memory-sheet"), {
       key: "Tab",
       shiftKey: false,
     });
-    const firstDelete = screen.getAllByTestId("ai.memory-delete")[0]!;
-    expect(document.activeElement).toBe(firstDelete);
+    expect(document.activeElement).toBe(screen.getByTestId("ai.memory-close"));
   });
 
   it("traps Shift+Tab on the first control back to the last", async () => {
     sheet();
     await screen.findAllByTestId("ai.memory-row");
-    const firstDelete = screen.getAllByTestId("ai.memory-delete")[0]!;
-    firstDelete.focus();
-    expect(document.activeElement).toBe(firstDelete);
+    const close = screen.getByTestId("ai.memory-close");
+    close.focus();
+    expect(document.activeElement).toBe(close);
     fireEvent.keyDown(screen.getByTestId("ai.memory-sheet"), {
       key: "Tab",
       shiftKey: true,
     });
-    expect(document.activeElement).toBe(screen.getByTestId("ai.memory-close"));
+    const deletes = screen.getAllByTestId("ai.memory-delete");
+    expect(document.activeElement).toBe(deletes[deletes.length - 1]!);
   });
 
   it("lets Tab move between controls inside the sheet", async () => {
     sheet();
     await screen.findAllByTestId("ai.memory-row");
-    const firstDelete = screen.getAllByTestId("ai.memory-delete")[0]!;
+    const [firstDelete, secondDelete] = screen.getAllByTestId("ai.memory-delete");
     // Focus is mid-sheet (not on an edge): no wrapping, no prevention, so
     // the browser's default Tab order applies and focus stays inside.
-    const secondDelete = screen.getAllByTestId("ai.memory-delete")[1]!;
-    secondDelete.focus();
+    firstDelete!.focus();
     fireEvent.keyDown(screen.getByTestId("ai.memory-sheet"), {
       key: "Tab",
       shiftKey: false,
     });
-    expect(document.activeElement).toBe(secondDelete);
-    expect(firstDelete).not.toBe(document.activeElement);
+    expect(document.activeElement).toBe(firstDelete);
+    expect(secondDelete).not.toBe(document.activeElement);
   });
 
   it("closes on Escape", async () => {

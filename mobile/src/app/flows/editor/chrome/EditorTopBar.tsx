@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { ornamentRole } from "@myne/ornaments";
 import { useTranslation } from "react-i18next";
 import { Icon, LIST_TOP } from "../../../../components";
@@ -30,6 +30,7 @@ const chromeBtn: CSSProperties = {
  *  on screen, so there is nothing to go "back" to; saves happen on selection
  *  change / archive / lock instead. */
 export function EditorTopBar({
+  onSave,
   onBack,
   onToggleList,
   onContext,
@@ -39,6 +40,14 @@ export function EditorTopBar({
   folder,
   busy,
 }: {
+  /**
+   * Flush the open note to disk WITHOUT leaving it (owner, 2026-12-04: "save
+   * etmek diye bir buton olmadığı için çıkamıyorsun"; a drawing is the surface
+   * where staying is the point). Present on the drawing canvas only: a text
+   * note's autosave writes what the user can see, and a second control doing
+   * the same thing is chrome.
+   */
+  onSave?: () => Promise<unknown> | void;
   /** Back chevron (autosave + return to the list). Compact-only. */
   onBack?: () => void;
   /** Reveal/hide the note list + sidebar. Regular size classes only — a focused
@@ -58,6 +67,9 @@ export function EditorTopBar({
   busy: boolean;
 }) {
   const { t } = useTranslation();
+  // The tick lives on the control that was pressed, not in a toast: the saved
+  // fact belongs to the button the user just touched.
+  const [saved, setSaved] = useState(false);
   const presence = peers !== undefined && peers > 0 && onPresence !== undefined;
   return (
     <div
@@ -78,6 +90,32 @@ export function EditorTopBar({
         borderBottom: "1px solid var(--line-1)",
       }}
     >
+      {onSave && (
+        <button
+          type="button"
+          onClick={() => {
+            void Promise.resolve(onSave()).then(() => {
+              setSaved(true);
+              window.setTimeout(() => setSaved(false), 1600);
+            });
+          }}
+          disabled={busy}
+          data-testid="editor.save"
+          aria-label={saved ? t("editor.topBar.saved") : t("editor.topBar.save")}
+          style={{
+            ...chromeBtn,
+            width: "auto",
+            minWidth: 44,
+            padding: "0 8px",
+            fontSize: 15,
+            fontWeight: 600,
+            color: saved ? "var(--success)" : "var(--accent)",
+            opacity: busy ? 0.5 : 1,
+          }}
+        >
+          {saved ? <Icon name="check" size={20} color="var(--success)" /> : t("editor.topBar.save")}
+        </button>
+      )}
       {onBack && (
         <button onClick={onBack} disabled={busy} data-testid="editor.back" aria-label={t("editor.topBar.backToNotes")} style={{ ...chromeBtn, opacity: busy ? 0.5 : 1 }}>
           <Icon name="chevron-left" size={22} color="var(--accent)" strokeWidth={2} flip />

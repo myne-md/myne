@@ -141,3 +141,68 @@
     min-height: 44px;
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * ONE chrome line (owner, 2026-12-04).
+ *
+ * Two complaints, one cause: Excalidraw's mobile layout parks the tool island a
+ * third of the way down the canvas with a 24pt inset, and keeps its action bar
+ * (undo/redo and the element actions) in a full-width strip along the BOTTOM
+ * with the left half empty. The owner asked for the island to sit just under the
+ * app's top bar and close to the left edge, and for the bottom strip to join it
+ * rather than float alone: "onun yanı neden boş".
+ *
+ * So: the side container loses almost all of its inset, and the action island is
+ * pinned to the SAME top line, right-aligned, where its buttons hug their own
+ * content instead of stretching a bar across the canvas. The misc tools (lock /
+ * pan) drop below it, because they were what the island's right edge collided
+ * with. Finger-sized targets and the coarse-pointer guard above still apply.
+ *
+ * VERSION-COUPLED to @excalidraw/excalidraw 0.18.1 (exact-pinned): `.App-toolbar`,
+ * `.App-bottom-bar`, `.App-menu_bottom` and `.mobile-misc-tools-container` are
+ * upstream class names, not an API. A major bump has to re-check this on device.
+ * --------------------------------------------------------------------------- */
+.drawing-canvas-chrome[data-mobile-chrome="true"] .FixedSideContainer_side_top {
+  top: 2px;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+}
+
+.drawing-canvas-chrome[data-mobile-chrome="true"] .App-menu_top {
+  grid-gap: 0;
+}
+
+/* The action bar: no full-width strip, just its buttons on the toolbar's line. */
+.drawing-canvas-chrome[data-mobile-chrome="true"] .App-bottom-bar {
+  align-items: flex-start;
+  padding: 0;
+}
+
+.drawing-canvas-chrome[data-mobile-chrome="true"] .App-bottom-bar > .Island {
+  position: absolute;
+  /* Directly under the tool island, sharing its left edge: one floating cluster
+     rather than a bar along the bottom with an empty half. Ten tools do not fit
+     on a 390pt line beside undo/redo at the finger-sized 44pt target, so the
+     two rows are what "merged" can honestly mean here. */
+  top: 54px;
+  left: 0;
+  right: auto;
+  width: auto;
+  min-width: 0;
+  max-width: calc(100% - 12px);
+}
+
+.drawing-canvas-chrome[data-mobile-chrome="true"] .App-bottom-bar .App-toolbar-content {
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 0;
+}
+
+/* The lock / hand pair sits one toolbar-row lower than the island above it. */
+.drawing-canvas-chrome[data-mobile-chrome="true"] .mobile-misc-tools-container {
+  /* The top line, above the undo/redo row, and INSIDE the canvas: it used to
+     hang half outside the viewport, so the lock button could not be tapped. */
+  top: calc(2.75rem - var(--editor-container-padding));
+  right: 0;
+}

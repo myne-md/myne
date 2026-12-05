@@ -66,7 +66,6 @@ import { noteRead, noteUpdate } from "../../lib/notes";
 import { axisDeviceClocks, deviceZone } from "@myne/time-zones";
 import { usePrefs } from "../../lib/use-prefs";
 import { isRegularSizeClass, useSizeClass } from "../../formfactor/SizeClassContext";
-import { isRtl } from "../../lib/util";
 
 type ViewName = "month" | "week" | "day";
 
@@ -169,7 +168,13 @@ function headingLabel(anchor: CivilDate, view: ViewName, locale: string, today: 
     // sentence that had to shrink to fit beside four controls.
     return `${weekdayShort(anchor, locale)} ${anchor.day}`;
   }
-  const month = new Intl.DateTimeFormat(locale, { month: "long" }).format(
+  // An ABBREVIATED month (owner, 2026-12-04: "december november falan yazan yerde
+  // kısaltma ay kullanalım"): "December 2026" at 32pt spends the whole title row
+  // on a word the grid below already spells out seven columns wide, and the
+  // abbreviation is what fits beside the pagers, the view menu and the today chip
+  // without shrinking the type. `short` is the locale's own abbreviation, not a
+  // `slice(0, 3)` of the long name: June is "Haz" in Turkish, not "Haz".
+  const month = new Intl.DateTimeFormat(locale, { month: "short" }).format(
     new Date(anchor.year, anchor.month - 1, 1),
   );
   return `${month}${year}`;
@@ -203,6 +208,41 @@ function weekdayShort(date: CivilDate, locale: string): string {
 /** How long after a swipe its own press stays that swipe, so the create form does not
  *  open behind a page turn. */
 const SWIPE_TAP_WINDOW_MS = 500;
+
+/** One hour's height at rest: `--space-7`, the height the shared skin gives a slot. */
+const HOUR_BASE_PX = 48;
+/** The pinch's range: half an hour row at the tightest, two at the loosest. A day
+ *  then fits on one screen at the bottom and is readable at the top, and the
+ *  gesture can neither collapse the axis nor shrink it to a grid of lines. */
+const HOUR_MIN_PX = 24;
+const HOUR_MAX_PX = 120;
+
+/** How long a page slide takes, and the fallback the commit arms in case the
+ *  transition never reports (a reduced-motion profile can suppress it, and a
+ *  transform that does not animate never fires `transitionend`). */
+const PAGE_SLIDE_MS = 180;
+
+/** How wide one page of the strip is: a third of the track, or a phone's width
+ *  when the track has not been laid out yet. */
+export function pageWidthOf(track: { clientWidth: number } | null): number {
+  const width = track?.clientWidth ?? 0;
+  return width > 0 ? Math.round(width / 3) : 320;
+}
+
+/** Clamp a pinched hour height, keeping it on whole pixels. */
+function clampHourHeight(px: number): number {
+  return Math.round(Math.min(HOUR_MAX_PX, Math.max(HOUR_MIN_PX, px)));
+}
+
+/** The drag's translation, with resistance past one page: the neighbour keeps
+ *  coming, at a fifth of the finger's speed, so the edge of the page stays
+ *  visible and says "this is the end" without a rubber band that snaps. */
+function withResistance(dx: number, width: number): number {
+  const limit = Math.max(width, 1);
+  if (Math.abs(dx) <= limit) return dx;
+  const over = Math.abs(dx) - limit;
+  return Math.sign(dx) * (limit + over / 5);
+}
 
 /** True when a press at `now` belongs to a swipe that fired at `firedAt`. */
 export function belongsToSwipe(firedAt: number, now: number): boolean {
@@ -278,14 +318,109 @@ export function CalendarSurface({
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   /** How tall an hour draws: a phone fits 24 of them in about 430pt, so pinching out
    *  gives the hours room and pinching in puts the whole day back on one screen. */
-  const [hourScale, setHourScale] = useState(1);
-  /** The touch a drag is being measured from, and whether it already moved a period. */
-  const swipeRef = useRef<{ x: number; y: number; fired: boolean } | null>(null);
-  /** The two-finger spread a pinch is being measured from. */
-  const pinchRef = useRef<{ spread: number; scale: number } | null>(null);
+  const [hourHeight, setHourHeight] = useState(HOUR_BASE_PX);
+  /** How far the page strip is dragged, in px, signed: negative right-to-left.
+   *  The REF is what the gesture reads: `swipeEnd` fires from a handler created
+   *  before the last `touchmove` re-rendered, so reading the state there read 0
+   *  and every drag sprang back. */
+  const [dragX, setDragX] = useState(0);
+  const dragXRef = useRef(0);
+  /** One writer, so the ref and the transform can never disagree. */
+  const moveStrip = (px: number) => {
+    dragXRef.current = px;
+    setDragX(px);
+  };
+  /** The page slide is IN FLIGHT: a second commit would land mid-transition and
+   *  swap the anchor twice. */
+  const snapRef = useRef<1 | -1 | null>(null);
+  /** Suppress the transition for exactly one paint, after a slide has landed, so
+   *  the invisible re-centre cannot be animated (that re-centre is what the owner
+   *  saw as "bırakınca bir kere daha kayıyor"). */
+  const [noTransition, setNoTransition] = useState(false);
+
+  /** Slide one page and change the anchor when the slide LANDS.
+   *
+   *  Both entry points share this - the drag's release and the two pagers - so a
+   *  dragged month and an arrowed one move the same way (owner, 2026-12-05: "oklarda
+   *  ileri geri yaparken de smooth geçmeli").
+   *
+   *  The anchor moves in `onTransitionEnd`, not on a timer: the old code used a
+   *  `setTimeout(PAGE_SLIDE_MS)`, and when the reset fired on the transition's own
+   *  last frame the browser had not committed the slide yet, so the re-centre WAS
+   *  animated and the strip visibly slid twice. An event cannot race the thing that
+   *  emits it. */
+  const snapTimerRef = useRef<number | null>(null);
+  const commitPage = (dir: 1 | -1): boolean => {
+    const width = stripWidth();
+    if (width <= 0 || snapRef.current !== null) return false;
+    snapRef.current = dir;
+    setDragging(false);
+    moveStrip(-dir * width);
+    // **Both triggers, and `settlePage` is idempotent.** The event is the accurate
+    // one; the timer is what keeps a suppressed transition (reduced motion, a
+    // viewer that does not animate) from freezing the calendar on the old month.
+    snapTimerRef.current = window.setTimeout(settlePage, PAGE_SLIDE_MS + 80);
+    return true;
+  };
+
+  /** The pager's width: one visible page. Read from the track's PARENT, because
+   *  the track itself is three pages wide, and fall back to `pageWidthOf` where the
+   *  document has no layout (a test environment), which is the same 320pt default
+   *  the drag uses. */
+  const stripWidth = (): number => {
+    const page = stripRef.current?.parentElement?.clientWidth ?? 0;
+    return page > 0 ? page : pageWidthOf(stripRef.current);
+  };
+
+  const settlePage = (event?: React.TransitionEvent) => {
+    const dir = snapRef.current;
+    if (dir === null) return;
+    // **Only the TRACK's own transform ends a slide.** React's handler bubbles, so
+    // a chip's hover fade or a cell's own transition inside the strip ended the
+    // slide early and the month changed mid-flight (caught in a browser by sampling
+    // the transform; jsdom never fires either event).
+    if (event !== undefined && (event.target !== stripRef.current || event.propertyName !== "transform")) {
+      return;
+    }
+    snapRef.current = null;
+    if (snapTimerRef.current !== null) {
+      window.clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = null;
+    }
+    setNoTransition(true);
+    setAnchor((current: CivilDate) => shiftAnchor(view, current, dir));
+    moveStrip(0);
+    // **Two frames, not one.** Re-enabling inside a single `requestAnimationFrame`
+    // still ran BEFORE the browser had painted the re-centred frame, so it
+    // transitioned from the old offset to the new one - the "bırakınca bir kere
+    // daha kayıyor" the owner reported, reproduced in a browser by sampling the
+    // transform. The first frame flushes the no-transition state, the second
+    // restores the transition once that state is on screen.
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => setNoTransition(false));
+    });
+  };
+  /** True while a finger is on the strip, so the transform follows it with no
+   *  transition; false while it springs back or slides home. */
+  const [dragging, setDragging] = useState(false);
+  /** The touch a drag is being measured from, and how wide the strip is. */
+  const swipeRef = useRef<{ x: number; y: number; fired: boolean; width: number } | null>(null);
+  /** The two-finger spread a pinch is being measured from, with the scroll
+   *  offset it started on so the hour under the fingers stays put. */
+  const pinchRef = useRef<{
+    spread: number;
+    height: number;
+    scrollTop: number;
+    anchorY: number;
+  } | null>(null);
+  /** The live element for the axis scroll box, read by the pinch. */
+  const hoursRef = useRef<HTMLDivElement>(null);
   /** When the last swipe moved the period, so the press it also started is not
    *  read as a tap. */
   const swipeFiredAt = useRef(0);
+  /** The strip's own width, measured on the first touch: the commit threshold is
+   *  a fraction of the page, not a magic pixel count on one phone. */
+  const stripRef = useRef<HTMLDivElement>(null);
 
   const [editing, setEditing] = useState<CalendarRow | null>(null);
   const [writeFailed, setWriteFailed] = useState(false);
@@ -508,74 +643,149 @@ export function CalendarSurface({
   const shown = rows == null ? null : visibleRows(calendarSettings, rows);
   /** Whether one of this surface's sheets is up: they are modals, the bar is not. */
   /**
-   * **A horizontal swipe moves the period, a pinch resizes the hour grid.** Touch
-   * events, not pointer events: the create-drag, the block move and the resize grip
-   * are pointer gestures on this same surface, so a second pointer stream would
-   * cancel them. A touch starting on a block, a chip or inside a modal is left
-   * alone — those own their drag.
+   * **A horizontal drag turns the page; a pinch changes how much time fits.**
+   *
+   * Touch events, not pointer events: the create-drag, the block move and the
+   * resize grip are pointer gestures on this same surface, so a second pointer
+   * stream would cancel them. A touch starting on a block, a chip or inside a
+   * modal is left alone — those own their drag.
+   *
+   * The strip used to switch the period the MOMENT a 56px horizontal wobble
+   * registered, so the page flipped instantly with no sign of where it came from
+   * (owner, 2026-12-04: "çok anlık ekranın için switchliyor ... yanlardan gidiş
+   * gelişini görmen lazım", "hassasiyeti çok fazla"). It now follows the finger:
+   * the three pages sit side by side in one track, the drag slides it, and a
+   * release past a QUARTER of the width hands the anchor to the neighbour. A
+   * shorter drag springs back and nothing moves.
    */
   const swipeStart = (event: React.TouchEvent) => {
-    pinchRef.current = null;
     if (event.touches.length === 2) {
-      const [a, b] = [event.touches[0], event.touches[1]];
-      pinchRef.current = { spread: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), scale: hourScale };
+      const [a, b] = [event.touches[0]!, event.touches[1]!];
+      const hours = hoursRef.current;
+      const rect = hours?.getBoundingClientRect();
+      const midY = (a.clientY + b.clientY) / 2;
+      // The month grid has no hour axis, so there is nothing for a pinch to
+      // change there and the gesture is left to the platform (owner: "ay
+      // görünümünde direkt pinch olmamalı").
+      if (view === "month" || hours === null || rect === undefined) {
+        pinchRef.current = null;
+        swipeRef.current = null;
+        return;
+      }
+      pinchRef.current = {
+        spread: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+        height: hourHeight,
+        scrollTop: hours.scrollTop,
+        anchorY: midY - rect.top,
+      };
       swipeRef.current = null;
       return;
     }
+    pinchRef.current = null;
     swipeRef.current = null;
     if (event.touches.length !== 1) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest(".myne-calendar__block, .myne-calendar__chip, .myne-calendar__ghost, [data-overlay='modal']") != null) return;
-    swipeRef.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, fired: false };
+    swipeRef.current = {
+      x: event.touches[0]!.clientX,
+      y: event.touches[0]!.clientY,
+      fired: false,
+      // One PAGE is a third of the track (the track is exactly 300% of it), and
+      // the page is what the threshold is a fraction of. An unlaid-out track (a
+      // test, the first frame) falls back to a phone's 320: a zero width would
+      // make every wobble a page turn.
+      width: pageWidthOf(stripRef.current),
+    };
+    setDragging(true);
   };
 
   const swipeMove = (event: React.TouchEvent) => {
     if (event.touches.length === 2) {
       const pinch = pinchRef.current;
-      if (pinch === null || view === "month") return;
-      const [a, b] = [event.touches[0], event.touches[1]];
+      if (pinch === null) return;
+      const [a, b] = [event.touches[0]!, event.touches[1]!];
       const spread = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-      const next = Math.min(1.8, Math.max(0.6, (pinch.scale * spread) / Math.max(pinch.spread, 1)));
-      setHourScale(Math.round(next * 20) / 20);
+      const next = clampHourHeight((pinch.height * spread) / Math.max(pinch.spread, 1));
+      // The SAME minute stays under the fingers: without this the grid scrolled
+      // away from the gesture, which reads as the calendar sliding by itself.
+      const hours = hoursRef.current;
+      if (hours !== null) {
+        const ratio = next / pinch.height;
+        hours.scrollTop = (pinch.scrollTop + pinch.anchorY) * ratio - pinch.anchorY;
+      }
+      setHourHeight(next);
       return;
     }
     const swipe = swipeRef.current;
     if (swipe === null || swipe.fired || event.touches.length !== 1) return;
-    const dx = event.touches[0].clientX - swipe.x;
-    const dy = event.touches[0].clientY - swipe.y;
-    // Mostly horizontal, and far enough not to be the start of a create-drag.
-    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    swipe.fired = true;
-    swipeFiredAt.current = Date.now();
-    // Rightwards goes back, except in a right-to-left locale.
-    const step = (dx < 0) !== isRtl() ? 1 : -1;
-    setAnchor((current: CivilDate) => shiftAnchor(view, current, step));
+    const dx = event.touches[0]!.clientX - swipe.x;
+    const dy = event.touches[0]!.clientY - swipe.y;
+    // A vertical intent is a scroll, not a page turn: hand it back and stop
+    // tracking this touch. A mostly horizontal one slides the strip, with a
+    // resistance past a full page so the edge of the next month stays visible.
+    if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 12) {
+      swipeRef.current = null;
+      setDragging(false);
+      moveStrip(0);
+      return;
+    }
+    moveStrip(withResistance(dx, swipe.width));
   };
 
   const swipeEnd = (event: React.TouchEvent) => {
-    if (event.touches.length === 0) {
-      swipeRef.current = null;
-      pinchRef.current = null;
+    if (event.touches.length !== 0) return;
+    pinchRef.current = null;
+    const swipe = swipeRef.current;
+    swipeRef.current = null;
+    if (swipe === null) {
+      setDragging(false);
+      return;
     }
+    // A quarter of the page, not 56px: the old threshold meant a thumb roll on a
+    // 390pt phone turned the month, and the direction was decided by 56 pixels.
+    const travelled = dragXRef.current;
+    const commit = Math.abs(travelled) >= swipe.width / 4;
+    setDragging(false);
+    if (!commit) {
+      moveStrip(0);
+      return;
+    }
+    swipe.fired = true;
+    swipeFiredAt.current = Date.now();
+    // **Finish from where the finger stopped, not by re-running the slide.** The
+    // commit animates only the REMAINDER of the page (the transform already sits at
+    // the drag's own offset), so the release reads as the page settling rather than
+    // as a second swipe (owner, 2026-12-05: "bırakınca sanki 1 kere daha
+    // kayıyormuş gibi"). `settlePage` swaps the anchor when the slide lands.
+    // A commit that cannot run (a slide already in flight, no layout) must still
+    // put the strip back where it belongs, or the page sits at the finger's offset.
+    if (!commitPage(travelled < 0 ? 1 : -1)) moveStrip(0);
   };
 
-  const sheetOpen =
-    composing !== null ||
-    editing !== null ||
-    occurrenceActions !== null ||
-    retiming !== null ||
-    viewMenuOpen;
-  const cells = shown === null ? [] : view === "week" ? weekRow(anchor, shown) : dayCells(anchor, shown);
+  /** Sees every cell of one page, so the strip can draw its neighbours. */
+  const cellsFor = (pageAnchor: CivilDate): ReturnType<typeof dayCells> =>
+    shown === null
+      ? []
+      : view === "week"
+        ? weekRow(pageAnchor, shown)
+        : view === "day"
+          ? dayCells(pageAnchor, shown)
+          : [];
 
+
+  /** A test id only on the page that is on screen: the strip's neighbours are
+   *  scenery (`inert`, out of the a11y tree) and a second `calendar.block` in the
+   *  document would make every query ambiguous. */
+  const pageTestId = (live: boolean, id: string) => (live ? id : undefined);
 
   /** The chip both the axis and the all-day band draw: one row, one look. */
-  const chip = (row: CalendarRow, showTime: boolean) => (
+  const chip = (row: CalendarRow, showTime: boolean, live = true) => (
     <div
       key={`${row.noteId}:${row.start}`}
       // `myne-btn` carries the chip SKIN (spine, wash, type) from the shared sheet;
       // the block owns the gesture, so the chip itself is not a control here.
       className="myne-btn myne-calendar__chip"
-      data-testid={`calendar.chip.${row.noteId}`}
+      data-testid={pageTestId(live, `calendar.chip.${row.noteId}`)}
       data-conflicts={row.conflicts ? "true" : undefined}
       // One variable for the spine and the wash, exactly as the desktop chip does.
       style={{ "--calendar-colour": calendarColour(calendarSettings, row.calendar) } as CSSProperties}
@@ -590,15 +800,20 @@ export function CalendarSurface({
   );
 
   /** One block on the axis: geometry from the shared layout, gestures on top. */
-  const timedBlock = (date: string, block: { row: CalendarRow; startMin: number; endMin: number; key: string; column: number; columns: number }) => {
+  const timedBlock = (date: string, live: boolean, block: { row: CalendarRow; startMin: number; endMin: number; key: string; column: number; columns: number }) => {
     const geometry = blockGeometry(block, MIN_BLOCK_MINUTES);
     return (
       <div
         key={block.key}
         className="myne-calendar__block"
-        data-testid="calendar.block"
+        data-testid={pageTestId(live, "calendar.block")}
         data-start-minute={block.startMin}
         data-end-minute={block.endMin}
+        // The window's tooltip: the clock left the block, and a start the axis
+        // cannot show (14:35) has to be readable somewhere on this row.
+        title={`${block.row.start.slice(11, 16)}${
+          block.row.end === null ? "" : ` – ${block.row.end.slice(11, 16)}`
+        } · ${block.row.title || t("calendar.untitled")}`}
         style={{
           top: geometry.top,
           height: geometry.height,
@@ -616,7 +831,12 @@ export function CalendarSurface({
           beginMove(event, block.row, date, block.startMin);
         }}
       >
-        {chip(block.row, true)}
+        {/* **No clock line in the block** (owner, 2026-12-05: "saati de yazmaya
+            hiç gerek yok"): the block sits at its own time and the axis gutter
+            already names the hour, so the line the clock spent is the line the
+            title needs. Desktop's `CalendarPane` drops it the same way and keeps
+            the exact minute in the block's tooltip. */}
+        {chip(block.row, false, live)}
         <span
           aria-hidden="true"
           className="myne-calendar__grip"
@@ -633,20 +853,27 @@ export function CalendarSurface({
     );
   };
 
-  const renderAxis = () => {
+  const renderAxis = (pageAnchor: CivilDate, live: boolean) => {
+    const cells = cellsFor(pageAnchor);
     const gridStyle = {
       gridTemplateColumns: `var(--space-7) repeat(${Math.max(cells.length, 1)}, minmax(0, 1fr))`,
     };
     const band = cells.some((cell) => cell.rows.some((row) => rowHour(row) === null));
     // Two clocks per hour (`decisions/storage/0806`): the reader's zone names the axis,
     // the device's time sits under it, and both are null when the zones agree.
-    const deviceClocks = axisDeviceClocks(cells[0]?.date ?? anchor, prefs.timezone ?? "", deviceZone());
+    const deviceClocks = axisDeviceClocks(cells[0]?.date ?? pageAnchor, prefs.timezone ?? "", deviceZone());
     return (
       <div
         className="myne-calendar__timegrid"
-        // `zoom`, so the hour rows and their labels scale together.
-        style={{ flex: "1 1 auto", minHeight: 0, zoom: view === "month" ? undefined : hourScale }}
-        data-testid="calendar.timegrid"
+        // The hour height is a LENGTH, not a `zoom` (owner, 2026-12-04: the pinch
+        // "saatleri falan büyütmemeli, sadece aralıkları arttırmalı"). `zoom`
+        // scaled the whole grid — type included — and in WKWebView it also fought
+        // the page's own pinch-zoom, which is how the whole app ended up at half
+        // width under a two-finger gesture. `--m-calendar-hour` moves the hour
+        // rows; the blocks are percentage-positioned (`blockGeometry`), so they
+        // follow with no arithmetic on this side.
+        style={{ flex: "1 1 auto", minHeight: 0, "--m-calendar-hour": `${hourHeight}px` } as CSSProperties}
+        data-testid={pageTestId(live, "calendar.timegrid")}
       >
         {/* The day view has one column and its title names the date, so it draws no
             day-head strip: a lone "9" there attached to nothing. */}
@@ -658,7 +885,7 @@ export function CalendarSurface({
               <div
                 key={cell.date}
                 className="myne-calendar__dayhead"
-                data-testid={`calendar.dayhead.${cell.date}`}
+                data-testid={pageTestId(live, `calendar.dayhead.${cell.date}`)}
                 style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.2 }}
               >
                 <span style={{ fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>{weekdayHeader(cell.date, i18n.language)}</span>
@@ -668,7 +895,7 @@ export function CalendarSurface({
           </div>
         )}
         {band && (
-          <div className="myne-calendar__allday" style={gridStyle} data-testid="calendar.allday">
+          <div className="myne-calendar__allday" style={gridStyle} data-testid={pageTestId(live, "calendar.allday")}>
             <span className="myne-calendar__hourlabel">{t("calendar.allDay")}</span>
             {cells.map((cell) => (
               <div key={cell.date} className="myne-calendar__alldaycell">
@@ -677,7 +904,14 @@ export function CalendarSurface({
             ))}
           </div>
         )}
-        <div className="myne-calendar__hours" style={gridStyle} data-testid="calendar.hours">
+        <div
+          // `m-calendar-axis` is what the hour height is hung on (mobile.css):
+          // one variable moves the slot rows and the labels together.
+          className="myne-calendar__hours m-calendar-axis"
+          ref={live ? hoursRef : undefined}
+          style={gridStyle}
+          data-testid={live ? "calendar.hours" : undefined}
+        >
           <div className="myne-calendar__labels" aria-hidden="true">
             {HOURS.map((hour) => {
               const deviceClock = deviceClocks[hour] ?? null;
@@ -692,13 +926,13 @@ export function CalendarSurface({
             })}
           </div>
           {cells.map((cell) => (
-            <div key={cell.date} data-date={cell.date} className="myne-calendar__column" data-testid={`calendar.cell.${cell.date}`}>
+            <div key={cell.date} data-date={cell.date} className="myne-calendar__column" data-testid={pageTestId(live, `calendar.cell.${cell.date}`)}>
               {HOURS.map((hour) => (
                 <div key={hour} data-hour={hour} className="myne-calendar__slot" onPointerDown={(event) => beginCreate(event, cell.date)} />
               ))}
               {/* Its own layer, because a slot is an hour tall and an event is not. */}
               <div className="myne-calendar__layer">
-                {layoutDay(cell.rows, cell.date).map((block) => timedBlock(cell.date, block))}
+                {layoutDay(cell.rows, cell.date).map((block) => timedBlock(cell.date, live, block))}
                 {creating !== null && creating.date === cell.date && (
                   <div
                     className="myne-calendar__ghost"
@@ -719,20 +953,146 @@ export function CalendarSurface({
     );
   };
 
+
+  /** One month page of the strip, drawn from `pageAnchor` instead of the live
+   *  anchor: the page beside this one is the real next (or previous) month, which
+   *  is what makes the drag show where it is going. */
+  const renderMonth = (pageAnchor: CivilDate, live: boolean) => (
+
+        // The month FILLS the screen it was given, through the shared stylesheet's
+        // own grid (`.myne-calendar__month` → weekday strip + `minmax(0, 1fr)`
+        // weeks, `client-core/src/components.css`). It used to be rebuilt inline
+        // with a fixed `--target-min` per cell, so six weeks ended a third of the
+        // way down the screen and the rest was empty paper (owner, 2026-11-10).
+        // The same sheet is what the desktop pane draws, so the two clients now
+        // share the layout arithmetic rather than agreeing by eye.
+        <div className="myne-calendar__month" style={{ flex: "1 1 auto", padding: "var(--space-0) var(--space-2) var(--space-3)" }} data-testid={pageTestId(live, "calendar.grid")}>
+          <div className="myne-calendar__weekdays">
+            {shortWeekdays(i18n.language).map((label) => (
+              <span key={label} className="myne-calendar__weekday">
+                {label}
+              </span>
+            ))}
+          </div>
+          <div className="myne-calendar__weeks" style={{ gridTemplateRows: `repeat(${monthGrid(pageAnchor, shown ?? []).length}, minmax(0, 1fr))` }}>
+          {monthGrid(pageAnchor, shown ?? []).map((week, wi) => (
+            <div key={wi} className="myne-calendar__week">
+              {week.map((cell) => {
+                const dayNumber = cell.date.slice(8, 10).replace(/^0/, "");
+                const chosen = selected === cell.date;
+                return (
+                  <button
+                    {...tappable}
+                    key={cell.date}
+                    // A day is a doorway, not a selection: tapping it opens that
+                    // day's own view, where the hours are (owner, 2026-11-29).
+                    onClick={() => {
+                      // The anchor moves with the press, or the day view opens on
+                      // today and the day the person tapped is nowhere in it.
+                      setAnchor(parseCivilDate(cell.date) ?? anchor);
+                      setSelected(cell.date);
+                      setView("day");
+                    }}
+                    data-testid={pageTestId(live, `calendar.cell.${cell.date}`)}
+                    aria-pressed={chosen}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: cell.inMonth ? "var(--fg-1)" : "var(--fg-3)",
+                      borderRadius: "var(--radius-2)",
+                      display: "flex",
+                      flexDirection: "column",
+                      // `start`, not `center`: the day number sits directly under
+                      // its own column label, on the same 12pt line the title
+                      // above it starts on. A centred number read as a column of
+                      // dots rather than as a calendar.
+                      alignItems: "start",
+                      gap: "var(--space-1)",
+                      // The WEEKDAY LABEL's own inset (`.myne-calendar__weekday`
+                      // pads 4px inside its column). The digits start on that same
+                      // line — owner, 2026-12-05: "numeric kısımlar onlara kıyasla
+                      // fazla solda, gözümü rahatsız etti". They were 4px left of
+                      // it because the marker pulled itself back into the cell's
+                      // padding to keep its pill off the column edge.
+                      padding: "var(--space-1) var(--space-1)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {/* The marker is the day's own number, not the cell: a filled
+                        column reads as a selected WEEK on a phone (owner, 2026-11-28). */}
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        // **A square marker, not a vertical oval** (owner,
+                        // 2026-12-05: "şu dikey dikdörtgen gibi, daha karesel
+                        // olsun o indikatör"). The box was `height: 28` with no
+                        // minimum width, so a two-digit day came out 24 wide and
+                        // 28 tall - an oval taller than it was wide. A `minWidth`
+                        // of the same 28 fixes the single-digit case and lets two
+                        // digits grow sideways, which is the shape a pill wants.
+                        //
+                        // The DIGITS stay flush with the weekday label above them
+                        // (see the cell's `padding`); the chosen marker reaches 4px
+                        // back into that inset so the fill wraps the number instead
+                        // of hugging it.
+                        justifyContent: chosen ? "center" : "flex-start",
+                        minWidth: 28,
+                        height: 28,
+                        paddingInline: chosen ? 4 : 0,
+                        marginInlineStart: chosen ? -4 : 0,
+                        borderRadius: "var(--radius-2)",
+                        background: chosen ? "var(--accent)" : "transparent",
+                        color: chosen ? "var(--accent-on)" : "inherit",
+                        fontSize: "var(--text-sm)",
+                        fontWeight: chosen ? (600 as unknown as number) : undefined,
+                      }}
+                    >
+                      {dayNumber}
+                    </span>
+                    {cell.rows.length > 0 && (
+                      <span
+                        data-testid={pageTestId(live, `calendar.dot.${cell.date}`)}
+                        style={{ width: "var(--space-1)", height: "var(--space-1)", borderRadius: "var(--radius-pill)", background: "var(--accent)" }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+          </div>
+        </div>
+  );
+
   return (
     <div
       style={{
-        // **An overlay on a phone, a column on a tablet**: compact draws over the
-        // list and stops above the tab bar; regular sits beside the rail.
-        // The fixed overlay is a PHONE rule: there the sheet has to clear the tab
-        // bar. On the regular classes it only threw the rail away.
-        ...(sheetOpen && !isRegular
-          ? { position: "fixed" as const, top: 0, left: 0, right: 0, bottom: 0, zIndex: "calc(var(--z-dropdown) + 2)" as unknown as number }
-          : { position: "relative" as const, flex: "1 1 auto", minWidth: 0, minHeight: 0 }),
+        // **A column, always** — never a fixed overlay. It used to become one
+        // while one of its own sheets was up, to clear the tab bar; the sheet
+        // layer already outranks that bar (`--z-modal`, see `components/misc.tsx`),
+        // so all the fixed branch did was widen the surface to the window: the
+        // month's column widths jumped every time the view menu opened and
+        // snapped back when it closed (owner, 2026-12-04: "month rowlarının
+        // genişliği artıp azalıyor sheet açılıp kapanırken"). The sheets are
+        // rendered by this component either way, so nothing moves with this gone.
+        position: "relative" as const,
+        flex: "1 1 auto",
+        minWidth: 0,
+        minHeight: 0,
         ...(isRegular ? { paddingInline: 20, maxWidth: 980, width: "100%", marginInline: "auto" } : {}),
         display: "flex",
         flexDirection: "column",
         background: "var(--bg-1)",
+        // **The page does not pinch-zoom inside the calendar** (owner,
+        // 2026-12-04: "pinch mekaniği ekranı zoom etmemeli asla"). `pan-y` leaves
+        // the vertical scroll alone and takes pinch-zoom away from the platform
+        // for this subtree, so a two-finger gesture is THIS surface's gesture —
+        // the hour density in week/day and nothing at all in month. The viewport
+        // meta still allows zoom everywhere else, which is where WCAG 1.4.4's
+        // resize path has to survive: the whole app zooming under the calendar's
+        // own pinch is the state that made the screen look broken.
+        touchAction: "pan-y",
       }}
       data-testid="calendar.surface"
       onTouchStart={swipeStart}
@@ -756,9 +1116,21 @@ export function CalendarSurface({
           alignItems: "center",
           gap: 2,
           paddingTop: pageTop,
-          // Phone: 8, a third of the old 20pt gutter. Regular: 0, because the
-          // surface itself carries the 20pt frame.
-          paddingInline: isRegular ? 0 : 8,
+          // **The title shares the grid's own left edge** (owner, 2026-12-04:
+          // "december'ın sol gapı ... alttaki mon 30'un sol kısmıyla eşit
+          // olmalı"). The month grid pads 8 and each cell pads 4 more, so the
+          // weekday and the day number start at 12; the header starts there too,
+          // while its right edge stays at 8 so the today chip lines up with the
+          // last column's right edge. Regular keeps 0: the surface carries the
+          // frame there.
+          // Both from the GRID's own tokens (`--space-2` = the grid's inline
+          // padding, plus the cell's `--space-1` for the left line), so the two
+          // edges cannot drift apart when a token moves: the trailing edge has to
+          // equal the last column's, which is where the today chip's right border
+          // lands (owner, 2026-12-05: "5'in sağ border'ı Sun 6'nın sağıyla eşit
+          // hizalanmalı" — measured, `chip.right === lastColumn.right`).
+          paddingInlineStart: isRegular ? 0 : "calc(var(--space-2) + var(--space-1))",
+          paddingInlineEnd: isRegular ? 0 : "var(--space-2)",
           // The 12pt every other page leaves under its title row.
           paddingBottom: 12,
         }}
@@ -807,8 +1179,8 @@ export function CalendarSurface({
             </span>
           )}
         </span>
-        <PagerButton label={t("calendar.prev")} testId="calendar.prev" glyph="‹" onClick={() => setAnchor((current: CivilDate) => shiftAnchor(view, current, -1))} />
-        <PagerButton label={t("calendar.next")} testId="calendar.next" glyph="›" onClick={() => setAnchor((current: CivilDate) => shiftAnchor(view, current, 1))} />
+        <PagerButton label={t("calendar.prev")} testId="calendar.prev" glyph="‹" onClick={() => commitPage(-1)} />
+        <PagerButton label={t("calendar.next")} testId="calendar.next" glyph="›" onClick={() => commitPage(1)} />
         <span style={{ flex: "1 1 auto" }} />
         {/* The app's OWN secondary button, because the first cut of this was a
             hand-rolled bordered box that matched nothing else on the screen
@@ -867,89 +1239,47 @@ export function CalendarSurface({
         <div style={{ flex: "1 1 auto", display: "grid", placeItems: "center" }} data-testid="calendar.loading">
           <Spinner />
         </div>
-      ) : view === "month" ? (
-        // The month FILLS the screen it was given, through the shared stylesheet's
-        // own grid (`.myne-calendar__month` → weekday strip + `minmax(0, 1fr)`
-        // weeks, `client-core/src/components.css`). It used to be rebuilt inline
-        // with a fixed `--target-min` per cell, so six weeks ended a third of the
-        // way down the screen and the rest was empty paper (owner, 2026-11-10).
-        // The same sheet is what the desktop pane draws, so the two clients now
-        // share the layout arithmetic rather than agreeing by eye.
-        <div className="myne-calendar__month" style={{ flex: "1 1 auto", padding: "var(--space-0) var(--space-2) var(--space-3)" }} data-testid="calendar.grid">
-          <div className="myne-calendar__weekdays">
-            {shortWeekdays(i18n.language).map((label) => (
-              <span key={label} className="myne-calendar__weekday" style={{ textAlign: "center" }}>
-                {label}
-              </span>
+      ) : (
+        // Three pages in one track, the middle one on screen. The drag slides the
+        // track (see `swipeStart`/`swipeMove`), so the neighbour is visible while
+        // the finger is down and the commit slides it into place.
+        <div
+          data-testid="calendar.pager"
+          style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden", position: "relative", display: "flex" }}
+        >
+          <div
+            ref={stripRef}
+            data-testid="calendar.strip"
+            style={{
+              display: "flex",
+              // `0 0 300%`, not `width: 300%`: a flex child SHRINKS to its
+              // container by default, so the track came out one page wide and the
+              // three pages were squeezed into it (which is what the first cut of
+              // this drew: two half-months side by side).
+              flex: "0 0 300%",
+              height: "100%",
+              minHeight: 0,
+              transform: `translateX(calc(-33.3333% + ${dragX}px))`,
+              transition: dragging || noTransition ? "none" : "transform var(--duration-base) var(--ease-standard)",
+            }}
+            // The slide's landing is what changes the anchor (see `commitPage`).
+            onTransitionEnd={settlePage}
+          >
+            {[shiftAnchor(view, anchor, -1), anchor, shiftAnchor(view, anchor, 1)].map((pageAnchor, index) => (
+              <div
+                key={index}
+                // Only the middle page is the real one: the neighbours are scenery
+                // until the drag commits, so they leave the a11y tree and the tab
+                // order (`inert`) and announce nothing.
+                aria-hidden={index === 1 ? undefined : true}
+                inert={index === 1 ? undefined : true}
+                style={{ flex: "0 0 33.3333%", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}
+              >
+                {view === "month" ? renderMonth(pageAnchor, index === 1) : renderAxis(pageAnchor, index === 1)}
+              </div>
             ))}
           </div>
-          <div className="myne-calendar__weeks" style={{ gridTemplateRows: `repeat(${monthGrid(anchor, shown ?? []).length}, minmax(0, 1fr))` }}>
-          {monthGrid(anchor, shown ?? []).map((week, wi) => (
-            <div key={wi} className="myne-calendar__week">
-              {week.map((cell) => {
-                const dayNumber = cell.date.slice(8, 10).replace(/^0/, "");
-                const chosen = selected === cell.date;
-                return (
-                  <button
-                    {...tappable}
-                    key={cell.date}
-                    // A day is a doorway, not a selection: tapping it opens that
-                    // day's own view, where the hours are (owner, 2026-11-29).
-                    onClick={() => {
-                      // The anchor moves with the press, or the day view opens on
-                      // today and the day the person tapped is nowhere in it.
-                      setAnchor(parseCivilDate(cell.date) ?? anchor);
-                      setSelected(cell.date);
-                      setView("day");
-                    }}
-                    data-testid={`calendar.cell.${cell.date}`}
-                    aria-pressed={chosen}
-                    style={{
-                      border: "none",
-                      background: "transparent",
-                      color: cell.inMonth ? "var(--fg-1)" : "var(--fg-3)",
-                      borderRadius: "var(--radius-2)",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: "var(--space-1)",
-                      padding: "var(--space-1) var(--space-0)",
-                      cursor: "pointer",
-                    }}
-                  >
-                    {/* The marker is the day's own number, not the cell: a filled
-                        column reads as a selected WEEK on a phone (owner, 2026-11-28). */}
-                    <span
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        width: 28,
-                        height: 28,
-                        borderRadius: "var(--radius-pill)",
-                        background: chosen ? "var(--accent)" : "transparent",
-                        color: chosen ? "var(--accent-on)" : "inherit",
-                        fontSize: "var(--text-sm)",
-                        fontWeight: chosen ? (600 as unknown as number) : undefined,
-                      }}
-                    >
-                      {dayNumber}
-                    </span>
-                    {cell.rows.length > 0 && (
-                      <span
-                        data-testid={`calendar.dot.${cell.date}`}
-                        style={{ width: "var(--space-1)", height: "var(--space-1)", borderRadius: "var(--radius-pill)", background: "var(--accent)" }}
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-          </div>
         </div>
-      ) : (
-        renderAxis()
       )}
 
 

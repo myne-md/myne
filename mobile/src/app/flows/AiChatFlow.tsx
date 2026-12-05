@@ -240,17 +240,53 @@ const CAPTION: CSSProperties = {
   color: "var(--fg-3)",
 };
 
+/**
+ * The scope strip: ONE line by default, expandable to the full disclosure.
+ *
+ * Owner, 2026-12-05: "bu 3 yazının orda olması çok gereksiz bir yer kaplıyor,
+ * buna daha mantıklı bi çözüm bulalım". Three stacked sentences above the
+ * composer cost ~45pt on a phone, permanently, for facts a user reads once. The
+ * compact line keeps every fact that matters BEFORE a send — how many notes, how
+ * many are excluded, and that they leave this device for a named third party —
+ * and the ⓘ expands to the exact sentences the disclosure is written in (the
+ * egress wording is load bearing, so it is never reworded, only folded away).
+ */
 const SCOPE_STRIP: CSSProperties = {
   flex: "none",
   display: "flex",
-  flexDirection: "column",
-  gap: "var(--space-1)",
-  padding: "var(--space-2) var(--space-3)",
+  alignItems: "center",
+  gap: "var(--space-2)",
+  padding: "var(--space-1) var(--space-3)",
   borderTop: "1px solid var(--line-1)",
   background: "var(--bg-2)",
   fontSize: "var(--text-sm)",
   lineHeight: "var(--leading-normal)",
   color: "var(--fg-2)",
+};
+
+/** The expanded body: the three original sentences, one per line, inside the
+ *  strip's own chrome (it does NOT paint its own padding — the strip does, so the
+ *  background is continuous in both states). */
+const SCOPE_DETAIL: CSSProperties = {
+  flex: 1,
+  minWidth: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "var(--space-1)",
+};
+
+const SCOPE_TOGGLE: CSSProperties = {
+  flex: "none",
+  border: "none",
+  background: "transparent",
+  color: "var(--fg-3)",
+  padding: 0,
+  width: 28,
+  height: 28,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
 };
 
 const COST: CSSProperties = {
@@ -365,6 +401,9 @@ export function AiChatFlow({
 
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  /** The transcript's scroller, so opening or switching a conversation can land
+   *  on the newest turn instead of the oldest. */
+  const scrollRef = useRef<HTMLDivElement>(null);
   /** The run whose answer is already a transcript turn: not drawn twice. */
   const [persistedRunId, setPersistedRunId] = useState<string | null>(null);
   /** The question whose run stopped at the scope sheet. It is not persisted
@@ -373,6 +412,9 @@ export function AiChatFlow({
    *  fetch. */
   const scopePauseTaskRef = useRef<string | null>(null);
   const [memorySheetOpen, setMemorySheetOpen] = useState(false);
+  // The scope strip is the compact line by default (see SCOPE_STRIP); this is
+  // the one bit of state that opens the full disclosure over it.
+  const [scopeOpen, setScopeOpen] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   // Persist health (myne-md/myne#675 review): a failed flush keeps the write
   // staged and raises this until a flush lands, so "shown but unsaved" never
@@ -422,6 +464,36 @@ export function AiChatFlow({
       live = false;
     };
   }, []);
+  // **A chat opens at its LAST message** (owner, 2026-12-05: "ai chat en tepeden
+  // açılıyor, chat değiştirince mobilde burda son mesaja kaymış olmalı"). The
+  // transcript is a scroller of turns in reading order, so its natural position is
+  // the top — the oldest turn of a conversation the user has already read. Two
+  // triggers, and they are different questions:
+  //
+  //   * the conversation CHANGED (opened, switched, or cleared) — always land at
+  //     the bottom, because there is no position worth keeping;
+  //   * a turn was APPENDED — land at the bottom only if the user was already
+  //     near it. Scrolling on every append would yank a reader out of the middle
+  //     of a long answer the moment the run wrote its next line.
+  //
+  // `scrollHeight` after paint, not `scrollIntoView` on a marker: the transcript
+  // also grows from the run's own progress rows, and a marker node would have to
+  // be re-queried on each of those.
+  const lastCountRef = useRef<number>(openTurns.length);
+  const lastChatRef = useRef<string | null>(activeId);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el === null) return;
+    const chatChanged = lastChatRef.current !== activeId;
+    const grew = openTurns.length > lastCountRef.current;
+    lastChatRef.current = activeId;
+    lastCountRef.current = openTurns.length;
+    if (!chatChanged && !grew) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+    if (grew && !chatChanged && !nearBottom) return;
+    el.scrollTop = el.scrollHeight;
+  }, [activeId, openTurns.length]);
+
   // **The arm is read from the prefs, not probed.** A probe is a third-party
   // request (TB13), and this line renders before the user has asked for
   // anything, so probing here would make opening a tab an act of egress.
@@ -523,6 +595,17 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
    * the tab being reopened, may have paid for the answer already, and on a
    * remote provider re-probing costs `threshold.attempts` requests. */
   const ensureCapability = useCallback(async (): Promise<ProbeVerdict | null> => {
+    // **"No model chosen" is its own answer, and it is worth saying before the
+    // probe.** A provider with no model is a device that cannot send at all, and
+    // the probe's generic failure sentence ("check that your model or provider is
+    // reachable") sent the owner looking for a network fault when the fix was one
+    // row in Settings (2026-12-05: "ben aslında model seçmemişim, daha mantıklı
+    // bir açıklama olmalı"). Checking here also means no request leaves the
+    // device to discover something the prefs already say.
+    if (arm === "remote" && prefs.ai_provider_model === null) {
+      failRun(t("agent.composer.noModel", { provider: providerName ?? "" }));
+      return null;
+    }
     const known = getAgent().probeVerdict;
     if (typeof known === "object" && known !== null) return known;
     setProbing(true);
@@ -555,7 +638,10 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
     } finally {
       setProbing(false);
     }
-  }, [t]);
+    // The prefs and the provider name are read INSIDE, so they are deps: a user
+    // who picks a model while the chat is open must not have the old
+    // "no model" refusal replayed from a stale closure.
+  }, [t, arm, providerName, prefs.ai_provider_model]);
 
   /** The settled run as a transcript turn: empty text with the summary and
    *  counts on `agentSummary` (the desktop turn shape), the proposal frozen
@@ -863,7 +949,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           data-quiet="true"
           style={HEADER_ICON}
         >
-          <Icon name="bookmark" size={22} />
+          <Icon name="brain" size={22} />
         </Button>
         {undoRunId !== null && !undoHosted ? (
           <Button
@@ -880,7 +966,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
         ) : null}
       </div>
 
-      <ScreenScroll>
+      <ScreenScroll ref={scrollRef}>
         <div
           data-testid="ai.chat"
           style={{
@@ -1097,33 +1183,78 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           its scope and the disclosure figure counts. On a phone "the same
           screen" is the load-bearing half, because a figure one tap away is a
           figure nobody read. */}
-      <div data-testid="ai.scope-strip" style={SCOPE_STRIP}>
-        <span data-testid="ai.scope-label">
-          {t("agent.composer.scopeLabel")}{" "}
-          {grant === null
-            ? t("agent.composer.scopeNone")
-            : preview === null
-              ? t("agent.composer.scopeCountUnavailable")
-              : t("agent.composer.scopeCount", { count: preview.newTotal })}
-        </span>
-        {/* Stated even at zero: an absent line would have to be read as "no
-            exclusions" or as "we did not check", and those are different. */}
-        {preview !== null && (
-          <span data-testid="ai.scope-excluded">
-            {t("agent.scope.excluded", { count: preview.excludedCount })}
+      {scopeOpen ? (
+        <div data-testid="ai.scope-strip" style={{ ...SCOPE_STRIP, alignItems: "flex-start" }}>
+          <div style={SCOPE_DETAIL}>
+            <span data-testid="ai.scope-label">
+              {t("agent.composer.scopeLabel")}{" "}
+              {grant === null
+                ? t("agent.composer.scopeNone")
+                : preview === null
+                  ? t("agent.composer.scopeCountUnavailable")
+                  : t("agent.composer.scopeCount", { count: preview.newTotal })}
+            </span>
+            {/* Stated even at zero: an absent line would have to be read as "no
+                exclusions" or as "we did not check", and those are different. */}
+            {preview !== null && (
+              <span data-testid="ai.scope-excluded">
+                {t("agent.scope.excluded", { count: preview.excludedCount })}
+              </span>
+            )}
+            {/* The egress fact, before the first tool call rather than after it. A
+                run ships the note-id and title roster of its approved scope before
+                it has read anything (docs/threat-model.md TB13, 2026-08-16
+                amendment), so "these leave the device" is true from the first
+                round-trip and has to be readable before the send, not after. */}
+            {arm === "remote" && (
+              <span data-testid="ai.scope-egress">
+                {t("agent.scope.egressRemote", { provider: providerName ?? "" })}
+              </span>
+            )}
+          </div>
+          {/* **The one control, in the same corner in both states** (owner,
+              2026-12-05: "bu hide kısmı en alt yerine sağ üstte olmalı"). It used
+              to sit under the sentences, so expanding moved the way back down the
+              block. Same slot, two glyphs: ⓘ opens, chevron closes. */}
+          <button
+            type="button"
+            data-testid="ai.scope-collapse"
+            aria-expanded="true"
+            aria-label={t("agent.scope.collapse")}
+            title={t("agent.scope.collapse")}
+            style={SCOPE_TOGGLE}
+            onClick={() => setScopeOpen(false)}
+          >
+            <Icon name="chevron-up" size={16} />
+          </button>
+        </div>
+      ) : (
+        <div data-testid="ai.scope-strip" style={SCOPE_STRIP}>
+          {/* **The same facts, on one line.** `·` between them so the line reads
+              as one statement rather than three fields; the counts are the same
+              numbers the expanded body shows, from the same state. */}
+          <span data-testid="ai.scope-compact" style={{ flex: 1, minWidth: 0 }}>
+            {grant === null
+              ? t("agent.composer.scopeNone")
+              : preview === null
+                ? t("agent.composer.scopeCountUnavailable")
+                : t("agent.composer.scopeCount", { count: preview.newTotal })}
+            {preview !== null ? ` · ${t("agent.composer.scopeExcluded", { count: preview.excludedCount })}` : null}
+            {arm === "remote" ? ` · ${t("agent.scope.egressShort", { provider: providerName ?? "" })}` : null}
           </span>
-        )}
-        {/* The egress fact, before the first tool call rather than after it. A
-            run ships the note-id and title roster of its approved scope before
-            it has read anything (docs/threat-model.md TB13, 2026-08-16
-            amendment), so "these leave the device" is true from the first
-            round-trip and has to be readable before the send, not after. */}
-        {arm === "remote" && (
-          <span data-testid="ai.scope-egress">
-            {t("agent.scope.egressRemote", { provider: providerName ?? "" })}
-          </span>
-        )}
-      </div>
+          <button
+            type="button"
+            data-testid="ai.scope-expand"
+            aria-expanded="false"
+            aria-label={t("agent.scope.expand")}
+            title={t("agent.scope.expand")}
+            style={SCOPE_TOGGLE}
+            onClick={() => setScopeOpen(true)}
+          >
+            <Icon name="info" size={16} />
+          </button>
+        </div>
+      )}
 
       {/* **The one place a user finds out agent mode is unavailable on the model
           they chose.** Two different failures get two different sentences: a
@@ -1182,18 +1313,6 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           data-testid="ai.composer-device-input"
           onChange={(event) => void readDeviceFiles(Array.from(event.currentTarget.files ?? []))}
         />
-        <Button
-          variant="ghost"
-          full={false}
-          data-testid="ai.composer-device"
-          aria-label={t("agent.attachments.fromDevice")}
-          disabled={readingDevice}
-          onClick={() => deviceInput.current?.click()}
-          data-quiet="true"
-          style={SQUARE_ICON_BUTTON_SM}
-        >
-          <Icon name="image-plus" size={20} />
-        </Button>
         <textarea
           data-testid="ai.composer-input"
           // A placeholder is not an accessible name: it disappears on input,
@@ -1206,6 +1325,26 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           placeholder={t("agent.composer.placeholder")}
           onChange={(e) => setDraft(e.target.value)}
         />
+        {/* **One `+`, on the send side of the field** (owner, 2026-12-05: "bunun
+            yerine tek + işareti olmalı ve bu tarafta değil send butonunun solunda
+            olup gri backgroundlu kare olmalı"). It was an `image-plus` at the far
+            LEFT of the bar, which is where iOS apps put a "surface" switch, not an
+            attach action; the composer's own actions live together on the right,
+            and a filled square is what separates a tool from the field beside it.
+            The glyph is a plain `+` because the sheet it opens also carries the
+            device picker — the same one-control-two-sources rule the desktop
+            composer follows. */}
+        <Button
+          variant="secondary"
+          full={false}
+          data-testid="ai.composer-attach"
+          aria-label={t("agent.attachments.fromDevice")}
+          disabled={readingDevice}
+          onClick={() => deviceInput.current?.click()}
+          style={{ ...SQUARE_ICON_BUTTON_SM, background: "var(--bg-3)", border: "none", borderRadius: "var(--radius-2)", color: "var(--fg-1)" }}
+        >
+          <Icon name="plus" size={20} />
+        </Button>
         {/* **One control, three states, no word** (owner, 2026-12-04). A label
             made this button twice the width of the icons beside it. */}
         {agent.running ? (

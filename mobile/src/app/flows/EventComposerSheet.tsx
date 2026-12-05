@@ -19,7 +19,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Icon, Sheet, SheetHeader, Switch, TextField, type IconName } from "../../components";
+import { Button, Icon, Sheet, SheetHeader, Switch, TextField } from "../../components";
 import { ActionRow } from "./editor/sheets/ActionRow";
 import { createEventNote, parseClock } from "../../lib/eventWrite";
 import { formatEventInstant, parseEventInstant, type EventInstant } from "../../dialect/event";
@@ -77,46 +77,39 @@ const REPEAT_IDS: readonly string[] = ["never", "daily", "weekly", "monthly"];
 const REMIND_IDS: readonly string[] = ["none", "10m", "1h", "1d"];
 
 /**
- * One row of the composer: a rounded glyph tile, then the field.
+ * One row of the composer: a LABEL column, then its control (owner, 2026-12-04).
  *
- * The glyph column is the desktop event dialog's grammar (owner, 2026-12-04: the
- * mobile form read as nine unrelated boxes stacked, where the desktop's reads as
- * a list of facts about one event). `stacked` is for the two rows whose control
- * sits UNDER its label instead of beside it — a four-way segmented switch does
- * not fit in the 40pt that a label needs.
+ * The row used to lead with a 36pt glyph tile at `border-radius: 12`, which is
+ * twice the canon's rounded-medium and nothing else on this phone draws it: the
+ * sheet read as nine unrelated boxes, each with its own picture, and every label
+ * inside its own cell so the column had no left edge to follow. A label column
+ * and one bordered group is the shape Settings already uses for a list of facts
+ * about one thing, and an event IS a list of facts about one thing.
  */
 function FieldRow({
-  icon,
   label,
   stacked = false,
+  first = false,
   children,
 }: {
-  icon: IconName;
   label: string;
   stacked?: boolean;
+  first?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div style={{ display: "flex", alignItems: stacked ? "flex-start" : "center", gap: "var(--space-3)" }}>
-      <div
-        aria-hidden
-        style={{
-          width: 36,
-          height: 36,
-          flexShrink: 0,
-          borderRadius: 12,
-          background: "var(--bg-2)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <Icon name={icon} size={18} color="var(--fg-3)" />
-      </div>
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: stacked ? "column" : "row", alignItems: stacked ? "stretch" : "center", justifyContent: stacked ? undefined : "space-between", gap: stacked ? "var(--space-1)" : "var(--space-2)" }}>
-        {stacked && <span style={{ fontSize: "var(--text-xs)", color: "var(--fg-2)" }}>{label}</span>}
-        {children}
-      </div>
+    <div
+      style={{
+        display: "flex",
+        alignItems: stacked ? "flex-start" : "center",
+        gap: "var(--space-3)",
+        minHeight: 48,
+        padding: "8px 12px",
+        borderTop: first ? undefined : "1px solid var(--line-1)",
+      }}
+    >
+      <span style={{ flex: "0 0 92px", fontSize: 13, fontWeight: 500, color: "var(--fg-2)", overflowWrap: "anywhere" }}>{label}</span>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--space-2)" }}>{children}</div>
     </div>
   );
 }
@@ -296,42 +289,55 @@ export function EventComposerSheet({
       onClose={onClose}
       style={{ maxHeight: "88%", display: "flex", flexDirection: "column", overflow: "hidden" }}
     >
-      {/* Actions at the TOP (owner, 2026-12-04): the desktop event dialog puts its
-          Cancel and Save beside the title, and pinning them to the bottom cost a
-          sticky footer over a nine-field form whose last field sat under it. The
-          scrim still cancels, and the title is the sheet's own heading, so this
-          row is the whole control surface. */}
-      <div style={{ flex: "none", display: "flex", alignItems: "center", gap: "var(--space-2)", paddingBottom: "var(--space-3)" }}>
-        <h2 style={{ margin: 0, flex: "1 1 auto", minWidth: 0, fontSize: "var(--text-lg)", fontWeight: "var(--weight-semibold, 600)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      {/* The heading is the sheet's own title and the two actions sit beside it,
+          at the size every other sheet header uses (owner, 2026-12-04: "save event
+          ve cancel butonlarının inner padding'i çok fazla"). They were 40pt tall
+          with a 16pt-capacity ghost fill and a long label, which drew two grey
+          blocks over the title; a quiet ghost is a text link and the primary is a
+          compact button, which is what the rest of this app's sheets do. */}
+      <div style={{ flex: "none", display: "flex", alignItems: "center", gap: "var(--space-1)", paddingBottom: "var(--space-3)" }}>
+        <h2 style={{ margin: 0, flex: "1 1 auto", minWidth: 0, fontSize: 17, fontWeight: 600, color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {edit === undefined ? t("calendar.composer.title") : t("common.edit")}
         </h2>
-        <Button variant="ghost" full={false} onClick={onClose} data-testid="calendar.composer.cancel" style={{ minHeight: 40, padding: "0 var(--space-3)" }}>
+        <Button
+          variant="ghost"
+          full={false}
+          data-quiet="true"
+          onClick={onClose}
+          data-testid="calendar.composer.cancel"
+          style={{ minHeight: 36, height: 36, padding: "0 10px", fontSize: 15 }}
+        >
           {t("common.cancel")}
         </Button>
-        <Button full={false} disabled={!canCreate} onClick={() => void create()} data-testid="calendar.composer.create" style={{ minHeight: 40, padding: "0 var(--space-4)" }}>
+        <Button
+          full={false}
+          disabled={!canCreate}
+          onClick={() => void create()}
+          data-testid="calendar.composer.create"
+          style={{ minHeight: 36, height: 36, padding: "0 14px", fontSize: 15 }}
+        >
           {edit === undefined ? t("calendar.composer.create") : t("calendar.form.save")}
         </Button>
       </div>
       <div
-        style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)", overflowY: "auto", minHeight: 0, flex: "1 1 auto" }}
+        style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)", overflowY: "auto", minHeight: 0, flex: "1 1 auto" }}
         data-testid="calendar.composer"
       >
-        <TextField
-          label={t("calendar.composer.titleLabel")}
-          value={title}
-          onChange={setTitle}
-          testId="calendar.composer.title-field"
-          autoCapitalize="sentences"
-        />
-
-        <FieldRow icon="check" label={t("calendar.allDay")}>
-          <Switch
-            on={allDay}
-            onToggle={() => setAllDay((current) => !current)}
+        {/* ONE group, hairlines between the rows: the facts of one event, read
+            top to bottom, the way Settings reads. */}
+        <div style={{ border: "1px solid var(--line-1)", borderRadius: "var(--radius-2)", overflow: "hidden" }}>
+        <FieldRow first label={t("calendar.composer.titleLabel")}>
+          <TextField
+            label={t("calendar.composer.titleLabel")}
+            value={title}
+            onChange={setTitle}
+            testId="calendar.composer.title-field"
+            autoCapitalize="sentences"
+            style={{ flex: "1 1 auto" }}
           />
         </FieldRow>
 
-        <FieldRow icon="file-text" label={t("calendar.composer.date")}>
+        <FieldRow label={t("calendar.composer.date")}>
           <TextField
             label={t("calendar.composer.date")}
             value={day}
@@ -340,6 +346,7 @@ export function EventComposerSheet({
             // The native date picker, for the same reason the clock fields get theirs:
             // typing `2026-11-28` on a phone is a transcription exercise.
             type="date"
+            style={{ flex: "1 1 auto" }}
           />
         </FieldRow>
         {dayInvalid && <p role="alert" style={{ margin: "var(--space-0)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.composer.badDate">{t("calendar.composer.badDate")}</p>}
@@ -349,8 +356,8 @@ export function EventComposerSheet({
           // `TextField`'s wrapper has no `flex`, so without this the pair claimed
           // their intrinsic ~20-character width in a row narrower than that and the
           // END field hung off the right edge (owner, 2026-11-10).
-          <FieldRow icon="clock" label={t("calendar.composer.start")}>
-          <div style={{ display: "flex", gap: "var(--space-3)" }}>
+          <FieldRow label={t("calendar.composer.start")}>
+          <div style={{ display: "flex", gap: "var(--space-2)", flex: "1 1 auto", minWidth: 0 }}>
             <TextField
               label={t("calendar.composer.start")}
               value={start}
@@ -374,15 +381,25 @@ export function EventComposerSheet({
           </FieldRow>
         )}
 
+        <FieldRow label={t("calendar.allDay")}>
+          <Switch
+            on={allDay}
+            onToggle={() => setAllDay((current) => !current)}
+          />
+        </FieldRow>
+
         {!allDay && (
           // Same affordance as the desktop form's Now button: "an event starting
           // now" is the common case, and the native picker is a wheel to spin.
-          // Kept off the two-field row so neither time field loses width on a
-          // phone (that was the hang-off-the-edge bug).
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          // A quiet text action on the row under the clocks, not a full-width
+          // filled bar: it is a shortcut for two fields, not a third answer.
+          <div style={{ display: "flex", justifyContent: "flex-end", padding: "4px 12px 8px", borderTop: "1px solid var(--line-1)" }}>
             <Button
               variant="ghost"
+              full={false}
+              data-quiet="true"
               data-testid="calendar.composer.now"
+              style={{ minHeight: 36, height: 36, padding: "0 10px", fontSize: 15 }}
               onClick={() => {
                 const d = new Date();
                 const hh = String(d.getHours()).padStart(2, "0");
@@ -425,7 +442,7 @@ export function EventComposerSheet({
         {/* Four short choices each rather than the desktop's full rule builder, and
             two dropdowns rather than two rows of segments: a segment hyphenated "No
             reminder" onto two lines and made the form read as a settings page. */}
-        <FieldRow icon="rotate-ccw" label={t("calendar.form.repeat")}>
+        <FieldRow label={t("calendar.form.repeat")}>
           <SelectRow
             testId="calendar.composer.repeat"
             value={repeat}
@@ -437,7 +454,7 @@ export function EventComposerSheet({
           />
         </FieldRow>
 
-        <FieldRow icon="bookmark" label={t("calendar.composer.remindLabel")}>
+        <FieldRow label={t("calendar.composer.remindLabel")}>
           <SelectRow
             testId="calendar.composer.remind"
             value={remind}
@@ -449,15 +466,17 @@ export function EventComposerSheet({
           />
         </FieldRow>
 
-        <FieldRow icon="tag" label={t("calendar.composer.calendarLabel")}>
+        <FieldRow label={t("calendar.composer.calendarLabel")}>
           <TextField
             label={t("calendar.composer.calendarLabel")}
             value={calendar}
             onChange={setCalendar}
             testId="calendar.composer.calendar-field"
             autoCapitalize="words"
+            style={{ flex: "1 1 auto" }}
           />
         </FieldRow>
+        </div>
 
       </div>
     </Sheet>
