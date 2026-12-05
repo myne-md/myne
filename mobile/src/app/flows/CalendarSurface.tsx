@@ -65,6 +65,7 @@ import { overrideOccurrence } from "@myne/calendar-override";
 import { noteRead, noteUpdate } from "../../lib/notes";
 import { axisDeviceClocks, deviceZone } from "@myne/time-zones";
 import { usePrefs } from "../../lib/use-prefs";
+import { isRtl } from "../../lib/util";
 import { isRegularSizeClass, useSizeClass } from "../../formfactor/SizeClassContext";
 
 type ViewName = "month" | "week" | "day";
@@ -224,9 +225,30 @@ const PAGE_SLIDE_MS = 180;
 
 /** How wide one page of the strip is: a third of the track, or a phone's width
  *  when the track has not been laid out yet. */
-export function pageWidthOf(track: { clientWidth: number } | null): number {
+function pageWidthOf(track: { clientWidth: number } | null): number {
   const width = track?.clientWidth ?? 0;
   return width > 0 ? Math.round(width / 3) : 320;
+}
+
+/** The rows the strip needs: the previous page's window through the next page's.
+ *
+ *  **One page is not enough, and reading only the anchor's window is what made the
+ *  drag preview an empty page** — week and day neighbours had no rows at all, and a
+ *  month neighbour lost every day outside the anchor's grid. Each page's cells are
+ *  still built from its OWN anchor, so the anchor renders exactly as it did.
+ *
+ *  `windowForView` stays the authority on what a page covers: the union of three of
+ *  its answers cannot drift from the page it is previewing. */
+function windowForStrip(view: ViewName, anchor: CivilDate): { start: string; end: string } {
+  const pages = [anchor, shiftAnchor(view, anchor, -1), shiftAnchor(view, anchor, 1)].map((pageAnchor) =>
+    windowForView(view, pageAnchor, 0),
+  );
+  // Wall-clock strings, so `min`/`max` is the string order: every start is a bare
+  // date and every end is a date plus ` 23:59`, and both sort chronologically.
+  return pages.reduce((span, page) => ({
+    start: page.start < span.start ? page.start : span.start,
+    end: page.end > span.end ? page.end : span.end,
+  }));
 }
 
 /** Clamp a pinched hour height, keeping it on whole pixels. */
@@ -355,7 +377,11 @@ export function CalendarSurface({
     if (width <= 0 || snapRef.current !== null) return false;
     snapRef.current = dir;
     setDragging(false);
-    moveStrip(-dir * width);
+    // **Which way the TRACK slides is not which way the page moves**: under RTL the
+    // three flex children are laid out from the right, so `dir` names the page but
+    // the offset that brings it on screen is mirrored. `-dir * width` slid it to the
+    // page opposite the one it was about to show (owner round, D7).
+    moveStrip((dir === 1) !== isRtl() ? -width : width);
     // **Both triggers, and `settlePage` is idempotent.** The event is the accurate
     // one; the timer is what keeps a suppressed transition (reduced motion, a
     // viewer that does not animate) from freezing the calendar on the old month.
@@ -455,7 +481,8 @@ export function CalendarSurface({
   }, [zonePref]);
 
   const load = useCallback(() => {
-    const window = windowForView(view, anchor, 0);
+    // Three pages rather than one: see `windowForStrip`.
+    const window = windowForStrip(view, anchor);
     setFailed(false);
     void vaultIndicesCalendarRange(window.start, window.end, false)
       .then((answer) => setRows(answer.rows))
@@ -759,7 +786,9 @@ export function CalendarSurface({
     // kayıyormuş gibi"). `settlePage` swaps the anchor when the slide lands.
     // A commit that cannot run (a slide already in flight, no layout) must still
     // put the strip back where it belongs, or the page sits at the finger's offset.
-    if (!commitPage(travelled < 0 ? 1 : -1)) moveStrip(0);
+    // The finger says which neighbour is coming; the writing direction says which
+    // PAGE that is, because the strip's three flex children reverse under RTL.
+    if (!commitPage((travelled < 0) !== isRtl() ? 1 : -1)) moveStrip(0);
   };
 
   /** Sees every cell of one page, so the strip can draw its neighbours. */
@@ -1259,7 +1288,11 @@ export function CalendarSurface({
               flex: "0 0 300%",
               height: "100%",
               minHeight: 0,
-              transform: `translateX(calc(-33.3333% + ${dragX}px))`,
+              // **The rest offset is mirrored with the document.** Under RTL the
+              // track's own start edge is the RIGHT one, so `-33.3333%` (measured on
+              // the track's 300% width) carried the middle page off screen entirely.
+              // The drag is a physical px delta in both, so it is added unchanged.
+              transform: `translateX(calc(${isRtl() ? "" : "-"}33.3333% + ${dragX}px))`,
               transition: dragging || noTransition ? "none" : "transform var(--duration-base) var(--ease-standard)",
             }}
             // The slide's landing is what changes the anchor (see `commitPage`).

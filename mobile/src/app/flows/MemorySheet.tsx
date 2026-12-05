@@ -82,7 +82,7 @@ const ROW_MAIN: CSSProperties = {
   minWidth: 0,
   display: "flex",
   flexDirection: "column",
-  gap: 4,
+  gap: "var(--space-1)",
 };
 
 const ROW_TEXT: CSSProperties = {

@@ -19,7 +19,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Icon, Sheet, SheetHeader, Switch, TextField } from "../../components";
+import { Button, Icon, Sheet, SheetHeader, SHEET_HEADING, Switch, TextField } from "../../components";
 import { ActionRow } from "./editor/sheets/ActionRow";
 import { createEventNote, parseClock } from "../../lib/eventWrite";
 import { formatEventInstant, parseEventInstant, type EventInstant } from "../../dialect/event";
@@ -108,7 +108,7 @@ function FieldRow({
         borderTop: first ? undefined : "1px solid var(--line-1)",
       }}
     >
-      <span style={{ flex: "0 0 92px", fontSize: 13, fontWeight: 500, color: "var(--fg-2)", overflowWrap: "anywhere" }}>{label}</span>
+      <span style={{ flex: "0 0 92px", fontSize: "var(--text-sm)", fontWeight: "var(--weight-medium)", color: "var(--fg-2)", overflowWrap: "anywhere" }}>{label}</span>
       <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--space-2)" }}>{children}</div>
     </div>
   );
@@ -296,7 +296,7 @@ export function EventComposerSheet({
           blocks over the title; a quiet ghost is a text link and the primary is a
           compact button, which is what the rest of this app's sheets do. */}
       <div style={{ flex: "none", display: "flex", alignItems: "center", gap: "var(--space-1)", paddingBottom: "var(--space-3)" }}>
-        <h2 style={{ margin: 0, flex: "1 1 auto", minWidth: 0, fontSize: 17, fontWeight: 600, color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <h2 style={SHEET_HEADING}>
           {edit === undefined ? t("calendar.composer.title") : t("common.edit")}
         </h2>
         <Button
@@ -305,7 +305,7 @@ export function EventComposerSheet({
           data-quiet="true"
           onClick={onClose}
           data-testid="calendar.composer.cancel"
-          style={{ minHeight: 36, height: 36, padding: "0 10px", fontSize: 15 }}
+          style={{ minHeight: 36, height: 36, padding: "0 10px", fontSize: "var(--m-text-secondary)" }}
         >
           {t("common.cancel")}
         </Button>
@@ -314,7 +314,7 @@ export function EventComposerSheet({
           disabled={!canCreate}
           onClick={() => void create()}
           data-testid="calendar.composer.create"
-          style={{ minHeight: 36, height: 36, padding: "0 14px", fontSize: 15 }}
+          style={{ minHeight: 36, height: 36, padding: "0 14px", fontSize: "var(--m-text-secondary)" }}
         >
           {edit === undefined ? t("calendar.composer.create") : t("calendar.form.save")}
         </Button>
@@ -399,7 +399,7 @@ export function EventComposerSheet({
               full={false}
               data-quiet="true"
               data-testid="calendar.composer.now"
-              style={{ minHeight: 36, height: 36, padding: "0 10px", fontSize: 15 }}
+              style={{ minHeight: 36, height: 36, padding: "0 10px", fontSize: "var(--m-text-secondary)" }}
               onClick={() => {
                 const d = new Date();
                 const hh = String(d.getHours()).padStart(2, "0");

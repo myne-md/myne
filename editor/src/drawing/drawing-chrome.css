@@ -195,7 +195,10 @@
 
 .drawing-canvas-chrome[data-mobile-chrome="true"] .App-bottom-bar .App-toolbar-content {
   justify-content: flex-start;
-  gap: 2px;
+  /* Two hairlines: the ten tools are separated, not spaced. A 4px step would put
+     the row past the line's width on a 390pt phone, and `--hairline` is the token
+     that exists so an off-scale value is still reachable to a theme. */
+  gap: calc(var(--hairline) * 2);
   padding: 0;
 }
 

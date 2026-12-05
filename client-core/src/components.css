@@ -1933,7 +1933,9 @@
   inset-inline-end: 4px;
   display: flex;
   align-items: center;
-  gap: 2px;
+  /* Two hairlines between the marks: a 4px step would break them onto a second
+     line in a narrow block, and `--hairline` keeps the value reachable. */
+  gap: calc(var(--hairline) * 2);
   color: var(--fg-2);
   pointer-events: none;
 }
@@ -1941,7 +1943,7 @@
 .myne-calendar__chip-marks {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: calc(var(--hairline) * 2);
   flex: 0 0 auto;
 }
 

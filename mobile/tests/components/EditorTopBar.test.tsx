@@ -15,7 +15,7 @@
 // this tree can reach is stated where it belongs (the `collab.presence` roster entry's
 // device item).
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-i18next", async (importOriginal) => {
@@ -88,5 +88,57 @@ describe("the presence chip", () => {
     expect(onPresence).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(chip, { key: "Enter" });
     expect(onPresence).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── The save control ────────────────────────────────────────────────────────
+//
+// The drawing canvas is the one surface where the user STAYS after saving, so it is
+// the one that carries an explicit Save rather than relying on autosave. What the
+// control claims is therefore load-bearing: `persistOpenBuffer` answers "did it
+// land", and a `false` there is a write that failed after the flow already raised
+// its own error (owner round, D8). A tick for it would say the drawing's bytes are
+// on disk while they exist only in memory, which is the one thing a save control
+// must never say.
+describe("the save control", () => {
+  function renderSave(onSave: () => Promise<unknown> | void) {
+    return render(<EditorTopBar onContext={vi.fn()} folder={null} busy={false} onSave={onSave} />);
+  }
+
+  it("shows the saved tick only after a write that landed", async () => {
+    const onSave = vi.fn(async () => true);
+    renderSave(onSave);
+    fireEvent.click(screen.getByTestId("editor.save"));
+    await waitFor(() =>
+      expect(screen.getByTestId("editor.save").getAttribute("aria-label")).toBe("editor.topBar.saved"),
+    );
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays unsaved when the write reported that it did not land", async () => {
+    const onSave = vi.fn(async () => false);
+    renderSave(onSave);
+    const button = screen.getByTestId("editor.save");
+    fireEvent.click(button);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    // The promise has to settle before the claim can be read: flush the microtask
+    // queue, then assert the control is still offering to save.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(button.getAttribute("aria-label")).toBe("editor.topBar.save");
+  });
+
+  it("stays unsaved when the write threw", async () => {
+    // `persistOpenBuffer` catches its own refusal, so a throw here is a writer that
+    // broke in a way nobody planned for. It is still not a save.
+    const onSave = vi.fn(async () => {
+      throw new Error("locked");
+    });
+    renderSave(onSave);
+    fireEvent.click(screen.getByTestId("editor.save"));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(screen.getByTestId("editor.save").getAttribute("aria-label")).toBe("editor.topBar.save");
   });
 });

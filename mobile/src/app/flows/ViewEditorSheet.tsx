@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Sheet, Banner, Segmented, Chip } from "../../components";
+import { Sheet, Banner, Segmented, Chip, SHEET_ACTIONS } from "../../components";
 import { upsertSavedView, deleteSavedView, setViewOrder, type SavedView, type PropertyOp } from "../../lib/prefs";
 import { withNextVersion } from "@myne/view-version";
 import { parseFilters, buildFilters, type ViewCondition } from "../../lib/view-filter";
@@ -435,8 +435,8 @@ export function ViewEditorSheet({ initial, tags, folders, propertyKeys, viewOrde
             )}
             {initial !== null && deleteArmed && (
               <>
-                <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, border: "1px solid var(--danger)", borderRadius: 10 }}>
-                  <span style={{ fontSize: 14, lineHeight: 1.5, color: "var(--fg-1)" }}>
+                <div style={{ ...SHEET_ACTIONS, marginTop: 0, padding: "var(--space-3)", border: "1px solid var(--danger)", borderRadius: "var(--radius-3)" }}>
+                  <span style={{ fontSize: "var(--text-base)", lineHeight: 1.5, color: "var(--fg-1)" }}>
                     {t("viewEditor.deleteConfirm", { name: initial.name })}
                   </span>
                   <button onClick={() => void remove()} disabled={busy} data-testid="viewEditor.delete-confirm" style={btn("var(--danger)", "var(--accent-on)")}>

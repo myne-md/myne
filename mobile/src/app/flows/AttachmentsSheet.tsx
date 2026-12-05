@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Sheet, SheetHeader, Banner, Spinner, Button, Icon, LIST_TOP, SHEET_ACTIONS, SHEET_BODY, SHEET_LEAD, SHEET_TITLE } from "../../components";
+import { Sheet, SheetHeader, Banner, Spinner, Button, Icon, LIST_TOP, SHEET_ACTIONS, SHEET_BODY, SHEET_FIELD, SHEET_LEAD, SHEET_TITLE } from "../../components";
 import { ActionRow } from "./editor/sheets/ActionRow";
 import { RowIconAction } from "../../components/RowIconAction";
 import { catalogList, attachmentDelete, attachmentRename, attachmentSetFolders, attachmentUnusedList, attachmentCleanUnused, importFile, ATTACHMENT_ACCEPT, type CatalogEntry } from "../../lib/attachments";
@@ -356,7 +356,7 @@ export function AttachmentsSheet({
           aria-expanded={scopeMenuOpen}
           aria-label={t("attachments.folderScope")}
           onClick={() => setScopeMenuOpen(true)}
-          style={{ minHeight: 34, height: 34, padding: "0 10px", gap: 4, fontSize: 13, maxWidth: "100%" }}
+          style={{ minHeight: 34, height: 34, padding: "0 10px", gap: "var(--space-1)", fontSize: "var(--text-sm)", maxWidth: "100%" }}
         >
           <Icon name="folder" size={14} color="var(--fg-3)" />
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{scopeLabelText}</span>
@@ -504,7 +504,7 @@ export function AttachmentsSheet({
                   data-attachment-id={e.id}
                   style={{ cursor: rowActivate ? "pointer" : "default" }}
                 >
-                  <div style={{ fontSize: 15, color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.filename}</div>
+                  <div style={{ fontSize: "var(--m-text-secondary)", color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.filename}</div>
                   <div style={{ fontSize: 12, color: "var(--fg-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {formatBytes(e.size)}
                     {e.folder ? ` · ${e.folder.replace(/\/$/, "")}` : ""}
@@ -570,7 +570,7 @@ export function AttachmentsSheet({
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                style={{ marginTop: 14, width: "100%", height: 48, border: "1px solid var(--line-2)", borderRadius: 8, background: "var(--bg-1)", padding: "0 14px", fontFamily: "var(--font-sans)", fontSize: 16, color: "var(--fg-1)", outline: "none", boxSizing: "border-box" }}
+                style={SHEET_FIELD}
               />
               <div style={{ ...SHEET_ACTIONS, flexDirection: "row" }}>
                 <Button variant="primary" data-testid="files.rename-save" onClick={() => void commitRename()}>
@@ -593,7 +593,7 @@ export function AttachmentsSheet({
               <div style={{ ...SHEET_BODY, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{moveTarget.filename}</div>
               <div
                 data-testid="files.move-folders"
-                style={{ marginTop: 14, maxHeight: "44vh", overflowY: "auto", border: "1px solid var(--line-1)", borderRadius: 10 }}
+                style={{ marginTop: 14, maxHeight: "44vh", overflowY: "auto", border: "1px solid var(--line-1)", borderRadius: "var(--radius-3)" }}
               >
                 <FolderChoice
                   label={t("attachments.folderRoot")}
@@ -628,7 +628,7 @@ export function AttachmentsSheet({
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
-                    style={{ width: "100%", height: 48, border: "1px solid var(--line-2)", borderRadius: 8, background: "var(--bg-1)", padding: "0 14px", fontFamily: "var(--font-sans)", fontSize: 16, color: "var(--fg-1)", outline: "none", boxSizing: "border-box" }}
+                    style={{ ...SHEET_FIELD, marginTop: 0 }}
                   />
                   <div style={{ ...SHEET_ACTIONS, flexDirection: "row" }}>
                     <Button variant="primary" data-testid="files.new-folder-save" onClick={() => void moveToNewFolder()}>
@@ -643,7 +643,7 @@ export function AttachmentsSheet({
                 <button
                   data-testid="files.new-folder"
                   onClick={() => setNewFolderOpen(true)}
-                  style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 10, width: "100%", height: 48, border: "none", background: "transparent", color: "var(--accent)", fontFamily: "var(--font-sans)", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: "0 4px" }}
+                  style={{ marginTop: "var(--space-3)", display: "flex", alignItems: "center", gap: 10, width: "100%", height: 48, border: "none", background: "transparent", color: "var(--accent)", fontFamily: "var(--font-sans)", fontSize: "var(--m-text-secondary)", fontWeight: "var(--weight-semibold)", cursor: "pointer", padding: "0 4px" }}
                 >
                   <Icon name="folder-plus" size={18} />
                   {t("common.newfolder")}
@@ -945,7 +945,7 @@ function FolderChoice({
         background: active ? "var(--accent-soft)" : "transparent",
         color: active ? "var(--accent)" : "var(--fg-1)",
         fontFamily: "var(--font-sans)",
-        fontSize: 15,
+        fontSize: "var(--m-text-secondary)",
         fontWeight: active ? 600 : 400,
         cursor: "pointer",
         padding: "0 14px",

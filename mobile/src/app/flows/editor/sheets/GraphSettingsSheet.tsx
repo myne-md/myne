@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Sheet } from "../../../../components";
+import { Sheet, SHEET_HEADING } from "../../../../components";
 import { ColorGroupsBlock } from "../../../../components";
 import { usePrefs } from "../../../../lib/use-prefs";
 
@@ -33,20 +33,20 @@ export function GraphSettingsSheet({
       {(close) => (
         <>
           <div style={{ flex: "none", display: "flex", alignItems: "center", gap: "var(--space-1)", paddingBottom: "var(--space-3)" }}>
-            <h2 style={{ margin: 0, flex: "1 1 auto", minWidth: 0, fontSize: 17, fontWeight: 600, color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <h2 style={SHEET_HEADING}>
               {t("notes.graph.settings.title")}
             </h2>
             <button
               type="button"
               onClick={close}
               data-testid="graph.settings-done"
-              style={{ border: "none", background: "transparent", color: "var(--accent)", fontFamily: "var(--font-sans)", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: 0, minWidth: 44, minHeight: 36 }}
+              style={{ border: "none", background: "transparent", color: "var(--accent)", fontFamily: "var(--font-sans)", fontSize: "var(--m-text-secondary)", fontWeight: "var(--weight-semibold)", cursor: "pointer", padding: 0, minWidth: 44, minHeight: 36 }}
             >
               {t("common.done")}
             </button>
           </div>
           <div style={{ overflowY: "auto", minHeight: 0, flex: "1 1 auto" }} data-testid="graph.settings-body">
-            <div style={{ fontSize: "var(--text-xs)", fontWeight: 600, letterSpacing: "var(--tracking-caps)", textTransform: "uppercase", color: "var(--fg-3)", paddingBottom: "var(--space-2)" }}>
+            <div style={{ fontSize: "var(--text-xs)", fontWeight: "var(--weight-semibold)", letterSpacing: "var(--tracking-caps)", textTransform: "uppercase", color: "var(--fg-3)", paddingBottom: "var(--space-2)" }}>
               {t("notes.graph.colorGroups.heading")}
             </div>
             <ColorGroupsBlock groups={prefs.color_groups} onToast={onToast} />
