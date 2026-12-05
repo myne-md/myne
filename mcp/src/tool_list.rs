@@ -215,9 +215,12 @@ pub fn catalog() -> Vec<Value> {
                 many folders the user left out, whether it may write anywhere and how many folders \
                 it may write in, which verbs the user switched off, and the version of the app \
                 answering. The folder count includes folders that exist and hold no notes, so it \
-                is larger than the number of rows `vault_list` returns. Compare appVersion with \
-                this helper's own version: a stale helper describes a surface the app may no \
-                longer have, and restarting it is the fix. Safe to call before any other tool.",
+                is larger than the number of rows `vault_list` returns. The helper compares \
+                appVersion with its own serverInfo.version and refuses every other tool while \
+                they differ, so a stale helper cannot describe a surface the running app does \
+                not have. Restarting the MCP client starts the helper from the current app \
+                bundle and is the fix, and this tool keeps answering until then. Safe to call \
+                before any other tool.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -270,7 +273,7 @@ pub fn catalog() -> Vec<Value> {
                     },
                     "appVersion": {
                         "type": "string",
-                        "description": "The version of the app answering this call, to compare with this helper's own serverInfo version."
+                        "description": "The version of the app answering this call. This helper compares it with its own serverInfo version and refuses every other tool while the two differ."
                     }
                 },
                 "required": [

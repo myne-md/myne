@@ -15,7 +15,8 @@
 //!
 //! ## What `tools/call` is allowed to do here
 //!
-//! It forwards, and it answers for a closed door. It does not enforce scope, does
+//! It forwards, and it answers for a closed door and for a helper built beside a
+//! different release than the app behind the door. It does not enforce scope, does
 //! not know what a folder is, and does not decide what a verb means: those live
 //! host-side, behind the same door the CLI uses, so that one implementation is
 //! the authority for both front-ends. What this file owns is request validation
@@ -35,6 +36,19 @@ use crate::transport::Transport;
 /// Reported as `serverInfo.name`. A client shows this, so it is the product
 /// name rather than the binary name.
 pub const SERVER_NAME: &str = "myne-mcp";
+
+/// The version this helper reports, and the one it holds the host to: the APP's,
+/// injected by `build.rs` from `src-tauri/tauri.conf.json`. The sidecar ships
+/// inside that bundle, while the crate's own `CARGO_PKG_VERSION` is bumped by
+/// nobody, so comparing against it would refuse every shipped pair (`build.rs`).
+pub const HELPER_VERSION: &str = env!("MYNE_APP_VERSION");
+
+/// The one verb answered before this session knows which app is behind the door,
+/// and the only one served on a version mismatch.
+const HOST_VERSION_PROBE: &str = "vault_state";
+
+/// The field of `vault_state`'s `structuredContent` the probe reads.
+pub const HOST_VERSION_FIELD: &str = "appVersion";
 
 /// One MCP session. The state is the revision the first frame selected and the
 /// name the client declared, both of which are fixed by the first frame that
@@ -220,15 +234,98 @@ impl Server {
             return protocol::error_response(id, protocol::INVALID_PARAMS, "Invalid params");
         }
 
+        // Every verb but the probe sits behind the version gate. A helper is
+        // spawned by the CLIENT and outlives a bundle swap, while its catalog is
+        // compiled in and the authority is in the app, so a helper from another
+        // release describes a surface the app may not have (myne-md/myne#85). The
+        // gate is before the arguments travel, so a refused call reaches nothing.
+        if name != HOST_VERSION_PROBE {
+            match self.host_app_version() {
+                HostVersion::Reported(host) if host == HELPER_VERSION => {}
+                HostVersion::Reported(host) => {
+                    return protocol::response(id, stale_helper_refusal(&host));
+                }
+                HostVersion::Unserved(result) => return protocol::response(id, result),
+                HostVersion::Missing => {
+                    return protocol::response(
+                        id,
+                        errors::local_refusal(
+                            "host_version_unknown",
+                            "The MCP helper could not read the running Myne app's version. \
+                             Restart the MCP client so it starts the helper from the current app \
+                             bundle, then call this tool again.",
+                        ),
+                    )
+                }
+            }
+        }
+
         let result = dispatch::execute(&self.transport, name, arguments, &self.connection());
         protocol::response(id, result)
     }
+
+    /// The version of the running app, read from `vault_state` — the one verb
+    /// answered on a mismatch, and therefore the only way to learn which app is
+    /// behind the door.
+    fn host_app_version(&self) -> HostVersion {
+        let result = dispatch::execute(
+            &self.transport,
+            HOST_VERSION_PROBE,
+            json!({}),
+            &self.connection(),
+        );
+        // A probe that was NOT served is relayed rather than counted as an
+        // unknown version. A locked vault, a connection with no grant and a
+        // rate-limited door all answer here, and each of those sentences names the
+        // action that fixes it; replacing one with "restart your client" would be
+        // true about nothing.
+        if result.get("isError") == Some(&Value::Bool(true)) {
+            return HostVersion::Unserved(result);
+        }
+        match result
+            .get("structuredContent")
+            .and_then(|content| content.get(HOST_VERSION_FIELD))
+            .and_then(Value::as_str)
+        {
+            Some(version) => HostVersion::Reported(version.to_string()),
+            None => HostVersion::Missing,
+        }
+    }
+}
+
+/// What the version probe learned about the app behind the door.
+enum HostVersion {
+    /// The app said which version it is.
+    Reported(String),
+    /// The app answered and reported no version this helper can read, so it
+    /// cannot prove it speaks the running surface. The app predates the field.
+    Missing,
+    /// The probe itself was not served, so this result is the caller's answer as
+    /// it stands: a closed door's sentence, or the host's own refusal.
+    Unserved(Value),
+}
+
+/// The `stale_helper` refusal, naming both versions literally.
+///
+/// The host's version is another process's text and this sentence is DISPLAYED,
+/// so it is bounded and flattened like a relayed message: a newline in it would
+/// forge a line of output a human reads.
+fn stale_helper_refusal(host: &str) -> Value {
+    let host = errors::bounded_relayed_message(host);
+    errors::local_refusal(
+        "stale_helper",
+        &format!(
+            "This MCP helper was built for Myne {HELPER_VERSION} and the running Myne app is \
+             {host}: restart the MCP client so it starts the helper from the current app \
+             bundle, then call this tool again."
+        ),
+    )
 }
 
 /// The `serverInfo` block, shared by every discovery answer.
 fn server_info() -> Value {
     json!({
         "name": SERVER_NAME,
-        "version": env!("CARGO_PKG_VERSION")
+        "version": HELPER_VERSION
     })
 }
