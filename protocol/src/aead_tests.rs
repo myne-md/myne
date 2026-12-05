@@ -413,6 +413,61 @@ fn aad_custom_themes_blob_default_matches_pinned_hex() {
 }
 
 #[test]
+fn aad_search_index_delta_record_matches_pinned_hex() {
+    // Spec §9.6.6: 78 bytes = prefix (10) + version (1) + u16_be(25) +
+    // "search-index-delta-record" (25) + account_number_hash (16) + epoch (8,
+    // big-endian) + base_tag (16). The two extra fields are the ones the base
+    // builder does not carry; both are also written into the clear record
+    // framing, and both are bound HERE so that relabelling one fails the AEAD.
+    let account_number_hash: [u8; 16] = [
+        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE,
+        0xFF,
+    ];
+    let base_tag: [u8; 16] = [0xAB; 16];
+    let aad = aad_search_index_delta_record(&account_number_hash, 7, &base_tag);
+
+    let expected: [u8; 78] = [
+        // "myne.v0.1|": 10 bytes
+        0x6D, 0x79, 0x6E, 0x65, 0x2E, 0x76, 0x30, 0x2E, 0x31, 0x7C,
+        // protocol_version
+        0x01, // length-prefixed role string: u16_be(25) || "search-index-delta-record"
+        0x00, 0x19, // u16_be(25)
+        0x73, 0x65, 0x61, 0x72, 0x63, 0x68, 0x2D, // "search-"
+        0x69, 0x6E, 0x64, 0x65, 0x78, 0x2D, // "index-"
+        0x64, 0x65, 0x6C, 0x74, 0x61, 0x2D, // "delta-"
+        0x72, 0x65, 0x63, 0x6F, 0x72, 0x64, // "record"
+        // account_number_hash
+        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE,
+        0xFF, // epoch = 7, big-endian
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, // base_tag
+        0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB,
+        0xAB,
+    ];
+    assert_eq!(aad.as_slice(), &expected[..]);
+    assert_eq!(aad.len(), 78, "spec §9.6.6 mandates a 78-byte record AAD");
+
+    // The role string separates this family from the base blob it extends, so a
+    // record can never AEAD-verify as a blob and a blob never as a record.
+    assert_ne!(aad, aad_search_index_blob(&account_number_hash));
+    // Only the domain prefix + version byte are shared with every sibling.
+    assert_eq!(
+        &aad[..11],
+        &aad_search_index_blob(&account_number_hash)[..11]
+    );
+
+    // Both binding fields move the bytes: an epoch bump and another base are
+    // distinct AADs, which is what makes a replayed record fail rather than apply.
+    assert_ne!(
+        aad,
+        aad_search_index_delta_record(&account_number_hash, 8, &base_tag)
+    );
+    assert_ne!(
+        aad,
+        aad_search_index_delta_record(&account_number_hash, 7, &[0xAC; 16])
+    );
+}
+
+#[test]
 fn aad_member_names_blob_default_matches_pinned_hex() {
     // Spec § 5.2 + §9.29 (`decisions/protocol/0666`): 54 bytes = prefix (10) +
     // version (1) + u16_be(17) + "member-names-blob" (17) + account_number_hash

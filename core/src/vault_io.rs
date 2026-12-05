@@ -116,6 +116,42 @@ pub mod std_io {
             blocking(move || std::fs::remove_file(path)).await
         }
 
+        /// `OpenOptions::append`, then `sync_all`.
+        ///
+        /// Deliberately NOT `atomic_write`: an append has no rename to hide
+        /// behind, and the consumer of this file drops an incomplete tail
+        /// (`protocol.md` §9.6.7). The fsync IS kept, because the search delta
+        /// log's writer marks a flush persisted only after the append returns
+        /// (§9.6.8 flush step 5), and a record that only reached the page cache
+        /// would make that marker a lie for the crash window the log exists to
+        /// bound.
+        async fn append(&self, path: &Path, bytes: &[u8]) -> IoResult<()> {
+            let path = path.to_path_buf();
+            let bytes = bytes.to_vec();
+            blocking(move || {
+                use std::io::Write;
+                let mut file = std::fs::OpenOptions::new()
+                    .append(true)
+                    .create(true)
+                    .open(path)?;
+                file.write_all(&bytes)?;
+                file.sync_all()
+            })
+            .await
+        }
+
+        /// `File::set_len`, then `sync_all`, for the same durability reason as
+        /// [`Self::append`].
+        async fn truncate(&self, path: &Path, len: u64) -> IoResult<()> {
+            let path = path.to_path_buf();
+            blocking(move || {
+                let file = std::fs::OpenOptions::new().write(true).open(path)?;
+                file.set_len(len)?;
+                file.sync_all()
+            })
+            .await
+        }
+
         async fn remove_dir_all(&self, path: &Path) -> IoResult<()> {
             let path = path.to_path_buf();
             blocking(move || std::fs::remove_dir_all(path)).await
@@ -226,11 +262,20 @@ pub mod test_io {
         /// (`web/wasm/src/person_io.rs`). Default `false` so every existing fake keeps the
         /// filesystem answer.
         volatile_person_credential: bool,
+        /// How many `read` calls this store served. A test asserts on this to see the one
+        /// property it otherwise cannot: that a guard REFUSED a file without pulling it into
+        /// memory, which is the whole point of a size cap (myne#173 D11).
+        read_calls: std::sync::atomic::AtomicUsize,
     }
 
     impl MemoryVaultIo {
         pub fn new() -> Self {
             Self::default()
+        }
+
+        /// How many `read` calls this store has served.
+        pub fn read_calls(&self) -> usize {
+            self.read_calls.load(std::sync::atomic::Ordering::Relaxed)
         }
 
         /// Seed one file. Panics only if a previous test poisoned the lock, which
@@ -272,6 +317,8 @@ pub mod test_io {
         }
 
         async fn read(&self, path: &Path) -> IoResult<Vec<u8>> {
+            self.read_calls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             self.bytes_at(path).ok_or_else(not_found)
         }
 
@@ -288,6 +335,27 @@ pub mod test_io {
                 .lock()
                 .expect("memory io lock")
                 .insert(path.to_path_buf(), bytes.to_vec());
+            Ok(())
+        }
+
+        /// Create-or-extend, in one lock: the map entry appears empty and grows.
+        async fn append(&self, path: &Path, bytes: &[u8]) -> IoResult<()> {
+            self.files
+                .lock()
+                .expect("memory io lock")
+                .entry(path.to_path_buf())
+                .or_default()
+                .extend_from_slice(bytes);
+            Ok(())
+        }
+
+        /// `set_len` semantics: shorter cuts, longer zero-fills, absent is
+        /// `NotFound` rather than an implicit create.
+        async fn truncate(&self, path: &Path, len: u64) -> IoResult<()> {
+            let len = usize::try_from(len).map_err(|_| IoFailureKind::Other)?;
+            let mut files = self.files.lock().expect("memory io lock");
+            let bytes = files.get_mut(path).ok_or(IoFailureKind::NotFound)?;
+            bytes.resize(len, 0);
             Ok(())
         }
 
@@ -383,6 +451,68 @@ mod tests {
     /// in that case.
     fn io() -> Box<dyn VaultIo> {
         Box::new(StdVaultIo)
+    }
+
+    /// `append` creates the file when it is absent, extends it when it exists,
+    /// and leaves the existing bytes untouched. This is the shape the search
+    /// delta log's flush depends on: one record per flush, appended.
+    #[test]
+    fn append_creates_then_extends() {
+        let dir = ScopedTempDir::new("vault-io-append").unwrap();
+        let path = dir.path().join("vault.search.delta");
+        rt().block_on(async {
+            let io = io();
+            io.append(&path, b"MYS2-header").await.unwrap();
+            io.append(&path, b"+record-1").await.unwrap();
+            assert_eq!(io.read(&path).await.unwrap(), b"MYS2-header+record-1");
+        });
+    }
+
+    /// `truncate` follows the `set_len` contract both arms implement: shorter
+    /// cuts, longer zero-fills, absent is `NotFound` rather than an implicit
+    /// create. Cutting to the last complete record is what the log does before
+    /// its next append.
+    #[test]
+    fn truncate_cuts_zero_fills_and_refuses_an_absent_file() {
+        let dir = ScopedTempDir::new("vault-io-truncate").unwrap();
+        let path = dir.path().join("vault.search.delta");
+        let missing = dir.path().join("absent");
+        rt().block_on(async {
+            let io = io();
+            io.write(&path, b"0123456789", WriteOpts::default())
+                .await
+                .unwrap();
+            io.truncate(&path, 4).await.unwrap();
+            assert_eq!(io.read(&path).await.unwrap(), b"0123");
+            io.truncate(&path, 6).await.unwrap();
+            assert_eq!(io.read(&path).await.unwrap(), b"0123\0\0");
+            assert_eq!(
+                io.truncate(&missing, 0).await.unwrap_err(),
+                IoFailureKind::NotFound
+            );
+        });
+    }
+
+    /// The in-memory fake answers the same two contracts, because it is the
+    /// double every core test drives rather than a temp directory.
+    #[test]
+    fn memory_io_appends_and_truncates_identically() {
+        use super::test_io::MemoryVaultIo;
+        let path = std::path::PathBuf::from("/vault/vault.search.delta");
+        rt().block_on(async {
+            let io = MemoryVaultIo::new();
+            io.append(&path, b"head").await.unwrap();
+            io.append(&path, b"rec").await.unwrap();
+            assert_eq!(io.bytes_at(&path).unwrap(), b"headrec");
+            io.truncate(&path, 4).await.unwrap();
+            assert_eq!(io.bytes_at(&path).unwrap(), b"head");
+            assert_eq!(
+                io.truncate(&std::path::PathBuf::from("/vault/absent"), 0)
+                    .await
+                    .unwrap_err(),
+                IoFailureKind::NotFound
+            );
+        });
     }
 
     #[test]
