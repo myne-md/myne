@@ -1221,7 +1221,6 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
             data-testid="ai.scope-collapse"
             aria-expanded="true"
             aria-label={t("agent.scope.collapse")}
-            title={t("agent.scope.collapse")}
             style={SCOPE_TOGGLE}
             onClick={() => setScopeOpen(false)}
           >
@@ -1247,7 +1246,6 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
             data-testid="ai.scope-expand"
             aria-expanded="false"
             aria-label={t("agent.scope.expand")}
-            title={t("agent.scope.expand")}
             style={SCOPE_TOGGLE}
             onClick={() => setScopeOpen(true)}
           >
