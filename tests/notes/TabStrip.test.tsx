@@ -268,8 +268,12 @@ describe("<TabStrip> tab widths", () => {
     // jsdom keeps the inline value verbatim, which is the point of asserting it.
     expect(first!.style.minWidth).toBe("132px");
     expect(first!.style.flexShrink).toBe("0");
-    // The active tab is sized by its own label, not by the floor.
-    expect(active!.style.minWidth).toBe("max-content");
-    expect(active!.style.flexShrink).toBe("0");
+    // The active tab carries the SAME width rules as the resting one (owner,
+    // 2026-12-05): the width is a function of the title, never of the state, or a
+    // selected tab grows and drags every tab after it sideways.
+    expect(active!.style.width).toBe(first!.style.width);
+    expect(active!.style.minWidth).toBe(first!.style.minWidth);
+    expect(active!.style.flexShrink).toBe(first!.style.flexShrink);
+    expect(first!.style.width).toBe("max-content");
   });
 });

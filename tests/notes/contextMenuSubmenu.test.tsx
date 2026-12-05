@@ -357,3 +357,63 @@ describe("ContextMenu submenu", () => {
     expect(chevron?.getAttribute("aria-hidden")).toBe("true");
   });
 });
+
+// ── Placement ───────────────────────────────────────────────────────────────
+//
+// A submenu opens to the RIGHT of its parent. When that side of the viewport has
+// no room, the old clamp pushed it back over the parent: the child covered the
+// rows it was opened from and the parent's remaining rows could not be reached
+// (owner, 2026-12-05). It now flips to the parent's left instead, and only a menu
+// that fits on neither side is clamped.
+describe("ContextMenu submenu placement", () => {
+  /** jsdom reports a zero-sized box, so the menu is given a real width. */
+  function sizeMenus(width: number, height = 120): void {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width,
+      height,
+      top: 0,
+      left: 0,
+      right: width,
+      bottom: height,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("flips to the parent's LEFT when the right side has no room", () => {
+    sizeMenus(200);
+    // 900 + 200 overflows a 1024px viewport; the parent starts at 300.
+    render(
+      <ContextMenu
+        x={900}
+        y={0}
+        flipFrom={300}
+        onClose={vi.fn()}
+        items={[item({ id: "one" })]}
+      />,
+    );
+    const menu = screen.getByRole("menu");
+    expect(menu.style.left).toBe("98px");
+  });
+
+  it("clamps into the viewport only when neither side fits", () => {
+    sizeMenus(200);
+    // Flipping next to a parent at 100 would put the menu at -102.
+    render(
+      <ContextMenu
+        x={900}
+        y={0}
+        flipFrom={100}
+        onClose={vi.fn()}
+        items={[item({ id: "one" })]}
+      />,
+    );
+    const menu = screen.getByRole("menu");
+    expect(menu.style.left).toBe("820px");
+  });
+});

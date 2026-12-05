@@ -2218,7 +2218,7 @@ export const ROSTER = Object.freeze([
     ],
     manual: [
       {
-        see: "On a phone, open a note with a list property and a date property. Confirm tapping the date value raises a keyboard suited to the field rather than a plain alphabetic one, that a chip can be removed and a new item added by touch, and that the widget does not scroll out from under the keyboard while typing.",
+        see: "On a phone, open a note with a list property, a date property and at least one property you added yourself. Confirm tapping the date value raises a keyboard suited to the field rather than a plain alphabetic one; that a chip can be removed by touch; that a new item can be added by touch with the field's own Go key AND by tapping out of the field (the row has no separate add button any more, so both routes must work); that each writable row's remove control is visible without hovering and deletes that row's line; that the app-managed rows (folder, updated) show a value and no control; and that the widget does not scroll out from under the keyboard while typing.",
         whyNotAutomated: "No CI lane builds for iOS or Android; the property widget's touch behaviour and the IME/keyboard interaction with an inline input are device facts the mock-IPC Playwright tier cannot produce.",
         clients: ["ios", "android"],
         estimateMin: 6,
