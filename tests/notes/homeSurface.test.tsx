@@ -409,7 +409,7 @@ describe("in-place editing", () => {
     // Review finding (myne-md/myne#159): the refusal path reset the live list but
     // left the peer's arrival out, so the next edit merged against a stale base and
     // wrote the peer's cards away.
-    let reject!: (error: Error) => void;
+    let reject!: () => void;
     setHomeCards.mockImplementationOnce(
       () =>
         new Promise<undefined>((_resolve, fail) => {
