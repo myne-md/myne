@@ -235,9 +235,10 @@ pub async fn plain_file_open_dialog<R: Runtime>(app: AppHandle<R>) -> Result<(),
 
 /// Open the native Markdown picker and funnel the choice into the ingest.
 ///
-/// The one implementation behind both the `plain_file_open_dialog` command
-/// (the in-surface Open button) and the app menu's File → Open File… item. The
-/// gate is checked before the picker opens, so a device with the gate off gets
+/// The one implementation behind the `plain_file_open_dialog` command (the
+/// in-surface Open button), the macOS app menu's File → Open File… item and the
+/// Ctrl+O chord off macOS (`src/plain/openFileShortcut.ts`). The gate is
+/// checked before the picker opens, so a device with the gate off gets
 /// no dialog whose selection would then be dropped; cancelling is `Ok(())`.
 pub async fn open_dialog<R: Runtime>(app: AppHandle<R>) -> Result<(), PlainFileError> {
     tauri::async_runtime::spawn_blocking(move || {

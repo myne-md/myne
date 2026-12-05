@@ -637,7 +637,14 @@ pub fn run() {
             // gate-off device and on a cancelled picker, matching the OS
             // ingresses; the dialog command carries the typed refusal for the
             // in-app caller.
-            {
+            //
+            // macOS ONLY (myne-md/myne#165): off macOS `app.set_menu` hands this
+            // tree to GTK/Win32, which render an in-window bar above the webview
+            // (Linux has no global menu to move it to). The door there is the
+            // Ctrl+O chord in `src/plain/openFileShortcut.ts`. `cfg!`, not
+            // `#[cfg]`, so the block keeps compiling everywhere and only its
+            // execution is gated.
+            if cfg!(target_os = "macos") {
                 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
                 let menu = Menu::default(app.handle())?;
                 let open_item = MenuItem::with_id(

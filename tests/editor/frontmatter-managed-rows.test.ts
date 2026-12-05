@@ -346,9 +346,15 @@ describe("a managed row the app does NOT own stays editable", () => {
   it("keeps a non-canonical flag fixable", () => {
     // Value-strict: only the canonical unquoted `true` designates anything, so
     // these are the user's lines and the only place they can be repaired.
+    //
+    // The QUOTED one now DISPLAYS as `true`, without the quotes: the field shows
+    // the value's text rather than its on-disk bytes, because the write side
+    // quotes whatever YAML needs on commit and a field holding raw bytes plus
+    // quotes would be re-escaped on the next edit. The repair is what matters
+    // here and it still works: the row is an editable input either way.
     m = mount(["folder_index: yes", 'template: "true"']);
     expect(managedRows(m)).toEqual([]);
-    expect(editableValues(m)).toEqual(["yes", '"true"']);
+    expect(editableValues(m)).toEqual(["yes", "true"]);
   });
 
   it("keeps an unparseable date fixable", () => {

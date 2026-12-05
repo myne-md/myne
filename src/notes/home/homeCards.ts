@@ -53,6 +53,9 @@ export interface HomeCardSpec {
    * consent gate, not a preference.
    */
   requiresAi?: boolean;
+  /** Drawn WITHOUT a title row: the body says what the widget is, and dragging moves
+   *  to the corner grip the card reveals on hover (owner, 2026-12-05). */
+  headerless?: boolean;
   /** The options a freshly added card carries. */
   defaultOptions?: Readonly<Record<string, string>>;
 }
@@ -94,6 +97,8 @@ export const HOME_CARD_SPECS: readonly HomeCardSpec[] = [
     group: "capture",
     defaultSpan: 4,
     minSpan: 2,
+    // The composer IS the widget: a heading over it said the same fact twice.
+    headerless: true,
   },
   {
     kind: "quick-capture",
@@ -380,4 +385,61 @@ const BODY_FLOOR_PX: Readonly<Record<string, number>> = {
 /** The reserved height for a widget body, or 0 for a kind this build cannot draw. */
 export function bodyFloorOf(kind: string): number {
   return BODY_FLOOR_PX[kind] ?? 0;
+}
+
+/**
+ * The unit a card's HEIGHT is expressed in, in pixels: width was always a grid step
+ * and height was the widget's own content, which is why the board read as stacked
+ * blocks rather than as a grid (owner, 2026-12-05).
+ */
+export const HOME_ROW_UNIT = 64;
+
+/** The tallest a card may be dragged, in rows. */
+export const HOME_MAX_ROWS = 10;
+
+/** The shortest a card may be dragged, in rows: a header and one line of content. */
+export const HOME_MIN_ROWS = 2;
+
+/** Where each widget's height starts, and its own floor. A side table like
+ *  `BODY_FLOOR_PX`: height is a property of the drawing, not of the widget. */
+const ROWS_BY_KIND: Readonly<Record<string, { initial: number; floor: number }>> = {
+  "start-chat": { initial: 3, floor: 2 },
+  "quick-capture": { initial: 3, floor: 2 },
+  markdown: { initial: 2, floor: 2 },
+  templates: { initial: 2, floor: 2 },
+  "recent-notes": { initial: 3, floor: 2 },
+  favorites: { initial: 3, floor: 2 },
+  "saved-views": { initial: 2, floor: 2 },
+  folders: { initial: 2, floor: 2 },
+  graph: { initial: 4, floor: 3 },
+  "todays-tasks": { initial: 3, floor: 2 },
+  "calendar-agenda": { initial: 3, floor: 2 },
+  "files-preview": { initial: 4, floor: 2 },
+  "unused-files": { initial: 2, floor: 2 },
+  "writing-stats": { initial: 2, floor: 2 },
+  storage: { initial: 2, floor: 2 },
+  "sync-status": { initial: 2, floor: 2 },
+  "agent-prompt": { initial: 2, floor: 2 },
+};
+
+/**
+ * A card's height in rows: what the person dragged it to, or the widget's own
+ * starting height.
+ *
+ * The value lives in `options`, not in a new top-level member, ON PURPOSE: an older
+ * build keeps `options` opaque, so a height survives it, while a new member would be
+ * dropped by that build's next write.
+ */
+export function rowsOf(card: HomeCard): number {
+  const entry = ROWS_BY_KIND[homeCardSpec(card.kind)?.kind ?? card.kind];
+  const floor = Math.max(HOME_MIN_ROWS, entry?.floor ?? HOME_MIN_ROWS);
+  const raw = card.options?.rows;
+  const parsed = raw === undefined ? Number.NaN : Number.parseInt(raw, 10);
+  const rows = Number.isFinite(parsed) ? parsed : (entry?.initial ?? HOME_MIN_ROWS);
+  return Math.max(floor, Math.min(HOME_MAX_ROWS, rows));
+}
+
+/** The narrowest a card of this kind may be drawn, in rows. */
+export function minRowsOf(kind: string): number {
+  return Math.max(HOME_MIN_ROWS, ROWS_BY_KIND[homeCardSpec(kind)?.kind ?? kind]?.floor ?? HOME_MIN_ROWS);
 }
