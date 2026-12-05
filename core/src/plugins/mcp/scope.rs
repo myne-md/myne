@@ -148,8 +148,15 @@ impl ConnectionScope {
     /// never match a verb that exists, so it cannot widen anything, and refusing
     /// instead of ignoring would make an old grant unreadable to a newer build
     /// for no gain.
+    ///
+    /// A verb the user CANNOT switch off is refused no such disable, whatever the
+    /// stored set says (`tools::UNSWITCHABLE_VERBS`). The rule lives here rather than
+    /// in each reader because this is the one function the call path and the Settings
+    /// view both go through, and because a grant written before a verb became
+    /// unswitchable still carries the old switch: switching off the MCP helper's
+    /// version probe would refuse every other enabled verb on the connection.
     pub fn is_verb_disabled(&self, verb: &str) -> bool {
-        self.disabled_verbs.contains(verb)
+        super::tools::is_switchable(verb) && self.disabled_verbs.contains(verb)
     }
 
     /// Whether a folder, given in ANY casing and with or without a trailing

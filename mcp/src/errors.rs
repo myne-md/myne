@@ -116,10 +116,9 @@ fn tool_error(reason: &str, sentence: &str) -> Value {
     })
 }
 
-/// A refusal this process originated, with a static reason and sentence. Used
-/// for request-shape refusals (`unknown_tool`) and for a reply from the door
-/// that is not a result this server can forward.
-pub fn local_refusal(reason: &'static str, sentence: &'static str) -> Value {
+/// A refusal this process originated. The reason is static (a client branches on
+/// it); the sentence may be built, because a staleness refusal names two versions.
+pub fn local_refusal(reason: &'static str, sentence: &str) -> Value {
     tool_error(reason, sentence)
 }
 
