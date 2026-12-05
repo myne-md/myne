@@ -2351,6 +2351,14 @@
   flex: 0 0 auto;
 }
 
+/* A headerless card has no title row to grab, so its grip is raised by hover on the
+   CARD rather than on the 13px glyph: the corner controls work the same way, and a
+   handle nobody can find is a handle the card cannot be dragged by. */
+.myne-home__card[data-headerless="true"]:hover .myne-home__zone--lead,
+.myne-home__card[data-headerless="true"] .myne-home__zone--lead:focus-within {
+  opacity: 1;
+}
+
 /* The resize corner is the other corner, with its own zone. `nwse-resize` is the
    cursor every grid editor uses, because the pointer travels the way the edge
    does. */
