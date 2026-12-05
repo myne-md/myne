@@ -1533,6 +1533,7 @@
         "updated": "Updated"
       },
       "propertiesLabel": "Properties",
+      "removePropertyAriaLabel": "Remove the {{key}} property",
       "removeListItemAriaLabel": "Remove {{item}}",
       "titleAriaLabel": "Note title"
     },
@@ -1633,7 +1634,8 @@
       "title": {
         "repeat": "Repeat",
         "remind": "Reminder",
-        "due": "Due date"
+        "due": "Due date",
+        "priority": "Priority"
       },
       "invalidRemind": "Myne can't read this date, so it won't remind you."
     },
@@ -1845,7 +1847,9 @@
     "topBar": {
       "backToNotes": "Back to notes",
       "noteDetails": "Note details",
-      "noteActions": "Note actions"
+      "noteActions": "Note actions",
+      "save": "Save",
+      "saved": "Saved"
     },
     "noteContext": {
       "collapsePanel": "Collapse panel",
@@ -2497,7 +2501,7 @@
       "readOnlyHelper": "Custom themes are installed on your computer. Yours arrive here on their own after a sync."
     },
     "dailyNotes": {
-      "blankTemplate": "Blank (no template)",
+      "blankTemplate": "No template",
       "folderSearchEmpty": "No folders match.",
       "folderSearchPlaceholder": "Search folders…",
       "searchEmpty": "No templates match.",
@@ -2891,6 +2895,9 @@
         "grantFailed": "Could not save the approval. Nothing was changed.",
         "rootFolder": "Vault root",
         "requestsTitle": "Waiting for you",
+        "requestsReview": "Review the request",
+        "requestsQueue_one": "{{count}} more is queued behind it.",
+        "requestsQueue_other": "{{count}} more are queued behind it.",
         "requestLineWrite": "{{connection}} wants to write in {{folder}}.",
         "requestLineWriteTyped": "{{connection}} wants to write in {{folder}}: \"{{summary}}\"",
         "requestLineRead": "{{connection}} wants to read {{folder}}.",
@@ -3689,7 +3696,8 @@
     "folderPlaceholder": "Folder/",
     "propertyKeyPlaceholder": "property key",
     "addCondition": "+ Add condition",
-    "createView": "Create view"
+    "createView": "Create view",
+    "deleteConfirm": "Delete this view? Only the saved filter is removed."
   },
   "restoreBackup": {
     "title": "Not available on mobile yet",
@@ -4989,6 +4997,7 @@
       "keepConversationPinned": "Kept for this session",
       "providerRejected": "The provider would not accept this request, so the run stopped. Nothing was written. This is a fault in what Myne sent, not in your notes or your setup.",
       "unchecked": "The edit check could not be completed, so the agent is unavailable for now. Check that your model or provider is reachable, then try again.",
+      "noModel": "No model is chosen for {{provider}}, so there is nothing to send yet. Choose one in Settings › AI.",
       "unsupported": "This model cannot make precise edits reliably, so the agent is unavailable. Choose a larger model or a provider.",
       "unsupportedDetail": "It passed {{passes}} of {{attempts}} checks; {{required}} are needed.",
       "unsupportedProvisional": "That pass mark has not been measured across models yet, so it may be stricter or looser than it should be.",
@@ -5041,6 +5050,7 @@
       "excluded_one": "{{count}} note is excluded from AI and stays out.",
       "excluded_other": "{{count}} notes are excluded from AI and stay out.",
       "egressRemote": "These notes are sent to {{provider}}, which Myne does not run. They leave this device.",
+      "egressShort": "off-device to {{provider}}, which Myne does not run",
       "egressLocal": "These notes go to a program running on this computer. They do not leave the device.",
       "reasonLabel": "It says:",
       "approve": "Allow",
@@ -5051,7 +5061,9 @@
       "allTemplatesTitle": "Include every template?",
       "allTemplatesGrant_one": "The AI would be able to read and change {{count}} template.",
       "allTemplatesGrant_other": "The AI would be able to read and change {{count}} templates.",
-      "countsUnavailableTemplates": "The AI asked to also read templates. How many that adds could not be checked just now."
+      "countsUnavailableTemplates": "The AI asked to also read templates. How many that adds could not be checked just now.",
+      "expand": "Show what is sent and what stays out",
+      "collapse": "Hide the details"
     },
     "review": {
       "title": "Review changes",

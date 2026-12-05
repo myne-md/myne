@@ -585,13 +585,63 @@ const CSS = `
      be. A grid track's automatic minimum is min-content, so the value column
      floored at its input's intrinsic width and the whole grid at roughly 370px
      (wider than a phone's usable text column, myne-md/myne#630). */
-  grid-template-columns: 24px minmax(0, 160px) minmax(0, 1fr);
+  grid-template-columns: 24px minmax(0, 160px) minmax(0, 1fr) 20px;
   row-gap: 2px;
   column-gap: var(--space-2);
   align-items: center;
 }
 .cm-fm-properties-row {
   display: contents;
+}
+/* The row's x glyph: the fourth grid cell, hidden until the row is hovered or the
+   button itself is focused, and always visible on a coarse pointer where nothing
+   hovers. It deletes the row's own property line, so it is the one control in
+   this panel that removes bytes the user can only get back with undo - which is
+   why it is quiet rather than prominent, and why it is NOT rendered on a managed
+   row the app owns (those carry no control at all). */
+.cm-fm-properties-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-1, 3px);
+  color: var(--fg-3);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--duration-fast, 120ms) var(--ease-standard, ease);
+}
+/* :hover on the row, and the row is display: contents: it owns no box, but
+   hover state follows the DOM ancestor chain, so the pointer anywhere on the
+   row's cells reveals its x glyph and the pointer can then travel to the button
+   without the button vanishing on the way. Keying this on a cell instead would
+   hide the control exactly as the mouse leaves the text.
+
+   focus-visible is the keyboard's half, and it is stated separately because a
+   focused button inside an unfocused hover state must not be invisible. */
+.cm-fm-properties-row:hover .cm-fm-properties-remove,
+.cm-fm-properties-remove:focus-visible {
+  opacity: 1;
+}
+.cm-fm-properties-remove:hover {
+  color: var(--danger, #8a2a23);
+  background: var(--paper-2, #f3f1eb);
+}
+.cm-fm-properties-remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* POSITION IS LOAD-BEARING, same rule as the block above: after the base
+   opacity-0 rule, because a media query adds no specificity. */
+@media (pointer: coarse) {
+  .cm-fm-properties-remove {
+    opacity: 1;
+  }
 }
 .cm-fm-properties-icon {
   display: inline-flex;
@@ -600,19 +650,14 @@ const CSS = `
   align-items: center;
   justify-content: center;
   color: var(--fg-3);
-  font-size: 0.929em;
 }
-/* The type glyphs are a different SHAPE from the old uniform triple-bar, so
-   they need their own optical sizing rather than inheriting one tuned for it.
-   The date and checkbox marks in particular sit low and read small at the key
-   font size (myne-md/myne#777). */
-.cm-fm-properties-icon[data-property-type="date"],
-.cm-fm-properties-icon[data-property-type="checkbox"] {
-  font-size: 1.05em;
-}
-.cm-fm-properties-icon[data-property-type="number"] {
-  font-family: var(--font-mono);
-  font-size: 0.82em;
+/* The glyph is an SVG, so the optical sizing the text marks needed per type
+   (a 1.05em date, a mono-font number) is gone: the table draws every mark at the
+   same 24x24 geometry and the same 1.75 stroke, which is what makes one row look
+   like the next one (myne-md/myne#777 introduced the type glyphs, this replaces
+   their rendering). */
+.cm-fm-properties-icon svg {
+  display: block;
 }
 
 /* A date or number input is a NATIVE control, and the browser draws its own
@@ -796,12 +841,16 @@ const CSS = `
   border: 0;
   background: transparent;
   color: var(--fg-3);
-  font-family: var(--font-sans);
-  font-size: 1.1em;
   line-height: 1;
   cursor: pointer;
   padding: 0 2px;
   border-radius: var(--radius-1, 3px);
+}
+/* One removal language: the chip's x and the row's are the same Lucide glyph at
+   the same stroke, so a row of chips and the rows under it cannot look like two
+   different widgets. */
+.cm-fm-properties-tag-remove svg {
+  display: block;
 }
 .cm-fm-properties-tag-remove:hover {
   color: var(--danger, #8a2a23);
@@ -848,16 +897,27 @@ const CSS = `
    A container query adds no specificity, so with identical selectors source
    order decides, and this must come after every base rule it overrides. */
 @container (max-width: 420px) {
+  /* Three tracks, not two: the row's x needs a home that is reachable by a
+     thumb (the right edge) WITHOUT costing the row a second line. It sits in
+     column 3 of the key's own row, so the value still gets the full width of row
+     two and a phone's property list stays one line taller only where it was
+     already two lines. */
   .cm-fm-properties-list {
-    grid-template-columns: 24px minmax(0, 1fr);
+    grid-template-columns: 24px minmax(0, 1fr) 20px;
     row-gap: var(--space-1, 4px);
   }
-  /* The row is display: contents, so its three cells are grid items directly.
-     The key spans nothing new; the value moves under it, skipping the icon
-     column so it lines up with the key rather than with the icon. */
+  /* The row is display: contents, so its cells are grid items directly. Each one
+     is placed explicitly below, because with a fourth cell in play auto-placement
+     can no longer be trusted to put the value under the key rather than beside
+     it. */
+  .cm-fm-properties-icon {
+    grid-column: 1;
+    grid-row: 1;
+  }
   .cm-fm-properties-key,
   .cm-fm-properties-key-static {
     grid-column: 2;
+    grid-row: 1;
   }
   /* The read-only spans are cells of the same grid and must move with the
      inputs they stand in for; without them a managed row auto-places into the
@@ -865,8 +925,14 @@ const CSS = `
      note, because updated: is a read-only row (myne-md/myne#872). */
   .cm-fm-properties-value,
   .cm-fm-properties-value-static,
-  .cm-fm-properties-tags {
+  .cm-fm-properties-tags,
+  .cm-fm-properties-checkbox {
     grid-column: 2;
+    grid-row: 2;
+  }
+  .cm-fm-properties-remove {
+    grid-column: 3;
+    grid-row: 1;
   }
 }
 

@@ -366,3 +366,65 @@ function reTypes(value: string): boolean {
     return true;
   }
 }
+
+/**
+ * Delete one top-level key ENTIRELY: its own `<key>:` line and every indented
+ * line that carries its value.
+ *
+ * The Properties widget's row `×` (myne-md/myne#777's follow-up). It is
+ * addressed by the row's own LINE OFFSET rather than by the key, because a note
+ * can carry the same key twice and a key lookup would delete the first line
+ * whichever row the user pressed - the same reasoning `commitKey` and
+ * `commitValue` in the widget are addressed by position for (myne-md/myne#872).
+ *
+ * The indented continuation lines are the whole reason this is a dialect
+ * primitive rather than two offsets in the widget. `person:\n  name: x` is one
+ * property whose second line is not a property at all, and `tags:\n  - a\n  - b`
+ * is five-ish bytes of value; deleting the `<key>:` line alone would leave
+ * either an orphaned nested mapping (which YAML then attaches to whatever line
+ * happens to precede it) or a bare list at the top level (which does not parse).
+ * A blank line ends the value, because YAML does not continue a block through
+ * one.
+ *
+ * Refuses (null) when the offset is not the start of a top-level `key:` line in
+ * the frontmatter body - the widget re-checks its row against a fresh parse
+ * before calling, and a doc that moved underneath it must not delete a
+ * neighbour.
+ */
+export function planKeyLineRemove(
+  doc: string,
+  lineFrom: number,
+): SourceEdit | null {
+  const fm = locateFrontmatter(doc);
+  if (fm === null) return null;
+  if (lineFrom < fm.bodyStart || lineFrom >= fm.bodyEnd) return null;
+  // `lineFrom` must START the line, or the caller is pointing mid-line.
+  if (lineFrom > 0 && doc[lineFrom - 1] !== NEWLINE) return null;
+
+  const lineEndOf = (from: number): number => {
+    const nl = doc.indexOf(NEWLINE, from);
+    return nl === -1 || nl > fm.bodyEnd ? fm.bodyEnd : nl;
+  };
+
+  const firstLine = doc.substring(lineFrom, lineEndOf(lineFrom));
+  if (!/^[A-Za-z0-9_-]+[ \t]*:/.test(firstLine)) return null;
+
+  let end = lineEndOf(lineFrom);
+  let cursor = end + NEWLINE.length;
+  while (cursor < fm.bodyEnd) {
+    const lineEnd = lineEndOf(cursor);
+    const line = doc.substring(cursor, lineEnd);
+    // An indented, non-blank line belongs to this key's value.
+    if (!/^[ \t]/.test(line) || line.trim() === "") break;
+    end = lineEnd;
+    cursor = lineEnd + NEWLINE.length;
+  }
+
+  // Take the newline that ends the last removed line with it, so the block does
+  // not keep a blank line where the property was. A key line with no newline
+  // after it cannot happen inside a well-formed frontmatter body, but the
+  // clamp keeps the edit inside the document either way.
+  const to =
+    doc[end] === NEWLINE ? Math.min(end + NEWLINE.length, doc.length) : end;
+  return { from: lineFrom, to, insert: "" };
+}
