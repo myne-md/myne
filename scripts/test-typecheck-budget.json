@@ -1,7 +1,6 @@
 {
   "files": {
     "e2e/accent-color.e2e.ts": 1,
-    "e2e/drawing-notes.e2e.ts": 5,
     "e2e/wikilink-deep-links.e2e.ts": 1,
     "tests/backup/scheduleEngine.test.ts": 2,
     "tests/clip/buildClipNotice.test.ts": 1,
@@ -58,5 +57,5 @@
     "tests/stage/editor-mount-guard.test.tsx": 4,
     "tests/web/opfs-error-classification.test.ts": 1
   },
-  "total": 154
+  "total": 149
 }
