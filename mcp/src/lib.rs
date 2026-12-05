@@ -15,7 +15,8 @@
 //! implies, and answers discovery (`tools/list` and `server/discover`) from a
 //! compiled-in schema. A `tools/call` is forwarded to the app over the existing
 //! local door, and answered here only when there is no door to ask: the vault is
-//! locked, external access is off, or the app is not running. Each of those
+//! locked, external access is off, the app is not running, or the helper was built
+//! for another Myne release than the app behind the door (myne-md/myne#85). Each of those
 //! returns a structured tool error naming the state plus one actionable
 //! sentence, and the client's session survives all three.
 //!
@@ -79,3 +80,5 @@ mod surface_test;
 mod tools_test;
 #[cfg(test)]
 mod transport_test;
+#[cfg(test)]
+mod version_test;
