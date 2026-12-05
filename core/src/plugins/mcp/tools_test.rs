@@ -183,9 +183,25 @@ impl McpNoteSource for Source {
 
     /// The real adapter's rule, over the same helpers: a note the index has not
     /// seen is answered from its own bytes, and only a missing body is absence.
+    ///
+    /// One difference, and it is the fixture's: the seeded body carries no `folder:`
+    /// line in most tests, so a body-derived folder would be the vault ROOT while the
+    /// record names a real one. The app has one source for both (the note's own
+    /// frontmatter), so the fake takes the record's folder when the body names none.
     async fn derived_note(&self, note_id: &str) -> Result<Option<NoteFacts>, McpToolError> {
         match self.read_body(note_id).await {
-            Ok(body) => Ok(note_facts_from_body(&body)),
+            Ok(body) => {
+                let Some(mut facts) = note_facts_from_body(&body) else {
+                    return Ok(None);
+                };
+                if facts.folder.is_none() {
+                    facts.folder = self
+                        .records
+                        .get(note_id)
+                        .and_then(|record| record.folder.clone());
+                }
+                Ok(Some(facts))
+            }
             Err(McpToolError::UnknownNote { .. }) => Ok(None),
             Err(other) => Err(other),
         }
@@ -833,6 +849,15 @@ impl super::intent::McpNoteWriter for Writer {
         _body: &str,
     ) -> Result<String, McpToolError> {
         Ok("created".into())
+    }
+
+    async fn check_set_field(
+        &self,
+        _note: &str,
+        _view: &str,
+        _field: &str,
+    ) -> Result<(), McpToolError> {
+        Ok(())
     }
 
     async fn set_field(
