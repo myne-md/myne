@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Icon } from "../../../../components";
+import { Button, Icon, SQUARE_ICON_BUTTON } from "../../../../components";
 import { GraphSettingsSheet } from "../sheets/GraphSettingsSheet";
 import type { GraphModel } from "@myne/editor/host/notes/graphModel";
 import type { GraphTag } from "@myne/graph-overlay";
@@ -60,15 +60,18 @@ export function GraphTab({
               {t("editor.graphTab.linkedNotes", { count: linked })} · {t("editor.graphTab.links", { count: links })}
             </span>
           )}
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            full={false}
+            data-quiet="true"
             onClick={() => setSettingsOpen(true)}
             aria-label={t("notes.graph.settings.title")}
             data-testid="graph.settings"
-            style={{ width: 44, height: 44, display: "flex", alignItems: "center", justifyContent: "center", border: "none", background: "transparent", cursor: "pointer", padding: 0, flexShrink: 0 }}
+            style={SQUARE_ICON_BUTTON}
           >
             <Icon name="settings" size={20} color="var(--fg-2)" />
-          </button>
+          </Button>
         </span>
       </div>
       <WikiGraph model={model} onOpen={onOpen} tags={tags} members={members} />

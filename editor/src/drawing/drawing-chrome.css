@@ -205,7 +205,17 @@
 /* The lock / hand pair sits one toolbar-row lower than the island above it. */
 .drawing-canvas-chrome[data-mobile-chrome="true"] .mobile-misc-tools-container {
   /* The top line, above the undo/redo row, and INSIDE the canvas: it used to
-     hang half outside the viewport, so the lock button could not be tapped. */
-  top: calc(2.75rem - var(--editor-container-padding));
+     hang half outside the viewport, so the lock button could not be tapped.
+
+     One 44pt row, and nothing subtracted from it. This was
+     `calc(2.75rem - var(--editor-container-padding))`, and no sheet in the tree
+     declares that token: the declaration was invalid at computed-value time, so
+     `top` fell to `auto` and the row was never placed where the comment said.
+     The mobile host mounts the canvas flush — `EditorFlow`'s drawing pane is
+     `flex: 1` with no padding, and `DrawingCanvas`'s own wrapper sets width,
+     height and `minHeight` only — so the inset that expression was allowing for
+     is zero, and spelling the row as the 44pt step it is keeps the geometry the
+     author measured on device without naming a token that does not exist. */
+  top: 2.75rem;
   right: 0;
 }
