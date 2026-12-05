@@ -380,12 +380,18 @@ const CURATED_TWINS = [
   {
     a: "src/notes/prefsNonce.ts",
     b: "mobile/src/lib/prefsNonce.ts",
-    what: "is the same prefs-nonce mechanism, duplicated rather than shared",
+    what:
+      "is the same prefs-nonce re-export shim, one per client, over the one implementation in " +
+      "`@myne/client-core`",
     why:
-      "Byte-identical, and neither side is a shim: this is real code with two homes. " +
-      "It is the mechanism `check-prefs-nonce.mjs` exists to protect, duplicated across the trees " +
-      "the guard is meant to hold, which makes it the sharpest argument for why the curated half " +
-      "of the denominator is not optional.",
+      "Byte-identical shims since myne-md/myne#97, and they used to be more than that. " +
+      "The mechanism was real code with two homes, which is why this entry exists and why it " +
+      "stays: it was the sharpest argument for the curated half of the denominator, and " +
+      "re-inlining the module in ONE client is still the regression to catch. That would leave " +
+      "the pair byte-different, give that client its own counter and its own subscriber set, " +
+      "and no other check would see it. `tests/client-core/prefsNonceShims.test.ts` holds both " +
+      "shims to `client-core/src/prefsNonce.ts` by identity; this pair holds the two files to " +
+      "each other, which is the half a shim-vs-hand-copy split shows up in.",
   },
   {
     a: "src/notes/setNoteCover.ts",
@@ -948,10 +954,10 @@ const ROSTER = [
   {
     a: "src/notes/prefsNonce.ts",
     b: "mobile/src/lib/prefsNonce.ts",
-    verdict: "decision",
-    destination: "undecided",
+    verdict: "delegated",
+    destination: "@myne/client-core",
     reason:
-      "Byte-identical and neither side a shim: real code with two homes. It is the mechanism check-prefs-nonce.mjs exists to protect, duplicated across the two trees that guard is meant to hold, which is the sharpest argument in the record for why the curated half of the denominator is not optional.",
+      "One-line re-export shims into `@myne/client-core/prefsNonce` (myne-md/myne#97). The two files were byte-identical real code and only mobile called `withPrefsBatch`, so the desktop copy was real code with no desktop caller, held equal to its twin by a comment. It asks a question both clients answer and touches no host, which is that package's entry criterion, so the implementation moved there and both old paths became shims. The pair stays in the record because re-inlining one side is the regression it can still see: two homes means two counters and two subscriber sets, and `tests/client-core/prefsNonceShims.test.ts` asserts by identity that neither client holds its own.",
   },
   {
     a: "src/notes/sidebarState.tsx",

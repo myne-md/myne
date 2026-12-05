@@ -22,7 +22,7 @@
 //! can ride out through it (see `src-tauri/AGENTS.md` "Secret-handling logging
 //! discipline").
 //!
-//! [`Channel`] carries the two manifest URLs on `downloads.myne.md`. That is a
+//! [`Channel`] carries the manifest URLs on `downloads.myne.md`. That is a
 //! first-party origin address and not a protocol identifier, but the sentence
 //! above is worth being exact about rather than leaving a reader to trip over
 //! it: the module holds the URLs as data and performs no request with them.
@@ -33,8 +33,9 @@ pub mod prefs;
 
 /// The first-party origin every update manifest lives under.
 ///
-/// One value, so the per-channel path is the only thing a channel adds. Both
-/// manifests are signed with the same offline release key.
+/// One value, so the per-channel path is the only thing a channel adds. Every
+/// manifest is signed with the update key compiled into the build that reads
+/// it.
 pub const MANIFEST_ORIGIN: &str = "https://downloads.myne.md/releases/";
 
 /// A release line: the name it is spoken as, and the manifest it reads.
@@ -58,17 +59,20 @@ pub struct Channel {
 /// The channels this repository ships, in order.
 ///
 /// **The FIRST entry is what an unset `MYNE_UPDATE_CHANNEL` means**, and that
-/// position is the whole reason the list is ordered. Adding a third channel
-/// means adding a row here, a case to the publish procedure in the runbook, a
-/// label in the About panel and a file name to `manifestFilename` in
+/// position is the whole reason the list is ordered. Adding a channel means
+/// adding a row here, a case to the publish procedure in the runbook, a label
+/// in the About panel and a file name to `manifestFilename` in
 /// `scripts/emit-update-manifest.mjs`; `scripts/check-update-channel.mjs`
 /// compares this table against that emitter so a half-added channel fails the
 /// commit rather than shipping a client that fetches a file nobody writes.
 ///
-/// `decisions/clients/0651` names the pair; `decisions/clients/0701` is the
-/// rule that the beta document is never older than the stable one, which is why
-/// both are published for every release.
-const CHANNELS: [Channel; 2] = [
+/// `decisions/clients/0651` names the stable/beta pair and originally kept a
+/// CI-built nightly channel out of scope. `nightly` is that channel now: its
+/// manifest is written by the nightly publisher, not by the release procedure,
+/// and a nightly build never offers a beta release to a stable install.
+/// `decisions/clients/0701` is the rule that the beta document is never older
+/// than the stable one, which is why both are published for every release.
+const CHANNELS: [Channel; 3] = [
     Channel {
         name: "stable",
         manifest: "latest.json",
@@ -76,6 +80,10 @@ const CHANNELS: [Channel; 2] = [
     Channel {
         name: "beta",
         manifest: "latest-beta.json",
+    },
+    Channel {
+        name: "nightly",
+        manifest: "latest-nightly.json",
     },
 ];
 
@@ -122,7 +130,9 @@ const CHANNEL_INDEX: usize = match option_env!("MYNE_UPDATE_CHANNEL") {
             i += 1;
         }
         if found == usize::MAX {
-            panic!("MYNE_UPDATE_CHANNEL must be `stable` or `beta` (or unset for stable)");
+            panic!(
+                "MYNE_UPDATE_CHANNEL must be `stable`, `beta` or `nightly` (or unset for stable)"
+            );
         }
         found
     }
@@ -376,7 +386,7 @@ mod tests {
 
     #[test]
     fn every_channel_names_its_own_manifest_under_the_origin() {
-        // Both rows spelled out, so moving either file name fails here rather
+        // Every row spelled out, so moving either file name fails here rather
         // than at the first client that cannot find its manifest.
         // `scripts/check-update-channel.mjs` holds the same pairs against the
         // emitter that writes the files; this one holds them against
@@ -393,6 +403,12 @@ mod tests {
             CHANNELS[1].endpoint(),
             format!("{MANIFEST_ORIGIN}latest-beta.json")
         );
+        assert_eq!(CHANNELS[2].as_str(), "nightly");
+        assert_eq!(CHANNELS[2].manifest, "latest-nightly.json");
+        assert_eq!(
+            CHANNELS[2].endpoint(),
+            format!("{MANIFEST_ORIGIN}latest-nightly.json")
+        );
     }
 
     #[test]
@@ -402,7 +418,11 @@ mod tests {
         // channel's version.
         assert!(MANIFEST_ORIGIN.starts_with("https://"));
         assert_ne!(CHANNELS[0].manifest, CHANNELS[1].manifest);
+        assert_ne!(CHANNELS[0].manifest, CHANNELS[2].manifest);
+        assert_ne!(CHANNELS[1].manifest, CHANNELS[2].manifest);
         assert_ne!(CHANNELS[0].as_str(), CHANNELS[1].as_str());
+        assert_ne!(CHANNELS[0].as_str(), CHANNELS[2].as_str());
+        assert_ne!(CHANNELS[1].as_str(), CHANNELS[2].as_str());
     }
 
     #[test]
@@ -414,6 +434,7 @@ mod tests {
         // failing.
         let expected = match option_env!("MYNE_UPDATE_CHANNEL") {
             Some("beta") => CHANNELS[1],
+            Some("nightly") => CHANNELS[2],
             _ => CHANNELS[0],
         };
         assert_eq!(Channel::from_env(), expected);

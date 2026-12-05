@@ -3,6 +3,12 @@
     "beforeBuildCommand": "pnpm sidecar:stage && pnpm build"
   },
   "bundle": {
-    "createUpdaterArtifacts": false
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEExQUM5NTIzODVBRjZCRjYKUldUMmE2K0ZJNVdzb2N4RmNaU09KRmhaWnFHQi9OUmowTXo4YzBpR2lpUkxmSm9NMHBLV3hGeHAK",
+      "requireSignedVersion": true
+    }
   }
 }

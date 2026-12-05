@@ -15,6 +15,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactElement,
@@ -42,8 +43,10 @@ import { useSyncStatus } from "../../hooks/useSyncStatus";
 import { useLiveCalendarEvents } from "../../hooks/useLiveCalendarEvents";
 import { liveCache, useSelectedNoteOptional } from "../sidebarState";
 import { toggleTaskSwallowingRefusal } from "../toggleTask";
-import { displayTaskText } from "../taskDisplayText";
 import { useLiveVaultTasks, type VaultTask } from "../taskIndex";
+import { useLocalToday } from "../useLocalToday";
+import { dateTimeDisplay } from "../../lib/datetimeFormat";
+import { taskText, todaysTasks } from "./todaysTasks";
 import { useWorkspace } from "../workspaceContext";
 import { createNote } from "../createNote";
 import { recentNoteIds } from "../recentNotes";
@@ -117,7 +120,7 @@ function Row({
  */
 function TaskRow({ task }: { task: VaultTask }) {
   const ws = useWorkspace();
-  const text = task.lineIndex === null ? (task.noteTitle ?? "") : displayTaskText(task.rawLine);
+  const text = taskText(task);
   return (
     <div
       className="myne-home__row"
@@ -137,6 +140,7 @@ function TaskRow({ task }: { task: VaultTask }) {
     </div>
   );
 }
+
 
 /** One factual line: what the widget would show, or how little there is. */
 function Empty({ text }: { text: string }) {
@@ -684,7 +688,11 @@ function TodaysTasksBody({ card }: { card: HomeCard }) {
   void card;
   const { t } = useTranslation();
   const tasks = useLiveVaultTasks();
-  const open = tasks.filter((task) => !task.completed);
+  // The hook, not `todayLocal(new Date())`: the surface can stay open across midnight.
+  const today = useLocalToday(dateTimeDisplay().timeZone);
+  // The shared predicates, composed: due today plus already late (see
+  // `todaysTasks`), never a second reading of the task index.
+  const open = useMemo(() => todaysTasks(tasks, today), [tasks, today]);
   if (open.length === 0) return <Empty text={t("notes.home.cards.todaysTasksEmpty")} />;
   return (
     <>
