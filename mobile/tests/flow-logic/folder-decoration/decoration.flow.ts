@@ -131,13 +131,15 @@ test.describe("folder icon + color decoration", () => {
     await page.goto("/");
 
     // The folder row swaps its default glyph for the assigned "book" icon and
-    // trails a "clay" color dot.
+    // carries the "clay" label as its own wash (desktop paints the whole row,
+    // not a bullet beside the title).
     const folderRow = page.getByTestId("notes.folder-row");
     await expect(folderRow.getByTestId("notes.folder-glyph")).toHaveAttribute("data-icon-name", "book");
-    await expect(folderRow.locator('[data-color-slot="clay"]')).toBeVisible();
+    await expect(folderRow).toHaveAttribute("data-color-slot", "clay");
 
-    // The note row shows a leading "moss" dot (its folder must be open first).
+    // The note row carries its "moss" label the same way (its folder must be
+    // open first).
     await expandFolder(page, "Projects");
-    await expect(page.getByTestId("notes.row").locator('[data-color-slot="moss"]')).toBeVisible();
+    await expect(page.getByTestId("notes.row")).toHaveAttribute("data-color-slot", "moss");
   });
 });

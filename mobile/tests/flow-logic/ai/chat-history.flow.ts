@@ -30,6 +30,24 @@ const PAYLOADS: Record<string, string> = {
   }),
 };
 
+/** A conversation long enough to overflow the phone: 40 turns is ~4 screens. */
+const LONG_ROWS = [
+  { id: "a1", created_at: 100, title: "Older chat", updated_at: 100, version: 1 },
+  { id: "b2", created_at: 200, title: "Newer chat", updated_at: 300, version: 2 },
+];
+
+const LONG_PAYLOADS: Record<string, string> = {
+  a1: PAYLOADS.a1!,
+  b2: JSON.stringify({
+    turns: Array.from({ length: 40 }, (_, i) => ({
+      id: `t${i}`,
+      kind: "text",
+      role: i % 2 === 0 ? "user" : "assistant",
+      text: `turn ${i} of a conversation that is longer than the screen`,
+    })),
+  }),
+};
+
 async function openChatTab(page: Page) {
   await page.goto("/");
   await page.getByTestId("workspace.tab-chat").click();
@@ -77,6 +95,63 @@ test.describe("phone conversation history", () => {
     const turns = page.getByTestId("ai.history-turn");
     await expect(turns.nth(0)).toContainText("older question");
     await expect(turns.nth(1)).toContainText("older answer");
+  });
+
+  test("lands on the last message when a chat opens or is switched", async ({ page }) => {
+    // Owner, 2026-12-05: "ai chat en tepeden açılıyor, chat değiştirince mobilde
+    // burda son mesaja kaymış olmalı". A conversation is read at its newest turn,
+    // so opening one must not start at the oldest; asserted against the real
+    // scroller in a real browser, because jsdom has no layout and cannot tell the
+    // difference between scrolled and not.
+    await installMockIpc(page, {
+      prefs: { ai_enabled: true },
+      chats: { rows: LONG_ROWS, payloads: LONG_PAYLOADS },
+    });
+    await openChatTab(page);
+
+    const turns = page.getByTestId("ai.history-turn");
+    await expect(turns).toHaveCount(40);
+    // On mount the newest conversation is already open, at its newest turn.
+    await expect(turns.last()).toBeInViewport();
+    await expect(turns.first()).not.toBeInViewport();
+
+    // Switch to the short one and back: the switch lands at the bottom again.
+    await page.getByTestId("ai.sidebar-open").click();
+    await page.getByTestId("ai.conversation-row").nth(1).getByTestId("ai.conversation-open").click();
+    await expect(turns).toHaveCount(2);
+    await expect(turns.first()).toBeInViewport();
+
+    await page.getByTestId("ai.sidebar-open").click();
+    await page.getByTestId("ai.conversation-row").nth(0).getByTestId("ai.conversation-open").click();
+    await expect(turns).toHaveCount(40);
+    await expect(turns.last()).toBeInViewport();
+    await expect(turns.first()).not.toBeInViewport();
+  });
+
+  test("keeps the search field and the close control pinned while the roster scrolls", async ({ page }) => {
+    // Owner, 2026-12-05: "sidebarda search + close kısmı sticky olmalı mobilde".
+    // Both used to be the first children of the scroller, so a long roster took
+    // the search box AND the way out of the drawer off screen.
+    const rows = Array.from({ length: 40 }, (_, i) => ({
+      id: `r${i}`,
+      created_at: i,
+      title: `conversation ${i}`,
+      updated_at: i,
+      version: 1,
+    }));
+    await installMockIpc(page, { prefs: { ai_enabled: true }, chats: { rows, payloads: {} } });
+    await openChatTab(page);
+    await page.getByTestId("ai.sidebar-open").click();
+    await expect(page.getByTestId("ai.conversation-row")).toHaveCount(40);
+
+    await page.getByTestId("ai.history-body").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    // The list really moved (the first row left the viewport), and the two
+    // controls stayed where the thumb expects them.
+    await expect(page.getByTestId("ai.conversation-row").first()).not.toBeInViewport();
+    await expect(page.getByTestId("ai.history-search")).toBeInViewport();
+    await expect(page.getByTestId("ai.history-close")).toBeInViewport();
   });
 
   test("new chat clears the transcript", async ({ page }) => {

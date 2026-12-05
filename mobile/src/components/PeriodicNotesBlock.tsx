@@ -328,6 +328,9 @@ export function PeriodicNotesBlock({
           }
           style={{ ...TEMPLATE_ROW_STYLE, borderTop: "none" }}
         >
+          {/* "No template", not "Blank (no template)" (owner, 2026-12-04): the row
+              is the SETTING's off state, not a note in the vault, and the parenthetical
+              made it read as a template called "Blank". */}
           {t("settings.dailyNotes.blankTemplate")}
         </button>
         {templates.map((row) => (
