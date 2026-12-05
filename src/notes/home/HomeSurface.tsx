@@ -261,15 +261,16 @@ export function HomeSurface() {
           live.current = confirmed.current;
           // **Unless a peer's list arrived while this write was in flight.** That
           // list is the host's real answer, and the batch was refused, so nothing of
-          // ours survived it: adopting the peer's list (which the effect already put
-          // in `host`) is right, while keeping our pre-peer copy is how the next
-          // edit merged against a stale base and wrote the peer's cards away
-          // (review finding, myne-md/myne#159).
+          // ours survived it — but it arrives through `merge()`, which is the only
+          // path that skips a card this session removed and keeps one it restored
+          // with Undo. Adopting `host.current` raw resurrected a deletion and could
+          // drop a rescued card on the next write (review finding, myne-md/myne#159).
           if (peer.current) {
+            const adopted = merge();
             peer.current = false;
-            live.current = host.current;
-            confirmed.current = host.current;
-            sentFrom.current = host.current;
+            live.current = adopted;
+            confirmed.current = adopted;
+            sentFrom.current = adopted;
           }
           // A locked slot means the session ended before the write: the person is
           // on the lock screen, where a toast about a board they can no longer see
