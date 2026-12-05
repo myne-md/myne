@@ -86,6 +86,18 @@ function flowDelta(text: string): number {
   return delta;
 }
 
+/**
+ * Drop a leading YAML node property — an anchor (`&name`) or a tag (`!tag`) —
+ * so the value behind it can be inspected. Both are prefixes on the node rather
+ * than part of it, and `aliases: &x [` is an open flow collection whose closing
+ * bracket may sit at column zero.
+ */
+function stripNodePrefix(text: string): string {
+  let value = text;
+  while (/^[&!]\S*(\s|$)/.test(value)) value = value.replace(/^[&!]\S*(\s|$)/, "");
+  return value.trim();
+}
+
 function splitComment(value: string): { value: string; comment: string } {
   if (value.startsWith("#")) return { value: "", comment: value };
   if (value.startsWith('"') || value.startsWith("'")) return { value, comment: "" };
@@ -456,7 +468,17 @@ export function planKeyLineRemove(
   // COMMENT, which costs the file nothing, and the walk then treated every
   // following line as part of that property's value. A bracket that is not at
   // the head of the value is text, and text never continues a block.
-  const valueText = firstLine.slice(firstLine.indexOf(":") + 1).trim();
+  //
+  // The head is read through two narrowings, and both are load-bearing:
+  //   - the trailing comment is stripped, because a bracket inside `# see [draft`
+  //     is text and would otherwise open a collection the file never opened;
+  //   - an anchor (`&name`) or tag (`!tag`) in front of the value is skipped, so
+  //     `aliases: &x [` is still recognised as a flow collection. Missing that
+  //     leaves the column-zero `]` orphaned instead, which is the other half of
+  //     this same data-loss class.
+  const valueText = stripNodePrefix(
+    splitComment(firstLine.slice(firstLine.indexOf(":") + 1)).value.trim(),
+  );
   let depth = /^[[{]/.test(valueText) ? flowDelta(valueText) : 0;
   while (cursor < fm.bodyEnd) {
     const lineEnd = lineEndOf(cursor);
@@ -481,7 +503,12 @@ export function planKeyLineRemove(
       // Only an OPEN collection keeps counting. Once it closes, brackets in the
       // lines below belong to block scalars, sequence items and comments, and
       // none of them may extend this deletion.
-      if (depth > 0) depth = Math.max(0, depth + flowDelta(line));
+      if (depth > 0) {
+        // The comment goes before the brackets are counted, on EVERY line: a `[`
+        // in `  a, # note [` is text, and counting it kept the walk going past
+        // the real closing bracket and into the properties below.
+        depth = Math.max(0, depth + flowDelta(splitComment(line).value));
+      }
     }
     cursor = lineEnd + NEWLINE.length;
   }
