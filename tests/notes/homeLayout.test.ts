@@ -7,7 +7,12 @@
 
 import { describe, expect, it } from "vitest";
 import type { HomeCard } from "../../src/lib/prefs";
-import { normalizeHomeCards, resolveHomeCards } from "../../src/notes/home/homeCards";
+import {
+  HOME_MAX_ROWS,
+  normalizeHomeCards,
+  resolveHomeCards,
+  rowsOf,
+} from "../../src/notes/home/homeCards";
 import {
   addCard,
   insertCard,
@@ -15,6 +20,7 @@ import {
   moveCard,
   removeCard,
   resizeCard,
+  resizeCardRows,
   sameArrangement,
   setCardOptions,
 } from "../../src/notes/home/homeLayout";
@@ -165,5 +171,48 @@ describe("spanStepPx", () => {
 
   it("never returns zero for a card narrower than its step", () => {
     expect(spanStepPx(0, 12, 1, spanFor)).toBeGreaterThan(0);
+  });
+});
+
+describe("resizeCardRows", () => {
+  it("writes the height into the card's options, where an older build keeps it", () => {
+    // A new top-level member of the wire shape would be dropped by an older build's
+    // next save; `options` is opaque to the codec, so the height survives it.
+    const [grown] = resizeCardRows([card("a", "favorites")], "a", 5);
+    expect(grown?.options?.rows).toBe("5");
+    expect(rowsOf(grown!)).toBe(5);
+  });
+
+  it("clamps to the widget's own range", () => {
+    const [floor] = resizeCardRows([card("a", "graph")], "a", 1);
+    expect(rowsOf(floor!)).toBe(3);
+    const [ceiling] = resizeCardRows([card("a", "graph")], "a", 99);
+    expect(rowsOf(ceiling!)).toBe(HOME_MAX_ROWS);
+  });
+
+  it("keeps a widget's other options", () => {
+    const [marked] = resizeCardRows([card("a", "markdown", 2, { markdown: "hello" })], "a", 4);
+    expect(marked?.options).toEqual({ markdown: "hello", rows: "4" });
+  });
+
+  it("leaves a card whose height did not change untouched, so no write is queued", () => {
+    const before = card("a", "favorites", 1, { rows: "4" });
+    const [after] = resizeCardRows([before], "a", 4);
+    expect(after).toBe(before);
+  });
+});
+
+describe("rowsOf", () => {
+  it("falls back to the widget's own starting height", () => {
+    expect(rowsOf(card("a", "graph"))).toBe(4);
+    expect(rowsOf(card("a", "storage"))).toBe(2);
+  });
+
+  it("ignores a stored value this build cannot use", () => {
+    expect(rowsOf(card("a", "storage", 1, { rows: "banana" }))).toBe(2);
+  });
+
+  it("keeps an unknown kind drawable at the floor", () => {
+    expect(rowsOf(card("a", "kind-from-the-future"))).toBe(2);
   });
 });

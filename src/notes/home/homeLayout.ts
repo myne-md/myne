@@ -8,7 +8,7 @@
 // built from, which is also what makes them testable without a React tree.
 
 import type { HomeCard } from "../../lib/prefs";
-import { homeCardSpec, minSpanOf, newHomeCard } from "./homeCards";
+import { HOME_MAX_ROWS, homeCardSpec, minRowsOf, minSpanOf, newHomeCard, rowsOf } from "./homeCards";
 
 /** Move the card at `from` to `to`, keeping everything else in order. */
 export function moveCard(cards: readonly HomeCard[], from: number, to: number): HomeCard[] {
@@ -27,6 +27,19 @@ export function resizeCard(cards: readonly HomeCard[], id: string, span: number)
     const floor = minSpanOf(card.kind);
     const ceiling = 4;
     return { ...card, span: Math.max(floor, Math.min(ceiling, Math.round(span))) };
+  });
+}
+
+/** Set one card's HEIGHT in rows, clamped to the widget's own range. It lands in the
+ *  card's `options`, where an older build keeps it (see `rowsOf`). */
+export function resizeCardRows(cards: readonly HomeCard[], id: string, rows: number): HomeCard[] {
+  return cards.map((card) => {
+    if (card.id !== id) return card;
+    const floor = minRowsOf(card.kind);
+    const clamped = Math.max(floor, Math.min(HOME_MAX_ROWS, Math.round(rows)));
+    // The height it already has: no write, because a write is a sync.
+    if (rowsOf(card) === clamped && card.options?.rows !== undefined) return card;
+    return { ...card, options: { ...(card.options ?? {}), rows: String(clamped) } };
   });
 }
 
