@@ -284,6 +284,28 @@ describe("planKeyLineRemove", () => {
     );
   });
 
+  it("reads a quoted ` #` as text, not as a comment", () => {
+    // A one-line flow list whose item contains ` #` is ordinary YAML. Cutting
+    // the value at that `#` dropped the closing `]` from the count, so the walk
+    // never came back to zero and deleted every property below the row.
+    const inline = "---\ntitle: T\ntags: ['Meeting #2']\nkeep: one\n---\n\nx\n";
+    expect(removeAt(inline, at(inline, "tags:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+    const multi =
+      "---\ntitle: T\naliases: [\n  'Meeting #2',\n]\nkeep: one\n---\n\nx\n";
+    expect(removeAt(multi, at(multi, "aliases:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
+  it("ignores a bracket in a comment on the key line itself", () => {
+    const doc = "---\ntitle: T\naliases: [ # note [\n  a,\n]\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "aliases:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
   it("refuses an offset that does not start a top-level key line", () => {
     const doc = "---\ntitle: T\n  indented: x\n---\n\nx\n";
     // The indented line is a continuation, not a property of its own.
@@ -312,6 +334,9 @@ describe("planKeyLineRemove", () => {
       { body: ["title: T", "note: |", "  line one", "  line two"], key: "note" },
       { body: ["title: T", "tags:", "  - a", "", "  - b"], key: "tags" },
       { body: ["title: T", "description: hello # see [draft", "status: draft"], key: "description" },
+      { body: ["title: T", "tags: ['Meeting #2']", "keep: one"], key: "tags" },
+      { body: ["title: T", "aliases: [", "  'Meeting #2',", "]", "keep: one"], key: "aliases" },
+      { body: ["title: T", "aliases: [ # note [", "  a,", "]", "keep: one"], key: "aliases" },
       { body: ["title: T", "keep: one", "status: draft"], key: "status" },
     ];
     for (const { body, key } of cases) {
