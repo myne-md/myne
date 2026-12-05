@@ -102,6 +102,7 @@ export {
   readFrontmatterSequences,
   planSequenceItemInsert,
   planSequenceItemRemove,
+  planKeyLineRemove,
 } from "./frontmatterSequence";
 export type { SourceEdit } from "./frontmatterSequence";
 // Version-comparison core (MYND-334) — the one diff implementation behind the
