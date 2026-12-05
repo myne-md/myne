@@ -170,6 +170,8 @@ jobs:
           now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           build_number="$(node mobile/scripts/ios-build-number.mjs --at "$now")"
           cfbundle="$(node mobile/scripts/ios-build-number.mjs --cfbundle --at "$now")"
+          marketing="$(node scripts/nightly-version.mjs --marketing --at "$now")"
+          node scripts/nightly-version.mjs --stamp-mobile "$marketing"
           version="$(node -p "require('./mobile/src-tauri/tauri.conf.json').version")"
           echo "MYNE_IOS_BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
           echo "MYNE_IOS_CFBUNDLEVERSION=$cfbundle" >> "$GITHUB_ENV"

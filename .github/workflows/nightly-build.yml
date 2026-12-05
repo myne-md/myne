@@ -44,7 +44,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
-      base: ${{ steps.version.outputs.base }}
+      calver: ${{ steps.version.outputs.calver }}
       date: ${{ steps.version.outputs.date }}
       created_at: ${{ steps.version.outputs.created_at }}
     steps:
@@ -62,16 +62,16 @@ jobs:
           # manifest's URLs use the same timestamp, or the manifest points at a
           # directory that does not exist.
           created_at="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .created_at)"
-          base="$(node -p "require('./package.json').version")"
+          calver="$(node scripts/nightly-version.mjs --marketing --at "$created_at")"
           version="$(node scripts/nightly-version.mjs --at "$created_at" --sha "$GITHUB_SHA")"
           date="${created_at%%T*}"
           {
             echo "version=$version"
-            echo "base=$base"
+            echo "calver=$calver"
             echo "date=$date"
             echo "created_at=$created_at"
           } >> "$GITHUB_OUTPUT"
-          echo "nightly version: $version (date $date)"
+          echo "nightly version: $version (calendar $calver, date $date)"
 
   linux:
     needs: prepare
@@ -122,7 +122,7 @@ jobs:
       - name: Build the Arch nightly package
         if: matrix.arch
         run: |
-          VERSION="${{ needs.prepare.outputs.base }}"
+          VERSION="${{ needs.prepare.outputs.calver }}"
           # Absolute, because `find` with a relative root prints a relative path and
           # Docker reads a bare `target/...` as a named volume, not a host directory.
           DEB="$(find "$PWD/target/release/bundle/deb" -maxdepth 1 -name '*.deb' -print -quit)"
@@ -326,6 +326,7 @@ jobs:
           retention-days: 14
 
   android:
+    needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -348,6 +349,8 @@ jobs:
       - uses: ./.github/actions/nightly-toolchain
         with:
           shared-key: nightly-android
+      - name: Stamp the nightly mobile version
+        run: node scripts/nightly-version.mjs --stamp-mobile "${{ needs.prepare.outputs.version }}"
       - run: pnpm install --frozen-lockfile
       - name: Initialise the generated Android project
         env:
