@@ -184,6 +184,10 @@ const NO_ALTERNATIVE_NEEDED: Record<string, string> = {
   "src/notes/components/NoteList.tsx":
     "Two drags: note/folder move (palette `note.move` plus the context menu) " +
     "and Favorites reorder, which gained its Alt+Arrow path in this change.",
+  "src/notes/components/barItemDrag.ts":
+    "The bottom bar's reorder GESTURE. Its non-drag path is the Alt+Arrow " +
+    "contract on the same item wrapper in `screens/Editor.tsx`, beside where the " +
+    "order is written; this module owns the pointer tracking and nothing else.",
 };
 
 describe("every drag-operated surface has a non-drag path", () => {
