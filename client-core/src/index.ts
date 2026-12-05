@@ -61,12 +61,12 @@ export type {
  * The A6 auto-lock envelope: the three bounds and the clamp a client's own
  * WebView timer compares against.
  *
- * The one RUNTIME export here: everything above is `export type` and erases.
+ * A RUNTIME export: everything above is `export type` and erases.
  *
  * It is exported from the barrel rather than by subpath alone because this is
- * the package's front door and `auto-lock` is the one module with no name to
- * collide over. The types keep their subpaths for the reason at the top of this
- * file, four of them export a same-named `isIoError`.
+ * the package's front door and `auto-lock` is a module with no name to collide
+ * over. The types keep their subpaths for the reason at the top of this file,
+ * four of them export a same-named `isIoError`.
  *
  * That also gives this file production importers, which it needs:
  * `scripts/check-unwired.mjs` watches `client-core/src` and a test-only importer
@@ -79,3 +79,22 @@ export {
   MIN_AUTO_LOCK_SECS,
   effectiveAutoLockSecs,
 } from "./auto-lock";
+
+/**
+ * The vault-prefs "changed" nonce: one subscriber set and one monotonic counter,
+ * shared by desktop and mobile (myne-md/myne#97).
+ *
+ * The second RUNTIME export here, and exported from the barrel for the same
+ * reason as `auto-lock`: no name in it collides, so the front door is the right
+ * one. Both clients still import `@myne/client-core/prefsNonce` through their own
+ * shim, because a client that has to reach the barrel to find it is a client
+ * whose subpath the `exports` map has stopped answering.
+ */
+export {
+  __resetPrefsNonceForTest,
+  bumpPrefsNonce,
+  getPrefsNonce,
+  subscribePrefsNonce,
+  usePrefsNonce,
+  withPrefsBatch,
+} from "./prefsNonce";

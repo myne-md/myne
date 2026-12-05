@@ -45,13 +45,32 @@ export function insertionLineStyle(edge: "above" | "below"): CSSProperties {
 }
 
 /**
+ * Which half of `el` a pointer at `clientX` is over, along the X axis: the
+ * insertion edge for a left/right reorder (the bottom-bar item drag, MYND
+ * bottom-bar customization).
+ *
+ * Takes the element rather than a drag event, because the bottom bar's reorder is
+ * a POINTER drag: the platform drag never started from a bar item inside the
+ * desktop webview, so the handler has a `pointermove` and an element from
+ * `elementFromPoint`, not a `DragEvent`.
+ */
+export function edgeAtX(el: HTMLElement, clientX: number): "before" | "after" {
+  const rect = el.getBoundingClientRect();
+  // **Inline direction, not physical left.** The app ships `<html dir="rtl">` for
+  // Arabic, Farsi and Urdu, and a flex row runs the other way there: array-before is
+  // the RIGHT half, so a physical test inserted on the opposite side of the item the
+  // pointer was over and drew the caret there (review finding, myne-md/myne#159).
+  const rtl = getComputedStyle(el).direction === "rtl";
+  const leftHalf = clientX < rect.left + rect.width / 2;
+  return leftHalf === !rtl ? "before" : "after";
+}
+
+/**
  * Horizontal sibling of {@link dragEdge}: which half of the hovered item the
- * cursor is over along the X axis — the insertion edge for a left/right reorder
- * (the bottom-bar item drag, MYND bottom-bar customization).
+ * cursor is over along the X axis, for a caller holding a `DragEvent`.
  */
 export function dragEdgeX(e: DragEvent<HTMLElement>): "before" | "after" {
-  const rect = e.currentTarget.getBoundingClientRect();
-  return e.clientX < rect.left + rect.width / 2 ? "before" : "after";
+  return edgeAtX(e.currentTarget, e.clientX);
 }
 
 /**
@@ -64,8 +83,11 @@ export function insertionLineStyleX(edge: "before" | "after"): CSSProperties {
     position: "absolute",
     top: 4,
     bottom: 4,
-    left: edge === "before" ? -7 : undefined,
-    right: edge === "after" ? -7 : undefined,
+    // LOGICAL edges: `edgeAtX` answers in reading order, and these two resolve
+    // against the item's own `direction`, so the caret lands on the side the drop
+    // will land on in both writing directions.
+    insetInlineStart: edge === "before" ? -7 : undefined,
+    insetInlineEnd: edge === "after" ? -7 : undefined,
     width: 2,
     background: "var(--accent)",
     borderRadius: 1,
