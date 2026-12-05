@@ -91,14 +91,14 @@ export const HOME_STORIES: StoryDescriptor[] = [
     state: "arranged",
     fixture: prefsFixture([
       { id: "start-chat", kind: "start-chat", span: 4 },
-      { id: "recent-notes", kind: "recent-notes", span: 2 },
+      { id: "recent-notes", kind: "recent-notes", span: 2, options: { rows: "5" } },
       { id: "todays-tasks", kind: "todays-tasks", span: 2 },
       { id: "quick-capture", kind: "quick-capture", span: 1 },
       { id: "files-preview", kind: "files-preview", span: 3 },
     ]),
     description:
-      "A bento arrangement: a full-width chat bar, a half-width pair, a quarter and a three-quarter card, packed with dense flow so no column is left with a hole.",
-    tags: ["home", "surface", "bento", "arranged", "span"],
+      "A bento arrangement on stored order: a full-width chat bar, a half-width pair where one card was dragged taller, a quarter and a three-quarter card.",
+    tags: ["home", "surface", "bento", "arranged", "span", "rows"],
     render: () => <Home />,
   },
   {
