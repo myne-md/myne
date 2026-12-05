@@ -218,6 +218,32 @@ describe("planKeyLineRemove", () => {
     );
   });
 
+  it("takes a MULTI-LINE flow sequence, closing bracket included", () => {
+    // `aliases: [` then items then a column-zero `]` is valid YAML, and the
+    // widget renders it as a removable row. Deleting only the key and the items
+    // left the bracket behind, which made the whole frontmatter unparseable.
+    const doc = "---\ntitle: T\naliases: [\n  a,\n  b,\n]\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "aliases:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
+  it("takes a multi-line flow mapping", () => {
+    const doc = "---\ntitle: T\nperson: {\n  name: ada,\n}\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "person:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
+  it("does not let a bracket inside a QUOTED value swallow the next property", () => {
+    // The flow counter skips quoted spans, so this value opens nothing and the
+    // walk stops at the next key line.
+    const doc = '---\ntitle: "a [note"\nkeep: one\n---\n\nx\n';
+    expect(removeAt(doc, at(doc, "title:"))).toBe(
+      "---\nkeep: one\n---\n\nx\n",
+    );
+  });
+
   it("refuses an offset that does not start a top-level key line", () => {
     const doc = "---\ntitle: T\n  indented: x\n---\n\nx\n";
     // The indented line is a continuation, not a property of its own.

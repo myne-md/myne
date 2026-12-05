@@ -61,15 +61,32 @@ function keyLineRe(key: string): RegExp {
  * Split a trailing ` # comment` off a YAML value portion. A quoted value is
  * returned whole (a `#` inside quotes is data, not a comment).
  *
- * Exported because the Properties widget's value commit needs the same answer
- * from the outside: the field shows a row's value WITH its comment, and writing
- * the edited text back through the YAML quoter without splitting first turns the
- * comment into data (`status: draft # owner` edited to `published` becomes
- * `status: "published # owner"`, a property whose value is the whole string and
- * whose comment is gone). One splitter, so the writer and the reader cannot
- * disagree about where a value ends.
+ * The sequence planners below are its only consumers, on purpose: the Properties
+ * widget's value commit must NOT split, because the same rule applied to a typed
+ * title (`Meeting #2 notes`) silently truncates it.
  */
-export function splitComment(value: string): { value: string; comment: string } {
+/**
+ * How much a line opens (`[`, `{`) or closes (`]`, `}`) a flow collection, with
+ * quoted spans skipped so a bracket inside a string is not counted.
+ */
+function flowDelta(text: string): number {
+  let delta = 0;
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (quote !== null) {
+      if (ch === "\\") i += 1;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "[" || ch === "{") delta += 1;
+    else if (ch === "]" || ch === "}") delta -= 1;
+  }
+  return delta;
+}
+
+function splitComment(value: string): { value: string; comment: string } {
   if (value.startsWith("#")) return { value: "", comment: value };
   if (value.startsWith('"') || value.startsWith("'")) return { value, comment: "" };
   const m = /^(.*?)([ \t]+#.*)$/.exec(value);
@@ -421,6 +438,18 @@ export function planKeyLineRemove(
 
   let end = lineEndOf(lineFrom);
   let cursor = end + NEWLINE.length;
+  // Unbalanced `[` / `{` on the key line means the value continues on later
+  // lines, and its closing bracket can sit at column zero:
+  //
+  //   aliases: [
+  //     a,
+  //   ]
+  //
+  // Without this the walk stopped at the `]`, deleted the key and the items and
+  // left the bracket behind: unparseable frontmatter, and the panel lost every
+  // row on the note. Quoted spans are skipped, so a value that merely contains a
+  // bracket (`title: "a [note"`) cannot swallow the properties below it.
+  let depth = flowDelta(firstLine);
   while (cursor < fm.bodyEnd) {
     const lineEnd = lineEndOf(cursor);
     const line = doc.substring(cursor, lineEnd);
@@ -428,18 +457,21 @@ export function planKeyLineRemove(
     // A property's value runs to the NEXT top-level key line, and that is the
     // only thing that ends it. An indented continuation, an INDENTATIONLESS
     // block sequence (`tags:` followed by a column-zero `- a`, which YAML reads
-    // as that key's list) and a blank line between items all belong to it.
-    //
-    // Stopping at the first indented-and-non-blank line, which this did first,
-    // deleted `tags:` and left `- a` behind: a top-level sequence with no key,
-    // which does not parse, so the panel lost every row on the note.
+    // as that key's list), a blank line between items and any line still inside
+    // an open flow collection all belong to it.
     const continues =
-      blank || /^[ \t]/.test(line) || /^[ \t]*-([ \t]|$)/.test(line);
+      blank ||
+      depth > 0 ||
+      /^[ \t]/.test(line) ||
+      /^[ \t]*-([ \t]|$)/.test(line);
     if (!continues) break;
     // A blank line is only part of the value when something follows it; a run of
     // blank lines after the last item is the user's spacing, and eating it would
     // move the next property up.
-    if (!blank) end = lineEnd;
+    if (!blank) {
+      end = lineEnd;
+      depth += flowDelta(line);
+    }
     cursor = lineEnd + NEWLINE.length;
   }
 

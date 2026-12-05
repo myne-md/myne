@@ -81,7 +81,6 @@ import {
   planKeyLineRemove,
   planSequenceItemInsert,
   planSequenceItemRemove,
-  splitComment,
 } from "@myne/dialect/frontmatterSequence";
 import { cachedLocateFrontmatter } from "../frontmatter-cache";
 import {
@@ -146,34 +145,29 @@ function displayYamlScalar(raw: string): string {
 }
 
 /**
- * Encode a committed field value as the bytes that follow `key: `.
+ * Encode a committed field text as the bytes that follow `key: `.
  *
- * Two jobs, and both are load-bearing.
- *
- * The value is quoted through the SAME quoter the surgery module uses for a
+ * The text is quoted through the SAME quoter the surgery module uses for a
  * managed field, and never written raw (myne-md/myne#777's follow-up). Raw was
  * reachable from an ordinary note and lost data: `Personal: x` produced a
  * frontmatter body that does not parse at all, `#a` read back as `null`, and
  * `a #b` was truncated to `a`. The quoter fires only when YAML needs it, so a
- * hand-typed `true`, `123` or `2026-01-02` still lands as the type it reads as.
- * Quoting everything would freeze every property as a string, because the type
- * authority derives a property's type from its bytes.
+ * hand-typed `true`, `123` or `2026-01-02` still lands as the type it reads as;
+ * quoting everything unconditionally would freeze every property as a string,
+ * because the type authority derives a property's type from its bytes.
  *
- * A TRAILING ` # comment` is split off first and re-appended verbatim, because
- * the value portion the widget renders includes it: `status: draft # owner`
- * shows `draft # owner` in the field, and quoting that whole text would turn the
- * comment into data (`status: "draft # owner"`), quietly changing the property's
- * value. A text that is NOTHING BUT a comment (`#rust`, a tag-shaped value) is
- * not split: the user typed a value, and `"" #rust` would be an empty property.
+ * What this deliberately does NOT do is treat a trailing ` # mention` as a YAML
+ * comment. The row's value portion includes it, so the tempting fix is to split
+ * the comment off, quote the value and re-append the comment. Two review rounds
+ * proved it wrong: a TITLE is user text, `Meeting #2 notes` is an ordinary
+ * title, and a splitter cannot tell it from `draft # owner` - so the first
+ * version persisted a typed title as `title: Meeting #2 notes`, where YAML reads
+ * the title back as `Meeting`, and the note silently lost its name. Splitting on
+ * the way in cannot be made safe, and NOT splitting only re-interprets text the
+ * user just edited themselves, visibly and undoably. So the text is the value.
  */
 function formatYamlValue(raw: string): string {
-  const { value, comment } = splitComment(raw);
-  if (value.trim() === "") return formatYamlScalar(raw.trim());
-  const scalar = formatYamlScalar(value.trim());
-  if (comment === "") return scalar;
-  // `splitComment` keeps the whitespace that preceded the `#`; a comment it
-  // returned with none (the whole-value case it declines above) gets one space.
-  return /^[ \t]/.test(comment) ? `${scalar}${comment}` : `${scalar} ${comment}`;
+  return formatYamlScalar(raw.trim());
 }
 
 /** Testid for a read-only row the app owns (myne-md/myne#872). */
