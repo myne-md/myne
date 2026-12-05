@@ -14,11 +14,12 @@
 //! `tauri-plugin-share-intent`, `tauri-plugin-ime-inset`); the Activity has to
 //! come from Tauri's plugin host.
 //!
-//! **Surface.** No WebView-facing command: the Kotlin `render` `@Command` is
-//! called by THIS crate from [`PdfExport::render`], the same shape
-//! `tauri-plugin-save-file` uses for its picker. So there is no permission file
-//! and no capability entry, and the WebView cannot ask the OS to write a file
-//! into a path the app has not already containment-checked.
+//! **Surface.** No WebView-facing command: the Kotlin `render` and `cancel`
+//! `@Command`s are called by THIS crate from [`PdfExport::render`] and
+//! [`PdfExport::cancel`], the same shape `tauri-plugin-save-file` uses for its
+//! picker. So there is no permission file and no capability entry, and the
+//! WebView cannot ask the OS to write a file into a path the app has not already
+//! containment-checked.
 //!
 //! **Threading, the part that is easy to get wrong in the other direction.** The
 //! Kotlin half needs the UI thread (a `WebView` is `@UiThread`-only) and answers
@@ -29,6 +30,9 @@
 //! (`pdf_export::present`) runs it in a background task. This is the opposite
 //! contract from the iOS arm, which must be called ON the main thread; that is
 //! why the dispatch lives in `pdf_export::present` rather than in the listeners.
+//! [`PdfExport::cancel`] carries the same contract for the same reason: it is the
+//! lock-teardown leg, and a caller that waited for it on the main thread would
+//! deadlock the loop that has to deliver the answer.
 //!
 //! On every non-Android target [`init`] registers a no-op plugin, and
 //! [`PdfExport`] does not exist, so `pdf_export.rs`'s Android arm is the only
@@ -93,6 +97,19 @@ pub struct RenderOutcome {
     pub error: Option<String>,
 }
 
+/// `run_mobile_plugin("cancel", ())`'s answer. One field: whether a render was
+/// in flight and has now been torn down. A lock with no export running answers
+/// `false`, which is the ordinary case and not a fault.
+///
+/// Compiled on non-Android targets for `test` alone, for the same reason
+/// [`RenderOutcome`] is: the key the Kotlin writes and this reads is the half a
+/// Linux host can hold.
+#[cfg(any(target_os = "android", test))]
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct CancelOutcome {
+    pub cancelled: bool,
+}
+
 /// Managed handle to the Kotlin plugin, registered on Android so
 /// `pdf_export::present` can reach it via `app.try_state::<PdfExport<R>>()`.
 #[cfg(target_os = "android")]
@@ -122,6 +139,30 @@ impl<R: Runtime> PdfExport<R> {
         let args = RenderArgs { title, html, path };
         self.0
             .run_mobile_plugin_async::<RenderOutcome>("render", args)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    /// Tear down the active render, if there is one, resolving once its WebView
+    /// is gone.
+    ///
+    /// **The lock path, not the error path.** The note's HTML is decrypted
+    /// plaintext in a second WebView, so it may not outlive the unlocked slot
+    /// (threat-model §5 A6). Desktop's twin is
+    /// `src-tauri/src/plugins/pdf_export/mod.rs::teardown_on_lock`, which destroys
+    /// the hidden window at every lock site; on this client the caller is
+    /// `pdf_export::teardown_on_lock`. A render can run for twenty seconds, so a
+    /// lock during one is reachable rather than theoretical.
+    ///
+    /// Safe when nothing is rendering: the Kotlin resolves `cancelled: false` and
+    /// does nothing. A render that IS in flight is answered as failed with the
+    /// `cancelled` token, which is why no save picker follows a lock.
+    ///
+    /// **Does not block the calling thread's runtime**, same contract as
+    /// [`PdfExport::render`] and for the same reason.
+    pub async fn cancel(&self) -> Result<CancelOutcome, String> {
+        self.0
+            .run_mobile_plugin_async::<CancelOutcome>("cancel", ())
             .await
             .map_err(|e| e.to_string())
     }
@@ -209,6 +250,62 @@ mod tests {
                 "the Kotlin `outcome(…)` no longer resolves `{key}`"
             );
         }
+    }
+
+    /// The cancel leg of the same contract: the key the Kotlin's `cancelledOutcome`
+    /// writes, and the command a lock arrives at. A rename here is a teardown that
+    /// answers `Err` and leaves the WebView standing, which is why it is pinned on
+    /// a host that builds neither side.
+    #[test]
+    fn the_cancel_outcome_reads_the_key_the_kotlin_plugin_writes() {
+        let busy = serde_json::json!({ "cancelled": true }).to_string();
+        assert!(
+            serde_json::from_str::<CancelOutcome>(&busy)
+                .unwrap()
+                .cancelled
+        );
+        let idle = serde_json::json!({ "cancelled": false }).to_string();
+        assert!(
+            !serde_json::from_str::<CancelOutcome>(&idle)
+                .unwrap()
+                .cancelled
+        );
+
+        assert!(
+            KOTLIN.contains("result.put(\"cancelled\", cancelled)"),
+            "the Kotlin `cancelledOutcome(…)` no longer resolves `cancelled`"
+        );
+        assert!(
+            KOTLIN.contains("fun cancel(invoke: Invoke)"),
+            "`PdfExport::cancel` calls the Kotlin `cancel` @Command by name"
+        );
+    }
+
+    /// The renderer's WebView is torn down on the two paths that can happen
+    /// without a finished write: the timeout and the lock. Asserted as a TEXT
+    /// property because there is no Android target here to run either; what it can
+    /// catch is this shape being deleted, i.e. the lock leg resolving without
+    /// destroying anything.
+    #[test]
+    fn the_lock_teardown_settles_the_render_as_cancelled() {
+        assert!(
+            KOTLIN.contains("const val CANCELLED = \"cancelled\""),
+            "the cancelled token is the closed set's, not a literal at the call site"
+        );
+        let cancel_body = KOTLIN
+            .split("fun cancel() {")
+            .nth(1)
+            .expect("the RenderJob cancel leg is gone: a lock would leave the WebView up");
+        assert!(
+            cancel_body.contains("error = CANCELLED"),
+            "the lock leg must answer the pending invoke as failed, or a lock ends in a save \
+             picker offering the note it just locked"
+        );
+        assert!(
+            cancel_body.contains("settle("),
+            "`settle` is what destroys the WebView, closes the descriptor and deletes the \
+             partial file; the lock leg must not grow a release path of its own"
+        );
     }
 
     /// The Kotlin lives at the path `android/`'s gradle module compiles

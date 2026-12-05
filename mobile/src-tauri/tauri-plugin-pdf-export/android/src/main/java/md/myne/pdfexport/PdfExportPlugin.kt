@@ -56,9 +56,23 @@
 // images are not expected to resolve in the PDF. Text, headings, lists, tables
 // and code blocks do. That is part of what row 8.11 has to observe.
 //
+// TEARDOWN, the debt a second WebView owes (threat-model §5 A6). The note HTML is
+// decrypted plaintext and this instance is a copy of it nothing else can reach,
+// so it may not outlive the unlocked slot. Desktop records the same surface
+// CLASS rather than this instance: its hidden `pdf-export` window is destroyed at
+// every lock site (DESKTOP's `src-tauri/src/plugins/pdf_export/mod.rs::
+// teardown_on_lock`). The matching half here is `cancel`, called by this client's
+// `src-tauri/src/pdf_export.rs::teardown_on_lock` from the mobile lock hook. The
+// window it closes is real: one render may run for TIMEOUT_MS, and a user can
+// lock or pocket the phone in the middle of it. `cancel` takes the same release
+// path the timeout takes — the pending invoke is answered as failed with the
+// `cancelled` token (so no picker follows), the adapter's `CancellationSignal` is
+// cancelled, the WebView is destroyed, the descriptor closed and the partial file
+// deleted.
+//
 // Loaded reflectively by the Tauri PluginManager (consumer-rules.pro keeps it
-// through R8) and reachable ONLY from the Rust backend: `render` is called via
-// `run_mobile_plugin` from `src-tauri/src/pdf_export.rs`. There is no
+// through R8) and reachable ONLY from the Rust backend: `render` and `cancel` are
+// called via `run_mobile_plugin` from `src-tauri/src/pdf_export.rs`. There is no
 // WebView-facing command and no ACL surface.
 
 package md.myne.pdfexport
@@ -122,6 +136,32 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    // Lock-teardown leg (the header's TEARDOWN note). Never called by the WebView,
+    // and safe when no render is active — which is the ordinary case, because a
+    // lock usually happens with no export in flight.
+    @Command
+    fun cancel(invoke: Invoke) {
+        activity.runOnUiThread {
+            val job = active
+            if (job == null) {
+                invoke.resolve(cancelledOutcome(cancelled = false))
+                return@runOnUiThread
+            }
+            job.cancel()
+            invoke.resolve(cancelledOutcome(cancelled = true))
+        }
+    }
+
+    // Whether this call found a render to tear down. `false` is not a failure: it
+    // is the answer for a lock with nothing rendering, and the Rust side logs it
+    // as such. One key and no error string, because there is nothing to report
+    // beyond that.
+    private fun cancelledOutcome(cancelled: Boolean): JSObject {
+        val result = JSObject()
+        result.put("cancelled", cancelled)
+        return result
+    }
+
     // The plugin answers with three keys, and nothing else: `rendered` decides
     // whether the Rust side goes on to present the save picker, `pages` is
     // diagnostic (zero pages is a failure even when the call reported success),
@@ -153,6 +193,10 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
 
         private val mainHandler = Handler(Looper.getMainLooper())
         private var webView: WebView? = null
+
+        // Held so the lock teardown can abort a write that is already on the
+        // printing thread (see `cancel` below). Null until `printDocument` starts one.
+        private var cancellation: CancellationSignal? = null
         private var destination: ParcelFileDescriptor? = null
         private var file: File? = null
 
@@ -244,13 +288,15 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
 
             // A real CancellationSignal rather than null: the WebView adapter hands
             // it to the native exporter, and passing null would rely on an
-            // implementation detail instead of the contract. Nothing cancels it.
-            val cancellation = CancellationSignal()
+            // implementation detail instead of the contract. `RenderJob.cancel` is what
+            // signals it; nothing else does.
+            val cancelSignal = CancellationSignal()
+            cancellation = cancelSignal
             adapter.onStart()
             adapter.onLayout(
                 null,
                 attributes,
-                cancellation,
+                cancelSignal,
                 object : PrintDocumentAdapter.LayoutResultCallback() {
                     override fun onLayoutFinished(info: PrintDocumentInfo?, changed: Boolean) {
                         // `AwPrintDocumentAdapter.onLayout` only builds the
@@ -259,7 +305,7 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
                         adapter.onWrite(
                             arrayOf(PageRange.ALL_PAGES),
                             pfd,
-                            cancellation,
+                            cancelSignal,
                             object : PrintDocumentAdapter.WriteResultCallback() {
                                 override fun onWriteFinished(pages: Array<out PageRange>?) {
                                     // The adapter answers ALL_PAGES with
@@ -305,6 +351,25 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
             )
         }
 
+        /**
+         * The lock-teardown leg: stop the write, then take the release path a
+         * timeout takes. UI thread only, and only ever called on the job that is
+         * still `active` — [settle] answers the pending invoke exactly once and
+         * clears that field.
+         */
+        fun cancel() {
+            // Ask the native exporter to stop BEFORE the WebView goes away: a
+            // write already on the printing thread would otherwise keep reading a
+            // view this call is about to destroy. `AwPdfExporter` answers with
+            // `onWriteCancelled`, whose `settle` the once-guard then drops.
+            try {
+                cancellation?.cancel()
+            } catch (e: Exception) {
+                // Cancellation is advisory. The teardown below is not.
+            }
+            settle(rendered = false, pages = 0, error = CANCELLED)
+        }
+
         /** The write completed: close the adapter's lifecycle, then settle. */
         private fun finish(adapter: PrintDocumentAdapter, pageCount: Int) {
             adapter.onFinish()
@@ -331,6 +396,7 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
                 web.destroy()
             }
             webView = null
+            cancellation = null
             // After a successful write this is a no-op: `AwPdfExporter` calls
             // `fd.detachFd()`, which marks this descriptor closed and hands the raw
             // fd to the native printing job, so `close()` returns without touching
@@ -384,5 +450,14 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
          * and the timeout is what guarantees the invoke is answered.
          */
         const val TIMEOUT_MS = 20_000L
+
+        /**
+         * One token from the closed set `outcome(…)` may carry: the vault locked
+         * while this render was in flight, so the renderer is gone and there is no
+         * document. Rust logs it as `pdf_export_failed reason=cancelled` and
+         * presents nothing, which is the point — a lock must not end in a save
+         * picker offering the note it just locked.
+         */
+        const val CANCELLED = "cancelled"
     }
 }
