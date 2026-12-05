@@ -1,13 +1,25 @@
 // The phone's agent-memory sheet (myne-md/myne#697, task 9).
 //
-// Bottom-sheet anatomy mirroring `AiHistorySheet` (fixed scrim + bottom
-// card, same radii and tokens): the live memory roster with each entry's
-// text, delete with an inline two-tap confirm (the
-// `archive.folder-delete-confirm` pattern). Editing lives in Settings (the
-// desktop split: the chat popover deletes, the settings panel edits).
+// Bottom-sheet anatomy mirroring `AiHistorySheet` (fixed scrim + bottom card,
+// same radii and tokens): the live memory roster with each entry's text, delete
+// with an inline two-tap confirm (the `archive.folder-delete-confirm` pattern).
+// Editing lives in Settings (the desktop split: the chat popover deletes, the
+// settings panel edits).
+//
+// Geometry, second pass (owner, 2026-12-05: "o sheet genel anlamda padding
+// sorunlarıyla falan dolu"). The first version broke every rhythm a sheet in this
+// client is supposed to have: the title scrolled away with the list, each row
+// spent a full-width Delete BUTTON plus its own version line so three entries
+// filled a screen, and the exit was a second full-width button stacked under the
+// scroller. What it is now: a pinned title row with Done on the right (the
+// `SheetHeader` every other sheet uses), rows on a hairline with the delete moved
+// to a trailing 36x44 glyph (`RowIconAction`, the same control the Files sheet
+// uses), the version folded into the row's meta line, and the bottom action row
+// gone — the grabber, Done and the scrim are the three exits, which is what every
+// other sheet in this client offers.
 //
 // The desktop `MemoryPopover` twin in sheet form: a popover has no phone
-// posture, so the entry point (a memory button beside the history button in
+// posture, so the entry point (the memory button beside the history button in
 // `AiChatFlow`) opens this instead. Rows come from the host on mount; delete
 // reports back out (`onDeleted`) so the caller can drop cached text.
 
@@ -16,6 +28,8 @@ import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
+import { RowIconAction } from "../../components/RowIconAction";
+import { SheetHeader } from "../../components/SheetHeader";
 import { memoryDelete, memoryList, memoryRead, type MemoryListRow } from "../../lib/memory";
 
 const SCRIM: CSSProperties = {
@@ -36,28 +50,39 @@ const CARD: CSSProperties = {
   borderTopLeftRadius: "var(--radius-3)",
   borderTopRightRadius: "var(--radius-3)",
   borderTop: "1px solid var(--line-1)",
+  // **Horizontal inset: NONE here.** `SheetHeader` and the body each own their
+  // 18px, the same way the shared `Sheet` splits it (`padded={false}`). Doing it
+  // on the card instead indented the title by 36px while the paragraph under it
+  // sat at 18 — owner, 2026-12-05: "content ve title'ın x paddingleri farklı".
+  // The home indicator's clearance stays here, because it belongs to the card.
+  padding: "10px 0 calc(18px + env(safe-area-inset-bottom, 0px))",
 };
 
 const BODY: CSSProperties = {
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
-  padding: "var(--space-4)",
-};
-
-const TITLE: CSSProperties = {
-  margin: 0,
-  fontSize: "var(--text-lg)",
-  fontWeight: "var(--weight-semibold)",
-  color: "var(--fg-1)",
+  // The 18px the header also uses, so the title and the rows share one left edge;
+  // the hairline under each row then runs the content width rather than the
+  // screen's.
+  padding: "0 18px 0",
 };
 
 const ROW: CSSProperties = {
   display: "flex",
-  flexDirection: "column",
-  gap: "var(--space-1)",
-  padding: "var(--space-2) 0",
+  alignItems: "flex-start",
+  gap: "var(--space-2)",
+  padding: "var(--space-3) 0",
   borderBottom: "1px solid var(--line-1)",
+};
+
+/** The row's own column: text, then the meta line under it. */
+const ROW_MAIN: CSSProperties = {
+  flex: 1,
+  minWidth: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: 4,
 };
 
 const ROW_TEXT: CSSProperties = {
@@ -72,29 +97,36 @@ const ROW_META: CSSProperties = {
   margin: 0,
   fontSize: "var(--text-sm)",
   color: "var(--fg-3)",
+  fontVariantNumeric: "tabular-nums",
 };
 
 const META: CSSProperties = {
+  margin: 0,
   fontSize: "var(--text-sm)",
   color: "var(--fg-2)",
 };
 
+const GROUP_TITLE: CSSProperties = {
+  margin: "var(--space-4) 0 4px",
+  fontSize: "var(--text-base)",
+  fontWeight: "var(--weight-semibold)",
+  color: "var(--fg-1)",
+};
+
 const ERROR_TEXT: CSSProperties = {
+  margin: 0,
   fontSize: "var(--text-sm)",
   color: "var(--danger)",
 };
 
-const ROW_ACTIONS: CSSProperties = {
+// The confirm pair replaces the delete glyph IN PLACE (right of the text), so the
+// row's height does not change when a delete is armed: a row that jumped taller
+// under the finger was the second half of the space problem.
+const CONFIRM_ROW: CSSProperties = {
   display: "flex",
+  alignItems: "center",
   gap: "var(--space-2)",
-};
-
-const STACK: CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: "var(--space-2)",
-  padding: "var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px))",
-  borderTop: "1px solid var(--line-1)",
+  flexShrink: 0,
 };
 
 export function MemorySheet({
@@ -197,6 +229,54 @@ export function MemorySheet({
       ? null
       : new Date(Math.max(...seedRows.map((row) => row.created_at))).toLocaleDateString();
 
+  /** One roster row: text, version, and the delete control with its own arm. */
+  const renderRow = (row: MemoryListRow) => (
+    <li
+      key={row.id}
+      style={ROW}
+      data-testid={row.origin === "seed" ? "ai.memory-seed-row" : "ai.memory-row"}
+    >
+      <div style={ROW_MAIN}>
+        {failedIds.has(row.id) ? (
+          <p style={ROW_TEXT} data-testid="ai.memory-row-unreadable">
+            {t("settings.memory.entryUnreadable")}
+          </p>
+        ) : (
+          <p style={ROW_TEXT}>{texts[row.id] ?? ""}</p>
+        )}
+        <p style={ROW_META}>v{row.version}</p>
+      </div>
+      {deletingId === row.id ? (
+        <div style={CONFIRM_ROW}>
+          <Button
+            variant="danger"
+            full={false}
+            data-testid="ai.memory-delete-confirm"
+            onClick={() => void commitDelete(row.id)}
+          >
+            {t("settings.memory.deleteLabel")}
+          </Button>
+          <Button
+            variant="ghost"
+            full={false}
+            data-testid="ai.memory-delete-cancel"
+            onClick={() => setDeletingId(null)}
+          >
+            {t("common.cancel")}
+          </Button>
+        </div>
+      ) : (
+        <RowIconAction
+          icon="trash"
+          label={t("settings.memory.deleteLabel")}
+          danger
+          testId="ai.memory-delete"
+          onClick={() => setDeletingId(row.id)}
+        />
+      )}
+    </li>
+  );
+
   return (
     <div
       role="dialog"
@@ -239,8 +319,19 @@ export function MemorySheet({
       }}
     >
       <div ref={cardRef} tabIndex={-1} style={CARD}>
-        <div style={BODY}>
-          <h2 id="ai-memory-title" data-testid="ai.memory-title" style={TITLE}>
+        {/* Pinned: the title and the exit stay put while the roster scrolls. It
+            used to be the first child of the scroller, so on a ten-entry list the
+            sheet's own name and its Done were both off screen. */}
+        <SheetHeader
+          title={t("settings.memory.heading")}
+          actionLabel={t("common.done")}
+          onAction={onClose}
+          testId="ai.memory-close"
+        />
+        <div style={BODY} data-testid="ai.memory-body">
+          {/* The title carries the heading role for assistive tech; the visible
+              one lives in the pinned header above. */}
+          <h2 id="ai-memory-title" data-testid="ai.memory-title" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>
             {t("settings.memory.heading")}
           </h2>
           {error ? (
@@ -270,54 +361,12 @@ export function MemorySheet({
           ) : null}
           {rows !== null && rows.length > 0 ? (
             <ul style={{ margin: 0, padding: 0, listStyle: "none" }} data-testid="ai.memory-list">
-              {ordinaryRows.map((row) => (
-                <li key={row.id} style={ROW} data-testid="ai.memory-row">
-                  {failedIds.has(row.id) ? (
-                    <p style={ROW_TEXT} data-testid="ai.memory-row-unreadable">
-                      {t("settings.memory.entryUnreadable")}
-                    </p>
-                  ) : (
-                    <p style={ROW_TEXT}>{texts[row.id] ?? ""}</p>
-                  )}
-                  <p style={ROW_META}>v{row.version}</p>
-                  {deletingId === row.id ? (
-                    <div style={ROW_ACTIONS}>
-                      <Button
-                        variant="danger"
-                        full={false}
-                        data-testid="ai.memory-delete-confirm"
-                        onClick={() => void commitDelete(row.id)}
-                      >
-                        {t("settings.memory.deleteLabel")}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        full={false}
-                        data-testid="ai.memory-delete-cancel"
-                        onClick={() => setDeletingId(null)}
-                      >
-                        {t("common.cancel")}
-                      </Button>
-                    </div>
-                  ) : (
-                    <div style={ROW_ACTIONS}>
-                      <Button
-                        variant="secondary"
-                        full={false}
-                        data-testid="ai.memory-delete"
-                        onClick={() => setDeletingId(row.id)}
-                      >
-                        {t("settings.memory.deleteLabel")}
-                      </Button>
-                    </div>
-                  )}
-                </li>
-              ))}
+              {ordinaryRows.map(renderRow)}
             </ul>
           ) : null}
           {seedRows.length > 0 ? (
             <div data-testid="ai.memory-seed-group">
-              <h3 data-testid="ai.memory-seed-title" style={{ ...TITLE, fontSize: "var(--text-base)", marginTop: "var(--space-4)" }}>
+              <h3 data-testid="ai.memory-seed-title" style={GROUP_TITLE}>
                 {t("settings.memory.seed.groupTitle")}
               </h3>
               <p data-testid="ai.memory-seed-meta" style={META}>
@@ -327,57 +376,10 @@ export function MemorySheet({
                 })}
               </p>
               <ul style={{ margin: 0, padding: 0, listStyle: "none" }} data-testid="ai.memory-seed-list">
-                {seedRows.map((row) => (
-                  <li key={row.id} style={ROW} data-testid="ai.memory-seed-row">
-                    {failedIds.has(row.id) ? (
-                      <p style={ROW_TEXT} data-testid="ai.memory-row-unreadable">
-                        {t("settings.memory.entryUnreadable")}
-                      </p>
-                    ) : (
-                      <p style={ROW_TEXT}>{texts[row.id] ?? ""}</p>
-                    )}
-                    <p style={ROW_META}>v{row.version}</p>
-                    {deletingId === row.id ? (
-                      <div style={ROW_ACTIONS}>
-                        <Button
-                          variant="danger"
-                          full={false}
-                          data-testid="ai.memory-delete-confirm"
-                          onClick={() => void commitDelete(row.id)}
-                        >
-                          {t("settings.memory.deleteLabel")}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          full={false}
-                          data-testid="ai.memory-delete-cancel"
-                          onClick={() => setDeletingId(null)}
-                        >
-                          {t("common.cancel")}
-                        </Button>
-                      </div>
-                    ) : (
-                      <div style={ROW_ACTIONS}>
-                        <Button
-                          variant="secondary"
-                          full={false}
-                          data-testid="ai.memory-delete"
-                          onClick={() => setDeletingId(row.id)}
-                        >
-                          {t("settings.memory.deleteLabel")}
-                        </Button>
-                      </div>
-                    )}
-                  </li>
-                ))}
+                {seedRows.map(renderRow)}
               </ul>
             </div>
           ) : null}
-        </div>
-        <div style={STACK}>
-          <Button variant="ghost" data-testid="ai.memory-close" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
         </div>
       </div>
     </div>

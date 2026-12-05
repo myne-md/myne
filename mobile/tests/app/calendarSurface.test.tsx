@@ -132,6 +132,19 @@ describe("CalendarSurface", () => {
     expect(screen.queryByTestId("calendar.day-list")).toBeNull();
   });
 
+  it("does not repeat the clock inside the block the axis already timed", async () => {
+    // Owner, 2026-12-05: "saati de yazmaya hiç gerek yok". The disagreement to
+    // avoid is between clients: desktop's block stopped printing it, so this one
+    // must too, and the exact minutes stay on the block's tooltip.
+    answer.rows = [row("2026-11-05", "Standup")];
+    render(<CalendarSurface />);
+    fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
+    const chip = await screen.findByTestId("calendar.chip.note-Standup");
+    expect(chip.querySelector(".myne-calendar__time")).toBeNull();
+    const block = screen.getByTestId("calendar.block");
+    expect(block.getAttribute("title")).toContain("09:00");
+  });
+
   it("opens an empty day without inventing a list", async () => {
     answer.rows = [];
     render(<CalendarSurface />);
@@ -149,25 +162,54 @@ describe("CalendarSurface", () => {
   });
 
 
-  it("changes the period on a horizontal swipe, and only horizontally", async () => {
+  it("turns the page on a drag past a quarter of the width, and only horizontally", async () => {
     render(<CalendarSurface />);
     const surface = await screen.findByTestId("calendar.surface");
-    expect(screen.getByTestId("calendar.heading").textContent).toContain("November");
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");
 
     // Downwards is a create-drag, not a swipe.
     fireEvent.touchStart(surface, { touches: [touch(200, 200)] });
     fireEvent.touchMove(surface, { touches: [touch(196, 320)] });
-    expect(screen.getByTestId("calendar.heading").textContent).toContain("November");
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");
 
-    // Leftwards is the next period.
+    // A leftwards drag MOVES the strip and does not turn the page yet: the
+    // pointer follows the finger and the neighbour is on screen (owner,
+    // 2026-12-04: the old code swapped the period on the first 56 pixels).
     fireEvent.touchStart(surface, { touches: [touch(300, 240)] });
     fireEvent.touchMove(surface, { touches: [touch(180, 244)] });
-    expect(screen.getByTestId("calendar.heading").textContent).toContain("December");
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");
+    expect((await screen.findByTestId("calendar.strip")).style.transform).toContain("-120px");
 
-    // One swipe moves one period, however far the finger keeps going.
-    fireEvent.touchMove(surface, { touches: [touch(20, 244)] });
-    expect(screen.getByTestId("calendar.heading").textContent).toContain("December");
+    // Releasing past a quarter of the page (a 390pt phone falls back to 320 here)
+    // hands the anchor to December.
     fireEvent.touchEnd(surface, { touches: [] });
+    await waitFor(() => expect(screen.getByTestId("calendar.heading").textContent).toContain("Dec"));
+  });
+
+  it("springs back when the drag was too short to mean anything", async () => {
+    render(<CalendarSurface />);
+    const surface = await screen.findByTestId("calendar.surface");
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");
+
+    // 30px of drift is not a page turn: the strip returns and the period stays.
+    fireEvent.touchStart(surface, { touches: [touch(300, 240)] });
+    fireEvent.touchMove(surface, { touches: [touch(270, 244)] });
+    fireEvent.touchEnd(surface, { touches: [] });
+    await waitFor(() => expect(screen.getByTestId("calendar.strip").style.transform).toContain("+ 0px"));
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");
+  });
+
+  it("draws the neighbour it is sliding towards", async () => {
+    render(<CalendarSurface />);
+    await screen.findByTestId("calendar.surface");
+    const strip = await screen.findByTestId("calendar.strip");
+    // Three pages, one on screen, and both neighbours are OUT of the a11y tree
+    // and the tab order until the drag commits.
+    const pages = [...strip.children] as HTMLElement[];
+    expect(pages).toHaveLength(3);
+    expect(pages[0].hasAttribute("inert")).toBe(true);
+    expect(pages[1].hasAttribute("inert")).toBe(false);
+    expect(pages[2].hasAttribute("inert")).toBe(true);
   });
 
   it("reads a press right after a swipe as the swipe, not a tap", async () => {
@@ -189,38 +231,62 @@ describe("CalendarSurface", () => {
     const slot = (await screen.findByTestId("calendar.surface")).querySelector(".myne-calendar__slot");
     expect(slot).toBeTruthy();
     const grid = await screen.findByTestId("calendar.timegrid");
+    const headingBefore = screen.getByTestId("calendar.heading").textContent;
 
     // A press that also paged: the create gesture sees a pointermove and would
     // otherwise read it as a drawn range.
     fireEvent.pointerDown(slot as Element, { button: 0, clientY: 300 });
     fireEvent.touchStart(slot as Element, { touches: [touch(300, 300)] });
-    fireEvent.touchMove(slot as Element, { touches: [touch(180, 304)] });
+    fireEvent.touchMove(slot as Element, { touches: [touch(150, 304)] });
     fireEvent.pointerMove(slot as Element, { clientY: 304 });
     fireEvent.pointerUp(slot as Element, {});
     fireEvent.touchEnd(slot as Element, { touches: [] });
 
-    expect(grid.style.zoom).toBeDefined();
-    expect(screen.getByTestId("calendar.subheading").textContent).toContain("November");
+    // The axis is drawn at a LENGTH now, never a zoom (the pinch test below says
+    // why), and the page it moved to is the next DAY: the month under the title
+    // stays November, the day it names does not.
+    expect((grid as HTMLElement).style.zoom).toBe("");
+    await waitFor(() =>
+      expect(screen.getByTestId("calendar.heading").textContent).not.toBe(headingBefore),
+    );
   });
 
-  it("pinches the day's hour grid denser and back out", async () => {
+  it("pinches the day's hour rows taller and back down, never the type", async () => {
     render(<CalendarSurface />);
     await screen.findByTestId("calendar.surface");
     await pickView("day");
     const grid = await screen.findByTestId("calendar.timegrid");
-    expect(Number(grid.style.zoom)).toBe(1);
+    const hourOf = (el: HTMLElement) => Number.parseFloat(el.style.getPropertyValue("--m-calendar-hour"));
+    expect(hourOf(grid)).toBe(48);
 
     fireEvent.touchStart(grid, { touches: [touch(100, 300), touch(200, 300)] });
     fireEvent.touchMove(grid, { touches: [touch(60, 300), touch(260, 300)] });
-    expect(Number(grid.style.zoom)).toBeGreaterThan(1);
+    // The HOUR gets taller; `zoom` — which scaled the labels with it and dragged
+    // WKWebView's own page zoom along — is gone.
+    expect(hourOf(grid)).toBeGreaterThan(48);
+    expect(grid.style.zoom).toBe("");
 
-    // A pinch never changes the period it is zooming.
+    // A pinch never changes the period it is resizing.
     expect(screen.getByTestId("calendar.subheading").textContent).toContain("November");
 
     fireEvent.touchStart(grid, { touches: [touch(60, 300), touch(260, 300)] });
     fireEvent.touchMove(grid, { touches: [touch(140, 300), touch(170, 300)] });
-    expect(Number(grid.style.zoom)).toBeLessThan(1);
+    expect(hourOf(grid)).toBeLessThan(48);
     fireEvent.touchEnd(grid, { touches: [] });
+  });
+
+  it("does not pinch at all in the month view", async () => {
+    render(<CalendarSurface />);
+    const surface = await screen.findByTestId("calendar.surface");
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");
+
+    // The month grid has no hour axis, so the gesture is not this surface's: no
+    // density change, and the platform is left alone (the surface carries
+    // `touch-action: pan-y`, which is what stops the page itself zooming).
+    fireEvent.touchStart(surface, { touches: [touch(100, 300), touch(200, 300)] });
+    fireEvent.touchMove(surface, { touches: [touch(60, 300), touch(260, 300)] });
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");
+    expect(surface.style.touchAction).toBe("pan-y");
   });
 
 
@@ -230,7 +296,7 @@ describe("CalendarSurface", () => {
     await pickView("day");
     // Two lines (owner, 2026-12-04): the day is the title, the month is context.
     const heading = await screen.findByTestId("calendar.heading");
-    expect(heading.textContent).not.toContain("November");
+    expect(heading.textContent).not.toContain("Nov");
     expect(heading.textContent).toMatch(/[A-Za-z]+\s+5/);
     expect((await screen.findByTestId("calendar.subheading")).textContent).toBe("November");
   });
@@ -391,11 +457,13 @@ describe("cancelling one appearance", () => {
 });
 
 describe("the sheet's floor", () => {
-  it("covers the whole screen while a sheet is open, so the sheet opens from the bottom edge", async () => {
-    // The reported defect was a sheet that floated above the tab bar with a band of
-    // page showing under it (owner, 2026-11-29). A docked sheet's bottom is its
-    // container's bottom, and the container used to stop at the tab bar, so the fix
-    // is the container: full screen while a sheet is up, one level above the bar.
+  it("stays in its own column while a sheet is open, so the month cannot resize", async () => {
+    // This surface used to become a fixed full-screen overlay whenever one of its
+    // sheets was up, "so the sheet opens from the bottom edge". The sheet layer
+    // already outranks the tab bar (`--z-modal`), and all the fixed branch did was
+    // widen the surface to the window — which resized the month's columns every
+    // time the view menu opened and snapped them back on close (owner, 2026-12-04:
+    // "month rowlarının genişliği artıp azalıyor sheet açılıp kapanırken").
     answer.rows = [projected("2026-11-05", "Standup", "standup")];
     render(<CalendarSurface />);
     const before = await screen.findByTestId("calendar.surface");
@@ -403,8 +471,8 @@ describe("the sheet's floor", () => {
     fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
     fireEvent.pointerDown(await screen.findByTestId("calendar.block"));
     await screen.findByTestId("calendar.occurrence-sheet");
-    expect(screen.getByTestId("calendar.surface").style.position).toBe("fixed");
-    expect(screen.getByTestId("calendar.surface").style.zIndex).toContain("--z-dropdown");
+    expect(screen.getByTestId("calendar.surface").style.position).toBe("relative");
+    expect(screen.getByTestId("calendar.surface").style.zIndex).toBe("");
   });
 });
 
@@ -451,11 +519,25 @@ describe("retiming one appearance", () => {
 let TODAY = "";
 
 function stubColumn(host: HTMLElement, date: string): HTMLElement {
-  const column = host.querySelector<HTMLElement>(`[data-testid="calendar.cell.${date}"]`);
-  if (column === null) throw new Error(`no column for ${date}`);
-  column.getBoundingClientRect = () =>
-    ({ top: 0, left: 0, bottom: 1440, right: 200, width: 200, height: 1440, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
-  return column;
+  // EVERY page draws the anchor's date in one of its three columns, and the slot
+  // the test presses lives in the middle page: stubbing only the first match
+  // (the previous month's page) left the pressed column with a zero rect, and
+  // `minuteAt` answered null.
+  const columns = [...host.querySelectorAll<HTMLElement>(`[data-testid="calendar.cell.${date}"]`)];
+  if (columns.length === 0) throw new Error(`no column for ${date}`);
+  for (const column of columns) {
+    column.getBoundingClientRect = () =>
+      ({ top: 0, left: 0, bottom: 1440, right: 200, width: 200, height: 1440, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+  }
+  return columns[Math.floor(columns.length / 2)]!;
+}
+
+/** The hour slot on the page that is ON SCREEN: the strip draws three pages, and
+ *  the first match in document order is the previous month's. */
+function liveSlot(host: HTMLElement, hour: number): HTMLElement {
+  const slots = [...host.querySelectorAll<HTMLElement>(`.myne-calendar__slot[data-hour="${hour}"]`)];
+  if (slots.length === 0) throw new Error(`no slot for hour ${hour}`);
+  return slots[Math.floor(slots.length / 2)]!;
 }
 
 function pointer(target: EventTarget, type: string, minutes: number): void {
@@ -494,7 +576,7 @@ describe("creating from the axis", () => {
     stubColumn(container, TODAY);
     // A press that does not move is a TAP: it opens the form at 14:00 rather than
     // asking for a drag on a phone keyboard-less surface.
-    pointer(container.querySelector('[data-hour="14"]')!, "pointerdown", 840);
+    pointer(liveSlot(container, 14), "pointerdown", 840);
     pointer(window, "pointerup", 840);
     const startField = await screen.findByTestId("calendar.composer.start-field");
     expect((startField as HTMLInputElement).value).toBe("14:00");
@@ -504,7 +586,7 @@ describe("creating from the axis", () => {
     const { container } = render(<CalendarSurface />);
     await pickView("day");
     stubColumn(container, TODAY);
-    pointer(container.querySelector('[data-hour="9"]')!, "pointerdown", 540);
+    pointer(liveSlot(container, 9), "pointerdown", 540);
     pointer(window, "pointermove", 660);
     pointer(window, "pointerup", 660);
     const startField = await screen.findByTestId("calendar.composer.start-field");
@@ -597,5 +679,41 @@ describe("moving an event on the axis", () => {
     const [noteId, body] = vi.mocked(notes.noteUpdate).mock.calls.at(-1) ?? [];
     expect(noteId).toBe("note-Standup");
     expect(body).toContain("title: Standup with tea");
+  });
+});
+
+describe("paging settles and the pagers slide", () => {
+  it("turns the page exactly once on a drag, with no second slide afterwards", async () => {
+    // Owner, 2026-12-05: "bırakınca sanki 1 kere daha kayıyormuş gibi". The commit
+    // animates the REMAINDER of the page and swaps the anchor when the slide lands,
+    // then re-centres without a transition, so the strip moves once.
+    render(<CalendarSurface />);
+    const surface = await screen.findByTestId("calendar.surface");
+    const strip = await screen.findByTestId("calendar.strip");
+    expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");
+
+    fireEvent.touchStart(surface, { touches: [touch(300, 240)] });
+    fireEvent.touchMove(surface, { touches: [touch(180, 244)] });
+    fireEvent.touchEnd(surface, { touches: [] });
+
+    await waitFor(() => expect(screen.getByTestId("calendar.heading").textContent).toContain("Dec"));
+    // The re-centre is INVISIBLE: no transition while it happens.
+    await waitFor(() => expect(strip.style.transition).toContain("none"));
+    expect(strip.style.transform).toContain("+ 0px");
+  });
+
+  it("slides the same track when a pager is pressed", async () => {
+    // The arrows used to swap the anchor instantly while the drag animated: two
+    // motions for one navigation.
+    render(<CalendarSurface />);
+    await screen.findByTestId("calendar.surface");
+    const strip = await screen.findByTestId("calendar.strip");
+    expect(strip.style.transform).toContain("+ 0px");
+
+    fireEvent.click(screen.getByTestId("calendar.next"));
+    // The slide starts from the middle page and animates (a transition, not a jump).
+    await waitFor(() => expect(strip.style.transform).not.toContain("+ 0px"));
+    await waitFor(() => expect(screen.getByTestId("calendar.heading").textContent).toContain("Dec"));
+    await waitFor(() => expect(strip.style.transform).toContain("+ 0px"));
   });
 });

@@ -166,12 +166,28 @@ export function Sheet({
   onClose,
   style,
   scrollPaddingBottom,
+  coversScreen = true,
 }: {
   children: ReactNode | ((close: () => void) => ReactNode);
   grabber?: boolean;
   padded?: boolean;
   onClose?: () => void;
   style?: CSSProperties;
+  /**
+   * Anchor the scrim to the VIEWPORT (default) rather than the nearest positioned
+   * ancestor.
+   *
+   * **A sheet is a modal, so it covers the screen.** It used to be `absolute`, and
+   * that is only equivalent where the mount point already fills the viewport: a
+   * sheet mounted inside a TAB PANE had its scrim stop at the pane's edge, so the
+   * bottom TabBar stayed visible and tappable under an open modal (owner,
+   * 2026-12-05: "burda bi problem var, bottom bar görünüyor" on the calendar's
+   * View and occurrence sheets). Flipping the default fixes the class rather than
+   * the two reported instances; `false` remains for the one case that needs to
+   * stay inside its pane — a surface rendered inside a simulated device frame
+   * (the design gallery), where "the screen" is the frame and not the window.
+   */
+  coversScreen?: boolean;
   /**
    * Clearance under this sheet's scrolling body, for a panel that pins a footer
    * to its bottom: a focused row then scrolls clear of the footer instead of
@@ -239,7 +255,7 @@ export function Sheet({
       // is what `lib/pull-to-palette.ts` looks for — a modal is the one subtree a
       // page-level gesture must not reach into.
       data-overlay="modal"
-      style={{ position: "absolute", inset: 0, zIndex: "var(--z-modal)", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}
+      style={{ position: coversScreen ? "fixed" : "absolute", inset: 0, zIndex: "var(--z-modal)", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}
     >
       <div
         // The scrim is a touch convenience, not a control (myne#728): the

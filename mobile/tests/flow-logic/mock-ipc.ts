@@ -306,6 +306,12 @@ export interface MockConfig {
    *  verbatim: Rust does no filtering, sorting or date comparison, so a test
    *  seeds the records and the surfaces do the rest. */
   tasks?: Record<string, unknown>[];
+  /** Canned `vault_indices_calendar_range` rows (the phone's calendar, and the
+   *  reminder pass). Absent, the read answers an EMPTY window rather than the
+   *  unknown-command fallback: a `null` there left `rows` undefined, the surface
+   *  treated it as "still loading" and drew a calendar with no day columns at
+   *  all, which looked like a rendering bug in the surface. */
+  calendarRows?: readonly Record<string, unknown>[];
   /** Seeded whole-vault heading rows (myne-md/myne#452). `vault_indices_headings`
    *  returns them verbatim, trash-blind exactly as Rust does, so a spec can seed a
    *  row for a note that is NOT resident and assert the client-side join drops it.
@@ -408,7 +414,7 @@ export interface MockConfig {
    *  `CatalogEntry`-shaped `{ id, filename, content_type, size }`. Defaults to
    *  `[]`. Lets a transcription test seed an audio attachment for the
    *  Transcribe row to appear on. */
-  catalog?: Array<{ id: string; filename: string; content_type: string; size: number }>;
+  catalog?: Array<{ id: string; filename: string; content_type: string; size: number; folder?: string; created_at?: number }>;
   /** Canned `plugin:attachments|attachment_read_extracted_text` answers, keyed by
    *  attachment id (myne-md/myne#926). A string is the MYE1 text the import
    *  wrote; `null` is "no usable cache entry". An id that is absent reads as
@@ -1581,6 +1587,10 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
       // parameterized accessor would move the §3.6.4 type authority out of the
       // dialect layer, so every surface filters the one list.
       "plugin:vault-indices|vault_indices_tasks": () => config.tasks ?? [],
+      "plugin:vault-indices|vault_indices_calendar_range": () => ({
+        rows: config.calendarRows ?? [],
+        unreadable: [],
+      }),
       // myne-md/myne#452: the two whole-vault picker dumps. Mocked EXPLICITLY
       // rather than left to the unknown-command `[]` fallback below, and that is
       // the whole reason this arm exists: the fallback is what made the missing
