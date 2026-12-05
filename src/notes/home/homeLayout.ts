@@ -108,6 +108,37 @@ export function sameOptions(a: HomeCard, b: HomeCard): boolean {
 }
 
 /**
+ * One card's options after replaying ONLY the keys this session changed.
+ *
+ * The board's merge used to answer "ours or theirs" for the whole bag, which was
+ * safe while a widget kept nothing there but its own text. A HEIGHT lives there
+ * too now, so a resize on one device would replace the markdown a peer had just
+ * typed (review finding, myne-md/myne#159). `mine - before` is this session's
+ * delta; every other key takes the peer's newer value, and a removal stands.
+ */
+export function mergeCardOptions(
+  mine: HomeCard,
+  before: HomeCard,
+  theirs: HomeCard,
+): Readonly<Record<string, string>> | undefined {
+  const ours = mine.options ?? {};
+  const was = before.options ?? {};
+  const keys = new Set([...Object.keys(ours), ...Object.keys(was)]);
+  const untouched = [...keys].every((key) => (ours[key] ?? "") === (was[key] ?? ""));
+  // Nothing of ours to replay: the peer's bag is the whole answer, by identity, so
+  // an unchanged card compares equal and writes nothing.
+  if (untouched) return theirs.options;
+  const merged: Record<string, string> = { ...(theirs.options ?? {}) };
+  for (const key of keys) {
+    if ((ours[key] ?? "") === (was[key] ?? "")) continue;
+    const value = ours[key];
+    if (value === undefined) delete merged[key];
+    else merged[key] = value;
+  }
+  return Object.keys(merged).length === 0 ? undefined : merged;
+}
+
+/**
  * Whether two arrangements are the same, so a write is skipped when nothing
  * changed. Compared on the fields the codec carries: id, kind, span, options.
  */

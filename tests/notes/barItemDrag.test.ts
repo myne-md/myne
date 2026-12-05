@@ -129,6 +129,45 @@ describe("beginBarItemDrag", () => {
     expect(h.drops).toEqual([]);
   });
 
+  it("drops nothing when the platform CANCELS the pointer", () => {
+    // Review finding (myne-md/myne#159): a cancelled gesture is abandoned, not
+    // dropped. It used to run the release path and rewrite the bar's order to
+    // whatever item the pointer last passed over.
+    hitTest(item("b", 100));
+    const h = hooks();
+    beginBarItemDrag("a", origin, h.hooks);
+    moveTo(110);
+    expect(h.targets.at(-1)).toEqual({ id: "b", edge: "before" });
+    window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1 }));
+    expect(h.drops).toEqual([]);
+    expect(h.targets.at(-1)).toBeNull();
+    expect(h.ended).toBe(1);
+    // And the listeners are gone: a later move does not revive the drag.
+    const seen = h.targets.length;
+    moveTo(150);
+    expect(h.targets).toHaveLength(seen);
+  });
+
+  it("cancels on window blur, and the returned disposer cancels too", () => {
+    hitTest(item("b", 100));
+    const blurred = hooks();
+    const stop = beginBarItemDrag("a", origin, blurred.hooks);
+    moveTo(110);
+    window.dispatchEvent(new Event("blur"));
+    expect(blurred.drops).toEqual([]);
+    expect(blurred.ended).toBe(1);
+
+    const disposed = hooks();
+    const dispose = beginBarItemDrag("a", origin, disposed.hooks);
+    moveTo(110);
+    dispose();
+    const seen = disposed.targets.length;
+    moveTo(150);
+    expect(disposed.drops).toEqual([]);
+    expect(disposed.targets).toHaveLength(seen);
+    expect(typeof stop).toBe("function");
+  });
+
   it("swallows the click a finished drag would otherwise become", () => {
     // Releasing over another control must not also press it.
     hitTest(item("b", 100));
