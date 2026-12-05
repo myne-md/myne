@@ -86,12 +86,17 @@ one stubborn item from spending the run.
 ## The crash and accessibility output
 
 On Android, `qa/harness/android/screen.py` prints three logcat buffers since the
-previous screenshot: the crash buffer, the error tags, and `RustStdoutStderr`. The
-line that names a panic sits at the HEAD of that evidence, so the command prints
-the first 8 and last 15 lines with a counted gap between them, and clears the
-buffers afterwards. It also prints the accessibility check when a screen fails
-one: a control with no name, a touch target under 48 dp, or a control laid out
-wholly below the open keyboard, which cannot be seen or tapped on the phone.
+previous screenshot: the crash buffer, the error tags, and `RustStdoutStderr`. A
+tombstone's header is 9 to 24 lines long, so a fixed head cannot hold what names
+a panic. The command therefore prints the first 40 lines, the last 15, **and
+every line matching `signal`, `Abort message`, `pid:`, `tid:`, `backtrace` or
+`#NN`**, with a counted gap between the pieces and a 160-line cap on the whole
+block. It also prints the app's own `crash.log` when the panic hook wrote one:
+that file carries `# location: file:line:col`, which no logcat buffer does. The
+buffers are cleared afterwards. It also prints the accessibility check when a
+screen fails one: a control with no name, a touch target under 48 dp, or a
+control laid out wholly below the open keyboard, which cannot be seen or tapped
+on the phone.
 
 ## The safety contract
 
@@ -149,9 +154,10 @@ at commit `92403feb364cb3a5e6bf6c747bbb210d9394daea`, MIT, licence in
 
 | Upstream | Here | Change |
 |---|---|---|
-| `scripts/android/screen.py` | `qa/harness/android/screen.py` | `sys.path` insert points at the script's own directory; usage path; the crash block prints the buffer's head and tail and reads `RustStdoutStderr` |
+| `scripts/android/screen.py` | `qa/harness/android/screen.py` | `sys.path` insert points at the script's own directory; usage path; the crash block keeps the head, the tail and every line naming a panic, reads the app's own `crash.log` through `run-as`, and reads `RustStdoutStderr` |
 | `scripts/android/type.py` | `qa/harness/android/type.py` | usage path |
 | `scripts/a11y.py` | `qa/harness/android/a11y.py` | adds the Android IME-occlusion check and its `a11y_test.py` |
+| (none) | `qa/harness/android/screen_test.py` | new: the crash-capture fixtures and their assertions |
 | `scripts/color_filter.py` | `qa/harness/android/color_filter.py` | none (sits beside `screen.py`) |
 | `scripts/desktop/screen.py` | `qa/harness/desktop/screen.py` | usage path and the `results/<persona>` wording |
 | `scripts/desktop/type.py` | `qa/harness/desktop/type.py` | usage path |
