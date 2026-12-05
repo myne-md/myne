@@ -192,6 +192,32 @@ describe("planKeyLineRemove", () => {
     );
   });
 
+  it("takes an INDENTATIONLESS block sequence with the key", () => {
+    // YAML reads a column-zero `- a` under `tags:` as that key's list, so
+    // deleting the key line alone would leave a top-level sequence with no key:
+    // unparseable frontmatter, and every row on the note gone with it.
+    const doc = "---\ntitle: T\ntags:\n- a\n- b\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "tags:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
+  it("takes a sequence that carries a blank line between its items", () => {
+    const doc = "---\ntitle: T\ntags:\n  - a\n\n  - b\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "tags:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
+  it("leaves the blank lines AFTER the last item to the next property", () => {
+    // The user's spacing is not this key's value; eating it would move the next
+    // property up against the one before it.
+    const doc = "---\ntitle: T\ntags:\n  - a\n\n\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "tags:"))).toBe(
+      "---\ntitle: T\n\n\nkeep: one\n---\n\nx\n",
+    );
+  });
+
   it("refuses an offset that does not start a top-level key line", () => {
     const doc = "---\ntitle: T\n  indented: x\n---\n\nx\n";
     // The indented line is a continuation, not a property of its own.

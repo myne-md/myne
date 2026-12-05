@@ -362,9 +362,37 @@ describe("frontmatter widget: a committed value is quoted only when YAML needs i
     );
   });
 
-  it("quotes a value carrying an inline comment marker", () => {
+  it("keeps a trailing comment a comment, and only quotes the value", () => {
+    // The value portion the field renders INCLUDES the comment (`status: draft #
+    // owner` shows `draft # owner`), so quoting the whole text would turn the
+    // comment into data and change the property's value behind the user's back.
     expect(commitValue("---\ntopic: x\n---\nbody\n", "a #b")).toBe(
-      '---\ntopic: "a #b"\n---\nbody\n',
+      "---\ntopic: a #b\n---\nbody\n",
+    );
+    expect(commitValue("---\nplace: x\n---\nbody\n", "Personal: Weekly # home")).toBe(
+      '---\nplace: "Personal: Weekly" # home\n---\nbody\n',
+    );
+  });
+
+  it("treats a value that is only a comment as a value", () => {
+    // `#rust` is a tag-shaped value someone typed, not an empty property whose
+    // comment happens to name it.
+    expect(commitValue("---\ntopic: x\n---\nbody\n", "#rust")).toBe(
+      '---\ntopic: "#rust"\n---\nbody\n',
+    );
+  });
+
+  it("restores the DECODED text on Escape, so a cancel cannot double-quote", () => {
+    m = mount('---\nplace: "Personal: Weekly"\n---\nbody\n');
+    const input = valueInputs(m)[0]!;
+    expect(input.value).toBe("Personal: Weekly");
+    input.value = "Personal: Monthly";
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    expect(input.value).toBe("Personal: Weekly");
+    expect(m.view.state.doc.toString()).toBe(
+      '---\nplace: "Personal: Weekly"\n---\nbody\n',
     );
   });
 
