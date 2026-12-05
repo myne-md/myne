@@ -70,6 +70,23 @@
 // cancelled, the WebView is destroyed, the descriptor closed and the partial file
 // deleted.
 //
+// THE WINDOW `active` DID NOT COVER (review of myne-md/myne#98). `active` is
+// assigned inside `render`'s UI-thread body, so a render command that has been
+// dispatched but has not run that body yet is not active: a lock there found no
+// job, answered `cancelled: false`, and the render then started AFTER the lock and
+// loaded the decrypted HTML anyway. The generation closes it, and it crosses the
+// bridge for that reason: `pdf_export::teardown_on_lock` bumps a process-wide
+// generation BEFORE it spawns the cancel, `render` carries the generation it was
+// dispatched in, and `cancel` carries the one the lock produced. `render` compares
+// them at the very start of its UI-thread body — before the `WebView` exists and
+// before the destination is opened — and settles as failed with the same `cancelled`
+// token, so no HTML is loaded and no file is created. Comparisons rather than a
+// sticky boolean because a boolean has to be cleared by the render it cancels, and a
+// lock with nothing in flight would leave it set for the next export; a watermark
+// only ever reaches renders older than the lock. The comparison also does not depend
+// on which of the two commands arrives first, which is the half a flag cannot fix: a
+// render dispatched before the lock may reach this plugin after the cancel did.
+//
 // Loaded reflectively by the Tauri PluginManager (consumer-rules.pro keeps it
 // through R8) and reachable ONLY from the Rust backend: `render` and `cancel` are
 // called via `run_mobile_plugin` from `src-tauri/src/pdf_export.rs`. There is no
@@ -100,13 +117,25 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @InvokeArg
 class RenderArgs {
-    // The print job's name (a note title), the self-contained HTML document, and
-    // the destination path. Three fields, all decided in Rust: the title is the
-    // note's, and the path was containment-checked there before it reached this
-    // side.
+    // The print job's name (a note title), the self-contained HTML document, the
+    // destination path, and the lock generation this render was dispatched in. All
+    // four decided in Rust: the title is the note's, the path was containment-checked
+    // there before it reached this side, and the generation is the lock's (see the
+    // header's WINDOW note).
     lateinit var title: String
     lateinit var html: String
     lateinit var path: String
+    // `lateinit` does not exist for a primitive, and 0 is the generation a process
+    // starts in, so a render that arrived without one behaves as the first export.
+    var generation: Long = 0
+}
+
+@InvokeArg
+class CancelArgs {
+    // The generation the lock produced: `pdf_export::teardown_on_lock` bumps it
+    // BEFORE it spawns this call, so the number arrives even when the render that
+    // has to be stopped has not reached this plugin yet.
+    var generation: Long = 0
 }
 
 @TauriPlugin
@@ -117,6 +146,21 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
     // row must not produce two renders racing for two files.
     private var active: RenderJob? = null
 
+    // The lock-teardown window `active` cannot see (see the header's WINDOW note),
+    // held as a watermark: a render carrying a generation below this one was
+    // dispatched before a lock and must not start.
+    //
+    // A SHAPE THAT WAS TRIED AND REJECTED, recorded so it is not re-introduced: a
+    // plain `cancelRequested` boolean, set by `cancel` and cleared by the next
+    // `render`. A lock with nothing in flight leaves it set, and the only render that
+    // would clear it is the next export, after an unlock, minutes later: every lock
+    // would silently cancel the first export that followed it. A watermark can only
+    // invalidate renders older than the lock, never one dispatched after it.
+    //
+    // UI thread only, like `active`: written by `cancel` and read by `render`, both
+    // of which run on it.
+    private var cancelledBelow = 0L
+
     // Internal-only (NOT in the plugin build.rs, never a WebView command): called
     // by the Rust backend via `run_mobile_plugin`.
     @Command
@@ -126,6 +170,18 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
         // there. `runOnUiThread` is a direct call when it is already on the UI
         // thread, so this is not a hop that could reorder anything.
         activity.runOnUiThread {
+            // Checked FIRST, before the destination is opened and before the WebView
+            // exists. The verdict comes from the generation Rust stamped on the
+            // render rather than from "has a cancel been seen here yet", because
+            // `cancel` and this command are separate plugin calls on different
+            // queues: a lock that landed between them found no `active` job to tear
+            // down, and this render must still not start. Answered with the same
+            // `cancelled` token the active-job teardown uses, which is what keeps a
+            // picker from following the note that lock just closed.
+            if (args.generation < cancelledBelow) {
+                invoke.resolve(outcome(rendered = false, pages = 0, error = CANCELLED))
+                return@runOnUiThread
+            }
             if (active != null) {
                 invoke.resolve(outcome(rendered = false, pages = 0, error = "busy"))
                 return@runOnUiThread
@@ -136,14 +192,24 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    // Lock-teardown leg (the header's TEARDOWN note). Never called by the WebView,
-    // and safe when no render is active — which is the ordinary case, because a
-    // lock usually happens with no export in flight.
+    // Lock-teardown leg (the header's TEARDOWN and WINDOW notes). Never called by
+    // the WebView, and safe when no render is active — which is the ordinary case,
+    // because a lock usually happens with no export in flight.
     @Command
     fun cancel(invoke: Invoke) {
+        val args = invoke.parseArgs(CancelArgs::class.java)
         activity.runOnUiThread {
+            // Set BEFORE the job check, and unconditional: every render dispatched in
+            // an older generation is void, whether or not one of them is `active`
+            // yet. The two halves below release the one that is and answer `cancelled`
+            // for the ones still waiting for this thread, which would otherwise start
+            // AFTER the lock and load the decrypted HTML.
+            cancelledBelow = args.generation
             val job = active
             if (job == null) {
+                // Nothing active is NOT the same as nothing to cancel (the header's
+                // WINDOW note). `false` still describes this call: nothing was torn
+                // down here, because nothing had started yet.
                 invoke.resolve(cancelledOutcome(cancelled = false))
                 return@runOnUiThread
             }

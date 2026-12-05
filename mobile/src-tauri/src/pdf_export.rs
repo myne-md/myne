@@ -202,6 +202,34 @@ fn present_nothing<R: tauri::Runtime>(
 ) {
 }
 
+/// Bumped by [`teardown_on_lock`], sampled by a render before it dispatches.
+#[cfg(any(target_os = "android", test))]
+static LOCK_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The generation this process is in. Every slot drop advances it.
+#[cfg(any(target_os = "android", test))]
+fn lock_generation() -> u64 {
+    LOCK_GENERATION.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Advance the generation: from here on, no render dispatched earlier may present.
+#[cfg(any(target_os = "android", test))]
+fn bump_lock_generation() -> u64 {
+    LOCK_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+}
+
+/// Whether a render that has RESOLVED must not present the file it produced: the
+/// slot dropped while it was in flight.
+///
+/// Split from its caller for the reason [`destination_refusal`] is split from
+/// [`guard_destination`] — a host that builds no renderer can still hold the
+/// decision. `rendered` is a parameter rather than an assumption about the call
+/// site so the "a failed render presents nothing" rule is a line a test can hold.
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn presentation_superseded(captured: u64, current: u64, rendered: bool) -> bool {
+    rendered && current != captured
+}
+
 /// Lock teardown for the Android renderer's second WebView (threat-model §5 A6),
 /// called from [`crate::hooks::MobileHooks::pdf_export_teardown_on_lock`].
 ///
@@ -211,14 +239,23 @@ fn present_nothing<R: tauri::Runtime>(
 /// trip that must not hold the lock, so it spawns and returns. Without it a lock
 /// during a render leaves decrypted note HTML in a live WebView for up to the
 /// render's twenty-second timeout.
+///
+/// **The cancellation is a round trip, so it is not the guarantee.** It reaches the
+/// Kotlin on another loop, and the Kotlin's teardown only finds a render that is
+/// already `active`; one dispatched but not yet started is neither. Hence the
+/// synchronous bump first, which [`presentation_superseded`] reads.
 pub fn teardown_on_lock<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     #[cfg(target_os = "android")]
     {
-        android::cancel_active_render(app);
+        // Before the spawn: the generation is what the Kotlin compares a queued
+        // render against, so it has to exist before the cancel can arrive.
+        let generation = bump_lock_generation();
+        android::cancel_active_render(app, generation);
     }
     #[cfg(not(target_os = "android"))]
     {
-        // iOS renders with `UIPrintPageRenderer` and holds no second WebView.
+        // iOS renders with `UIPrintPageRenderer` on the main thread, which the lock
+        // hook cannot interleave with, and holds no second WebView.
         let _ = app;
     }
 }
@@ -236,12 +273,21 @@ mod android {
     /// printing thread, so this must NOT run on the main thread: awaiting the
     /// plugin from the main loop deadlocks (`tauri-plugin-save-file`'s note, and
     /// `share_file::present` does the same thing here for the same reason).
+    ///
+    /// **The lock guard is here, not only in the teardown.** The generation travels
+    /// with the render command, so the Kotlin drops a render that has not started,
+    /// and a render that resolved anyway is dropped below rather than presenting the
+    /// note the vault has just locked. The file it wrote stays in the export
+    /// directory, which is where a completed export lands anyway.
     pub fn render_and_share<R: tauri::Runtime>(
         app: tauri::AppHandle<R>,
         title: &str,
         html: &str,
         path: &str,
     ) {
+        // Before the dispatch below, which is the earliest moment this render can be
+        // said to be in flight.
+        let generation = lock_generation();
         let Some(bridge) = app
             .try_state::<tauri_plugin_pdf_export::PdfExport<R>>()
             .map(|s| s.inner().clone())
@@ -260,8 +306,19 @@ mod android {
         tauri::async_runtime::spawn(async move {
             // Neither branch logs the path or the filename: these are diagnostic
             // lines, and an export's name can be a note title.
-            match bridge.render(title, html, path.clone()).await {
+            match bridge.render(title, html, path.clone(), generation).await {
                 Ok(outcome) if outcome.rendered => {
+                    if presentation_superseded(generation, lock_generation(), outcome.rendered) {
+                        // The note was rendered and the VAULT closed: no picker, and
+                        // the reason in the log is the lock, not a render failure.
+                        tracing::info!(
+                            event = "pdf_export_lock_race",
+                            platform = "android",
+                            pages = outcome.pages,
+                            "the vault locked while the render was in flight; no save picker was presented"
+                        );
+                        return;
+                    }
                     tracing::info!(
                         event = "pdf_export_rendered",
                         platform = "android",
@@ -292,13 +349,14 @@ mod android {
         });
     }
 
-    /// Cancel the active render, if there is one, without waiting for it.
+    /// Cancel the active render, if there is one, without waiting for it, and void
+    /// every render dispatched in the generation before `generation`.
     ///
     /// `PdfExport::cancel` is async for the reason `render` is, so awaiting it
     /// here would park the lock thread on the loop that has to deliver the answer.
     /// A missing plugin is a wiring fault, logged rather than returned because the
     /// hook is infallible.
-    pub fn cancel_active_render<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    pub fn cancel_active_render<R: tauri::Runtime>(app: &tauri::AppHandle<R>, generation: u64) {
         let Some(bridge) = app
             .try_state::<tauri_plugin_pdf_export::PdfExport<R>>()
             .map(|s| s.inner().clone())
@@ -312,7 +370,7 @@ mod android {
             return;
         };
         tauri::async_runtime::spawn(async move {
-            match bridge.cancel().await {
+            match bridge.cancel(generation).await {
                 // Info only when there was something to tear down: most locks happen
                 // with no export in flight, and a line per lock is log noise.
                 Ok(outcome) if outcome.cancelled => tracing::info!(
@@ -508,5 +566,43 @@ mod tests {
 
         let exported = documents.path().join("note.pdf");
         assert_eq!(destination_refusal(&exported, &roots), Ok(()));
+    }
+
+    /// The presentation half of myne-md/myne#98's lock race, at the decision level: a
+    /// render that finished BEFORE the lock presents, the same render once the
+    /// generation moved does not, and one that produced nothing never presents.
+    ///
+    /// This is the half the Kotlin cancel cannot cover, since its teardown only sees a
+    /// render that is already `active`. The Kotlin side of the same window is held as
+    /// a text property in `tauri-plugin-pdf-export`, because neither can run on a
+    /// host.
+    #[test]
+    fn a_render_that_resolved_after_a_lock_does_not_present() {
+        let captured = lock_generation();
+        assert!(
+            !presentation_superseded(captured, lock_generation(), true),
+            "with no lock in between, a finished render presents its picker"
+        );
+        assert!(
+            !presentation_superseded(captured, lock_generation(), false),
+            "a failed render presents nothing, lock or no lock"
+        );
+
+        let after_lock = bump_lock_generation();
+        assert_eq!(
+            after_lock,
+            captured + 1,
+            "a lock advances the generation once"
+        );
+        assert!(
+            presentation_superseded(captured, lock_generation(), true),
+            "the vault locked while this render was in flight: the picker must not open \
+             on the note it just locked"
+        );
+        assert!(
+            !presentation_superseded(lock_generation(), lock_generation(), true),
+            "a render dispatched AFTER the lock is a different generation and is not \
+             suppressed by it"
+        );
     }
 }

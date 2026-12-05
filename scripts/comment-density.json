@@ -498,7 +498,7 @@
     "mobile/src-tauri/src/label_keychain_keystore.rs": 20,
     "mobile/src-tauri/src/lib.rs": 391,
     "mobile/src-tauri/src/navigation.rs": 207,
-    "mobile/src-tauri/src/pdf_export.rs": 168,
+    "mobile/src-tauri/src/pdf_export.rs": 205,
     "mobile/src-tauri/src/plugins/agent/commands.rs": 137,
     "mobile/src-tauri/src/plugins/agent/mod.rs": 133,
     "mobile/src-tauri/src/plugins/agent/state.rs": 155,
