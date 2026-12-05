@@ -6,6 +6,7 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  planKeyLineRemove,
   planSequenceItemInsert,
   planSequenceItemRemove,
   readFrontmatterSequences,
@@ -136,5 +137,72 @@ describe("planSequenceItemRemove — flow sequence & scalar", () => {
     expect(applyRemove("---\ntags: work\ntitle: N\n---\nx", "tags", "work")).toBe(
       "---\ntitle: N\n---\nx",
     );
+  });
+});
+
+describe("planKeyLineRemove", () => {
+  /** Apply the plan for the line starting at `lineFrom`. */
+  function removeAt(doc: string, lineFrom: number): string | null {
+    const e = planKeyLineRemove(doc, lineFrom);
+    if (e === null) return null;
+    return doc.slice(0, e.from) + e.insert + doc.slice(e.to);
+  }
+  /** The offset `needle` starts at, asserted to be a line start by the caller. */
+  function at(doc: string, needle: string): number {
+    const i = doc.indexOf(needle);
+    if (i === -1) throw new Error(`no ${needle}`);
+    return i;
+  }
+
+  it("deletes one scalar line with its newline", () => {
+    const doc = "---\ntitle: T\nstatus: draft\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "status:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
+  it("deletes a block sequence's key line and its item lines", () => {
+    const doc = "---\ntitle: T\naliases:\n  - a\n  - b\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "aliases:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
+  it("deletes a nested mapping with its parent line", () => {
+    const doc = "---\ntitle: T\nperson:\n  name: ada\n  city: x\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "person:"))).toBe(
+      "---\ntitle: T\n---\n\nx\n",
+    );
+  });
+
+  it("deletes a flow sequence's single line", () => {
+    const doc = "---\ntags: [a, b]\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "tags:"))).toBe("---\n---\n\nx\n");
+  });
+
+  it("takes the LAST property line without eating the closing fence", () => {
+    const doc = "---\ntitle: T\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "keep:"))).toBe("---\ntitle: T\n---\n\nx\n");
+  });
+
+  it("addresses the line it is given when a key repeats", () => {
+    const doc = "---\nstatus: one\nstatus: two\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "status: two"))).toBe(
+      "---\nstatus: one\n---\n\nx\n",
+    );
+  });
+
+  it("refuses an offset that does not start a top-level key line", () => {
+    const doc = "---\ntitle: T\n  indented: x\n---\n\nx\n";
+    // The indented line is a continuation, not a property of its own.
+    expect(removeAt(doc, at(doc, "  indented:"))).toBeNull();
+    // Mid-line offsets refuse too.
+    expect(removeAt(doc, at(doc, "title:") + 3)).toBeNull();
+  });
+
+  it("refuses an offset outside the frontmatter body", () => {
+    const doc = "---\ntitle: T\n---\n\nbody: x\n";
+    expect(removeAt(doc, at(doc, "body:"))).toBeNull();
+    expect(planKeyLineRemove("no frontmatter\n", 0)).toBeNull();
   });
 });

@@ -332,3 +332,65 @@ describe("frontmatter widget: sequence (tags) chips", () => {
     expect(m.view.state.doc.toString()).toBe("---\ntitle: N\n---\nbody\n");
   });
 });
+
+describe("frontmatter widget: a committed value is quoted only when YAML needs it", () => {
+  // The value used to be written VERBATIM into the `key:` slot, which was
+  // reachable from any note: `Personal: Weekly` produced a frontmatter body that
+  // does not parse at all, `#a` read back as `null` (the user's text silently
+  // became nothing), and `a #b` was truncated to `a`. The write now goes through
+  // the same quoter the management surgery uses.
+  //
+  // The other half is what must NOT change: quoting everything would freeze every
+  // hand-typed value as a string, and the type authority derives a property's
+  // type from its BYTES — so `true`, `42` and `2026-01-02` stay bare.
+
+  const commitValue = (doc: string, next: string): string => {
+    m = mount(doc);
+    fire(valueInputs(m)[0]!, next);
+    return m.view.state.doc.toString();
+  };
+
+  it("quotes a value whose colon would open a mapping", () => {
+    expect(commitValue("---\nplace: x\n---\nbody\n", "Personal: Weekly")).toBe(
+      '---\nplace: "Personal: Weekly"\n---\nbody\n',
+    );
+  });
+
+  it("quotes a value that would otherwise start a comment", () => {
+    expect(commitValue("---\ntopic: x\n---\nbody\n", "#rust")).toBe(
+      '---\ntopic: "#rust"\n---\nbody\n',
+    );
+  });
+
+  it("quotes a value carrying an inline comment marker", () => {
+    expect(commitValue("---\ntopic: x\n---\nbody\n", "a #b")).toBe(
+      '---\ntopic: "a #b"\n---\nbody\n',
+    );
+  });
+
+  it("leaves a plain string bare", () => {
+    expect(commitValue("---\nstatus: x\n---\nbody\n", "banana")).toBe(
+      "---\nstatus: banana\n---\nbody\n",
+    );
+  });
+
+  it("leaves a value whose bytes ARE its type, so the type is not frozen", () => {
+    expect(commitValue("---\nstatus: x\n---\nbody\n", "42")).toBe(
+      "---\nstatus: 42\n---\nbody\n",
+    );
+    expect(commitValue("---\nstatus: x\n---\nbody\n", "true")).toBe(
+      "---\nstatus: true\n---\nbody\n",
+    );
+    expect(commitValue("---\nstatus: x\n---\nbody\n", "2026-01-02")).toBe(
+      "---\nstatus: 2026-01-02\n---\nbody\n",
+    );
+  });
+
+  it("shows a quoted value without its quotes, and re-shows them on a no-op", () => {
+    m = mount('---\nplace: "Personal: Weekly"\n---\nbody\n');
+    expect(valueInputs(m)[0]!.value).toBe("Personal: Weekly");
+    const before = m.view.state.doc.toString();
+    fire(valueInputs(m)[0]!, "Personal: Weekly");
+    expect(m.view.state.doc.toString()).toBe(before);
+  });
+});
