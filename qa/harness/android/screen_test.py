@@ -170,21 +170,22 @@ class TheRecordTheAppWroteIsRead(unittest.TestCase):
         block = screen.crash_record(run)
         self.assertIn("crash.log", block)
         self.assertIn("# location: core/src/plugins/notes/commands.rs:412", block)
-        # Read through run-as on the QA package, from the data dir run-as starts in.
+        # Read through run-as on the QA package, from the package root it starts in,
+        # where the app-data log directory is `files/logs`.
         self.assertEqual(
             run.calls,
-            [("shell", "run-as", screen.PACKAGE, "cat", "logs/crash.log")],
+            [("shell", "run-as", screen.PACKAGE, "cat", "files/logs/crash.log")],
         )
 
     def test_a_missing_record_prints_nothing(self):
         # The normal state when nothing panicked: no output, and no error either.
-        self.assertEqual(screen.crash_record(self.run_as(err="cat: logs/crash.log: No such file or directory")), "")
+        self.assertEqual(screen.crash_record(self.run_as(err="cat: files/logs/crash.log: No such file or directory")), "")
 
     def test_a_missing_record_prints_nothing_when_the_streams_are_merged(self):
         # `adb shell` merges the remote stderr into stdout, which is how the
         # message arrives on a real device. Treating that as a failure would print
         # a "read failed" line on every clean run.
-        self.assertEqual(screen.crash_record(self.run_as(status=1, out="cat: logs/crash.log: No such file or directory\n")), "")
+        self.assertEqual(screen.crash_record(self.run_as(status=1, out="cat: files/logs/crash.log: No such file or directory\n")), "")
 
     def test_a_record_with_no_content_prints_nothing(self):
         self.assertEqual(screen.crash_record(self.run_as(out="\n")), "")

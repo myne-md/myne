@@ -34,13 +34,17 @@ CRASH_MARK = re.compile(r"\bsignal\b|abort message|\bpid:|\btid:|backtrace|#\d\d
 # `crash_record::install` (mobile/src-tauri/src/crash_record/record.rs) hooks the
 # panic and writes `crash.log` holding `# location: file:line:col`. A logcat
 # tombstone cannot give that line: its frames are stripped in a release build. The
-# directory is `app_log_dir()`, which on Android is the app's data dir plus `logs`
-# (`PathPlugin.getConfigDir` returns `dataDir`, then tauri appends `logs`;
-# mobile/src-tauri/src/crash_record/mod.rs). `run-as` reads a debug build's private
-# directory without root and starts in that data dir, so the path below is relative
-# to it.
+# directory is `app_log_dir()`, which on Android is the app-data dir with `logs`
+# joined onto it (`PathPlugin.getConfigDir` returns the data dir, then tauri appends
+# `logs`; mobile/src-tauri/src/crash_record/mod.rs), so it is
+# `<app data>/files/logs`.
+# `run-as` reads a debug build's private directory without root and starts at the
+# PACKAGE ROOT (`/data/data/md.myne.mobile`), which holds `files/`, `cache/` and
+# `shared_prefs/`, NOT inside the log directory. The path below is relative to that
+# root, so it carries `files/` itself: `logs/crash.log` reads a path that never
+# exists, and the diagnostic half prints nothing at all.
 PACKAGE = "md.myne.mobile"
-CRASH_RECORD = "logs/crash.log"
+CRASH_RECORD = "files/logs/crash.log"
 CRASH_RECORD_MAX_LINES = 20
 
 
