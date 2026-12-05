@@ -7,6 +7,10 @@
 // attaches NO listener and prevents nothing, so the macOS menu and the browser's
 // own Ctrl+O keep working; where it does install, a matched chord calls the
 // dialog exactly once and swallows the gate-off refusal.
+//
+// The predicate's matrix is also where the LAYOUT arm is pinned: `code` (the
+// physical key) and `key` (the character) each carry a case the other misses, so
+// a case for each and one for neither (myne-bot review on PR #166).
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,6 +33,7 @@ vi.mock("../../src/platform/plainFile", () => ({
 import {
   installOpenFileShortcut,
   isOpenFileChord,
+  type OpenFileChordEvent,
 } from "../../src/plain/openFileShortcut";
 
 /** The listener(s) the module actually attached, keyed by event type. */
@@ -58,10 +63,14 @@ beforeEach(() => {
   });
 });
 
-/** Press one key at the installed listener, as the window would. */
-function press(event: Parameters<typeof isOpenFileChord>[0]): {
-  prevented: boolean;
-} {
+/**
+ * Press one key at the installed listener, as the window would. The two extra
+ * fields are the event's own, not the chord predicate's: the handler reads them
+ * before it asks about the chord.
+ */
+function press(
+  event: OpenFileChordEvent & { repeat?: boolean; defaultPrevented?: boolean },
+): { prevented: boolean } {
   const handler = listeners.get("keydown");
   if (!handler) throw new Error("no keydown listener was installed");
   let prevented = false;
@@ -79,6 +88,23 @@ describe("isOpenFileChord", () => {
   it("accepts Ctrl+O and nothing else held", () => {
     expect(isOpenFileChord({ key: "o", ctrlKey: true })).toBe(true);
     expect(isOpenFileChord({ key: "O", ctrlKey: true })).toBe(true);
+  });
+
+  it("accepts the physical O key when the layout types another character", () => {
+    // A Cyrillic layout: the O key types `щ`, and `code` is what still knows it
+    // is the O key. Matching `key` alone left the door dead on every such
+    // layout.
+    expect(isOpenFileChord({ key: "щ", code: "KeyO", ctrlKey: true })).toBe(true);
+  });
+
+  it("accepts the character O when the layout moves it", () => {
+    // Dvorak: O sits on the physical KeyS, so `code` alone would refuse the key
+    // labelled O.
+    expect(isOpenFileChord({ key: "o", code: "KeyS", ctrlKey: true })).toBe(true);
+  });
+
+  it("refuses a key that is neither the O character nor the O position", () => {
+    expect(isOpenFileChord({ key: "p", code: "KeyP", ctrlKey: true })).toBe(false);
   });
 
   it("refuses every other modifier combination on the O key", () => {
@@ -157,5 +183,48 @@ describe("installOpenFileShortcut", () => {
     cleanup();
     expect(listeners.has("keydown")).toBe(false);
     expect(attached).toBeDefined();
+  });
+
+  it("opens ONE picker while a call is in flight, then opens again", async () => {
+    // A picker is a modal OS window, so a second press before the first call
+    // settles must not stack one. Held in the closure, not in state: there is
+    // no re-render here to carry a `busy` flag.
+    let settle: (() => void) | null = null;
+    openMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    installOpenFileShortcut();
+    press({ key: "o", code: "KeyO", ctrlKey: true });
+    press({ key: "o", code: "KeyO", ctrlKey: true });
+    expect(openMock).toHaveBeenCalledTimes(1);
+    settle!();
+    await Promise.resolve();
+    await Promise.resolve();
+    press({ key: "o", code: "KeyO", ctrlKey: true });
+    expect(openMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens nothing on an autorepeated key", () => {
+    installOpenFileShortcut();
+    press({ key: "o", code: "KeyO", ctrlKey: true, repeat: true });
+    expect(openMock).not.toHaveBeenCalled();
+  });
+
+  it("yields a chord the editor already consumed (vim's <C-o>)", () => {
+    // `@replit/codemirror-vim` owns `<C-o>` in insert and normal mode and calls
+    // preventDefault when it does. This listener is the low-precedence fallback,
+    // so a consumed event must neither open a picker nor be prevented again.
+    installOpenFileShortcut();
+    const { prevented } = press({
+      key: "o",
+      code: "KeyO",
+      ctrlKey: true,
+      defaultPrevented: true,
+    });
+    expect(prevented).toBe(false);
+    expect(openMock).not.toHaveBeenCalled();
   });
 });
