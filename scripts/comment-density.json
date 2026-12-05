@@ -1342,7 +1342,7 @@
     "dialect/src/event.ts": 206,
     "dialect/src/exampleVault.ts": 40,
     "dialect/src/folderPath.ts": 82,
-    "dialect/src/frontmatterSequence.ts": 141,
+    "dialect/src/frontmatterSequence.ts": 151,
     "dialect/src/index.ts": 14,
     "dialect/src/lezer/comment.ts": 82,
     "dialect/src/lezer/definition-list.ts": 41,
