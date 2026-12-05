@@ -313,6 +313,15 @@ describe("planKeyLineRemove", () => {
     );
   });
 
+  it("does not open a quote at an apostrophe after whitespace either", () => {
+    // `[ask O'Brien]` is one plain-scalar item: YAML only starts a quoted scalar
+    // at a token boundary, not simply after a space.
+    const doc = "---\ntitle: T\ncrew: [ask O'Brien]\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "crew:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
   it("ignores a bracket in a comment on the key line itself", () => {
     const doc = "---\ntitle: T\naliases: [ # note [\n  a,\n]\nkeep: one\n---\n\nx\n";
     expect(removeAt(doc, at(doc, "aliases:"))).toBe(
@@ -350,6 +359,7 @@ describe("planKeyLineRemove", () => {
       { body: ["title: T", "description: hello # see [draft", "status: draft"], key: "description" },
       { body: ["title: T", "tags: ['Meeting #2']", "keep: one"], key: "tags" },
       { body: ["title: T", "crew: [O'Brien]", "keep: one"], key: "crew" },
+      { body: ["title: T", "crew: [ask O'Brien]", "keep: one"], key: "crew" },
       { body: ["title: T", "crew: [", "  O'Brien,", "]", "keep: one"], key: "crew" },
       { body: ["title: T", "aliases: [", "  'Meeting #2',", "]", "keep: one"], key: "aliases" },
       { body: ["title: T", "aliases: [ # note [", "  a,", "]", "keep: one"], key: "aliases" },
