@@ -191,6 +191,7 @@ import {
   type NoteActionMenuItem,
 } from "../notes/components/NoteActionsMenu";
 import { dragEdgeX, insertionLineStyleX } from "../notes/components/reorderDnd";
+import { beginBarItemDrag } from "../notes/components/barItemDrag";
 import {
   BAR_ITEMS,
   RIGHT_CLUSTER_DEFAULT_ORDER,
@@ -1241,17 +1242,11 @@ function EditorChrome({
     notifier: reminderNotifier,
     horizonDays: barPrefs.reminder_horizon_days,
   });
-  // `barMenu` holds the open menu's anchor coords + which mode it is in: a
-  // plain `{x, y}` opens the bar-wide visibility checklist (right-click on
-  // empty bar space); an entry with `itemId` opens the per-item menu (move
-  // left / move right / hide) for that specific dragged-or-clicked item, with
-  // `visibleIds` (the currently-rendered ordered ids) for move-availability.
-  const [barMenu, setBarMenu] = useState<{
-    x: number;
-    y: number;
-    itemId?: string;
-    visibleIds?: string[];
-  } | null>(null);
+  // `barMenu` holds the open menu's anchor coords. There is ONE menu now: the
+  // bar-wide visibility checklist, which opens from a right-click anywhere on the
+  // bar. The per-item move/hide menu is gone (owner, 2026-12-05) because moving a
+  // bar item is a drag and hiding one is a row in this same checklist.
+  const [barMenu, setBarMenu] = useState<{ x: number; y: number } | null>(null);
 
   // MYND-192 - transient responsive auto-collapse. When the window gets too
   // narrow to fit the center editor + sidebars, the backlinks (right) pane
@@ -2776,90 +2771,34 @@ function EditorChrome({
         hiddenItems={hiddenBarItems}
         barItemsOrder={barPrefs.bar_items_order}
         onReorder={(o) => void setBarItemsOrder(o)}
-        onItemContextMenu={(e, itemId, visibleIds) =>
-          setBarMenu({ x: e.clientX, y: e.clientY, itemId, visibleIds })
-        }
         onContextMenu={(e) => {
           e.preventDefault();
           setBarMenu({ x: e.clientX, y: e.clientY });
         }}
       />
-      {barMenu &&
-        (barMenu.itemId !== undefined ? (
-          // Per-item menu (right-clicked a specific bar item): move left / move
-          // right (a11y fallback for drag) + hide. A boundary move is OMITTED
-          // (the flat ContextMenu has no disabled state).
-          <ContextMenu
-            x={barMenu.x}
-            y={barMenu.y}
-            onClose={() => setBarMenu(null)}
-            items={((): ContextMenuItem[] => {
-              const itemId = barMenu.itemId!;
-              const visibleIds = barMenu.visibleIds ?? [];
-              const resolved = resolveBarOrder(
-                barPrefs.bar_items_order,
-                RIGHT_CLUSTER_DEFAULT_ORDER,
-              );
-              const items: ContextMenuItem[] = [];
-              if (canMoveBarItem(visibleIds, itemId, -1)) {
-                items.push({
-                  id: "move-left",
-                  label: t("editor.chrome.barItems.moveLeft"),
-                  group: "reorder",
-                  onSelect: () =>
-                    void setBarItemsOrder(
-                      moveBarItem(resolved, visibleIds, itemId, -1),
-                    ),
-                });
-              }
-              if (canMoveBarItem(visibleIds, itemId, 1)) {
-                items.push({
-                  id: "move-right",
-                  label: t("editor.chrome.barItems.moveRight"),
-                  group: "reorder",
-                  onSelect: () =>
-                    void setBarItemsOrder(
-                      moveBarItem(resolved, visibleIds, itemId, 1),
-                    ),
-                });
-              }
-              items.push({
-                id: "hide",
-                label: t("editor.chrome.barItems.hide"),
-                group: "hide",
-                onSelect: () =>
-                  void setHiddenBarItems(
-                    hiddenBarItems.includes(itemId)
-                      ? hiddenBarItems
-                      : [...hiddenBarItems, itemId],
-                  ),
-              });
-              return items;
-            })()}
-          />
-        ) : (
-          // Bar-wide menu (right-clicked empty bar space): the visibility
-          // checklist - the only path to restore a hidden item.
-          <ContextMenu
-            x={barMenu.x}
-            y={barMenu.y}
-            onClose={() => setBarMenu(null)}
-            items={BAR_ITEMS.map(
-              (it): ContextMenuItem => ({
-                id: it.id,
-                label: t(it.labelKey),
-                checked: !hiddenBarItems.includes(it.id),
-                closeOnSelect: false,
-                onSelect: () =>
-                  void setHiddenBarItems(
-                    hiddenBarItems.includes(it.id)
-                      ? hiddenBarItems.filter((x) => x !== it.id)
-                      : [...hiddenBarItems, it.id],
-                  ),
-              }),
-            )}
-          />
-        ))}
+      {barMenu && (
+        // Bar-wide menu (right-clicked anywhere on the bar): the visibility
+        // checklist - the only path to restore a hidden item.
+        <ContextMenu
+          x={barMenu.x}
+          y={barMenu.y}
+          onClose={() => setBarMenu(null)}
+          items={BAR_ITEMS.map(
+            (it): ContextMenuItem => ({
+              id: it.id,
+              label: t(it.labelKey),
+              checked: !hiddenBarItems.includes(it.id),
+              closeOnSelect: false,
+              onSelect: () =>
+                void setHiddenBarItems(
+                  hiddenBarItems.includes(it.id)
+                    ? hiddenBarItems.filter((x) => x !== it.id)
+                    : [...hiddenBarItems, it.id],
+                ),
+            }),
+          )}
+        />
+      )}
       <SettingsModal
         vaultId={vaultId}
         open={settingsOpen}
@@ -5658,14 +5597,6 @@ interface BottomBarProps {
   barItemsOrder: string[];
   /** Persist a new right-cluster order after a drag-drop reorder. */
   onReorder: (order: string[]) => void;
-  /** Right-click handler for a SPECIFIC bar item - opens the per-item menu
-   *  (move left / move right / hide). `visibleIds` is the currently-rendered
-   *  ordered id list, used for the move-availability checks. */
-  onItemContextMenu: (
-    e: ReactMouseEvent,
-    itemId: string,
-    visibleIds: string[],
-  ) => void;
 }
 
 function BottomBar({
@@ -5693,21 +5624,56 @@ function BottomBar({
   onContextMenu,
   barItemsOrder,
   onReorder,
-  onItemContextMenu,
 }: BottomBarProps) {
   const { t } = useTranslation();
   // vim-keyboard-mode (MYND-313): the active mode arrives as a bubbled DOM event
   // from the focused editor (`editor/src/vim.ts`), so the bar needs no prop
   // threading through the pane tree. `null` ≡ vim off → the item renders nothing.
   const vimMode = useVimMode();
+  // The user's stored order resolved against the canonical default. Declared here,
+  // above the drag handler, because that handler's dependency array reads it.
+  const order = resolveBarOrder(barItemsOrder, RIGHT_CLUSTER_DEFAULT_ORDER);
   // Drag-to-reorder state (right cluster only). `draggedId` is the item being
   // dragged; `dropTarget` is the hovered insertion point (an item id + which
-  // side the caret sits on). Both reset on drop / dragend.
+  // side the caret sits on). Both reset when the gesture ends.
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{
     id: string;
     edge: "before" | "after";
   } | null>(null);
+
+  /** Drag one bar item to a new place: the gesture is `barItemDrag`, this is the
+   *  bar's own state around it (owner, 2026-12-05). */
+  // The live gesture's cancel, so unmounting the bar cannot leave window listeners
+  // (or a half-finished drag) behind.
+  const cancelBarDrag = useRef<null | (() => void)>(null);
+  useEffect(() => () => cancelBarDrag.current?.(), []);
+
+  const beginBarDrag = useCallback(
+    (id: string) => (event: React.PointerEvent<HTMLDivElement>) => {
+      cancelBarDrag.current?.();
+      cancelBarDrag.current = beginBarItemDrag(
+        id,
+        {
+          button: event.button,
+          clientX: event.clientX,
+          clientY: event.clientY,
+          pointerId: event.pointerId,
+        },
+        {
+          onStart: setDraggedId,
+          onTarget: setDropTarget,
+          onDrop: (draggedId, target) =>
+            onReorder(reorderByDrop(order, draggedId, target.id, target.edge)),
+          onEnd: () => {
+            setDraggedId(null);
+            setDropTarget(null);
+          },
+        },
+      );
+    },
+    [onReorder, order],
+  );
   const handleLockClick = () => {
     void onLockFlushed().catch(() => {
       /* lock flush failures already routed through saveStatus */
@@ -5942,9 +5908,7 @@ function BottomBar({
   };
 
   // Resolve the user's stored order against the canonical default, drop hidden +
-  // data-unavailable items, and keep the rendered (id, node) pairs. `visibleIds`
-  // (the ids that actually rendered) drives the per-item move-availability.
-  const order = resolveBarOrder(barItemsOrder, RIGHT_CLUSTER_DEFAULT_ORDER);
+  // data-unavailable items, and keep the rendered (id, node) pairs.
   const rendered: { id: string; node: ReactNode }[] = [];
   for (const id of order) {
     if (isHidden(id)) continue;
@@ -5952,7 +5916,23 @@ function BottomBar({
     if (node === null) continue;
     rendered.push({ id, node });
   }
+  // The keyboard reorder walks what rendered: a hidden item is not a step.
   const visibleIds = rendered.map((r) => r.id);
+
+  /** Alt+left/right moves the focused bar item, the contract the left rail uses: the
+   *  WCAG 2.5.7 path the pointer drag owes (myne-md/myne#728). */
+  const onBarItemKeyDown = useCallback(
+    (id: string) => (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (!event.altKey) return;
+      const dir = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+      if (dir === 0) return;
+      event.preventDefault();
+      if (!canMoveBarItem(visibleIds, id, dir)) return;
+      onReorder(moveBarItem(order, visibleIds, id, dir));
+    },
+    [onReorder, order, visibleIds],
+  );
+
 
   // The preview-companion toggle is pinned OUTSIDE the `BAR_ITEMS` vocabulary
   // (see `barItemsOrder.ts`): it is contextual rather than configurable, and the
@@ -6039,45 +6019,19 @@ function BottomBar({
         {rendered.map(({ id, node }) => (
           <div
             key={id}
-            draggable
             data-testid="editor.bar-item"
             data-bar-item-id={id}
             data-dragging={draggedId === id ? "true" : undefined}
-            onDragStart={(e) => {
-              setDraggedId(id);
-              e.dataTransfer.effectAllowed = "move";
-            }}
-            onDragOver={(e) => {
-              if (draggedId === null || draggedId === id) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = "move";
-              const edge = dragEdgeX(e);
-              setDropTarget((prev) =>
-                prev?.id === id && prev.edge === edge ? prev : { id, edge },
-              );
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (draggedId !== null && draggedId !== id) {
-                onReorder(reorderByDrop(order, draggedId, id, dragEdgeX(e)));
-              }
-              setDraggedId(null);
-              setDropTarget(null);
-            }}
-            onDragEnd={() => {
-              setDraggedId(null);
-              setDropTarget(null);
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onItemContextMenu(e, id, visibleIds);
-            }}
+            onPointerDown={beginBarDrag(id)}
+            onKeyDown={onBarItemKeyDown(id)}
             style={{
               position: "relative",
               display: "flex",
               alignItems: "center",
               cursor: "grab",
+              // The gesture is a pointer drag now, so the browser must not claim it
+              // for a scroll or a text selection.
+              touchAction: "none",
               opacity: draggedId === id ? 0.4 : 1,
             }}
           >
