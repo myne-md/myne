@@ -228,13 +228,18 @@ pub async fn hydrate_search_index_core(
     // snapshot is not data loss — but on the web client a torn slot threw away
     // an intact copy and made every note stale, which is a full re-decrypt of
     // the vault on a path that exists to avoid exactly that.
-    let (mut manifest, mut index) = crate::singleton::open_newest_and_sweep(
+    let base = crate::singleton::open_newest_and_sweep(
         io,
         &vault_dir.join("vault.search"),
         |blob: &[u8]| decode_snapshot(&search_index_key, &account_hash, blob).ok_or(()),
     )
-    .await
-    .unwrap_or_default();
+    .await;
+    // §9.6.9: a log extends only a base that DECODED. `Absent` and `Undecodable`
+    // both ask for the rebuild, and replaying into a rejected base would
+    // re-certify the bodies that gate exists to drop (the replayed nonce matches
+    // the unchanged note, so reconcile never re-decrypts it).
+    let base_decoded = base.is_ok();
+    let (mut manifest, mut index) = base.unwrap_or_default();
 
     // Replay `vault.search.delta` (§9.6.8). The base above is loaded exactly as
     // before; the log only adds what a previous session appended to it, so a vault
@@ -247,7 +252,7 @@ pub async fn hydrate_search_index_core(
         .await
         .ok();
     search.set_delta_cursor(match base_header.as_deref() {
-        Some(header) if header.len() == protocol::SEARCH_BLOB_HEADER_LEN => {
+        Some(header) if base_decoded && header.len() == protocol::SEARCH_BLOB_HEADER_LEN => {
             crate::search::persist::replay_log(
                 io,
                 &delta_log_path(vault_dir),
@@ -259,8 +264,9 @@ pub async fn hydrate_search_index_core(
             )
             .await
         }
-        // No readable base header: there is nothing for a log to extend, and
-        // the rebuild below is the answer (§9.6.9).
+        // No readable base header, or a base the gate rejected: there is
+        // nothing for a log to extend, and the rebuild below is the answer
+        // (§9.6.9).
         _ => None,
     });
 
