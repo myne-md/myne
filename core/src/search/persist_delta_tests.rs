@@ -18,6 +18,10 @@ const KEY: [u8; AEAD_KEY_LEN] = [0x42; AEAD_KEY_LEN];
 const ACCT: [u8; protocol::SEARCH_BLOB_ACCOUNT_HASH_LEN] = [0x7c; 16];
 const EPOCH_START: u64 = SEARCH_DELTA_HEADER_LEN as u64;
 
+/// One row of the crash-state table: a name for the shape on disk and the
+/// closure that writes it.
+type IoCase = (&'static str, fn(&MemoryVaultIo));
+
 fn base_path() -> PathBuf {
     PathBuf::from("/vault/vault.search")
 }
@@ -727,7 +731,7 @@ fn the_remaining_crash_states_all_land_on_the_base_answer() {
     // Four more rows of §9.6.8's table. Each is a shape on disk; the assertion is
     // the same for all of them: the index after hydrate equals the base alone.
     let (index, manifest) = one_note_base("a", "rust async");
-    let cases: [(&str, fn(&MemoryVaultIo)); 4] = [
+    let cases: [IoCase; 4] = [
         ("base only", |_| {}),
         ("base + a record", |io| {
             write_log(io, 1, &[("b", "tokio runtime")]);
