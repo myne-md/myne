@@ -32,6 +32,7 @@ use serde_json::{json, Value};
 
 use crate::errors::Refusal;
 use crate::serve::MAX_FRAME_BYTES;
+use crate::server::HELPER_VERSION;
 use crate::status;
 use crate::tools::catalog;
 use crate::transport::{socket_path, Transport, LENGTH_PREFIX_BYTES, MAX_FRAME_BODY};
@@ -41,10 +42,10 @@ use crate::transport::{socket_path, Transport, LENGTH_PREFIX_BYTES, MAX_FRAME_BO
 /// A short temp dir. Unix socket paths are kernel-capped at ~104 bytes, and a
 /// macOS temp dir plus a UUID plus a basename crosses that, so the path falls
 /// back to `/tmp` exactly as the CLI's own harness does.
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(PathBuf);
 
 impl TempDir {
-    fn new(tag: &str) -> Self {
+    pub(crate) fn new(tag: &str) -> Self {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock after the epoch")
@@ -60,12 +61,12 @@ impl TempDir {
         Self(dir)
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 
     /// Move the door to a named state: the marker is what the shim reads.
-    fn set_marker(&self, byte: &[u8]) {
+    pub(crate) fn set_marker(&self, byte: &[u8]) {
         std::fs::write(status::status_path(self.path()), byte).expect("write status marker");
     }
 
@@ -100,10 +101,12 @@ fn write_frame(stream: &mut impl Write, body: &[u8]) -> std::io::Result<()> {
     stream.flush()
 }
 
-/// A listening door that records every request and answers with one canned
-/// reply. Started and stopped by the test, because "the door is open" and "the
-/// door is closed" are exactly what the state changes are.
-struct FakeDoor {
+/// A listening door that records every request and answers with a policy, because
+/// one request is now a VERSION PROBE rather than the caller's own call: a fixed
+/// reply would answer it with a result carrying no version (`version_test.rs`).
+type Reply = Box<dyn Fn(&Value) -> Value + Send + Sync>;
+
+pub(crate) struct FakeDoor {
     socket: PathBuf,
     stop: Arc<AtomicBool>,
     seen: Arc<Mutex<Vec<Value>>>,
@@ -111,7 +114,15 @@ struct FakeDoor {
 }
 
 impl FakeDoor {
-    fn start(dir: &Path, reply: Value) -> Self {
+    /// A door that answers every request with `reply`, probe included.
+    pub(crate) fn start(dir: &Path, reply: Value) -> Self {
+        Self::start_with(dir, move |_request: &Value| reply.clone())
+    }
+
+    pub(crate) fn start_with(
+        dir: &Path,
+        reply: impl Fn(&Value) -> Value + Send + Sync + 'static,
+    ) -> Self {
         let socket = socket_path(dir);
         let _ = std::fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket).expect("bind the fake door");
@@ -120,7 +131,7 @@ impl FakeDoor {
             .expect("nonblocking listener");
         let stop = Arc::new(AtomicBool::new(false));
         let seen: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
-        let reply = Arc::new(Mutex::new(reply));
+        let reply: Arc<Reply> = Arc::new(Box::new(reply));
         let join = {
             let stop = Arc::clone(&stop);
             let seen = Arc::clone(&seen);
@@ -135,11 +146,12 @@ impl FakeDoor {
                             let _ = stream.set_nonblocking(false);
                             if let Ok(body) = read_frame(&mut stream) {
                                 if let Ok(request) = serde_json::from_slice::<Value>(&body) {
+                                    let answer = reply(&request);
                                     seen.lock().expect("record).lock()").push(request);
+                                    let body =
+                                        serde_json::to_vec(&answer).expect("a reply serialises");
+                                    let _ = write_frame(&mut stream, &body);
                                 }
-                                let reply = reply.lock().expect("reply lock").clone();
-                                let body = serde_json::to_vec(&reply).expect("a reply serialises");
-                                let _ = write_frame(&mut stream, &body);
                             }
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -158,7 +170,7 @@ impl FakeDoor {
         }
     }
 
-    fn requests(&self) -> Vec<Value> {
+    pub(crate) fn requests(&self) -> Vec<Value> {
         self.seen.lock().expect("recording lock").clone()
     }
 
@@ -179,21 +191,21 @@ impl Drop for FakeDoor {
 
 /// One MCP session: the client's end of one socket pair, with the shim's stdio
 /// loop running on the other end. One connection, held for the whole test.
-struct Session {
+pub(crate) struct Session {
     writer: UnixStream,
     reader: BufReader<UnixStream>,
     join: Option<JoinHandle<std::io::Result<()>>>,
 }
 
 impl Session {
-    fn start(dir: &Path) -> Self {
+    pub(crate) fn start(dir: &Path) -> Self {
         Self::start_named(dir, None)
     }
 
     /// A session whose calls travel under an explicit connection name, so the
     /// name that reaches the door is asserted without touching the process
     /// environment (`MYNE_MCP_CONNECTION` is read once, at `Server` construction).
-    fn start_named(dir: &Path, declared: Option<&str>) -> Self {
+    pub(crate) fn start_named(dir: &Path, declared: Option<&str>) -> Self {
         let (client, server) = UnixStream::pair().expect("socket pair");
         let server_reader = server.try_clone().expect("clone the server end");
         let transport = Transport::at(dir.to_path_buf());
@@ -213,7 +225,7 @@ impl Session {
         }
     }
 
-    fn request(&mut self, frame: Value) -> Value {
+    pub(crate) fn request(&mut self, frame: Value) -> Value {
         let line = serde_json::to_string(&frame).expect("a frame serialises");
         self.writer
             .write_all(line.as_bytes())
@@ -235,7 +247,7 @@ impl Session {
 
     /// Close the client's end and prove the loop ended cleanly: EOF is a normal
     /// end of session, not a crash.
-    fn close(mut self) {
+    pub(crate) fn close(mut self) {
         drop(self.writer);
         drop(self.reader);
         if let Some(join) = self.join.take() {
@@ -252,7 +264,7 @@ fn tools_list(id: u64) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "method": "tools/list" })
 }
 
-fn tools_call(id: u64, name: &str, arguments: Value) -> Value {
+pub(crate) fn tools_call(id: u64, name: &str, arguments: Value) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": id,
@@ -272,23 +284,56 @@ fn tool_names(reply: &Value) -> Vec<String> {
     names
 }
 
-fn reason(reply: &Value) -> &str {
+pub(crate) fn reason(reply: &Value) -> &str {
     reply["result"]["structuredContent"]["reason"]
         .as_str()
         .unwrap_or_else(|| panic!("no refusal reason in {reply}"))
 }
 
-fn text(reply: &Value) -> &str {
+pub(crate) fn text(reply: &Value) -> &str {
     reply["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_else(|| panic!("no text block in {reply}"))
 }
 
-fn successful(text: &str) -> Value {
+pub(crate) fn successful(text: &str) -> Value {
     json!({
         "ok": true,
         "result": { "content": [{ "type": "text", "text": text }], "isError": false }
     })
+}
+
+/// The reply a version-aware door gives the probe: `vault_state`'s result, with
+/// `appVersion` when the app reports one. `None` is the app that predates the field.
+pub(crate) fn state_with_version(app_version: Option<&str>) -> Value {
+    let mut structured = json!({ "unlocked": true, "externalAccess": true });
+    if let Some(app_version) = app_version {
+        structured["appVersion"] = json!(app_version);
+    }
+    json!({
+        "ok": true,
+        "result": {
+            "content": [{ "type": "text", "text": "the vault is unlocked" }],
+            "structuredContent": structured,
+            "isError": false
+        }
+    })
+}
+
+/// A door that answers the version probe with `app_version` and every other verb
+/// with `reply` — the shipped host's shape, so other tests never measure the gate.
+pub(crate) fn versioned(
+    app_version: Option<&str>,
+    reply: Value,
+) -> impl Fn(&Value) -> Value + Send + Sync + 'static {
+    let probe = state_with_version(app_version);
+    move |request: &Value| {
+        if request["tool"] == "vault_state" {
+            probe.clone()
+        } else {
+            reply.clone()
+        }
+    }
 }
 
 // ── The three states, on one connection ─────────────────────────────────────
@@ -422,7 +467,10 @@ fn the_connection_name_travels_with_the_call_and_the_handshake_is_the_fallback()
         ),
     ] {
         let dir = TempDir::new(tag);
-        let door = FakeDoor::start(dir.path(), successful("ok"));
+        let door = FakeDoor::start_with(
+            dir.path(),
+            versioned(Some(HELPER_VERSION), successful("ok")),
+        );
         dir.set_marker(b"O");
         let mut session = Session::start_named(dir.path(), pinned);
 
@@ -442,6 +490,12 @@ fn the_connection_name_travels_with_the_call_and_the_handshake_is_the_fallback()
         assert_eq!(reply["result"]["isError"], false, "got {reply}");
 
         let requests = door.requests();
+        assert_eq!(
+            requests.len(),
+            2,
+            "the probe and then the call: {requests:?}"
+        );
+        assert_eq!(requests[0]["tool"], "vault_state");
         let call = requests.last().expect("the call reached the door");
         assert_eq!(call["tool"], "note_search");
         assert_eq!(call["arguments"]["query"], "needle");
@@ -461,9 +515,12 @@ fn a_refusal_from_the_door_reaches_the_door_first() {
     // that answered refusals locally would make the limiter a free way to probe
     // the vault's state.
     let dir = TempDir::new("rate-limited");
-    let door = FakeDoor::start(
+    let door = FakeDoor::start_with(
         dir.path(),
-        json!({ "ok": false, "error": { "kind": "rate_limited", "message": "Too many requests." } }),
+        versioned(
+            Some(HELPER_VERSION),
+            json!({ "ok": false, "error": { "kind": "rate_limited", "message": "Too many requests." } }),
+        ),
     );
     dir.set_marker(b"O");
     let mut session = Session::start(dir.path());
@@ -474,8 +531,8 @@ fn a_refusal_from_the_door_reaches_the_door_first() {
     assert_eq!(text(&reply), "Too many requests.");
     assert_eq!(
         door.requests().len(),
-        1,
-        "the refused call must have been sent, or the limiter never saw it"
+        2,
+        "the version probe, then the refused call: the limiter never saw it otherwise"
     );
 
     session.close();
