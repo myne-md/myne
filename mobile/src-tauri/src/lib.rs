@@ -562,11 +562,38 @@ pub fn run() {
                         );
                         return;
                     }
-                    // `present` owns the platform dispatch, because the two arms have
-                    // OPPOSITE threading contracts: iOS renders on the main thread and
-                    // Android's plugin round trip must never start there. It takes the
-                    // AppHandle for that reason, not for convenience.
-                    pdf_export::present(&handle, &payload.title, &payload.html, &payload.path);
+                    // A lock that lands between the tap and this listener has
+                    // already advanced the generation, so `present`'s
+                    // captured-vs-current check holds and the picker would offer
+                    // the note that lock just closed. The slot is read HERE, while
+                    // the decision is still "may this event become a render at
+                    // all" (myne-md/myne#98, D3).
+                    let handle = handle.clone();
+                    let title = payload.title;
+                    let html = payload.html;
+                    let path = payload.path;
+                    tauri::async_runtime::spawn(async move {
+                        use myne_core::plugins::vault_unlock::state::{
+                            SlotKind, VaultRuntimeState,
+                        };
+                        use tauri::Manager;
+                        if handle.state::<VaultRuntimeState>().slot_kind_active().await
+                            != SlotKind::Unlocked
+                        {
+                            tracing::info!(
+                                event = "pdf_export_lock_race",
+                                platform = "export_listener",
+                                "the vault locked before the export event was handled; no render was started"
+                            );
+                            return;
+                        }
+                        // `present` owns the platform dispatch, because the two arms
+                        // have OPPOSITE threading contracts: iOS renders on the main
+                        // thread and Android's plugin round trip must never start
+                        // there. It takes the AppHandle for that reason, not for
+                        // convenience.
+                        pdf_export::present(&handle, &title, &html, &path);
+                    });
                 });
             }
 
