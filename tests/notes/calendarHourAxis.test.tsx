@@ -119,6 +119,36 @@ describe("the hour axis", () => {
     cleanup();
   });
 
+  it("spends the block's first line on the title, not on a clock the axis already shows", async () => {
+    // Owner, 2026-12-05: "saati de yazmaya hiç gerek yok". The block sits at its
+    // own time, so a clock line inside it repeated the gutter and ate the line the
+    // title needs. The exact minute stays reachable: the block's tooltip carries
+    // start and end, which is also the only place a 14:35 start can be read.
+    const { host, cleanup } = await renderPane(dayPane());
+    const block = host.querySelector('[data-testid="calendar.block"]') as HTMLElement;
+    expect(block.querySelector(".myne-calendar__time")).toBeNull();
+    expect(block.textContent?.trim().startsWith("Design review")).toBe(true);
+    // The locale's own clock (12-hour here), not a hard-coded 24-hour form.
+    expect(block.getAttribute("title")).toContain("2:00 PM");
+    expect(block.getAttribute("title")).toContain("3:00 PM");
+    cleanup();
+  });
+
+  it("puts a recurring row's badge in the block's corner, as one group", async () => {
+    // Owner, 2026-12-05: "o recurring şeyi sağ üst köşede olmalı". The glyph used
+    // to be a second child of a COLUMN chip, so it stacked under the title in the
+    // middle of the block. Its position is CSS; what this pins is that the glyph
+    // travels in the marks group, which is the element that rule positions.
+    rangeRows = [{ ...timedRow, occurrenceOf: "series-1", occurrenceDate: "2026-11-05" }];
+    const { host, cleanup } = await renderPane(dayPane());
+    const marks = host.querySelector(
+      '[data-testid="calendar.block"] .myne-calendar__chip-marks',
+    ) as HTMLElement | null;
+    expect(marks).not.toBeNull();
+    expect(marks!.querySelector('[role="img"]')).not.toBeNull();
+    cleanup();
+  });
+
   it("draws a timed row as a block that SPANS its minutes", async () => {
     const { host, cleanup } = await renderPane(dayPane());
     // 14:00-15:00 covers minutes 840 to 900 of the day, and that is what the grid
