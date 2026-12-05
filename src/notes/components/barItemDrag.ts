@@ -67,6 +67,18 @@ export function beginBarItemDrag(
   let dragging = false;
   let target: BarDropTarget | null = null;
 
+  /** The item under a point, and which side of it the pointer is on. */
+  const targetAt = (clientX: number, clientY: number): BarDropTarget | null => {
+    const over = document
+      .elementFromPoint(clientX, clientY)
+      ?.closest<HTMLElement>("[data-bar-item-id]");
+    const overId = over?.dataset.barItemId;
+    if (over === null || over === undefined || overId === undefined || overId === id) {
+      return null;
+    }
+    return { id: overId, edge: edgeAtX(over, clientX) };
+  };
+
   const trackPointer = (e: PointerEvent) => {
     if (e.pointerId !== origin.pointerId) return;
     if (!dragging) {
@@ -76,17 +88,7 @@ export function beginBarItemDrag(
       dragging = true;
       hooks.onStart(id);
     }
-    const over = document
-      .elementFromPoint(e.clientX, e.clientY)
-      ?.closest<HTMLElement>("[data-bar-item-id]");
-    const overId = over?.dataset.barItemId;
-    if (over === null || over === undefined || overId === undefined || overId === id) {
-      target = null;
-      hooks.onTarget(null);
-      return;
-    }
-    const edge = edgeAtX(over, e.clientX);
-    target = { id: overId, edge };
+    target = targetAt(e.clientX, e.clientY);
     hooks.onTarget(target);
   };
 
@@ -119,6 +121,11 @@ export function beginBarItemDrag(
 
   const releasePointer = (e: PointerEvent) => {
     if (e.pointerId !== origin.pointerId) return;
+    // **The release is its own sample.** A fast gesture can end on an item the
+    // pointer never produced a move event over, and dropping on the last hovered one
+    // put the item where the pointer had already left (review finding,
+    // myne-md/myne#159).
+    if (dragging) target = targetAt(e.clientX, e.clientY);
     finish(true);
   };
 

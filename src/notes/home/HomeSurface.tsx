@@ -259,6 +259,18 @@ export function HomeSurface() {
           // A refused write is not an edit that landed: the base returns to what
           // the host last confirmed, or one refusal would poison every later edit.
           live.current = confirmed.current;
+          // **Unless a peer's list arrived while this write was in flight.** That
+          // list is the host's real answer, and the batch was refused, so nothing of
+          // ours survived it: adopting the peer's list (which the effect already put
+          // in `host`) is right, while keeping our pre-peer copy is how the next
+          // edit merged against a stale base and wrote the peer's cards away
+          // (review finding, myne-md/myne#159).
+          if (peer.current) {
+            peer.current = false;
+            live.current = host.current;
+            confirmed.current = host.current;
+            sentFrom.current = host.current;
+          }
           // A locked slot means the session ended before the write: the person is
           // on the lock screen, where a toast about a board they can no longer see
           // is noise rather than information.

@@ -56,7 +56,13 @@ export function insertionLineStyle(edge: "above" | "below"): CSSProperties {
  */
 export function edgeAtX(el: HTMLElement, clientX: number): "before" | "after" {
   const rect = el.getBoundingClientRect();
-  return clientX < rect.left + rect.width / 2 ? "before" : "after";
+  // **Inline direction, not physical left.** The app ships `<html dir="rtl">` for
+  // Arabic, Farsi and Urdu, and a flex row runs the other way there: array-before is
+  // the RIGHT half, so a physical test inserted on the opposite side of the item the
+  // pointer was over and drew the caret there (review finding, myne-md/myne#159).
+  const rtl = getComputedStyle(el).direction === "rtl";
+  const leftHalf = clientX < rect.left + rect.width / 2;
+  return leftHalf === !rtl ? "before" : "after";
 }
 
 /**
@@ -77,8 +83,11 @@ export function insertionLineStyleX(edge: "before" | "after"): CSSProperties {
     position: "absolute",
     top: 4,
     bottom: 4,
-    left: edge === "before" ? -7 : undefined,
-    right: edge === "after" ? -7 : undefined,
+    // LOGICAL edges: `edgeAtX` answers in reading order, and these two resolve
+    // against the item's own `direction`, so the caret lands on the side the drop
+    // will land on in both writing directions.
+    insetInlineStart: edge === "before" ? -7 : undefined,
+    insetInlineEnd: edge === "after" ? -7 : undefined,
     width: 2,
     background: "var(--accent)",
     borderRadius: 1,

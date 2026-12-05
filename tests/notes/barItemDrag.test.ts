@@ -129,6 +129,36 @@ describe("beginBarItemDrag", () => {
     expect(h.drops).toEqual([]);
   });
 
+  it("drops on the item under the RELEASE, not the last hovered one", () => {
+    // Review finding (myne-md/myne#159): a fast gesture can end on an item the
+    // pointer never produced a move event over.
+    const b = item("b", 100);
+    const c = item("c", 200);
+    hitTest(b);
+    const h = hooks();
+    beginBarItemDrag("a", origin, h.hooks);
+    moveTo(110);
+    expect(h.targets.at(-1)).toEqual({ id: "b", edge: "before" });
+    // The pointer is already over c when it is released: no move event for it.
+    hitTest(c);
+    release(210);
+    expect(h.drops).toEqual([["a", { id: "c", edge: "before" }]]);
+  });
+
+  it("picks the insertion side in reading order, not by physical left", () => {
+    // An RTL locale runs the row the other way: array-before is the RIGHT half.
+    const b = item("b", 100, 60);
+    b.style.direction = "rtl";
+    hitTest(b);
+    const h = hooks();
+    beginBarItemDrag("a", origin, h.hooks);
+    moveTo(150);
+    expect(h.targets.at(-1)).toEqual({ id: "b", edge: "before" });
+    moveTo(110);
+    expect(h.targets.at(-1)).toEqual({ id: "b", edge: "after" });
+    release(110);
+  });
+
   it("drops nothing when the platform CANCELS the pointer", () => {
     // Review finding (myne-md/myne#159): a cancelled gesture is abandoned, not
     // dropped. It used to run the release path and rewrite the bar's order to
