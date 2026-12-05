@@ -158,19 +158,24 @@ jobs:
               mapping[app_id.split(".", 1)[1]] = profile["Name"]
           print("MYNE_IOS_PROFILES_JSON=" + json.dumps(mapping))
           PY
-      # TestFlight rejects a CFBundleVersion that is not higher than the last one
-      # uploaded for the same marketing version, so nightly and release builds
-      # share one monotonic allocator. The four-part <version>.<allocator> shape
-      # is the one every release has uploaded (0.18.0.1, 0.17.0.1, ... are VALID
-      # in App Store Connect); keep it so nightlies and releases sort together.
+      # TestFlight rejects a CFBundleVersion that is not higher than the last
+      # one uploaded for the same marketing version, so nightly and release
+      # builds share one allocator. The archive needs a u32 for
+      # `--build-number`; the value App Store Connect receives is the four-part
+      # UTC date-time `YYYY.MM.DD.HHMM`, stamped onto every bundle before the
+      # export signs it. Both forms come from one instant.
       - name: Compute the build number
         run: |
           set -euo pipefail
-          build_number="$(node mobile/scripts/ios-build-number.mjs)"
+          now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          build_number="$(node mobile/scripts/ios-build-number.mjs --at "$now")"
+          cfbundle="$(node mobile/scripts/ios-build-number.mjs --cfbundle --at "$now")"
+          marketing="$(node scripts/nightly-version.mjs --marketing --at "$now")"
+          node scripts/nightly-version.mjs --stamp-mobile "$marketing"
           version="$(node -p "require('./mobile/src-tauri/tauri.conf.json').version")"
           echo "MYNE_IOS_BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
-          echo "MYNE_IOS_CFBUNDLEVERSION=$version.$build_number" >> "$GITHUB_ENV"
-          echo "building $version.$build_number"
+          echo "MYNE_IOS_CFBUNDLEVERSION=$cfbundle" >> "$GITHUB_ENV"
+          echo "building $version (archive arg $build_number, CFBundleVersion $cfbundle)"
       - name: Initialise the generated iOS project
         env:
           CI: "true"
@@ -194,6 +199,25 @@ jobs:
           cd mobile
           pnpm tauri ios build --target aarch64 --no-sign --ci \
             --build-number "$MYNE_IOS_BUILD_NUMBER"
+      # `--build-number` APPENDS to the marketing version, so the archive now
+      # carries 0.19.0.<u32>. The App Store value is the date-time form; the
+      # archive is unsigned at this point and the export signs every bundle, so
+      # editing the four Info.plists here is what makes that value the one
+      # TestFlight and the verify step see.
+      - name: Stamp the build number on every bundle
+        run: |
+          set -euo pipefail
+          app="mobile/src-tauri/gen/apple/build/myne-mobile_iOS.xcarchive/Products/Applications/Myne.app"
+          [ -d "$app" ] || { echo "::error::no app at $app"; exit 1; }
+          for bundle in \
+            "$app" \
+            "$app/PlugIns/MyneWidgets.appex" \
+            "$app/Watch/MyneWatch.app" \
+            "$app/Watch/MyneWatch.app/PlugIns/MyneWatchComplications.appex"; do
+            [ -f "$bundle/Info.plist" ] || { echo "::error::missing $bundle/Info.plist"; exit 1; }
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $MYNE_IOS_CFBUNDLEVERSION" "$bundle/Info.plist"
+          done
+          echo "stamped CFBundleVersion $MYNE_IOS_CFBUNDLEVERSION on the app and its extensions"
       - name: Sign and export the IPA
         run: |
           set -euo pipefail
