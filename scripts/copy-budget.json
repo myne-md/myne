@@ -40,6 +40,10 @@
       "owner": "common.duedate",
       "reason": "Reached through an interpolated prefix (`editor.taskField.title.${kind}`), so no call site names it and the catalogue entry is the only place the field label can live."
     },
+    "editor.taskField.title.priority": {
+      "owner": "common.priority",
+      "reason": "The field-menu and the task-chip label map build the key by interpolation (`editor.taskField.title.${kind}`), so the value is shared with `common.priority` while the key has to exist under the family the indirection names."
+    },
     "identityHome.stepRecoveryPhrase": {
       "owner": "common.recoveryphrase",
       "reason": "A mobile copy spec resolves this key by name while `common.*` owns the value, so the key stays as an alias and the spec keeps proving the surface reaches a real catalogue entry."
@@ -177,7 +181,7 @@
     "src/components/settings/AiOnboardingSurface.tsx": 511,
     "src/components/settings/AiPanel.tsx": 3834,
     "src/components/settings/AiProviderConsent.tsx": 227,
-    "src/components/settings/AppearancePanel.tsx": 961,
+    "src/components/settings/AppearancePanel.tsx": 946,
     "src/components/settings/ArchiveSettings.tsx": 284,
     "src/components/settings/AttachmentCompressionSettings.tsx": 366,
     "src/components/settings/AttachmentOcrSettings.tsx": 284,
@@ -202,13 +206,13 @@
     "src/components/settings/HotkeysPanel.tsx": 687,
     "src/components/settings/LanguageSelect.tsx": 48,
     "src/components/settings/LineNumbersSettings.tsx": 128,
-    "src/components/settings/McpSection.tsx": 2457,
+    "src/components/settings/McpSection.tsx": 2480,
     "src/components/settings/MemberPasswordSettings.tsx": 736,
     "src/components/settings/MemorySection.tsx": 1454,
     "src/components/settings/ModelPathButton.tsx": 29,
     "src/components/settings/NetworkPanel.tsx": 2081,
     "src/components/settings/NewNoteLocationSettings.tsx": 235,
-    "src/components/settings/PeriodicNotesSettings.tsx": 637,
+    "src/components/settings/PeriodicNotesSettings.tsx": 629,
     "src/components/settings/PlainFileSettings.tsx": 369,
     "src/components/settings/PrivacyPanel.tsx": 1458,
     "src/components/settings/QuickUnlockSettings.tsx": 1148,
