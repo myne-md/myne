@@ -488,7 +488,7 @@
     "src-tauri/src/tor_sidecar/supervisor.rs": 249,
     "src-tauri/src/tray.rs": 65,
     "src-tauri/src/uds.rs": 94,
-    "src-tauri/src/update/mod.rs": 181,
+    "src-tauri/src/update/mod.rs": 185,
     "src-tauri/src/update/prefs.rs": 28,
     "src-tauri/src/vault_migration.rs": 377,
     "src-tauri/src/win_pipe.rs": 111,
