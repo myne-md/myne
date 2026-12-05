@@ -63,7 +63,7 @@ export function beginBarItemDrag(
   let dragging = false;
   let target: BarDropTarget | null = null;
 
-  const move = (e: PointerEvent) => {
+  const trackPointer = (e: PointerEvent) => {
     if (e.pointerId !== origin.pointerId) return;
     if (!dragging) {
       const travelled =
@@ -86,11 +86,11 @@ export function beginBarItemDrag(
     hooks.onTarget(target);
   };
 
-  const finish = (e: PointerEvent) => {
+  const endPointer = (e: PointerEvent) => {
     if (e.pointerId !== origin.pointerId) return;
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", finish);
-    window.removeEventListener("pointercancel", finish);
+    window.removeEventListener("pointermove", trackPointer);
+    window.removeEventListener("pointerup", endPointer);
+    window.removeEventListener("pointercancel", endPointer);
     if (dragging) {
       // The release lands on whatever is under the pointer, and a bar item is
       // usually a button: without this the drag would also press it.
@@ -109,7 +109,7 @@ export function beginBarItemDrag(
     hooks.onEnd();
   };
 
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", finish);
-  window.addEventListener("pointercancel", finish);
+  window.addEventListener("pointermove", trackPointer);
+  window.addEventListener("pointerup", endPointer);
+  window.addEventListener("pointercancel", endPointer);
 }

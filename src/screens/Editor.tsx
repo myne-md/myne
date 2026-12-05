@@ -5642,15 +5642,8 @@ function BottomBar({
     edge: "before" | "after";
   } | null>(null);
 
-  /**
-   * Drag one bar item to a new place in the cluster.
-   *
-   * The gesture itself lives in `notes/components/barItemDrag` (a pointer drag, not
-   * the platform one, which never started from these buttons inside the desktop
-   * webview); this is the bar's own state around it. The owner's words, on the
-   * menu rows it replaces: "tutup sağa sola oynatabildiğin bir sistem vardı, onu
-   * tekrar yapalım" (2026-12-05).
-   */
+  /** Drag one bar item to a new place: the gesture is `barItemDrag`, this is the
+   *  bar's own state around it (owner, 2026-12-05). */
   const beginBarDrag = useCallback(
     (id: string) => (event: React.PointerEvent<HTMLDivElement>) => {
       beginBarItemDrag(
@@ -5917,6 +5910,23 @@ function BottomBar({
     if (node === null) continue;
     rendered.push({ id, node });
   }
+  // The keyboard reorder walks what rendered: a hidden item is not a step.
+  const visibleIds = rendered.map((r) => r.id);
+
+  /** Alt+left/right moves the focused bar item, the contract the left rail uses: the
+   *  WCAG 2.5.7 path the pointer drag owes (myne-md/myne#728). */
+  const onBarItemKeyDown = useCallback(
+    (id: string) => (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (!event.altKey) return;
+      const dir = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+      if (dir === 0) return;
+      event.preventDefault();
+      if (!canMoveBarItem(visibleIds, id, dir)) return;
+      onReorder(moveBarItem(order, visibleIds, id, dir));
+    },
+    [onReorder, order, visibleIds],
+  );
+
 
   // The preview-companion toggle is pinned OUTSIDE the `BAR_ITEMS` vocabulary
   // (see `barItemsOrder.ts`): it is contextual rather than configurable, and the
@@ -6007,6 +6017,7 @@ function BottomBar({
             data-bar-item-id={id}
             data-dragging={draggedId === id ? "true" : undefined}
             onPointerDown={beginBarDrag(id)}
+            onKeyDown={onBarItemKeyDown(id)}
             style={{
               position: "relative",
               display: "flex",
