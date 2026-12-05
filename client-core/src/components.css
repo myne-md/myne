@@ -2846,11 +2846,11 @@
   -webkit-mask-image: linear-gradient(
     to right,
     transparent 0,
-    #000 14%,
-    #000 86%,
+    black 14%,
+    black 86%,
     transparent 100%
   );
-  mask-image: linear-gradient(to right, transparent 0, #000 14%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, black 14%, black 86%, transparent 100%);
 }
 
 .myne-home__resize-ghost {
