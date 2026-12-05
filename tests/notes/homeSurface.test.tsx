@@ -405,6 +405,42 @@ describe("in-place editing", () => {
     expect(written[0]?.options).toEqual({ markdown: "theirs", rows: "3" });
   });
 
+  it("adopts a peer's list that arrives while a REFUSED write is in flight", async () => {
+    // Review finding (myne-md/myne#159): the refusal path reset the live list but
+    // left the peer's arrival out, so the next edit merged against a stale base and
+    // wrote the peer's cards away.
+    let reject!: (error: Error) => void;
+    setHomeCards.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((_resolve, fail) => {
+          reject = () => fail(new Error("InvalidValue"));
+        }),
+    );
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 1 }],
+    };
+    const view = render(<HomeSurface />);
+    widen("a");
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    // The peer's list lands, and OUR write is then refused.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [
+        { id: "a", kind: "favorites", span: 1 },
+        { id: "peer", kind: "storage", span: 1 },
+      ],
+    };
+    view.rerender(<HomeSurface />);
+    reject();
+    await waitFor(() => expect(getToasts().some((t) => t.testId === "home.save-failed")).toBe(true));
+    // The next edit must carry the peer's card rather than write it away.
+    widen("a");
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
+    const written = setHomeCards.mock.calls[1]![0] as { id: string }[];
+    expect(written.map((card) => card.id)).toEqual(["a", "peer"]);
+  });
+
   it("removes a card that only the peer snapshot carries", async () => {
     // The board draws `stored`, so a card that arrived mid-write is on screen and
     // must be removable; resolving only against the local list made Remove a
