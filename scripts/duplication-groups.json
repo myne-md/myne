@@ -2,6 +2,13 @@
   "clones": {
     "verdicts": [
       {
+        "id": "protocol/src/search_delta_tests.rs",
+        "lines": 30,
+        "copies": 3,
+        "verdict": "consolidate",
+        "reason": "A GENUINE three-way copy, and the fix is owed: the `decrypt_ok`, `decrypt_aead_fail` and `replay` emitters inside the `#[ignore]`d KAT regenerator each republish the same JSON case prologue (`,\n`, `{`, `vector_id`, `description`, `case_kind`, `key_fields`, `input_base_header_hex`, `input_log_hex`, then the `expected_record_plaintexts_hex` array) and only the `case_kind` literal differs. One `case_prologue(dump, slug, description, case_kind, base)` closure plus a shared plaintext-array emitter removes it. Recorded rather than folded in here so a fix branch about the replay path and the size bound does not also move the pinned vector bytes (myne#173); whoever does it must re-run the regenerator and diff /tmp/myne_vault_search_delta_vectors.json to prove the emitted cases are byte-identical."
+      },
+      {
         "id": "core/src/plugins/device_binding/sync.rs + core/src/plugins/member_names/sync.rs",
         "lines": 41,
         "copies": 2,
