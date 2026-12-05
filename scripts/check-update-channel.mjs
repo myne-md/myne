@@ -59,12 +59,15 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ORIGIN = "https://downloads.myne.md/releases/";
 
 /**
- * The channels `decisions/clients/0651` ships.
+ * The channels the client ships.
  *
- * Names only, deliberately: the file name each one publishes comes from
- * `manifestFilename`, so this guard holds no second copy of `latest.json`.
+ * `decisions/clients/0651` named the stable/beta pair; the nightly channel was
+ * added later (its manifest is written by the nightly publisher, never by the
+ * release procedure). Names only, deliberately: the file name each one
+ * publishes comes from `manifestFilename`, so this guard holds no second copy
+ * of `latest.json`.
  */
-const REQUIRED_CHANNELS = ["stable", "beta"];
+const REQUIRED_CHANNELS = ["stable", "beta", "nightly"];
 
 const FILES = {
   config: "src-tauri/tauri.conf.json",
@@ -220,8 +223,8 @@ export function audit(input) {
   for (const name of REQUIRED_CHANNELS) {
     if (!rows.some((row) => row.name === name)) {
       failures.push(
-        `${channelPath}: the \`${name}\` channel is gone. \`decisions/clients/0651\` ships two ` +
-          `channels; removing one is a decision, not a rename.`,
+        `${channelPath}: the \`${name}\` channel is gone. The client ships ` +
+          `stable, beta and nightly; removing one is a decision, not a rename.`,
       );
     }
   }
