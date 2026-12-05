@@ -5,6 +5,7 @@
 // acceptTag has no counterpart for).
 
 import { describe, it, expect } from "vitest";
+import { load } from "js-yaml";
 import {
   planKeyLineRemove,
   planSequenceItemInsert,
@@ -261,12 +262,77 @@ describe("planKeyLineRemove", () => {
     );
   });
 
+  it("ignores a bracket inside a comment on a CONTINUATION line", () => {
+    // Valid YAML: `[` inside a comment is text. Counting it kept the walk going
+    // past the real `]` and into the properties below.
+    const doc = "---\ntitle: T\naliases: [\n  a, # note [\n]\nkeep: one\n---\n\nx\n";
+    expect(removeAt(doc, at(doc, "aliases:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
+  it("recognises a flow behind an anchor or a tag", () => {
+    // Without this the seed never opened, the walk stopped at the column-zero
+    // `]`, and the orphaned bracket made the frontmatter unparseable.
+    const anchored = "---\ntitle: T\naliases: &x [\n  a,\n]\nkeep: one\n---\n\nx\n";
+    expect(removeAt(anchored, at(anchored, "aliases:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+    const tagged = "---\ntitle: T\naliases: !seq [\n  a,\n]\nkeep: one\n---\n\nx\n";
+    expect(removeAt(tagged, at(tagged, "aliases:"))).toBe(
+      "---\ntitle: T\nkeep: one\n---\n\nx\n",
+    );
+  });
+
   it("refuses an offset that does not start a top-level key line", () => {
     const doc = "---\ntitle: T\n  indented: x\n---\n\nx\n";
     // The indented line is a continuation, not a property of its own.
     expect(removeAt(doc, at(doc, "  indented:"))).toBeNull();
     // Mid-line offsets refuse too.
     expect(removeAt(doc, at(doc, "title:") + 3)).toBeNull();
+  });
+
+  // The invariant that makes this planner safe, checked against a real YAML
+  // parser rather than against expected bytes one shape at a time: after the
+  // removal the remaining frontmatter must still PARSE, and it must parse to
+  // exactly the original body minus the removed key. Every bug this planner has
+  // had - an orphaned `- item`, a leftover `]`, a walk that ate the properties
+  // below - fails this on the shape that caused it.
+  it("leaves parseable frontmatter equal to the original minus the key", () => {
+    const cases: ReadonlyArray<{ body: readonly string[]; key: string }> = [
+      { body: ["title: T", "status: draft"], key: "status" },
+      { body: ["title: T", 'place: "Personal: Weekly"'], key: "place" },
+      { body: ["title: T", "tags:", "  - a", "  - b"], key: "tags" },
+      { body: ["title: T", "tags:", "- a", "- b"], key: "tags" },
+      { body: ["title: T", "tags: [a, b]"], key: "tags" },
+      { body: ["title: T", "aliases: [", "  a,", "]"], key: "aliases" },
+      { body: ["title: T", "aliases: &x [", "  a,", "]"], key: "aliases" },
+      { body: ["title: T", "person: {", "  name: ada,", "}"], key: "person" },
+      { body: ["title: T", "person:", "  name: ada"], key: "person" },
+      { body: ["title: T", "note: |", "  line one", "  line two"], key: "note" },
+      { body: ["title: T", "tags:", "  - a", "", "  - b"], key: "tags" },
+      { body: ["title: T", "description: hello # see [draft", "status: draft"], key: "description" },
+      { body: ["title: T", "keep: one", "status: draft"], key: "status" },
+    ];
+    for (const { body, key } of cases) {
+      const doc = ["---", ...body, "---", "", "x", ""].join("\n");
+      const after = removeAt(doc, at(doc, `${key}:`));
+      expect(after, `nothing removed for ${key}`).not.toBeNull();
+      const remaining = body.filter((line) => !line.startsWith(`${key}:`));
+      // The removed key's continuation lines are gone too, so compare against the
+      // original body with the key's whole block dropped: the assertion is that
+      // whatever remains PARSES and holds the same keys and values.
+      const parsedAfter = load(
+        after!.slice(4, after!.indexOf("\n---")),
+      ) as Record<string, unknown>;
+      const parsedBefore = load(
+        ["---", ...body, "---", "", "x", ""].join("\n").slice(4).split("\n---")[0],
+      ) as Record<string, unknown>;
+      const expected = { ...parsedBefore };
+      delete expected[key];
+      expect(parsedAfter, `after removing ${key}`).toEqual(expected);
+      expect(remaining.length).toBeGreaterThan(0);
+    }
   });
 
   it("refuses an offset outside the frontmatter body", () => {
