@@ -116,7 +116,15 @@ pub fn decode_snapshot(
     if snap.schema_version != SEARCH_SNAPSHOT_SCHEMA_SEPARATE_ATTACHMENT_DOCS {
         return None;
     }
-    Some((snap.manifest, snap.index))
+    // myne#84: derive the reserved-prefixed folded key family from the keys the
+    // snapshot already carries. A blob written before that family existed holds
+    // no `~` keys, and no shape change can say so — so every decode brings the
+    // index to the current model instead of leaving the folded fallback inert
+    // until each note is edited. Idempotent: the family is re-derived, not added
+    // to (see `InvertedIndex::rebuild_folded_postings`).
+    let mut index = snap.index;
+    index.rebuild_folded_postings();
+    Some((snap.manifest, index))
 }
 
 /// Incrementally reconcile a loaded `index` + `manifest` against the notes
@@ -230,6 +238,172 @@ mod tests {
         let wrong = [0x43; AEAD_KEY_LEN];
         assert!(decode_snapshot(&wrong, &ACCOUNT_HASH, &blob).is_none());
         assert!(decode_snapshot(&KEY, &ACCOUNT_HASH, b"not a blob").is_none());
+    }
+
+    // ---- myne#84: the folded key family survives a snapshot ----------------
+
+    /// A snapshot written BEFORE the folded family existed carries no `~` keys and
+    /// no shape that could say so, so the decode derives them. Without this the
+    /// fallback would be silently inert on an existing vault until every note
+    /// happened to be edited.
+    #[test]
+    fn a_snapshot_without_folded_keys_still_answers_the_folded_fallback() {
+        let mut index = InvertedIndex::default();
+        index.add(Document {
+            id: "a".into(),
+            title: "Rapor".into(),
+            body: "şirketin yıllık raporu".into(),
+        });
+        // The pre-myne#84 blob: same shape, folded family absent.
+        index
+            .postings
+            .retain(|key, _| !key.starts_with(crate::search::FOLDED_KEY_PREFIX));
+        let mut manifest = NonceManifest::new();
+        manifest.insert("a".into(), nonce(1));
+
+        let blob = encode_snapshot(&KEY, &ACCOUNT_HASH, &manifest, &index).expect("encode");
+        let (_, restored) = decode_snapshot(&KEY, &ACCOUNT_HASH, &blob).expect("decode");
+        assert_eq!(ids(&restored, "şirket"), vec!["a".to_string()]);
+        assert_eq!(
+            ids(&restored, "sirket"),
+            vec!["a".to_string()],
+            "the fallback must work on the first unlock after an upgrade"
+        );
+    }
+
+    /// A decoded index must answer exactly as the index that was encoded did — on
+    /// both passes. The folded family is DERIVED on decode, so a live index and a
+    /// hydrated one answering differently would make search depend on whether the
+    /// app had been restarted.
+    #[test]
+    fn a_decoded_index_answers_exactly_as_the_built_one_did() {
+        let mut index = InvertedIndex::default();
+        // Long enough to be language-detected and stemmed (a stem is an index key
+        // too, and it carries a folded twin), Turkish enough to be stemmed as such.
+        index.add(Document {
+            id: "a".into(),
+            title: "Şirket raporu".into(),
+            body: "şirketin yıllık toplantı notları burada duruyor ve uzun".into(),
+        });
+        index.add(Document {
+            id: "b".into(),
+            title: "Notes".into(),
+            body: "quarterly report of the company for the year".into(),
+        });
+        let manifest = NonceManifest::new();
+        let blob = encode_snapshot(&KEY, &ACCOUNT_HASH, &manifest, &index).expect("encode");
+        let (_, restored) = decode_snapshot(&KEY, &ACCOUNT_HASH, &blob).expect("decode");
+
+        for query in [
+            "şirket",
+            "sirket",
+            "şirketin",
+            "toplanti",
+            "rapor",
+            "company",
+        ] {
+            assert_eq!(
+                index.query(query),
+                restored.query(query),
+                "a decoded index answered {query:?} differently"
+            );
+        }
+    }
+
+    /// A round-trip carries the folded family through WITHOUT doubling it. The
+    /// family is re-derived on decode, so a decode that added to it instead of
+    /// rebuilding it would inflate a term frequency on every unlock and quietly
+    /// re-rank every folded hit.
+    #[test]
+    fn a_round_trip_keeps_the_folded_frequencies_exactly() {
+        let mut index = InvertedIndex::default();
+        // An all-caps Turkish spelling and the lowercase one fold onto ONE key, so
+        // its frequency is their sum — the number a doubling decode would change.
+        index.add(Document {
+            id: "a".into(),
+            title: "ŞİRKET Raporu".into(),
+            body: "ŞİRKET şirket raporu".into(),
+        });
+        let folded_before: Vec<(String, u32, u32)> = index
+            .postings
+            .iter()
+            .filter(|(key, _)| key.starts_with('~'))
+            .flat_map(|(key, plist)| {
+                plist
+                    .values()
+                    .map(move |ff| (key.clone(), ff.tf_title, ff.tf_body))
+            })
+            .collect();
+        assert!(
+            folded_before
+                .iter()
+                .any(|(key, _, body)| key == "~sirket" && *body >= 2),
+            "precondition: both body spellings count toward one folded key: {folded_before:?}"
+        );
+
+        let manifest = NonceManifest::new();
+        let blob = encode_snapshot(&KEY, &ACCOUNT_HASH, &manifest, &index).expect("encode");
+        let (_, restored) = decode_snapshot(&KEY, &ACCOUNT_HASH, &blob).expect("decode");
+        let folded_after: Vec<(String, u32, u32)> = restored
+            .postings
+            .iter()
+            .filter(|(key, _)| key.starts_with('~'))
+            .flat_map(|(key, plist)| {
+                plist
+                    .values()
+                    .map(move |ff| (key.clone(), ff.tf_title, ff.tf_body))
+            })
+            .collect();
+        assert_eq!(
+            folded_after, folded_before,
+            "a round-trip must not double a folded frequency"
+        );
+    }
+
+    /// Reconcile is what runs on unlock, and the folded family has to move with it:
+    /// an edited (renamed) note is re-indexed, a deleted one takes its folded keys
+    /// with it, and a new accented note is searchable through the fallback in the
+    /// same pass.
+    #[test]
+    fn reconcile_keeps_the_folded_family_in_step_with_accented_notes() {
+        let initial: Vec<(&'static str, u8, &'static str, &'static str)> = vec![
+            ("a", 1, "Rapor", "şirketin yıllık raporu"),
+            ("b", 1, "Notes", "python data science"),
+        ];
+        let (mut manifest, mut index) = rebuild(&on_disk_of(&initial), fetch_of(initial.clone()));
+        assert_eq!(ids(&index, "sirket"), vec!["a".to_string()]);
+
+        // Next on-disk state: `a` renamed (title changed → new nonce, body same),
+        // `b` deleted, `c` a new accented note.
+        let next: Vec<(&'static str, u8, &'static str, &'static str)> = vec![
+            ("a", 2, "Yıllık rapor", "şirketin yıllık raporu"),
+            ("c", 1, "Dağ", "dağınık notlar"),
+        ];
+        reconcile(
+            &mut index,
+            &mut manifest,
+            &on_disk_of(&next),
+            fetch_of(next.clone()),
+        );
+
+        // The renamed note is still reachable folded, and now carries its new title.
+        let hits = index.query("sirket");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, "a");
+        assert_eq!(hits[0].title, "Yıllık rapor");
+        // The new accented note is reachable folded in this same pass.
+        assert_eq!(ids(&index, "daginik"), vec!["c".to_string()]);
+        // The deleted note took its folded keys with it: no stale folded hit.
+        assert!(index.query("python").is_empty());
+        assert!(
+            !index.postings.keys().any(|k| k.contains("python")),
+            "a deleted note must not leave folded keys behind"
+        );
+
+        // …and reconcile agrees with a full rebuild of the same state.
+        let (_, rebuilt) = rebuild(&on_disk_of(&next), fetch_of(next.clone()));
+        assert_eq!(index.query("sirket"), rebuilt.query("sirket"));
+        assert_eq!(index.query("daginik"), rebuilt.query("daginik"));
     }
 
     #[test]
