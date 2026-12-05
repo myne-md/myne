@@ -18,12 +18,14 @@ use super::error::McpToolError;
 use super::host_adapters::{door_call, DoorContext, VaultNoteSource};
 use super::tools::{McpCallOutcome, McpNoteSource};
 use crate::host::test_host::TestHost;
+use crate::plugins::notes::commands::note_create_with_dir;
 use crate::plugins::vault_indices::state::NoteRecord;
 use crate::plugins::vault_indices::VaultIndicesState;
 use crate::plugins::vault_unlock::state::{
     fixture_unlocked_with_keys, test_vault_id, VaultRuntimeState,
 };
 use crate::search::SearchIndexState;
+use crate::test_support::{seed_real_vault_meta, ScopedTempDir};
 use crate::vault_io::StdVaultIo;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -295,7 +297,7 @@ fn search_on_a_locked_vault_is_an_error_rather_than_no_matches() {
         assert!(!search.query("alpha").is_empty(), "the index still ranks");
         assert_eq!(
             source(&host, &state, &indices, &search)
-                .search("alpha", 10)
+                .search_exact("alpha", 10)
                 .await,
             Err(super::error::McpToolError::VaultUnavailable)
         );
@@ -338,7 +340,7 @@ fn search_collapses_one_notes_attachment_docs_into_one_hit() {
 
     rt.block_on(async {
         let hits = source(&host, &state, &indices, &search)
-            .search("quarterly", 10)
+            .search_exact("quarterly", 10)
             .await
             .expect("unlocked");
         assert_eq!(hits.len(), 1, "one note must come back as one hit");
@@ -358,7 +360,7 @@ fn search_stops_at_the_limit_it_was_asked_for() {
 
     rt.block_on(async {
         let hits = source(&host, &state, &indices, &search)
-            .search("shared", 2)
+            .search_exact("shared", 2)
             .await
             .expect("unlocked");
         assert_eq!(hits.len(), 2, "the caller's over-fetch bound is honoured");
@@ -432,21 +434,43 @@ fn scope_excluding_private() -> super::scope::ConnectionScope {
 /// The desktop index, the door's source and the tool's clamp, in that order.
 ///
 /// The index decides exact-first, so `sirket` with a literal `sirket` note in the
-/// vault is answered by THAT note and the fallback never runs. When the literal
-/// note is gone from the index the same query reaches the accented note. Both
-/// answers are then clamped: the literal note sits in a folder the grant leaves
-/// out, and an empty answer is what a caller gets rather than the accented note,
-/// because the clamp runs on the index's answer and cannot switch the fallback on.
+/// vault is answered by THAT note and the folded pass is not merged into it. The
+/// clamp then runs on that answer, and the literal note sits in a folder the grant
+/// leaves out — which is the case myne-md/myne#170 is about: the exact answer is
+/// real, but every row of it is discarded, so the door asks for the folded pass
+/// itself rather than returning nothing while `şirketin` sits in the vault.
+///
+/// A real note on disk, because a surviving row costs a body read. `test_vault_id()`
+/// is the legacy id, so the host resolves the vault root to `<app_data>/vault`.
 #[test]
-fn a_folded_hit_reaches_the_door_and_is_still_clamped_to_the_grant() {
+fn a_folded_hit_reaches_the_door_when_every_exact_hit_is_clamped_away() {
     let (state, rt) = unlocked_state();
-    let host = TestHost::new(std::env::temp_dir());
+    let dir = ScopedTempDir::new("mcp-door-folded").expect("temp dir");
+    let host = TestHost::new(dir.path());
+    let vault_root = dir
+        .path()
+        .join("data")
+        .join(crate::paths::LEGACY_VAULT_DIR_NAME);
+    std::fs::create_dir_all(&vault_root).expect("vault root");
+    seed_real_vault_meta(&vault_root, 0x5a);
+    std::fs::create_dir_all(vault_root.join("notes")).expect("notes dir");
+
     let indices = VaultIndicesState::default();
     let search = SearchIndexState::default();
 
-    search.upsert("accented", "Rapor", "şirketin yıllık geliri");
+    let accented = rt
+        .block_on(note_create_with_dir(
+            vault_root.join("notes"),
+            &state,
+            "şirketin yıllık geliri".to_string(),
+            &StdVaultIo,
+            &host,
+        ))
+        .expect("create the accented note");
+    search.upsert(&accented, "Rapor", "şirketin yıllık geliri");
+    indices.apply(&accented, record(Some("Projects/"), "Rapor"));
+    // In the INDEX and outside the grant: the exact hit the door has to discard.
     search.upsert("literal", "Report", "the sirket report");
-    indices.apply("accented", record(Some("Projects/"), "Rapor"));
     indices.apply("literal", record(Some("Private/"), "Report"));
 
     let scope = scope_excluding_private();
@@ -454,15 +478,15 @@ fn a_folded_hit_reaches_the_door_and_is_still_clamped_to_the_grant() {
 
     rt.block_on(async {
         // Exact first, at the source the door actually calls.
-        let hits = source.search("sirket", 10).await.expect("unlocked");
+        let hits = source.search_exact("sirket", 10).await.expect("unlocked");
         assert_eq!(
             hits.iter().map(|h| h.note_id.as_str()).collect::<Vec<_>>(),
             vec!["literal"],
             "an exact hit ends the query; the folded note is not merged in"
         );
 
-        // The clamp runs on that answer: the literal note is out of scope, and the
-        // row set is EMPTY rather than the accented note.
+        // The clamp discards that one hit, so the door retries folded and the
+        // accented note — live, and inside the grant — becomes the row.
         let rows = super::tools::note_search(
             &scope,
             super::tools::NoteSearchRequest {
@@ -474,22 +498,20 @@ fn a_folded_hit_reaches_the_door_and_is_still_clamped_to_the_grant() {
         )
         .await
         .expect("granted");
-        assert_eq!(rows.total_count, 0, "rows: {:?}", rows.items);
-
-        // With the literal note gone from the index, the folded fallback answers,
-        // and the accented note is in scope so the clamp keeps it. (This test has no
-        // vault on disk, so a row that survives the clamp would fail on its body
-        // read; the excerpt itself is asserted end to end in
-        // `cli_bridge::mcp_door_test`, over a real vault and the real shim.)
-        search.remove("literal");
-        let hits = source.search("sirket", 10).await.expect("unlocked");
         assert_eq!(
-            hits.iter().map(|h| h.note_id.as_str()).collect::<Vec<_>>(),
-            vec!["accented"]
+            rows.items
+                .iter()
+                .map(|row| row.note_id.as_str())
+                .collect::<Vec<_>>(),
+            vec![accented.as_str()],
+            "rows: {:?}",
+            rows.items
         );
+        assert_eq!(rows.total_count, 1);
+        assert!(!rows.truncated);
         assert!(
-            scope.covers_key("projects"),
-            "precondition: the accented note's folder is inside the grant"
+            scope.covers_key("private"),
+            "precondition: the literal note's folder is outside the grant"
         );
     });
 }
