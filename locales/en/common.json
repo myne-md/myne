@@ -4175,6 +4175,7 @@
         "resizeHandle": "Resize {{name}}",
         "moved": "{{name}} moved to position {{position}}",
         "resized": "{{name}} set to width {{width}}",
+        "resizedHeight": "{{name}} set to {{rows}} rows tall",
         "removed": "{{name}} removed"
       },
       "spanNarrow": "Narrow",
@@ -4188,9 +4189,7 @@
         "ai": "Agent"
       },
       "cardMenu": {
-        "label": "Widget options",
-        "wider": "Wider",
-        "narrower": "Narrower"
+        "label": "Widget options"
       },
       "addCard": "Add a card",
       "saveFailed": "Could not save the board. The last change was not stored.",

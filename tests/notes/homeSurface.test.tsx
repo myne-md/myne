@@ -133,6 +133,26 @@ function menuRow(id: string): HTMLElement {
   return found;
 }
 
+/**
+ * Resize a card's WIDTH from the keyboard: Shift+Right on its drag handle.
+ *
+ * These tests used to click the menu's "Wider" row. The owner removed it (2026-12-05,
+ * "wider narrower olayını uçuralım komple, drag sistemi yeterli"), so the same edit is
+ * driven through the keyboard path — the corner drag is a pointer gesture jsdom
+ * cannot deliver.
+ */
+function widen(id: string): void {
+  fireEvent.keyDown(screen.getByTestId(`home.card.handle.${id}`), {
+    key: "ArrowRight",
+    shiftKey: true,
+  });
+}
+
+/** Resize a card's HEIGHT by one row from the keyboard (Down on its drag handle). */
+function grow(id: string): void {
+  fireEvent.keyDown(screen.getByTestId(`home.card.handle.${id}`), { key: "ArrowDown" });
+}
+
 const EMPTY_PREFS: PrefsStub = {
   home_cards: null,
   home_open_on_start: false,
@@ -225,8 +245,7 @@ describe("in-place editing", () => {
       home_cards: [{ id: "favorites", kind: "favorites", span: 1 }],
     };
     render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
-    fireEvent.click(menuRow("wider"));
+    widen("favorites");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     expect((setHomeCards.mock.calls[0][0] as { span: number }[])[0].span).toBe(2);
   });
@@ -282,8 +301,7 @@ describe("in-place editing", () => {
       ],
     };
     render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.favorites"));
-    fireEvent.click(menuRow("wider"));
+    widen("favorites");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     const written = setHomeCards.mock.calls[0][0] as { id: string; span: number }[];
     expect(written.map((c) => c.id)).toEqual(["agent-prompt", "favorites"]);
@@ -333,8 +351,7 @@ describe("in-place editing", () => {
       home_cards: [{ id: "a", kind: "favorites", span: 1 }],
     };
     const view = render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     // The peer's arrangement: the same card plus one they added.
     prefsState.current = {
@@ -345,8 +362,7 @@ describe("in-place editing", () => {
       ],
     };
     view.rerender(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.peer"));
-    fireEvent.click(menuRow("wider"));
+    widen("peer");
     release();
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
     const written = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
@@ -370,8 +386,7 @@ describe("in-place editing", () => {
       home_cards: [{ id: "a", kind: "favorites", span: 1 }],
     };
     const view = render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     prefsState.current = {
       ...EMPTY_PREFS,
@@ -408,16 +423,14 @@ describe("in-place editing", () => {
       ],
     };
     const view = render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     prefsState.current = {
       ...EMPTY_PREFS,
       home_cards: [{ id: "a", kind: "favorites", span: 2 }],
     };
     view.rerender(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     release();
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
     const written = setHomeCards.mock.calls[1]![0] as { id: string }[];
@@ -443,8 +456,7 @@ describe("in-place editing", () => {
       ],
     };
     const view = render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     prefsState.current = {
       ...EMPTY_PREFS,
@@ -474,8 +486,7 @@ describe("in-place editing", () => {
       home_cards: [{ id: "a", kind: "favorites", span: 1 }],
     };
     const view = render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     prefsState.current = {
       ...EMPTY_PREFS,
@@ -520,8 +531,7 @@ describe("in-place editing", () => {
       ],
     };
     view.rerender(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
     const written = setHomeCards.mock.calls[2]![0] as { id: string }[];
     expect(written.map((card) => card.id)).toContain("b");
@@ -546,8 +556,7 @@ describe("in-place editing", () => {
       ],
     };
     const view = render(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
     prefsState.current = {
       ...EMPTY_PREFS,
@@ -589,8 +598,7 @@ describe("in-place editing", () => {
       home_cards: [{ id: "a", kind: "favorites", span: 1 }],
     };
     view.rerender(<HomeSurface />);
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
     const written = setHomeCards.mock.calls[2]![0] as { id: string }[];
     expect(written.map((card) => card.id)).toContain("b");
@@ -610,8 +618,7 @@ describe("in-place editing", () => {
     render(<HomeSurface />);
     fireEvent.keyDown(screen.getByTestId("home.card.handle.a"), { key: "ArrowRight" });
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
     const second = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
     // Built on the STORED order, not on the refused move, and carrying the resize.
@@ -632,12 +639,87 @@ describe("in-place editing", () => {
     };
     render(<HomeSurface />);
     fireEvent.keyDown(screen.getByTestId("home.card.handle.a"), { key: "ArrowRight" });
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
     const written = setHomeCards.mock.calls[1]![0] as { id: string; span: number }[];
     expect(written.map((card) => card.id)).toEqual(["b", "a"]);
     expect(written[1]?.span).toBe(2);
+  });
+
+  it("draws the chat widget without a title row, and keeps its drag handle", async () => {
+    // "Start a chat" over a field that says "Ask about your vault" was the same fact
+    // twice, so the widget is headerless and the grip moves into the corner zone
+    // (owner, 2026-12-05). It still has to be draggable, which is what the handle is.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "start-chat", kind: "start-chat", span: 4, options: {} }],
+    };
+    render(<HomeSurface />);
+    const card = screen.getByTestId("home.card.start-chat");
+    expect(card.querySelector("header")).toBeNull();
+    expect(screen.getByTestId("home.card.handle.start-chat")).toBeTruthy();
+  });
+
+  it("offers no width or height rows in the card menu", async () => {
+    // Drag and the corner are the whole width/height model (owner, 2026-12-05). A
+    // menu row for either was a coarser second control for one job.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "favorites", span: 1 }],
+    };
+    render(<HomeSurface />);
+    fireEvent.click(screen.getByTestId("home.card.menu.a"));
+    const ids = screen
+      .getAllByTestId("notes.context-menu-item")
+      .map((el) => el.getAttribute("data-item-id"));
+    expect(ids).toEqual(["add-widget", "remove", "settings"]);
+  });
+
+  it("grows a card downward from its corner, and can shrink it back", async () => {
+    // A card is a rectangle: the corner drag has to carry the height as well as the
+    // width (owner, 2026-12-05). jsdom reports zero-sized boxes, so the grid and the
+    // card are given a geometry and the row step the board uses.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "storage", span: 1, options: { rows: "2" } }],
+    };
+    render(<HomeSurface />);
+    const el = screen.getByTestId("home.card.a");
+    // Two rows: 2 × 64 plus the 16px gutter between them.
+    el.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 400, height: 144, right: 400, bottom: 144, x: 0, y: 0 }) as DOMRect;
+    const grid = el.parentElement!;
+    grid.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 1200, height: 400, right: 1200, bottom: 400, x: 0, y: 0 }) as DOMRect;
+    const corner = screen.getByTestId("home.card.resize.a");
+    Object.assign(corner, {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+      hasPointerCapture: () => true,
+    });
+    fireEvent.pointerDown(corner, { pointerId: 1, clientX: 400, clientY: 144 });
+    fireEvent.pointerMove(corner, { pointerId: 1, clientX: 400, clientY: 230 });
+    fireEvent.pointerUp(corner, { pointerId: 1, clientX: 400, clientY: 230 });
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const grown = setHomeCards.mock.calls[0]![0] as { options?: Record<string, string> }[];
+    // +86px is one row step past two rows: three rows.
+    expect(grown[0]?.options?.rows).toBe("3");
+  });
+
+  it("resizes height from the keyboard, without touching the width", async () => {
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "storage", span: 2, options: { rows: "2" } }],
+    };
+    render(<HomeSurface />);
+    grow("a");
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const written = setHomeCards.mock.calls[0]![0] as {
+      span: number;
+      options?: Record<string, string>;
+    }[];
+    expect(written[0]?.options?.rows).toBe("3");
+    expect(written[0]?.span).toBe(2);
   });
 
   it("saves a markdown draft while it is being typed, before any blur", async () => {
@@ -923,8 +1005,7 @@ describe("in-place editing", () => {
     fireEvent.click(menuRow("add-storage"));
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(2));
     // Any later write reads the register too: a move is the cheapest one to drive.
-    fireEvent.click(screen.getByTestId("home.card.menu.a"));
-    fireEvent.click(menuRow("wider"));
+    widen("a");
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(3));
     const written = setHomeCards.mock.calls[2]![0] as { kind: string }[];
     expect(written.map((card) => card.kind)).toContain("storage");
@@ -976,13 +1057,12 @@ describe("the registry and the renderers agree", () => {
       "notes.home.cards.unknownNote",
       "notes.home.cards.pending",
       "notes.home.cardMenu.label",
-      "notes.home.cardMenu.wider",
-      "notes.home.cardMenu.narrower",
       "common.remove",
       "notes.home.a11y.moveHandle",
       "notes.home.a11y.resizeHandle",
       "notes.home.a11y.moved",
       "notes.home.a11y.resized",
+      "notes.home.a11y.resizedHeight",
       "notes.home.a11y.removed",
     ];
     for (const spec of HOME_CARD_SPECS) {

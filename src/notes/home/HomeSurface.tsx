@@ -29,6 +29,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -46,10 +47,14 @@ import { usePrefs } from "../../hooks/usePrefs";
 import {
   HOME_CARD_GROUPS,
   HOME_GROUP_LABEL_KEY,
+  HOME_MAX_ROWS,
+  HOME_ROW_UNIT,
   homeCardSpec,
+  minRowsOf,
   minSpanOf,
   resolveHomeCards,
   normalizeHomeCards,
+  rowsOf,
   HOME_CARD_SPECS,
   DEFAULT_HOME_CARDS,
   bodyFloorOf,
@@ -62,6 +67,7 @@ import {
   moveCard,
   removeCard,
   resizeCard,
+  resizeCardRows,
   sameArrangement,
   sameOptions,
   setCardOptions,
@@ -73,6 +79,14 @@ const COLUMNS = 12;
 
 /** One quarter of the grid: the unit a stored span is expressed in. */
 const SPAN_UNIT = COLUMNS / 4;
+
+/** The gutter between two cards on both axes, as a number because the drag
+ *  arithmetic needs it. */
+const GRID_GAP = 16;
+
+/** The width the board's usable columns are capped at; the grid is drawn wider and
+ *  fades at its edges (owner, 2026-12-05). */
+const BOARD_MAX_WIDTH = 1120;
 
 /**
  * The widths below which the board re-flows to 6 and then to 2 columns.
@@ -397,7 +411,14 @@ export function HomeSurface() {
 
   // Measured, not windowed: see `columnsFor`.
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const cardsRef = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(COLUMNS * 120);
+  /** The first column rule's offset inside the full-width wrapper, and the step
+   *  between rules. Measured, because the cap is a `min(100%, …)`. */
+  const [guides, setGuides] = useState<{ offset: number; step: number; rowOffset: number } | null>(
+    null,
+  );
   useEffect(() => {
     const el = rootRef.current;
     if (el === null) return;
@@ -409,6 +430,26 @@ export function HomeSurface() {
     return () => observer.disconnect();
   }, []);
   const columns = columnsFor(width);
+  useLayoutEffect(() => {
+    const board = boardRef.current;
+    const cardsEl = cardsRef.current;
+    if (board === null || cardsEl === null) return;
+    const boardRect = board.getBoundingClientRect();
+    const gridRect = cardsEl.getBoundingClientRect();
+    if (gridRect.width <= 0) {
+      setGuides(null);
+      return;
+    }
+    const column = (gridRect.width - GRID_GAP * (columns - 1)) / columns;
+    const step = column + GRID_GAP;
+    setGuides({
+      // The middle of the first gutter, so no rule hides under a card.
+      offset: gridRect.left - boardRect.left + step - GRID_GAP / 2,
+      step,
+      // Rows start where the first card does, so a rule marks the line a card sits on.
+      rowOffset: gridRect.top - boardRect.top,
+    });
+  }, [columns, cards.length, width]);
 
   // ── Drag to reorder ─────────────────────────────────────────────────────
   // Pointer events rather than a drag library: the repo carries none, and the
@@ -476,21 +517,29 @@ export function HomeSurface() {
   // The GRID DOES NOT MOVE: a ghost follows the pointer over a column guide and the
   // span is written once on release. Re-flowing on every move threw the board
   // around (owner, 2026-12-02).
+  //
+  // **Two axes, one corner**: width in quarter steps, height in whole rows, both
+  // written on release (owner, 2026-12-05).
   const [resize, setResize] = useState<{
     cardRect: { left: number; top: number; width: number; height: number };
-    guide: { left: number; top: number; width: number; height: number; step: number };
+    guide: { left: number; top: number; width: number; height: number; step: number; rowStep: number };
     id: string;
   } | null>(null);
   const resizeRef = useRef<{
     id: string;
     startX: number;
+    startY: number;
     startWidth: number;
+    startHeight: number;
     minWidth: number;
     maxWidth: number;
+    minHeight: number;
+    maxHeight: number;
     quarters: readonly number[];
+    rowStep: number;
     pointerId: number;
     cardRect: { left: number; top: number; width: number; height: number };
-    guide: { left: number; top: number; width: number; height: number; step: number };
+    guide: { left: number; top: number; width: number; height: number; step: number; rowStep: number };
   } | null>(null);
 
   /** A stored span in pixels here: `spanFor` is the grid's mapping. */
@@ -516,13 +565,19 @@ export function HomeSurface() {
       const gap = Number.parseFloat(getComputedStyle(gridEl).columnGap) || 0;
       const quarters = [1, 2, 3, 4].map((span) => spanWidth(grid, gap, span));
       const minSpan = minSpanOf(card.kind);
+      const rowStep = HOME_ROW_UNIT + GRID_GAP;
       const at = {
         id: card.id,
         startX: event.clientX,
+        startY: event.clientY,
         startWidth: cardRect.width,
+        startHeight: cardRect.height,
         minWidth: quarters[minSpan - 1] ?? cardRect.width,
         maxWidth: quarters[3] ?? cardRect.width,
+        minHeight: minRowsOf(card.kind) * rowStep - GRID_GAP,
+        maxHeight: HOME_MAX_ROWS * rowStep - GRID_GAP,
         quarters,
+        rowStep,
         pointerId: event.pointerId,
         cardRect: {
           left: cardRect.left,
@@ -536,6 +591,7 @@ export function HomeSurface() {
           width: grid.width,
           height: grid.height,
           step: (grid.width + gap) / columns,
+          rowStep,
         },
       };
       resizeRef.current = at;
@@ -551,8 +607,12 @@ export function HomeSurface() {
       drag.minWidth,
       Math.min(drag.maxWidth, drag.startWidth + (event.clientX - drag.startX)),
     );
+    const height = Math.max(
+      drag.minHeight,
+      Math.min(drag.maxHeight, drag.startHeight + (event.clientY - drag.startY)),
+    );
     setResize({
-      cardRect: { ...drag.cardRect, width },
+      cardRect: { ...drag.cardRect, width, height },
       guide: drag.guide,
       id: drag.id,
     });
@@ -583,19 +643,33 @@ export function HomeSurface() {
           span = candidate;
         }
       }
-      if (span === card.span) return;
-      patch((current) => resizeCard(current, card.id, span));
+      // Rows are counted, not measured: a height of H covers the row steps in H.
+      const rows = Math.max(
+        minRowsOf(card.kind),
+        Math.min(HOME_MAX_ROWS, Math.round((preview.cardRect.height + GRID_GAP) / drag.rowStep)),
+      );
+      if (span === card.span && rows === rowsOf(card)) return;
+      patch((current) => resizeCardRows(resizeCard(current, card.id, span), card.id, rows));
     },
     [cards, patch, resize],
   );
 
   // ── The keyboard gets the same operations ───────────────────────────────
+  // An arrow MOVES the card; Shift+left/right resizes width, up/down height.
   const [announcement, setAnnouncement] = useState("");
   const onHandleKey = useCallback(
     (card: HomeCard, index: number) => (event: React.KeyboardEvent<HTMLElement>) => {
       const label = t(homeCardSpec(card.kind)?.labelKey ?? "notes.home.cards.unknown");
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
+        const delta = event.key === "ArrowLeft" ? -1 : 1;
+        if (event.shiftKey) {
+          const span = Math.max(minSpanOf(card.kind), Math.min(4, card.span + delta));
+          if (span === card.span) return;
+          patch((current) => resizeCard(current, card.id, span));
+          setAnnouncement(t("notes.home.a11y.resized", { name: label, width: span }));
+          return;
+        }
         const to = event.key === "ArrowLeft" ? Math.max(0, index - 1) : Math.min(cards.length - 1, index + 1);
         const toId = cards[to]?.id;
         if (to === index || toId === undefined) return;
@@ -606,10 +680,10 @@ export function HomeSurface() {
       if (event.key === "ArrowUp" || event.key === "ArrowDown") {
         event.preventDefault();
         const delta = event.key === "ArrowDown" ? +1 : -1;
-        const span = Math.max(minSpanOf(card.kind), Math.min(4, card.span + delta));
-        if (span === card.span) return;
-        patch((current) => resizeCard(current, card.id, span));
-        setAnnouncement(t("notes.home.a11y.resized", { name: label, width: span }));
+        const rows = Math.max(minRowsOf(card.kind), Math.min(HOME_MAX_ROWS, rowsOf(card) + delta));
+        if (rows === rowsOf(card)) return;
+        patch((current) => resizeCardRows(current, card.id, rows));
+        setAnnouncement(t("notes.home.a11y.resizedHeight", { name: label, rows }));
         return;
       }
       if (event.key === "Delete" || event.key === "Backspace") {
@@ -676,22 +750,9 @@ export function HomeSurface() {
   const cardItems = useCallback(
     (card: HomeCard): ContextMenuItem[] => {
       const name = t(homeCardSpec(card.kind)?.labelKey ?? "notes.home.cards.unknown");
-      const narrowest = minSpanOf(card.kind);
+      // **No width or height rows**: the corner resizes and the title moves (owner,
+      // 2026-12-05: "wider narrower olayını uçuralım komple, drag sistemi yeterli").
       return [
-        {
-          id: "wider",
-          label: t("notes.home.cardMenu.wider"),
-          group: "size",
-          onSelect: () =>
-            patch((current) => resizeCard(current, card.id, Math.min(4, card.span + 1))),
-        },
-        {
-          id: "narrower",
-          label: t("notes.home.cardMenu.narrower"),
-          group: "size",
-          onSelect: () =>
-            patch((current) => resizeCard(current, card.id, Math.max(narrowest, card.span - 1))),
-        },
         { id: "add-widget", label: t("notes.home.addWidget"), children: widgetItems, onSelect: () => {} },
         {
           id: "remove",
@@ -739,15 +800,37 @@ export function HomeSurface() {
         // against the pane's edge (owner, 2026-12-02).
         style={{ height: "100%", overflowY: "auto" }}
       >
-        {/* A COLUMN, like a note: uncapped, four widgets spread over two metres
-            of screen (owner, 2026-12-02). */}
-        <div
-          style={{
-            maxWidth: "min(100%, 1120px)",
-            marginInline: "auto",
-            padding: "var(--space-4) var(--space-5) var(--space-6)",
-          }}
-        >
+        {/* Full pane width, so the GRID can be drawn past the usable columns. */}
+        <div ref={boardRef} style={{ position: "relative" }}>
+          {/* The grid across the whole pane, fading at both edges. */}
+          {guides !== null && (
+            <div
+              aria-hidden="true"
+              data-testid="home.grid-guides"
+              className="myne-home__guides"
+              style={
+                {
+                  position: "absolute",
+                  inset: 0,
+                  pointerEvents: "none",
+                  "--home-column-step": `${guides.step}px`,
+                  "--home-guide-offset": `${guides.offset}px`,
+                  "--home-row-step": `${HOME_ROW_UNIT + GRID_GAP}px`,
+                  "--home-row-guide-offset": `${guides.rowOffset}px`,
+                } as CSSProperties
+              }
+            />
+          )}
+          {/* A COLUMN, like a note, and capped: uncapped, four widgets spread over
+              two metres of screen (owner, 2026-12-02). */}
+          <div
+            style={{
+              position: "relative",
+              maxWidth: `min(100%, ${BOARD_MAX_WIDTH}px)`,
+              marginInline: "auto",
+              padding: "var(--space-4) var(--space-5) var(--space-6)",
+            }}
+          >
         <div className="myne-home__page-head">
           <span className="myne-home__date">{today}</span>
           <span ref={pageMenuAnchor} style={{ display: "flex" }}>
@@ -764,19 +847,19 @@ export function HomeSurface() {
           <EmptyBoard />
         ) : (
           <div
+            ref={cardsRef}
             data-testid="home.cards"
             style={{
               display: "grid",
               gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-              // **Dense flow is the hole fix.** A 2-span card that will not fit the
-              // columns left over in a row is filled by the next card instead of
-              // leaving a gap, which is what the old independent column stacks did.
-              gridAutoFlow: "row dense",
-              // Each widget is its own height: stretching a two-tile files widget
-              // to the graph's height leaves a void inside it.
-              alignItems: "start",
-              // With no fill and no border, the gap is half the separation.
-              gap: "var(--space-5) var(--space-4)",
+              // **Rows are a fixed unit**, so two cards end on the same line and a
+              // body scrolls instead of pushing its neighbours (owner, 2026-12-05).
+              gridAutoRows: `${HOME_ROW_UNIT}px`,
+              // **Source order, not dense flow**: dense fills every hole and draws a
+              // card dragged left on the right, which makes the drag unreadable
+              // (owner, 2026-12-05). A hole is a hole the corner can close.
+              gridAutoFlow: "row",
+              gap: `${GRID_GAP}px`,
             }}
           >
             {cards.map((card, index) => {
@@ -788,6 +871,7 @@ export function HomeSurface() {
                   card={card}
                   index={index}
                   span={spanFor(card.span, columns)}
+                  rows={rowsOf(card)}
                   dragging={isDragging}
                   // The card being dragged dims and lifts; the rest stay put so the
                   // target position is readable while the pointer moves.
@@ -824,6 +908,7 @@ export function HomeSurface() {
                 width: resize.guide.width,
                 height: resize.guide.height,
                 ["--home-column-step" as string]: `${resize.guide.step}px`,
+                ["--home-row-step" as string]: `${resize.guide.rowStep}px`,
               }}
             />
             <div
@@ -859,6 +944,7 @@ export function HomeSurface() {
         <div aria-live="polite" style={VISUALLY_HIDDEN}>
           {announcement}
         </div>
+          </div>
         </div>
       </div>
     </HomeLayoutContext.Provider>
@@ -882,6 +968,7 @@ function CardFrame({
   card,
   index,
   span,
+  rows,
   dragging,
   dropBefore,
   resizing,
@@ -898,6 +985,7 @@ function CardFrame({
   card: HomeCard;
   index: number;
   span: number;
+  rows: number;
   dragging: boolean;
   dropBefore: boolean;
   resizing: boolean;
@@ -916,7 +1004,28 @@ function CardFrame({
   const spec = homeCardSpec(card.kind);
   const name = t(spec?.labelKey ?? "notes.home.cards.unknown");
   const menuAnchor = useRef<HTMLSpanElement | null>(null);
+  const headerless = spec?.headerless === true;
   void index;
+
+  const grip = (
+    <button
+      type="button"
+      className="myne-home__grip"
+      onPointerDown={onHandleDown}
+      // The grip CAPTURES the pointer, so move and up arrive here whether or
+      // not the pointer stays over it.
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onKeyDown={onHandleKey}
+      aria-label={t("notes.home.a11y.moveHandle", { name })}
+      data-testid={`home.card.handle.${card.id}`}
+    >
+      {spec !== undefined && <Icon name={spec.icon} size={13} />}
+      {!headerless && (
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
+      )}
+    </button>
+  );
 
   return (
     <section
@@ -930,36 +1039,30 @@ function CardFrame({
       className="myne-home__card"
       style={{
         gridColumn: `span ${span}`,
+        gridRow: `span ${rows}`,
         opacity: dragging ? 0.6 : 1,
+        // A row span is a height: the body gives up what it cannot fit.
+        minHeight: 0,
         // A ring rather than a shift while dragging: moving the widget under the
         // pointer is what the commit does, and doing both doubles the motion.
         boxShadow: dropBefore ? "0 0 0 1px var(--accent)" : undefined,
       }}
     >
-      <header className="myne-home__head">
-        <button
-          type="button"
-          className="myne-home__grip"
-          onPointerDown={onHandleDown}
-          // The grip CAPTURES the pointer, so move and up arrive here whether or
-          // not the pointer stays over it.
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onKeyDown={onHandleKey}
-          aria-label={t("notes.home.a11y.moveHandle", { name })}
-          data-testid={`home.card.handle.${card.id}`}
-        >
-          {spec !== undefined && <Icon name={spec.icon} size={13} />}
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
-        </button>
-      </header>
+      {headerless ? (
+        // **No title row**: the body says what the widget is (owner, 2026-12-05),
+        // so dragging moves to the grip the corner zone reveals.
+        <span className="myne-home__zone myne-home__zone--lead">{grip}</span>
+      ) : (
+        <header className="myne-home__head">{grip}</header>
+      )}
       <div
+        className="myne-home__body"
         style={{
           fontSize: "var(--text-sm)",
           color: "var(--fg-1)",
           minWidth: 0,
-          // The box the first read lands in; see `bodyFloorOf`.
-          minHeight: bodyFloorOf(card.kind),
+          // A FLOOR only: the card's height is its row span (see `bodyFloorOf`).
+          minHeight: Math.min(bodyFloorOf(card.kind), rows * HOME_ROW_UNIT - 32),
         }}
       >
         {def === undefined ? (

@@ -45,13 +45,26 @@ export function insertionLineStyle(edge: "above" | "below"): CSSProperties {
 }
 
 /**
+ * Which half of `el` a pointer at `clientX` is over, along the X axis: the
+ * insertion edge for a left/right reorder (the bottom-bar item drag, MYND
+ * bottom-bar customization).
+ *
+ * Takes the element rather than a drag event, because the bottom bar's reorder is
+ * a POINTER drag: the platform drag never started from a bar item inside the
+ * desktop webview, so the handler has a `pointermove` and an element from
+ * `elementFromPoint`, not a `DragEvent`.
+ */
+export function edgeAtX(el: HTMLElement, clientX: number): "before" | "after" {
+  const rect = el.getBoundingClientRect();
+  return clientX < rect.left + rect.width / 2 ? "before" : "after";
+}
+
+/**
  * Horizontal sibling of {@link dragEdge}: which half of the hovered item the
- * cursor is over along the X axis — the insertion edge for a left/right reorder
- * (the bottom-bar item drag, MYND bottom-bar customization).
+ * cursor is over along the X axis, for a caller holding a `DragEvent`.
  */
 export function dragEdgeX(e: DragEvent<HTMLElement>): "before" | "after" {
-  const rect = e.currentTarget.getBoundingClientRect();
-  return e.clientX < rect.left + rect.width / 2 ? "before" : "after";
+  return edgeAtX(e.currentTarget, e.clientX);
 }
 
 /**
