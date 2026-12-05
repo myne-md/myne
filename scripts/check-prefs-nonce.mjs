@@ -59,8 +59,9 @@ import { presentSharedRoots } from "./lib/shared-roots.mjs";
 const ROOT = new URL("..", import.meta.url).pathname;
 
 // One per client tree. Each holds its own `writePref`. The two are twins, not a
-// shared module: mobile's lives in its own React tree (`mobile/src`) and imports
-// its own `prefsNonce`. Rule 1 runs over each; rule 2 exempts each.
+// shared module: mobile's lives in its own React tree (`mobile/src`) and reaches
+// the shared `prefsNonce` through its own shim. Rule 1 runs over each; rule 2
+// exempts each.
 //
 // DELIBERATELY a named list, not derived from SCANNED_TREES by searching for
 // whatever declares `async function writePref(`. Stated precisely, because the

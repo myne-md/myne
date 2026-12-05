@@ -253,10 +253,16 @@ export function AboutPanel() {
   const updateOffered =
     check.kind === "status" && check.status.kind === "available";
 
-  const updateChannelLabel =
-    __UPDATE_CHANNEL__ === "beta"
-      ? t("settings.about.updateChannelBeta")
-      : t("settings.about.updateChannelStable");
+  const updateChannelLabel = (() => {
+    switch (__UPDATE_CHANNEL__) {
+      case "nightly":
+        return t("settings.about.updateChannelNightly");
+      case "beta":
+        return t("settings.about.updateChannelBeta");
+      default:
+        return t("settings.about.updateChannelStable");
+    }
+  })();
 
   const updateStatusText = (() => {
     switch (check.kind) {
