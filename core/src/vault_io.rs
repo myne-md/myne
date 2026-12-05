@@ -262,11 +262,20 @@ pub mod test_io {
         /// (`web/wasm/src/person_io.rs`). Default `false` so every existing fake keeps the
         /// filesystem answer.
         volatile_person_credential: bool,
+        /// How many `read` calls this store served. A test asserts on this to see the one
+        /// property it otherwise cannot: that a guard REFUSED a file without pulling it into
+        /// memory, which is the whole point of a size cap (myne#173 D11).
+        read_calls: std::sync::atomic::AtomicUsize,
     }
 
     impl MemoryVaultIo {
         pub fn new() -> Self {
             Self::default()
+        }
+
+        /// How many `read` calls this store has served.
+        pub fn read_calls(&self) -> usize {
+            self.read_calls.load(std::sync::atomic::Ordering::Relaxed)
         }
 
         /// Seed one file. Panics only if a previous test poisoned the lock, which
@@ -308,6 +317,8 @@ pub mod test_io {
         }
 
         async fn read(&self, path: &Path) -> IoResult<Vec<u8>> {
+            self.read_calls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             self.bytes_at(path).ok_or_else(not_found)
         }
 

@@ -378,6 +378,21 @@ pub async fn replay_log(
     manifest: &mut NonceManifest,
 ) -> Option<DeltaCursor> {
     let base_tag = search_delta_base_tag(base_header).ok()?;
+    // Bound the read BEFORE it happens (§9.6.9). `SearchDeltaReader::open` does
+    // refuse an oversized log, but only after this function has already pulled
+    // every byte of it into memory, so a corrupt or hostile file would cost its
+    // own size on the unlock path — the one place the cap exists to keep bounded
+    // (myne#173 D11). A size that is already known and over the cap is therefore
+    // "no usable log", which is the same answer as an absent one.
+    //
+    // `stat`'s trait default answers "unknown", so an `io` that does not
+    // implement it still reaches the read and the reader's own cap check. Every
+    // shipped host implements it.
+    if let Some(stat) = io.stat(log_path).await.ok().flatten() {
+        if stat.size > SEARCH_DELTA_MAX_BYTES as u64 {
+            return None;
+        }
+    }
     let log = io.read(log_path).await.ok()?;
     let mut reader =
         SearchDeltaReader::open(search_index_key, account_hash, &base_tag, &log).ok()?;
@@ -473,9 +488,12 @@ pub async fn run_flush(
         .as_deref()
         .filter(|header| header.len() == protocol::SEARCH_BLOB_HEADER_LEN)
         .and_then(|header| search_delta_base_tag(header).ok());
-    // `Ok` is "the file exists"; `Err` covers absent and unreadable alike, and both
-    // mean there is no usable log to extend.
-    let log_exists = io.read(log_path).await.is_ok();
+    // Existence, without the read (myne#173 D11): the probe used to pull the
+    // whole log into memory only to answer "is it there". `exists` is a required
+    // trait method, where `stat` defaults to "unknown" for an `io` that leaves it
+    // unimplemented — an ambiguity that would read here as "no log" and overwrite
+    // one that is on disk.
+    let log_exists = io.exists(log_path).await.unwrap_or(false);
     let base_bytes = io
         .stat(base_path)
         .await

@@ -269,8 +269,8 @@ pub fn search_delta_base_tag(
 /// callers SHOULD use [`encode_search_delta_record`], which pulls randomness
 /// from `getrandom`.
 ///
-/// The output is the whole framed record: `record_len` (4, BE) + `epoch` (8, BE)
-/// + `nonce` (24) + ciphertext and CTX tag. It is what an append writes, and it
+/// The output is the whole framed record: `record_len` (4, BE), `epoch` (8, BE),
+/// `nonce` (24), then ciphertext and CTX tag. It is what an append writes, and it
 /// is self-contained, so the caller never depends on the previous record to
 /// interpret it.
 pub fn encode_search_delta_record_raw(
