@@ -362,6 +362,43 @@ export function focusIsOnNoteRow(
 }
 
 /**
+ * Whether the selected note's tree row is already fully inside whatever scrolls
+ * the tree.
+ *
+ * The reveal below may only move the list when the row it is revealing is not
+ * already on screen. It used to ask the focus a different question ("is focus on
+ * that row") and scroll otherwise, which put the whole burden of knowing where
+ * the row IS on the virtualizer's offset table - an estimate for every row it
+ * has never measured. Owner report, 2026-12-07: editing a note and letting it
+ * autosave sent the tree to the bottom and back, on a row that was on screen the
+ * whole time. Whatever re-ran the reveal that day, a row the reader can already
+ * see must not be scrolled to, so the answer now comes from the row's own box.
+ *
+ * Zero-height rects mean "no layout" (jsdom, a hidden pane) and answer false:
+ * nothing is proven about a box that is not there, and the reveal's older path
+ * still handles that case.
+ */
+export function rowIsInTreeViewport(
+  id: NoteId,
+  doc: Document = document,
+): boolean {
+  const row = doc.getElementById(noteRowDomId(id, "tree"));
+  if (row === null) return false;
+  const rowRect = row.getBoundingClientRect();
+  if (rowRect.height === 0) return false;
+  let node = row.parentElement;
+  while (node !== null && node !== doc.body) {
+    const overflowY = window.getComputedStyle(node).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
+      const box = node.getBoundingClientRect();
+      return rowRect.top >= box.top && rowRect.bottom <= box.bottom;
+    }
+    node = node.parentElement;
+  }
+  return false;
+}
+
+/**
  * The sidebar follows the selected note (myne#76).
  *
  * Two gaps hid each other: a note inside a folded folder had no ROW to
@@ -414,6 +451,9 @@ export function useRevealSelectedNote(opts: {
     // with a minimal scroll; centring on top would turn one arrow press near the
     // edge into a half viewport jump.
     if (focusIsOnSelectedRow()) return;
+    // Already on screen: nothing to reveal, and a scroll-smooth call would move a
+    // list the reader is looking at (owner report, 2026-12-07).
+    if (rowIsInTreeViewport(selectedId)) return;
     // The row exists only once the expansion above commits, so the scroll waits a
     // frame instead of racing it: a folder's rows mount with the expansion's first
     // paint (the disclosure animation animates a grid track, not existence).
@@ -1774,6 +1814,24 @@ function PopulatedList({
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
 
+  /**
+   * The ONE owner of the tree's hover fill (owner report, 2026-12-07).
+   *
+   * Each row used to keep its own `hovering` boolean, set on `mouseenter` and
+   * cleared on `mouseleave`. That contract only holds while every enter is
+   * paired with a leave, and the report is the failure: the pointer moved onto
+   * the folder header above a note and the note kept its hover fill, so the row
+   * that looked hovered was not the row the next press would act on (a
+   * right-click opened the NOTE's menu while the folder was under the pointer).
+   *
+   * So hover is derived here instead, from the row the pointer is actually over:
+   * one delegated `pointerover` on the tree reads the virtual row's own
+   * `data-vrow-key` and every row paints from that verdict. A stale fill is not
+   * representable - the value is recomputed from the hit test on every move, and
+   * cleared when the pointer leaves the tree or the window.
+   */
+  const [hoveredRowKey, setHoveredRowKey] = useState<string | null>(null);
+
   // Focus follows the selection, but ONLY while focus is already inside the
   // tree. That condition is the whole of it: the arrow handler is bound at
   // document level and a selection also changes when a note is opened from the
@@ -2144,6 +2202,9 @@ function PopulatedList({
       // rendered twice, and the two copies must not share a DOM id or a Tab
       // stop.
       section: NoteRowSection = "tree",
+      // The tree's own hover verdict (owner report, 2026-12-07). Undefined in
+      // the Favorites section, which keeps each row's local pointer state.
+      hovered?: boolean,
     ) => {
       const role = folderIndexRoles.get(id);
       return (
@@ -2151,6 +2212,7 @@ function PopulatedList({
           record={record}
           hierarchy={hierarchy}
           section={section}
+          hovered={hovered}
           selected={noteHighlightActive && ctx.selectedId === id}
           multiSelected={noteHighlightActive && ctx.selectedIds.has(id)}
           renaming={ctx.renamingId === id}
@@ -3162,6 +3224,21 @@ function PopulatedList({
         aria-label={t("notes.list.treeLabel")}
         tabIndex={treeOwnsTabStop ? -1 : 0}
         onKeyDown={onTreeKeyDown}
+        onPointerOver={(e) => {
+          const holder = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+            "[data-vrow-key]",
+          );
+          const key = holder?.dataset["vrowKey"] ?? null;
+          setHoveredRowKey((prev) => (prev === key ? prev : key));
+        }}
+        onPointerLeave={() => setHoveredRowKey(null)}
+        onBlur={(e) => {
+          // Focus leaving the tree is not a pointer move; the hover fill is the
+          // pointer's, so it goes with the pointer.
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setHoveredRowKey(null);
+          }
+        }}
         style={{
           flex: 1,
           minHeight: 0,
@@ -3268,6 +3345,7 @@ function PopulatedList({
                         : undefined
                     }
                     onActivate={handleFolderActivate}
+                    hovered={hoveredRowKey === row.key}
                   />
                   {/* A new SUBFOLDER's input renders as this folder's child row
                       (myne#952). It used to render once, above the whole tree, no
@@ -3334,11 +3412,18 @@ function PopulatedList({
                       aria-hidden="true"
                     />
                   )}
-                  {renderNoteRow(record, id, favSet.has(id), {
-                    level: row.level,
-                    posInSet: row.posInSet,
-                    setSize: row.setSize,
-                  })}
+                  {renderNoteRow(
+                    record,
+                    id,
+                    favSet.has(id),
+                    {
+                      level: row.level,
+                      posInSet: row.posInSet,
+                      setSize: row.setSize,
+                    },
+                    "tree",
+                    hoveredRowKey === row.key,
+                  )}
                 </div>
               </DisclosureWrapper>
             );
