@@ -48,7 +48,9 @@ use myne_core::plugins::notes::daily_match::{
     fm_deleted_value_strict, fm_template_value_strict, fm_trashed_value_strict,
 };
 use myne_core::plugins::notes::error::NoteReadError;
-use myne_core::plugins::notes::search_sync_core::note_search_core;
+use myne_core::plugins::notes::search_sync_core::{
+    note_search_pass_core, SearchPass, SearchResult,
+};
 use myne_core::plugins::notes::title_extract::{extract_title_slices, fm_folder};
 use myne_core::plugins::prefs::commands::prefs_read_from_host;
 use myne_core::plugins::prefs::error::PrefsReadError;
@@ -203,12 +205,32 @@ pub async fn search_in_scope(
         return Err(ScopeError::VaultLocked);
     }
 
-    let hits = note_search_core(state, search, query).await;
+    let exact = note_search_pass_core(state, search, query, SearchPass::Exact).await;
+    let rows = scope_rows(host, state, io, exact).await?;
+    if !rows.is_empty() {
+        return Ok(rows);
+    }
 
-    // De-dup by note id, keeping the first (highest-ranked) occurrence — an
-    // attachment-text hit and its embedding note's own body hit both carry
-    // the same `note_id`, and this command's flat id+title shape (unlike
-    // the WebView palette) has no attachment badge to tell them apart with.
+    // Every exact hit was out of scope (a trashed note, an excluded folder), so
+    // the exact pass found something this caller may NOT see. Ask for the folded
+    // pass as well: letting a discarded exact hit suppress it is the myne#170
+    // defect the MCP door already answers by asking per pass.
+    let folded = note_search_pass_core(state, search, query, SearchPass::Folded).await;
+    scope_rows(host, state, io, folded).await
+}
+
+/// De-dup one ranked pass by note id, keep the first (highest-ranked)
+/// occurrence, then drop what the CLI's scope excludes.
+///
+/// An attachment-text hit and its embedding note's own body hit both carry the
+/// same `note_id`, and this command's flat id+title shape (unlike the WebView
+/// palette) has no attachment badge to tell them apart with.
+async fn scope_rows(
+    host: &dyn HostCtx,
+    state: &VaultRuntimeState,
+    io: &dyn VaultIo,
+    hits: Vec<SearchResult>,
+) -> Result<Vec<(String, String)>, ScopeError> {
     let mut seen = std::collections::HashSet::new();
     let mut titles = std::collections::HashMap::new();
     let mut ordered_ids = Vec::new();

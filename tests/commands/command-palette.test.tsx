@@ -259,7 +259,30 @@ describe("CommandPalette UI", () => {
     expect(screen.getByText("Untitled")).toBeTruthy();
     // Exactly the one body-only hit carries the marker.
     expect(screen.getByText("↳ matched in body")).toBeTruthy();
-    expect(mockedSearch).toHaveBeenCalledWith("note");
+    expect(mockedSearch).toHaveBeenCalledWith("note", "exact");
+  });
+
+  it("retries the folded pass when the palette's own filter discards every exact hit (myne#170)", async () => {
+    mockedSearch.mockImplementation(
+      async (_query, pass) =>
+        (pass === "folded"
+          ? [{ note_id: "live", title: "Live note", score: 1, matched_in: { title: true, body: false } }]
+          : [{ note_id: "dead", title: "Trashed note", score: 5, matched_in: { title: true, body: false } }]) as NoteSearchResult[],
+    );
+    render(
+      <CommandPalette
+        open
+        onClose={vi.fn()}
+        ctx={buildCtx()}
+        isTrashed={(id) => id === "dead"}
+      />,
+    );
+    const input = screen.getByRole("dialog").querySelector("input")!;
+    fireEvent.change(input, { target: { value: "sirket" } });
+    expect(await screen.findByText("Live note")).toBeTruthy();
+    expect(screen.queryByText("Trashed note")).toBeNull();
+    expect(mockedSearch).toHaveBeenNthCalledWith(1, "sirket", "exact");
+    expect(mockedSearch).toHaveBeenNthCalledWith(2, "sirket", "folded");
   });
 
   it("shows a folded hit's own word as the snippet (myne#84)", async () => {
