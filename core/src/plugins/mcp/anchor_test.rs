@@ -11,7 +11,7 @@ use super::anchor::{note_edit, note_move, NoteEditRequest, NoteMoveRequest};
 use super::error::McpToolError;
 use super::intent::{McpNoteWriter, RestorePoint, WriteAnswer};
 use super::scope::{resolve_scope, ConnectionScope};
-use super::tools::{FileRow, McpNoteSource, ViewRow};
+use super::tools::{note_facts_from_body, FileRow, McpNoteSource, NoteFacts, ViewRow};
 use super::write_scope::{resolve_write_scope, WriteScope};
 use crate::plugins::agent::tools::SearchHit;
 use crate::plugins::vault_indices::calendar::CalendarRow;
@@ -76,6 +76,17 @@ impl Source {
 impl McpNoteSource for Source {
     async fn records(&self) -> Result<BTreeMap<String, NoteRecord>, McpToolError> {
         Ok(self.records.clone())
+    }
+
+    /// The real adapter's rule, over the same helpers: the note's own frontmatter
+    /// answers, and only a missing body is absence. The folder in [`BODY`] and the
+    /// folder in the record always agree here, because the gate now reads the body.
+    async fn derived_note(&self, note_id: &str) -> Result<Option<NoteFacts>, McpToolError> {
+        match self.read_body(note_id).await {
+            Ok(body) => Ok(note_facts_from_body(&body)),
+            Err(McpToolError::UnknownNote { .. }) => Ok(None),
+            Err(other) => Err(other),
+        }
     }
 
     async fn read_body(&self, note_id: &str) -> Result<String, McpToolError> {
@@ -177,6 +188,16 @@ impl McpNoteWriter for Writer {
         Ok("new-note".into())
     }
 
+    async fn check_set_field(
+        &self,
+        _note: &str,
+        _view: &str,
+        _field: &str,
+    ) -> Result<(), McpToolError> {
+        // This suite drives the edit and the move; the field write has its own.
+        Ok(())
+    }
+
     async fn set_field(
         &self,
         note: &str,
@@ -223,6 +244,15 @@ fn move_to(note_id: &str, folder: &str) -> NoteMoveRequest {
 
 const BODY: &str = "---\ntitle: Alpha\nfolder: Projects/\n---\nalpha beta gamma\n";
 
+/// [`BODY`] filed in another folder, for the tests whose subject IS the folder.
+///
+/// The frontmatter and the record must agree: the write gate reads the NOTE, so a
+/// body still saying `folder: Projects/` would put the note in the writable folder
+/// these tests are trying to move it out of.
+fn body_in(folder: &str) -> String {
+    format!("---\ntitle: Alpha\nfolder: {folder}\n---\nalpha beta gamma\n")
+}
+
 // ── the exactly-once rule ──────────────────────────────────────────────────
 
 #[test]
@@ -267,13 +297,24 @@ fn mcp_anchor_zero_matches_refuses_with_its_own_cause() {
         "{:?}",
         writer.calls()
     );
+    // And no restore point either. The snapshot used to be taken BEFORE the anchor
+    // was resolved, so a refusal left an undo entry for a write that never happened.
+    assert!(
+        !writer.calls().iter().any(|c| c.starts_with("snapshot")),
+        "a refused edit must owe the person nothing to undo: {:?}",
+        writer.calls()
+    );
 }
 
 #[test]
 fn mcp_anchor_multiple_matches_refuses_with_a_different_cause() {
     let (read, write) = scopes();
     // "alpha" twice, so replacing it would be a choice this surface will not make.
-    let source = Source::new(&[("n1", "Projects/", "alpha one alpha two\n")]);
+    let source = Source::new(&[(
+        "n1",
+        "Projects/",
+        "---\ntitle: Alpha\nfolder: Projects/\n---\nalpha one alpha two\n",
+    )]);
     let writer = Writer::ok();
     let error = block_on(note_edit(
         &read,
@@ -284,6 +325,11 @@ fn mcp_anchor_multiple_matches_refuses_with_a_different_cause() {
     ))
     .expect_err("an ambiguous passage is refused");
     assert_eq!(error, McpToolError::AnchorNotUnique);
+    assert!(
+        !writer.calls().iter().any(|c| c.starts_with("snapshot")),
+        "a refused edit must owe the person nothing to undo: {:?}",
+        writer.calls()
+    );
     // A DIFFERENT cause from zero matches, which is the distinction a client acts
     // on: say more, versus look again.
     assert_ne!(
@@ -408,7 +454,8 @@ fn mcp_anchor_an_edit_that_hides_the_note_is_refused() {
 #[test]
 fn mcp_anchor_an_edit_outside_the_read_scope_is_refused() {
     let (read, write) = scopes();
-    let source = Source::new(&[("n1", "Private/", BODY)]);
+    let body = body_in("Private/");
+    let source = Source::new(&[("n1", "Private/", body.as_str())]);
     let writer = Writer::ok();
     let error = block_on(note_edit(
         &read,
@@ -430,7 +477,8 @@ fn mcp_anchor_an_edit_outside_the_read_scope_is_refused() {
 #[test]
 fn mcp_anchor_an_edit_in_a_readable_but_unwritable_folder_is_queued() {
     let (read, write) = scopes();
-    let source = Source::new(&[("n1", "Inbox/", BODY)]);
+    let body = body_in("Inbox/");
+    let source = Source::new(&[("n1", "Inbox/", body.as_str())]);
     let writer = Writer::ok();
     let answer = block_on(note_edit(
         &read,
@@ -530,7 +578,8 @@ fn mcp_anchor_a_move_refuses_a_source_folder_outside_the_write_grant() {
     // destination is perfectly writable, which is what makes this case worth its own
     // test: a check on the destination alone would pass it.
     let (read, write) = scopes();
-    let source = Source::new(&[("n1", "Inbox/", BODY)]);
+    let body = body_in("Inbox/");
+    let source = Source::new(&[("n1", "Inbox/", body.as_str())]);
     let writer = Writer::ok();
     let answer = block_on(note_move(
         &read,
@@ -562,7 +611,19 @@ fn mcp_anchor_a_move_to_the_same_folder_is_refused() {
         &writer,
     ))
     .expect_err("a move that moves nothing is a caller bug");
-    // The shared module's own answer for it, mapped rather than invented here.
-    assert_eq!(error, McpToolError::VaultUnavailable);
+    // **Its own label**, because this used to be `vault_unavailable`: the shared
+    // move's rejection was mapped through `edit_refusal`'s catch-all, so a client was
+    // told "internal failure, do not retry" about a destination it can change
+    // (`myne-md/myne#86`). Destinations are compared canonically, which is why
+    // `projects/` and `Projects/` are one folder here.
+    assert_eq!(error, McpToolError::MoveToSameFolder);
+    assert_eq!(error.reason(), "move_to_same_folder");
     assert!(writer.written().is_none(), "nothing may be written");
+    // And nothing to undo: the refusal is computed from bytes the verb already read,
+    // so it precedes the restore point.
+    let calls = writer.calls();
+    assert!(
+        !calls.iter().any(|call| call.starts_with("snapshot")),
+        "a move that moves nothing must owe the person nothing to undo: {calls:?}"
+    );
 }

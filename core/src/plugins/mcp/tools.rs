@@ -240,6 +240,42 @@ pub(super) async fn facts_for(
     source.derived_note(note_id).await
 }
 
+/// [`facts_for`] for a WRITE: the note's own bytes, and nothing else.
+///
+/// **The order is inverted here on purpose.** The index is the WebView's cache of
+/// each note's folder and liveness, written by `vault_indices_apply` and refreshed
+/// when that WebView notices a file changed. For a READ, a stale row costs a caller
+/// one note it should not have seen, and it is fixed the moment the sidebar
+/// reindexes. For a WRITE it decides where a note may be changed, and a stale row is
+/// wrong in both directions:
+///
+/// - a row naming a GRANTED folder while the note has moved to one no grant covers
+///   authorises a write the grant forbids, and the reply names the folder the note is
+///   not in;
+/// - a row naming an EXCLUDED folder while the note has moved into the grant refuses
+///   a write the grant allows.
+///
+/// Both are reachable through the door alone: a `note_move` this app applied leaves
+/// the index naming the OLD folder until the WebView reindexes, so a second call in
+/// the same session gates on where the note used to be. The note's frontmatter is
+/// where the folder actually lives, so it decides.
+///
+/// **There is no fallback to the row**, and `None` keeps the meaning it has on every
+/// other verb: the note does not exist, or its `folder:` is one the two frontmatter
+/// readers resolve differently ([`note_facts_from_body`]). A write against either
+/// answers `unknown_note`; the restore point every verb takes would answer the same
+/// for a note that is not on disk, so the fallback would only serve a note the index
+/// remembers and the vault no longer holds.
+///
+/// The cost is one decryption of one note per write verb, and `note_set_field` is the
+/// only verb that did not already read the note.
+pub(super) async fn facts_for_write(
+    source: &dyn McpNoteSource,
+    note_id: &str,
+) -> Result<Option<NoteFacts>, McpToolError> {
+    source.derived_note(note_id).await
+}
+
 /// One file as `attachment_list` hands it over.
 ///
 /// The id is the only handle: there is deliberately no path, because a path is

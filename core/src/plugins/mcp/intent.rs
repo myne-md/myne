@@ -207,6 +207,21 @@ pub trait McpNoteWriter: Send + Sync {
         plaintext: &str,
         expected_base_hash_hex: &str,
     ) -> Result<(), McpToolError>;
+    /// Every refusal [`set_field`](Self::set_field) can answer before it reads the
+    /// note, asked separately so the caller can take the restore point LAST.
+    ///
+    /// **It must not write, and it must not answer anything `set_field` would not.**
+    /// The host's own check is the one implementation (`notes::commands::
+    /// note_set_field_check_with_dir`), which `set_field` then runs again as its
+    /// first step, so a caller cannot be told `ok` here and `not_approved` there
+    /// except by a change landing between the two calls. That race is why this is a
+    /// pre-flight rather than a guarantee.
+    async fn check_set_field(
+        &self,
+        note: &str,
+        view: &str,
+        field: &str,
+    ) -> Result<(), McpToolError>;
     /// Set one frontmatter field through an approved view's declaration.
     ///
     /// The view's approval, its `write_fields` list, the reserved-marker refusal
@@ -296,7 +311,7 @@ pub async fn note_append(
     if request.markdown.trim().is_empty() {
         return Err(McpToolError::EmptyAppend);
     }
-    let folder_key = match gate_existing(read, write, &request.note_id, source, writer).await? {
+    let folder_key = match check_existing(read, write, &request.note_id, source).await? {
         Gate::Queued(folder) => return Ok(WriteAnswer::Queued { folder }),
         Gate::Writable(folder) => folder,
     };
@@ -306,10 +321,12 @@ pub async fn note_append(
     // frontmatter hazards a hand-written append re-opens: text pushed after an
     // unclosed `---` becomes frontmatter, and text glued onto the closer stops the
     // closer closing. Both are properties of the RESULT, so only this function
-    // checks them.
+    // checks them — and because it is pure, it answers them BEFORE the restore point
+    // rather than after it.
     let next = super::super::agent::edit::append(&current, &request.markdown)
         .map_err(|rejection| edit_refusal(&request.note_id, rejection))?;
     let appended = next.len().saturating_sub(current.len());
+    take_restore_point(&request.note_id, writer).await?;
     writer
         .overwrite_note(&request.note_id, &next, &base_hash_hex(&current))
         .await?;
@@ -358,10 +375,21 @@ pub async fn note_set_field(
             field: request.field.clone(),
         });
     }
-    let folder_key = match gate_existing(read, write, &request.note_id, source, writer).await? {
+    let folder_key = match check_existing(read, write, &request.note_id, source).await? {
         Gate::Queued(folder) => return Ok(WriteAnswer::Queued { folder }),
         Gate::Writable(folder) => folder,
     };
+    // **The host's authorisation first, because it is the last thing that can refuse
+    // this write without changing anything.** An unapproved view, a field the view
+    // does not declare, a reserved marker or a field name the splice cannot write are
+    // all answered here, so none of them costs a restore point. What is left for
+    // `set_field` to refuse — the value precondition, a note a live session took, a
+    // lock — is discovered under the write's own mutex and genuinely cannot be
+    // answered earlier.
+    writer
+        .check_set_field(&request.note_id, &request.view_id, &request.field)
+        .await?;
+    take_restore_point(&request.note_id, writer).await?;
     writer
         .set_field(
             &request.note_id,
@@ -387,29 +415,28 @@ pub(super) enum Gate {
 }
 
 /// The gates every write against an existing note passes, in the one order the
-/// module documents.
+/// module documents: the note, the read scope and the write route.
 ///
 /// **One function, because the order is the security property.** A verb that
-/// re-derived these five steps could get them right, and the second verb would be
-/// the one that took the restore point after the write. Takes the snapshot on the
-/// way through, so "a snapshot before the write" is not something a caller
-/// remembers.
-/// Steps 1 to 3 for a write against an existing note: the note, the read scope and
-/// the write route. Takes no restore point, so a verb with more to check before
-/// writing (a move's destination) can refuse without having spent one.
+/// re-derived these steps could get them right, and the second verb would be the one
+/// that took the restore point at the wrong end.
+///
+/// **It takes no restore point, and no verb wraps it.** Every verb calls this, then
+/// does its own remaining refusals, and only then calls [`take_restore_point`]: a
+/// write refused before a byte changed owes the person no undo entry. That rule is
+/// what `myne-md/myne#86`'s audit found broken in three verbs at once, so it is
+/// stated here and every call site is listed under [`take_restore_point`].
+///
+/// Step 1 reads the NOTE and not the index row: [`super::tools::facts_for_write`]
+/// carries the reason, and it is the difference between a grant enforced on where a
+/// note is and one enforced on where the WebView last saw it.
 pub(super) async fn check_existing(
     read: &ConnectionScope,
     write: &WriteScope,
     note_id: &str,
     source: &dyn McpNoteSource,
 ) -> Result<Gate, McpToolError> {
-    let records = source.records().await?;
-    // The same seam the read verbs use: the index when it carries the note, the
-    // note itself when it does not. Without it a write against a note created a
-    // moment ago by another connection (or by `myne new`, or by a sync pull)
-    // answered `unknown_note`, which turned the write surface into a set of verbs
-    // that only worked on notes somebody had already opened in the editor.
-    let Some(facts) = super::tools::facts_for(&records, source, note_id).await? else {
+    let Some(facts) = super::tools::facts_for_write(source, note_id).await? else {
         return Err(McpToolError::UnknownNote {
             note_id: note_id.to_string(),
         });
@@ -438,6 +465,13 @@ pub(super) async fn check_existing(
 /// Step 4: the restore point, taken before the first byte changes and fatal if it
 /// cannot be taken.
 ///
+/// **Last, not first.** Every verb calls this after its own final refusal, so a call
+/// that is refused writes no snapshot: `note_append` after `agent::edit::append`
+/// returned the new text, `note_edit` after the anchor was placed and both clamps
+/// passed, `note_move` after the destination is settled and the new text exists, and
+/// `note_set_field` after the host's `check_set_field`. `note_create` takes none, by
+/// design: its pre-write state is the note's absence.
+///
 /// Not a warning, and not best-effort: the interface tells the user an external
 /// write is undoable, and a write with no snapshot makes that false. The one outcome
 /// that is not a failure is [`RestorePoint::NothingToRestore`], which means the note
@@ -459,22 +493,6 @@ pub(super) async fn take_restore_point(
     Ok(())
 }
 
-/// [`check_existing`] then [`take_restore_point`]: the whole gate for the verbs whose
-/// only subject is one existing note.
-pub(super) async fn gate_existing(
-    read: &ConnectionScope,
-    write: &WriteScope,
-    note_id: &str,
-    source: &dyn McpNoteSource,
-    writer: &dyn McpNoteWriter,
-) -> Result<Gate, McpToolError> {
-    let gate = check_existing(read, write, note_id, source).await?;
-    if let Gate::Writable(_) = gate {
-        take_restore_point(note_id, writer).await?;
-    }
-    Ok(gate)
-}
-
 /// Map the shared edit module's refusal onto a closed reason for a caller.
 ///
 /// The agent path's `EditRejection` is richer than a client can act on, and two of
@@ -491,7 +509,9 @@ pub(super) fn edit_refusal(
         Rejection::AnchorAmbiguous => McpToolError::AnchorNotUnique,
         Rejection::AnchorEmpty => McpToolError::EmptySource,
         Rejection::AppendEmpty => McpToolError::EmptyAppend,
+        Rejection::AppendWouldWriteFrontmatter => McpToolError::AppendWouldWriteFrontmatter,
         Rejection::UnsafeFrontmatter => McpToolError::UnwritableTitle,
+        Rejection::MoveToSameFolder => McpToolError::MoveToSameFolder,
         // The shared module's own scope refusal, which cannot fire here (the scope
         // was checked before this call) and is answered as the read refusal for the
         // note this call named rather than invented as an internal error.
@@ -501,7 +521,9 @@ pub(super) fn edit_refusal(
         // Everything else is a state this surface cannot produce (a note that was
         // never proposed, a create that failed, a removal needing its own act), and
         // is answered as an internal failure rather than as a refusal a client would
-        // retry.
+        // retry. **The two client-fixable rejections are named above**, because a
+        // catch-all answered them with "internal failure, do not retry" and both are
+        // a different argument away from working (`myne-md/myne#86`).
         _ => McpToolError::VaultUnavailable,
     }
 }

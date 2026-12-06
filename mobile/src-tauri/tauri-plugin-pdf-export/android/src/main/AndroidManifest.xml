@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No permissions and no components: this module is a renderer the app's own
+     process calls, not a receiver or a service. PrintManager is reached through
+     PrintDocumentAdapter directly, so there is no job service and no
+     `<uses-permission>` here either. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+</manifest>

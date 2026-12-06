@@ -33,8 +33,11 @@
 //! distribution; RAM/blob ratios are indicative, query/rebuild timing is
 //! representative.
 
-use super::persist::{decode_snapshot, encode_snapshot, NonceManifest};
+use super::persist::{
+    decode_snapshot, encode_delta_record, encode_snapshot, DeltaNote, DeltaOp, NonceManifest,
+};
 use super::{Document, InvertedIndex, SearchIndex};
+use crate::note_nonce::MYN_CONTENT_NONCE_LEN;
 use protocol::{AEAD_KEY_LEN, SEARCH_BLOB_ACCOUNT_HASH_LEN};
 use std::time::Instant;
 
@@ -162,6 +165,10 @@ struct Metrics {
     /// and it grows with vault size rather than with what changed.
     blob_encode_ms: u128,
     text_bytes: usize,
+    /// Bytes one framed delta record costs for a one-note change
+    /// (myne-md/myne#87, spec §9.6.10). This is the number the whole feature
+    /// exists for: a flush pays this instead of re-encoding the base.
+    delta_record_bytes: usize,
 }
 
 fn measure(n: usize) -> Metrics {
@@ -209,6 +216,25 @@ fn measure(n: usize) -> Metrics {
     let _ = decode_snapshot(&KEY, &ACCT, &blob).expect("decode snapshot");
     let blob_load_ms = load_started.elapsed().as_millis();
 
+    // --- one-note delta record (myne-md/myne#87) -------------------------
+    // The record a flush writes when ONE note changed: the note's inputs,
+    // postcard-encoded, sealed, framed. Deterministic inputs, so the number is
+    // reproducible and quotes the same on every run.
+    let one = synthetic_note(0);
+    let delta_plaintext = encode_delta_record(&[DeltaOp::Upsert(DeltaNote {
+        note_id: one.id.clone(),
+        content_nonce: [0x5a; MYN_CONTENT_NONCE_LEN],
+        title: one.title.clone(),
+        body: one.body.clone(),
+        attachments: Vec::new(),
+    })])
+    .expect("encode one-note delta record");
+    let delta_header = protocol::SearchDeltaHeader::new(1, [0x11; 16]);
+    let delta_record_bytes =
+        protocol::encode_search_delta_record(&KEY, &ACCT, &delta_header, &delta_plaintext)
+            .expect("seal one-note delta record")
+            .len();
+
     Metrics {
         n,
         rebuild_ms,
@@ -218,6 +244,7 @@ fn measure(n: usize) -> Metrics {
         blob_bytes,
         blob_encode_ms,
         text_bytes,
+        delta_record_bytes,
     }
 }
 
@@ -345,6 +372,34 @@ mod tests {
 
     // ---- headline report (env-dependent → #[ignore]) ---------------------
 
+    /// **The `myne-md/myne#87` property, asserted rather than reported.**
+    ///
+    /// §9.6.10: a flush that follows ONE note's change must write one record, not
+    /// the base, and the record must stay below 1/1000 of the base snapshot in the
+    /// same vault. Then the whole feature is worth its file; if it ever fails, the
+    /// delta log has become a slower way to write the same bytes.
+    ///
+    /// Runs in the normal suite (no `--ignored`) because it is an assertion, not a
+    /// timing: the corpus is deterministic and the numbers are sizes.
+    #[test]
+    fn a_one_note_change_writes_under_a_thousandth_of_the_base() {
+        let m = measure(10_000);
+        assert!(
+            m.delta_record_bytes * 1000 < m.blob_bytes,
+            "one-note delta record is {} B against a {} B base at 10k notes: {:.1}x, \
+             which is not under the 1/1000 bar spec §9.6.10 sets",
+            m.delta_record_bytes,
+            m.blob_bytes,
+            m.blob_bytes as f64 / m.delta_record_bytes as f64
+        );
+        println!(
+            "10k: one-note record {} B vs base {} B ({:.0}x)",
+            m.delta_record_bytes,
+            m.blob_bytes,
+            m.blob_bytes as f64 / m.delta_record_bytes as f64
+        );
+    }
+
     #[test]
     #[ignore = "env-dependent timing/RAM report; run --test-threads=1 --nocapture"]
     fn engine_budget_report() {
@@ -399,6 +454,11 @@ mod tests {
         println!(
             "  blob-encode        : {:>6}ms  (the flush pays this per write)",
             m.blob_encode_ms
+        );
+        println!(
+            "  delta-record       : {:>6}B   (one-note flush; {:.0}x smaller than the base)",
+            m.delta_record_bytes,
+            m.blob_bytes as f64 / m.delta_record_bytes as f64
         );
         println!(
             "  query p95 <{:>5}µs : {:>6}µs  {}",

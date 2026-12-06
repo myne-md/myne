@@ -139,6 +139,16 @@ pub enum McpToolError {
     /// edit that never happened.
     #[serde(rename = "empty_append")]
     EmptyAppend,
+    /// The append would have authored a frontmatter block in a note that has none.
+    ///
+    /// Its own reason rather than `vault_unavailable`, which the catch-all answered
+    /// until this existed: nothing failed, the caller sent text that would turn an
+    /// empty note's first line into a `---` block, and saying "internal failure" sent
+    /// it to retry the identical call. Reachable only for an empty note in a folder
+    /// the connection may write, which in practice means a write grant naming the
+    /// vault root.
+    #[serde(rename = "append_would_write_frontmatter")]
+    AppendWouldWriteFrontmatter,
     /// The passage an edit named does not occur in the note at all.
     ///
     /// Named separately from a unique-match failure because the caller's next action
@@ -164,6 +174,15 @@ pub enum McpToolError {
     /// delete.
     #[serde(rename = "edit_would_hide")]
     EditWouldHide,
+    /// The move asked for the folder the note is already in.
+    ///
+    /// Its own reason rather than `vault_unavailable`, which the catch-all answered
+    /// until this existed, for the same reason as the append above: the destination
+    /// was compared canonically and matched, nothing was written, and the caller's
+    /// fix is to send a different folder. A plain "internal failure" invites a retry
+    /// of the call that cannot succeed.
+    #[serde(rename = "move_to_same_folder")]
+    MoveToSameFolder,
     /// The title or the folder carries a character this verb cannot write
     /// faithfully into the note's frontmatter.
     ///
@@ -261,11 +280,13 @@ impl McpToolError {
             McpToolError::ValueTooLarge => "value_too_large",
             McpToolError::EmptyTitle => "empty_title",
             McpToolError::EmptyAppend => "empty_append",
+            McpToolError::AppendWouldWriteFrontmatter => "append_would_write_frontmatter",
             McpToolError::AnchorNotFound => "anchor_not_found",
             McpToolError::AnchorNotUnique => "anchor_not_unique",
             McpToolError::EmptySource => "empty_source",
             McpToolError::EditWouldMove => "edit_would_move",
             McpToolError::EditWouldHide => "edit_would_hide",
+            McpToolError::MoveToSameFolder => "move_to_same_folder",
             McpToolError::UnwritableTitle => "unwritable_title",
             McpToolError::RestorePointFailed => "restore_point_failed",
             McpToolError::NoteChanged { .. } => "note_changed",
@@ -407,6 +428,15 @@ impl McpToolError {
                 "The append carried no text: send the markdown to add, since an empty append would \
                  leave the note exactly as it was and Myne would report a change that did not \
                  happen."
+            }
+            McpToolError::AppendWouldWriteFrontmatter => {
+                "That text would have started a frontmatter block in a note that has none, and \
+                 Myne writes frontmatter only when it creates a note, so nothing was appended: \
+                 send the text without a leading three-dash line."
+            }
+            McpToolError::MoveToSameFolder => {
+                "The note is already in that folder, so Myne moved nothing: send a destination \
+                 folder that differs from the one the note is in, which its folder line shows."
             }
             McpToolError::AnchorNotFound => {
                 "That exact passage is not in the note now: read the note again and copy the \
@@ -550,11 +580,13 @@ mod tests {
             McpToolError::ValueTooLarge,
             McpToolError::EmptyTitle,
             McpToolError::EmptyAppend,
+            McpToolError::AppendWouldWriteFrontmatter,
             McpToolError::AnchorNotFound,
             McpToolError::AnchorNotUnique,
             McpToolError::EmptySource,
             McpToolError::EditWouldMove,
             McpToolError::EditWouldHide,
+            McpToolError::MoveToSameFolder,
             McpToolError::UnwritableTitle,
             McpToolError::RestorePointFailed,
             McpToolError::NoteChanged {
@@ -589,7 +621,7 @@ mod tests {
         // unchecked.
         assert_eq!(
             all().len(),
-            32,
+            34,
             "the roster and the enum disagree: add the new variant to both"
         );
         let mut reasons: Vec<&str> = all().iter().map(McpToolError::reason).collect();

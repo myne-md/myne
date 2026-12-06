@@ -706,6 +706,13 @@ impl InvertedIndex {
     /// bulk build (whose ids are all new → the fast `add`/`remove` path). Used to
     /// drop a note's stale attachment docs before re-deriving them, and to purge
     /// them when the note is deleted.
+    /// Whether this note owns any `att:` document. The delta writer asks before it
+    /// asserts an EMPTY attachment set for a note whose attachment side it never
+    /// saw this session (myne-md/myne#87).
+    pub fn has_attachment_docs(&self, note_id: &str) -> bool {
+        !self.attachment_doc_ids_of_note(note_id).is_empty()
+    }
+
     fn attachment_doc_ids_of_note(&self, note_id: &str) -> Vec<String> {
         self.id_to_doc
             .keys()
@@ -910,6 +917,97 @@ pub struct SearchIndexState {
     revision: std::sync::atomic::AtomicU64,
     /// The revision the last successful persist observed.
     persisted_revision: std::sync::atomic::AtomicU64,
+    /// Notes whose indexed INPUTS changed since the last persist, so a flush can
+    /// write one delta record for them instead of the whole index
+    /// (myne-md/myne#87, `docs/spec/protocol.md` §9.6.10).
+    ///
+    /// It holds title and body text, so it is plaintext-derived RAM of the same
+    /// class as the index and [`Self::clear`] wipes it on the same path. It is
+    /// bounded by [`MAX_DIRTY_NOTES`]: past that the set is dropped and a
+    /// compaction is requested instead, because a flush that cannot say what
+    /// changed must not guess.
+    ///
+    /// Separate from the index mutex, and ordered: every mutator writes this
+    /// BEFORE it bumps the revision, and a flush reads the revision first. So a
+    /// revision R implies nothing changed after R, a stale read can only hand the
+    /// encoder notes it has already seen (an idempotent re-upsert), and a missed
+    /// entry leaves the state dirty, which retries the flush.
+    dirty: std::sync::Mutex<DirtyNotes>,
+    /// What hydrate learned about `vault.search.delta` this session: the header
+    /// generation and the end of the last verified record. `None` means the log
+    /// was absent or discarded, so the next flush starts one or compacts.
+    delta: std::sync::Mutex<Option<DeltaCursor>>,
+}
+
+/// How many notes one flush may describe before it compacts instead.
+pub const MAX_DIRTY_NOTES: usize = 256;
+
+/// One note's indexed inputs, as the mutators last saw them.
+///
+/// `None` on a field means the mutator never supplied it, which is NOT the same
+/// as "empty": the encoder refuses to describe a note whose body it never saw,
+/// because a record that dropped a note's terms would replay into a smaller index
+/// than the base it extends (§9.6.7's equivalence property).
+#[derive(Debug, Clone, Default)]
+struct DirtyNote {
+    body: Option<(String, String)>,
+    attachments: Option<Vec<(String, String, String)>>,
+    removed: bool,
+}
+
+#[derive(Default)]
+struct DirtyNotes {
+    notes: std::collections::BTreeMap<String, DirtyNote>,
+    /// A cap was hit and the set was dropped, so nothing here describes what
+    /// changed. Cleared by the persist that compacts.
+    overflowed: bool,
+}
+
+impl DirtyNotes {
+    fn touch(&mut self, note_id: &str) -> &mut DirtyNote {
+        if !self.notes.contains_key(note_id) && self.notes.len() >= MAX_DIRTY_NOTES {
+            self.notes.clear();
+            self.overflowed = true;
+            return self.notes.entry(note_id.to_string()).or_default();
+        }
+        self.notes.entry(note_id.to_string()).or_default()
+    }
+}
+
+/// Where the log this session replayed ends, for the next append.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeltaCursor {
+    /// The generation the log's header carries (§9.6.8).
+    pub epoch: u64,
+    /// The base write the log names; a flush compares it against the base on disk.
+    pub base_tag: [u8; 16],
+    /// Bytes replay verified. The next append truncates the file to exactly this
+    /// before it writes, so a torn tail costs one record and not the log.
+    pub valid_len: u64,
+}
+
+/// What one flush needs from the state to encode a delta record.
+#[derive(Debug, Default)]
+pub struct DirtySnapshot {
+    /// The revision observed. A persist marks this persisted only after its write
+    /// returns, so a mutation that lands mid-write leaves the state dirty.
+    pub revision: u64,
+    /// The notes to describe, in id order.
+    pub notes: Vec<DirtyInput>,
+    /// The state cannot describe what changed, so the caller MUST write a base
+    /// instead of a record: the index was replaced wholesale, or the set hit its
+    /// cap.
+    pub requires_compaction: bool,
+}
+
+/// One note as a flush will encode it.
+#[derive(Debug, Clone)]
+pub struct DirtyInput {
+    pub note_id: String,
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub attachments: Option<Vec<(String, String, String)>>,
+    pub removed: bool,
 }
 
 impl SearchIndexState {
@@ -923,6 +1021,10 @@ impl SearchIndexState {
                 title: title.to_string(),
                 body: body.to_string(),
             });
+            self.mark_dirty(id, |note| {
+                note.body = Some((title.to_string(), body.to_string()));
+                note.removed = false;
+            });
             self.bump_revision();
         }
     }
@@ -931,6 +1033,7 @@ impl SearchIndexState {
     pub fn remove(&self, id: &str) {
         if let Ok(mut index) = self.index.lock() {
             index.remove(id);
+            self.mark_removed(id);
             self.bump_revision();
         }
     }
@@ -942,6 +1045,9 @@ impl SearchIndexState {
     pub fn set_note_attachments(&self, note_id: &str, atts: &[(String, String, String)]) {
         if let Ok(mut index) = self.index.lock() {
             index.set_note_attachments(note_id, atts);
+            self.mark_dirty(note_id, |note| {
+                note.attachments = Some(atts.to_vec());
+            });
             self.bump_revision();
         }
     }
@@ -953,6 +1059,7 @@ impl SearchIndexState {
         if let Ok(mut index) = self.index.lock() {
             index.remove(note_id);
             index.remove_note_attachments(note_id);
+            self.mark_removed(note_id);
             self.bump_revision();
         }
     }
@@ -1022,6 +1129,122 @@ impl SearchIndexState {
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }
 
+    /// Record one note's change for the next flush. MUST be called before
+    /// [`Self::bump_revision`], never after: the ordering is what makes a
+    /// revision mean "nothing changed after this".
+    fn mark_dirty(&self, note_id: &str, f: impl FnOnce(&mut DirtyNote)) {
+        if let Ok(mut dirty) = self.dirty.lock() {
+            f(dirty.touch(note_id));
+        }
+    }
+
+    /// A delete. The note's title and body are dropped from the set: a tombstone
+    /// needs the id alone (§9.6.7).
+    fn mark_removed(&self, note_id: &str) {
+        self.mark_dirty(note_id, |note| {
+            *note = DirtyNote {
+                removed: true,
+                ..DirtyNote::default()
+            };
+        });
+    }
+
+    /// What the next flush should encode, and the revision it belongs to.
+    pub fn dirty_snapshot(&self) -> DirtySnapshot {
+        // Revision FIRST: a mutation that lands after this read leaves the state
+        // dirty, so the flush retries rather than skipping.
+        let revision = self.revision();
+        let Ok(dirty) = self.dirty.lock() else {
+            return DirtySnapshot {
+                revision,
+                notes: Vec::new(),
+                requires_compaction: true,
+            };
+        };
+        DirtySnapshot {
+            revision,
+            notes: dirty
+                .notes
+                .iter()
+                .map(|(note_id, note)| DirtyInput {
+                    note_id: note_id.clone(),
+                    title: note.body.as_ref().map(|(title, _)| title.clone()),
+                    body: note.body.as_ref().map(|(_, body)| body.clone()),
+                    attachments: note.attachments.clone(),
+                    removed: note.removed,
+                })
+                .collect(),
+            requires_compaction: dirty.overflowed,
+        }
+    }
+
+    /// Mark the revision persisted and forget the notes that were written.
+    ///
+    /// Forgets them ONLY when nothing landed since: a mutation mid-write leaves
+    /// the whole set in place, and the next flush re-encodes a few notes it has
+    /// already written. An idempotent upsert is cheaper than losing one.
+    pub fn settle_persisted(&self, revision: u64, written: &[String]) {
+        if self.revision() != revision {
+            self.mark_persisted(revision);
+            return;
+        }
+        if let Ok(mut dirty) = self.dirty.lock() {
+            for note_id in written {
+                dirty.notes.remove(note_id);
+            }
+            dirty.overflowed = false;
+        }
+        self.mark_persisted(revision);
+    }
+
+    /// Where this session's replay of `vault.search.delta` ended.
+    pub fn delta_cursor(&self) -> Option<DeltaCursor> {
+        self.delta.lock().ok().and_then(|cursor| *cursor)
+    }
+
+    /// Record (or clear) the delta state hydrate established.
+    pub fn set_delta_cursor(&self, cursor: Option<DeltaCursor>) {
+        if let Ok(mut guard) = self.delta.lock() {
+            *guard = cursor;
+        }
+    }
+
+    /// Record a note whose indexed state hydrate rebuilt, WITHOUT touching the
+    /// index: the caller already applied it, and this only makes the first flush
+    /// of the session describe it.
+    ///
+    /// Without this, a reconcile that re-indexed changed notes would be persisted
+    /// by nothing, and every unlock would decrypt the same notes again
+    /// (myne-md/myne#81 accepted that cost for the whole-snapshot writer; a delta
+    /// log must not inherit it).
+    pub fn note_reindexed(
+        &self,
+        id: &str,
+        title: &str,
+        body: &str,
+        atts: &[(String, String, String)],
+    ) {
+        if let Ok(mut dirty) = self.dirty.lock() {
+            *dirty.touch(id) = DirtyNote {
+                body: Some((title.to_string(), body.to_string())),
+                attachments: Some(atts.to_vec()),
+                removed: false,
+            };
+            self.bump_revision();
+        }
+    }
+
+    /// Record a note hydrate found deleted on disk (the tombstone half).
+    pub fn note_removed(&self, id: &str) {
+        if let Ok(mut dirty) = self.dirty.lock() {
+            *dirty.touch(id) = DirtyNote {
+                removed: true,
+                ..DirtyNote::default()
+            };
+            self.bump_revision();
+        }
+    }
+
     /// Zeroize + reset the index — the lock path uses this to wipe the
     /// plaintext-derived index alongside the keys (MYND-29 Task 8). Wired
     /// into every slot-drop site (manual `vault_lock`, idle auto-lock
@@ -1030,6 +1253,15 @@ impl SearchIndexState {
     pub fn clear(&self) {
         if let Ok(mut index) = self.index.lock() {
             index.zeroize_in_place();
+        }
+        // The dirty set holds note TITLE and BODY text, so it is as sensitive as
+        // the index and dies with it (myne-md/myne#87). The delta cursor carries
+        // no content and is dropped with it: a locked vault has no log state.
+        if let Ok(mut dirty) = self.dirty.lock() {
+            *dirty = DirtyNotes::default();
+        }
+        if let Ok(mut delta) = self.delta.lock() {
+            *delta = None;
         }
     }
 
@@ -1041,6 +1273,13 @@ impl SearchIndexState {
     pub fn replace(&self, index: InvertedIndex) {
         if let Ok(mut guard) = self.index.lock() {
             *guard = index;
+        }
+        // The swap starts a fresh session, so nothing describes "what changed"
+        // yet. Hydrate marks the notes it rebuilt through
+        // [`Self::note_reindexed`], which is what keeps the first flush of an
+        // unchanged unlock from rewriting the base.
+        if let Ok(mut dirty) = self.dirty.lock() {
+            *dirty = DirtyNotes::default();
         }
         // A hydrated index is content RELATIVE TO WHAT IS ON DISK, so the dirty
         // gate has to see it: a session that unlocks, reindexes and then only reads

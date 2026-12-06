@@ -90,6 +90,7 @@ pub mod quick_unlock_blob;
 pub mod saved_view;
 pub mod scram;
 pub mod search_blob;
+pub mod search_delta;
 pub mod share_import_blob;
 pub mod subkey;
 pub mod template;
@@ -132,10 +133,11 @@ pub use aead::{
     aad_password_wrap, aad_password_wrap_v0_2, aad_person_binding_blob,
     aad_person_member_unlock_store, aad_person_profile_blob, aad_person_vault_carrier,
     aad_personal_dictionary_blob, aad_prefs_blob, aad_quick_unlock_blob, aad_recovery_wrap,
-    aad_recovery_wrap_v0_2, aad_search_index_blob, aad_singleton_blob, aad_singleton_blob_v0_2,
-    aad_vault_group_key_wrap_v0_2, aad_vault_indices_blob, aad_vault_items_key_wrap,
-    aad_vault_items_key_wrap_v0_2, aad_workspace_blob, aead_open_ctx, aead_seal_ctx, AEAD_KEY_LEN,
-    AEAD_NONCE_LEN, CTX_COMMITMENT_TAG_LEN, GROUP_KEY_WRAP_AAD_ROLE,
+    aad_recovery_wrap_v0_2, aad_search_index_blob, aad_search_index_delta_record,
+    aad_singleton_blob, aad_singleton_blob_v0_2, aad_vault_group_key_wrap_v0_2,
+    aad_vault_indices_blob, aad_vault_items_key_wrap, aad_vault_items_key_wrap_v0_2,
+    aad_workspace_blob, aead_open_ctx, aead_seal_ctx, AEAD_KEY_LEN, AEAD_NONCE_LEN,
+    CTX_COMMITMENT_TAG_LEN, GROUP_KEY_WRAP_AAD_ROLE,
 };
 pub use agent_memory_catalog_blob::{
     decode_agent_memory_catalog_blob, decode_agent_memory_catalog_blob_versioned,
@@ -325,6 +327,14 @@ pub use search_blob::{
     SearchBlobError, MAX_SEARCH_INDEX_PLAINTEXT_LEN, SEARCH_BLOB_ACCOUNT_HASH_LEN,
     SEARCH_BLOB_HEADER_LEN, SEARCH_BLOB_INDEX_FORMAT_V1, SEARCH_BLOB_MAGIC,
     SEARCH_BLOB_PROTOCOL_VERSION,
+};
+pub use search_delta::{
+    decode_search_delta_record, encode_search_delta_record, encode_search_delta_record_raw,
+    replay_search_delta, search_delta_base_tag, SearchDeltaError, SearchDeltaHeader,
+    SearchDeltaReader, SearchDeltaRecord, SearchDeltaReplay, SEARCH_DELTA_BASE_TAG_LEN,
+    SEARCH_DELTA_FORMAT_V1, SEARCH_DELTA_HEADER_LEN, SEARCH_DELTA_MAGIC, SEARCH_DELTA_MAX_BYTES,
+    SEARCH_DELTA_MAX_RECORD_BYTES, SEARCH_DELTA_MAX_REPLAY_RECORDS, SEARCH_DELTA_PROTOCOL_VERSION,
+    SEARCH_DELTA_RECORD_OVERHEAD,
 };
 pub use subkey::{
     derive_group_subkey_v0_2, derive_owner_subkey_v0_2, derive_subkey, derive_subkey_v0_2,
