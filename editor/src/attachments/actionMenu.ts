@@ -13,6 +13,7 @@
 
 import i18n from "@myne/editor/i18n";
 import { ensureAttachmentInsertStyles } from "./styles";
+import { makeAttachmentIcon, type AttachmentIconName } from "./icons";
 
 /**
  * A rule between two groups of rows. Not an action: it has no label, no testid
@@ -27,10 +28,27 @@ export interface OverflowSeparator {
   readonly separator: true;
 }
 
-export type OverflowRow = OverflowAction | OverflowSeparator;
+/**
+ * A section heading inside the menu (owner report, 2026-12-07: "I understood
+ * nothing of the hierarchy"). Separators alone said "these are different" and
+ * nothing about what they were different ABOUT, so a note's size, its alignment
+ * and its destructive removal all read as peers of "Rename". A heading names
+ * the choice group under it.
+ *
+ * Presentational: no role, no name of its own beyond its text, and no tab stop.
+ */
+export interface OverflowGroupLabel {
+  readonly groupLabel: string;
+}
+
+export type OverflowRow = OverflowAction | OverflowSeparator | OverflowGroupLabel;
 
 function isSeparator(row: OverflowRow): row is OverflowSeparator {
   return "separator" in row;
+}
+
+function isGroupLabel(row: OverflowRow): row is OverflowGroupLabel {
+  return "groupLabel" in row;
 }
 
 /** One row of the overflow menu. */
@@ -51,6 +69,15 @@ export interface OverflowAction {
    *  the menu is the only way to see which size or alignment is in effect;
    *  activating the checked row clears the choice rather than rewriting it. */
   readonly checked?: boolean;
+  /** OPTIONAL leading glyph (owner report, 2026-12-07). Verb rows carry one so
+   *  a column of words stops being a guessing game; the radio rows (size,
+   *  alignment) deliberately do not, because their mark is the check at the
+   *  leading edge and two marks on one row is one too many. */
+  readonly icon?: AttachmentIconName;
+  /** OPTIONAL destructive styling: the row is red, and it belongs LAST in the
+   *  menu. `Remove` sat between `Rename` and `Reveal in library`, one stray
+   *  click from the row a user aims at, on a control that deletes their embed. */
+  readonly danger?: boolean;
 }
 
 export interface OverflowMenuOptions {
@@ -121,13 +148,35 @@ export function buildOverflowMenu(
         menu.appendChild(rule);
         continue;
       }
+      if (isGroupLabel(row)) {
+        const heading = document.createElement("div");
+        heading.className = "cm-attachment-file-card-menugroup";
+        heading.setAttribute("role", "presentation");
+        heading.textContent = row.groupLabel;
+        menu.appendChild(heading);
+        continue;
+      }
       const action = row;
       const item = document.createElement("button");
       item.type = "button";
       item.className = "cm-attachment-file-card-menuitem";
       item.setAttribute("role", "menuitem");
       item.setAttribute("data-testid", action.testid);
-      item.textContent = action.label;
+      // Leading glyph slot, present on EVERY row whether or not it carries an
+      // icon, so the labels form one column instead of jogging by row.
+      const iconSlot = document.createElement("span");
+      iconSlot.className = "cm-attachment-file-card-menuitem-icon";
+      if (action.icon !== undefined) {
+        iconSlot.appendChild(makeAttachmentIcon(action.icon));
+      }
+      item.appendChild(iconSlot);
+      const label = document.createElement("span");
+      label.className = "cm-attachment-file-card-menuitem-label";
+      label.textContent = action.label;
+      item.appendChild(label);
+      if (action.danger === true) {
+        item.classList.add("cm-attachment-file-card-menuitem-danger");
+      }
       if (action.checked !== undefined) {
         // `menuitemradio` rather than `menuitem`: these rows are a choice within
         // a group, and `aria-checked` is what tells a screen-reader user which

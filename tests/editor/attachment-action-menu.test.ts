@@ -124,3 +124,51 @@ describe("buildOverflowMenu", () => {
     expect(menu()).toBeNull();
   });
 });
+
+describe("buildOverflowMenu — rows carry a glyph, groups are named, the destructive row is last", () => {
+  // Owner report, 2026-12-07: the attachment menu was a column of bare words, so
+  // nothing said which rows were an action and which were one choice among
+  // several, and `Remove` sat in the middle of the list - one stray click from
+  // `Reveal in library`, on the one row that deletes the embed.
+  function open(rows: Parameters<typeof buildOverflowMenu>[0]): HTMLElement {
+    const { wrap } = buildOverflowMenu(rows, OPTS);
+    document.body.appendChild(wrap);
+    btn(wrap).click();
+    return menu() as HTMLElement;
+  }
+
+  it("renders an icon slot on every row so the labels form one column", () => {
+    const m = open([
+      { label: "Export", testid: "card.export", icon: "download", run: () => {} },
+      { label: "Small", testid: "card.size-small", checked: true, run: () => {} },
+    ]);
+    const rows = m.querySelectorAll(".cm-attachment-file-card-menuitem");
+    expect(rows).toHaveLength(2);
+    // Both slots exist; only the verb row carries a glyph.
+    expect(rows[0]!.querySelector(".cm-attachment-file-card-menuitem-icon svg")).not.toBeNull();
+    expect(rows[1]!.querySelector(".cm-attachment-file-card-menuitem-icon svg")).toBeNull();
+    // The label is a span, so the row's text is the label alone.
+    expect((rows[0] as HTMLElement).textContent).toBe("Export");
+  });
+
+  it("names a choice group without making the heading a row", () => {
+    const m = open([
+      { groupLabel: "Size" },
+      { label: "Small", testid: "card.size-small", run: () => {} },
+    ]);
+    const heading = m.querySelector(".cm-attachment-file-card-menugroup");
+    expect(heading?.textContent).toBe("Size");
+    // Presentational: it must not be a menuitem, or a screen reader would offer
+    // "Size" as something to activate.
+    expect(heading?.getAttribute("role")).toBe("presentation");
+    expect(m.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).toHaveLength(1);
+  });
+
+  it("marks the danger row so the destructive action reads as one", () => {
+    const m = open([
+      { label: "Remove", testid: "card.remove", icon: "trash-2", danger: true, run: () => {} },
+    ]);
+    const row = m.querySelector('[data-testid="card.remove"]') as HTMLElement;
+    expect(row.classList.contains("cm-attachment-file-card-menuitem-danger")).toBe(true);
+  });
+});
