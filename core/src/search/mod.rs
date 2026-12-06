@@ -7,6 +7,12 @@
 //! prefix match on the FINAL query term (type-ahead), and a title-boost so
 //! title matches rank above body-only matches.
 //!
+//! **Exact first, diacritic-folded only on a miss (myne-md/myne#84).** Every
+//! document also indexes the folded form of each token under a reserved
+//! posting-key prefix ([`FOLDED_KEY_PREFIX`]); a query runs the raw pass first and
+//! the folded one only when that returns NOTHING, so `sirket` reaches a note whose
+//! body says `şirket` and no exact match is ever widened, reordered or padded.
+//!
 //! Tokenization is NFC + Unicode lowercasing + split on non-alphanumeric —
 //! **RAW tokens only**; per-language stemming + Turkish-aware lowercasing
 //! land in Task 2/3. No persistence here: [`SearchIndex::to_bytes`] /
@@ -46,6 +52,22 @@ const BM25_B: f32 = 0.75;
 /// a body occurrence, so a title match outranks a body-only match of similar
 /// frequency (satisfies the "title ranks above body" acceptance criterion).
 const TITLE_BOOST: f32 = 3.0;
+
+/// Reserved prefix for a DIACRITIC-FOLDED posting key (myne-md/myne#84).
+///
+/// `~` is neither alphanumeric nor a combining mark, so
+/// [`crate::text::word_spans`] — the one word boundary here — ends a word at it,
+/// and no token, stem or folded form can contain one
+/// (`the_reserved_folded_prefix_cannot_be_produced_by_the_tokenizer`). It also
+/// cannot cut a prefix scan short: `~` sorts after every ASCII letter and digit,
+/// so `prefix_match`'s early `break` fires only once every real match for an ASCII
+/// prefix is collected, and a non-ASCII prefix starts its range past the folded
+/// keys.
+///
+/// A prefixed key family rather than a parallel `folded_postings` map: it costs
+/// nothing on ASCII text (folding is the identity there, so no folded key is
+/// written) and leaves `remove`, `zeroize_in_place` and the `MYS1` shape alone.
+const FOLDED_KEY_PREFIX: char = '~';
 
 /// A document to index: a note's id plus its title and body text.
 #[derive(Debug, Clone)]
@@ -93,8 +115,10 @@ pub struct SearchHit {
     /// for the raw query string, which fails the moment the query is more than one
     /// adjacent word or matched through a stem: an excerpt then starts at the top
     /// of the note and shows no matched term at all (myne-md/myne#83). These are
-    /// posting keys, so a stem or a diacritic-folded form can appear here where
-    /// the document spells something longer; a consumer matches them as prefixes.
+    /// posting keys with the index's own prefix stripped, so a stem or a
+    /// diacritic-folded form can appear here where the document spells something
+    /// longer or accented (`sirket` for a body that says `şirket`, myne-md/myne#84);
+    /// a consumer matches them as prefixes, folding a body word before comparing.
     pub matched_terms: Vec<String>,
 }
 
@@ -110,10 +134,33 @@ pub trait SearchIndex {
     fn add(&mut self, doc: Document);
     /// Remove a document by id (no-op if absent).
     fn remove(&mut self, id: &str);
-    /// Query the index: AND of all terms, with a prefix match on the final
-    /// term (type-ahead). Returns BM25-ranked hits, best score first; ties
-    /// broken by ascending id for determinism.
-    fn query(&self, query: &str) -> Vec<SearchHit>;
+    /// The EXACT pass alone: raw tokens, their stems, and the bare folded keys
+    /// attachment docs carry. AND of all terms, with a prefix match on the final
+    /// term (type-ahead), BM25-ranked, ties broken by ascending id.
+    fn query_exact(&self, query: &str) -> Vec<SearchHit>;
+    /// The diacritic-FOLDED pass alone: the family that reaches a body spelling a
+    /// word with different accents (`sirket` for `şirket`, myne-md/myne#84). Same
+    /// AND/prefix semantics and ranker as [`Self::query_exact`]; only the keys
+    /// differ. Not disjoint from it — the family carries the bare folded keys an
+    /// unaccented body holds — so what this pass ADDS is the accented document, and
+    /// a caller that runs it after the exact one must filter again.
+    fn query_folded(&self, query: &str) -> Vec<SearchHit>;
+    /// Query the index: [`Self::query_exact`], or [`Self::query_folded`] when the
+    /// exact pass found NOTHING at all.
+    ///
+    /// For a caller that renders every hit, which is what the command palette is. A
+    /// caller that DISCARDS hits for a reason the index cannot see (a folder grant,
+    /// a trashed note) must ask for the two passes itself: an exact hit thrown away
+    /// afterwards would otherwise suppress the folded pass and leave the caller with
+    /// nothing (myne-md/myne#170, and the MCP door is that caller).
+    fn query(&self, query: &str) -> Vec<SearchHit> {
+        let exact = self.query_exact(query);
+        if exact.is_empty() {
+            self.query_folded(query)
+        } else {
+            exact
+        }
+    }
     /// Serialize the in-memory index to bytes (plain form — Task 7 wraps
     /// this in the encrypted blob). Named `to_bytes`/`from_bytes` to avoid a
     /// name clash with serde's `Serialize::serialize`/`Deserialize::deserialize`.
@@ -143,9 +190,7 @@ fn tokenize(text: &str) -> Vec<String> {
 /// language, so it is multi-stemmed across all supported languages and
 /// OR-matched — no query-language guessing. (PRD asymmetry: the index detects
 /// then single-stems; the query always multi-stems.) Returns one deduped
-/// form-set per query term, in order. The index is raw-only until Task 3, so
-/// today the raw form does the matching and the stem forms light up once
-/// notes carry stems.
+/// form-set per query term, in order.
 fn query_expansions(query: &str) -> Vec<Vec<String>> {
     let english = Stemmer::create(Algorithm::English);
     let german = Stemmer::create(Algorithm::German);
@@ -160,16 +205,15 @@ fn query_expansions(query: &str) -> Vec<Vec<String>> {
                 german.stem(&raw).into_owned(),
                 turkish.stem(&turkish_lower(token)).into_owned(),
                 // Diacritic-folded form (MYND-441). Attachment docs are indexed
-                // under this form as well, because on-device OCR flattens
+                // under this bare form as well, because on-device OCR flattens
                 // Turkish diacritics; without it, a correctly-typed `şirket`
-                // could never reach a scan that was recognized as `sirketin`.
-                //
-                // The reach of this form is EXACTLY the set of docs indexed with
-                // folded terms — i.e. attachment docs. It does not widen
-                // note-body matching, because a note's postings only ever carry
-                // the raw (and stemmed) forms, and `sirket` neither equals nor
-                // prefixes `şirketin`. Note search is unchanged; only extractor
-                // output becomes reachable through both spellings.
+                // could never reach a scan recognized as `sirketin`. Its reach in
+                // the EXACT pass is exactly the docs carrying bare folded terms,
+                // i.e. attachment docs: a note's postings carry raw/stemmed keys
+                // plus the prefixed folded ones, and `sirket` neither equals nor
+                // prefixes `şirketin`. Note bodies are reached by the folded
+                // FALLBACK instead, which runs only when this pass returns
+                // nothing.
                 fold_diacritics(token),
             ];
             for c in candidates {
@@ -178,6 +222,36 @@ fn query_expansions(query: &str) -> Vec<Vec<String>> {
                 }
             }
             forms
+        })
+        .collect()
+}
+
+/// The candidate posting KEYS for the folded fallback: one deduped key-set per
+/// query term, the shape [`InvertedIndex::rank`] takes (myne-md/myne#84).
+///
+/// Each expansion form is folded, so `şirket`, its stems and `sirket` collapse to
+/// `sirket` and the exact pass's AND/prefix semantics carry over. Each folded form
+/// resolves to TWO keys, and both are needed: the BARE one, which is the key an
+/// unaccented document carries (`raporu`, and the bare folded keys attachment docs
+/// carry from MYND-441), and the prefixed one, which is the key an accented
+/// document carries (`şirket` also indexes `~sirket`).
+fn folded_term_keys(query: &str) -> Vec<Vec<String>> {
+    query_expansions(query)
+        .into_iter()
+        .map(|forms| {
+            let mut keys: Vec<String> = Vec::new();
+            for form in forms {
+                let folded = fold_diacritics(&form);
+                if folded.is_empty() {
+                    continue;
+                }
+                for key in [folded.clone(), folded_key(&folded)] {
+                    if !keys.contains(&key) {
+                        keys.push(key);
+                    }
+                }
+            }
+            keys
         })
         .collect()
 }
@@ -257,22 +331,60 @@ fn index_field(
         if let Some((stemmer, algo)) = stem_ctx {
             let stem = stem_in(stemmer, algo, tok);
             if !stem.is_empty() && stem != raw {
-                bump(freqs, stem, is_title);
+                // A stem is an index key like any other, so it carries a folded
+                // twin too: otherwise a decoded index (whose family is re-derived
+                // from the keys on disk) would know keys a built one does not.
+                bump_term(freqs, stem, is_title, false);
             }
         }
-        // MYND-441: attachment docs are ALSO indexed under the diacritic-folded
-        // form, because their text came from an extractor (OCR) that flattens
-        // Turkish diacritics. Indexing both keeps an exact match exact while
-        // making the flattened spelling reachable. Note bodies are typed by the
-        // user and exact, so they are not folded.
-        if fold {
-            let folded = fold_diacritics(tok);
-            if !folded.is_empty() && folded != raw {
+        // MYND-441: an attachment doc additionally carries each token's BARE folded
+        // form, because its text is extractor (OCR) output that flattens Turkish
+        // diacritics. A note doc is typed by the user, so it gets none — but every
+        // doc carries the prefixed folded form (myne#84), which only the folded
+        // fallback reads, so an exact query is untouched by it.
+        bump_term(freqs, raw, is_title, fold);
+    }
+}
+
+/// Bump one index key, plus its folded forms when folding changes it.
+///
+/// `bare_folded` adds the BARE folded key (attachment docs only, MYND-441); the
+/// prefixed key is added for every key that has a folded form, which is the
+/// invariant [`InvertedIndex::rebuild_folded_postings`] restores from a decode.
+fn bump_term(
+    freqs: &mut HashMap<String, FieldFreq>,
+    term: String,
+    is_title: bool,
+    bare_folded: bool,
+) {
+    // Every index key is already lowercase (raw keys go through `default_lower`,
+    // stems and folds are lowercase already), and folding is the identity on such
+    // ASCII — skipping it saves an allocation per token on the bulk rebuild path.
+    if !term.is_ascii() {
+        let folded = fold_diacritics(&term);
+        if !folded.is_empty() && folded != term {
+            let twin = folded_key(&folded);
+            if bare_folded {
                 bump(freqs, folded, is_title);
             }
+            bump(freqs, twin, is_title);
         }
-        bump(freqs, raw, is_title);
     }
+    bump(freqs, term, is_title);
+}
+
+/// The reserved posting key for a folded `term` (see [`FOLDED_KEY_PREFIX`]).
+fn folded_key(term: &str) -> String {
+    let mut key = String::with_capacity(term.len() + 1);
+    key.push(FOLDED_KEY_PREFIX);
+    key.push_str(term);
+    key
+}
+
+/// A posting key as a hit REPORTS it: the reserved prefix is an index detail, so a
+/// folded key is reported as the folded form a consumer can fold a body word to.
+fn reported_term(key: &str) -> &str {
+    key.strip_prefix(FOLDED_KEY_PREFIX).unwrap_or(key)
 }
 
 /// Per-(term, document) frequencies, split by field so the title can be
@@ -311,6 +423,12 @@ struct DocEntry {
 /// Internal documents are keyed by a monotonic `u32` so removal never has to
 /// shift other documents' ids. `postings` is a `BTreeMap` so the final
 /// query term's prefix match is a contiguous range scan.
+///
+/// `postings` holds three kinds of key: a raw (lowercased) token, a
+/// detected-language stem, and folded forms — the BARE one for attachment docs
+/// (MYND-441) and the prefixed twin for every doc (myne-md/myne#84). Only the
+/// prefixed family is read by the folded fallback, and the exact pass never reads
+/// it, which is what keeps an exact query exact while a miss can still be answered.
 ///
 /// `Clone` is for the persist path ([`SearchIndexState::snapshot`]): the
 /// CPU-bound serialize + AEAD runs off the state lock on a cloned index.
@@ -361,6 +479,10 @@ impl InvertedIndex {
     /// Internal doc ids of every term that begins with `prefix`, as a union
     /// set, plus the matching terms themselves (a contiguous `BTreeMap` range
     /// scan since the keys are sorted).
+    ///
+    /// The early `break` is safe against the folded family: `~` sorts after every
+    /// ASCII letter and digit, so an ASCII prefix collects all its matches first
+    /// and a non-ASCII one starts past the folded keys (see [`FOLDED_KEY_PREFIX`]).
     fn prefix_match(&self, prefix: &str) -> (Vec<&str>, HashSet<u32>) {
         let mut terms = Vec::new();
         let mut docs = HashSet::new();
@@ -372,6 +494,179 @@ impl InvertedIndex {
             docs.extend(plist.keys().copied());
         }
         (terms, docs)
+    }
+
+    /// Rank one query whose per-term candidate KEYS are already resolved: the last
+    /// set matched by PREFIX (type-ahead), every earlier set EXACTLY (AND).
+    ///
+    /// Both passes go through here, so AND/prefix semantics, BM25 scoring, the
+    /// title boost and the matched-terms ordering cannot drift between them.
+    fn rank(&self, terms: &[Vec<String>]) -> Vec<SearchHit> {
+        if terms.is_empty() || self.docs.is_empty() {
+            return Vec::new();
+        }
+        let n = self.docs.len() as f32;
+        let avgdl = if self.total_len == 0 {
+            1.0
+        } else {
+            self.total_len as f32 / n
+        };
+
+        // Each query term carries a key-set; a doc satisfies the term if it
+        // contains ANY key (OR within the set). All terms but the last require an
+        // exact key match; the last term matches any key as a PREFIX
+        // (type-ahead). A candidate must satisfy EVERY term (AND across terms).
+        let (exact_terms, last) = terms.split_at(terms.len() - 1);
+        let last = &last[0];
+
+        let mut required: Vec<HashSet<u32>> = Vec::with_capacity(terms.len());
+        for keys in exact_terms {
+            let mut docs: HashSet<u32> = HashSet::new();
+            for key in keys {
+                if let Some(plist) = self.postings.get(key) {
+                    docs.extend(plist.keys().copied());
+                }
+            }
+            if docs.is_empty() {
+                return Vec::new(); // no key of this term is present → AND fails
+            }
+            required.push(docs);
+        }
+
+        // Last term: union of prefix matches over each key. Keep the matched
+        // index terms (deduped) for scoring. A `HashSet` dedups in O(1) per term —
+        // a broad prefix can match many postings, so the prior `Vec::contains`
+        // guard was O(n²); scoring iterates the set order-free.
+        let mut last_docs: HashSet<u32> = HashSet::new();
+        let mut last_terms: HashSet<String> = HashSet::new();
+        for key in last {
+            let (matched, docs) = self.prefix_match(key);
+            last_terms.extend(matched.into_iter().map(str::to_string));
+            last_docs.extend(docs);
+        }
+        if last_docs.is_empty() {
+            return Vec::new();
+        }
+        required.push(last_docs);
+
+        // Intersect from the smallest set outward.
+        required.sort_by_key(HashSet::len);
+        let mut candidates = required[0].clone();
+        for set in &required[1..] {
+            candidates.retain(|d| set.contains(d));
+            if candidates.is_empty() {
+                return Vec::new();
+            }
+        }
+
+        let mut hits: Vec<SearchHit> = candidates
+            .into_iter()
+            .map(|docid| {
+                let entry = &self.docs[&docid];
+                let dl = entry.len as f32;
+                // One lookup per (term, doc) feeds BOTH the score and matched_in
+                // (see `score_term`). Each exact term contributes its best-
+                // matching key's BM25 (max over keys); the last term is the best
+                // over its prefix-matched index keys. Exact terms match by KEY
+                // (the exact pass's keys are posting keys already); the last term
+                // matched by PREFIX, so it iterates the already-resolved
+                // `last_terms` index keys (a key like "prog" is not a posting
+                // key — "programming" is).
+                let mut matched_in = MatchedIn::default();
+                let mut score = 0.0_f32;
+                // Every key that actually contributed, so the hit can say what
+                // matched rather than leaving a consumer to re-derive it.
+                let mut contributed: Vec<(&str, f32)> = Vec::new();
+                for keys in exact_terms {
+                    let mut best = 0.0_f32;
+                    for key in keys {
+                        let term_score = self.score_term(key, docid, dl, avgdl, n, &mut matched_in);
+                        if term_score > 0.0 {
+                            contributed.push((reported_term(key), term_score));
+                        }
+                        best = best.max(term_score);
+                    }
+                    score += best;
+                }
+                let mut last_best = 0.0_f32;
+                for t in &last_terms {
+                    let term_score = self.score_term(t, docid, dl, avgdl, n, &mut matched_in);
+                    if term_score > 0.0 {
+                        contributed.push((reported_term(t), term_score));
+                    }
+                    last_best = last_best.max(term_score);
+                }
+                score += last_best;
+
+                // Best contribution first, then alphabetically so two equally good
+                // forms on one document rank in a stable order: a hit that named
+                // its terms differently run to run would make an excerpt jump.
+                contributed.sort_by(|a, b| {
+                    b.1.partial_cmp(&a.1)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| a.0.cmp(b.0))
+                });
+                contributed.truncate(MAX_MATCHED_TERMS);
+                let mut matched_terms: Vec<String> = Vec::new();
+                for (term, _) in contributed {
+                    if !matched_terms.iter().any(|seen| seen == term) {
+                        matched_terms.push(term.to_string());
+                    }
+                }
+
+                SearchHit {
+                    id: entry.id.clone(),
+                    title: entry.title.clone(),
+                    score,
+                    matched_in,
+                    matched_terms,
+                }
+            })
+            .collect();
+
+        hits.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        hits
+    }
+
+    /// Rebuild the prefixed folded key family from the keys already in `postings`,
+    /// in place and deterministically (myne-md/myne#84).
+    ///
+    /// Every decode calls it for one reason: a `vault.search` written before this
+    /// change carries no folded keys, and no field could say so without changing the
+    /// `MYS1` payload shape. Deriving from the keys that ARE there brings an older
+    /// index to the current model on its first unlock instead of leaving the
+    /// fallback silently inert until every note is edited.
+    ///
+    /// Idempotent: the family is DROPPED and re-derived rather than added to, so the
+    /// spellings that fold onto one key (`ŞİRKET` and `şirket` both give `sirket`)
+    /// sum their frequencies once instead of doubling on every unlock.
+    fn rebuild_folded_postings(&mut self) {
+        self.postings
+            .retain(|term, _| !term.starts_with(FOLDED_KEY_PREFIX));
+        let mut folded: BTreeMap<String, HashMap<u32, FieldFreq>> = BTreeMap::new();
+        for (term, plist) in &self.postings {
+            // A folded key exists only where folding CHANGES the key: the bare key
+            // already covers every token whose fold is itself.
+            if term.is_ascii() {
+                continue;
+            }
+            let form = fold_diacritics(term);
+            if form.is_empty() || form == *term {
+                continue;
+            }
+            let target = folded.entry(folded_key(&form)).or_default();
+            for (docid, freq) in plist {
+                let merged = target.entry(*docid).or_default();
+                merged.tf_title += freq.tf_title;
+                merged.tf_body += freq.tf_body;
+            }
+        }
+        self.postings.extend(folded);
     }
 
     /// Zeroize the plaintext-derived contents in place, then reset to empty
@@ -570,135 +865,12 @@ impl SearchIndex for InvertedIndex {
         });
     }
 
-    fn query(&self, query: &str) -> Vec<SearchHit> {
-        let expansions = query_expansions(query);
-        if expansions.is_empty() || self.docs.is_empty() {
-            return Vec::new();
-        }
-        let n = self.docs.len() as f32;
-        let avgdl = if self.total_len == 0 {
-            1.0
-        } else {
-            self.total_len as f32 / n
-        };
+    fn query_exact(&self, query: &str) -> Vec<SearchHit> {
+        self.rank(&query_expansions(query))
+    }
 
-        // Each query term carries an expansion set {raw, en/de/tr stems}; a
-        // doc satisfies the term if it contains ANY form (OR within the set).
-        // All terms but the last require an exact form match; the last term
-        // matches any form as a PREFIX (type-ahead). A candidate must satisfy
-        // EVERY term (AND across terms).
-        let (exact_terms, last) = expansions.split_at(expansions.len() - 1);
-        let last = &last[0];
-
-        let mut required: Vec<HashSet<u32>> = Vec::with_capacity(expansions.len());
-        for forms in exact_terms {
-            let mut docs: HashSet<u32> = HashSet::new();
-            for form in forms {
-                if let Some(plist) = self.postings.get(form) {
-                    docs.extend(plist.keys().copied());
-                }
-            }
-            if docs.is_empty() {
-                return Vec::new(); // no form of this term is present → AND fails
-            }
-            required.push(docs);
-        }
-
-        // Last term: union of prefix matches over each expansion form. Keep the
-        // matched index terms (deduped) for scoring. A `HashSet` dedups in O(1)
-        // per term — a broad prefix can match many postings, so the prior
-        // `Vec::contains` guard was O(n²); scoring iterates the set order-free.
-        let mut last_docs: HashSet<u32> = HashSet::new();
-        let mut last_terms: HashSet<String> = HashSet::new();
-        for form in last {
-            let (terms, docs) = self.prefix_match(form);
-            last_terms.extend(terms.into_iter().map(str::to_string));
-            last_docs.extend(docs);
-        }
-        if last_docs.is_empty() {
-            return Vec::new();
-        }
-        required.push(last_docs);
-
-        // Intersect from the smallest set outward.
-        required.sort_by_key(HashSet::len);
-        let mut candidates = required[0].clone();
-        for set in &required[1..] {
-            candidates.retain(|d| set.contains(d));
-            if candidates.is_empty() {
-                return Vec::new();
-            }
-        }
-
-        let mut hits: Vec<SearchHit> = candidates
-            .into_iter()
-            .map(|docid| {
-                let entry = &self.docs[&docid];
-                let dl = entry.len as f32;
-                // One lookup per (term, doc) feeds BOTH the score and matched_in
-                // (see `score_term`). Each exact term contributes its best-
-                // matching form's BM25 (max over forms); the last term is the
-                // best over its prefix-matched index keys. Exact terms match by
-                // FORM (forms are posting keys); the last term matched by PREFIX,
-                // so it iterates the already-resolved `last_terms` index keys (a
-                // form like "prog" is not a posting key — "programming" is).
-                let mut matched_in = MatchedIn::default();
-                let mut score = 0.0_f32;
-                // Every form that actually contributed, so the hit can say what
-                // matched rather than leaving a consumer to re-derive it.
-                let mut contributed: Vec<(&str, f32)> = Vec::new();
-                for forms in exact_terms {
-                    let mut best = 0.0_f32;
-                    for f in forms {
-                        let term_score = self.score_term(f, docid, dl, avgdl, n, &mut matched_in);
-                        if term_score > 0.0 {
-                            contributed.push((f.as_str(), term_score));
-                        }
-                        best = best.max(term_score);
-                    }
-                    score += best;
-                }
-                let mut last_best = 0.0_f32;
-                for t in &last_terms {
-                    let term_score = self.score_term(t, docid, dl, avgdl, n, &mut matched_in);
-                    if term_score > 0.0 {
-                        contributed.push((t.as_str(), term_score));
-                    }
-                    last_best = last_best.max(term_score);
-                }
-                score += last_best;
-
-                // Best contribution first, then alphabetically so two equally good
-                // forms on one document rank in a stable order: a hit that named
-                // its terms differently run to run would make an excerpt jump.
-                contributed.sort_by(|a, b| {
-                    b.1.partial_cmp(&a.1)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then_with(|| a.0.cmp(b.0))
-                });
-                contributed.truncate(MAX_MATCHED_TERMS);
-                let matched_terms: Vec<String> = contributed
-                    .into_iter()
-                    .map(|(term, _)| term.to_string())
-                    .collect();
-
-                SearchHit {
-                    id: entry.id.clone(),
-                    title: entry.title.clone(),
-                    score,
-                    matched_in,
-                    matched_terms,
-                }
-            })
-            .collect();
-
-        hits.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        hits
+    fn query_folded(&self, query: &str) -> Vec<SearchHit> {
+        self.rank(&folded_term_keys(query))
     }
 
     fn to_bytes(&self) -> Vec<u8> {
@@ -710,7 +882,11 @@ impl SearchIndex for InvertedIndex {
     }
 
     fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        postcard::from_bytes(bytes).ok()
+        let mut index: Self = postcard::from_bytes(bytes).ok()?;
+        // A plain-form index can predate the folded key family just as a
+        // `vault.search` snapshot can; derive it here for the same reason.
+        index.rebuild_folded_postings();
+        Some(index)
     }
 }
 
@@ -888,11 +1064,31 @@ impl SearchIndexState {
         }
     }
 
-    /// Query the live index (BM25-ranked). Empty on a poisoned lock.
+    /// Query the live index (BM25-ranked): the exact pass, or the folded one when
+    /// the exact pass found nothing. For a caller that renders every hit — a caller
+    /// that discards hits asks for [`Self::query_exact`] and [`Self::query_folded`]
+    /// and decides afterwards (myne-md/myne#170). Empty on a poisoned lock.
     pub fn query(&self, query: &str) -> Vec<SearchHit> {
         self.index
             .lock()
             .map(|index| index.query(query))
+            .unwrap_or_default()
+    }
+
+    /// The EXACT pass alone, over the live index. Empty on a poisoned lock.
+    pub fn query_exact(&self, query: &str) -> Vec<SearchHit> {
+        self.index
+            .lock()
+            .map(|index| index.query_exact(query))
+            .unwrap_or_default()
+    }
+
+    /// The diacritic-FOLDED pass alone, over the live index. Empty on a poisoned
+    /// lock.
+    pub fn query_folded(&self, query: &str) -> Vec<SearchHit> {
+        self.index
+            .lock()
+            .map(|index| index.query_folded(query))
             .unwrap_or_default()
     }
 
@@ -1532,32 +1728,471 @@ mod tests {
         assert_eq!(idx.docs[&docid].title, "Scan");
     }
 
-    /// Note bodies are typed by the user and stay unfolded on the index side,
-    /// and — the part worth pinning — the query's folded variant does NOT leak
-    /// into note matching. Its reach is exactly the docs that carry folded
-    /// postings, i.e. attachment docs. An early draft of this change claimed
-    /// note search would become "mildly diacritic-tolerant"; it does not, and
-    /// this test is what establishes that.
+    /// The EXACT pass is not widened by folding, which is the invariant worth
+    /// pinning rather than the old wording of it: a note body adds no BARE folded
+    /// key, the exact pass cannot get from `sirket` to `şirket`, and the prefixed
+    /// family is what the fallback reads (myne-md/myne#84).
     #[test]
     fn folding_does_not_widen_note_body_matching() {
         let mut idx = InvertedIndex::default();
         idx.add(doc("n1", "Başlık", "şirketin yıllık raporu burada"));
         assert!(
             !idx.postings.contains_key("sirketin"),
-            "a note body must not add folded postings; found {:?}",
+            "a note body must not add a BARE folded posting; found {:?}",
             idx.postings.keys().take(20).collect::<Vec<_>>()
         );
         assert!(idx.postings.contains_key("şirketin"), "raw form is indexed");
         assert!(
-            idx.query("sirket").is_empty(),
-            "an ASCII query must NOT reach an accented note body — only \
-             attachment docs carry folded postings"
+            idx.postings.contains_key("~sirketin"),
+            "the folded form is indexed under the reserved prefix"
+        );
+        assert!(
+            idx.query_exact("sirket").is_empty(),
+            "the EXACT pass must not get from an ASCII query to an accented note \
+             body; only the fallback may"
+        );
+        // …and the fallback is what reaches it, which is the feature.
+        assert_eq!(
+            idx.query("sirket").len(),
+            1,
+            "the folded fallback reaches an accented note body"
         );
         assert_eq!(
             idx.query("şirket").len(),
             1,
             "the accented query still works"
         );
+    }
+
+    // ---- myne#84: the diacritic-folded fallback -------------------------
+
+    /// The prefix is only collision-free if no key the tokenizer can produce ever
+    /// starts with it, so the claim is checked rather than reasoned about.
+    #[test]
+    fn the_reserved_folded_prefix_cannot_be_produced_by_the_tokenizer() {
+        // Strikethrough is the markdown a note would carry a tilde in.
+        for text in [
+            "~~struck through~~",
+            "a~b",
+            "~leading tilde",
+            "trailing~",
+            "şirket~rapor",
+            "tilde ~ alone",
+            "İSTANBUL ~ ŞİRKET",
+        ] {
+            for token in split_nfc(text) {
+                assert!(
+                    !token.contains(FOLDED_KEY_PREFIX),
+                    "{text:?} tokenized to {token:?}, which could collide with a \
+                     folded key"
+                );
+            }
+        }
+        // The same holds for the keys an index actually holds: every key is a
+        // token, a stem, a bare fold, or a prefixed fold.
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("n1", "Şirket Raporu", "şirketin yıllık raporu ~tilde~"));
+        for key in idx.postings.keys() {
+            assert!(
+                key.starts_with(FOLDED_KEY_PREFIX) || !key.contains(FOLDED_KEY_PREFIX),
+                "{key:?} carries the reserved prefix in the middle of a plain key"
+            );
+        }
+    }
+
+    /// The other half of the prefix argument: `prefix_match` stops at the first key
+    /// without the prefix, so a folded key must never sort inside a real match's
+    /// range. `~` sorts after every ASCII letter and digit, so it cannot.
+    #[test]
+    fn the_reserved_prefix_cannot_cut_a_prefix_scan_short() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("ascii", "t", "sirket and sirke and sirk"));
+        idx.add(doc("accented", "t", "şirket and şirketu and şirk"));
+        // An ASCII prefix must still see every ASCII key (the folded keys for the
+        // accented doc sort after all of them, so the scan's early break cannot
+        // drop one).
+        assert_eq!(ids(&idx.query_exact("sir")), vec!["ascii"]);
+        assert_eq!(ids(&idx.query_exact("sirket and sir")), vec!["ascii"]);
+        // A non-ASCII prefix sorts after the folded keys, so they are not even in
+        // the scanned range — and the accented doc is still found. (The exact pass
+        // also reaches `ascii` here through its folded expansion form, which is the
+        // pre-existing MYND-441 behaviour; only the accented half is this test's.)
+        assert!(ids(&idx.query_exact("şir")).contains(&"accented"));
+    }
+
+    /// The case the issue was filed for: exact `şirket` finds the accented note.
+    #[test]
+    fn an_accented_query_finds_an_accented_note_exactly() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("n1", "t", "şirketin yıllık raporu"));
+        assert_eq!(idx.query_exact("şirket").len(), 1);
+        assert_eq!(ids(&idx.query("şirket")), vec!["n1"]);
+    }
+
+    /// …and exact `sirket` misses it, which is the defect, not the feature.
+    #[test]
+    fn an_ascii_query_misses_an_accented_note_in_the_exact_pass() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("n1", "t", "şirketin yıllık raporu"));
+        assert!(idx.query_exact("sirket").is_empty());
+    }
+
+    /// The fallback, and only the fallback, bridges it.
+    #[test]
+    fn the_folded_fallback_finds_an_accented_note_when_the_exact_query_is_empty() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("n1", "t", "şirketin yıllık raporu"));
+        let hits = idx.query("sirket");
+        assert_eq!(ids(&hits), vec!["n1"]);
+        // The hit reports the folded form of the key the ranker matched, which is
+        // what an excerpt compares a body word against after folding it. The last
+        // query term matches by PREFIX, so the resolved key is the whole word.
+        assert_eq!(hits[0].matched_terms, vec!["sirketin".to_string()]);
+        assert!(hits[0].matched_in.body, "the match is in the body");
+    }
+
+    /// A note that literally says `sirket` is matched by the EXACT pass, so it is
+    /// found without the fallback and a diacritic-typed query reaches it too.
+    #[test]
+    fn an_ascii_note_is_matched_exactly_and_not_only_by_the_fallback() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("n1", "t", "sirket raporu"));
+        assert_eq!(ids(&idx.query_exact("sirket")), vec!["n1"]);
+        // The folded expansion of the accented spelling is part of the exact
+        // pass's form set, so this reaches the ASCII body with no fallback at all.
+        assert_eq!(ids(&idx.query_exact("şirket")), vec!["n1"]);
+    }
+
+    /// An exact hit is FINAL: the fallback must not run, so a document only the
+    /// fallback could reach stays out of the result set rather than padding it.
+    #[test]
+    fn an_exact_hit_wins_and_the_fallback_does_not_merge_into_it() {
+        let mut idx = InvertedIndex::default();
+        // `sirket` is matched exactly by the ASCII body. The accented body is the
+        // one only the folded family can reach: `sirket` is not a key it carries.
+        idx.add(doc("exact", "t", "sirket raporu"));
+        idx.add(doc("folded_only", "t", "şirket raporu"));
+
+        assert_eq!(ids(&idx.query_exact("sirket rapor")), vec!["exact"]);
+        assert_eq!(
+            ids(&idx.query("sirket rapor")),
+            vec!["exact"],
+            "an exact hit ends the query; the fallback must not add rows to it"
+        );
+        // With the exact note gone, the same query reaches the other one through
+        // the fallback — which is exactly the condition the fallback is for.
+        idx.remove("exact");
+        assert_eq!(ids(&idx.query("sirket rapor")), vec!["folded_only"]);
+    }
+
+    /// The two passes are reachable SEPARATELY, which is what the MCP door needs
+    /// (myne-md/myne#170): it must be able to ask again after discarding every exact
+    /// hit, and what came back must include the accented note the exact pass missed.
+    #[test]
+    fn the_two_passes_are_separately_reachable() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("exact", "t", "sirket raporu"));
+        idx.add(doc("folded_only", "t", "şirket raporu"));
+
+        let exact_hits = idx.query_exact("sirket rapor");
+        let exact = ids(&exact_hits);
+        assert_eq!(exact, vec!["exact"]);
+        // The folded family carries the bare keys too, so the ASCII note is in both
+        // answers; the accented one is what the second pass ADDS. That is why a
+        // caller that retries must filter again rather than append.
+        let folded_hits = idx.query_folded("sirket rapor");
+        let folded = ids(&folded_hits);
+        assert!(
+            folded.contains(&"folded_only"),
+            "the folded pass must reach the accented note: {folded:?}"
+        );
+        assert!(
+            !exact.contains(&"folded_only"),
+            "the exact pass must not have reached it, or this proves nothing"
+        );
+        // And `query` still ends at the first non-empty pass, for its own callers.
+        assert_eq!(ids(&idx.query("sirket rapor")), vec!["exact"]);
+    }
+
+    /// The fallback keeps the exact pass's semantics: AND across terms, prefix on
+    /// the last one.
+    #[test]
+    fn the_folded_fallback_keeps_and_semantics_and_the_last_term_prefix() {
+        let mut idx = InvertedIndex::default();
+        // The QUERY is spelled without diacritics and the note with them, so every
+        // term of it can only be answered by the folded family.
+        idx.add(doc("both", "t", "şirket yıllık raporu"));
+        idx.add(doc("rapor_only", "t", "yıllık raporu"));
+        idx.add(doc("sirket_only", "t", "şirket notlar"));
+
+        // Both terms, folded; the last is a prefix of `raporu`.
+        assert_eq!(ids(&idx.query("sirket yillik rapor")), vec!["both"]);
+        // An exact (non-last) term with no match anywhere fails the AND.
+        assert!(idx.query("sirket zzz").is_empty());
+        // A first term present in one note and a last term present in another
+        // does not intersect into a hit.
+        assert!(idx.query("notlar rapor").is_empty());
+    }
+
+    /// Both fields are covered, and `matched_in` still says which one matched.
+    #[test]
+    fn the_folded_fallback_covers_titles_and_bodies() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("title", "Şirket Raporu", "plain words here"));
+        idx.add(doc("body", "plain title", "şirketin raporu"));
+
+        let hits = idx.query("sirket");
+        assert_eq!(ids(&hits), vec!["title", "body"], "title outranks body");
+        assert_eq!(
+            hits[0].matched_in,
+            MatchedIn {
+                title: true,
+                body: false
+            }
+        );
+        assert_eq!(
+            hits[1].matched_in,
+            MatchedIn {
+                title: false,
+                body: true
+            }
+        );
+    }
+
+    /// The fallback answers an accented QUERY over a body the exact pass cannot
+    /// prefix. (`dağınık` folded is `daginik`, which is no prefix of it.)
+    #[test]
+    fn the_folded_fallback_also_bridges_an_accented_query_to_an_ascii_body() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("n1", "t", "dağınık notlar"));
+        assert_eq!(ids(&idx.query("dağınık")), vec!["n1"]);
+        assert_eq!(idx.query_exact("daginik").len(), 0);
+        assert_eq!(ids(&idx.query("daginik")), vec!["n1"]);
+    }
+
+    /// An index decoded from bytes written before the folded family existed gets it
+    /// back, so the fallback works on the first unlock after an upgrade.
+    #[test]
+    fn decoding_an_index_without_folded_keys_rebuilds_them() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("n1", "t", "şirketin yıllık raporu"));
+        // Simulate a pre-myne#84 snapshot: same shape, no folded key family.
+        idx.postings
+            .retain(|key, _| !key.starts_with(FOLDED_KEY_PREFIX));
+        assert!(idx.query_exact("sirket").is_empty());
+        assert!(
+            idx.query("sirket").is_empty(),
+            "precondition: without folded keys the fallback has nothing to read"
+        );
+
+        let restored = InvertedIndex::from_bytes(&idx.to_bytes()).expect("round-trips");
+        assert!(
+            restored.postings.contains_key("~sirketin"),
+            "decode must restore the folded key family"
+        );
+        assert_eq!(ids(&restored.query("sirket")), vec!["n1"]);
+    }
+
+    /// Rebuilding twice must not double a frequency: two tokens fold onto ONE key,
+    /// and every unlock decodes the index again.
+    #[test]
+    fn rebuilding_the_folded_family_is_idempotent() {
+        // An all-caps Turkish spelling and the lowercase one both fold to
+        // `sirket`, so the folded key's frequency is their SUM.
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("n1", "t", "ŞİRKET şirket"));
+        let once = idx.postings["~sirket"][&0];
+        assert_eq!(
+            once.tf_body, 2,
+            "both spellings count toward the folded key"
+        );
+
+        idx.rebuild_folded_postings();
+        idx.rebuild_folded_postings();
+        let twice = idx.postings["~sirket"][&0];
+        assert_eq!(twice.tf_body, 2, "a rebuild re-derives rather than adds");
+        assert_eq!(idx.query("sirket").len(), 1);
+    }
+
+    // ---- myne#84: the matrix the fold has to hold across --------------------
+
+    /// Every Turkish letter pair, in both directions: the flattened query reaches
+    /// the accented note through the fallback, and the accented query reaches an
+    /// ASCII note through the exact pass. A pair that stopped folding would fail
+    /// on its own line here rather than somewhere inside a Turkish sentence.
+    #[test]
+    fn every_turkish_pair_reaches_across_the_fold_in_both_directions() {
+        // (accented spelling, flattened spelling a user types)
+        const PAIRS: [(&str, &str); 7] = [
+            ("ışık", "isik"),         // ı / i — the dotless half of the family
+            ("İzmir", "izmir"),       // İ / i — the dotted capital
+            ("şirket", "sirket"),     // ş / s
+            ("dağ", "dag"),           // ğ / g
+            ("çalışma", "calisma"),   // ç / c
+            ("öğretmen", "ogretmen"), // ö / o
+            ("Ürgüp", "urgup"),       // ü / u
+        ];
+        for (accented, flattened) in PAIRS {
+            let mut accented_idx = InvertedIndex::default();
+            accented_idx.add(doc("n", "t", &format!("rapor {accented}")));
+            assert_eq!(
+                accented_idx.query(accented).len(),
+                1,
+                "{accented:?} must find itself exactly"
+            );
+            assert!(
+                accented_idx.query_exact(flattened).is_empty(),
+                "{flattened:?} must not reach {accented:?} in the exact pass"
+            );
+            assert_eq!(
+                accented_idx.query(flattened).len(),
+                1,
+                "{flattened:?} must reach {accented:?} through the folded fallback"
+            );
+
+            let mut flat_idx = InvertedIndex::default();
+            flat_idx.add(doc("n", "t", &format!("rapor {flattened}")));
+            assert_eq!(
+                flat_idx.query(accented).len(),
+                1,
+                "{accented:?} must reach an ASCII body through the exact pass"
+            );
+        }
+    }
+
+    /// A body and a query can each arrive composed (NFC, what the editor writes)
+    /// or decomposed (NFD, what a paste or an extractor can produce). The index
+    /// normalises both, and so must the fold: the pair has to match either way
+    /// round.
+    #[test]
+    fn a_decomposed_spelling_matches_a_composed_one_in_both_directions() {
+        // `şirket` decomposed is `s` + U+0327 + `irket`.
+        let nfd = "s\u{327}irketin yıllık raporu";
+        assert_ne!(nfd, "şirketin yıllık raporu");
+
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("nfd", "t", nfd));
+        idx.add(doc("nfc", "t", "şirketin raporu"));
+        // The tokenizer NFC-normalises, so both bodies index the same keys…
+        assert_eq!(idx.query("şirket").len(), 2);
+        // …and a decomposed QUERY reaches them too, exactly.
+        assert_eq!(idx.query("s\u{327}irket").len(), 2);
+        // The folded fallback folds after normalising, so it agrees.
+        let mut only = InvertedIndex::default();
+        only.add(doc("nfd", "t", nfd));
+        assert_eq!(only.query("sirket").len(), 1);
+    }
+
+    /// Case, including the Turkish dotted capital. `İ` lowercases to `i` plus a
+    /// combining dot, so an all-caps `ŞİRKET` indexes as `şi̇rket` — a different
+    /// raw key from `şirket`. A lowercase query reaches it through the fold (which
+    /// strips the dot); an all-caps query reaches it exactly.
+    #[test]
+    fn case_reaches_across_the_fold_including_the_turkish_dotted_capital() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("upper", "t", "ŞİRKET RAPORU"));
+
+        // The all-caps query is the raw form, so the exact pass answers it.
+        assert_eq!(ids(&idx.query("ŞİRKET")), vec!["upper"]);
+        assert_eq!(idx.query_exact("ŞİRKET").len(), 1);
+        // The lowercase one is a DIFFERENT raw key (no combining dot), so it is
+        // the fallback that bridges it.
+        assert!(idx.query_exact("şirket").is_empty());
+        assert_eq!(ids(&idx.query("şirket")), vec!["upper"]);
+        // And the flattened spelling, both cases.
+        assert_eq!(ids(&idx.query("sirket")), vec!["upper"]);
+        assert_eq!(ids(&idx.query("SIRKET")), vec!["upper"]);
+    }
+
+    /// Turkish compounds and possessives use an apostrophe, which is a word
+    /// boundary: `şirket'in` indexes as `şirket` + `in`, so the folded key covers
+    /// it and a query with or without the suffix behaves.
+    #[test]
+    fn an_apostrophe_suffix_still_reaches_the_folded_word() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("n", "t", "şirket'in yıllık raporu"));
+
+        // The full spelling is two terms: an exact first term plus a prefix last.
+        assert_eq!(ids(&idx.query("şirket'in")), vec!["n"]);
+        // The word alone, flattened, reaches it through the fallback.
+        assert_eq!(ids(&idx.query("sirket")), vec!["n"]);
+        // …and the apostrophe is not part of the folded key.
+        assert!(idx.postings.contains_key("~sirket"));
+        assert!(!idx.postings.keys().any(|k| k.contains('\'')));
+    }
+
+    /// The chosen semantics, stated as a test: a vault holding BOTH spellings
+    /// answers a flattened query with the note that carries it literally, and
+    /// nothing else. The accented note is not merged in — that is what "exact
+    /// first" costs, and it is the whole reason the fallback is conditional.
+    #[test]
+    fn with_both_spellings_a_vault_answers_the_literal_note_only() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("literal", "t", "the sirket report"));
+        idx.add(doc("accented", "t", "the şirket report"));
+
+        assert_eq!(
+            ids(&idx.query("sirket")),
+            vec!["literal"],
+            "an exact hit ends the query; the accented note is not merged in"
+        );
+        // The accented query IS exact for both: the literal note through the
+        // folded expansion form, the accented one through its raw key.
+        let accented_query = idx.query("şirket");
+        let both = ids(&accented_query);
+        assert!(
+            both.contains(&"literal") && both.contains(&"accented"),
+            "{both:?}"
+        );
+    }
+
+    /// The first term of a multi-term query is matched EXACTLY, so a folded first
+    /// term does not reach a longer word. This is a documented limitation of the
+    /// chosen semantics rather than an accident, and it is the same rule the exact
+    /// pass has always had.
+    #[test]
+    fn a_folded_first_term_does_not_reach_a_longer_word() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("n", "t", "şirketler raporu"));
+
+        // First term `sirket` is neither the key `~sirketler` nor a prefix of it
+        // (only the LAST term matches by prefix).
+        assert!(idx.query("sirket rapor").is_empty());
+        // Spelling the whole word reaches it, folded.
+        assert_eq!(ids(&idx.query("sirketler rapor")), vec!["n"]);
+        // As the last term it is a prefix match, which is the type-ahead case.
+        assert_eq!(ids(&idx.query("raporu sirket")), vec!["n"]);
+    }
+
+    /// An attachment doc's OCR match satisfies the EXACT pass, so a query it
+    /// answers never runs the note-body fallback. Pinned because it is the one
+    /// place the two folded families interact and the outcome is easy to misread:
+    /// "the accented note is missing" is the chosen semantics here, not a bug.
+    #[test]
+    fn an_attachment_match_satisfies_the_exact_pass_and_suppresses_the_fallback() {
+        let mut idx = InvertedIndex::default();
+        idx.add(doc("note", "t", "şirketin yıllık raporu"));
+        idx.set_note_attachments(
+            "note",
+            &[(
+                "ee".repeat(32),
+                "Scan".to_string(),
+                "sirketin yillik raporu".to_string(),
+            )],
+        );
+
+        // `sirket` matches the attachment doc's BARE folded key in the exact pass
+        // (MYND-441, unchanged), which is a hit — so only that doc comes back.
+        let hits = idx.query("sirket");
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert!(matches!(
+            doc_id::parse_search_doc_id(&hits[0].id),
+            doc_id::SearchDocId::Attachment { .. }
+        ));
+        // With the attachment gone the same query reaches the note body, through
+        // the fallback.
+        idx.remove_note_attachments("note");
+        assert_eq!(ids(&idx.query("sirket")), vec!["note"]);
     }
 
     #[test]

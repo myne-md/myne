@@ -124,8 +124,15 @@ fn existing() -> std::collections::BTreeSet<String> {
 struct Source {
     records: BTreeMap<String, NoteRecord>,
     bodies: BTreeMap<String, String>,
-    /// Ranked hits whose records are all in the map, in rank order.
+    /// Ranked hits whose records are all in the map, in rank order: the EXACT
+    /// pass. Empty unless a test sets it, so a fake answers an exact-only index.
     ranked: Vec<String>,
+    /// The FOLDED pass, a separate question from `ranked` (myne-md/myne#170): a
+    /// trashed literal note answers the exact pass, the accented note this one.
+    folded: Vec<String>,
+    /// How many times the folded pass was asked for, so a test can assert the door
+    /// did not widen a live exact answer.
+    folded_calls: Mutex<usize>,
     limits: Mutex<Vec<usize>>,
     /// The attachments catalog, as `catalog_list` answers it.
     files: Vec<FileRow>,
@@ -155,6 +162,8 @@ impl Source {
             records,
             bodies,
             ranked: pairs.iter().map(|(id, _, _)| (*id).to_string()).collect(),
+            folded: Vec::new(),
+            folded_calls: Mutex::new(0),
             limits: Mutex::new(Vec::new()),
             files: Vec::new(),
             file_texts: BTreeMap::new(),
@@ -168,10 +177,35 @@ impl Source {
         self.limits.lock().expect("limits lock").clone()
     }
 
+    fn folded_calls(&self) -> usize {
+        *self.folded_calls.lock().expect("folded lock")
+    }
+
     /// Simulate the state the door is in between a write and the WebView's next
     /// index pass: the note's bytes are there, the sidebar's record is not.
     fn hide_record(&mut self, id: &str) {
         self.records.remove(id);
+    }
+
+    /// One pass's hits, in rank order, capped at the limit the door asked for.
+    ///
+    /// The terms are the query's own words, lowercased, which is what the real ranker
+    /// reports when no stemming is involved: empty terms would send every excerpt
+    /// down the no-locatable-match path and make every excerpt test pass for that
+    /// reason alone.
+    fn hits(&self, ids: &[String], query: &str, limit: usize) -> Vec<SearchHit> {
+        let matched_terms: Vec<String> = crate::text::split_nfc(query)
+            .into_iter()
+            .map(|word| crate::text::default_lower(&word))
+            .collect();
+        ids.iter()
+            .take(limit)
+            .map(|id| SearchHit {
+                note_id: id.clone(),
+                score: 1.0,
+                matched_terms: matched_terms.clone(),
+            })
+            .collect()
     }
 }
 
@@ -217,26 +251,23 @@ impl McpNoteSource for Source {
             })
     }
 
-    async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, McpToolError> {
+    async fn search_exact(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>, McpToolError> {
         self.limits.lock().expect("limits lock").push(limit);
-        // The terms the "ranker" matched: the query's own words, lowercased, which
-        // is what the real ranker reports as its index terms when no stemming or
-        // folding is involved. Empty terms would make every excerpt take the
-        // no-locatable-match path and every excerpt test pass for that reason alone.
-        let matched_terms: Vec<String> = crate::text::split_nfc(query)
-            .into_iter()
-            .map(|word| crate::text::default_lower(&word))
-            .collect();
-        Ok(self
-            .ranked
-            .iter()
-            .take(limit)
-            .map(|id| SearchHit {
-                note_id: id.clone(),
-                score: 1.0,
-                matched_terms: matched_terms.clone(),
-            })
-            .collect())
+        Ok(self.hits(&self.ranked, query, limit))
+    }
+
+    async fn search_folded(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>, McpToolError> {
+        *self.folded_calls.lock().expect("folded lock") += 1;
+        self.limits.lock().expect("limits lock").push(limit);
+        Ok(self.hits(&self.folded, query, limit))
     }
 
     async fn files(&self) -> Result<Vec<FileRow>, McpToolError> {
@@ -805,6 +836,77 @@ fn a_search_hides_a_note_outside_the_live_working_set() {
 }
 
 #[test]
+fn a_search_retries_folded_when_every_exact_hit_is_out_of_the_working_set() {
+    // The shape myne-md/myne#170 is about: the exact pass answers, its only hit is
+    // a trashed note the clamp discards, and ending the query there would report "no
+    // matches" about a vault holding a live note that spells the word with accents.
+    let mut source = Source::new(&[
+        ("trashed", Some("Projects"), "the sirket report"),
+        ("accented", Some("Projects"), "şirketin yıllık geliri"),
+    ]);
+    source.records.get_mut("trashed").expect("record").live = false;
+    source.ranked = vec!["trashed".to_string()];
+    source.folded = vec!["accented".to_string()];
+
+    let page = block_on(note_search(&scope(), search("sirket"), &source)).expect("search");
+
+    let ids: Vec<&str> = page.iter().map(|row| row.note_id.as_str()).collect();
+    assert_eq!(ids, vec!["accented"], "rows: {:?}", page.items);
+    assert_eq!(page.total_count, 1, "the accented note is the answer");
+    assert_eq!(source.folded_calls(), 1, "the retry happens once");
+}
+
+#[test]
+fn a_live_exact_hit_is_never_widened_by_the_folded_pass() {
+    // The other half of the same rule: an exact hit the caller MAY see ends the
+    // query, and the folded note is not merged in, does not reorder it, and is not
+    // even asked for.
+    let mut source = Source::new(&[
+        ("literal", Some("Projects"), "the sirket report"),
+        ("accented", Some("Projects"), "şirketin yıllık geliri"),
+    ]);
+    source.ranked = vec!["literal".to_string()];
+    source.folded = vec!["accented".to_string()];
+
+    let page = block_on(note_search(&scope(), search("sirket"), &source)).expect("search");
+
+    let ids: Vec<&str> = page.iter().map(|row| row.note_id.as_str()).collect();
+    assert_eq!(ids, vec!["literal"], "rows: {:?}", page.items);
+    assert_eq!(page.total_count, 1);
+    assert_eq!(
+        source.folded_calls(),
+        0,
+        "a live exact hit is final, so the folded pass is never asked for"
+    );
+}
+
+#[test]
+fn a_search_whose_folder_argument_excludes_the_exact_hits_still_tries_folded() {
+    // The folder argument narrows like the grant does: a request for `Projects` must
+    // not answer "no matches" because the literal note was filed in `Archive`.
+    let mut source = Source::new(&[
+        ("literal", Some("Archive"), "the sirket report"),
+        ("accented", Some("Projects"), "şirketin yıllık geliri"),
+    ]);
+    source.ranked = vec!["literal".to_string()];
+    source.folded = vec!["accented".to_string()];
+
+    let page = block_on(note_search(
+        &scope(),
+        NoteSearchRequest {
+            query: "sirket".to_string(),
+            folder: Some("Projects".to_string()),
+            limit: None,
+        },
+        &source,
+    ))
+    .expect("search");
+
+    let ids: Vec<&str> = page.iter().map(|row| row.note_id.as_str()).collect();
+    assert_eq!(ids, vec!["accented"], "rows: {:?}", page.items);
+}
+
+#[test]
 fn a_read_of_a_trashed_note_is_indistinguishable_from_an_unknown_one() {
     // Not `out_of_scope`: that would tell the caller the note exists. The CLI
     // door answers this same case as `not_found` for exactly this reason.
@@ -1064,7 +1166,15 @@ fn a_connection_with_no_grant_is_refused_before_the_vault_is_read() {
         async fn read_body(&self, _note_id: &str) -> Result<String, McpToolError> {
             panic!("a connection with no grant must not read a note");
         }
-        async fn search(
+        async fn search_exact(
+            &self,
+            _query: &str,
+            _limit: usize,
+        ) -> Result<Vec<SearchHit>, McpToolError> {
+            panic!("a connection with no grant must not search");
+        }
+
+        async fn search_folded(
             &self,
             _query: &str,
             _limit: usize,
@@ -1148,7 +1258,15 @@ fn malformed_arguments_are_refused_before_the_vault_is_read() {
         async fn read_body(&self, _note_id: &str) -> Result<String, McpToolError> {
             panic!("malformed arguments must not read a note");
         }
-        async fn search(
+        async fn search_exact(
+            &self,
+            _query: &str,
+            _limit: usize,
+        ) -> Result<Vec<SearchHit>, McpToolError> {
+            panic!("malformed arguments must not search");
+        }
+
+        async fn search_folded(
             &self,
             _query: &str,
             _limit: usize,
