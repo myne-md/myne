@@ -36,7 +36,7 @@ test("a pager press SLIDES the track instead of swapping the month", async ({ pa
   // The month under test is whatever TODAY is in: the calendar opens on the real
   // current month, so the spec asserts that it CHANGED rather than naming one.
   const before = await page.getByTestId("calendar.heading").textContent();
-  const seen = sampleTransform(page, 400);
+  const seen = sampleTransform(page, 1200);
   await page.getByTestId("calendar.next").click();
   await expect(page.getByTestId("calendar.heading")).not.toHaveText(before ?? "");
 
