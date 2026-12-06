@@ -27,7 +27,7 @@
 // the phone's is the one already in this tree: a button inside a sentence also
 // gets the phone's button chrome, which is not what a word in a sentence wants.
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useMemo } from "react";
 
 import { linkifyMentions, type MentionTarget } from "@myne/note-mentions";
@@ -63,30 +63,42 @@ export function MentionText({
   if (segments.every((seg) => seg.noteUuid === undefined)) {
     return <p style={style}>{text}</p>;
   }
+  return <p style={style}>{renderMentionSegments(segments, onOpenNote)}</p>;
+}
+
+/**
+ * The mention spans for an already-linkified text, split out so a MARKDOWN
+ * renderer can reuse them (owner report, 2026-12-07: the AI transcript on the
+ * phone printed `**bold**` and `` `code` `` literally). A turn now goes through
+ * the shared markdown renderer, and the mention highlight that the plain-text
+ * `<p>` used to own has to survive inside it: a model that names a note still
+ * leaves that name one tap away at its new home, rather than being flattened
+ * back to words to get the markup.
+ */
+export function renderMentionSegments(
+  segments: ReadonlyArray<{ text: string; noteUuid?: string }>,
+  onOpenNote: ((noteId: string) => void) | undefined,
+): ReactNode[] {
   const open = (noteId: string) => onOpenNote?.(noteId);
-  return (
-    <p style={style}>
-      {segments.map((seg, i) =>
-        seg.noteUuid === undefined ? (
-          <span key={i}>{seg.text}</span>
-        ) : (
-          <span
-            key={i}
-            role="link"
-            tabIndex={0}
-            data-testid="ai.mention-link"
-            onClick={() => open(seg.noteUuid!)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" && e.key !== " ") return;
-              e.preventDefault();
-              open(seg.noteUuid!);
-            }}
-            style={LINK_STYLE}
-          >
-            {seg.text}
-          </span>
-        ),
-      )}
-    </p>
+  return segments.map((seg, i) =>
+    seg.noteUuid === undefined ? (
+      <span key={i}>{seg.text}</span>
+    ) : (
+      <span
+        key={i}
+        role="link"
+        tabIndex={0}
+        data-testid="ai.mention-link"
+        onClick={() => open(seg.noteUuid!)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          open(seg.noteUuid!);
+        }}
+        style={LINK_STYLE}
+      >
+        {seg.text}
+      </span>
+    ),
   );
 }

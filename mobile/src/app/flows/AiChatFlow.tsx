@@ -64,6 +64,7 @@ import {
   agentUndo,
 } from "../../lib/agent-run";
 import type { MentionTarget } from "@myne/note-mentions";
+import { linkifyMentions } from "@myne/note-mentions";
 import { chatsList, chatsRead } from "../../lib/chats";
 import {
   flushPendingTranscript,
@@ -83,7 +84,8 @@ import { usePrefs } from "../../lib/use-prefs";
 // This client's own nonce, passed into the shared undo hook below.
 import { bumpPrefsNonce } from "../../lib/prefsNonce";
 import { Button } from "../../components/Button";
-import { MentionText } from "../../components/MentionText";
+import { renderMentionSegments } from "../../components/MentionText";
+import { MarkdownBlocks } from "../../components/MarkdownView";
 import { Icon } from "../../components/Icon";
 import { SCREEN_TOP, ScreenScroll } from "../../components/layout";
 import { isRegularSizeClass, useSizeClass } from "../../formfactor/SizeClassContext";
@@ -340,6 +342,31 @@ export function AiChatFlow({
 }) {
   const { t } = useTranslation();
   const agent = useAgent();
+  // **A model's answer is markdown, and this client now renders it as such**
+  // (owner report, 2026-12-07: the transcript printed `**Health Routines**`
+  // and backticks literally, so the rich half of every answer read as noise).
+  // The parser and the block renderers are the reading mode's own, reached
+  // through `MarkdownBlocks`; what this flow adds is only the note mentions the
+  // plain-text turn used to own, threaded in as an inline text transform so a
+  // name in bold prose is still one tap away.
+  const linkifyMentionsIn = useCallback(
+    (text: string) =>
+      renderMentionSegments(
+        linkifyMentions(text, mentionTargets ?? []),
+        onOpenNote,
+      ),
+    [mentionTargets, onOpenNote],
+  );
+  const openWikilink = useCallback(
+    (target: string) => {
+      const wanted = target.trim().toLowerCase();
+      const hit = mentionTargets?.find(
+        (m) => m.text.trim().toLowerCase() === wanted,
+      );
+      if (hit !== undefined) onOpenNote?.(hit.noteUuid);
+    },
+    [mentionTargets, onOpenNote],
+  );
   // The last-run undo lives here rather than in a strip under the composer
   // (myne-md/myne#741): one mount for the screen, with the offer and the report
   // matched onto settled turns by `runId`.
@@ -1053,7 +1080,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
                         ) : null}
                       </div>
                     ) : null}
-                    <MentionText
+                    <MarkdownBlocks
                       // The FINISH SUMMARY when the run produced one, because
                       // that is the sentence a reader acts on, and a model that
                       // names a note it just wrote names it there.
@@ -1062,9 +1089,9 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
                           ? s.summary
                           : turn.text
                       }
-                      targets={mentionTargets}
-                      onOpenNote={onOpenNote}
-                      style={{ ...BODY_TEXT, margin: 0 }}
+                      onOpenWikilink={openWikilink}
+                      fontSize={14}
+                      linkify={linkifyMentionsIn}
                     />
                     {undoReport !== null ? (
                       <p data-testid="ai.undo-result" style={MUTED}>
@@ -1139,11 +1166,11 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
               it. */}
           {summary.length > 0 && (
             <div data-testid="ai.agent-answer" style={BUBBLE_ASSISTANT}>
-              <MentionText
+              <MarkdownBlocks
                 text={summary}
-                targets={mentionTargets}
-                onOpenNote={onOpenNote}
-                style={{ ...BODY_TEXT, margin: 0 }}
+                onOpenWikilink={openWikilink}
+                fontSize={14}
+                linkify={linkifyMentionsIn}
               />
             </div>
           )}
