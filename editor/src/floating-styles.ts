@@ -897,42 +897,53 @@ const CSS = `
    A container query adds no specificity, so with identical selectors source
    order decides, and this must come after every base rule it overrides. */
 @container (max-width: 420px) {
-  /* Three tracks, not two: the row's x needs a home that is reachable by a
-     thumb (the right edge) WITHOUT costing the row a second line. It sits in
-     column 3 of the key's own row, so the value still gets the full width of row
-     two and a phone's property list stays one line taller only where it was
-     already two lines. */
+  /* ONE column, and each row is its OWN two-line grid (owner report,
+     2026-12-07: on a phone the property rows were painted on top of each
+     other, so the tags key sat over the folder key and the cover row over the
+     updated stamp).
+
+     The bug was placement, not styling. This block used to place every row's
+     cells into grid rows 1 and 2 of the LIST's grid, and the row is
+     display: contents - so every row in the list claimed the same two rows and
+     the second property onwards drew over the first. Two explicit rows can hold
+     one row's cells, never a list's.
+
+     Row-as-grid instead: the list's only job is to stack rows, and the
+     two-line shape (icon, key, x on line one; value on line two) is decided
+     per row, so a row cannot collide with its neighbour no matter how many
+     properties the note has. */
   .cm-fm-properties-list {
-    grid-template-columns: 24px minmax(0, 1fr) 20px;
+    grid-template-columns: minmax(0, 1fr);
     row-gap: var(--space-1, 4px);
   }
-  /* The row is display: contents, so its cells are grid items directly. Each one
-     is placed explicitly below, because with a fourth cell in play auto-placement
-     can no longer be trusted to put the value under the key rather than beside
-     it. */
+  .cm-fm-properties-row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) 20px;
+    grid-template-areas:
+      "icon key remove"
+      ". value .";
+    align-items: center;
+    column-gap: var(--space-2, 8px);
+  }
   .cm-fm-properties-icon {
-    grid-column: 1;
-    grid-row: 1;
+    grid-area: icon;
   }
   .cm-fm-properties-key,
   .cm-fm-properties-key-static {
-    grid-column: 2;
-    grid-row: 1;
+    grid-area: key;
   }
-  /* The read-only spans are cells of the same grid and must move with the
-     inputs they stand in for; without them a managed row auto-places into the
-     24px icon column and the panel scrambles at phone width, on nearly every
-     note, because updated: is a read-only row (myne-md/myne#872). */
+  /* The read-only spans are cells of the same row and must move with the
+     inputs they stand in for; without them a managed row lands in the 24px
+     icon column and the panel scrambles at phone width, on nearly every note,
+     because updated: is a read-only row (myne-md/myne#872). */
   .cm-fm-properties-value,
   .cm-fm-properties-value-static,
   .cm-fm-properties-tags,
   .cm-fm-properties-checkbox {
-    grid-column: 2;
-    grid-row: 2;
+    grid-area: value;
   }
   .cm-fm-properties-remove {
-    grid-column: 3;
-    grid-row: 1;
+    grid-area: remove;
   }
 }
 
