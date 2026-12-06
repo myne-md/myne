@@ -772,6 +772,18 @@ export function CommandPalette({
     }
   }, [selectedIndex, rows.length]);
 
+  // A pointer over a row moves the same cursor the arrow keys move, so what is
+  // highlighted and what Enter activates are always the same row. Hovering the
+  // operator-suggestion strip leaves it first, because that strip owns its own
+  // cursor and a hover in the results means the user is looking at the results.
+  const onRowHover = useCallback(
+    (index: number) => {
+      if (inSuggest) setInSuggest(false);
+      setSelectedIndex((prev) => (prev === index ? prev : index));
+    },
+    [inSuggest],
+  );
+
   const close = useCallback(() => {
     setQuery("");
     setSelectedIndex(0);
@@ -1063,6 +1075,7 @@ export function CommandPalette({
                     i,
                     i === selectedIndex && !(suggestions.length > 0 && inSuggest),
                     runRow,
+                    onRowHover,
                     t,
                     row.kind === "note" && row.attachmentId === null
                       ? snippets.get(row.id)
@@ -1107,6 +1120,11 @@ function renderRow(
   index: number,
   selected: boolean,
   runRow: (row: Row, viaKey: boolean) => void | Promise<void>,
+  /** Move the keyboard cursor onto the row the pointer is over (owner report,
+   *  2026-12-07: a list this long read as unpickable because nothing under the
+   *  pointer ever highlighted). The operator-suggestion rows above already work
+   *  this way; this is the same rule for the results. */
+  onHover: (index: number) => void,
   t: (key: string, options?: Record<string, unknown>) => string,
   snippet: MatchSnippet | undefined,
   pinned: boolean,
@@ -1146,6 +1164,9 @@ function renderRow(
       data-kind={row.kind}
       data-action-id={row.kind === "action" ? row.action.id : undefined}
       data-note-id={row.kind === "note" ? row.id : undefined}
+      // `mousemove`, not `mouseenter`: a wheel scroll that slides rows under a
+      // resting pointer must not steal the cursor from the keyboard.
+      onMouseMove={() => onHover(index)}
       onMouseDown={(e) => {
         e.preventDefault();
         if (!isDisabled) void runRow(row, false);
