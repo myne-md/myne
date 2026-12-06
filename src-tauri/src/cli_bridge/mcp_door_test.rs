@@ -41,6 +41,38 @@
 //! `cargo nextest run --workspace` (the gate that matters) builds it. If it is absent
 //! the test FAILS with the command to run rather than skipping: a test that
 //! quietly skips when its subject is missing is a green tick over nothing.
+//!
+//! ## The web and mobile clients have no MCP surface, and that is the answer
+//!
+//! Every test here drives the DESKTOP door, and the reason it is the only one is
+//! the transport rather than a policy decision left open. `myne-mcp` dials a Unix
+//! domain socket at `<data_dir>/md.myne.desktop/cli.sock`, a path both ends spell
+//! out independently: `mcp/src/transport.rs`'s `BUNDLE_IDENTIFIER` and
+//! `SOCKET_BASENAME`, and [`socket::socket_path`] on the binding side. The only
+//! code that binds it is `cli_bridge::socket::spawn`, called from
+//! `src-tauri/src/lib.rs` — the desktop app's own crate.
+//!
+//! The WEB client has nothing to dial and nothing to bind. `web/` is a browser
+//! target: its UI is the shared `src/` tree compiled by vite, and its only Rust is
+//! `web/wasm` (`myne-web-wasm`), a `cdylib` built to wasm and hosted in a Worker
+//! inside the page. A wasm module has no filesystem and no socket, so there is no
+//! door on that target and no separate process whose calls a door would clamp.
+//!
+//! The MOBILE client does have a Tauri host, and it is a different one, so the
+//! absence is checkable rather than assumed. `mobile/src-tauri/tauri.conf.json`
+//! declares the identifier `md.myne.mobile`, which is not the `md.myne.desktop`
+//! the shim hardcodes, so the path the shim computes is not that app's app-data
+//! directory. And `mobile/src-tauri/src` carries no `cli_bridge` module and no
+//! `UnixListener` or `UnixStream` at all: `grep -rn
+//! "cli_bridge\|UnixListener\|UnixStream\|cli.sock" mobile/src-tauri/src` finds one
+//! doc comment that MENTIONS this socket and no code. There is no listener to
+//! answer a frame and no socket for a client to dial.
+//!
+//! So "the five write verbs work on web and mobile" is not a claim this file
+//! makes. It is not a gap in the tests either: a test asserting it would be
+//! asserting the absence of a feature. The surface reaches a client when that
+//! client grows a door, and the row of myne-md/myne#86 that asked the question is
+//! answered by this paragraph rather than by a test that cannot exist.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -235,6 +267,15 @@ impl Fixture {
     /// fixtures are about the READ gate and an empty write grant is the state every
     /// connection starts in; spelling `&[]` twelve times would obscure that.
     fn with_write(excluded: &[&str], write: &[&str]) -> Self {
+        Self::with_grant(excluded, write, &[])
+    }
+
+    /// The same vault, with `disabled` named in the grant's switch-off list.
+    ///
+    /// The stored set is a list of WIRE verb names the person turned off, so it is
+    /// written through the same approval command the connection tab calls and read
+    /// back by the tool layer from those bytes.
+    fn with_grant(excluded: &[&str], write: &[&str], disabled: &[&str]) -> Self {
         let home = ShortDir::new();
         let app_data = data_dir_for_home(home.path()).join("md.myne.desktop");
         std::fs::create_dir_all(&app_data).expect("create app data dir");
@@ -280,10 +321,12 @@ impl Fixture {
             // one it wants in. Under the previous allow-list model the same
             // array would have meant the opposite.
             let excluded_folders: Vec<String> = excluded.iter().map(|f| format!("{f}/")).collect();
-            // The write list is empty and says so on purpose: this fixture is
-            // about the READ gate, and an empty write grant is the state every
-            // connection starts in.
+            // Empty for `new` and `with_write`, which is not an oversight: an empty
+            // write grant is the state every connection starts in, and an empty
+            // switch-off list means every verb is on. Only a test that is ABOUT one of
+            // those two lists passes a non-empty one.
             let write_folders: Vec<String> = write.iter().map(|f| format!("{f}/")).collect();
+            let disabled_verbs: Vec<String> = disabled.iter().map(|v| v.to_string()).collect();
             let accepted = set_mcp_connection_grant_from_host(
                 &*host,
                 &state,
@@ -291,7 +334,7 @@ impl Fixture {
                 CONNECTION.to_string(),
                 excluded_folders,
                 write_folders,
-                Vec::new(),
+                disabled_verbs,
                 &io,
             )
             .await
@@ -1018,49 +1061,7 @@ fn a_real_client_creates_a_note_inside_the_write_grant_and_reads_it_back() {
 fn a_real_client_writes_a_field_through_the_view_that_authorises_it() {
     const VIEW_ID: &str = "v-status-board";
     let mut fixture = Fixture::with_write(&[OUT_OF_SCOPE_FOLDER], &[IN_SCOPE_FOLDER]);
-    let view = SavedView {
-        id: VIEW_ID.to_string(),
-        name: "Status board".to_string(),
-        view_type: ViewType::Table,
-        filters: FilterNode::All,
-        sort: None,
-        group_by: None,
-        columns: vec!["status".to_string()],
-        card_size: None,
-        image: None,
-        image_aspect_ratio: None,
-        version: Some(1),
-        write_fields: vec!["status".to_string()],
-        lanes: Vec::new(),
-        template: None,
-    };
-    // Saved and approved through the commands the settings screen calls: the approval
-    // is what the write checks, so seeding it any other way tests an unreachable state.
-    let hooks: myne_core::hooks::Hooks = fixture.hooks.clone();
-    block_on(async {
-        upsert_saved_view_from_host(
-            &*fixture.host,
-            &fixture.state,
-            &hooks,
-            view.clone(),
-            &StdVaultIo,
-        )
-        .await
-        .expect("save the view");
-        set_view_approval_from_host(
-            &*fixture.host,
-            &fixture.state,
-            &hooks,
-            ViewApproval {
-                view_id: VIEW_ID.to_string(),
-                version: view.version,
-                definition: None,
-            },
-            &StdVaultIo,
-        )
-        .await
-        .expect("approve the view this device just saved");
-    });
+    save_and_approve_status_view(&fixture, VIEW_ID);
 
     fixture.open_door();
     let mut session = Session::spawn(fixture.home.path(), Some(CONNECTION));
@@ -1402,4 +1403,927 @@ fn a_write_loop_is_throttled_by_the_same_limiter_as_a_read() {
     );
     assert_eq!(second["ok"], false, "reply: {second}");
     assert_eq!(second["error"]["kind"], "rate_limited", "reply: {second}");
+}
+
+// ── the five write verbs, each one proved from the vault ───────────────────
+//
+// myne-md/myne#86. Every applied case below is proved by READING THE NOTE BACK, not
+// by the verb's own reply:
+//
+//   note_create     a_real_client_creates_a_note_inside_the_write_grant_and_reads_it_back
+//                   refusal: a_create_outside_the_write_grant_is_queued_and_nothing_is_written
+//   note_append     an_append_takes_a_restore_point_and_the_restore_returns_the_prior_bytes
+//                   refusal: a_restore_point_that_cannot_be_taken_blocks_the_append
+//   note_set_field  a_real_client_writes_a_field_through_the_view_that_authorises_it
+//   note_edit       all_five_write_verbs_are_proved_by_reading_the_vault_back
+//                   refusal: an_edit_outside_the_write_grant_is_queued_and_not_written
+//   note_move       a_real_client_moves_a_note_into_a_granted_folder_and_reads_the_path_back
+//                   refusal: a_move_the_grant_does_not_cover_is_queued_and_takes_no_restore_point
+//
+// The scope rules and the switch-off list have their own tests below.
+
+/// A third folder: readable (the grant is a deny list), named for writing only by
+/// the tests that want a move to land there. It never exists on disk: a move writes
+/// the destination into the note's frontmatter, so the note is what creates it.
+const ARCHIVE_FOLDER: &str = "Archive";
+
+/// The note's plaintext, through the app's OWN read command.
+///
+/// Deliberately not `note_read`: that goes back through the tool layer that answered
+/// the write, and a check sharing a code path with its subject can agree with a bug.
+fn note_plaintext(fixture: &Fixture, note_id: &str) -> String {
+    block_on(myne_core::plugins::notes::commands::note_read_from_host(
+        &*fixture.host,
+        &fixture.state,
+        note_id.to_string(),
+        &StdVaultIo,
+    ))
+    .expect("read the note out of the vault")
+}
+
+/// How many restore points the vault holds for one note right now.
+fn snapshot_count(fixture: &Fixture, note_id: &str) -> usize {
+    block_on(
+        myne_core::plugins::snapshots::commands::snapshot_list_from_host(
+            &*fixture.host,
+            &fixture.state,
+            &StdVaultIo,
+            note_id.to_string(),
+        ),
+    )
+    .expect("list the note's snapshots")
+    .len()
+}
+
+/// Every file in the vault's `snapshots/` directory, by name and by bytes.
+///
+/// A refusal must leave the restore-point store EXACTLY as it found it, and a count
+/// cannot say that: a snapshot written and then pruned, or a name reused, would pass
+/// a count and still have changed the directory. This is the store the person's undo
+/// list is built from, so it is the thing to compare.
+fn snapshot_dir_bytes(fixture: &Fixture) -> Vec<(String, Vec<u8>)> {
+    let root = myne_core::paths::vault_root_for_id_from_base(&fixture.app_data, test_vault_id());
+    let Ok(entries) = std::fs::read_dir(root.join("snapshots")) else {
+        // No directory is the state a vault with no restore points is in, which is
+        // the shape every refusal below must leave behind.
+        return Vec::new();
+    };
+    let mut files: Vec<(String, Vec<u8>)> = entries
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            if !path.is_file() {
+                return None;
+            }
+            Some((
+                path.file_name()?.to_str()?.to_string(),
+                std::fs::read(&path).ok()?,
+            ))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// One `mcp_call` through the door's own wire, for a test that needs no client.
+///
+/// A refusal's outcome is the door's `{"ok":false,"error":{"kind":...}}` envelope
+/// ([`super::dispatch`]), so a test can read the closed reason without the shim. Used
+/// by the refusals below because what they assert is the VAULT's state afterwards,
+/// which no client can see: a test that cannot run without the sidecar binary is a
+/// test that does not run.
+fn call_door(fixture: &Fixture, tool: &str, arguments: Value) -> Value {
+    let body = serde_json::to_vec(&json!({
+        "cmd": "mcp_call",
+        "connection": CONNECTION,
+        "tool": tool,
+        "arguments": arguments,
+    }))
+    .expect("request encodes");
+    ask_door(&fixture.app_data, &body)
+}
+
+/// A note written by the app's own create path, for the tests that need one in a
+/// folder the fixture does not seed.
+fn create_note_in(fixture: &Fixture, folder: &str, body: &str) -> String {
+    let notes_dir = myne_core::paths::notes_dir_under(
+        &myne_core::paths::vault_root_for_id_from_base(&fixture.app_data, test_vault_id()),
+    )
+    .expect("notes dir");
+    block_on(note_create_with_dir(
+        notes_dir,
+        &fixture.state,
+        format!("---\nfolder: {folder}/\n---\n{body}"),
+        &StdVaultIo,
+        &*fixture.host,
+    ))
+    .expect("create the note")
+}
+
+/// Save and approve a table view declaring `status` writable, through the commands
+/// the settings screen calls: the approval is what a field write checks.
+fn save_and_approve_status_view(fixture: &Fixture, view_id: &str) {
+    let view = SavedView {
+        id: view_id.to_string(),
+        name: "Status board".to_string(),
+        view_type: ViewType::Table,
+        filters: FilterNode::All,
+        sort: None,
+        group_by: None,
+        columns: vec!["status".to_string()],
+        card_size: None,
+        image: None,
+        image_aspect_ratio: None,
+        version: Some(1),
+        write_fields: vec!["status".to_string()],
+        lanes: Vec::new(),
+        template: None,
+    };
+    let hooks: myne_core::hooks::Hooks = fixture.hooks.clone();
+    block_on(async {
+        upsert_saved_view_from_host(
+            &*fixture.host,
+            &fixture.state,
+            &hooks,
+            view.clone(),
+            &StdVaultIo,
+        )
+        .await
+        .expect("save the view");
+        set_view_approval_from_host(
+            &*fixture.host,
+            &fixture.state,
+            &hooks,
+            ViewApproval {
+                view_id: view_id.to_string(),
+                version: view.version,
+                definition: None,
+            },
+            &StdVaultIo,
+        )
+        .await
+        .expect("approve the view this device just saved");
+    });
+}
+
+/// One row of the read-back table.
+struct WriteRow {
+    /// The verb, as a client sends it.
+    tool: &'static str,
+    /// Arguments, built from the note the earlier rows left behind. A row that
+    /// CREATES ignores the id, because that row's answer is where the id comes from.
+    arguments: fn(&str) -> Value,
+    /// What the note's plaintext must contain once the row has run.
+    expect: &'static [&'static str],
+    /// What it must no longer contain.
+    absent: &'static [&'static str],
+}
+
+#[test]
+fn all_five_write_verbs_are_proved_by_reading_the_vault_back() {
+    const VIEW_ID: &str = "v-read-back";
+    let mut fixture =
+        Fixture::with_write(&[OUT_OF_SCOPE_FOLDER], &[IN_SCOPE_FOLDER, ARCHIVE_FOLDER]);
+    save_and_approve_status_view(&fixture, VIEW_ID);
+    fixture.open_door();
+    let mut session = Session::spawn(fixture.home.path(), Some(CONNECTION));
+
+    // One note, five writes, in the order a client would make them, so each read-back
+    // checks the state the row before it left: an append-then-edit collision shows.
+    let rows = [
+        WriteRow {
+            tool: "note_create",
+            arguments: |_| {
+                json!({
+                    "folder": format!("{IN_SCOPE_FOLDER}/"),
+                    "title": "Read back",
+                    "body": "The original sentence.",
+                })
+            },
+            expect: &["Read back", "The original sentence.", "folder: Projects/"],
+            absent: &[],
+        },
+        WriteRow {
+            tool: "note_append",
+            arguments: |note_id| json!({ "note_id": note_id, "markdown": "An appended sentence." }),
+            expect: &["An appended sentence."],
+            absent: &[],
+        },
+        WriteRow {
+            tool: "note_set_field",
+            arguments: |note_id| json!({ "note_id": note_id, "view_id": VIEW_ID, "field": "status", "value": "done" }),
+            expect: &["status: done"],
+            absent: &["done: status"],
+        },
+        WriteRow {
+            tool: "note_edit",
+            arguments: |note_id| {
+                json!({
+                    "note_id": note_id,
+                    "source": "The original sentence.",
+                    "replacement": "The corrected sentence.",
+                })
+            },
+            expect: &["The corrected sentence."],
+            absent: &["The original sentence."],
+        },
+        WriteRow {
+            tool: "note_move",
+            arguments: |note_id| json!({ "note_id": note_id, "folder": format!("{ARCHIVE_FOLDER}/") }),
+            expect: &["folder: Archive"],
+            absent: &["folder: Projects"],
+        },
+    ];
+
+    let mut note_id = String::new();
+    for (index, row) in rows.iter().enumerate() {
+        let reply = session.call(index as u64 + 1, row.tool, (row.arguments)(&note_id));
+        assert_eq!(
+            reply["result"]["isError"], false,
+            "{} must be served: {reply}",
+            row.tool
+        );
+        if note_id.is_empty() {
+            note_id = reply["result"]["structuredContent"]["noteId"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{} must answer with the note id: {reply}", row.tool))
+                .to_string();
+        }
+        // The read-back, from the vault and not from the reply above.
+        let text = note_plaintext(&fixture, &note_id);
+        for needle in row.expect {
+            assert!(
+                text.contains(needle),
+                "{} did not land: {needle:?} is not in {text:?}",
+                row.tool
+            );
+        }
+        for needle in row.absent {
+            assert!(
+                !text.contains(needle),
+                "{} left {needle:?} in the note: {text:?}",
+                row.tool
+            );
+        }
+    }
+
+    // Every verb that changed an EXISTING note took exactly ONE restore point, and
+    // `note_create` is the one that could not: a create's prior state is the note's
+    // absence, and a snapshot copies an existing blob. Four writes over one note, four
+    // snapshots: the field write's own host-side snapshot coalesces into the forced one
+    // the verb took, which is why the number is four and not five.
+    assert_eq!(
+        snapshot_count(&fixture, &note_id),
+        4,
+        "append, set_field, edit and move each owe this note exactly one restore point"
+    );
+}
+
+#[test]
+fn a_real_client_edits_one_passage_and_the_note_shows_it() {
+    let mut fixture = Fixture::with_write(&[OUT_OF_SCOPE_FOLDER], &[IN_SCOPE_FOLDER]);
+    fixture.open_door();
+    let blob_before = note_blob(&fixture, &fixture.in_scope);
+    let mut session = Session::spawn(fixture.home.path(), Some(CONNECTION));
+
+    let replacement = "The corrected quarterly report.";
+    let source = "The quarterly alpha report.";
+    let reply = session.call(
+        1,
+        "note_edit",
+        json!({
+            "note_id": fixture.in_scope.as_str(),
+            "source": source,
+            "replacement": replacement,
+        }),
+    );
+    assert_eq!(reply["result"]["isError"], false, "reply: {reply}");
+    let structured = &reply["result"]["structuredContent"];
+    assert_eq!(structured["noteId"], fixture.in_scope.as_str(), "{reply}");
+    // The canonical folder key, as every write verb reports it.
+    assert_eq!(structured["folder"], "projects/", "{reply}");
+    assert_eq!(
+        structured["addedBytes"].as_u64(),
+        Some((replacement.len() - source.len()) as u64),
+        "the answer must report what the replacement did to the note's size: {reply}"
+    );
+    assert_ne!(
+        note_blob(&fixture, &fixture.in_scope),
+        blob_before,
+        "an applied edit must have changed the blob"
+    );
+    assert_eq!(
+        snapshot_count(&fixture, &fixture.in_scope),
+        1,
+        "an applied edit must leave one restore point"
+    );
+
+    // Read back through the door this time: the client's own view of what it wrote.
+    let reply = session.call(
+        2,
+        "note_read",
+        json!({ "note_id": fixture.in_scope.as_str() }),
+    );
+    let body = reply["result"]["structuredContent"]["body"]
+        .as_str()
+        .expect("the note reads back");
+    assert!(body.contains(replacement), "the edit did not land: {body}");
+    assert!(!body.contains(source), "the source text survived: {body}");
+    // An edit may not move the note, and the folder line is how that is checked.
+    assert!(
+        body.contains(&format!("folder: {IN_SCOPE_FOLDER}/")),
+        "an edit must leave the note where it was: {body}"
+    );
+}
+
+#[test]
+fn an_edit_outside_the_write_grant_is_queued_and_not_written() {
+    // The folder is readable and was not granted for writing, and the anchor is real,
+    // so the grant is the only reason left for the refusal.
+    let mut fixture = Fixture::with_write(&[OUT_OF_SCOPE_FOLDER], &[IN_SCOPE_FOLDER]);
+    let archived = create_note_in(&fixture, ARCHIVE_FOLDER, "A sentence in the archive.");
+    fixture.open_door();
+    let blob_before = note_blob(&fixture, &archived);
+    let mut session = Session::spawn(fixture.home.path(), Some(CONNECTION));
+
+    let reply = session.call(
+        1,
+        "note_edit",
+        json!({
+            "note_id": archived.as_str(),
+            "source": "A sentence in the archive.",
+            "replacement": "A sentence that must not land.",
+        }),
+    );
+    assert_eq!(
+        reply["result"]["structuredContent"]["reason"], "write_queued_for_review",
+        "reply: {reply}"
+    );
+
+    // The contract a queued write owes the client and the person: a proposal naming
+    // the folder, the verb and one line of what it wanted, and no bytes changed.
+    let queued = queued_writes(&fixture);
+    assert_eq!(queued.len(), 1, "{queued:?}");
+    assert_eq!(queued[0].connection, CONNECTION);
+    assert_eq!(queued[0].verb, "note_edit");
+    assert_eq!(queued[0].folder, "archive/");
+    assert_eq!(queued[0].kind, protocol::McpRequestKind::Write);
+    assert!(
+        queued[0].summary.contains("must not land"),
+        "the card must show what the client wanted to write: {queued:?}"
+    );
+    assert_eq!(
+        note_blob(&fixture, &archived),
+        blob_before,
+        "a queued edit must not have changed a byte"
+    );
+    // The restore point sits AFTER the write route, so a queued write costs none.
+    assert_eq!(snapshot_count(&fixture, &archived), 0);
+}
+
+#[test]
+fn a_real_client_moves_a_note_into_a_granted_folder_and_reads_the_path_back() {
+    let mut fixture =
+        Fixture::with_write(&[OUT_OF_SCOPE_FOLDER], &[IN_SCOPE_FOLDER, ARCHIVE_FOLDER]);
+    fixture.open_door();
+    let blob_before = note_blob(&fixture, &fixture.in_scope);
+    let mut session = Session::spawn(fixture.home.path(), Some(CONNECTION));
+
+    let reply = session.call(
+        1,
+        "note_move",
+        json!({
+            "note_id": fixture.in_scope.as_str(),
+            "folder": format!("{ARCHIVE_FOLDER}/"),
+        }),
+    );
+    assert_eq!(reply["result"]["isError"], false, "reply: {reply}");
+    let structured = &reply["result"]["structuredContent"];
+    // The note keeps its id: a move is a path change, not a new note.
+    assert_eq!(structured["noteId"], fixture.in_scope.as_str(), "{reply}");
+    assert_eq!(structured["from"], "projects/", "{reply}");
+    assert_eq!(structured["to"], "archive/", "{reply}");
+
+    assert_ne!(
+        note_blob(&fixture, &fixture.in_scope),
+        blob_before,
+        "an applied move must have changed the blob"
+    );
+    assert_eq!(
+        snapshot_count(&fixture, &fixture.in_scope),
+        1,
+        "an applied move must leave one restore point"
+    );
+
+    // The path, read back from the note: the folder is a frontmatter line, so this is
+    // the on-disk answer rather than the reply's `to` echoed back.
+    let reply = session.call(
+        2,
+        "note_read",
+        json!({ "note_id": fixture.in_scope.as_str() }),
+    );
+    let body = reply["result"]["structuredContent"]["body"]
+        .as_str()
+        .expect("the note reads back");
+    assert!(
+        body.contains(&format!("folder: {ARCHIVE_FOLDER}")),
+        "the move did not reach the note: {body}"
+    );
+    assert!(
+        !body.contains(&format!("folder: {IN_SCOPE_FOLDER}")),
+        "the note still claims its old folder: {body}"
+    );
+    // And its text came with it, which a move that rewrote the frontmatter alone
+    // would fail.
+    assert!(body.contains("The quarterly alpha report."), "{body}");
+}
+
+#[test]
+fn a_move_the_grant_does_not_cover_is_queued_and_takes_no_restore_point() {
+    let mut fixture = Fixture::with_write(&[OUT_OF_SCOPE_FOLDER], &[IN_SCOPE_FOLDER]);
+    fixture.open_door();
+    let blob_before = note_blob(&fixture, &fixture.in_scope);
+    let mut session = Session::spawn(fixture.home.path(), Some(CONNECTION));
+
+    // A readable destination the grant does not name: a proposal for a person.
+    let reply = session.call(
+        1,
+        "note_move",
+        json!({ "note_id": fixture.in_scope.as_str(), "folder": "Elsewhere/" }),
+    );
+    assert_eq!(
+        reply["result"]["structuredContent"]["reason"], "write_queued_for_review",
+        "reply: {reply}"
+    );
+    let queued = queued_writes(&fixture);
+    assert_eq!(queued.len(), 1, "{queued:?}");
+    assert_eq!(queued[0].verb, "note_move");
+    // The DESTINATION is the folder a person decides about; the source is already
+    // inside the grant.
+    assert_eq!(queued[0].folder, "elsewhere/");
+    assert!(
+        queued[0].summary.contains("Elsewhere"),
+        "the card must say where the note would go: {queued:?}"
+    );
+    assert_eq!(note_blob(&fixture, &fixture.in_scope), blob_before);
+    // The restore point is taken after the destination settles, so a move the grant
+    // does not cover costs no snapshot.
+    assert_eq!(snapshot_count(&fixture, &fixture.in_scope), 0);
+
+    // The OTHER half of the gate: a move takes the note OUT of a folder, so the
+    // SOURCE has to be writable too. This note is readable and was never granted.
+    let archived = create_note_in(&fixture, ARCHIVE_FOLDER, "A sentence in the archive.");
+    let reply = session.call(
+        2,
+        "note_move",
+        json!({ "note_id": archived.as_str(), "folder": format!("{IN_SCOPE_FOLDER}/") }),
+    );
+    assert_eq!(
+        reply["result"]["structuredContent"]["reason"], "write_queued_for_review",
+        "a move out of a folder the grant does not cover must be queued: {reply}"
+    );
+    let queued = queued_writes(&fixture);
+    assert_eq!(queued.len(), 2, "{queued:?}");
+    // The queue is sorted rather than appended to, so the row is found by what it
+    // names and not by position.
+    let leaving_archive = queued
+        .iter()
+        .find(|row| row.folder == "archive/")
+        .unwrap_or_else(|| panic!("no proposal names the folder the note would leave: {queued:?}"));
+    assert_eq!(leaving_archive.verb, "note_move");
+    assert!(
+        leaving_archive.summary.contains("Projects"),
+        "the card says where the note would go: {leaving_archive:?}"
+    );
+
+    // A destination the connection cannot READ is refused outright rather than queued:
+    // there is nothing to review about a place the client cannot see.
+    let reply = session.call(
+        3,
+        "note_move",
+        json!({ "note_id": fixture.in_scope.as_str(), "folder": OUT_OF_SCOPE_FOLDER }),
+    );
+    assert_eq!(
+        reply["result"]["structuredContent"]["reason"], "out_of_scope_folder",
+        "reply: {reply}"
+    );
+    assert_eq!(
+        queued_writes(&fixture).len(),
+        2,
+        "a refused move must not add a proposal"
+    );
+}
+
+#[test]
+fn the_write_grant_is_one_exact_folder_and_not_a_subtree() {
+    // The write grant is an ALLOW list compared by exact key, so naming `Projects/`
+    // says nothing about `Projects/2026/`. Unit-tested in `write_scope_test.rs`; this
+    // is the only place the rule is driven against a vault.
+    let mut fixture = Fixture::with_write(&[OUT_OF_SCOPE_FOLDER], &[IN_SCOPE_FOLDER]);
+    fixture.open_door();
+    let before = note_ids(&fixture);
+    let mut session = Session::spawn(fixture.home.path(), Some(CONNECTION));
+
+    // The exact granted folder: applied, and the note is on disk.
+    let reply = session.call(
+        1,
+        "note_create",
+        json!({ "folder": format!("{IN_SCOPE_FOLDER}/"), "title": "Exact", "body": "Inside." }),
+    );
+    assert_eq!(reply["result"]["isError"], false, "reply: {reply}");
+    assert_eq!(note_ids(&fixture).len(), before.len() + 1);
+
+    // A SUBfolder of the granted one: readable, and not writable. Queued, and the
+    // vault gains nothing.
+    let reply = session.call(
+        2,
+        "note_create",
+        json!({ "folder": format!("{IN_SCOPE_FOLDER}/2026/"), "title": "Nested", "body": "No." }),
+    );
+    assert_eq!(
+        reply["result"]["structuredContent"]["reason"], "write_queued_for_review",
+        "a subfolder of a granted folder must be queued, not applied: {reply}"
+    );
+    let queued = queued_writes(&fixture);
+    assert_eq!(queued.len(), 1, "{queued:?}");
+    assert_eq!(queued[0].folder, "projects/2026/");
+    assert_eq!(
+        note_ids(&fixture).len(),
+        before.len() + 1,
+        "only the note created in the exact granted folder exists"
+    );
+}
+
+#[test]
+fn a_disabled_verb_is_refused_before_it_touches_the_vault() {
+    // Two verbs switched off in the stored grant, as the connection tab writes them.
+    let mut fixture = Fixture::with_grant(
+        &[OUT_OF_SCOPE_FOLDER],
+        &[IN_SCOPE_FOLDER],
+        &["note_append", "note_edit"],
+    );
+    fixture.open_door();
+    let before_ids = note_ids(&fixture);
+    let before_blob = note_blob(&fixture, &fixture.in_scope);
+    let before_snapshots = snapshot_dir_bytes(&fixture);
+    let mut session = Session::spawn(fixture.home.path(), Some(CONNECTION));
+
+    // An argument that would otherwise be perfectly valid: the note exists, its
+    // folder is writable, the markdown is not empty. Only the switch refuses it.
+    let reply = session.call(
+        1,
+        "note_append",
+        json!({
+            "note_id": fixture.in_scope.as_str(),
+            "markdown": "This must not land.",
+        }),
+    );
+    assert_eq!(reply["result"]["isError"], true, "reply: {reply}");
+    assert_eq!(
+        reply["result"]["structuredContent"]["reason"], "verb_disabled",
+        "reply: {reply}"
+    );
+
+    // Byte-identical, not merely "the same note ids": a write that rewrote the note
+    // in place would pass an id check.
+    assert_eq!(
+        note_blob(&fixture, &fixture.in_scope),
+        before_blob,
+        "a disabled verb must not have changed a byte"
+    );
+    assert_eq!(note_ids(&fixture), before_ids);
+    // Refused rather than queued: a proposal would ask the person to grant something
+    // they just switched off, and a disabled verb owes no restore point.
+    assert_eq!(queued_writes(&fixture).len(), 0);
+    assert_eq!(snapshot_dir_bytes(&fixture), before_snapshots);
+
+    // Before any argument is ACTED ON, not merely before a byte is written: this edit
+    // names a passage the note does not contain, which would be `anchor_not_found` if
+    // the verb ran at all.
+    let reply = session.call(
+        2,
+        "note_edit",
+        json!({
+            "note_id": fixture.in_scope.as_str(),
+            "source": "a passage this note does not contain",
+            "replacement": "x",
+        }),
+    );
+    assert_eq!(
+        reply["result"]["structuredContent"]["reason"], "verb_disabled",
+        "reply: {reply}"
+    );
+    assert_eq!(note_blob(&fixture, &fixture.in_scope), before_blob);
+
+    // And the switch is in the bytes the door reads, not only in the fixture's
+    // intention: `vault_state` reports the stored list back to the client.
+    let reply = session.call(3, "vault_state", json!({}));
+    assert_eq!(
+        reply["result"]["structuredContent"]["disabledVerbs"],
+        json!(["note_append", "note_edit"]),
+        "reply: {reply}"
+    );
+}
+
+#[test]
+fn an_edit_that_cannot_place_its_anchor_leaves_no_restore_point() {
+    // `note_edit` used to take its restore point BEFORE resolving the anchor, so an
+    // edit refused for an anchor that does not match still left a snapshot of a note
+    // nobody changed. That costs the restore-point budget and puts an undo entry in
+    // the history for a write that never happened, which is the one thing an
+    // external write may not do. Both refusal shapes are here: the source occurs
+    // zero times, and it occurs twice.
+    let mut fixture = Fixture::with_write(&[OUT_OF_SCOPE_FOLDER], &[IN_SCOPE_FOLDER]);
+    let repeated = create_note_in(&fixture, IN_SCOPE_FOLDER, "alpha and alpha.");
+    fixture.open_door();
+    let blob_before = note_blob(&fixture, &fixture.in_scope);
+    let repeated_before = note_blob(&fixture, &repeated);
+    let mut session = Session::spawn(fixture.home.path(), Some(CONNECTION));
+
+    let reply = session.call(
+        1,
+        "note_edit",
+        json!({
+            "note_id": fixture.in_scope.as_str(),
+            "source": "a passage this note does not contain",
+            "replacement": "x",
+        }),
+    );
+    assert_eq!(
+        reply["result"]["structuredContent"]["reason"], "anchor_not_found",
+        "reply: {reply}"
+    );
+    assert_eq!(note_blob(&fixture, &fixture.in_scope), blob_before);
+    assert_eq!(
+        snapshot_count(&fixture, &fixture.in_scope),
+        0,
+        "an edit refused for a missing anchor must not leave a restore point"
+    );
+
+    let reply = session.call(
+        2,
+        "note_edit",
+        json!({ "note_id": repeated.as_str(), "source": "alpha", "replacement": "x" }),
+    );
+    assert_eq!(
+        reply["result"]["structuredContent"]["reason"], "anchor_not_unique",
+        "reply: {reply}"
+    );
+    assert_eq!(note_blob(&fixture, &repeated), repeated_before);
+    assert_eq!(
+        snapshot_count(&fixture, &repeated),
+        0,
+        "an edit refused for an ambiguous anchor must not leave a restore point"
+    );
+
+    // And the verb still works on the same note afterwards: the refusal cost nothing
+    // but the refusal.
+    let reply = session.call(
+        3,
+        "note_edit",
+        json!({
+            "note_id": fixture.in_scope.as_str(),
+            "source": "The quarterly alpha report.",
+            "replacement": "The corrected quarterly report.",
+        }),
+    );
+    assert_eq!(reply["result"]["isError"], false, "reply: {reply}");
+    assert_eq!(snapshot_count(&fixture, &fixture.in_scope), 1);
+}
+
+#[test]
+fn a_write_gate_follows_the_note_and_not_a_stale_index_row() {
+    // The index is the WebView's cache of each note's title, folder and liveness; the
+    // note's own frontmatter is where the folder actually lives. A stale row must
+    // never decide a write, in either direction: one direction lets a client write a
+    // note that sits in a folder no grant covers, the other refuses a note that is
+    // inside the grant.
+    let mut fixture = Fixture::with_write(&[OUT_OF_SCOPE_FOLDER], &[IN_SCOPE_FOLDER]);
+    // Frontmatter says `Archive/` (readable, not granted for writing); the stale row
+    // says `Projects/`, which IS granted. A gate reading the row would authorize this.
+    let archived = create_note_in(&fixture, ARCHIVE_FOLDER, "A sentence in the archive.");
+    fixture.indices.apply(
+        &archived,
+        NoteRecord {
+            title: Some("Stale".into()),
+            folder: Some(format!("{IN_SCOPE_FOLDER}/")),
+            ..Default::default()
+        },
+    );
+    // Frontmatter says `Projects/` (granted); the stale row says `Private/`, which the
+    // connection may not read. A gate reading the row would refuse this.
+    let in_grant = create_note_in(&fixture, IN_SCOPE_FOLDER, "A sentence in projects.");
+    fixture.indices.apply(
+        &in_grant,
+        NoteRecord {
+            title: Some("Stale too".into()),
+            folder: Some(format!("{OUT_OF_SCOPE_FOLDER}/")),
+            ..Default::default()
+        },
+    );
+    fixture.open_door();
+    let archived_before = note_blob(&fixture, &archived);
+    let mut session = Session::spawn(fixture.home.path(), Some(CONNECTION));
+
+    let reply = session.call(
+        1,
+        "note_edit",
+        json!({
+            "note_id": archived.as_str(),
+            "source": "A sentence in the archive.",
+            "replacement": "A sentence that must not land.",
+        }),
+    );
+    assert_eq!(
+        reply["result"]["structuredContent"]["reason"], "write_queued_for_review",
+        "a stale row inside the grant must not authorize a write to a note outside it: \
+         {reply}"
+    );
+    assert_eq!(
+        note_blob(&fixture, &archived),
+        archived_before,
+        "the refused edit must not have changed a byte"
+    );
+    assert_eq!(queued_writes(&fixture)[0].folder, "archive/");
+
+    let reply = session.call(
+        2,
+        "note_edit",
+        json!({
+            "note_id": in_grant.as_str(),
+            "source": "A sentence in projects.",
+            "replacement": "The corrected sentence.",
+        }),
+    );
+    assert_eq!(
+        reply["result"]["isError"], false,
+        "a stale row naming an excluded folder must not refuse a note that is inside \
+         the grant: {reply}"
+    );
+    let text = note_plaintext(&fixture, &in_grant);
+    assert!(
+        text.contains("The corrected sentence."),
+        "the edit did not land: {text}"
+    );
+}
+
+#[test]
+fn a_refused_write_leaves_the_snapshot_directory_byte_identical() {
+    // `myne-md/myne#86`'s second pass: three write verbs took their restore point
+    // inside a shared gate, so a call refused a moment later still left a snapshot of
+    // a note nobody changed. The rule is now one line — a refusal before the first
+    // byte owes the person no undo entry — and this is the only place it is checked
+    // against the real store rather than against a fake's call log.
+    //
+    // Every case is a different layer's refusal, in the order a call meets them: the
+    // verb's own shape (an anchor that does not match), the host's authorisation (a
+    // field the view does not declare), the write grant (a queued proposal, and a
+    // folder the connection cannot read), and the destination's shape (the folder the
+    // note is already in).
+    const VIEW_ID: &str = "v-refusals";
+    let mut fixture = Fixture::with_write(&[OUT_OF_SCOPE_FOLDER], &[IN_SCOPE_FOLDER]);
+    save_and_approve_status_view(&fixture, VIEW_ID);
+    // A second passage that occurs twice, for the ambiguous half of the anchor rule.
+    let repeated = create_note_in(&fixture, IN_SCOPE_FOLDER, "alpha and alpha.");
+    fixture.open_door();
+    let before = snapshot_dir_bytes(&fixture);
+    assert!(
+        before.is_empty(),
+        "premise: no restore points yet: {before:?}"
+    );
+
+    for (tool, arguments, reason) in [
+        (
+            "note_edit",
+            json!({
+                "note_id": fixture.in_scope.as_str(),
+                "source": "a passage this note does not contain",
+                "replacement": "x",
+            }),
+            "anchor_not_found",
+        ),
+        (
+            "note_edit",
+            json!({ "note_id": repeated.as_str(), "source": "alpha", "replacement": "x" }),
+            "anchor_not_unique",
+        ),
+        (
+            "note_set_field",
+            json!({
+                "note_id": fixture.in_scope.as_str(),
+                "view_id": VIEW_ID,
+                "field": "rating",
+                "value": "5",
+            }),
+            "field_not_writable",
+        ),
+        (
+            "note_move",
+            json!({ "note_id": fixture.in_scope.as_str(), "folder": "Elsewhere/" }),
+            "write_queued_for_review",
+        ),
+        (
+            "note_move",
+            json!({ "note_id": fixture.in_scope.as_str(), "folder": OUT_OF_SCOPE_FOLDER }),
+            "out_of_scope_folder",
+        ),
+    ] {
+        let refused = call_door(&fixture, tool, arguments);
+        assert_eq!(refused["ok"], false, "{tool} was served: {refused}");
+        assert_eq!(refused["error"]["kind"], reason, "{tool}: {refused}");
+        assert_eq!(
+            snapshot_dir_bytes(&fixture),
+            before,
+            "{tool} refused with {reason} and still wrote a restore point"
+        );
+    }
+
+    // And the move into the folder the note is already in, with its own label: the
+    // shared move refuses it, `edit_refusal` names it `move_to_same_folder`, and a
+    // client is told the destination is what to change rather than "internal failure".
+    let refused = call_door(
+        &fixture,
+        "note_move",
+        json!({ "note_id": fixture.in_scope.as_str(), "folder": format!("{IN_SCOPE_FOLDER}/") }),
+    );
+    assert_eq!(
+        refused["ok"], false,
+        "a move to the same folder was served: {refused}"
+    );
+    assert_eq!(
+        refused["error"]["kind"], "move_to_same_folder",
+        "a move that moves nothing must name what to change: {refused}"
+    );
+    assert_eq!(
+        snapshot_dir_bytes(&fixture),
+        before,
+        "a refused move left a restore point"
+    );
+
+    // And the review card did NOT turn a refusal into a write: one queued proposal for
+    // the ungranted folder, and none for the folder the connection cannot read.
+    let queued = queued_writes(&fixture);
+    assert_eq!(queued.len(), 1, "{queued:?}");
+    assert_eq!(queued[0].verb, "note_move");
+    assert_eq!(queued[0].folder, "elsewhere/");
+}
+
+#[test]
+fn an_append_that_would_author_frontmatter_is_named_and_writes_nothing() {
+    // The one shape in which an append can be asked to write a frontmatter block: an
+    // empty note has no frontmatter, so it sits at the vault ROOT, and the grant has to
+    // name the root for the gate to reach the append at all. Rare, reachable, and the
+    // label is the whole point: the catch-all answered `vault_unavailable` until
+    // myne-md/myne#86, which tells a client to stop retrying a call that one argument
+    // would fix.
+    let mut fixture = Fixture::with_write(&[OUT_OF_SCOPE_FOLDER], &[""]);
+    let root_note = block_on(myne_core::plugins::notes::commands::note_create_with_dir(
+        myne_core::paths::notes_dir_under(&myne_core::paths::vault_root_for_id_from_base(
+            &fixture.app_data,
+            test_vault_id(),
+        ))
+        .expect("notes dir"),
+        &fixture.state,
+        String::new(),
+        &StdVaultIo,
+        &*fixture.host,
+    ))
+    .expect("create an empty note at the vault root");
+    fixture.open_door();
+    let blob_before = note_blob(&fixture, &root_note);
+    let snapshots_before = snapshot_dir_bytes(&fixture);
+
+    let refused = call_door(
+        &fixture,
+        "note_append",
+        json!({
+            "note_id": root_note.as_str(),
+            "markdown": "---\ntitle: Forged\n---\nMore.",
+        }),
+    );
+    assert_eq!(
+        refused["ok"], false,
+        "an append that would author frontmatter was served: {refused}"
+    );
+    assert_eq!(
+        refused["error"]["kind"], "append_would_write_frontmatter",
+        "{refused}"
+    );
+    // The sentence a person reads has to say what to change, not what failed.
+    let sentence = refused["error"]["message"]
+        .as_str()
+        .expect("a refusal carries its sentence");
+    assert!(
+        sentence.contains("three-dash"),
+        "the sentence must name the argument to change: {sentence}"
+    );
+    assert_eq!(
+        note_blob(&fixture, &root_note),
+        blob_before,
+        "a refused append must not have changed a byte"
+    );
+    assert_eq!(
+        snapshot_dir_bytes(&fixture),
+        snapshots_before,
+        "a refused append left a restore point"
+    );
 }

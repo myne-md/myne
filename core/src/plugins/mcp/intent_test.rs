@@ -81,6 +81,17 @@ struct Source {
 }
 
 impl Source {
+    /// `(id, folder, body)`.
+    ///
+    /// **The folder is a RECORD field here, and the body carries only text.** In the
+    /// app the two cannot disagree, because both come from the note's own
+    /// frontmatter; this fixture splits them so a test can pin the exact body an
+    /// append or an edit produces. [`derived_note`](McpNoteSource::derived_note) below
+    /// therefore takes the folder from the record when the seeded body has no
+    /// `folder:` line of its own, and from the body when it has one. The state the
+    /// app cannot produce, a stale index row naming one folder while the note names
+    /// another, is exercised where it is reachable for real:
+    /// `cli_bridge::mcp_door_test::a_write_gate_follows_the_note_and_not_a_stale_index_row`.
     fn new(notes: &[(&str, &str, &str)]) -> Self {
         let mut records = BTreeMap::new();
         let mut bodies = BTreeMap::new();
@@ -106,11 +117,22 @@ impl McpNoteSource for Source {
     }
 
     async fn derived_note(&self, note_id: &str) -> Result<Option<NoteFacts>, McpToolError> {
-        match self.read_body(note_id).await {
-            Ok(body) => Ok(note_facts_from_body(&body)),
-            Err(McpToolError::UnknownNote { .. }) => Ok(None),
-            Err(other) => Err(other),
+        let Some(body) = self.bodies.get(note_id) else {
+            return Ok(None);
+        };
+        let Some(mut facts) = note_facts_from_body(body) else {
+            return Ok(None);
+        };
+        // See `Source::new`: the seeded body carries no `folder:` line in most tests,
+        // so the fixture's one folder field answers. A body that DOES carry one wins,
+        // which is what makes the unindexed-note tests meaningful.
+        if facts.folder.is_none() {
+            facts.folder = self
+                .records
+                .get(note_id)
+                .and_then(|record| record.folder.clone());
         }
+        Ok(Some(facts))
     }
 
     async fn read_body(&self, note_id: &str) -> Result<String, McpToolError> {
@@ -154,6 +176,9 @@ struct Writer {
     snapshot: Result<RestorePoint, McpToolError>,
     /// What `overwrite_note` answers.
     overwrite: Result<(), McpToolError>,
+    /// What `check_set_field` answers: the host's authorisation, asked before the
+    /// restore point.
+    check: Result<(), McpToolError>,
 }
 
 impl Writer {
@@ -163,6 +188,18 @@ impl Writer {
             written: Mutex::new(None),
             snapshot: Ok(RestorePoint::Captured("snap".into())),
             overwrite: Ok(()),
+            check: Ok(()),
+        }
+    }
+
+    /// A writer whose host refuses the field write before it touches the note: an
+    /// unapproved view, as `notes::commands` answers it.
+    fn refusing_field_check() -> Self {
+        Self {
+            check: Err(McpToolError::ViewNotApproved {
+                view_id: "view-1".into(),
+            }),
+            ..Self::ok()
         }
     }
 
@@ -212,6 +249,19 @@ impl McpNoteWriter for Writer {
             .expect("writer log")
             .push(format!("create:{folder}"));
         Ok("new-note".into())
+    }
+
+    async fn check_set_field(
+        &self,
+        note: &str,
+        view: &str,
+        field: &str,
+    ) -> Result<(), McpToolError> {
+        self.log
+            .lock()
+            .expect("writer log")
+            .push(format!("check_set_field:{note}:{view}:{field}"));
+        self.check.clone()
     }
 
     async fn set_field(
@@ -515,14 +565,53 @@ fn mcp_intent_set_field_snapshots_before_it_writes() {
         WriteAnswer::Queued { folder } => panic!("expected an apply, queued {folder}"),
     }
     let calls = writer.calls();
-    assert_eq!(calls.len(), 2, "{calls:?}");
+    // Three calls, and the order is the contract: the host's authorisation, then the
+    // restore point, then the write. The check is why a field write the view does not
+    // authorise costs no snapshot.
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    assert_eq!(
+        calls[0], "check_set_field:n1:view-1:status",
+        "the host authorises BEFORE the restore point: {calls:?}"
+    );
     assert!(
-        calls[0].starts_with("snapshot:n1"),
-        "the restore point must come FIRST: {calls:?}"
+        calls[1].starts_with("snapshot:n1"),
+        "the restore point must come before the write: {calls:?}"
     );
     assert_eq!(
-        calls[1], "set_field:n1:view-1:status=done:expected=None",
+        calls[2], "set_field:n1:view-1:status=done:expected=None",
         "the view, the field and the absent-field precondition must reach the host: {calls:?}"
+    );
+}
+
+#[test]
+fn mcp_intent_a_field_write_the_host_refuses_costs_no_restore_point() {
+    // The defect `myne-md/myne#86` found: `note_set_field` took its restore point
+    // inside the shared gate, so a write the host refused for an unapproved view left
+    // a snapshot of a note nobody changed. The refusal now precedes the snapshot.
+    let (read, write) = readable_except_private_writable_projects();
+    let source = Source::new(&[("n1", "Projects/", "---\nfolder: Projects/\n---\n\nBody.\n")]);
+    let writer = Writer::refusing_field_check();
+
+    let error = block_on(note_set_field(
+        &read,
+        &write,
+        set_field("n1", "view-1", "status", "done"),
+        &source,
+        &writer,
+    ))
+    .unwrap_err();
+
+    assert_eq!(
+        error,
+        McpToolError::ViewNotApproved {
+            view_id: "view-1".into()
+        }
+    );
+    let calls = writer.calls();
+    assert_eq!(calls, ["check_set_field:n1:view-1:status"], "{calls:?}");
+    assert!(
+        !calls.iter().any(|call| call.starts_with("snapshot")),
+        "a refused field write must owe the person nothing to undo: {calls:?}"
     );
 }
 
@@ -663,6 +752,80 @@ fn mcp_intent_set_field_refuses_a_note_outside_the_read_grant() {
         "a folder the connection cannot read is a folder it cannot write"
     );
     assert!(writer.calls().is_empty(), "a refused write wrote something");
+}
+
+#[test]
+fn mcp_intent_the_write_gate_follows_the_note_and_not_the_index_row() {
+    // The record is the index row (the WebView's cache); the body is the note. When
+    // the row is stale the NOTE decides, both ways round: a row a grant covers must
+    // not authorize a write to a note that has moved out, and a row that excludes a
+    // folder must not refuse a note that has moved in.
+    let (read, write) = readable_except_private_writable_projects();
+    let moved_out = Source::new(&[("n1", "Projects/", "---\nfolder: Private/\n---\n\nSecret.\n")]);
+    let writer = Writer::ok();
+    let error = block_on(note_append(
+        &read,
+        &write,
+        append("n1", "Second line."),
+        &moved_out,
+        &writer,
+    ))
+    .unwrap_err();
+    assert_eq!(
+        error,
+        McpToolError::OutOfScopeNote {
+            note_id: "n1".into()
+        },
+        "a stale row inside the grant authorized a write to a note outside it"
+    );
+    assert!(writer.calls().is_empty(), "a refused write wrote something");
+
+    let moved_in = Source::new(&[("n1", "Private/", "---\nfolder: Projects/\n---\n\nBody.\n")]);
+    let writer = Writer::ok();
+    let answer = block_on(note_append(
+        &read,
+        &write,
+        append("n1", "Second line."),
+        &moved_in,
+        &writer,
+    ))
+    .expect("a note inside the grant applies despite a stale excluded row");
+    assert!(matches!(answer, WriteAnswer::Applied(_)), "{answer:?}");
+}
+
+#[test]
+fn mcp_intent_an_append_the_shape_refuses_costs_no_restore_point() {
+    // The same rule as the anchor and the field check: the append's own refusal —
+    // text that would MAKE a frontmatter block out of a note that has none — is
+    // answered by `agent::edit::append`, which is pure, so it precedes the restore
+    // point and names itself. The shape needs an EMPTY note, because a block only
+    // becomes frontmatter at the start of the file, and it needs the folder to be
+    // writable, so through the door it takes a write grant naming the vault root:
+    // rare, reachable, and cheap to prove here.
+    let (read, write) = readable_except_private_writable_projects();
+    let source = Source::new(&[("n1", "Projects/", "")]);
+    let writer = Writer::ok();
+    let error = block_on(note_append(
+        &read,
+        &write,
+        append("n1", "---\ntitle: Forged\n---\nMore."),
+        &source,
+        &writer,
+    ))
+    .expect_err("text that would author a frontmatter block is refused");
+    // A label of its own, and a stable one: the catch-all answered `vault_unavailable`,
+    // which tells a client to stop retrying a call one argument away from working.
+    assert_eq!(error, McpToolError::AppendWouldWriteFrontmatter);
+    assert_eq!(error.reason(), "append_would_write_frontmatter");
+    let calls = writer.calls();
+    assert!(
+        !calls.iter().any(|call| call.starts_with("snapshot")),
+        "an append the shape refuses must owe the person nothing to undo: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|call| call.starts_with("overwrite")),
+        "an append the shape refuses wrote something: {calls:?}"
+    );
 }
 
 #[test]
