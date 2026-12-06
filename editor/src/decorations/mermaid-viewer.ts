@@ -42,6 +42,10 @@ const MAX_VIEWPORT_PX = 560;
 const VIEWPORT_FRACTION = 0.55;
 /** Pan distance for the arrow buttons and the arrow keys, in stage px. */
 const PAN_STEP = 100;
+/** How long the diagram's chrome stays on screen after a press, in ms. Long
+ *  enough to read two labels and aim at one (the owner asked for "a few
+ *  seconds"), short enough that a diagram left alone is a diagram again. */
+const CHROME_IDLE_MS = 3000;
 
 /**
  * The VISIBLE editor slot, in viewport coordinates.
@@ -286,8 +290,7 @@ export function buildMermaidViewer(opts: {
   let lastPercent = 100;
   let controller: ZoomPanController | null = null;
   let expandClose: (() => void) | null = null;
-  let destroyed = false;
-  // Floor for the viewport box. Starts at MIN_VIEWPORT_PX and is raised after
+  let destroyed = false;  // Floor for the viewport box. Starts at MIN_VIEWPORT_PX and is raised after
   // the chrome exists if the two right-edge clusters need more room (see the
   // measurement where chromeBar and the grid are appended). Applied to the
   // box HEIGHT in `measure`, not to the cap: capping alone leaves a short
@@ -511,6 +514,55 @@ export function buildMermaidViewer(opts: {
     controller.setPercent(remembered);
   }
 
+  // --- Chrome on demand ---------------------------------------------------
+  // Owner report, 2026-12-07: the two clusters were on screen permanently, so
+  // every diagram carried a toolbar over it and the picture it decorates was
+  // the smallest thing in its own card. They now rest hidden and appear on a
+  // press: the diagram first, the tools when asked for.
+  //
+  // A CLICK reveals, not a hover. The reader's own words were "only when I
+  // click on the mermaid", so the surface must not grow a toolbar because a
+  // pointer crossed it on the way somewhere else. Once revealed they stay for
+  // CHROME_IDLE_MS, restarted by any interaction - a pan, a wheel, a control
+  // press - and are held open while the pointer is over a cluster or focus is
+  // inside the frame, so nothing vanishes under a hand that is using it.
+  //
+  // `visibility: hidden` (in `mermaid-viewer-styles.ts`) is the part that makes
+  // this honest rather than cosmetic: an opacity-only hide leaves four buttons
+  // in the Tab order that a sighted keyboard user cannot see.
+  frame.classList.add("cm-mermaid-chrome-idle");
+  let chromeTimer = 0;
+  let chromePinned = false;
+  const hideChrome = () => {
+    window.clearTimeout(chromeTimer);
+    frame.classList.add("cm-mermaid-chrome-idle");
+  };
+  const revealChrome = () => {
+    frame.classList.remove("cm-mermaid-chrome-idle");
+    window.clearTimeout(chromeTimer);
+    chromeTimer = window.setTimeout(() => {
+      if (!chromePinned) hideChrome();
+    }, CHROME_IDLE_MS);
+  };
+  const pinChrome = () => {
+    chromePinned = true;
+    revealChrome();
+  };
+  const unpinChrome = () => {
+    chromePinned = false;
+    revealChrome();
+  };
+  viewport.addEventListener("pointerdown", revealChrome);
+  viewport.addEventListener("wheel", revealChrome, { passive: true });
+  // Keyboard half: the viewport is the frame's first Tab stop, so revealing on
+  // focus makes the clusters reachable at all while they are hidden.
+  frame.addEventListener("focusin", pinChrome);
+  frame.addEventListener("focusout", unpinChrome);
+  chromeBar.addEventListener("pointerenter", pinChrome);
+  chromeBar.addEventListener("pointerleave", unpinChrome);
+  grid.addEventListener("pointerenter", pinChrome);
+  grid.addEventListener("pointerleave", unpinChrome);
+
   // Double-click edits, matching the chrome's Edit button. Registered on the
   // viewport so it works anywhere on the diagram.
   viewport.addEventListener("dblclick", (e) => {
@@ -521,6 +573,7 @@ export function buildMermaidViewer(opts: {
   return {
     destroy() {
       destroyed = true;
+      window.clearTimeout(chromeTimer);
       controller?.destroy();
       controller = null;
       const close = expandClose;
