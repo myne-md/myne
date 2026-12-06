@@ -109,7 +109,6 @@ pub async fn note_edit(
         Gate::Queued(folder) => return Ok(WriteAnswer::Queued { folder }),
         Gate::Writable(folder) => folder,
     };
-    take_restore_point(&request.note_id, writer).await?;
     let current = source.read_body(&request.note_id).await?;
     let next = crate::plugins::agent::edit::place(&current, &request.source, &request.replacement)
         .map_err(|rejection| edit_refusal(&request.note_id, rejection))?;
@@ -121,6 +120,16 @@ pub async fn note_edit(
     if crate::plugins::agent::hide::edit_hides_note(&current, &next) {
         return Err(McpToolError::EditWouldHide);
     }
+    // **The restore point is taken HERE, after the result is known to be a real
+    // edit, and immediately before the write.** It used to come first, which meant
+    // every refusal that happens after the gate — a missing anchor, an ambiguous
+    // one, an edit that would move or hide the note — still left a snapshot of a
+    // note nobody changed. That spends the restore-point budget and puts an undo
+    // entry in the history for a write that never happened. The window this opens
+    // is closed by the expected-base-hash guard on `overwrite_note`: the snapshot
+    // and the write are both computed from `current`, so if the note changed in
+    // between, the write is refused as `note_changed`.
+    take_restore_point(&request.note_id, writer).await?;
     let added = next.len().saturating_sub(current.len());
     writer
         .overwrite_note(&request.note_id, &next, &base_hash_hex(&current))
@@ -164,13 +173,15 @@ pub async fn note_move(
         WriteRoute::Queue => return Ok(WriteAnswer::Queued { folder: to }),
         WriteRoute::Refuse(error) => return Err(error),
     }
-    // The restore point is taken AFTER the destination is settled, and the order is
-    // the whole difference: a move into a folder the grant does not cover must cost
-    // no snapshot, since nothing is written and the user is told nothing happened.
-    take_restore_point(&request.note_id, writer).await?;
+    // The restore point is taken AFTER the destination is settled AND after the new
+    // text exists, and the order is the whole difference: a move into a folder the
+    // grant does not cover, a move to the folder the note is already in and a
+    // destination the frontmatter cannot carry are all answered before it, so none
+    // of them costs a snapshot.
     let current = source.read_body(&request.note_id).await?;
     let next = crate::plugins::agent::edit::move_note(&current, &request.folder)
         .map_err(|rejection| edit_refusal(&request.note_id, rejection))?;
+    take_restore_point(&request.note_id, writer).await?;
     writer
         .overwrite_note(&request.note_id, &next, &base_hash_hex(&current))
         .await?;

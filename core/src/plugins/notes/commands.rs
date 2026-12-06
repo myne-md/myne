@@ -1476,6 +1476,35 @@ pub struct NoteSetFieldOutcome {
     clippy::too_many_arguments,
     reason = "the four field-write inputs (note, view, field, expected/new value) plus the seam pair; see note_update_with_dir"
 )]
+/// The host-side entry to [`note_set_field_check_with_dir`]: the refusals a field
+/// write can answer before it reads the note.
+///
+/// **The MCP door's `check_set_field` is the only caller**, and it needs this rather
+/// than a re-implementation because the authority to write a property is the HOST's
+/// (see `mcp::intent`'s `note_set_field`): a second copy of the approval rule in the
+/// tool layer would be a second opinion about what an approved view is.
+pub async fn note_set_field_check_from_host(
+    host: &dyn HostCtx,
+    state: &VaultRuntimeState,
+    note_id: String,
+    view_id: String,
+    field: String,
+    io: &dyn VaultIo,
+    registry: &crate::plugins::live::LiveSessionRegistry,
+) -> Result<(), NoteSetFieldError> {
+    let notes_dir = paths::notes_dir_for_host_io(host, io, state.active_vault_id().await)
+        .await
+        .map_err(|e| {
+            map_notes_dir_io(e, "note_set_field", |io_error_kind| NoteSetFieldError::Io {
+                io_error_kind,
+            })
+        })?;
+    note_set_field_check_with_dir(&notes_dir, state, &note_id, &view_id, &field, io, registry)
+        .await
+        .map(|_| ())
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn note_set_field_from_host(
     host: &dyn HostCtx,
     state: &VaultRuntimeState,
@@ -1558,30 +1587,29 @@ pub async fn note_set_field<R: Runtime>(
     .map(|outcome| outcome.snapshot_id)
 }
 
-/// Testable core of [`note_set_field`] — the whole write, minus the host-derived
-/// paths and the post-write index signals.
+/// The read-only half of [`note_set_field_with_dir`]: every refusal the write can
+/// make before it reads the note or changes a byte.
+///
+/// **Split out for the MCP door** (`plugins::mcp::intent`), which has to know
+/// whether the write will be refused BEFORE it takes the restore point that makes
+/// the write undoable: a snapshot for a write that never happens is an undo entry
+/// for nothing (`myne-md/myne#86`). The write calls this first and repeats none of
+/// it, so the authorisation rule still has one implementation — and the caller
+/// answers the same `NoteSetFieldError` either way, through the same mapper.
 #[allow(
     clippy::too_many_arguments,
-    reason = "seam pair plus the four field-write inputs; see note_update_with_dir"
+    reason = "the seam pair plus the four facts the authorisation reads"
 )]
-pub async fn note_set_field_with_dir(
-    notes_dir: PathBuf,
+pub async fn note_set_field_check_with_dir(
+    notes_dir: &Path,
     state: &VaultRuntimeState,
-    hooks: &crate::hooks::Hooks,
-    note_id: String,
-    view_id: String,
-    field: String,
-    expected_value: Option<String>,
-    new_value: String,
+    note_id: &str,
+    view_id: &str,
+    field: &str,
     io: &dyn VaultIo,
-    host: &dyn HostCtx,
     registry: &crate::plugins::live::LiveSessionRegistry,
-) -> Result<NoteSetFieldOutcome, NoteSetFieldError> {
-    // Plaintext-IPC discipline: the new value is caller-supplied plaintext, so
-    // it is bounded for the whole function and wiped on every early return.
-    let new_value = Zeroizing::new(new_value);
-
-    let note_id = NoteId::parse(&note_id).map_err(|_cause| {
+) -> Result<NoteId, NoteSetFieldError> {
+    let note_id = NoteId::parse(note_id).map_err(|_cause| {
         tracing::debug!(
             stage = "note_id_parse",
             outcome = "invalid",
@@ -1602,17 +1630,17 @@ pub async fn note_set_field_with_dir(
     }
 
     let slot = state.slot_read_active().await;
-    let (items_key, items_key_id) = match &*slot {
-        Slot::Unlocked(uv) => (uv.items_key.clone(), uv.items_key_id),
-        Slot::Empty | Slot::Recovering { .. } | Slot::ImportSource { .. } => {
-            tracing::debug!(
-                stage = "slot_check",
-                outcome = "vault_locked",
-                "note_set_field rejected: slot is not Unlocked"
-            );
-            return Err(NoteSetFieldError::VaultLocked);
-        }
-    };
+    // Only the slot's STATE is read here. The write path reads the keys under its
+    // own lock, because this function changes nothing and must hand no key back.
+    if !matches!(&*slot, Slot::Unlocked(_)) {
+        tracing::debug!(
+            stage = "slot_check",
+            outcome = "vault_locked",
+            "note_set_field rejected: slot is not Unlocked"
+        );
+        return Err(NoteSetFieldError::VaultLocked);
+    }
+    drop(slot);
 
     // The approval map and the definitions are one prefs read. A read that
     // FAILS is `PrefsUnreadable` rather than `NotApproved` so the UI does not ask
@@ -1656,7 +1684,7 @@ pub async fn note_set_field_with_dir(
     }
 
     // Check 2: reserved markers, refused even when the view declares them.
-    if protocol::RESERVED_WRITE_FIELDS.contains(&field.as_str()) {
+    if protocol::RESERVED_WRITE_FIELDS.contains(&field) {
         tracing::debug!(
             stage = "field_declaration",
             outcome = "reserved",
@@ -1666,7 +1694,7 @@ pub async fn note_set_field_with_dir(
     }
 
     // Check 3: the view declares this field writable.
-    if !view.write_fields.iter().any(|f| f == &field) {
+    if !view.write_fields.iter().any(|f| f.as_str() == field) {
         tracing::debug!(
             stage = "field_declaration",
             outcome = "not_declared",
@@ -1677,7 +1705,7 @@ pub async fn note_set_field_with_dir(
 
     // A field name the splice cannot write is refused BEFORE the read, so the
     // caller gets the real reason rather than "the value changed".
-    if !super::frontmatter_patch::is_plain_key(&field) {
+    if !super::frontmatter_patch::is_plain_key(field) {
         tracing::debug!(
             stage = "field_declaration",
             outcome = "invalid_field",
@@ -1685,6 +1713,51 @@ pub async fn note_set_field_with_dir(
         );
         return Err(NoteSetFieldError::InvalidField);
     }
+
+    Ok(note_id)
+}
+
+/// Testable core of [`note_set_field`] — the whole write, minus the host-derived
+/// paths and the post-write index signals.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "seam pair plus the four field-write inputs; see note_update_with_dir"
+)]
+pub async fn note_set_field_with_dir(
+    notes_dir: PathBuf,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    note_id: String,
+    view_id: String,
+    field: String,
+    expected_value: Option<String>,
+    new_value: String,
+    io: &dyn VaultIo,
+    host: &dyn HostCtx,
+    registry: &crate::plugins::live::LiveSessionRegistry,
+) -> Result<NoteSetFieldOutcome, NoteSetFieldError> {
+    // Plaintext-IPC discipline: the new value is caller-supplied plaintext, so
+    // it is bounded for the whole function and wiped on every early return.
+    let new_value = Zeroizing::new(new_value);
+
+    // **Every refusal this write can make before it reads the note, in one place**,
+    // shared with the MCP door's pre-write check: a caller told `not_approved` or
+    // `field_not_declared` must not have paid a restore point for it.
+    let note_id =
+        note_set_field_check_with_dir(&notes_dir, state, &note_id, &view_id, &field, io, registry)
+            .await?;
+
+    // The keys the decode needs. Re-read here rather than returned by the check,
+    // which hands back no key material: a lock landing in between is the same
+    // `VaultLocked` answer the check would have given, and nothing has been read.
+    let slot = state.slot_read_active().await;
+    let (items_key, items_key_id) = match &*slot {
+        Slot::Unlocked(uv) => (uv.items_key.clone(), uv.items_key_id),
+        Slot::Empty | Slot::Recovering { .. } | Slot::ImportSource { .. } => {
+            return Err(NoteSetFieldError::VaultLocked);
+        }
+    };
+    let vault_root = notes_dir.parent().map(|p| p.to_path_buf());
 
     // One acquisition of the notes write mutex covers read → check → patch →
     // write. Releasing it between the comparison and the write is the race the
