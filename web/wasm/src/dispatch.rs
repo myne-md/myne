@@ -4934,6 +4934,39 @@ mod tests {
     }
 
     #[test]
+    fn note_search_honours_the_pass_argument() {
+        use myne_core::plugins::vault_unlock::state::{fixture_unlocked_with_keys, test_vault_id};
+
+        let state = crate::session::state();
+        block_on(state.set_unlocked(test_vault_id(), fixture_unlocked_with_keys(1, 2, 3)));
+        let search = crate::session::search();
+        search.upsert("literal", "Literal", "the sirket report");
+        search.upsert("accented", "Accented", "şirketin yıllık geliri");
+
+        let ids = |args: serde_json::Value| -> Vec<String> {
+            match block_on(dispatch("plugin:notes|note_search", args)) {
+                Outcome::Ok { value } => value
+                    .as_array()
+                    .expect("search returns an array")
+                    .iter()
+                    .map(|row| row["note_id"].as_str().expect("note_id").to_string())
+                    .collect(),
+                other => panic!("unexpected outcome: {other:?}"),
+            }
+        };
+
+        assert_eq!(
+            ids(serde_json::json!({ "query": "sirket", "pass": "exact" })),
+            vec!["literal"]
+        );
+        let folded = ids(serde_json::json!({ "query": "sirket", "pass": "folded" }));
+        assert!(
+            folded.contains(&"accented".to_string()),
+            "the folded pass must reach the accented note: {folded:?}"
+        );
+    }
+
+    #[test]
     fn dispatched_names_match_the_router() {
         // The invariant: every name in `DISPATCHED` has a real arm. Without this
         // the two could drift, and the drift would surface at runtime as a
