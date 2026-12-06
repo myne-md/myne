@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 //
-// The note-actions sheet's export row, per platform (myne-md/myne#97, story 4).
+// The note-actions sheet's export row, per platform (myne-md/myne#97, story 4;
+// ungated for Android by myne-md/myne#98).
 //
-// What is under test is not the layout but an ABSENCE: Android has no
-// HTML-to-PDF renderer (`pdf_export.rs`'s Android arm logs and returns), so the
-// row could only ever be a tap that does nothing visible. It shipped anyway,
-// which is the class this file closes: a control offered where the platform
-// cannot honour it.
+// What is under test is a PRESENCE on both platforms. The row used to be hidden
+// on Android because that platform had no HTML-to-PDF renderer, so a tap could
+// only be a no-op; myne-md/myne#98 added the renderer
+// (`tauri-plugin-pdf-export`'s committed Kotlin, driven from
+// `pdf_export.rs`), so the row is offered everywhere and the tap reaches the same
+// save picker the other exports use.
 //
-// The two cases are complements on purpose. Asserting only the Android absence
-// would pass with the row deleted everywhere, which is the wrong fix — iOS still
-// delivers the file through the share sheet.
+// Both cases are asserted together, in this direction, so a later change that
+// re-gates Android fails here rather than shipping a tap that produces no file.
 
 import i18n from "@myne/i18n";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -49,9 +50,9 @@ function renderOn(platform: Platform) {
 }
 
 describe("the export-PDF row", () => {
-  it("is absent on Android, where no renderer exists", () => {
+  it("is present on Android, where the native renderer landed", () => {
     renderOn("android");
-    expect(screen.queryByTestId(EXPORT_ROW)).toBeNull();
+    expect(screen.queryByTestId(EXPORT_ROW)).not.toBeNull();
   });
 
   it("is present on iOS, where the share sheet delivers the file", () => {

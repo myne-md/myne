@@ -182,6 +182,13 @@ pub fn run() {
         // Rust-only surface; `share_file.rs` drives it. On iOS/desktop this
         // registers a no-op.
         .plugin(tauri_plugin_save_file::init())
+        // myne-md/myne#98: the Android HTML-to-PDF renderer. In-repo Kotlin, Rust-only
+        // surface — no WebView commands, no capability entry — driven only by
+        // `pdf_export.rs` from a background task (the Kotlin side needs the UI
+        // thread and answers from the printing thread, so the caller must not hold
+        // the main loop). On iOS the plugin registers a no-op: that arm keeps the
+        // `UIPrintPageRenderer` render it has always had.
+        .plugin(tauri_plugin_pdf_export::init())
         // MYND-466: iOS AVFoundation QR scanner for device-join via QR. The one
         // WebView-facing command (`scan`) is under the deny-by-default
         // `qr-scan:default` capability (camera-gated). On desktop/Android it
@@ -544,7 +551,7 @@ pub fn run() {
                     // Containment FIRST (myne-md/myne#97, TB3): the path came
                     // from the WebView, so a page that skipped the export sheet
                     // could point the renderer at the vault it was rendering
-                    // from. Refused before the main-thread dispatch, so a refused
+                    // from. Refused before the platform dispatch, so a refused
                     // export never reaches the renderer at all.
                     if let Err(refusal) = pdf_export::guard_destination(&handle, &payload.path) {
                         tracing::error!(
@@ -555,8 +562,37 @@ pub fn run() {
                         );
                         return;
                     }
-                    let _ = handle.run_on_main_thread(move || {
-                        pdf_export::present(&payload.title, &payload.html, &payload.path)
+                    // A lock that lands between the tap and this listener has
+                    // already advanced the generation, so `present`'s
+                    // captured-vs-current check holds and the picker would offer
+                    // the note that lock just closed. The slot is read HERE, while
+                    // the decision is still "may this event become a render at
+                    // all" (myne-md/myne#98, D3).
+                    let handle = handle.clone();
+                    let title = payload.title;
+                    let html = payload.html;
+                    let path = payload.path;
+                    tauri::async_runtime::spawn(async move {
+                        use myne_core::plugins::vault_unlock::state::{
+                            SlotKind, VaultRuntimeState,
+                        };
+                        use tauri::Manager;
+                        if handle.state::<VaultRuntimeState>().slot_kind_active().await
+                            != SlotKind::Unlocked
+                        {
+                            tracing::info!(
+                                event = "pdf_export_lock_race",
+                                platform = "export_listener",
+                                "the vault locked before the export event was handled; no render was started"
+                            );
+                            return;
+                        }
+                        // `present` owns the platform dispatch, because the two arms
+                        // have OPPOSITE threading contracts: iOS renders on the main
+                        // thread and Android's plugin round trip must never start
+                        // there. It takes the AppHandle for that reason, not for
+                        // convenience.
+                        pdf_export::present(&handle, &title, &html, &path);
                     });
                 });
             }
