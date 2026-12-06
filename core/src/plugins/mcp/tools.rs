@@ -227,6 +227,42 @@ pub(super) async fn facts_for(
     source.derived_note(note_id).await
 }
 
+/// [`facts_for`] for a WRITE: the note's own bytes, and nothing else.
+///
+/// **The order is inverted here on purpose.** The index is the WebView's cache of
+/// each note's folder and liveness, written by `vault_indices_apply` and refreshed
+/// when that WebView notices a file changed. For a READ, a stale row costs a caller
+/// one note it should not have seen, and it is fixed the moment the sidebar
+/// reindexes. For a WRITE it decides where a note may be changed, and a stale row is
+/// wrong in both directions:
+///
+/// - a row naming a GRANTED folder while the note has moved to one no grant covers
+///   authorises a write the grant forbids, and the reply names the folder the note is
+///   not in;
+/// - a row naming an EXCLUDED folder while the note has moved into the grant refuses
+///   a write the grant allows.
+///
+/// Both are reachable through the door alone: a `note_move` this app applied leaves
+/// the index naming the OLD folder until the WebView reindexes, so a second call in
+/// the same session gates on where the note used to be. The note's frontmatter is
+/// where the folder actually lives, so it decides.
+///
+/// **There is no fallback to the row**, and `None` keeps the meaning it has on every
+/// other verb: the note does not exist, or its `folder:` is one the two frontmatter
+/// readers resolve differently ([`note_facts_from_body`]). A write against either
+/// answers `unknown_note`; the restore point every verb takes would answer the same
+/// for a note that is not on disk, so the fallback would only serve a note the index
+/// remembers and the vault no longer holds.
+///
+/// The cost is one decryption of one note per write verb, and `note_set_field` is the
+/// only verb that did not already read the note.
+pub(super) async fn facts_for_write(
+    source: &dyn McpNoteSource,
+    note_id: &str,
+) -> Result<Option<NoteFacts>, McpToolError> {
+    source.derived_note(note_id).await
+}
+
 /// One file as `attachment_list` hands it over.
 ///
 /// The id is the only handle: there is deliberately no path, because a path is
@@ -407,7 +443,9 @@ pub struct VaultState {
     ///
     /// Verb names rather than folder paths, and already public: the switch bank is
     /// the user's own setting, and a caller that knows its verbs can avoid a
-    /// refusal it would otherwise provoke one call at a time.
+    /// refusal it would otherwise provoke one call at a time. A verb the user
+    /// cannot switch off is not reported (`UNSWITCHABLE_VERBS`): it is served, so
+    /// naming it would point the caller away from a call that works.
     pub disabled_verbs: Vec<String>,
     /// The version of the application answering this call.
     ///
@@ -850,7 +888,12 @@ pub async fn vault_state(
         stale_exclusion_count: scope.excluded().len().saturating_sub(live_exclusions),
         read_only: writable.unwrap_or(0) == 0,
         write_folder_count: writable.unwrap_or(0),
-        disabled_verbs: scope.disabled_verbs().iter().cloned().collect(),
+        disabled_verbs: scope
+            .disabled_verbs()
+            .iter()
+            .filter(|verb| is_switchable(verb))
+            .cloned()
+            .collect(),
         app_version: app_version.to_string(),
     })
 }
@@ -1807,6 +1850,32 @@ pub const CATALOG_VERBS: [&str; 13] = [
     "calendar_read",
     "view_list",
 ];
+
+/// The catalog verbs a person CANNOT switch off, and the one reason a verb earns a
+/// place here.
+///
+/// `vault_state` is the MCP helper's version probe: the shim calls it before every
+/// other verb to learn which app is behind the door, and it is the one verb answered
+/// while the two releases disagree (`mcp/src/server.rs`, myne-md/myne#85). A verb the
+/// helper must be able to call in order to serve the other twelve cannot also be a
+/// verb the user may take away, because switching this one off would refuse EVERY
+/// enabled verb on the connection, which is the failure the switch bank exists not to
+/// be (myne-md/myne#1052).
+///
+/// So the bank Settings renders is `CATALOG_VERBS` minus this list, and the rule is
+/// enforced where a switch is READ rather than only where it is drawn
+/// ([`super::scope::ConnectionScope::is_verb_disabled`]), so a grant written before a
+/// verb became unswitchable cannot take that verb away either.
+pub const UNSWITCHABLE_VERBS: [&str; 1] = ["vault_state"];
+
+/// Whether Settings offers a switch for `verb` at all.
+///
+/// The one predicate the view and the call path share, so "switchable" cannot mean
+/// two things: the bank is filtered by it when it is drawn, and the stored set is
+/// checked against it when a call is refused.
+pub fn is_switchable(verb: &str) -> bool {
+    !UNSWITCHABLE_VERBS.contains(&verb)
+}
 
 #[cfg(test)]
 #[test]
