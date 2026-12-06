@@ -621,6 +621,28 @@ pub fn run() {
             // cannot see through it, and managing late would let an early
             // `apply` run unresolved and warn about its own wiring.
             app.manage(screen_capture::override_at_startup(app));
+            // Linux is frameless: the window manager owns the frame, so the
+            // app's own 38px title strip (`src/screens/titlebar.ts`) is the
+            // only chrome. GTK would draw a client-side title bar above it.
+            // Linux only, and before the single `show()` below.
+            if cfg!(target_os = "linux") {
+                match app.get_webview_window("main") {
+                    Some(window) => {
+                        if window.set_decorations(false).is_err() {
+                            tracing::warn!(
+                                event = "linux_decorations_not_dropped",
+                                reason = "set_decorations_failed",
+                                "main window keeps a client-side title bar"
+                            );
+                        }
+                    }
+                    None => tracing::warn!(
+                        event = "linux_decorations_not_dropped",
+                        reason = "window_not_found",
+                        "main window is missing at setup; cannot drop its decorations"
+                    ),
+                }
+            }
             // Apply screen-capture protection before `window.show()` so
             // the first frame is protected on macOS + Windows 10 build
             // 19041+. The main window is declared `"visible": false` in
