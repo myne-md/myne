@@ -112,6 +112,11 @@ describeE2E("mv1 a diagram opens in a bounded viewer with the control bar (#708)
 
         // The edit control reveals the raw fence (click-to-edit moved off the
         // diagram's own mousedown so a drag can pan).
+        //
+        // The chrome rests hidden and a press on the diagram reveals it (owner
+        // report, 2026-12-07), so the tap comes first: pressing a control
+        // directly would be refused, not tested.
+        await (await s.byTestId("editor.mermaid.viewport")).click();
         await (await s.byTestId("editor.mermaid.edit")).click();
         const text = await (await s.waitForElement(CM_CONTENT)).textContent();
         expect(text.includes("flowchart")).toBe(true);
@@ -338,6 +343,8 @@ describeE2E("mv3 a bare wheel over the diagram zooms it (#742)", () => {
         // Expand overlay: the SAME svg node is moved onto the expand stage and
         // the new controller restores the remembered percent, so the baseline
         // here is the already-zoomed scale and the wheel must move it again.
+        // Reveal first: the chrome is hidden until the diagram is pressed.
+        await (await s.byTestId("editor.mermaid.viewport")).click();
         await (await s.byTestId("editor.mermaid.expand")).click();
         await s.waitForElement(testIdSelector("editor.mermaid.expand-stage"), {
           timeoutMs: 10_000,

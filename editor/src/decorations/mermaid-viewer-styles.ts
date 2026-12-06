@@ -61,6 +61,28 @@ const CSS = `
   display: flex;
   gap: var(--space-1);
 }
+/* Chrome on demand (owner report, 2026-12-07). The two clusters rest hidden and
+   a press on the diagram reveals them; mermaid-viewer.ts owns the idle timer.
+   The transition is on OPACITY in both directions, with visibility snapping in
+   only on the way out (after the fade) so a fading cluster cannot be clicked and
+   cannot hold a Tab stop, and returning instantly on the way in.
+
+   The idle rule comes AFTER the base rules above: both selectors set display and
+   position, and a rule placed earlier would be overridden by source order rather
+   than by specificity. */
+.cm-mermaid-frame.cm-mermaid-chrome-idle .cm-mermaid-chrome-bar,
+.cm-mermaid-frame.cm-mermaid-chrome-idle .cm-mermaid-controls {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity var(--duration-fast, 120ms) var(--ease-standard, ease),
+    visibility 0s linear var(--duration-fast, 120ms);
+}
+.cm-mermaid-frame .cm-mermaid-chrome-bar,
+.cm-mermaid-frame .cm-mermaid-controls {
+  transition: opacity var(--duration-fast, 120ms) var(--ease-standard, ease);
+}
 .cm-mermaid-chrome {
   appearance: none;
   color: var(--ink-1);

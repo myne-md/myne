@@ -6,7 +6,7 @@
 // paths are exercised in the running app; what is asserted here is what a driver
 // can see and what the guard rails depend on.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EditorView } from "@codemirror/view";
 import {
   buildMermaidViewer,
@@ -206,5 +206,69 @@ describe("buildMermaidViewer", () => {
       if (savedH) Object.defineProperty(proto, "clientHeight", savedH);
       else delete (proto as unknown as Record<string, unknown>).clientHeight;
     }
+  });
+});
+
+describe("buildMermaidViewer — the chrome rests hidden and a press reveals it", () => {
+  // Owner report, 2026-12-07: Edit, Expand and the pan/zoom cluster sat on top
+  // of every diagram permanently, so the picture the card exists for was the
+  // smallest thing in it. The clusters now rest hidden, a press on the diagram
+  // reveals them, and they fade back out on their own.
+  function mount(): { card: HTMLElement; frame: HTMLElement; viewport: HTMLElement } {
+    const card = document.createElement("div");
+    card.appendChild(svgWithViewBox("0 0 400 200"));
+    document.body.appendChild(card);
+    const viewer = buildMermaidViewer({
+      view: fakeView(),
+      card,
+      code: "graph TD\n  A --> B",
+      onEdit: () => {},
+    });
+    expect(viewer).not.toBeNull();
+    const frame = card.querySelector(".cm-mermaid-frame") as HTMLElement;
+    const viewport = card.querySelector(".cm-mermaid-viewport") as HTMLElement;
+    expect(frame).not.toBeNull();
+    expect(viewport).not.toBeNull();
+    return { card, frame, viewport };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+  });
+
+  it("starts hidden", () => {
+    const { frame } = mount();
+    expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(true);
+  });
+
+  it("reveals on a press on the diagram", () => {
+    const { frame, viewport } = mount();
+    viewport.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(false);
+  });
+
+  it("hides again once the idle window passes, and holds while a control is hovered", () => {
+    vi.useFakeTimers();
+    const { card, frame, viewport } = mount();
+    viewport.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(false);
+
+    // The window itself: no interaction, and the chrome goes away.
+    vi.advanceTimersByTime(3000);
+    expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(true);
+
+    // With the pointer on a cluster the window must not take them away from a
+    // hand that is using them.
+    viewport.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    const grid = card.querySelector(".cm-mermaid-controls") as HTMLElement;
+    grid.dispatchEvent(new MouseEvent("pointerenter", { bubbles: false }));
+    vi.advanceTimersByTime(6000);
+    expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(false);
+
+    // Leaving the cluster restarts the window rather than freezing them open.
+    grid.dispatchEvent(new MouseEvent("pointerleave", { bubbles: false }));
+    vi.advanceTimersByTime(3000);
+    expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(true);
   });
 });
