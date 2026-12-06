@@ -1005,8 +1005,8 @@ export const ROSTER = Object.freeze([
         tier: "standard",
       },
       {
-        see: "On Linux, run the app under a tiling window manager and again under GNOME/Mutter. Confirm the custom titlebar does not appear alongside a second server-side decoration, that the drag region moves the window under GNOME, and that the tiling WM's own placement does not leave the titlebar strip covering content.",
-        whyNotAutomated: "The harness runs xvfb with no window manager at all, so decoration negotiation and WM placement have never been exercised on any lane.",
+        see: "On Linux, run the app under a tiling window manager and again under GNOME/Mutter. Confirm the window is frameless: no GTK header bar and no window-manager title bar above the app's own 38px title strip, so the strip is the topmost row on screen. Confirm dragging that strip moves the window under GNOME, that the window can still be closed, maximised and resized from the window manager's own bindings, and that the tiling WM's placement does not leave the strip covering content.",
+        whyNotAutomated: "The harness runs xvfb with no window manager at all, so decoration negotiation, WM placement and WM keybindings have never been exercised on any lane.",
         clients: ["desktop-linux"],
         estimateMin: 7,
         tier: "standard",
