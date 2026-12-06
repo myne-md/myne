@@ -21,6 +21,7 @@
 // (`host/lib/imperative-modal`), exactly as the anchored surfaces do, so dismissal
 // behaves identically in both presentations.
 
+import { ensureFloatingStyles } from "../floating-styles";
 import { dockGeometry, subscribeVisibleViewport, visibleViewport } from "./viewport";
 
 export type DockedSheet = {
@@ -87,6 +88,14 @@ function buildShell(opts: {
   closeLabel: string;
   onClose: () => void;
 }): DockedShell {
+  // The chrome these surfaces paint lives in `floating-styles.ts`, which is
+  // injected on demand by the EDITOR's own plugins. A docked sheet can mount on a
+  // surface with no editor at all — the phone's Tasks destination mounts this
+  // menu straight from the task list — and there it rendered as an unstyled block
+  // of rows at the top of the page instead of a sheet (owner, 2026-12-04: "tasks
+  // da 3 noktaya tıklayınca sheet açılmıyor"). The injection belongs to the
+  // surface that needs it, not to whatever happened to load before it.
+  ensureFloatingStyles();
   const root = document.createElement("div");
   root.className = "cm-docked-sheet";
   root.setAttribute("role", "dialog");

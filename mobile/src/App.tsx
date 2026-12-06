@@ -9,6 +9,7 @@ import { useSyncLifecycle } from "./lib/use-sync-lifecycle";
 import { fitHeight, KEYBOARD_INSET_PROPERTY } from "./lib/viewport";
 import { hasTauriHost } from "./lib/app-window";
 import { listen } from "./platform/event";
+import { provisionTestVault, seedBuild } from "./lib/seedBuild";
 
 /**
  * Track the VISUAL viewport so the app fills *exactly* the space above the
@@ -178,7 +179,27 @@ export default function App() {
     return () => html.classList.remove("app-locked");
   }, [showGallery]);
 
+  // TEST BUILDS ONLY (`VITE_SEED_TEST_DATA=1`, `lib/seedBuild.ts`): create and
+  // fill the demo vault BEFORE the shell probes for one. The shell latches its
+  // boot decision on the first probe, so provision-after-mount would land the user
+  // on Welcome with a vault that already exists behind it. The flag is a build-time
+  // constant, so a release bundle drops this whole branch.
+  const [provisioned, setProvisioned] = useState(!seedBuild || showGallery);
+  useEffect(() => {
+    if (showGallery || !seedBuild) return;
+    let live = true;
+    void provisionTestVault().finally(() => {
+      if (live) setProvisioned(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [showGallery]);
+
   if (showGallery) return <Gallery />;
+  // Held, not blank: the same page colour, so a test build's extra second does not
+  // flash a white rectangle before the app draws.
+  if (!provisioned) return <div style={{ height, background: "var(--bg-1)" }} data-testid="seed-build.provisioning" />;
 
   return (
     <div

@@ -134,8 +134,17 @@ html.app-locked #root {
    which WKWebView otherwise fires on any long-pressed text. Per-element
    `user-select:none` on a row isn't enough; default the whole locked app to
    non-selectable + callout-off, and opt the editor + form inputs back in. (The
-   gallery leaves `#root` selectable via the rule above.) */
-html.app-locked #root {
+   gallery leaves `#root` selectable via the rule above.)
+
+   On `html` and `body`, NOT on `#root` (owner, 2026-12-04: a long-press in the
+   calendar "allahın bütün sayfasını select etti"). `#root` covers only the app
+   tree: anything that PORTALS — the lightbox, a toast host, the settings
+   overlays the shared packages render — lands on `document.body` as a SIBLING of
+   `#root`, inherited nothing from that rule, and selected as a web page. Setting
+   it on `html` closes the whole document, portals included, and the opt-in list
+   below is what re-opens the two surfaces that must stay selectable. */
+html.app-locked,
+html.app-locked body {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -275,4 +284,20 @@ textarea::placeholder {
   #myne-print img {
     max-width: 100% !important;
   }
+}
+
+/* =========================================================================
+   Calendar hour height (owner, 2026-12-04)
+
+   The phone's week/day axis used to be scaled with `zoom`, which enlarged the
+   hour labels and the type with the rows and fought WKWebView's own pinch-zoom.
+   The gesture now sets ONE length, `--m-calendar-hour`, and these two rules are
+   the only things that read it: the slot rows that draw the grid and the labels
+   that name them. Blocks are positioned in percentages of the column, so they
+   follow with no arithmetic. `--space-7` (48px) stays the floor when the
+   variable is absent, which is what the shared skin draws on a computer.
+   ========================================================================= */
+.m-calendar-axis .myne-calendar__hourlabel,
+.m-calendar-axis .myne-calendar__slot {
+  min-height: var(--m-calendar-hour, var(--space-7));
 }

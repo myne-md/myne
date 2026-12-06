@@ -7,12 +7,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Sheet, Banner, Spinner, Segmented, LIST_TOP } from "../../components";
+import { Sheet, SheetHeader, Banner, Spinner, Button, Icon, LIST_TOP, SHEET_ACTIONS, SHEET_BODY, SHEET_FIELD, SHEET_LEAD, SHEET_TITLE } from "../../components";
+import { ActionRow } from "./editor/sheets/ActionRow";
+import { RowIconAction } from "../../components/RowIconAction";
 import { catalogList, attachmentDelete, attachmentRename, attachmentSetFolders, attachmentUnusedList, attachmentCleanUnused, importFile, ATTACHMENT_ACCEPT, type CatalogEntry } from "../../lib/attachments";
 import { attachmentSrc } from "../../lib/attachmentRef";
 import { HAS_TAURI } from "../../lib/app-window";
 import { formatBytes } from "../../lib/util";
 import { usePrefs } from "../../lib/use-prefs";
+import { registerDeliberateFolders } from "../../lib/prefs";
+import { normalizeFolderPath } from "../../dialect/folderPath";
 import { TranscriptSheet } from "./TranscriptSheet";
 import { showAttachmentLightbox } from "@myne/editor/attachments/lightbox";
 import { renderPdfFirstPage } from "@myne/editor/attachments/pdf-render";
@@ -45,6 +49,7 @@ export function AttachmentsSheet({
   onInsert,
   onInsertText,
   onSavedNote,
+  folders: vaultFolders,
   variant = "sheet",
 }: {
   onClose: () => void;
@@ -61,6 +66,13 @@ export function AttachmentsSheet({
    *  can open it. Present in both entry contexts: saving a transcript is an
    *  action the Files tab offers too, where no note is open. */
   onSavedNote?: (noteId: string) => void;
+  /** The VAULT's folder paths (`EditorFlow`'s `moveFolderPaths`): the folders a
+   *  note can live in, which is the set desktop files a library attachment into
+   *  too. Before this the picker offered only folders the catalog already held a
+   *  file in, so a folder could not be created or even named from the phone: the
+   *  parity gap the owner hit on 2026-12-04 ("folder sistemi mobile hiç parity
+   *  yazılmamış"). */
+  folders?: readonly string[];
   /** `"sheet"` = floating modal (in-editor insert picker). `"page"` = full
    *  bottom-tab page (the top-level Files library). */
   variant?: "sheet" | "page";
@@ -76,16 +88,24 @@ export function AttachmentsSheet({
   const { prefs } = usePrefs();
   const [entries, setEntries] = useState<CatalogEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
   // The folder scope, `null` for every folder (myne-md/myne#1075). A SUBTREE:
   // a term folder holds week folders under it, and scoping to the term means
   // the term.
   const [scope, setScope] = useState<string | null>(null);
-  // The row whose folder picker is open, or null. The same shape `renaming`
-  // takes, so a row shows one inline editor at a time and nothing new has to be
-  // invented for a phone.
-  const [moving, setMoving] = useState<string | null>(null);
+  /** The folder-scope dropdown's sheet (see `scopeChips`). */
+  const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
+  // The row a sheet is open for, one at a time: rename, move, or the delete
+  // confirmation. These were INLINE row states until 2026-12-04 (a text field
+  // replacing the title, a `Segmented` folder strip inside the row), which the
+  // owner rejected: "inline action değil move ve rename bottom sheet olarak
+  // açılsın".
+  const [renameTarget, setRenameTarget] = useState<CatalogEntry | null>(null);
   const [renameText, setRenameText] = useState("");
+  const [moveTarget, setMoveTarget] = useState<CatalogEntry | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CatalogEntry | null>(null);
+  // The move sheet's "new folder" field, open on demand.
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderText, setNewFolderText] = useState("");
   // Clean-unused review: the unused entries being confirmed for erase, or null.
   const [cleanup, setCleanup] = useState<CatalogEntry[] | null>(null);
   const [cleaning, setCleaning] = useState(false);
@@ -176,20 +196,29 @@ export function AttachmentsSheet({
     }
   }
 
-  async function commitRename(id: string) {
+  function openRename(entry: CatalogEntry) {
+    setRenameTarget(entry);
+    setRenameText(entry.filename);
+  }
+
+  async function commitRename() {
+    const target = renameTarget;
+    if (target === null) return;
     const name = renameText.trim();
-    setRenaming(null);
-    if (name === "") return;
+    setRenameTarget(null);
+    if (name === "" || name === target.filename) return;
     try {
-      if (HAS_TAURI) await attachmentRename(id, name);
-      setEntries((es) => (es ?? []).map((e) => (e.id === id ? { ...e, filename: name } : e)));
+      if (HAS_TAURI) await attachmentRename(target.id, name);
+      setEntries((es) => (es ?? []).map((e) => (e.id === target.id ? { ...e, filename: name } : e)));
     } catch {
       setError(t("attachments.renameError"));
     }
   }
 
   async function moveTo(id: string, folder: string) {
-    setMoving(null);
+    setMoveTarget(null);
+    setNewFolderOpen(false);
+    setNewFolderText("");
     try {
       if (HAS_TAURI) await attachmentSetFolders([{ id, folder }]);
       setEntries((es) => (es ?? []).map((e) => (e.id === id ? { ...e, folder } : e)));
@@ -198,8 +227,36 @@ export function AttachmentsSheet({
     }
   }
 
-  /** Every folder the catalog already uses, sorted, so the picker names real ones. */
-  const folders = [...new Set((entries ?? []).map((e) => e.folder ?? "").filter((f) => f !== ""))].sort();
+  /** File the open row into a folder typed here, creating it when it is new.
+   *  A created folder is registered as a DELIBERATE vault folder, so it outlives
+   *  the file being moved out of it again and shows in the notes tree: an
+   *  attachment folder is a vault folder (`AttachmentsLibrary`'s `folderPaths`
+   *  read the same set on desktop). */
+  async function moveToNewFolder() {
+    const target = moveTarget;
+    if (target === null) return;
+    const path = normalizeFolderPath(newFolderText.trim());
+    if (path === null) {
+      setError(t("notes.folderManagement.illegalSegment"));
+      return;
+    }
+    if (HAS_TAURI) {
+      // Best effort by the classifier's own rule: the move below is the action,
+      // and a folder that fails to be remembered still holds the file.
+      await registerDeliberateFolders({ add: [path] }).catch(() => "failed");
+    }
+    await moveTo(target.id, path);
+  }
+
+  /** Every folder the move sheet offers: the vault's own folders, then any
+   *  folder the catalog holds a file in that the tree does not know (a folder a
+   *  computer assigned before the tree saw it). */
+  const folders = [
+    ...new Set([
+      ...(vaultFolders ?? []),
+      ...(entries ?? []).map((e) => e.folder ?? "").filter((f) => f !== ""),
+    ]),
+  ].sort((a, b) => a.localeCompare(b));
 
   const totalUnusedBytes = (cleanup ?? []).reduce((s, e) => s + e.size, 0);
 
@@ -277,25 +334,69 @@ export function AttachmentsSheet({
     </div>
   );
 
-  // The folder scope, as the segmented primitive. Only when the catalog actually
-  // holds folders: a library where every file sits at the root has nothing to
-  // scope by, and a control of one option would be chrome that never changes
-  // anything. The value is the folder path itself (`""` for every folder), so a
-  // scope and a move name the same thing.
+  // The folder scope: ONE row with the current scope on it, opening a sheet of
+  // folders.
+  //
+  // It was a `Segmented` carrying every folder as a segment (owner, 2026-12-05:
+  // "burda bi problem var"). With a real vault that is a horizontal strip of
+  // twelve chips whose labels wrap to two lines, whose heights then disagree, and
+  // which spends the top third of the list before a single file — exactly the
+  // shape the tag browser replaced with a dropdown (item 14). One control, one
+  // line, and the same vocabulary: the scope value is the folder PATH, which is
+  // also what a move sends.
+  const scopeLabelText = scope === null ? t("attachments.folderAll") : scope.replace(/\/$/, "");
   const scopeChips = !cleanup && folders.length > 0 && (
-    <div data-testid="files.folder-scope" style={{ flex: "none", paddingTop: "var(--space-2)" }}>
-      <Segmented
-        options={[t("attachments.folderAll"), ...folders.map((f) => f.replace(/\/$/, ""))]}
-        optionValues={["", ...folders]}
-        active={scope === null ? 0 : folders.indexOf(scope) + 1}
-        // The primitive reports the INDEX, and `optionValues` is what makes that
-        // index addressable in a test; the mapping back to a folder path stays
-        // here, where the scope lives.
-        onChange={(index) => setScope(index === 0 ? null : (folders[index - 1] ?? null))}
-        ariaLabel={t("attachments.folderAll")}
-        testIdPrefix="files.folder-scope"
-      />
-    </div>
+    <>
+      <div data-testid="files.folder-scope" style={{ flex: "none", paddingTop: "var(--space-2)", display: "flex" }}>
+        <Button
+          variant="secondary"
+          full={false}
+          data-testid="files.folder-scope-trigger"
+          aria-haspopup="dialog"
+          aria-expanded={scopeMenuOpen}
+          aria-label={t("attachments.folderScope")}
+          onClick={() => setScopeMenuOpen(true)}
+          style={{ minHeight: 34, height: 34, padding: "0 10px", gap: "var(--space-1)", fontSize: "var(--text-sm)", maxWidth: "100%" }}
+        >
+          <Icon name="folder" size={14} color="var(--fg-3)" />
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{scopeLabelText}</span>
+          <Icon name="chevron-down" size={14} color="var(--fg-3)" />
+        </Button>
+      </div>
+      {/* Mounted only while open: `Sheet` paints its scrim on mount, so an
+          always-rendered one would put a modal over the whole list (a browser
+          caught this; jsdom cannot, because nothing intercepts a pointer there). */}
+      {scopeMenuOpen && (
+      <Sheet onClose={() => setScopeMenuOpen(false)} padded>
+        <SheetHeader
+          title={t("attachments.folderScope")}
+          actionLabel={t("common.done")}
+          onAction={() => setScopeMenuOpen(false)}
+        />
+        <ActionRow
+          icon={scope === null ? "check" : "folder"}
+          label={t("attachments.folderAll")}
+          testId="files.folder-scope-all"
+          onClick={() => {
+            setScope(null);
+            setScopeMenuOpen(false);
+          }}
+        />
+        {folders.map((folder) => (
+          <ActionRow
+            key={folder}
+            icon={scope === folder ? "check" : "folder"}
+            label={folder.replace(/\/$/, "")}
+            testId={`files.folder-scope-${folder}`}
+            onClick={() => {
+              setScope(folder);
+              setScopeMenuOpen(false);
+            }}
+          />
+        ))}
+      </Sheet>
+      )}
+    </>
   );
 
   const listInner = (
@@ -397,59 +498,33 @@ export function AttachmentsSheet({
                 )}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                {renaming === e.id ? (
-                  <input
-                    // Named for its NAME, not its value (defect K22): the field
-                    // replaces the row's title, so "rename" is what a reader needs
-                    // announced, reusing the attachment rename key that already
-                    // exists for the row action.
-                    aria-label={t("editor.attachment.rename.title")}
-                    value={renameText}
-                    onChange={(ev) => setRenameText(ev.target.value)}
-                    onBlur={() => void commitRename(e.id)}
-                    onKeyDown={(ev) => ev.key === "Enter" && void commitRename(e.id)}
-                    autoFocus
-                    style={{ width: "100%", height: 34, border: "1px solid var(--line-2)", borderRadius: 6, background: "var(--bg-1)", padding: "0 10px", fontSize: 16, color: "var(--fg-1)", outline: "none", boxSizing: "border-box" }}
-                  />
-                ) : (
-                  <div
-                {...(tappable({ onActivate: rowActivate }) ?? {})}
-                data-testid="files.row-open"
-                data-attachment-id={e.id}
-                style={{ cursor: rowActivate ? "pointer" : "default" }}
-              >
-                    <div style={{ fontSize: 15, color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.filename}</div>
-                    <div style={{ fontSize: 12, color: "var(--fg-3)" }}>{formatBytes(e.size)}</div>
-                  </div>
-                )}
-              </div>
-              {moving === e.id && (
-                <div data-testid="files.row-folder" style={{ flexShrink: 0, maxWidth: "50%" }}>
-                  <Segmented
-                    options={[t("attachments.folderRoot"), ...folders.map((f) => f.replace(/\/$/, ""))]}
-                    optionValues={["", ...folders]}
-                    active={folders.indexOf(e.folder ?? "") + 1}
-                    onChange={(index) => void moveTo(e.id, index === 0 ? "" : (folders[index - 1] ?? ""))}
-                    ariaLabel={t("attachments.folderPickerAria", { name: e.filename })}
-                    testIdPrefix={`files.row-folder.${e.id}`}
-                  />
-                </div>
-              )}
-              {renaming !== e.id && moving !== e.id && (
                 <div
-                  data-testid={`files.row-actions.${e.id}`}
-                  style={{ display: "flex", gap: 2, flexShrink: 0 }}
+                  {...(tappable({ onActivate: rowActivate }) ?? {})}
+                  data-testid="files.row-open"
+                  data-attachment-id={e.id}
+                  style={{ cursor: rowActivate ? "pointer" : "default" }}
                 >
-                  {onInsert && <button onClick={() => onInsert(e.id, e.filename)} style={actionBtn("var(--accent)")}>{t("attachments.insert")}</button>}
-                  {/* A raw button, like the three beside it: the row's actions are
-                      ONE visual set rendered through `actionBtn`, and converting
-                      only the new one would make the row inconsistent. Converting
-                      all four to the primitive is its own change (myne-md/myne#1075). */}
-                  <button onClick={() => setMoving(e.id)} style={actionBtn("var(--fg-2)")}>{t("attachments.move")}</button>
-                  <button onClick={() => { setRenaming(e.id); setRenameText(e.filename); }} style={actionBtn("var(--fg-2)")}>{t("common.rename")}</button>
-                  <button onClick={() => void remove(e.id)} style={actionBtn("var(--danger)")}>{t("attachments.deleteDialog.delete")}</button>
+                  <div style={{ fontSize: "var(--m-text-secondary)", color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.filename}</div>
+                  <div style={{ fontSize: 12, color: "var(--fg-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {formatBytes(e.size)}
+                    {e.folder ? ` · ${e.folder.replace(/\/$/, "")}` : ""}
+                  </div>
                 </div>
-              )}
+              </div>
+              <div
+                data-testid={`files.row-actions.${e.id}`}
+                style={{ display: "flex", gap: 0, flexShrink: 0 }}
+              >
+                {onInsert && (
+                  <RowIconAction icon="file-plus" label={t("attachments.insert")} onClick={() => onInsert(e.id, e.filename)} />
+                )}
+                {/* Icons, not words (owner, 2026-12-04: "move rename delete yazı
+                    olarak değil ikon olarak olsun"), and each opens its own bottom
+                    sheet instead of editing the row in place. */}
+                <RowIconAction icon="folder" label={t("attachments.move")} onClick={() => setMoveTarget(e)} testId={`files.row-move.${e.id}`} />
+                <RowIconAction icon="edit" label={t("common.rename")} onClick={() => openRename(e)} testId={`files.row-rename.${e.id}`} />
+                <RowIconAction icon="trash" label={t("attachments.deleteDialog.delete")} onClick={() => setDeleteTarget(e)} danger testId={`files.row-delete.${e.id}`} />
+              </div>
             </div>
             </div>
             );
@@ -474,6 +549,139 @@ export function AttachmentsSheet({
     />
   );
 
+  // ── The row's three sheets: rename, move, delete-confirm ───────────────────
+  // Rendered from BOTH entry contexts (the Files page and the in-editor insert
+  // sheet), because the rows are the same rows.
+  const moveFolders = moveTarget === null ? [] : folders;
+  const rowSheets = (
+    <>
+      {renameTarget !== null && (
+        <Sheet onClose={() => setRenameTarget(null)}>
+          {() => (
+            <>
+              <div style={SHEET_TITLE}>{t("editor.attachment.rename.title")}</div>
+              <input
+                data-testid="files.rename-input"
+                aria-label={t("editor.attachment.rename.title")}
+                value={renameText}
+                onChange={(e) => setRenameText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void commitRename(); }}
+                autoFocus
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                style={SHEET_FIELD}
+              />
+              <div style={{ ...SHEET_ACTIONS, flexDirection: "row" }}>
+                <Button variant="primary" data-testid="files.rename-save" onClick={() => void commitRename()}>
+                  {t("common.rename")}
+                </Button>
+                <Button variant="secondary" onClick={() => setRenameTarget(null)}>
+                  {t("common.cancel")}
+                </Button>
+              </div>
+            </>
+          )}
+        </Sheet>
+      )}
+
+      {moveTarget !== null && (
+        <Sheet onClose={() => { setMoveTarget(null); setNewFolderOpen(false); setNewFolderText(""); }}>
+          {() => (
+            <>
+              <div style={SHEET_TITLE}>{t("attachments.move")}</div>
+              <div style={{ ...SHEET_BODY, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{moveTarget.filename}</div>
+              <div
+                data-testid="files.move-folders"
+                style={{ marginTop: 14, maxHeight: "44vh", overflowY: "auto", border: "1px solid var(--line-1)", borderRadius: "var(--radius-3)" }}
+              >
+                <FolderChoice
+                  label={t("attachments.folderRoot")}
+                  active={(moveTarget.folder ?? "") === ""}
+                  onClick={() => void moveTo(moveTarget.id, "")}
+                  testId="files.move-root"
+                />
+                {moveFolders.map((f) => (
+                  <FolderChoice
+                    key={f}
+                    label={f.replace(/\/$/, "")}
+                    active={moveTarget.folder === f}
+                    onClick={() => void moveTo(moveTarget.id, f)}
+                    testId={`files.move-folder.${f}`}
+                  />
+                ))}
+              </div>
+              {/* A folder that does not exist yet is created here, which is the
+                  half of the desktop library the phone was missing: naming a
+                  folder is how one comes into being, and the same name is what
+                  the notes tree shows. */}
+              {newFolderOpen ? (
+                <div style={{ marginTop: 10 }}>
+                  <input
+                    data-testid="files.new-folder-input"
+                    aria-label={t("common.newfolder")}
+                    value={newFolderText}
+                    onChange={(e) => setNewFolderText(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") void moveToNewFolder(); }}
+                    placeholder={t("common.newfolder")}
+                    autoFocus
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    style={{ ...SHEET_FIELD, marginTop: 0 }}
+                  />
+                  <div style={{ ...SHEET_ACTIONS, flexDirection: "row" }}>
+                    <Button variant="primary" data-testid="files.new-folder-save" onClick={() => void moveToNewFolder()}>
+                      {t("common.newfolder")}
+                    </Button>
+                    <Button variant="secondary" onClick={() => { setNewFolderOpen(false); setNewFolderText(""); }}>
+                      {t("common.cancel")}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  data-testid="files.new-folder"
+                  onClick={() => setNewFolderOpen(true)}
+                  style={{ marginTop: "var(--space-3)", display: "flex", alignItems: "center", gap: 10, width: "100%", height: 48, border: "none", background: "transparent", color: "var(--accent)", fontFamily: "var(--font-sans)", fontSize: "var(--m-text-secondary)", fontWeight: "var(--weight-semibold)", cursor: "pointer", padding: "0 4px" }}
+                >
+                  <Icon name="folder-plus" size={18} />
+                  {t("common.newfolder")}
+                </button>
+              )}
+            </>
+          )}
+        </Sheet>
+      )}
+
+      {deleteTarget !== null && (
+        <Sheet onClose={() => setDeleteTarget(null)}>
+          {(close) => (
+            <>
+              <div style={SHEET_TITLE}>{t("attachments.deleteDialog.title")}</div>
+              <div data-testid="files.delete-body" style={SHEET_LEAD}>
+                {deleteTarget.filename}
+              </div>
+              <div style={SHEET_BODY}>{t("attachments.deleteDialog.confirmPrompt")}</div>
+              <div style={SHEET_ACTIONS}>
+                <Button
+                  variant="danger"
+                  data-testid="files.delete-confirm"
+                  onClick={() => { const id = deleteTarget.id; setDeleteTarget(null); void remove(id); }}
+                >
+                  {t("attachments.deleteDialog.delete")}
+                </Button>
+                <Button variant="secondary" data-testid="files.delete-cancel" onClick={close}>
+                  {t("common.cancel")}
+                </Button>
+              </div>
+            </>
+          )}
+        </Sheet>
+      )}
+    </>
+  );
+
   if (variant === "page") {
     return (
       <>
@@ -492,6 +700,7 @@ export function AttachmentsSheet({
         </div>
         <div style={{ overflowY: "auto", flex: 1, minHeight: 0, padding: "12px 20px 0" }}>{listInner}</div>
         {transcriptSheet}
+        {rowSheets}
       </>
     );
   }
@@ -510,6 +719,7 @@ export function AttachmentsSheet({
       <div style={{ marginTop: 12, overflowY: "auto", flex: 1, minHeight: 0 }}>{listInner}</div>
     </Sheet>
     {transcriptSheet}
+    {rowSheets}
     </>
   );
 }
@@ -700,6 +910,51 @@ const ghostBtnStyle: React.CSSProperties = {
   fontFamily: "var(--font-sans)", fontSize: 14, fontWeight: 600, cursor: "pointer",
 };
 
-function actionBtn(color: string): React.CSSProperties {
-  return { border: "none", background: "transparent", color, fontSize: 13, fontWeight: 600, cursor: "pointer", padding: "6px 7px" };
+/** One row action: a glyph button (no label), 34px square inside a 44px touch
+ *  target, so four of them still fit beside a filename on a 390pt phone. The
+ *  label is the accessible name only. */
+
+/** One folder in the move sheet's list: name + the tick on the row's current
+ *  folder. A row rather than a `Segmented`, because the list is as long as the
+ *  vault's folder tree and a horizontal strip of chips cuts it off. */
+function FolderChoice({
+  label,
+  active,
+  onClick,
+  testId,
+}: {
+  label: string;
+  active: boolean;
+  onClick: () => void;
+  testId?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={testId}
+      aria-pressed={active}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        width: "100%",
+        minHeight: 48,
+        border: "none",
+        borderTop: "1px solid var(--line-1)",
+        background: active ? "var(--accent-soft)" : "transparent",
+        color: active ? "var(--accent)" : "var(--fg-1)",
+        fontFamily: "var(--font-sans)",
+        fontSize: "var(--m-text-secondary)",
+        fontWeight: active ? 600 : 400,
+        cursor: "pointer",
+        padding: "0 14px",
+        textAlign: "start",
+      }}
+    >
+      <Icon name="folder" size={16} />
+      <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+      {active && <Icon name="check" size={16} />}
+    </button>
+  );
 }

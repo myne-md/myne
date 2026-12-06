@@ -19,6 +19,7 @@ import en from "@myne/locales-en";
 
 const catalogList = vi.hoisted(() => vi.fn());
 const setFolders = vi.hoisted(() => vi.fn());
+const deleteAttachment = vi.hoisted(() => vi.fn());
 
 vi.mock("react-i18next", async (importOriginal) => {
   const real = await importOriginal<typeof import("react-i18next")>();
@@ -30,7 +31,7 @@ vi.mock("react-i18next", async (importOriginal) => {
 vi.mock("../src/lib/attachments", () => ({
   catalogList,
   attachmentSetFolders: setFolders,
-  attachmentDelete: vi.fn(),
+  attachmentDelete: deleteAttachment,
   attachmentRename: vi.fn(),
   attachmentUnusedList: vi.fn(),
   attachmentCleanUnused: vi.fn(),
@@ -42,6 +43,10 @@ vi.mock("../src/lib/attachmentRef", () => ({
 }));
 vi.mock("../src/lib/app-window", () => ({ HAS_TAURI: true }));
 vi.mock("../src/lib/use-prefs", () => ({ usePrefs: () => ({ prefs: {} }) }));
+vi.mock("../src/lib/prefs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/prefs")>()),
+  registerDeliberateFolders: vi.fn().mockResolvedValue("ok"),
+}));
 
 import { AttachmentsSheet } from "../src/app/flows/AttachmentsSheet";
 
@@ -63,28 +68,44 @@ afterEach(() => {
 });
 
 describe("the files library's folder scope", () => {
-  it("offers All plus every folder the catalog uses", async () => {
+  it("offers All plus every folder the catalog uses, behind one trigger", async () => {
+    // Owner, 2026-12-05: the segmented strip of folder chips read as "bi problem" —
+    // a dozen chips whose labels wrap to two lines. The scope is a DROPDOWN now
+    // (the tag browser's pattern), so the folders live in a sheet, not on the row.
     catalogList.mockResolvedValue(ROWS);
     renderSheet();
     const scope = await screen.findByTestId("files.folder-scope");
-    await waitFor(() => expect(scope.textContent).toContain("attachments.folderAll"));
-    expect(scope.textContent).toContain("Ders Notları");
-    expect(scope.textContent).toContain("Ders Notları/Hafta 2");
-    // Every folder is a segment addressed by its own path, which is what a move
-    // sends too: one vocabulary for a scope and a destination.
+    // One line: the trigger names the current scope.
+    await waitFor(() =>
+      expect(screen.getByTestId("files.folder-scope-trigger").textContent).toContain(
+        "attachments.folderAll",
+      ),
+    );
+    expect(scope.textContent).not.toContain("Ders Notları");
+
+    fireEvent.click(screen.getByTestId("files.folder-scope-trigger"));
+    const all = await screen.findByTestId("files.folder-scope-all");
+    expect(all.textContent).toContain("attachments.folderAll");
+    expect(screen.getByTestId("files.folder-scope-Ders Notları/").textContent).toContain("Ders Notları");
+    expect(
+      screen.getByTestId("files.folder-scope-Ders Notları/Hafta 2/").textContent,
+    ).toContain("Hafta 2");
     // The root is not a folder a person picks; it is the absence of one.
-    expect(scope.textContent).not.toContain("No folder");
+    expect(screen.queryByTestId("files.folder-scope-No folder")).toBeNull();
   });
 
   it("narrows to the subtree, not to one directory", async () => {
     catalogList.mockResolvedValue(ROWS);
     renderSheet();
-    const scope = await screen.findByTestId("files.folder-scope");
-    await waitFor(() => expect(scope.textContent).toContain("Ders Notları"));
+    await screen.findByTestId("files.folder-scope");
+    await waitFor(() =>
+      expect(screen.getByTestId("files.folder-scope-trigger")).toBeTruthy(),
+    );
 
-    // The scope is the segmented primitive, whose segments are addressed by
-    // value rather than by their translated label.
-    fireEvent.click(screen.getByTestId("files.folder-scope-Ders Notları/"));
+    // The scope opens as a sheet, and a row is addressed by the folder PATH it
+    // stores — the same value a move sends.
+    fireEvent.click(screen.getByTestId("files.folder-scope-trigger"));
+    fireEvent.click(await screen.findByTestId("files.folder-scope-Ders Notları/"));
 
     // Both the folder's own file and the one in its subfolder survive: a term
     // folder holds week folders, and scoping to the term means the term.
@@ -95,25 +116,39 @@ describe("the files library's folder scope", () => {
     });
   });
 
-  it("sends one batch assignment when a row picks a folder", async () => {
+  it("sends one batch assignment when a row picks a folder in the move sheet", async () => {
     catalogList.mockResolvedValue(ROWS);
     renderSheet();
     await screen.findByText("hafta-1.pdf");
 
-    // The row's own Move control opens the picker; the picker is what sends.
-    // The row is addressed by its own id, not by position: an index into the
-    // rendered order is a test that breaks the day the order changes, and it was
-    // already pointing at the wrong row.
+    // The row's Move control is an ICON button that opens a bottom sheet; the
+    // sheet's folder list is what sends. The row is addressed by its own id, not
+    // by position: an index into the rendered order breaks the day the order
+    // changes.
     const actions = await screen.findByTestId(`files.row-actions.${id("c")}`);
-    fireEvent.click(within(actions).getByText("attachments.move"));
-    // The picker is a segmented control too, and the row it belongs to is the one
-    // named in its testid.
-    const picker = await screen.findByTestId("files.row-folder");
-    fireEvent.click(within(picker).getByTestId(`files.row-folder.${id("c")}-Ders Notları/`));
+    fireEvent.click(within(actions).getByLabelText("attachments.move"));
+    const list = await screen.findByTestId("files.move-folders");
+    fireEvent.click(within(list).getByTestId("files.move-folder.Ders Notları/"));
 
     await waitFor(() =>
       expect(setFolders).toHaveBeenCalledWith([{ id: id("c"), folder: "Ders Notları/" }]),
     );
+  });
+
+  it("asks before deleting a file", async () => {
+    catalogList.mockResolvedValue([ROWS[2]]);
+    renderSheet();
+    await screen.findByText("root.png");
+
+    const actions = await screen.findByTestId(`files.row-actions.${id("c")}`);
+    fireEvent.click(within(actions).getByLabelText("attachments.deleteDialog.delete"));
+    // The confirm sheet is up and NOTHING has been deleted yet: a tap on the row
+    // used to erase the file outright.
+    await screen.findByTestId("files.delete-confirm");
+    expect(deleteAttachment).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("files.delete-confirm"));
+    await waitFor(() => expect(deleteAttachment).toHaveBeenCalledWith(id("c")));
   });
 
   it("draws no scope row when every file is at the root", async () => {
@@ -130,8 +165,10 @@ describe("the copy this surface uses", () => {
       "attachments.move",
       "attachments.folderAll",
       "attachments.folderRoot",
-      "attachments.folderPickerAria",
       "attachments.folderMoveFailed",
+      "attachments.deleteDialog.title",
+      "attachments.deleteDialog.confirmPrompt",
+      "attachments.deleteDialog.delete",
     ];
     for (const key of keys) {
       const value = key.split(".").reduce<unknown>((acc, part) => {
