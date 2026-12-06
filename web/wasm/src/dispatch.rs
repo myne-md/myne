@@ -1491,11 +1491,15 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
         // index carries no `att:` documents because the `MYE1` producer that
         // builds them does not exist on `wasm32`.
         "plugin:notes|note_search" => {
-            use myne_core::plugins::notes::search_sync_core::note_search_core;
+            use myne_core::plugins::notes::search_sync_core::{
+                note_search_core, note_search_pass_core, SearchPass,
+            };
             #[derive(serde::Deserialize)]
             #[serde(rename_all = "camelCase")]
             struct Args {
                 query: String,
+                #[serde(default)]
+                pass: Option<String>,
             }
             let a: Args = match serde_json::from_value(args) {
                 Ok(a) => a,
@@ -1506,8 +1510,17 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
                     }
                 }
             };
-            let hits =
-                note_search_core(crate::session::state(), crate::session::search(), &a.query).await;
+            let state = crate::session::state();
+            let search = crate::session::search();
+            let hits = match a.pass.as_deref() {
+                Some("exact") => {
+                    note_search_pass_core(state, search, &a.query, SearchPass::Exact).await
+                }
+                Some("folded") => {
+                    note_search_pass_core(state, search, &a.query, SearchPass::Folded).await
+                }
+                _ => note_search_core(state, search, &a.query).await,
+            };
             Outcome::ok(&hits)
         }
 
