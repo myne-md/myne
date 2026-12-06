@@ -655,6 +655,39 @@ impl super::intent::McpNoteWriter for VaultNoteWriter<'_> {
     /// deliberate collapse is `FieldChanged` onto [`McpToolError::NoteChanged`]:
     /// same next action (read the note again), and the surface already has that
     /// word for it.
+    async fn check_set_field(
+        &self,
+        note: &str,
+        view: &str,
+        field: &str,
+    ) -> Result<(), McpToolError> {
+        // The same note command's own authorisation, not a copy of it: the door asks
+        // before it takes the restore point, and `set_field` below asks again inside
+        // the write. A refusal is mapped by the same function, so the caller cannot
+        // tell which of the two answered.
+        match crate::plugins::notes::commands::note_set_field_check_from_host(
+            self.host,
+            self.state,
+            note.to_string(),
+            view.to_string(),
+            field.to_string(),
+            self.io,
+            self.registry,
+        )
+        .await
+        {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                tracing::info!(
+                    target: "myne_core::mcp",
+                    event = "mcp_set_field_precheck_refused",
+                    error_kind = crate::plugins::notes::error::note_set_field_error_kind(&error)
+                );
+                Err(set_field_refusal(error, note, view, field))
+            }
+        }
+    }
+
     async fn set_field(
         &self,
         note: &str,
