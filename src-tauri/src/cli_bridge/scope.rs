@@ -729,6 +729,49 @@ mod tests {
         });
     }
 
+    #[test]
+    fn search_in_scope_retries_folded_when_every_exact_hit_is_excluded() {
+        rt().block_on(async {
+            let (_tmp, host, state, vault_root) = make_temp_vault_with_unlocked_state(0x7a).await;
+            let hidden_id =
+                create_note(&vault_root, &state, Some("Private/"), "sirket report inside").await;
+            let visible_id = create_note(
+                &vault_root,
+                &state,
+                Some("Work/"),
+                "şirketin yıllık geliri",
+            )
+            .await;
+
+            set_cli_excluded_folders_from_host(
+                &host,
+                &state,
+                &noop_hooks(),
+                myne_core::plugins::prefs::set_mutation::SetMutation::adding_all(vec![
+                    "Private/".to_string()
+                ]),
+                &myne_core::vault_io::StdVaultIo,
+            )
+            .await
+            .expect("set exclusions must succeed");
+
+            let search = SearchIndexState::default();
+            search.upsert(&hidden_id, "Hidden Title", "sirket report inside");
+            search.upsert(&visible_id, "Visible Title", "şirketin yıllık geliri");
+
+            let hits = search_in_scope(
+                &host,
+                &state,
+                &myne_core::vault_io::StdVaultIo,
+                &search,
+                "sirket",
+            )
+            .await
+            .expect("search must succeed");
+            assert_eq!(hits, vec![(visible_id, "Visible Title".to_string())]);
+        });
+    }
+
     /// The single defect this feature is most exposed on (task 7's own
     /// text): a count is an oracle. Two queries that differ ONLY in whether
     /// they hit an excluded note must be observably identical — not just
