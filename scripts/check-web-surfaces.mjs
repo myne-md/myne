@@ -468,6 +468,10 @@ const V = {
   "src/lib/datetimeFormat.ts": ["ported", "Re-export shim into @myne/editor; pure formatting, no host call."],
   "src/lib/useDateTimeDisplay.ts": ["ported", "Re-export shim into @myne/editor; reads the ambient display store."],
   "src/lib/prefs.ts": ["ported", "Prefs IPC; the plugin is dispatched."],
+  "src/lib/mouseHistoryButton.ts": [
+    "ported",
+    "One mapping from a mouse button number to a direction, and the window listener in `Editor.tsx` that reads it. No host call and no host object: a browser reports the same `button` 3 and 4 for a mouse's side buttons, and the history it drives is the workspace's own, so the web client gets the same back and forward the desktop does over the history it already keeps per pane.",
+  ],
   "src/lib/promptForText.ts": ["ported", "In-app modal prompt, not a host dialog."],
   "src/lib/reminderLifecycle.ts": [
     "ported",
