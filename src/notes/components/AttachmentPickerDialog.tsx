@@ -45,6 +45,17 @@ export interface AttachmentPickerDialogProps {
   /** Where the rows come from. Defaults to the vault's attachment library; a
    *  test or a story supplies its own so neither needs a vault to render. */
   load?: () => Promise<CatalogEntry[]>;
+  /**
+   * A file that is not in the library: the OS picker, over the composer's own
+   * hidden `<input type=file>`.
+   *
+   * **Why it lives HERE** (owner, 2026-12-05: the composer had two attach icons,
+   * "birleştir ve tek + işareti olsun"). The library and the device are two
+   * SOURCES for one decision — which documents this run carries — so the second
+   * source belongs inside the surface that already asks the question, not beside
+   * it as a second button competing with the +.
+   */
+  onPickFromDevice?: () => void;
 }
 
 export function AttachmentPickerDialog({
@@ -54,6 +65,7 @@ export function AttachmentPickerDialog({
   selectedIds = [],
   reservedSlots = 0,
   load = catalogList,
+  onPickFromDevice,
 }: AttachmentPickerDialogProps) {
   const { t } = useTranslation();
   const [rows, setRows] = useState<CatalogEntry[] | null>(null);
@@ -234,6 +246,15 @@ export function AttachmentPickerDialog({
           padding: "0 var(--space-5) var(--space-5)",
         }}
       >
+        {onPickFromDevice !== undefined ? (
+          <Button
+            variant="secondary"
+            data-testid="ai.attachment-picker-device"
+            onClick={onPickFromDevice}
+          >
+            {t("agent.attachments.fromDevice")}
+          </Button>
+        ) : null}
         <Button variant="ghost" data-testid="ai.attachment-picker-cancel" onClick={onClose}>
           {t("common.cancel")}
         </Button>

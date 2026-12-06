@@ -26,7 +26,7 @@
 // vault (the scope paragraph); writing is a named list and every write keeps a
 // restore point (the same paragraph).
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { formatRelativeTime } from "../../notes/components/relativeTime";
 import {
@@ -463,6 +463,21 @@ export function McpSection({
   }, [flow]);
 
   const pending = view?.writeRequests ?? [];
+  /** The dialog's open state, and the one request it shows. Opening is the user's
+   *  action (or the fact that a request ARRIVED): a dialog that re-opened itself on
+   *  every render would fight the close button. */
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const pendingHead = pending[0] ?? null;
+  // Arrival opens it once: a new pending set (a different first request) re-opens
+  // the dialog the user closed, which is the difference between "not now" and
+  // "never tell me again".
+  const pendingKey = pendingHead === null ? "" : `${pendingHead.connection}\u0000${pendingHead.folder}\u0000${pendingHead.kind}`;
+  const lastPendingKey = useRef<string>("");
+  useEffect(() => {
+    if (pendingKey === "" || pendingKey === lastPendingKey.current) return;
+    lastPendingKey.current = pendingKey;
+    setRequestsOpen(true);
+  }, [pendingKey]);
   // Read wherever a folder is NAMED: the picker, and the rows that restate a grant.
   const folderLabels = useFolderLabels(flow !== null || pending.length > 0);
 
@@ -663,6 +678,17 @@ export function McpSection({
         </div>
       )}
 
+      {/* **A request that is waiting is a DIALOG, not a block in the panel**
+          (owner, 2026-12-05: "o yukarıda çıkması yerine dialog olarak çıksa daha
+          iyi olur"). Two reasons, and the second is the one that decided it: the
+          request is a permission decision that blocks someone else's tool, so it
+          has to arrive rather than sit below a description the user may be
+          reading; and the panel restated the whole grant card under it, so the
+          answer and the context it needed were on separate scroll positions.
+
+          What replaces it here is the DOORWAY: one row that says how many are
+          waiting and reopens the dialog. A closed dialog must not hide a pending
+          permission outright — that is how a request waits forever. */}
       {enabled && !failed && flow === null && pending.length > 0 && (
         <div
           style={BLOCK_STYLE}
@@ -672,51 +698,92 @@ export function McpSection({
           <p style={LABEL_STYLE} data-testid="settings.mcp-requests-title">
             {t("settings.ai.externalAccess.requestsTitle", { count: pending.length })}
           </p>
-          {pending.map((request) => (
-            <div
-              key={`${request.connection}\u0000${request.folder}\u0000${request.kind}`}
-              style={REQUEST_STYLE}
-              data-testid="settings.mcp-request"
-              data-kind={request.kind}
+          <div style={ACTIONS_STYLE}>
+            <Button
+              variant="primary"
+              onClick={() => setRequestsOpen(true)}
+              data-testid="settings.mcp-requests-open"
             >
-              <p style={REQUEST_LINE_STYLE}>
-                {request.kind === "read"
-                  ? t("settings.ai.externalAccess.requestLineRead", {
-                      connection: request.connection,
-                      folder: folderLabel(request.folder, t, folderLabels),
-                    })
-                  : request.summary.length > 0
-                    ? t("settings.ai.externalAccess.requestLineWriteTyped", {
-                        connection: request.connection,
-                        folder: folderLabel(request.folder, t, folderLabels),
-                        summary: request.summary,
-                      })
-                    : t("settings.ai.externalAccess.requestLineWrite", {
-                        connection: request.connection,
-                        folder: folderLabel(request.folder, t, folderLabels),
-                      })}
-              </p>
-              <div style={ACTIONS_STYLE}>
-                <Button
-                  variant="primary"
-                  disabled={busy}
-                  onClick={() => void decide(request, true)}
-                  data-testid="settings.mcp-request-accept"
-                >
-                  {t("settings.ai.externalAccess.requestAccept")}
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => void decide(request, false)}
-                  data-testid="settings.mcp-request-dismiss"
-                >
-                  {t("settings.ai.externalAccess.requestDismiss")}
-                </Button>
-              </div>
-            </div>
-          ))}
+              {t("settings.ai.externalAccess.requestsReview")}
+            </Button>
+          </div>
         </div>
+      )}
+
+      {enabled && !failed && flow === null && pending.length > 0 && (
+        <ModalShell
+          open={requestsOpen}
+          title={t("settings.ai.externalAccess.requestsTitle", { count: pending.length })}
+          onClose={() => setRequestsOpen(false)}
+          labelId="settings-mcp-requests-title"
+          width={520}
+          testId="settings.mcp-requests-dialog"
+          closeLabel={t("common.close")}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "var(--space-3)",
+              maxHeight: "60vh",
+              overflowY: "auto",
+              padding: "0 var(--space-1) var(--space-1)",
+            }}
+          >
+            {/* **One at a time, newest first.** A queue of cards asks the user to
+                answer three things in one breath and shows the second one under a
+                scroll edge; a single request with a counter answers the one that is
+                actually blocking a tool. */}
+            {pendingHead !== null && (
+              <div
+                style={REQUEST_STYLE}
+                data-testid="settings.mcp-request"
+                data-kind={pendingHead.kind}
+              >
+                <p style={REQUEST_LINE_STYLE}>
+                  {pendingHead.kind === "read"
+                    ? t("settings.ai.externalAccess.requestLineRead", {
+                        connection: pendingHead.connection,
+                        folder: folderLabel(pendingHead.folder, t, folderLabels),
+                      })
+                    : pendingHead.summary.length > 0
+                      ? t("settings.ai.externalAccess.requestLineWriteTyped", {
+                          connection: pendingHead.connection,
+                          folder: folderLabel(pendingHead.folder, t, folderLabels),
+                          summary: pendingHead.summary,
+                        })
+                      : t("settings.ai.externalAccess.requestLineWrite", {
+                          connection: pendingHead.connection,
+                          folder: folderLabel(pendingHead.folder, t, folderLabels),
+                        })}
+                </p>
+                <div style={ACTIONS_STYLE}>
+                  <Button
+                    variant="primary"
+                    disabled={busy}
+                    onClick={() => void decide(pendingHead, true)}
+                    data-testid="settings.mcp-request-accept"
+                  >
+                    {t("settings.ai.externalAccess.requestAccept")}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void decide(pendingHead, false)}
+                    data-testid="settings.mcp-request-dismiss"
+                  >
+                    {t("settings.ai.externalAccess.requestDismiss")}
+                  </Button>
+                </div>
+              </div>
+            )}
+            {pending.length > 1 && (
+              <p style={HELPER_STYLE} data-testid="settings.mcp-requests-queue">
+                {t("settings.ai.externalAccess.requestsQueue", { count: pending.length - 1 })}
+              </p>
+            )}
+          </div>
+        </ModalShell>
       )}
 
       {enabled && !failed && flow === null && view !== null && view.connections.length === 0 && (

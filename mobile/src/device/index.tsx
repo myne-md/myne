@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Platform } from "../formfactor/PlatformContext";
+import { SheetScope } from "../components/misc";
 import { IOSFrame } from "./IOSFrame";
 import { AndroidFrame } from "./AndroidFrame";
 import { IPadFrame } from "./IPadFrame";
@@ -28,23 +29,26 @@ export function DeviceFrame({
   keyboard?: boolean;
   orientation?: "portrait" | "landscape";
 }) {
+  // A simulated phone is its own screen: a sheet mounted inside it anchors to
+  // the frame, not to the browser window (the design gallery's mocks).
+  const framed = <SheetScope.Provider value={false}>{children}</SheetScope.Provider>;
   if (platform === "android") {
     return (
       <AndroidFrame dark={dark} keyboard={keyboard}>
-        {children}
+        {framed}
       </AndroidFrame>
     );
   }
   if (platform === "ipad") {
     return (
       <IPadFrame dark={dark} orientation={orientation}>
-        {children}
+        {framed}
       </IPadFrame>
     );
   }
   return (
     <IOSFrame dark={dark} keyboard={keyboard}>
-      {children}
+      {framed}
     </IOSFrame>
   );
 }

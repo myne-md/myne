@@ -11,9 +11,11 @@
 import { noteCreate, noteUpdate, noteList, noteRead } from "./notes";
 import { frontmatterTitle } from "./note-organize";
 import { resolveExampleNotes } from "./exampleVault";
-import { mutateDeliberateFolders, setFavorites, upsertSavedView, setViewOrder, type SavedView } from "./prefs";
+import { mutateDeliberateFolders, setFavorites, setItemColors, upsertSavedView, setViewOrder, type SavedView } from "./prefs";
 import { normalizeFolderPath } from "../dialect/folderPath";
-import { attachmentImport } from "./attachments";
+import { attachmentImport, attachmentSetFolders } from "./attachments";
+import { createEventNote } from "./eventWrite";
+import { parseCivilDate } from "@myne/dialect-civil-date";
 import { emitAttachmentEmbed } from "./attachmentRef";
 
 // ── plaintext builders ───────────────────────────────────────────────────────
@@ -134,6 +136,21 @@ export async function seedTestData(): Promise<void> {
     filename: "spec.pdf",
     bytes: Array.from(new TextEncoder().encode(SAMPLE_PDF)),
   });
+  // Attachment FOLDERS (owner, 2026-12-04: "folder olayının da görünür olduğundan
+  // emin ol"). A folder exists for an attachment only because a file is filed in
+  // it, so the Files screen can show its scope chips only if something is already
+  // there — and the tree only keeps the empty ones alive through
+  // `deliberate_folders`, which the bulk registration at the end of this function
+  // writes. Two folders, one nested, so scoping and moving have a hierarchy to
+  // walk instead of a single flat name.
+  await attachmentSetFolders([
+    { id: sunset.id, folder: "Study/Images/" },
+    { id: diagram.id, folder: "Study/Images/" },
+    { id: pdf.id, folder: "Study/Handouts/Week 1/" },
+  ]);
+  seededFolders.add("Study/Images/");
+  seededFolders.add("Study/Handouts/");
+  seededFolders.add("Study/Handouts/Week 1/");
 
   // 2) Notes — created in dependency-free order; ids captured for favourites +
   //    version history. Wikilinks reference note TITLES (resolved by the vault).
@@ -420,6 +437,56 @@ export async function seedTestData(): Promise<void> {
   // 4) Favourites.
   await setFavorites([id.welcome, id.roadmap, id.book]);
 
+  // 4b) Colour LABELS on a few rows (owner, 2026-12-04: the phone drew a dot
+  // where a computer washes the whole row, and there was nothing in the vault to
+  // see it on). One note and one folder, so both row kinds carry a label.
+  await setItemColors({
+    [id.roadmap]: "clay",
+    [id.grocery]: "moss",
+    [id.book]: "plum",
+  });
+
+  // 4c) Calendar EVENTS (owner, 2026-12-04). An event is a note, so these go
+  // through the same composer path the ＋ uses — `createEventNote` writes
+  // `kind: event` + the dialect's instants — and the calendar's own read then
+  // finds them like any other. Spread over this week and next, one recurring and
+  // one all-day, so the month, week and day views each have something to draw.
+  const dayAt = (offset: number): string => {
+    const d = new Date(now + offset * D);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const instant = (offset: number, time: string) => {
+    const date = parseCivilDate(dayAt(offset));
+    if (date === null) throw new Error("seed: unreadable day");
+    return { date, time };
+  };
+  await createEventNote({
+    title: "Weekly review",
+    start: instant(1, "09:00"),
+    end: instant(1, "09:30"),
+    repeat: "every week",
+    remind: "10m",
+    calendar: "Work",
+  });
+  await createEventNote({
+    title: "Dentist",
+    start: instant(3, "14:15"),
+    end: instant(3, "15:00"),
+    remind: "1h",
+    calendar: "Personal",
+  });
+  const tripDay = parseCivilDate(dayAt(10));
+  if (tripDay !== null) {
+    await createEventNote({
+      title: "Trip to Istanbul",
+      // An all-day event is the ABSENCE of a time half, which is how the
+      // dialect spells it — not a midnight instant.
+      start: { date: tripDay, time: null },
+      end: null,
+      calendar: "Personal",
+    });
+  }
+
   // 5) Templates.
   // Templates are root notes; same bulk reasoning as `add` above.
   await noteCreate(templateText("Meeting notes", "# {{title}}\n\n**Date:** {{date}}\n**Attendees:** \n\n## Agenda\n- \n\n## Notes\n\n## Action items\n- [ ] "), null);
@@ -441,10 +508,11 @@ export async function seedTestData(): Promise<void> {
   await setViewOrder(views.map((v) => v.id));
 }
 
-/** Seed ONLY in dev, and ONLY when the vault is empty (never clobber real data).
- *  Call it right before the first list load. */
+/** Seed ONLY in dev (or in a `VITE_SEED_TEST_DATA=1` test build, see
+ *  `lib/seedBuild.ts`), and ONLY when the vault is empty (never clobber real
+ *  data). Call it right before the first list load. */
 export async function maybeSeedTestData(): Promise<void> {
-  if (!import.meta.env.DEV) return;
+  if (!import.meta.env.DEV && import.meta.env.VITE_SEED_TEST_DATA !== "1") return;
   try {
     const existing = await noteList();
     // A vault created through the real flow carries ONLY the first-run example

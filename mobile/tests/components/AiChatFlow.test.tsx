@@ -64,10 +64,15 @@ vi.mock("../../src/lib/chats", () => ({
 }));
 
 // The scope strip reads the provider to decide whether it may say the notes
-// leave the device. Stubbed so this file's subject stays the cost disclosure;
-// the strip's own claims are asserted in `AiScopeSheet.test.tsx`.
+// leave the device, and the composer reads the MODEL because a provider with no
+// model cannot send at all. Both are stubbed through one mutable holder so a
+// spec can set the pair it needs (a fixed object would make "no model chosen"
+// unreachable, which is the state the owner hit).
+const { prefsStub } = vi.hoisted(() => ({
+  prefsStub: { current: { ai_provider: "openrouter", ai_provider_model: "openai/gpt-5" } as Record<string, unknown> },
+}));
 vi.mock("../../src/lib/use-prefs", () => ({
-  usePrefs: () => ({ prefs: { ai_provider: "openrouter" } }),
+  usePrefs: () => ({ prefs: prefsStub.current }),
 }));
 
 const { AiChatFlow } = await import("../../src/app/flows/AiChatFlow");
@@ -89,6 +94,7 @@ function finished(summary: string, cost: Partial<RunProgress> = {}) {
 }
 
 beforeEach(() => {
+  prefsStub.current = { ai_provider: "openrouter", ai_provider_model: "openai/gpt-5" };
   resetAgentRunMock();
   // The store is MODULE SCOPE and outlives every unmount, which is the property
   // that makes the lock teardown necessary rather than optional. Here it means
@@ -132,6 +138,37 @@ describe("AiChatFlow", () => {
     expect(screen.getByTestId("ai.composer-input")).toBeTruthy();
     expect(screen.queryByTestId("ai.composer-mode")).toBeNull();
     expect(screen.queryByTestId("ai.composer-ask")).toBeNull();
+  });
+
+  it("offers ONE attach control, a + on the send side", async () => {
+    // Owner, 2026-12-05: the mobile bar had an `image-plus` at the far left and
+    // the desktop composer carried two icons for one decision. One control, on the
+    // side where the composer's own actions live.
+    mount();
+    await waitFor(() => expect(screen.getByTestId("ai.composer-attach")).toBeTruthy());
+    expect(screen.getAllByTestId("ai.composer-attach")).toHaveLength(1);
+    expect(screen.queryByTestId("ai.composer-device")).toBeNull();
+  });
+
+  it("keeps the scope disclosure on one line until it is asked for", async () => {
+    // Owner, 2026-12-05: three stacked sentences above the composer were "çok
+    // gereksiz bir yer kaybı". The one line still names the counts and the
+    // destination; the exact sentences the disclosure is written in are one tap
+    // away, and the egress wording is never reworded — only folded.
+    mount();
+    await waitFor(() => expect(screen.getByTestId("ai.scope-compact")).toBeTruthy());
+    expect(screen.queryByTestId("ai.scope-egress")).toBeNull();
+    expect(screen.getByTestId("ai.scope-compact").textContent).toContain("off-device to");
+    // The third-party fact is IN the compact line, not only behind the tap: the
+    // condensed form still says the provider is not Myne.
+    expect(screen.getByTestId("ai.scope-compact").textContent).toContain("Myne does not run");
+
+    fireEvent.click(screen.getByTestId("ai.scope-expand"));
+    await waitFor(() => expect(screen.getByTestId("ai.scope-egress")).toBeTruthy());
+    expect(screen.getByTestId("ai.scope-egress").textContent).toContain("They leave this device.");
+
+    fireEvent.click(screen.getByTestId("ai.scope-collapse"));
+    await waitFor(() => expect(screen.queryByTestId("ai.scope-egress")).toBeNull());
   });
 
   it("answers a question from the run's summary, without proposing an edit", async () => {
@@ -469,6 +506,24 @@ describe("AiChatFlow: the capability gate", () => {
     fireEvent.click(screen.getByTestId("ai.composer-send"));
 
     await waitFor(() => expect(screen.getByTestId("ai.composer-unsupported")).toBeTruthy());
+    expect(agentStart).not.toHaveBeenCalled();
+  });
+
+  it("says that no model is chosen instead of blaming the provider", async () => {
+    // Owner, 2026-12-05: the provider was set to OpenCode Go with NO model
+    // picked, and the screen answered "Check that your model or provider is
+    // reachable" — a network fault where the fix was one row in Settings. The
+    // prefs already know, so the refusal is local and no probe is spent finding
+    // it out: a request leaves the device to measure a backend, and this device
+    // has no model to measure.
+    prefsStub.current = { ai_provider: "opencode-go", ai_provider_model: null };
+    mount();
+    type("go");
+    fireEvent.click(screen.getByTestId("ai.composer-send"));
+
+    await waitFor(() => expect(screen.getByTestId("ai.turn-error")).toBeTruthy());
+    expect(screen.getByTestId("ai.turn-error").textContent).toContain("No model is chosen");
+    expect(agentCapability).not.toHaveBeenCalled();
     expect(agentStart).not.toHaveBeenCalled();
   });
 

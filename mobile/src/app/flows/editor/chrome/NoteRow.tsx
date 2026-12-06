@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { NoteEntry } from "../types";
-import { ColorDot } from "../decorations/ColorDot";
+import { labelColorVar } from "@myne/decorations";
 import { useHold, type HoldDrag } from "./useHold";
 import { tappable } from "../../../a11y/tappable";
 
@@ -33,8 +33,9 @@ export function NoteRow({
   favorited?: boolean;
   onToggleFavorite?: () => void;
   actions?: ReactNode;
-  /** Color-label slot (`prefs.item_colors[id]`) → a leading dot, else none
-   *  (MYND-516). */
+  /** Color-label slot (`prefs.item_colors[id]`) → the row's own wash, else
+   *  none (MYND-516). Desktop parity: the label tints the whole row, it is not
+   *  a bullet beside the title (owner, 2026-12-04). */
   color?: string;
   /** Extra left padding (px) for the folder-tree hierarchy. */
   indent?: number;
@@ -59,6 +60,15 @@ export function NoteRow({
   const sub = subtitle !== undefined ? subtitle : entry.snippet;
   // Long-press (touch) / right-click reveals the row action sheet (shared hook).
   const { handlers, consumeHeldClick } = useHold(onHold, drag);
+  // The wash is a LAYER, not a `background`, exactly as desktop paints it
+  // (`src/notes/components/NoteRow.tsx`): the selected / dragged fills below
+  // then show through instead of erasing the label.
+  const colorWash = color
+    ? (() => {
+        const wash = `color-mix(in srgb, ${labelColorVar(color)} 22%, transparent)`;
+        return { backgroundImage: `linear-gradient(${wash}, ${wash})` };
+      })()
+    : {};
   return (
     <div
       data-testid="notes.row"
@@ -66,6 +76,7 @@ export function NoteRow({
       data-reorder-key={reorderKey}
       data-dragging={dragging ? "true" : undefined}
       data-selected={selected || undefined}
+      data-color-slot={color}
       // NOT a control, and that is the second answer rather than the first
       // (myne#728, review of task 16). Making the whole row a `role="button"`
       // is the obvious fix and it is wrong here: the row CONTAINS controls
@@ -110,6 +121,7 @@ export function NoteRow({
           padding: "8px 12px",
           borderRadius: 8,
           background: selected ? "var(--accent-soft)" : undefined,
+          ...colorWash,
         }}
       >
       {/* THIS is the control (myne#728): the row's text, named by its own
@@ -126,7 +138,6 @@ export function NoteRow({
         style={{ flex: 1, minWidth: 0 }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-          <ColorDot slot={color} />
           <div style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: 600, color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.title}</div>
         </div>
         {sub && (

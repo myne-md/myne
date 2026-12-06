@@ -1917,6 +1917,36 @@
   text-align: start;
 }
 
+/* **The marks sit in the block's top-right corner** (owner, 2026-12-05: "o
+   recurring şeyi sağ üst köşede olmalı"). They are children of a column chip, so
+   in flow they landed under the title, in the middle of the block, and read as a
+   second line of text. Taken out of flow they read as what they are: a badge on
+   the row. Only the BLOCK variant pins them; a month cell and an agenda row are
+   one line and keep them inline. */
+.myne-calendar__block > .myne-calendar__chip {
+  position: relative;
+}
+
+.myne-calendar__block > .myne-calendar__chip > .myne-calendar__chip-marks {
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 4px;
+  display: flex;
+  align-items: center;
+  /* Two hairlines between the marks: a 4px step would break them onto a second
+     line in a narrow block, and `--hairline` keeps the value reachable. */
+  gap: calc(var(--hairline) * 2);
+  color: var(--fg-2);
+  pointer-events: none;
+}
+
+.myne-calendar__chip-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--hairline) * 2);
+  flex: 0 0 auto;
+}
+
 .myne-calendar__block > .myne-calendar__chip .myne-calendar__title {
   white-space: normal;
   overflow: hidden;
