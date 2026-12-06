@@ -97,6 +97,13 @@ tauri-plugin-screen-guard = { path = "tauri-plugin-screen-guard" }
 # `WindowInsetsCompat.Type.ime()` (inert under edge-to-edge without it) and emits the
 # app-global `ime-inset` event, which `mobile/src/App.tsx`'s `useViewport` consumes.
 tauri-plugin-ime-inset = { path = "tauri-plugin-ime-inset" }
+# myne-md/myne#98: the Android HTML-to-PDF renderer the "Export as PDF" row needed
+# before it could be offered on that platform. Same shape as the ime-inset bridge
+# one line up — committed Kotlin, Rust-only surface, no WebView commands, no
+# capability entry, zero external crates — because the renderer needs a `WebView`
+# and a `PrintDocumentAdapter`, and neither is reachable from Rust. Reached only
+# from `src/pdf_export.rs`; iOS keeps its `UIPrintPageRenderer` arm there.
+tauri-plugin-pdf-export = { path = "tauri-plugin-pdf-export" }
 # Android Keystore bridge for the DEVICE SIGNING key (decisions/protocol/0733
 # decision 4, rung 2 on Android; identity-seat-portability task 9). Same shape as
 # the screen-guard bridge: Rust-only, no WebView commands, no capability grant.

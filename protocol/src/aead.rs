@@ -525,6 +525,56 @@ pub fn aad_search_index_blob(account_number_hash: &[u8; 16]) -> Vec<u8> {
     aad
 }
 
+/// Build the AAD bound into every record of the v0.1 search-index delta log
+/// (`vault.search.delta`, `MYS2`, myne-md/myne#87; `docs/spec/protocol.md`
+/// §9.6.6). Same family shape as [`aad_search_index_blob`] with a distinct role
+/// string `"search-index-delta-record"`, plus the log's two binding fields: the
+/// `epoch` and the `base_tag` that names the base snapshot the log extends.
+///
+/// Layout (78 bytes):
+///
+/// ```text
+/// "myne.v0.1|"                            10 bytes  (AAD prefix, § 5.2)
+/// 0x01                                     1 byte   (protocol_version, § 9.3)
+/// u16_be(25) || "search-index-delta-record" 27 bytes  (length-prefixed role)
+/// account_number_hash                     16 bytes  (vault identity, § 9.3 offset 6)
+/// epoch                                    8 bytes  (log generation, § 9.6.6)
+/// base_tag                                16 bytes  (SHA-256(base header)[:16], § 9.6.6)
+/// ```
+///
+/// The epoch and the base tag appear twice on disk, once in the clear record
+/// framing and once here. The clear copies let a reader decide what to do before
+/// it decrypts anything; these copies make them authenticated, so a record
+/// relabelled into another epoch or another base fails the AEAD instead of
+/// replaying into an index it does not belong to.
+///
+/// `account_number_hash` (NOT `items_key_id`) binds vault identity, exactly as
+/// in [`aad_search_index_blob`]: the delta log is the same `root_key`-derived
+/// cache family as the base it extends and derives no subkey of its own.
+pub fn aad_search_index_delta_record(
+    account_number_hash: &[u8; 16],
+    epoch: u64,
+    base_tag: &[u8; 16],
+) -> Vec<u8> {
+    const ROLE_STR_SEARCH_INDEX_DELTA_RECORD: &[u8] = b"search-index-delta-record";
+    let mut aad = Vec::with_capacity(
+        AAD_PREFIX_V0_1.len()
+            + 1
+            + 2
+            + ROLE_STR_SEARCH_INDEX_DELTA_RECORD.len()
+            + account_number_hash.len()
+            + 8
+            + base_tag.len(),
+    );
+    aad.extend_from_slice(AAD_PREFIX_V0_1);
+    aad.push(PROTOCOL_VERSION_V0_1);
+    push_length_prefixed_u16_be(&mut aad, ROLE_STR_SEARCH_INDEX_DELTA_RECORD);
+    aad.extend_from_slice(account_number_hash);
+    aad.extend_from_slice(&epoch.to_be_bytes());
+    aad.extend_from_slice(base_tag);
+    aad
+}
+
 /// Build the AAD bound into the AEAD encryption of the v0.1 personal-dictionary
 /// blob (`vault.dictionary`, `MYD1`, MYND-266). Same shape as
 /// [`aad_prefs_blob`] / [`aad_search_index_blob`] with a distinct role string

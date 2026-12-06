@@ -58,6 +58,11 @@
 //
 //   - `manage(<path::>XState::default())`  — the Tauri clients (desktop, mobile)
 //   - `static NAME: OnceLock<XState>`      — the wasm client (web/wasm/session.rs)
+//   - `try_state::<[path::]X>`             — for a surface that lives inside a
+//     plugin crate of its own rather than in a state type the client names: the
+//     mobile PDF renderer's second WebView is Kotlin, in
+//     `mobile/src-tauri/tauri-plugin-pdf-export`, so the reach into it is the
+//     only honest holder signal there is
 //   - a registered/dispatched command      — for the staged workspace descriptor,
 //     whose holder is a `myne-core` global rather than a per-client state type,
 //     so the honest signal is whether the client exposes its only writer
@@ -151,6 +156,17 @@ const PAIRS = [
   { hook: "zeroize_attachment_refs", holder: { kind: "state", type: "AttachmentRefsState" } },
   { hook: "abort_active_recording", holder: { kind: "state", type: "VoiceRecordState" } },
   { hook: "pdf_export_teardown_on_lock", holder: { kind: "state", type: "PdfExportState" } },
+  // A SECOND row on the same hook, for the same surface one level down. Desktop
+  // holds `PdfExportState` — the stashed HTML and the hidden window's bookkeeping —
+  // and the row above covers it. Mobile holds no state type at all: its renderer is
+  // a second WebView inside the committed Kotlin plugin
+  // (`mobile/src-tauri/tauri-plugin-pdf-export`), reached through
+  // `try_state::<PdfExport<R>>()` from `mobile/src-tauri/src/pdf_export.rs`. No
+  // `manage(…PdfExport…)` exists in the client tree, so the row above matches
+  // nothing there, and a lock during a render would have left decrypted note text
+  // in a live WebView with this guard green. That is the myne-md/myne#98 review's
+  // D3 finding, and the row is what records it.
+  { hook: "pdf_export_teardown_on_lock", holder: { kind: "plugin", name: "PdfExport" } },
   // Two rows, one hook. The unit here is <hook, holder>, and the agent holds
   // TWO plaintext-derived tables that are cleared together: core's run table
   // (a note-id set derived from decrypted plaintext, plus the frozen scope) and
@@ -362,6 +378,18 @@ for (const client of CLIENTS) {
           once.test(f.text) ||
           (bound.test(f.text) && /\bmanage\s*\(/.test(f.text))
         ) {
+          heldBy = f.rel;
+          break;
+        }
+      }
+    } else if (holder.kind === "plugin") {
+      // A plugin HANDLE rather than a state type, matched on the REACH: the plugin
+      // ships in its own crate outside the client tree walked here, so the
+      // registration is invisible and `try_state::<…X>` is the only place the
+      // client itself touches the surface.
+      const reach = new RegExp(`\\btry_state::<\\s*(?:[A-Za-z0-9_]+::)*${holder.name}\\b`);
+      for (const f of treeSources) {
+        if (reach.test(f.text)) {
           heldBy = f.rel;
           break;
         }

@@ -737,6 +737,10 @@ mod tests {
             seed_vault_meta(vault.path(), 0x11);
             let state = VaultRuntimeState::default(); // Slot::Empty
             let search = SearchIndexState::default();
+            // A clean index writes nothing and never reads the slot (the dirty
+            // gate), so make the flush an actual write before asserting the
+            // refuse-when-locked contract.
+            search.upsert("note-1", "Title", "body");
 
             assert!(matches!(
                 hydrate_search_index_with_dir(
@@ -762,6 +766,8 @@ mod tests {
             // Unlocked slot, but no vault.meta seeded → account-hash read fails.
             let state = unlocked_state().await;
             let search = SearchIndexState::default();
+            // The dirty gate returns before the meta read on a clean index.
+            search.upsert("note-1", "Title", "body");
             assert!(matches!(
                 persist_search_index_with_dir(vault.path(), &state, &search).await,
                 Err(SearchSyncError::Io)
