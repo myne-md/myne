@@ -26,7 +26,7 @@ use crate::plugins::vault_unlock::state::{
 };
 use crate::search::SearchIndexState;
 use crate::test_support::{seed_real_vault_meta, ScopedTempDir};
-use crate::vault_io::StdVaultIo;
+use crate::vault_io::{StdVaultIo, VaultIo};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -451,9 +451,11 @@ fn a_folded_hit_reaches_the_door_when_every_exact_hit_is_clamped_away() {
         .path()
         .join("data")
         .join(crate::paths::LEGACY_VAULT_DIR_NAME);
-    std::fs::create_dir_all(&vault_root).expect("vault root");
+    rt.block_on(StdVaultIo.create_dir_all(&vault_root))
+        .expect("vault root");
     seed_real_vault_meta(&vault_root, 0x5a);
-    std::fs::create_dir_all(vault_root.join("notes")).expect("notes dir");
+    rt.block_on(StdVaultIo.create_dir_all(&vault_root.join("notes")))
+        .expect("notes dir");
 
     let indices = VaultIndicesState::default();
     let search = SearchIndexState::default();
