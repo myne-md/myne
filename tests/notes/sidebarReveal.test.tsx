@@ -31,6 +31,7 @@ import {
 } from "../../src/notes/components/VirtualList";
 import {
   focusIsOnNoteRow,
+  rowIsInTreeViewport,
   useRevealSelectedNote,
 } from "../../src/notes/components/NoteList";
 import type { VisibleRow } from "../../src/notes/components/folderTreeRows";
@@ -349,5 +350,55 @@ describe("VirtualList.revealIndex: the handle moves the container the rows scrol
     // Rows 19..25 live in 1000..1300; row 20 is comfortably inside.
     act(() => ref.current?.revealIndex(20));
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("a row that is already on screen is never scrolled to (owner report, 2026-12-07)", () => {
+  // Editing a note and letting it autosave sent the tree to the bottom and back,
+  // on a row that was on screen the whole time. Whatever re-ran the reveal that
+  // day, the rule now is the reader's: a row you can see must not be moved, and
+  // the answer comes from the row's own box rather than from the offset table.
+  function mountTreeRow(id: string, box: { top: number; bottom: number }) {
+    const scroller = document.createElement("div");
+    scroller.style.overflowY = "auto";
+    scroller.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 300, height: 300, left: 0, right: 200, width: 200, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const row = document.createElement("div");
+    row.id = noteRowDomId(id, "tree");
+    row.getBoundingClientRect = () =>
+      ({ top: box.top, bottom: box.bottom, height: box.bottom - box.top, left: 0, right: 200, width: 200, x: 0, y: box.top, toJSON: () => ({}) }) as DOMRect;
+    scroller.appendChild(row);
+    document.body.appendChild(scroller);
+    return () => scroller.remove();
+  }
+
+  it("answers true for a row fully inside its scroller", () => {
+    const clean = mountTreeRow("n1", { top: 40, bottom: 92 });
+    expect(rowIsInTreeViewport("n1")).toBe(true);
+    clean();
+  });
+
+  it("answers false for a row cut off by the edge, and for one with no box", () => {
+    const cut = mountTreeRow("n1", { top: 280, bottom: 332 });
+    expect(rowIsInTreeViewport("n1")).toBe(false);
+    cut();
+    // No row at all, and no layout (jsdom's zero-height rect): nothing is proven,
+    // so the reveal's older path keeps its say.
+    expect(rowIsInTreeViewport("gone")).toBe(false);
+    const flat = mountTreeRow("n2", { top: 0, bottom: 0 });
+    expect(rowIsInTreeViewport("n2")).toBe(false);
+    flat();
+  });
+
+  it("does not call the reveal when the row is already visible", async () => {
+    const clean = mountTreeRow("n1", { top: 40, bottom: 92 });
+    const { opts, revealIndex } = revealOpts();
+    render(<RevealHarness {...opts} />);
+    // A frame is enough for the deferred path to have run if it were going to.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    expect(revealIndex).not.toHaveBeenCalled();
+    clean();
   });
 });

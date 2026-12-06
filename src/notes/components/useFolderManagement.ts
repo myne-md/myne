@@ -26,6 +26,7 @@ import {
   type FolderInputRejection,
 } from "../../dialect/folderPath";
 import { collectSubtreeNoteIdsFromCache } from "../archivedFolders";
+import { setRowDragImage } from "./dragImage";
 import i18n from "../../i18n";
 import { usePrefs } from "../../hooks/usePrefs";
 import {
@@ -955,6 +956,10 @@ export function useFolderManagement(ctx: UseSelectedNoteReturn) {
         fromPaneId: null,
       });
       e.dataTransfer.effectAllowed = "move";
+      // A small, fixed ghost instead of the browser's own snapshot of the row:
+      // see `dragImage.ts` for the Linux build where that snapshot arrived
+      // several times the row's size.
+      setRowDragImage(e.dataTransfer, e.currentTarget as Element | null);
       setDragKind("note");
     },
     [ctx.selectedIds],
@@ -968,6 +973,8 @@ export function useFolderManagement(ctx: UseSelectedNoteReturn) {
     draggedRef.current = null;
     e.dataTransfer.setData(FOLDER_DRAG_MIME, node.path);
     e.dataTransfer.effectAllowed = "move";
+    // Same fixed ghost as a note row, for the same reason (`dragImage.ts`).
+    setRowDragImage(e.dataTransfer, e.currentTarget as Element | null);
     setDragKind("folder");
   }, []);
 
