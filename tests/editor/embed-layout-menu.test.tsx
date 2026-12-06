@@ -79,14 +79,40 @@ describe("the menu offers the layout rows", () => {
     }
   });
 
-  it("separates the groups with presentational rules that are not menu items", async () => {
+  it("names its choice groups and keeps the rules presentational", async () => {
+    // The owner read the old menu as four undifferentiated blocks with no way to
+    // tell a decision from a command (2026-12-07), so the size and alignment
+    // groups carry their name and the separators are down to the destructive
+    // group alone.
     const { host } = await mount(embed("photo.png"));
     const menu = openMenu(host);
+    const groups = Array.from(
+      menu.querySelectorAll(".cm-attachment-file-card-menugroup"),
+    );
+    expect(groups.map((g) => g.textContent)).toEqual(["Size", "Alignment"]);
+    for (const g of groups) expect(g.getAttribute("role")).toBe("presentation");
     const seps = menu.querySelectorAll(".cm-attachment-file-card-menusep");
-    expect(seps.length).toBe(3);
+    // One rule, in front of `Remove`, which is the only row left that is a group
+    // of its own.
+    expect(seps.length).toBe(1);
     for (const s of seps) {
       expect(s.getAttribute("role")).toBe("presentation");
       expect(s.textContent).toBe("");
+    }
+  });
+
+  it("puts the destructive row last, marked, and apart from the verbs", async () => {
+    const { host } = await mount(embed("photo.png"));
+    const menu = openMenu(host);
+    const rows = Array.from(
+      menu.querySelectorAll<HTMLElement>(".cm-attachment-file-card-menuitem"),
+    );
+    const last = rows[rows.length - 1]!;
+    expect(last.getAttribute("data-testid")).toMatch(/\.remove$/);
+    expect(last.classList.contains("cm-attachment-file-card-menuitem-danger")).toBe(true);
+    // Every other row keeps the neutral ink, so the red one is unambiguous.
+    for (const rowEl of rows.slice(0, -1)) {
+      expect(rowEl.classList.contains("cm-attachment-file-card-menuitem-danger")).toBe(false);
     }
   });
 

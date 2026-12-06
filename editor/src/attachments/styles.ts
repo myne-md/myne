@@ -438,6 +438,44 @@ const CSS = `
   border-radius: var(--radius-1, 4px);
   cursor: pointer;
   white-space: nowrap;
+  /* A row is a glyph, a label, and nothing else (owner report, 2026-12-07).
+     Laying it out as a flex line is what keeps the label column straight
+     between a row that carries an icon and a row whose leading mark is the
+     radio check. */
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+.cm-attachment-file-card-menuitem-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--fg-2, #4a4944);
+}
+.cm-attachment-file-card-menuitem-label {
+  flex: 1 1 auto;
+}
+/* Destructive row: red ink, red glyph, and a wash on hover that is the danger
+   token rather than the neutral one, so the row cannot be mistaken for the
+   three above it while the pointer is on it. */
+.cm-attachment-file-card-menuitem-danger,
+.cm-attachment-file-card-menuitem-danger .cm-attachment-file-card-menuitem-icon {
+  color: var(--danger, #8a2a23);
+}
+.cm-attachment-file-card-menuitem-danger:hover {
+  background-color: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+/* A choice group's heading (Size, Alignment). Muted and one step smaller: it
+   names what the rows under it are, and it is not a row. */
+.cm-attachment-file-card-menugroup {
+  padding: var(--space-1, 4px) 8px 2px;
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium, 500);
+  color: var(--fg-3, #6b6a64);
 }
 .cm-attachment-file-card-menuitem:hover {
   background-color: var(--paper-2, #f3f1eb);
@@ -481,23 +519,22 @@ const CSS = `
      holds. */
   content: "";
   display: inline-block;
-  width: 1em;
-  height: 1em;
-  vertical-align: -0.15em;
-  margin-right: var(--space-1, 4px);
+  width: 16px;
+  height: 16px;
   background-color: var(--fg-2, #4a4944);
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center / 0.85em 0.85em no-repeat;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center / 0.85em 0.85em no-repeat;
 }
 /* Keep unchecked rows in the same groups aligned with the checked one, so the
-   list does not jump horizontally as the choice moves. */
+   list does not jump horizontally as the choice moves. Same 16px slot as the
+   verb rows' glyph, so every label in the menu shares one column. */
 .cm-attachment-file-card-menuitem[role="menuitemradio"]:not(
     .cm-attachment-file-card-menuitem-checked
   )::before {
   content: "";
   display: inline-block;
-  width: 1em;
-  margin-right: var(--space-1, 4px);
+  width: 16px;
+  height: 16px;
 }
 
 /* Voice-note recording bar (MYND-259). Body-mounted floating surface (escapes

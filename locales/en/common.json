@@ -1138,6 +1138,8 @@
           "customSize": "Custom size…",
           "customSizeInvalid": "Enter a width in pixels (1-8192) or a percentage (1-100%).",
           "editAlt": "Edit alt text…",
+          "sizeGroup": "Size",
+          "alignGroup": "Alignment",
           "size": {
             "small": "Small",
             "medium": "Medium",
