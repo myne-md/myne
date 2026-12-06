@@ -328,6 +328,7 @@ import {
   toggleFavoriteOnDisk,
 } from "../lib/prefs";
 import { promptForText } from "../lib/promptForText";
+import { mouseHistoryButton } from "../lib/mouseHistoryButton";
 import { QuickPicker, type QuickPickItem } from "../components/QuickPicker";
 import { listCustomThemes } from "../lib/themes";
 import { applyCustomTheme } from "../lib/theme";
@@ -4689,6 +4690,31 @@ function WorkspaceHotkeys({
   const ws = useWorkspace();
   const ctx = useSelectedNote();
   const { prefs } = usePrefs();
+
+  // Physical mouse back/forward buttons (owner report, 2026-12-07). The top
+  // bar's arrows and `Mod-[` / `Mod-]` already move the note history, and a
+  // mouse with side buttons did nothing at all - so the mouse disagreed with
+  // every other way into the same history.
+  //
+  // The side buttons arrive as `mousedown` with `button` 3 (back) and 4
+  // (forward) and fire no `click`. Listening on the window means a press
+  // anywhere in the app counts, and `preventDefault` stops the WebView from
+  // also running its own history navigation behind the workspace's. Gated on
+  // `activeModal` for the same reason `nav.back`'s entry carries `scope: {}`:
+  // under a modal the history behind it must not move.
+  useEffect(() => {
+    if (activeModal !== null) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const intent = mouseHistoryButton(e.button);
+      if (intent === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (intent === "back") ws.goBack();
+      else ws.goForward();
+    };
+    window.addEventListener("mousedown", onMouseDown, true);
+    return () => window.removeEventListener("mousedown", onMouseDown, true);
+  }, [ws, activeModal]);
 
   // The Mod-based window shortcuts now flow through the central keybind engine
   // (MYND-304): each is a registered entry whose effective chord = the user
