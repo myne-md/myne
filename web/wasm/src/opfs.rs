@@ -37,6 +37,12 @@ extern "C" {
     #[wasm_bindgen(js_namespace = ["globalThis", "__myneOpfs"], js_name = write, catch)]
     async fn opfs_write(path: &str, bytes: &[u8], replace: bool) -> Result<JsValue, JsValue>;
 
+    #[wasm_bindgen(js_namespace = ["globalThis", "__myneOpfs"], js_name = append, catch)]
+    async fn opfs_append(path: &str, bytes: &[u8]) -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__myneOpfs"], js_name = truncate, catch)]
+    async fn opfs_truncate(path: &str, len: f64) -> Result<JsValue, JsValue>;
+
     #[wasm_bindgen(js_namespace = ["globalThis", "__myneOpfs"], js_name = removeFile, catch)]
     async fn opfs_remove_file(path: &str) -> Result<JsValue, JsValue>;
 
@@ -304,6 +310,35 @@ impl VaultIo for OpfsVaultIo {
             };
         }
         opfs_write(&name, bytes, opts.replace)
+            .await
+            .map_err(|e| kind_from_js(&e))?;
+        Ok(())
+    }
+
+    /// Append through the OPFS synchronous access handle (`write` at `getSize()`).
+    ///
+    /// Only the append-only search delta log uses this (`protocol.md` §9.6.6,
+    /// myne-md/myne#87), and that file is deliberately NOT a container: a
+    /// double-buffered slot has no end to append to. A container path here would
+    /// therefore be a call-site bug, and it is refused rather than appended to.
+    async fn append(&self, path: &Path, bytes: &[u8]) -> IoResult<()> {
+        let name = as_str(path);
+        if container::is_container(&name) {
+            return Err(IoFailureKind::Other);
+        }
+        opfs_append(&name, bytes)
+            .await
+            .map_err(|e| kind_from_js(&e))?;
+        Ok(())
+    }
+
+    /// Truncate through the same handle (`truncate(size)`), `set_len` semantics.
+    async fn truncate(&self, path: &Path, len: u64) -> IoResult<()> {
+        let name = as_str(path);
+        if container::is_container(&name) {
+            return Err(IoFailureKind::Other);
+        }
+        opfs_truncate(&name, len as f64)
             .await
             .map_err(|e| kind_from_js(&e))?;
         Ok(())
