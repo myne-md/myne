@@ -51,14 +51,17 @@
 //! client it is also the ORDINARY path rather than an exceptional one, because
 //! a run dies with the foreground here by decision.
 //!
+//! [`pdf_export_teardown_on_lock`](MobileHooks::pdf_export_teardown_on_lock) is the
+//! ninth (myne-md/myne#98): the Android renderer loads the note's HTML into a second
+//! WebView, the "pdf-export window" the hook's old doc said mobile did not hold.
+//!
 //! Every other hook stays a no-op until its subsystem lands on mobile (see
 //! `mobile/AGENTS.md`) — `zeroize_spell`, `abort_active_recording`,
-//! `pdf_export_teardown_on_lock`, `detached_windows_teardown_on_lock` and
-//! `clear_staged_descriptor` are empty because mobile holds no spell engine, no
-//! in-process recording session, no pdf-export window, no detached (pop-out)
-//! note windows (there are no OS windows to pop out into) and no staged
-//! workspace descriptor (it does not register `workspace_stage`). Those are
-//! absences, not omissions.
+//! `detached_windows_teardown_on_lock` and `clear_staged_descriptor` are empty
+//! because mobile holds no spell engine, no in-process recording session, no
+//! detached (pop-out) note windows (there are no OS windows to pop out into) and
+//! no staged workspace descriptor (it does not register `workspace_stage`). Those
+//! are absences, not omissions.
 
 use myne_core::hooks::{BoxFuture, VaultLifecycleHooks};
 use myne_core::plugins::vault_unlock::state::VaultRuntimeState;
@@ -68,8 +71,9 @@ use tauri::{AppHandle, Manager, Runtime};
 /// subsystem mobile does not carry, live for the two snapshot hooks (which
 /// drive the `myne-core` snapshot store), `bump_local_change` (nudges the
 /// shared `SyncLocalChange` counter), `apply_screen_capture` (native
-/// screen-capture protection, MYND-469) and the three lock-teardown wipes
-/// (myne-md/myne#454). Holds an [`AppHandle`] because all of those resolve
+/// screen-capture protection, MYND-469), the three lock-teardown wipes
+/// (myne-md/myne#454) and the PDF renderer's lock teardown (myne-md/myne#98).
+/// Holds an [`AppHandle`] because all of those resolve
 /// app-managed state via `try_state` — the teardown wipes reach
 /// `SearchIndexState` / `VaultIndicesState` / `AttachmentRefsState`,
 /// `bump_local_change` reaches `SyncLocalChange`, and the screen-capture hook
@@ -167,7 +171,15 @@ impl<R: Runtime> VaultLifecycleHooks for MobileHooks<R> {
         }
     }
     fn abort_active_recording(&self) {}
-    fn pdf_export_teardown_on_lock(&self) {}
+    /// **Not empty since myne-md/myne#98.** Its old reason ("mobile holds no
+    /// pdf-export window") stopped being true when the Android renderer landed: a
+    /// render can hold decrypted note text in a live WebView for twenty seconds, the
+    /// surface class desktop tears down at threat-model §5 A6. It is a plugin round
+    /// trip, so [`crate::pdf_export::teardown_on_lock`] spawns it rather than
+    /// blocking this hook. Infallible, like the desktop twin.
+    fn pdf_export_teardown_on_lock(&self) {
+        crate::pdf_export::teardown_on_lock(&self.app);
+    }
     /// **Not empty since myne-md/myne#456**, and the empty version is worth
     /// naming because it is what `scripts/check-lock-teardown.mjs` exists to
     /// refuse: this client now HOLDS both tables, so an empty body here is not
