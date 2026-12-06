@@ -756,7 +756,13 @@ export function CalendarSurface({
       moveStrip(0);
       return;
     }
-    moveStrip(withResistance(dx, swipe.width));
+    const travelled = withResistance(dx, swipe.width);
+    // Stamp the moment the swipe COMMITS, not at touchend: the browser fires the
+    // window pointerup that ends this press before touchend, so a stamp written
+    // in swipeEnd arrives too late and the create gesture opens the composer on
+    // the day being paged away (myne#164).
+    if (Math.abs(travelled) >= swipe.width / 4) swipeFiredAt.current = Date.now();
+    moveStrip(travelled);
   };
 
   const swipeEnd = (event: React.TouchEvent) => {

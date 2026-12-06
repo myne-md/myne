@@ -1,4 +1,4 @@
-import { type CSSProperties, type Dispatch, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type Dispatch, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction, createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { Icon, MyneMark, type IconName } from "./Icon";
 import { isRtl } from "../lib/util";
 import { useSizeClass } from "../formfactor/SizeClassContext";
@@ -159,6 +159,10 @@ export function useEnterTransition(ref: RefObject<HTMLElement | null>): [boolean
   return [shown, setShown];
 }
 
+/** The screen a sheet belongs to: the window at the app root, the simulated
+ *  frame in the design gallery. `Sheet` reads it when no prop overrides it. */
+export const SheetScope = createContext(true);
+
 export function Sheet({
   children,
   grabber = true,
@@ -166,7 +170,7 @@ export function Sheet({
   onClose,
   style,
   scrollPaddingBottom,
-  coversScreen = true,
+  coversScreen,
 }: {
   children: ReactNode | ((close: () => void) => ReactNode);
   grabber?: boolean;
@@ -174,8 +178,8 @@ export function Sheet({
   onClose?: () => void;
   style?: CSSProperties;
   /**
-   * Anchor the scrim to the VIEWPORT (default) rather than the nearest positioned
-   * ancestor.
+   * Anchor the scrim to the VIEWPORT rather than the nearest positioned
+   * ancestor. Defaults to the surrounding `SheetScope`.
    *
    * **A sheet is a modal, so it covers the screen.** It used to be `absolute`, and
    * that is only equivalent where the mount point already fills the viewport: a
@@ -186,6 +190,8 @@ export function Sheet({
    * the two reported instances; `false` remains for the one case that needs to
    * stay inside its pane — a surface rendered inside a simulated device frame
    * (the design gallery), where "the screen" is the frame and not the window.
+   * `DeviceFrame` supplies that through `SheetScope`, so a gallery mock needs no
+   * per-sheet prop.
    */
   coversScreen?: boolean;
   /**
@@ -197,6 +203,8 @@ export function Sheet({
   scrollPaddingBottom?: CSSProperties["scrollPaddingBottom"];
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
+  const scopeCovers = useContext(SheetScope);
+  const covers = coversScreen ?? scopeCovers;
   const [shown, setShown] = useEnterTransition(cardRef);
   const closingRef = useRef(false);
   // Phone class → a SHEET: flush to the left/right/bottom edges with only its
@@ -255,7 +263,7 @@ export function Sheet({
       // is what `lib/pull-to-palette.ts` looks for — a modal is the one subtree a
       // page-level gesture must not reach into.
       data-overlay="modal"
-      style={{ position: coversScreen ? "fixed" : "absolute", inset: 0, zIndex: "var(--z-modal)", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}
+      style={{ position: covers ? "fixed" : "absolute", inset: 0, zIndex: "var(--z-modal)", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}
     >
       <div
         // The scrim is a touch convenience, not a control (myne#728): the

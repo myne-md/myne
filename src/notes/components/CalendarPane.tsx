@@ -548,6 +548,11 @@ export function CalendarPane({
     }
   }, [view, anchor, t, locale]);
 
+  const clockRange = (row: DisplayRow) =>
+    `${formatWallClockTime(row.start.slice(11), display)}${
+      row.end === null ? "" : ` – ${formatWallClockTime(row.end.slice(11), display)}`
+    }`;
+
   const chip = (row: DisplayRow, showTime: boolean, showGrip = showTime, dragToMove = true) => (
     <Button
       key={`${row.noteId}-${row.start}`}
@@ -559,7 +564,7 @@ export function CalendarPane({
         row.task !== undefined
           ? t("calendar.taskRow", { date: row.start.slice(0, 10) })
           : isProjected(row)
-            ? t("calendar.occurrenceOf", { date: occurrenceDate(row) })
+            ? `${t("calendar.occurrenceOf", { date: occurrenceDate(row) })} · ${clockRange(row)}`
             : undefined
       }
       data-task={row.task !== undefined ? "true" : undefined}
@@ -816,9 +821,7 @@ export function CalendarPane({
         // clock line inside it repeated what the axis already said and spent the
         // block's first line — the line the title needs. The exact minute, which
         // the axis cannot show for a 14:35 event, is here and in the form.
-        title={`${formatWallClockTime(block.row.start.slice(11), display)}${
-          block.row.end === null ? "" : ` – ${formatWallClockTime(block.row.end.slice(11), display)}`
-        } ${title}`}
+        title={`${clockRange(block.row)} ${title}`}
         style={{
           top: `${(block.startMin / DAY_MINUTES) * 100}%`,
           height: `${(minutes / DAY_MINUTES) * 100}%`,
