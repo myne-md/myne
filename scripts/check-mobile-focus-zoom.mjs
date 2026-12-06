@@ -135,8 +135,9 @@ function blankComments(src) {
 }
 
 /**
- * Local `const NAME = { ... }` object literals and the relative imports that can
- * carry a style constant in from another module.
+ * Local `const NAME = { ... }` object literals and the relative modules that can
+ * carry a style constant in from another module, through an `import` and through
+ * a barrel's `export { … } from`.
  */
 function loadModule(path, cache) {
   if (cache.has(path)) return cache.get(path);
@@ -150,9 +151,8 @@ function loadModule(path, cache) {
     objects.set(m[1], src.slice(open + 1, close));
   }
   const imports = new Map();
-  for (const m of src.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+"(\.[^"]+)"/g)) {
-    const from = m[2];
-    for (const part of m[1].split(",")) {
+  const record = (names, from) => {
+    for (const part of names.split(",")) {
       const piece = part.trim();
       if (!piece) continue;
       const renamed = piece.split(/\s+as\s+/);
@@ -160,6 +160,19 @@ function loadModule(path, cache) {
       const local = (renamed[1] ?? renamed[0]).trim();
       imports.set(local, { name: imported, from });
     }
+  };
+  for (const m of src.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+"([.][^"]*)"/g)) {
+    record(m[1], m[2]);
+  }
+  // A BARREL re-exports rather than imports: `mobile/src/components/index.ts`
+  // carries `SHEET_FIELD` to every flow with `export { … } from "./sheetText"`.
+  // Reading only imports left those constants unresolvable, so the three
+  // `<input style={SHEET_FIELD}>` call sites were reported as "size unknown"
+  // while the 16px answer sat one hop away — a finding about this scanner, not
+  // about the control. A re-export is the same hop as an import, `X as Y`
+  // rename included, so it resolves through the same table.
+  for (const m of src.matchAll(/export\s+(?:type\s+)?\{([^}]*)\}\s+from\s+"([.][^"]*)"/g)) {
+    record(m[1], m[2]);
   }
   const mod = { objects, imports, src };
   cache.set(path, mod);

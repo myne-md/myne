@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Sheet, Banner, Segmented, Chip } from "../../components";
+import { Sheet, Banner, Segmented, Chip, Button, SHEET_ACTIONS } from "../../components";
 import { upsertSavedView, deleteSavedView, setViewOrder, type SavedView, type PropertyOp } from "../../lib/prefs";
 import { withNextVersion } from "@myne/view-version";
 import { parseFilters, buildFilters, type ViewCondition } from "../../lib/view-filter";
@@ -47,6 +47,7 @@ export interface ViewEditorSheetProps {
 const btn = (bg: string, fg: string, border = "none"): React.CSSProperties => ({
   width: "100%",
   height: 50,
+  minHeight: 50, // the box, stated for the `Button`s this skin is also passed to: theirs is 52
   border,
   borderRadius: 8,
   background: bg,
@@ -76,6 +77,10 @@ export function ViewEditorSheet({ initial, tags, folders, propertyKeys, viewOrde
   const [sortDir, setSortDir] = useState<"asc" | "desc">(initial?.sort?.direction ?? "asc");
   const [columns, setColumns] = useState<string[]>(initial?.columns ?? []);
   const [busy, setBusy] = useState(false);
+  // Deleting a view is destructive and has no undo, so it asks first — the same
+  // two-tap inline confirm the folder delete and the memory rows use. It used to
+  // fire on the first tap.
+  const [deleteArmed, setDeleteArmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Focus the name field AFTER the sheet's slide-up animation settles (new-view
@@ -424,10 +429,37 @@ export function ViewEditorSheet({ initial, tags, folders, propertyKeys, viewOrde
             <button onClick={() => void save()} disabled={name.trim() === "" || busy} style={{ ...btn("var(--accent)", "var(--accent-on)"), opacity: name.trim() === "" || busy ? 0.5 : 1 }}>
               {initial === null ? t("viewEditor.createView") : t("notes.filterBuilder.save")}
             </button>
-            {initial !== null && (
-              <button onClick={() => void remove()} disabled={busy} style={btn("transparent", "var(--danger)", "1px solid var(--line-2)")}>
+            {initial !== null && !deleteArmed && (
+              <button onClick={() => setDeleteArmed(true)} disabled={busy} style={btn("transparent", "var(--danger)", "1px solid var(--line-2)")}>
                 {t("notes.views.menu.deleteView")}
               </button>
+            )}
+            {initial !== null && deleteArmed && (
+              <>
+                <div style={{ ...SHEET_ACTIONS, marginTop: 0, padding: "var(--space-3)", border: "1px solid var(--danger)", borderRadius: "var(--radius-3)" }}>
+                  <span style={{ fontSize: "var(--text-base)", lineHeight: 1.5, color: "var(--fg-1)" }}>
+                    {t("viewEditor.deleteConfirm", { name: initial.name })}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    onClick={() => void remove()}
+                    disabled={busy}
+                    data-testid="viewEditor.delete-confirm"
+                    style={btn("var(--danger)", "var(--accent-on)")}
+                  >
+                    {t("notes.views.menu.deleteView")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setDeleteArmed(false)}
+                    style={btn("transparent", "var(--fg-1)", "1px solid var(--line-2)")}
+                  >
+                    {t("common.prompt.cancel")}
+                  </Button>
+                </div>
+              </>
             )}
             <button onClick={close} style={btn("transparent", "var(--fg-1)", "1px solid var(--line-2)")}>
               {t("common.prompt.cancel")}

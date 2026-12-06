@@ -1538,6 +1538,18 @@ describe("ChatComposer: the draft belongs to its conversation (myne-md/myne#913)
 });
 
 describe("ChatComposer: send is gated while a device read is in flight", () => {
+  it("offers ONE attach control, and the device picker inside it", async () => {
+    // Owner, 2026-12-05: two icons for one decision. The `+` opens the library
+    // picker, and the OS picker is the secondary action inside that dialog.
+    mount();
+    // The old second control is gone.
+    expect(screen.queryByTestId("ai.composer-device")).toBeNull();
+    expect(screen.getAllByTestId("ai.composer-attach")).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId("ai.composer-attach"));
+    expect(await screen.findByTestId("ai.attachment-picker-device")).toBeTruthy();
+  });
+
   it("disables Send while readingDevice is true", async () => {
     let resolveRead: ((r: unknown) => void) | undefined;
     readEphemeralFile.mockImplementation(
@@ -1586,7 +1598,7 @@ describe("ChatComposer: device readings are capped (myne-md/myne#58)", () => {
     });
     await waitFor(() =>
       expect(
-        (screen.getByTestId("ai.composer-device") as HTMLButtonElement).disabled,
+        (screen.getByTestId("ai.composer-attach") as HTMLButtonElement).disabled,
       ).toBe(true),
     );
     // Reads happen sequentially; resolve each as it starts, capping at 4.
@@ -1607,7 +1619,7 @@ describe("ChatComposer: device readings are capped (myne-md/myne#58)", () => {
     );
     await waitFor(() =>
       expect(
-        (screen.getByTestId("ai.composer-device") as HTMLButtonElement).disabled,
+        (screen.getByTestId("ai.composer-attach") as HTMLButtonElement).disabled,
       ).toBe(false),
     );
   });

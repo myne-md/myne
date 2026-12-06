@@ -1412,14 +1412,12 @@ export function ChatComposer({
             void readDeviceFiles(Array.from(event.currentTarget.files ?? []));
           }}
         />
-        <IconButton
-          icon="image-plus"
-          label={t("agent.attachments.fromDevice")}
-          tooltip
-          disabled={readingDevice}
-          testId="ai.composer-device"
-          onClick={() => deviceInput.current?.click()}
-        />
+        {/* **One `+`, two sources** (owner, 2026-12-05: "bu iki ikonu birleştir
+            ve tek + işareti olsun"). It was a `image-plus` (the OS picker) beside
+            a `plus` (the library), which put the same decision behind two glyphs
+            and made the bar look like it had an attach AND an add. The `+` opens
+            the library picker, and the device picker is the secondary action IN
+            that dialog — one control, and both sources still one tap away. */}
         <IconButton
           icon="plus"
           label={t("agent.attachments.attach")}
@@ -1581,6 +1579,12 @@ export function ChatComposer({
       <AttachmentPickerDialog
         open={attachmentPickerOpen}
         onClose={() => setAttachmentPickerOpen(false)}
+        // Closing first, then opening the OS picker: leaving the dialog mounted
+        // would put a modal over the file browser's own document sheet.
+        onPickFromDevice={() => {
+          setAttachmentPickerOpen(false);
+          deviceInput.current?.click();
+        }}
         selectedIds={attachedDocs.map((doc) => doc.id)}
         reservedSlots={deviceDocs.length + pasting.length}
         onPick={(entries) => {
