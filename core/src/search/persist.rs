@@ -23,12 +23,19 @@
 //! (`search_blob.rs`) is payload-agnostic and treats this whole snapshot as
 //! opaque bytes.
 
-use super::{Document, InvertedIndex, SearchIndex};
+use super::{DeltaCursor, DirtyInput, Document, InvertedIndex, SearchIndex};
+use crate::vault_io::{VaultIo, WriteOpts};
+use protocol::search_delta::{
+    encode_search_delta_record, search_delta_base_tag, SearchDeltaHeader, SearchDeltaReader,
+    SEARCH_DELTA_BASE_TAG_LEN, SEARCH_DELTA_HEADER_LEN, SEARCH_DELTA_MAX_BYTES,
+    SEARCH_DELTA_MAX_RECORD_BYTES, SEARCH_DELTA_RECORD_OVERHEAD,
+};
 use protocol::{
     decode_search_index_blob, encode_search_index_blob, SearchBlobError, AEAD_KEY_LEN,
     SEARCH_BLOB_ACCOUNT_HASH_LEN,
 };
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 // The decryption-free `.myn` `content_nonce` primitives live in this same
 // crate (`crate::note_nonce`) so the shared vault-indices plugin core can reuse
@@ -119,6 +126,137 @@ pub fn decode_snapshot(
     Some((snap.manifest, snap.index))
 }
 
+// ── the delta record (`vault.search.delta`, myne-md/myne#87) ─────────────────
+//
+// One record per flush, for the notes whose indexed state changed since the base
+// or the previous record. The record framing and the AEAD live in the protocol
+// crate (`protocol::search_delta`); this module owns the plaintext, which
+// `docs/spec/protocol.md` §9.6.7 leaves engine-opaque.
+//
+// §9.6.7 puts three obligations on that choice, and they are the reason the shape
+// below is what it is:
+//
+//  1. **Self-contained per note.** An upsert carries the note's nonce AND every
+//     document the base snapshot would hold for it (its body doc and its `att:`
+//     docs), so replay never needs an earlier record to interpret a later one.
+//  2. **Ordered inside a record.** Postcard preserves the `Vec` order, and the
+//     fold applies it in that order.
+//  3. **Equivalent to a compaction.** Applying the base and then an epoch's
+//     records yields what a compaction taken after the last record would have
+//     written. The fold below is the same `add` / `remove` / `set_note_attachments`
+//     calls the live index gets, so it cannot drift from the writer.
+
+/// Compact when the log reaches the size of the base it extends (§9.6.9's
+/// `DELTA_COMPACT_RATIO`), with a floor so a young vault does not compact on every
+/// flush while its base is smaller than one record.
+pub const MIN_DELTA_COMPACT_BYTES: u64 = 256 * 1024;
+
+/// One note's complete indexed state, as a delta record carries it.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct DeltaNote {
+    pub note_id: String,
+    /// The `.myn` header nonce observed when the note was indexed (§9.6.4). Replay
+    /// restores it as the manifest entry, so the next unlock's nonce diff is
+    /// against the state this record actually holds.
+    pub content_nonce: [u8; MYN_CONTENT_NONCE_LEN],
+    pub title: String,
+    pub body: String,
+    /// `(attachment_id_hex, title, extracted_text)` per embedded attachment doc.
+    pub attachments: Vec<(String, String, String)>,
+}
+
+/// One operation in a record: replace a note's whole indexed state, or drop it.
+#[derive(Clone, Serialize, Deserialize)]
+pub enum DeltaOp {
+    Upsert(DeltaNote),
+    Remove { note_id: String },
+}
+
+/// Serialize one record's plaintext. Empty input is refused by the protocol layer
+/// (§9.6.7: a flush with no change writes no record at all).
+pub fn encode_delta_record(ops: &[DeltaOp]) -> Option<Vec<u8>> {
+    postcard::to_allocvec(&ops.to_vec()).ok()
+}
+
+/// Deserialize one record's plaintext. `None` on any failure, which the caller
+/// treats as "stop replaying here" — never as "apply what parsed".
+pub fn decode_delta_record(bytes: &[u8]) -> Option<Vec<DeltaOp>> {
+    postcard::from_bytes::<Vec<DeltaOp>>(bytes).ok()
+}
+
+/// Apply one record to the loaded base state, in record order.
+///
+/// The calls mirror the writer's: a note's body doc is `add`ed by id, its
+/// attachment docs are replaced wholesale by `set_note_attachments`, and a
+/// tombstone drops both. A note that carries no attachments sets the EMPTY set, so
+/// a record also clears attachment docs of a note that stopped embedding them.
+pub fn apply_delta_ops(index: &mut InvertedIndex, manifest: &mut NonceManifest, ops: &[DeltaOp]) {
+    for op in ops {
+        match op {
+            DeltaOp::Upsert(note) => {
+                index.add(Document {
+                    id: note.note_id.clone(),
+                    title: note.title.clone(),
+                    body: note.body.clone(),
+                });
+                index.set_note_attachments(&note.note_id, &note.attachments);
+                manifest.insert(note.note_id.clone(), note.content_nonce);
+            }
+            DeltaOp::Remove { note_id } => {
+                index.remove(note_id);
+                index.remove_note_attachments(note_id);
+                manifest.remove(note_id);
+            }
+        }
+    }
+}
+
+/// Build the operations for one flush, or `None` when a note cannot be described
+/// faithfully and the caller must compact instead.
+///
+/// `nonces` is the freshly scanned manifest, filtered to notes the index covers
+/// (the same coverage rule the base writer applies, myne#305). A dirty note with
+/// no document in `nonces` is skipped: the pushed/indexed state disagrees with
+/// disk, and a record certifying it would be exactly the claim §9.6.4 forbids.
+pub fn plan_delta_ops(
+    dirty: &[crate::search::DirtyInput],
+    nonces: &NonceManifest,
+    has_attachment_docs: impl Fn(&str) -> bool,
+) -> Option<Vec<DeltaOp>> {
+    let mut ops = Vec::with_capacity(dirty.len());
+    for note in dirty {
+        if note.removed {
+            ops.push(DeltaOp::Remove {
+                note_id: note.note_id.clone(),
+            });
+            continue;
+        }
+        let Some(nonce) = nonces.get(&note.note_id) else {
+            continue; // not on disk any more, or not covered: reconcile's job
+        };
+        let (Some(title), Some(body)) = (note.title.as_ref(), note.body.as_ref()) else {
+            // The mutator never supplied a body: a record here would drop the
+            // note's terms (§9.6.7 obligation 1). Compaction instead.
+            return None;
+        };
+        let attachments = match note.attachments.as_ref() {
+            Some(atts) => atts.clone(),
+            // The attachment side was never set this session. It is safe only if
+            // the note HAS none, because a record asserts the complete set.
+            None if !has_attachment_docs(&note.note_id) => Vec::new(),
+            None => return None,
+        };
+        ops.push(DeltaOp::Upsert(DeltaNote {
+            note_id: note.note_id.clone(),
+            content_nonce: *nonce,
+            title: title.clone(),
+            body: body.clone(),
+            attachments,
+        }));
+    }
+    Some(ops)
+}
+
 /// Incrementally reconcile a loaded `index` + `manifest` against the notes
 /// dir's current `on_disk` nonces, so the result is IDENTICAL to a full
 /// rebuild but only touches changed notes:
@@ -187,6 +325,306 @@ pub fn rebuild(
     reconcile(&mut index, &mut manifest, on_disk, fetch);
     (manifest, index)
 }
+
+// ── the flush executor and the replay (`vault.search.delta`) ─────────────────
+//
+// These two live here, beside the record codec, for one reason: they are the
+// parts a test can drive over a memory store with no Tauri runtime, and the
+// lifecycle in `plugins::notes::search_sync_core` is then only keys and state
+// plumbing. §9.6.8's crash table is asserted against them directly.
+
+/// Why a flush or a replay could not run.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FlushError {
+    /// A store operation failed.
+    Io,
+    /// The blocking encode did not complete.
+    Join,
+    /// An encode failed (structurally unreachable under v0.1's fixed AEAD params).
+    Encode,
+}
+
+/// What a flush did, so the caller can record the session's new position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlushOutcome {
+    /// Where the log now ends. The next append truncates to this before it writes.
+    pub cursor: DeltaCursor,
+    /// `true` when the base was rewritten (a compaction).
+    pub wrote_base: bool,
+    /// `true` when a record was appended.
+    pub wrote_record: bool,
+    /// `true` when nothing was written at all.
+    pub wrote_nothing: bool,
+}
+
+/// Replay `vault.search.delta` onto the freshly loaded base state (§9.6.8).
+///
+/// Returns the cursor the session's next append needs, or `None` when there is no
+/// log and when the log cannot be used at all. A `None` never loses an index: the
+/// caller runs the §9.6.4 reconcile afterwards either way, and a log is only ever
+/// an optimisation over that reconcile.
+///
+/// Replay stops at the first record it cannot verify, and the cursor then points
+/// at the end of the last COMPLETE record, which is what the next append truncates
+/// to. Records after that point are not examined: everything past a failed record
+/// has no verified predecessor.
+pub async fn replay_log(
+    io: &dyn VaultIo,
+    log_path: &Path,
+    search_index_key: &[u8; AEAD_KEY_LEN],
+    account_hash: &[u8; SEARCH_BLOB_ACCOUNT_HASH_LEN],
+    base_header: &[u8],
+    index: &mut InvertedIndex,
+    manifest: &mut NonceManifest,
+) -> Option<DeltaCursor> {
+    let base_tag = search_delta_base_tag(base_header).ok()?;
+    // Bound the read BEFORE it happens (§9.6.9). `SearchDeltaReader::open` does
+    // refuse an oversized log, but only after this function has already pulled
+    // every byte of it into memory, so a corrupt or hostile file would cost its
+    // own size on the unlock path — the one place the cap exists to keep bounded
+    // (myne#173 D11). A size that is already known and over the cap is therefore
+    // "no usable log", which is the same answer as an absent one.
+    //
+    // `stat`'s trait default answers "unknown", so an `io` that does not
+    // implement it still reaches the read and the reader's own cap check. Every
+    // shipped host implements it.
+    if let Some(stat) = io.stat(log_path).await.ok().flatten() {
+        if stat.size > SEARCH_DELTA_MAX_BYTES as u64 {
+            return None;
+        }
+    }
+    let log = io.read(log_path).await.ok()?;
+    let mut reader =
+        SearchDeltaReader::open(search_index_key, account_hash, &base_tag, &log).ok()?;
+    let header = reader.header();
+    let mut valid_len = SEARCH_DELTA_HEADER_LEN as u64;
+    loop {
+        match reader.next_record() {
+            Ok(Some(record)) => match decode_delta_record(&record.plaintext) {
+                Some(ops) => {
+                    apply_delta_ops(index, manifest, &ops);
+                    valid_len = record.end_offset as u64;
+                }
+                // A plaintext this build cannot read is the same answer as a
+                // record it cannot verify: stop, keep what applied.
+                None => break,
+            },
+            Ok(None) => break,
+            Err(_) => break,
+        }
+    }
+    Some(DeltaCursor {
+        epoch: header.epoch,
+        base_tag,
+        valid_len,
+    })
+}
+
+/// Execute one flush: append a record, create the log, or compact (§9.6.8).
+///
+/// The decision is the whole function, so it is written out rather than hidden in
+/// a predicate:
+///
+/// | on disk | action |
+/// |---|---|
+/// | nothing dirty, no forced compaction | write nothing |
+/// | no base, an undescribable note, an unverifiable log, or a bound would break | compact |
+/// | a base and no log | header at epoch 1, then one record |
+/// | a matching log, under the bounds and the ratio | truncate to the cursor, append |
+///
+/// `cursor` is what [`replay_log`] returned this session, so `None` while a log
+/// exists means this session could not verify it. Appending after bytes nobody
+/// vetted is the one thing this function refuses to do.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_flush(
+    io: &dyn VaultIo,
+    base_path: &Path,
+    log_path: &Path,
+    search_index_key: &[u8; AEAD_KEY_LEN],
+    account_hash: &[u8; SEARCH_BLOB_ACCOUNT_HASH_LEN],
+    index: &InvertedIndex,
+    on_disk: &NonceManifest,
+    dirty: &[DirtyInput],
+    requires_compaction: bool,
+    cursor: Option<DeltaCursor>,
+) -> Result<FlushOutcome, FlushError> {
+    // An unchanged vault writes nothing at all (§9.6.10). The caller gates on the
+    // revision too; this makes the property hold for a caller that does not.
+    if dirty.is_empty() && !requires_compaction {
+        return Ok(FlushOutcome {
+            cursor: cursor.unwrap_or(DeltaCursor {
+                epoch: 1,
+                base_tag: [0u8; SEARCH_DELTA_BASE_TAG_LEN],
+                valid_len: SEARCH_DELTA_HEADER_LEN as u64,
+            }),
+            wrote_base: false,
+            wrote_record: false,
+            wrote_nothing: true,
+        });
+    }
+
+    let ops = if requires_compaction {
+        None
+    } else {
+        plan_delta_ops(dirty, on_disk, |id| index.has_attachment_docs(id))
+    };
+    // An empty operation set is not a record: a record with an empty plaintext is
+    // refused by the codec (§9.6.7), and a flush that describes nothing is the
+    // compaction case.
+    let record_plaintext = ops
+        .as_deref()
+        .filter(|ops| !ops.is_empty())
+        .and_then(encode_delta_record)
+        .filter(|bytes| {
+            !bytes.is_empty()
+                && bytes.len() + SEARCH_DELTA_RECORD_OVERHEAD <= SEARCH_DELTA_MAX_RECORD_BYTES
+        });
+
+    let base_header = io
+        .read_prefix(base_path, protocol::SEARCH_BLOB_HEADER_LEN)
+        .await
+        .ok();
+    let base_tag = base_header
+        .as_deref()
+        .filter(|header| header.len() == protocol::SEARCH_BLOB_HEADER_LEN)
+        .and_then(|header| search_delta_base_tag(header).ok());
+    // Existence, without the read (myne#173 D11): the probe used to pull the
+    // whole log into memory only to answer "is it there". `exists` is a required
+    // trait method, where `stat` defaults to "unknown" for an `io` that leaves it
+    // unimplemented — an ambiguity that would read here as "no log" and overwrite
+    // one that is on disk.
+    let log_exists = io.exists(log_path).await.unwrap_or(false);
+    let base_bytes = io
+        .stat(base_path)
+        .await
+        .ok()
+        .flatten()
+        .map(|stat| stat.size)
+        .unwrap_or(0);
+
+    let append = match (base_tag, record_plaintext.clone(), cursor) {
+        // No base: there is nothing to extend, so write one.
+        (None, ..) => None,
+        // Nothing encodable, or a note the record could not describe faithfully.
+        (Some(_), None, _) => None,
+        (Some(tag), Some(plaintext), cursor) => match (cursor, log_exists) {
+            (Some(cursor), true) if cursor.base_tag == tag => {
+                let record_len = plaintext.len() + SEARCH_DELTA_RECORD_OVERHEAD;
+                let would_be = cursor.valid_len as usize + record_len;
+                let ratio_fires = cursor.valid_len >= base_bytes.max(MIN_DELTA_COMPACT_BYTES);
+                if would_be <= SEARCH_DELTA_MAX_BYTES
+                    && record_len <= SEARCH_DELTA_MAX_RECORD_BYTES
+                    && !ratio_fires
+                {
+                    Some((cursor, tag, plaintext))
+                } else {
+                    None
+                }
+            }
+            // No log yet: the migration path, and the first flush of a new vault.
+            // §9.6.9 forbids rewriting the base to introduce the log.
+            (None, false) => Some((
+                DeltaCursor {
+                    epoch: 1,
+                    base_tag: tag,
+                    valid_len: SEARCH_DELTA_HEADER_LEN as u64,
+                },
+                tag,
+                plaintext,
+            )),
+            _ => None,
+        },
+    };
+
+    if let Some((cursor, tag, plaintext)) = append {
+        let header = SearchDeltaHeader::new(cursor.epoch, tag);
+        let key = *search_index_key;
+        let account = *account_hash;
+        let framed = crate::task::run_blocking(move || {
+            encode_search_delta_record(&key, &account, &header, &plaintext)
+        })
+        .await
+        .map_err(|_| FlushError::Join)?
+        .map_err(|_| FlushError::Encode)?;
+        if log_exists {
+            // Cut a torn tail away first, so one interrupted append costs one
+            // record and not the log (§9.6.8 flush step 4).
+            io.truncate(log_path, cursor.valid_len)
+                .await
+                .map_err(|_| FlushError::Io)?;
+        } else {
+            let head = header.to_bytes().ok_or(FlushError::Encode)?;
+            io.write(log_path, &head, WriteOpts::default())
+                .await
+                .map_err(|_| FlushError::Io)?;
+        }
+        io.append(log_path, &framed)
+            .await
+            .map_err(|_| FlushError::Io)?;
+        return Ok(FlushOutcome {
+            cursor: DeltaCursor {
+                epoch: cursor.epoch,
+                base_tag: tag,
+                valid_len: cursor.valid_len + framed.len() as u64,
+            },
+            wrote_base: false,
+            wrote_record: true,
+            wrote_nothing: false,
+        });
+    }
+
+    // ---- compaction: new base, then a fresh header (+ the record) ------------
+    let next_epoch = cursor.map(|cursor| cursor.epoch).unwrap_or(0) + 1;
+    let key = *search_index_key;
+    let account = *account_hash;
+    let manifest = on_disk.clone();
+    let index = index.clone();
+    let blob =
+        crate::task::run_blocking(move || encode_snapshot(&key, &account, &manifest, &index))
+            .await
+            .map_err(|_| FlushError::Join)?
+            .map_err(|_| FlushError::Encode)?;
+    let new_tag = search_delta_base_tag(&blob).map_err(|_| FlushError::Encode)?;
+    io.write(base_path, &blob, WriteOpts::default())
+        .await
+        .map_err(|_| FlushError::Io)?;
+
+    let header = SearchDeltaHeader::new(next_epoch, new_tag);
+    let mut log_head = header.to_bytes().ok_or(FlushError::Encode)?.to_vec();
+    let mut wrote_record = false;
+    if let Some(plaintext) = record_plaintext {
+        let key = *search_index_key;
+        let account = *account_hash;
+        let framed = crate::task::run_blocking(move || {
+            encode_search_delta_record(&key, &account, &header, &plaintext)
+        })
+        .await
+        .map_err(|_| FlushError::Join)?
+        .map_err(|_| FlushError::Encode)?;
+        log_head.extend_from_slice(&framed);
+        wrote_record = true;
+    }
+    // One write: the header replaces whatever the log held, so a truncate that
+    // never landed leaves records of a retired epoch, which the epoch check
+    // excludes rather than replaying.
+    io.write(log_path, &log_head, WriteOpts::default())
+        .await
+        .map_err(|_| FlushError::Io)?;
+    Ok(FlushOutcome {
+        cursor: DeltaCursor {
+            epoch: next_epoch,
+            base_tag: new_tag,
+            valid_len: log_head.len() as u64,
+        },
+        wrote_base: true,
+        wrote_record,
+        wrote_nothing: false,
+    })
+}
+
+#[cfg(test)]
+#[path = "persist_delta_tests.rs"]
+mod delta_tests;
 
 #[cfg(test)]
 mod tests {
