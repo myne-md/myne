@@ -501,3 +501,48 @@ describe("CommandPalette UI", () => {
     expect(screen.queryByTestId("palette.file-used-in")).toBeNull();
   });
 });
+
+describe("CommandPalette — the pointer moves the same cursor the arrow keys move", () => {
+  // Owner report, 2026-12-07: with fifty rows in the list, moving the mouse over
+  // them highlighted nothing, so the only way to know what Enter would run was to
+  // arrow down to it. The operator-suggestion strip above the list already
+  // worked this way; the results did not.
+  afterEach(() => {
+    cleanup();
+  });
+
+  function rows(): HTMLElement[] {
+    return Array.from(
+      screen.getByRole("dialog").querySelectorAll<HTMLElement>('[role="option"]'),
+    );
+  }
+
+  it("highlights the row under the pointer and clears the previous one", () => {
+    render(<CommandPalette open onClose={vi.fn()} ctx={buildCtx()} />);
+    const options = rows();
+    expect(options.length).toBeGreaterThan(2);
+    // The keyboard cursor starts on row 0.
+    expect(options[0]!.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.mouseMove(options[2]!);
+    expect(options[2]!.getAttribute("aria-selected")).toBe("true");
+    expect(options[0]!.getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("Enter then runs the row the pointer is on", async () => {
+    const onOpenSettings = vi.fn();
+    render(
+      <CommandPalette
+        open
+        onClose={vi.fn()}
+        ctx={buildCtx({ onOpenSettings })}
+      />,
+    );
+    const target = rows().find(
+      (row) => row.textContent?.includes("Open settings") === true,
+    )!;
+    fireEvent.mouseMove(target);
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    await waitFor(() => expect(onOpenSettings).toHaveBeenCalled());
+  });
+});
