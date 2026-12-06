@@ -18,8 +18,11 @@ import { earliestFoldedWord, foldDiacritics } from "@myne/client-core/search-fol
  * Full-text search the live in-RAM index. Resolves to an empty list when the
  * vault is locked or the query is empty.
  */
-export async function searchNotes(query: string): Promise<NoteSearchResult[]> {
-  return await invoke<NoteSearchResult[]>("plugin:notes|note_search", { query });
+export async function searchNotes(
+  query: string,
+  pass?: "exact" | "folded",
+): Promise<NoteSearchResult[]> {
+  return await invoke<NoteSearchResult[]>("plugin:notes|note_search", { query, pass: pass ?? null });
 }
 
 /**
