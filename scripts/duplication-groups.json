@@ -826,6 +826,20 @@
         "copies": 14,
         "verdict": "justified",
         "reason": "A normalised-skeleton false positive that keeps its baseline rather than licensing a copy: what the group matches is the SHAPE of a docblock plus a string table, which a capability list, an icon table, a provider list and a plugin's command roster all spell because it is the plainest way to write one. The members belong to different seams and none may import another (the cross-client vocabulary is compiled into each client, not shared), so consolidating the skeleton would mean inventing a helper that hides each list behind an import. Membership drifts by a file whenever one of those tables gains an entry; these two entries track today's sets."
+      },
+      {
+        "id": "protocol/src/aead_tests.rs #9",
+        "lines": 12,
+        "copies": 4,
+        "verdict": "justified",
+        "reason": "KAT byte tests and their tamper variants deliberately spell every expected byte; the normaliser strips the differing literals and sees only the same assertion shape. Factoring the shared prologue into a helper would hide which bytes each test pins, and the pinned bytes are the test's entire subject."
+      },
+      {
+        "id": "protocol/src/aead_tests.rs #10",
+        "lines": 14,
+        "copies": 3,
+        "verdict": "justified",
+        "reason": "Three KAT `expected` arrays share the literal `myne.v0.1|` prefix and version byte, one per AAD builder. Each array is the pinned answer for its builder; a helper that assembles the common prefix would stop the test from showing the bytes it pins."
       }
     ],
     "baseline": [
