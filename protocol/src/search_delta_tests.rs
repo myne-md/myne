@@ -536,20 +536,24 @@ fn emit_vault_search_delta_vectors_for_paste() {
     fail_tag.extend_from_slice(&rec(&sealed_under_base_a, b"op-a", 0x30));
 
     // aead_fail (b): a healthy record, then one sealed with epoch 1 in its AAD
-    // whose clear epoch field and whose log header are both rewritten to 2. The
-    // pre-decryption epoch check therefore passes and the AEAD is what fails,
-    // which is why the epoch is bound in the AAD and not only in the clear
-    // framing. The healthy record still replays.
-    let mut fail_epoch_record = rec(&epoch_one, b"op-b", 0x31);
+    // under the SAME base B as the log, whose clear epoch field and whose log
+    // header are both rewritten to 2. Only the epoch differs between the AAD and
+    // the log, so the clear-field check passes and the AEAD is what fails — the
+    // case isolates the epoch binding instead of conflating it with base_tag.
+    // The healthy record still replays.
+    let sealed_wrong_epoch = SearchDeltaHeader::new(1, tag_b);
+    let mut fail_epoch_record = rec(&sealed_wrong_epoch, b"op-b", 0x31);
     fail_epoch_record[4..12].copy_from_slice(&2u64.to_be_bytes());
     let mut fail_epoch = epoch_two.to_bytes().expect("header").to_vec();
     fail_epoch.extend_from_slice(&rec(&epoch_two, b"op-a", 0x20));
     fail_epoch.extend_from_slice(&fail_epoch_record);
 
     // aead_fail (c): one flipped ciphertext byte in an otherwise valid log.
+    // Offset 0 of the first record's ciphertext: past the 30-byte log header,
+    // the 4-byte record_len, the 8-byte clear epoch and the 24-byte nonce.
     let mut fail_ciphertext = three.clone();
-    let last_of_first = SEARCH_DELTA_HEADER_LEN + rec(&epoch_two, b"op-a", 0x20).len() - 1;
-    fail_ciphertext[last_of_first] ^= 0xff;
+    let ciphertext_start = SEARCH_DELTA_HEADER_LEN + 4 + 8 + AEAD_NONCE_LEN;
+    fail_ciphertext[ciphertext_start] ^= 0xff;
 
     // parse_fail blobs.
     let mut pf_magic = one.clone();
