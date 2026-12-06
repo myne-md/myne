@@ -733,15 +733,15 @@ mod tests {
     fn search_in_scope_retries_folded_when_every_exact_hit_is_excluded() {
         rt().block_on(async {
             let (_tmp, host, state, vault_root) = make_temp_vault_with_unlocked_state(0x7a).await;
-            let hidden_id =
-                create_note(&vault_root, &state, Some("Private/"), "sirket report inside").await;
-            let visible_id = create_note(
+            let hidden_id = create_note(
                 &vault_root,
                 &state,
-                Some("Work/"),
-                "şirketin yıllık geliri",
+                Some("Private/"),
+                "sirket report inside",
             )
             .await;
+            let visible_id =
+                create_note(&vault_root, &state, Some("Work/"), "şirketin yıllık geliri").await;
 
             set_cli_excluded_folders_from_host(
                 &host,
