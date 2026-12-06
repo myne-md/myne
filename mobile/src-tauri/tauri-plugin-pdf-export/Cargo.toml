@@ -1,0 +1,44 @@
+# In-repo Tauri mobile plugin: the Android HTML→PDF renderer for note export
+# (myne-md/myne#98). The iOS half of the same export is `pdf_export.rs`'s
+# `UIPrintPageRenderer` arm; this crate carries the Android half, because the
+# renderer needs a `WebView` and a `PrintDocumentAdapter` and neither is
+# reachable from Rust.
+#
+# Rust-only WebView surface: zero WebView-facing commands, so no permission
+# file, no capability grant and no `InlinedPlugin` entry in the app's build.rs
+# (the `tauri-plugin-save-file` / `tauri-plugin-ime-inset` shape). The Kotlin
+# `render` @Command is reached ONLY from `src-tauri/src/pdf_export.rs` through
+# `run_mobile_plugin`, so the WebView cannot ask the OS to write a file.
+#
+# Kotlin lives in `android/` because `src-tauri/gen` is gitignored — a fresh
+# `tauri android init` cannot clobber this module; the app build wires it in
+# automatically via the `cargo:android_library_path` metadata that
+# `tauri_plugin::Builder` emits.
+[package]
+name = "tauri-plugin-pdf-export"
+version = "0.1.0"
+description = "Myne mobile — Android HTML-to-PDF renderer for note export (Rust-only, no WebView commands)"
+authors = ["Myne"]
+edition = "2021"
+license = "AGPL-3.0-only"
+# Mandatory for tauri-plugin build scripts (build fails without it) and must
+# equal the crate name exactly.
+links = "tauri-plugin-pdf-export"
+
+[build-dependencies]
+# Already in the shared lock (pulled by tauri-plugin-deep-link) — no new crates.
+tauri-plugin = { version = "2", features = ["build"] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+# `RenderArgs` is serialized onto the `run_mobile_plugin` wire and
+# `RenderOutcome` is deserialized off it. `serde` alone is enough: the plugin
+# handle does the JSON framing, so no `serde_json` here (one crate fewer than
+# `tauri-plugin-ime-inset`, which parses a Channel payload itself).
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# TEST ONLY, to assert the wire shape against the committed Kotlin. Already in
+# the shared lock and already a direct dependency of the app crate, so this adds
+# a dependency EDGE and no crate to any build.
+serde_json = "1"

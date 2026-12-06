@@ -269,6 +269,52 @@ async function write(path: string, bytes: Uint8Array, replace: boolean): Promise
   }
 }
 
+/**
+ * Append `bytes` at the end of the file, creating it when absent.
+ *
+ * The append-only search delta log needs this (`protocol.md` §9.6.6,
+ * myne-md/myne#87): a whole-file write cannot express "add one record" without
+ * rewriting the file, which is the cost the log exists to remove.
+ *
+ * `FileSystemSyncAccessHandle` is what makes it safe to offer. It is the same
+ * handle `write` already uses, and it can `write(buffer, { at: getSize() })` and
+ * `truncate(size)`; `createWritable()` cannot, because its default mode replaces
+ * the file's contents and `keepExistingData` still rewrites on close. OPFS also
+ * gives no crash atomicity, which is exactly why the log frames every record: a
+ * torn append leaves a record the reader drops, rather than a file nobody can use.
+ */
+async function append(path: string, bytes: Uint8Array): Promise<void> {
+  const [dir, name] = await parentOf(path, true);
+  const file = await dir.getFileHandle(name, { create: true });
+  const handle = await acquireSyncHandle(file);
+  try {
+    handle.write(bytes, { at: handle.getSize() });
+    handle.flush();
+  } finally {
+    handle.close();
+  }
+}
+
+/**
+ * Set the file's length, zero-filling when `len` is longer (`set_len` semantics,
+ * the same contract `StdVaultIo` implements).
+ *
+ * The delta log truncates to the end of its last complete record before it
+ * appends, so a torn tail costs one record and not the log (§9.6.8 step 4).
+ * A missing file is `NotFound`, not an implicit create.
+ */
+async function truncate(path: string, len: number): Promise<void> {
+  const [dir, name] = await parentOf(path, false);
+  const file = await dir.getFileHandle(name, { create: false });
+  const handle = await acquireSyncHandle(file);
+  try {
+    handle.truncate(len);
+    handle.flush();
+  } finally {
+    handle.close();
+  }
+}
+
 async function removeFile(path: string): Promise<void> {
   const [dir, name] = await parentOf(path, false);
   await dir.removeEntry(name);
@@ -423,6 +469,8 @@ export function installOpfsBridge(): void {
     read: classified(read),
     readPrefix: classified(readPrefix),
     write: classified(write),
+    append: classified(append),
+    truncate: classified(truncate),
     removeFile: classified(removeFile),
     removeDirAll: classified(removeDirAll),
     createDirAll: classified(createDirAll),
@@ -468,6 +516,8 @@ export const __testing = {
   read,
   readPrefix,
   write,
+  append,
+  truncate,
   removeFile,
   removeDirAll,
   createDirAll,

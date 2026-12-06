@@ -2218,7 +2218,7 @@ export const ROSTER = Object.freeze([
     ],
     manual: [
       {
-        see: "On a phone, open a note with a list property and a date property. Confirm tapping the date value raises a keyboard suited to the field rather than a plain alphabetic one, that a chip can be removed and a new item added by touch, and that the widget does not scroll out from under the keyboard while typing.",
+        see: "On a phone, open a note with a list property, a date property and at least one property you added yourself. Confirm tapping the date value raises a keyboard suited to the field rather than a plain alphabetic one; that a chip can be removed by touch; that a new item can be added by touch with the field's own Go key AND by tapping out of the field (the row has no separate add button any more, so both routes must work); that each writable row's remove control is visible without hovering and deletes that row's line; that the app-managed rows (folder, updated) show a value and no control; and that the widget does not scroll out from under the keyboard while typing.",
         whyNotAutomated: "No CI lane builds for iOS or Android; the property widget's touch behaviour and the IME/keyboard interaction with an inline input are device facts the mock-IPC Playwright tier cannot produce.",
         clients: ["ios", "android"],
         estimateMin: 6,
@@ -3072,6 +3072,7 @@ export const ROSTER = Object.freeze([
       "mobile/src/app/flows/EditorFlow.tsx",
       "mobile/docs/dev/device-matrix.md",
       "mobile/src-tauri/src/share_file.rs",
+      "mobile/src-tauri/tauri-plugin-pdf-export/",
       "mobile/src/platform/",
     ],
     clients: ["ios", "android"],
@@ -3087,8 +3088,8 @@ export const ROSTER = Object.freeze([
         tier: "standard",
       },
       {
-        see: "On an Android phone, invoke Export as PDF on any note. Confirm the app surfaces an explicit unsupported state to the user: it must not appear to succeed, must not open an empty share sheet, and must not leave a zero-byte .pdf in Documents.",
-        whyNotAutomated: "The Android arm is a documented no-op that only writes a tracing warning, so from inside the process nothing distinguishes it from success; whether the user is told is a rendered-feedback judgement on a platform no lane builds for.",
+        see: "On an Android phone (device-matrix row 8.11), export a note that runs to several pages and contains a heading hierarchy, a table, a bulleted list and a fenced code block. Confirm a .pdf is written and the system save dialog opens ON it (the same picker row 8.8 exercises, so the file is delivered by choosing a destination), then save it and open the file: the text is legible at A4 with a 24 pt margin, pages break between blocks rather than through a line of text, and the table and the code block are not clipped at the right edge. EMBEDDED IMAGES ARE EXPECTED TO BE MISSING — the renderer is a second WebView with network loads blocked and without the app's attachment scheme, so image survival is recorded rather than required, and a missing image is not this row's failure. A failed render must leave no .pdf behind and no picker. Then render again and lock the vault (or switch vaults) mid-render: no .pdf and no picker must follow, because the lock teardown destroys the renderer's WebView and the render answers cancelled.",
+        whyNotAutomated: "The renderer is Chromium's own WebView print pipeline (WebView.createPrintDocumentAdapter driven through PrintDocumentAdapter into a file descriptor), so pagination, margins and image survival are the engine's output and not something this repo computes; the only way to judge the bytes is to open them. No CI lane in this repo runs an Android device — the android job compiles the committed Kotlin and stops there — so nothing inside the process can observe the render either.",
         clients: ["android"],
         estimateMin: 5,
         tier: "standard",

@@ -83,26 +83,26 @@ describe("check-update-channel", () => {
     expect(failures.join("\n")).toMatch(/the emitter writes latest-beta\.json/);
   });
 
-  it("fails when a third channel joins without the emitter learning it", () => {
+  it("fails when a fourth channel joins without the emitter learning it", () => {
     const failures = audit(
       withDefect(
         "channel",
-        `Channel {
-        name: "beta",
-        manifest: "latest-beta.json",
-    },`,
-        `Channel {
-        name: "beta",
-        manifest: "latest-beta.json",
-    },
-    Channel {
+        `    Channel {
         name: "nightly",
         manifest: "latest-nightly.json",
+    },`,
+        `    Channel {
+        name: "nightly",
+        manifest: "latest-nightly.json",
+    },
+    Channel {
+        name: "canary",
+        manifest: "latest-canary.json",
     },`,
       ),
     );
     const joined = failures.join("\n");
-    expect(joined).toMatch(/`nightly` joined the channel set/);
+    expect(joined).toMatch(/`canary` joined the channel set/);
     expect(joined).toMatch(/the emitter does not know/);
   });
 
@@ -146,7 +146,7 @@ describe("check-update-channel", () => {
     // fallback to a channel nobody asked for.
     const input = realInputs();
     input.channel = input.channel.replace(
-      /panic!\("MYNE_UPDATE_CHANNEL must be[^"]*"\)/,
+      /panic!\(\s*"MYNE_UPDATE_CHANNEL must be[^"]*"\s*\)/,
       `found = 0`,
     );
     expect(audit(input).join("\n")).toMatch(/no longer fails the build/);
@@ -154,7 +154,7 @@ describe("check-update-channel", () => {
 
   it("fails when the About panel stops naming a non-default channel", () => {
     const input = realInputs();
-    input.about = input.about.replace(`__UPDATE_CHANNEL__ === "beta"`, `false`);
+    input.about = input.about.replace(`case "beta":`, `case "canary":`);
     expect(audit(input).join("\n")).toMatch(/does not mention the `beta` channel/);
   });
 
