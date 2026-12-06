@@ -1,5 +1,6 @@
 import { type ChangeEvent, type CSSProperties, type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motionDurationMs, motionEasing } from "@myne/client-core/motion";
+import { formatPersonAccountNumber } from "@myne/client-core/person-account";
 import { useTranslation } from "react-i18next";
 import { strengthLevel } from "../../lib/password-strength";
 import { crashRecordClear, crashRecordState, type CrashState } from "../../lib/crashRecord";
@@ -26,7 +27,6 @@ import {
 import { ExactAlarmBlock, ReminderSwitchBlock } from "../../components";
 import { HideVaultNamesBlock, MemberUnlockBlock } from "../../components";
 import { PeriodicNotesBlock } from "../../components";
-import { ColorGroupsBlock } from "../../components";
 import { AiExcludedFoldersBlock } from "../../components";
 import { AiLimitsBlock } from "../../components";
 
@@ -290,18 +290,22 @@ function Row({
   first = false,
   onClick,
   testId,
+  expanded,
 }: {
   children: ReactNode;
   first?: boolean;
   onClick?: () => void;
   testId?: string;
+  /** A row that reveals a group below it states whether that group is open. */
+  expanded?: boolean;
 }) {
   return (
     <div
       // A row is a real control only when it DOES something (myne#728, task
       // 16). `tappable` returns null without an `onActivate`, so a static row
       // carries no role at all rather than announcing a button that is inert.
-      {...(tappable({ onActivate: onClick }) ?? {})}
+      {...(tappable({ onActivate: onClick, expanded }) ?? {})}
+      data-expanded={expanded === undefined ? undefined : expanded ? "true" : "false"}
       data-testid={testId}
       style={{
         display: "flex",
@@ -2099,6 +2103,17 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
   // the new height) so the modal grows/shrinks instead of jumping.
   // `firstRender` skips the very first paint so it rides the Sheet's open anim.
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Opening Advanced brings the rows it reveals into view. They render at the very
+  // END of the AI panel, so on a phone the group opened entirely below the fold,
+  // behind the sheet's bottom edge: the tap changed the chevron and nothing else,
+  // which read as "Advanced tıklanmıyor" (owner, 2026-12-04). Scrolling to the end
+  // is the whole fix — the content was always there, just out of sight.
+  useEffect(() => {
+    if (!aiAdvancedOpen) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [aiAdvancedOpen]);
   const prevDepthRef = useRef(PANEL_DEPTH.root);
   const firstRenderRef = useRef(true);
   const prevHeightRef = useRef<number | null>(null);
@@ -2549,7 +2564,13 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
         </button>
       </div>
 
-      <div ref={scrollRef} style={{ overflowY: "auto", minHeight: 0 }}>
+      {/* The scroller runs to the CARD's edge, not to its text column: with the
+          card's 18px padding on this box, the scrollbar was drawn inside the
+          text and floated 18px off the screen edge (owner, 2026-12-04: "scrollbar
+          içeri taşmış ... direkt scrollbar kenarda olmalı"). `marginInline: -18`
+          takes the box out to the card edge; the padding comes back inside so
+          the rows keep their inset. */}
+      <div ref={scrollRef} style={{ overflowY: "auto", minHeight: 0, marginInline: -18, paddingInline: 18 }}>
         {panel === "root" && (
           <>
             <SectionLabel mt={6}>{t("settings.sectionOptions")}</SectionLabel>
@@ -2643,9 +2664,26 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
             <Group>
               <Row first testId="settings.account-number">
                 <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 16, color: "var(--fg-1)", letterSpacing: "0.02em" }} data-testid="settings.account-number.value">
-                    {accountNumber === null ? t("settings.account.numberEmpty") : accountNumber}
-                  </span>
+                  {/* **The display form, not the derived value** (owner,
+                      2026-12-04: the number in this block is wrong). The command
+                      answers the canonical 20-character body, and this row
+                      printed it raw: no `MY-` prefix, no groups, so the code the
+                      user reads out to another device was not the code that
+                      device accepts. `formatPersonAccountNumber` is the one place
+                      the grouping lives (it is idempotent on a display form, so a
+                      backend that ever answers the formatted string still lands
+                      here correctly), and the canon's signature treatment —
+                      non-breaking hyphens, `user-select: all`, slashed zero —
+                      comes with `.t-account-number`. */}
+                  {accountNumber === null ? (
+                    <span style={{ fontFamily: "var(--font-mono)", fontSize: "var(--text-md)", color: "var(--fg-1)", letterSpacing: "var(--tracking-wide)" }} data-testid="settings.account-number.value">
+                      {t("settings.account.numberEmpty")}
+                    </span>
+                  ) : (
+                    <span className="t-account-number" style={{ fontSize: "var(--text-md)", color: "var(--fg-1)" }} data-testid="settings.account-number.value">
+                      {formatPersonAccountNumber(accountNumber)}
+                    </span>
+                  )}
                   <span style={{ fontSize: 13, color: "var(--fg-3)", lineHeight: 1.4 }}>
                     {accountLoad === "failed"
                       ? t("settings.account.numberUnavailable")
@@ -2946,12 +2984,11 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                 onToggle={() => writeDraftPref("show_note_timestamps", !eff.show_note_timestamps, () => setShowNoteTimestamps(!eff.show_note_timestamps))}
               />
             </Group>
-            {/* Graph colour groups (myne-md/myne#727, writable on mobile since
-                myne-md/myne#880). The graph already READ `color_groups` here and
-                the groups could only be authored on a computer, so the colours
-                the phone drew were decoration it could not edit. */}
-            <SectionLabel mt={22}>{t("notes.graph.colorGroups.heading")}</SectionLabel>
-            <ColorGroupsBlock groups={eff.color_groups} onToast={setToast} />
+            {/* Colour groups used to sit here (myne-md/myne#727, writable since
+                myne-md/myne#880). They are a GRAPH fact, not an appearance one, so
+                they moved to the graph screen's own settings sheet (owner,
+                2026-12-04: "color groups gibi graph related şeyler bence graph
+                ekranında bir ayarlar tuşu ile açılan bir bottom shette olmalı"). */}
           </div>
         )}
 
@@ -3237,9 +3274,18 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                 first
                 onClick={() => setAiAdvancedOpen((open) => !open)}
                 testId="settings.ai.advanced-row"
+                expanded={aiAdvancedOpen}
               >
                 <span style={rowLabel}>{t("settings.ai.groupAdvanced")}</span>
-                <RowChevron />
+                <span
+                  style={{
+                    display: "flex",
+                    transform: `rotate(${aiAdvancedOpen ? 90 : 0}deg)`,
+                    transition: "transform var(--duration-fast) var(--ease-standard)",
+                  }}
+                >
+                  <RowChevron />
+                </span>
               </Row>
             </Group>
           </div>

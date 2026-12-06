@@ -30,6 +30,10 @@ import {
   SyncBanners,
   ConflictsSheet,
   LIST_TOP,
+  SHEET_ACTIONS,
+  SHEET_BODY,
+  SHEET_LEAD,
+  SHEET_TITLE,
 } from "../../components";
 import { noteList, noteRead, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote } from "../../lib/notes";
 import {
@@ -339,33 +343,6 @@ const ignorePrefsWriteFailure = (): void => {};
  * had 50/r8, `Button` has 52 and 48/r6, `AttachmentsSheet` has 48/r8). These
  * three now use `Button`, so the design system reaches them.
  */
-const SHEET_TITLE = {
-  fontSize: 17,
-  fontWeight: 600,
-  color: "var(--fg-1)",
-  textAlign: "center",
-} as const;
-const SHEET_BODY = {
-  marginTop: 8,
-  fontSize: 14,
-  lineHeight: 1.5,
-  color: "var(--fg-3)",
-  textAlign: "center",
-} as const;
-/**
- * The same paragraph in full ink, for a sheet whose body IS the decision rather
- * than reassurance about it: the folder delete names how many notes move, and
- * that count is what the user is agreeing to. Two named constants rather than a
- * spread with an inline colour, so the distinction is a choice a call site makes
- * by name instead of a literal a reader has to interpret.
- */
-const SHEET_LEAD = { ...SHEET_BODY, color: "var(--fg-1)" } as const;
-const SHEET_ACTIONS = {
-  marginTop: 18,
-  display: "flex",
-  flexDirection: "column",
-  gap: 10,
-} as const;
 const DEV_SEED: string[] = [
   "# Threat model v2\n\nWe assume a powerful network adversary that can observe all traffic and compromise the relay. The vault key never leaves the device.",
   "# Weekly review - 2026-06-15\n\nShipped the sync conflict resolver. Next: mobile share sheet and editor polish.",
@@ -4407,6 +4384,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         {tab === "files" && (
           <AttachmentsSheet
             variant="page"
+            folders={moveFolderPaths}
             onClose={() => setTab("notes")}
             // Saving a transcript from the Files tab creates a note and opens
             // it, so the action lands somewhere the user can see. `openFromList`
@@ -4831,6 +4809,11 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     return (
       <>
       <EditorTopBar
+        // A drawing's canvas has no keyboard and no visible "this is written"
+        // moment, so it gets an explicit Save that stays on the page. Text notes
+        // keep autosave plus the chevron: a second control for the same write is
+        // chrome the reader has to decode.
+        onSave={isDrawing ? () => persistOpenBuffer() : undefined}
         onBack={!isRegular ? openList : undefined}
         onToggleList={isRegular ? () => setPanesRevealed((r) => !r) : undefined}
         onContext={() => setRightPanel(true)}
@@ -5200,6 +5183,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
 
       {manageAttachments && (
         <AttachmentsSheet
+          folders={moveFolderPaths}
           onClose={() => setManageAttachments(false)}
           onInsert={(id, filename) => {
             insertIntoEditor(emitAttachmentEmbed(id, filename));

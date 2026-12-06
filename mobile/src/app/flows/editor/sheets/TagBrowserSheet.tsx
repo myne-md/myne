@@ -1,6 +1,7 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Icon, Sheet } from "../../../../components";
+import { Icon, Sheet, SHEET_TITLE } from "../../../../components";
+import { ActionRow } from "./ActionRow";
 import { HAS_TAURI } from "../../../../lib/app-window";
 import { upsertSavedView, setViewOrder } from "../../../../lib/prefs";
 import { foldSegment } from "../../../../dialect/folderPath";
@@ -34,6 +35,8 @@ export function TagBrowserSheet({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [mode, setMode] = useState<"all" | "any">("all");
   const [q, setQ] = useState("");
+  /** The All/Any dropdown's own open state. */
+  const [modeOpen, setModeOpen] = useState(false);
   const [savingName, setSavingName] = useState<string | null>(null);
   const [saveBusy, setSaveBusy] = useState(false);
 
@@ -88,27 +91,34 @@ export function TagBrowserSheet({
     }
   }
 
-  // `nowrap` + `minWidth: max-content` (defect K47): these are the two longest
-  // segment labels in the app ("Uno qualsiasi" / "Qualsiasi tag"), and with a
-  // bare `flex: 1` a wrapped label made its segment TALLER than its sibling and
-  // pushed the control above the search field. The row scrolls instead.
-  const modeBtn = (m: "all" | "any", txt: string): ReactNode => (
-    <button
-      onClick={() => setMode(m)}
-      style={{ flex: 1, minWidth: "max-content", padding: "6px 10px", borderRadius: 6, border: "none", background: mode === m ? "var(--bg-1)" : "transparent", color: mode === m ? "var(--fg-1)" : "var(--fg-3)", fontSize: 13, fontWeight: mode === m ? 600 : 500, fontFamily: "var(--font-sans)", cursor: "pointer", whiteSpace: "nowrap" }}
-    >
-      {txt}
-    </button>
-  );
+  /** Which mode is on, in the sheet header, as a DROPDOWN (owner, 2026-12-04).
+   *  The pair of segments it replaces shared the search row with the field, and
+   *  on a 390pt phone the pair won: "All" was visible and "Any" hung off the
+   *  right edge, so half the control could not be reached at all. The header's
+   *  left slot was an empty spacer, which is exactly the room a two-option
+   *  control needs. */
+  const modeLabel = (m: "all" | "any") =>
+    m === "all" ? t("notes.tagBrowser.modeAll") : t("notes.tagBrowser.modeAny");
 
   return (
     <Sheet onClose={onClose} style={{ maxHeight: "86%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       {(close) => (
         <>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flex: "none", paddingBottom: 8 }}>
-            <span style={{ width: 60 }} />
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--space-2)", flex: "none", paddingBottom: "var(--space-2)" }}>
+            <button
+              type="button"
+              data-testid="tags.mode-trigger"
+              aria-haspopup="dialog"
+              aria-expanded={modeOpen}
+              aria-label={t("notes.tagBrowser.combineTagsWith")}
+              onClick={() => setModeOpen(true)}
+              style={{ display: "inline-flex", alignItems: "center", gap: 3, minWidth: 60, minHeight: 36, border: "none", background: "transparent", color: "var(--fg-2)", fontFamily: "var(--font-sans)", fontSize: "var(--text-sm)", fontWeight: "var(--weight-semibold)", cursor: "pointer", padding: 0 }}
+            >
+              {modeLabel(mode)}
+              <Icon name="chevron-down" size={14} color="var(--fg-3)" />
+            </button>
             <span style={{ fontSize: 17, fontWeight: 600, color: "var(--fg-1)" }}>{t("notes.tagBrowser.title")}</span>
-            <button onClick={close} style={{ width: 60, textAlign: "end", border: "none", background: "transparent", color: "var(--accent)", fontSize: 15, fontWeight: 600, cursor: "pointer" }}>{t("common.done")}</button>
+            <button onClick={close} data-testid="tags.done" style={{ minWidth: 60, minHeight: 36, textAlign: "end", border: "none", background: "transparent", color: "var(--accent)", fontFamily: "var(--font-sans)", fontSize: "var(--m-text-secondary)", fontWeight: "var(--weight-semibold)", cursor: "pointer", padding: 0 }}>{t("common.done")}</button>
           </div>
 
           {/* Search + All/Any toggle */}
@@ -125,17 +135,30 @@ export function TagBrowserSheet({
                 style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontFamily: "var(--font-sans)", fontSize: 16, color: "var(--fg-1)" }}
               />
             </div>
-            {/* `minWidth`, not `width` (defect K47): a fixed 110px split two ways
-                is 52px per label, which no translation of "Any"/"All" fits, so the
-                longest one wrapped and made its segment taller than its sibling -
-                which in turn pushed the whole control above the search field. The
-                control now takes the width its labels need and the field keeps the
-                rest. */}
-            <div style={{ flex: "none", display: "flex", gap: 3, background: "var(--bg-2)", border: "1px solid var(--line-2)", borderRadius: 8, padding: 3, minWidth: 110 }}>
-              {modeBtn("all", t("notes.tagBrowser.modeAll"))}
-              {modeBtn("any", t("notes.tagBrowser.modeAny"))}
-            </div>
           </div>
+          {modeOpen && (
+            <Sheet onClose={() => setModeOpen(false)} padded>
+              {() => (
+                <>
+                  <div style={{ ...SHEET_TITLE, paddingBottom: "var(--space-2)" }}>
+                    {t("notes.tagBrowser.combineTagsWith")}
+                  </div>
+                  {(["all", "any"] as const).map((m) => (
+                    <ActionRow
+                      key={m}
+                      icon={mode === m ? "check" : "tag"}
+                      label={modeLabel(m)}
+                      testId={`tags.mode-${m}`}
+                      onClick={() => {
+                        setMode(m);
+                        setModeOpen(false);
+                      }}
+                    />
+                  ))}
+                </>
+              )}
+            </Sheet>
+          )}
 
           {/* Tag chips — tap to toggle into the filter */}
           <div style={{ flex: "none", display: "flex", flexWrap: "wrap", gap: 8, padding: "12px 0" }}>

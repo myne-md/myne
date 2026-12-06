@@ -2201,7 +2201,6 @@
       "updateAvailable": "Version {{version}} is available.",
       "updateChannelBeta": "Beta",
       "updateChannelLabel": "Update channel",
-      "updateChannelNightly": "Nightly",
       "updateChannelStable": "Stable",
       "updateBlocked": "Myne could not start the update from here, so nothing was installed. Try again in a moment.",
       "updateCheckButton": "Check for updates",
@@ -2220,7 +2219,8 @@
         "legal": "Legal and licensing",
         "developer": "Developer",
         "diagnostics": "Diagnostics"
-      }
+      },
+      "updateChannelNightly": "Nightly"
     },
     "account": {
       "sections": {
@@ -6042,6 +6042,7 @@
     "playLabel": "Play {{filename}}",
     "move": "Move",
     "folderAll": "All folders",
+    "folderScope": "Folder",
     "folderRoot": "No folder",
     "folderPickerAria": "Folder for {{name}}",
     "folderMoveFailed": "Could not move that file. Nothing changed; try again."

@@ -548,6 +548,11 @@ export function CalendarPane({
     }
   }, [view, anchor, t, locale]);
 
+  const clockRange = (row: DisplayRow) =>
+    `${formatWallClockTime(row.start.slice(11), display)}${
+      row.end === null ? "" : ` – ${formatWallClockTime(row.end.slice(11), display)}`
+    }`;
+
   const chip = (row: DisplayRow, showTime: boolean, showGrip = showTime, dragToMove = true) => (
     <Button
       key={`${row.noteId}-${row.start}`}
@@ -559,7 +564,7 @@ export function CalendarPane({
         row.task !== undefined
           ? t("calendar.taskRow", { date: row.start.slice(0, 10) })
           : isProjected(row)
-            ? t("calendar.occurrenceOf", { date: occurrenceDate(row) })
+            ? `${t("calendar.occurrenceOf", { date: occurrenceDate(row) })} · ${clockRange(row)}`
             : undefined
       }
       data-task={row.task !== undefined ? "true" : undefined}
@@ -616,8 +621,21 @@ export function CalendarPane({
         </span>
       )}
       <span className="myne-calendar__title">{row.title ?? t("calendar.untitled")}</span>
-      {row.task !== undefined && <Icon name="check" size={10} />}
-      {row.occurrenceOf !== null && <Icon name="rotate-ccw" size={10} />}
+      {/* **The row's marks, in ONE group** (owner, 2026-12-05: the recurring glyph
+          "sağ üst köşede olmalı"). Two bare icon children of a column chip stacked
+          themselves under the title, in the middle of the block. As a group they
+          can be pinned to the corner by the block's own rule in `components.css`,
+          and the month cell and agenda keep them inline where a row is one line. */}
+      {(row.task !== undefined || row.occurrenceOf !== null) && (
+        <span className="myne-calendar__chip-marks">
+          {row.task !== undefined && <Icon name="check" size={10} />}
+          {row.occurrenceOf !== null ? (
+            <span role="img" aria-label={t("recurrence.builder.family")}>
+              <Icon name="rotate-ccw" size={10} />
+            </span>
+          ) : null}
+        </span>
+      )}
       {/* The grip only where a time axis exists to lengthen an event along: a month
           cell has none, and `⋯` on every row of a 42-cell grid is noise. */}
       {showGrip && (
@@ -798,12 +816,12 @@ export function CalendarPane({
         // Under an hour the block has one line of height and the clock was taking
         // it, so a 20-minute event drew with no name (owner, 2026-11-11).
         data-compact={minutes < COMPACT_BLOCK_MINUTES ? "true" : undefined}
-        // The clock the compact shape hides, kept where a pointer can reach it.
-        title={
-          minutes < COMPACT_BLOCK_MINUTES
-            ? `${formatWallClockTime(block.row.start.slice(11), display)} ${title}`
-            : undefined
-        }
+        // **The clock is the GUTTER's job, and the tooltip's** (owner, 2026-12-05:
+        // "saati de yazmaya hiç gerek yok"). The block sits at its own time, so a
+        // clock line inside it repeated what the axis already said and spent the
+        // block's first line — the line the title needs. The exact minute, which
+        // the axis cannot show for a 14:35 event, is here and in the form.
+        title={`${clockRange(block.row)} ${title}`}
         style={{
           top: `${(block.startMin / DAY_MINUTES) * 100}%`,
           height: `${(minutes / DAY_MINUTES) * 100}%`,
@@ -818,7 +836,7 @@ export function CalendarPane({
           title={t("calendar.resize", { title })}
           onPointerDown={(event) => beginResize(event, block.row, date, "start")}
         />
-        {chip(block.row, true, false, false)}
+        {chip(block.row, false, false, false)}
         <span
           aria-hidden="true"
           className="myne-calendar__grip"

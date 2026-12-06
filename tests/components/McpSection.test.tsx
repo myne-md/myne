@@ -24,7 +24,7 @@
 // the PRD spends a paragraph on.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const {
   readMcpExternalAccess,
@@ -309,6 +309,32 @@ describe("the external-access section", () => {
       ),
     );
     expect(acceptMcpWriteRequest).not.toHaveBeenCalled();
+  });
+
+  it("opens a waiting request as a dialog, and keeps it reachable after a close", async () => {
+    // Owner, 2026-12-05: "o yukarıda çıkması yerine dialog olarak çıksa daha iyi
+    // olur". A permission decision that blocks someone else's tool has to ARRIVE;
+    // it should not sit below a description the user may be reading.
+    readMcpExternalAccess.mockResolvedValue(view([connection()], [request()]));
+    renderSection();
+
+    const dialog = await screen.findByTestId("settings.mcp-requests-dialog");
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(screen.getByTestId("settings.mcp-request")).toBeTruthy();
+
+    // Closing is "not now", not "no": the request is still pending and the panel
+    // still says so, with a control that reopens it.
+    fireEvent.click(within(dialog).getAllByRole("button")[0]!);
+    await waitFor(() =>
+      expect(screen.queryByTestId("settings.mcp-requests-dialog")).toBeNull(),
+    );
+    expect(dismissMcpWriteRequest).not.toHaveBeenCalled();
+    expect(acceptMcpWriteRequest).not.toHaveBeenCalled();
+    expect(screen.getByTestId("settings.mcp-requests")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("settings.mcp-requests-open"));
+    expect(await screen.findByTestId("settings.mcp-requests-dialog")).toBeTruthy();
+    expect(screen.getByTestId("settings.mcp-request")).toBeTruthy();
   });
 
   it("says nothing about a queue when nothing is waiting", async () => {
