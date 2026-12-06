@@ -96,34 +96,32 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
 
-    mkdir -p $out/lib/myne $out/bin
+    mkdir -p $out/bin $out/lib/Myne
 
+    # The executables live in $out/bin and the resources in $out/lib/Myne: Tauri
+    # resolves resource_dir as exe_dir/../lib/<productName> on Linux, which is
+    # exactly the usr/bin + usr/lib/Myne layout the .deb and the Flatpak
+    # manifest ship. Keeping the binaries one level deeper would point
+    # resource_dir at $out/lib/lib/Myne and strand the dictionaries and models.
     for bin in myne-desktop myne myne-mcp myne-tor myne-clipper-host; do
-      install -Dm755 "target/release/$bin" "$out/lib/myne/$bin"
+      install -Dm755 "target/release/$bin" "$out/bin/$bin"
     done
 
     # bundle.resources in tauri.conf.json maps these to <resource>/dictionaries
-    # and <resource>/models. The AppImage puts them in usr/lib/Myne next to the
-    # binary's parent; the flat bundle and this package keep the sibling layout.
-    cp -r src-tauri/resources/dictionaries $out/lib/myne/
-    cp -r src-tauri/resources/models $out/lib/myne/
-
-    # Tauri's resource_dir on Linux resolves ../lib/Myne from the executable.
-    # The executable lives in $out/lib/myne, so expose the same directory under
-    # that name as well.
-    ln -s $out/lib/myne $out/lib/Myne
+    # and <resource>/models.
+    cp -r src-tauri/resources/dictionaries $out/lib/Myne/
+    cp -r src-tauri/resources/models $out/lib/Myne/
 
     # The prebuilt bundle skips wrapGAppsHook, so GTK's folder picker aborts
     # with "No GSettings schemas are installed on the system" without these two
     # schema directories. Keep the wrapper minimal; the rest of the session
     # environment is inherited.
-    makeWrapper $out/lib/myne/myne-desktop $out/bin/myne-desktop \
+    wrapProgram $out/bin/myne-desktop \
       --prefix XDG_DATA_DIRS : "${gtk3}/share/gsettings-schemas/${gtk3.name}" \
       --prefix XDG_DATA_DIRS : "${gsettings-desktop-schemas}/share/gsettings-schemas/${gsettings-desktop-schemas.name}"
 
     # `myne` is the CLI thin client; the GUI is myne-desktop (same split as the
     # Arch package and every other bundle).
-    ln -s $out/lib/myne/myne $out/bin/myne
 
     install -Dm644 packaging/arch/myne.desktop \
       $out/share/applications/md.myne.desktop.desktop

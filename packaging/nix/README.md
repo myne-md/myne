@@ -41,5 +41,7 @@ the package to the default `rustPlatform` without re-testing that path.
   (`0.19.0`); the Nix package version adds `-unstable-<short rev>` so the store
   path identifies the commit.
 - The package installs the four sidecars (`myne`, `myne-mcp`, `myne-tor`,
-  `myne-clipper-host`) beside `myne-desktop` in `$out/lib/myne`, plus the
-  dictionaries and model manifests under the same directory.
+  `myne-clipper-host`) beside `myne-desktop` in `$out/bin`, and the
+  dictionaries and model manifests in `$out/lib/Myne` — the same
+  `usr/bin` + `usr/lib/Myne` split the .deb and the Flatpak manifest ship,
+  which is where Tauri's `resource_dir` looks for a binary in `bin`.
