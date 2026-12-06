@@ -196,7 +196,10 @@ impl NoteLister for FixtureDoor {
                 hooks: &self.hooks,
                 registry: &self.registry,
                 io: &StdVaultIo,
-                app_version: "0.19.0-test",
+                // The helper refuses any version that differs from the one it
+                // was built beside as `stale_helper`, so the fixture must report
+                // the app's own version, exactly as dispatch.rs does.
+                app_version: env!("CARGO_PKG_VERSION"),
             },
             WireCall {
                 connection: &request.connection,

@@ -56,12 +56,34 @@
 
 use crate::host::HostCtx;
 use crate::plugins::vault_unlock::state::VaultRuntimeState;
-use crate::search::persist::{decode_snapshot, encode_snapshot, reconcile};
+#[cfg(test)]
+use crate::search::persist::encode_snapshot;
+use crate::search::persist::{decode_snapshot, reconcile};
 use crate::search::SearchIndexState;
-use crate::vault_io::{VaultIo, WriteOpts};
+use crate::vault_io::VaultIo;
+#[cfg(test)]
+use crate::vault_io::WriteOpts;
 use protocol::{parse_vault_meta_any, SubkeyRole, VAULT_META_ACCOUNT_HASH_LEN};
 use std::collections::HashMap;
 use std::path::Path;
+
+/// Relative name of the append-only delta log beside `vault.search`
+/// (`docs/spec/protocol.md` §9.6.6, myne-md/myne#87).
+pub const SEARCH_DELTA_FILE: &str = "vault.search.delta";
+
+/// One note rebuilt by hydrate, in the shape the first flush needs it: the id,
+/// the title, the body and the note's attachment documents.
+type ReindexedInput = (String, String, String, Vec<(String, String, String)>);
+
+/// The delta log's path inside a vault.
+///
+/// One builder for the FILE, used by both the replay side and the append side:
+/// the first landing handed `replay_log` the vault DIRECTORY, which read as a
+/// failure and made replay return `None` — the same answer as "there is no log"
+/// — so the log was never replayed anywhere and nothing failed loudly (myne#173).
+fn delta_log_path(vault_dir: &Path) -> std::path::PathBuf {
+    vault_dir.join(SEARCH_DELTA_FILE)
+}
 
 /// Why a hydrate / persist did not complete. No payload — the variant name is
 /// the whole message, which keeps it DENY-list-safe for tracing.
@@ -206,13 +228,47 @@ pub async fn hydrate_search_index_core(
     // snapshot is not data loss — but on the web client a torn slot threw away
     // an intact copy and made every note stale, which is a full re-decrypt of
     // the vault on a path that exists to avoid exactly that.
-    let (mut manifest, mut index) = crate::singleton::open_newest_and_sweep(
+    let base = crate::singleton::open_newest_and_sweep(
         io,
         &vault_dir.join("vault.search"),
         |blob: &[u8]| decode_snapshot(&search_index_key, &account_hash, blob).ok_or(()),
     )
-    .await
-    .unwrap_or_default();
+    .await;
+    // §9.6.9: a log extends only a base that DECODED. `Absent` and `Undecodable`
+    // both ask for the rebuild, and replaying into a rejected base would
+    // re-certify the bodies that gate exists to drop (the replayed nonce matches
+    // the unchanged note, so reconcile never re-decrypts it).
+    let base_decoded = base.is_ok();
+    let (mut manifest, mut index) = base.unwrap_or_default();
+
+    // Replay `vault.search.delta` (§9.6.8). The base above is loaded exactly as
+    // before; the log only adds what a previous session appended to it, so a vault
+    // that has no log takes the pre-delta path unchanged.
+    let base_header = io
+        .read_prefix(
+            &vault_dir.join("vault.search"),
+            protocol::SEARCH_BLOB_HEADER_LEN,
+        )
+        .await
+        .ok();
+    search.set_delta_cursor(match base_header.as_deref() {
+        Some(header) if base_decoded && header.len() == protocol::SEARCH_BLOB_HEADER_LEN => {
+            crate::search::persist::replay_log(
+                io,
+                &delta_log_path(vault_dir),
+                &search_index_key,
+                &account_hash,
+                header,
+                &mut index,
+                &mut manifest,
+            )
+            .await
+        }
+        // No readable base header, or a base the gate rejected: there is
+        // nothing for a log to extend, and the rebuild below is the answer
+        // (§9.6.9).
+        _ => None,
+    });
 
     // Notes that vanished from disk: reconcile drops their body doc, and their
     // separate attachment docs are dropped explicitly below.
@@ -266,6 +322,21 @@ pub async fn hydrate_search_index_core(
         fetched.insert(id.clone(), (title, plaintext.to_string()));
     }
     let reindexed = fetched.len();
+    // The notes this pass rebuilt, kept so the first flush of the session can
+    // describe exactly them (a delta record, not a whole-snapshot rewrite). It is
+    // a transient clone of what was just decrypted, dropped once `replace` has
+    // taken the index and the marks are in.
+    let reindexed_inputs: Vec<ReindexedInput> = fetched
+        .iter()
+        .map(|(note_id, (title, body))| {
+            (
+                note_id.clone(),
+                title.clone(),
+                body.clone(),
+                note_attachments.get(note_id).cloned().unwrap_or_default(),
+            )
+        })
+        .collect();
 
     reconcile(&mut index, &mut manifest, &on_disk, |id| fetched.remove(id));
     for id in &deleted_note_ids {
@@ -275,6 +346,15 @@ pub async fn hydrate_search_index_core(
         index.set_note_attachments(note_id, atts);
     }
     search.replace(index);
+    // `replace` starts a fresh dirty set, and hydrate is the writer here, so it
+    // marks what it changed. Without this the reconcile would be persisted by
+    // nothing and every unlock would decrypt the same notes again.
+    for (note_id, title, body, atts) in &reindexed_inputs {
+        search.note_reindexed(note_id, title, body, atts);
+    }
+    for note_id in &deleted_note_ids {
+        search.note_removed(note_id);
+    }
 
     tracing::info!(
         event = "search_index_hydrated",
@@ -296,6 +376,17 @@ pub async fn persist_search_index_core(
     state: &VaultRuntimeState,
     search: &SearchIndexState,
 ) -> Result<(), SearchSyncError> {
+    // The dirty gate (myne-md/myne#81): an unchanged vault writes NOTHING, no
+    // record and no base. Checked before the key work so an idle tick costs a
+    // counter read.
+    let dirty = search.dirty_snapshot();
+    if dirty.notes.is_empty() && !dirty.requires_compaction {
+        // Nothing to describe. Record the revision so the timer stops asking, and
+        // leave every byte on disk alone.
+        search.settle_persisted(dirty.revision, &[]);
+        return Ok(());
+    }
+
     // The writer guard is held across the write below, so a concurrent lock
     // cannot zeroize the key underneath it.
     let (_slots_guard, shared, _vmh) = state
@@ -357,22 +448,44 @@ pub async fn persist_search_index_core(
         );
     }
 
-    // `run_blocking`, not `spawn_blocking`: the native arm dispatches to a
-    // worker so a 10k-note encode does not park one, and the wasm arm runs
-    // inline — which is correct there, since the Worker thread is already the
-    // off-main-thread place this work belongs.
-    let key = search_index_key;
-    let blob =
-        crate::task::run_blocking(move || encode_snapshot(&key, &account_hash, &on_disk, &index))
-            .await
-            .map_err(|_| SearchSyncError::Join)?
-            .map_err(|_| SearchSyncError::Encode)?;
+    // The delta/log half lives in `search::persist` so it can be tested over a
+    // memory store without a Tauri runtime. Everything above is the key and state
+    // plumbing; everything below is one decision and its IO.
+    let base_path = vault_dir.join("vault.search");
+    let log_path = delta_log_path(vault_dir);
+    let cursor = search.delta_cursor();
+    let dirty_ids: Vec<String> = dirty.notes.iter().map(|n| n.note_id.clone()).collect();
 
-    io.write(&vault_dir.join("vault.search"), &blob, WriteOpts::default())
-        .await
-        .map_err(|_| SearchSyncError::Io)?;
+    let outcome = crate::search::persist::run_flush(
+        io,
+        &base_path,
+        &log_path,
+        &search_index_key,
+        &account_hash,
+        &index,
+        &on_disk,
+        &dirty.notes,
+        dirty.requires_compaction,
+        cursor,
+    )
+    .await
+    .map_err(|e| match e {
+        crate::search::persist::FlushError::Io => SearchSyncError::Io,
+        crate::search::persist::FlushError::Join => SearchSyncError::Join,
+        crate::search::persist::FlushError::Encode => SearchSyncError::Encode,
+    })?;
+    search.set_delta_cursor(Some(outcome.cursor));
+    search.settle_persisted(dirty.revision, &dirty_ids);
 
-    tracing::info!(event = "search_index_persisted", total);
+    tracing::info!(
+        event = "search_index_persisted",
+        total,
+        mode = if outcome.wrote_nothing {
+            "none"
+        } else {
+            "delta"
+        },
+    );
     Ok(())
 }
 
@@ -587,6 +700,68 @@ mod tests {
             // the correct answer and also proves the manifest carried them.
             assert!(rehydrated.query("alpha").is_empty());
             assert!(rehydrated.query("beta").is_empty());
+        });
+    }
+
+    // ── myne#173: hydrate replays the log, from the log FILE ────────
+    //
+    // `replay_log` was handed the vault DIRECTORY. `io.read` on a directory
+    // fails, replay answered `None`, and `None` is also the answer for "this
+    // vault has no log" — so the feature was inert on every host and nothing
+    // failed loudly. The codec tests could not catch it: they build the path
+    // themselves, so only a drive through hydrate exercises the call site.
+    #[test]
+    fn hydrate_replays_the_record_a_flush_appended() {
+        block_on(async {
+            let io = crate::vault_io::StdVaultIo;
+            let (dir, state) = seeded().await;
+            let note = create(dir.path(), &state, "# Note\nalpha\n").await;
+
+            // Flush 1: there is no base on disk yet, so this writes the base AND
+            // the first record, and leaves the cursor the next flush appends
+            // after.
+            let search = SearchIndexState::default();
+            search.upsert(&note, "Note", "alpha");
+            persist_search_index_core(&io, dir.path(), &state, &search)
+                .await
+                .expect("persist base");
+            // Flush 2: the base exists and its tag matches, so this can only be
+            // a record APPENDED to the log.
+            search.upsert(&note, "Note", "quasar");
+            persist_search_index_core(&io, dir.path(), &state, &search)
+                .await
+                .expect("append record");
+            assert!(
+                dir.path().join(SEARCH_DELTA_FILE).exists(),
+                "precondition: the flushes left a log for hydrate to replay"
+            );
+
+            // The note's file is untouched, so its content nonce still matches
+            // the base's manifest entry: hydrate skips decrypting it, and only
+            // the replayed record can put the note's NEW body in the index.
+            let rehydrated = SearchIndexState::default();
+            hydrate_search_index_core(
+                &io,
+                &crate::host::NoopHost,
+                dir.path(),
+                &state,
+                &rehydrated,
+                &mut NoAttachmentDocs,
+            )
+            .await
+            .expect("hydrate");
+
+            assert!(
+                rehydrated.query("quasar").iter().any(|h| h.id == note),
+                "hydrate must replay the appended record: with the vault directory \
+                 passed to replay_log this query is empty and the log is inert"
+            );
+            // The later record REPLACES the note's document, so it also drops the
+            // terms only the base held: replay is in record order, not a merge.
+            assert!(
+                rehydrated.query("alpha").is_empty(),
+                "the appended record must overwrite the base's document for the note"
+            );
         });
     }
 

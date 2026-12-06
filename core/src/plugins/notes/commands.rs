@@ -1504,6 +1504,7 @@ pub async fn note_set_field_check_from_host(
         .map(|_| ())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn note_set_field_from_host(
     host: &dyn HostCtx,
     state: &VaultRuntimeState,
@@ -1608,7 +1609,7 @@ pub async fn note_set_field_check_with_dir(
     io: &dyn VaultIo,
     registry: &crate::plugins::live::LiveSessionRegistry,
 ) -> Result<NoteId, NoteSetFieldError> {
-    let note_id = NoteId::parse(&note_id).map_err(|_cause| {
+    let note_id = NoteId::parse(note_id).map_err(|_cause| {
         tracing::debug!(
             stage = "note_id_parse",
             outcome = "invalid",
@@ -1704,7 +1705,7 @@ pub async fn note_set_field_check_with_dir(
 
     // A field name the splice cannot write is refused BEFORE the read, so the
     // caller gets the real reason rather than "the value changed".
-    if !super::frontmatter_patch::is_plain_key(&field) {
+    if !super::frontmatter_patch::is_plain_key(field) {
         tracing::debug!(
             stage = "field_declaration",
             outcome = "invalid_field",
