@@ -190,6 +190,36 @@ impl From<std::io::Error> for NoteReadError {
     }
 }
 
+/// Batch-level error returned across the IPC boundary by
+/// [`super::commands::note_read_batch`] when the call cannot begin at all.
+/// Per-item failures stay inside the returned vector as [`NoteReadError`].
+///
+/// Mirrors [`NoteTitleBatchError`] deliberately: the two batch reads serve the
+/// same unlock path, and a caller should not learn a second failure vocabulary
+/// to read the same vault.
+#[derive(Debug, Error, Serialize)]
+#[serde(tag = "kind", content = "detail")]
+pub enum NoteReadBatchError {
+    /// Slot is `Empty` or `Recovering`.
+    #[error("vault not unlocked")]
+    VaultNotUnlocked,
+
+    /// `<vault>/notes` exists as a regular file rather than a directory.
+    #[error("vault notes path is not a directory")]
+    NotesDirNotADirectory,
+
+    /// `ids.len()` exceeded the per-call cap. The caller chunks; this arm fires
+    /// only when a caller bypasses that convention. The cap travels in the
+    /// payload so the caller reads it rather than hard-coding it.
+    #[error("batch too large")]
+    BatchTooLarge { cap: usize },
+
+    /// IO failure while resolving `<vault>/notes`. Per-item read failures travel
+    /// as [`NoteReadError::Io`] inside the vector instead.
+    #[error("io error")]
+    Io { io_error_kind: IoFailureKind },
+}
+
 /// Single error type returned across the IPC boundary by
 /// [`super::commands::note_update`].
 ///

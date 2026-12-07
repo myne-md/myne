@@ -3,8 +3,8 @@
 # this as an `InlinedPlugin`. Referenced by `capabilities/default.json` as
 # `vault-indices:default`.
 #
-# The plugin core is shared from `myne-core`; mobile registers the same 16
-# commands the desktop registers. All are Slot::Unlocked-gated and consume the
+# The plugin core is shared from `myne-core`; mobile registers the 17 commands
+# its surfaces consume. All are Slot::Unlocked-gated and consume the
 # `VaultRuntimeState` singleton (registered by `vault-unlock::init`); the index
 # itself (`VaultIndicesState`) is managed in `lib.rs` setup. The index is
 # plaintext-derived RAM, so every command requires an unlocked vault. These are
@@ -16,6 +16,7 @@
 description = "Default permission set for the mobile vault-indices plugin — apply + remove + forward + graph/tag/property queries + MYI1 persist/hydrate."
 permissions = [
   "allow-vault-indices-apply",
+  "allow-vault-indices-apply-batch",
   "allow-vault-indices-remove",
   "allow-vault-indices-forward",
   "allow-vault-indices-all-edges",
@@ -37,6 +38,11 @@ permissions = [
 identifier = "allow-vault-indices-apply"
 description = "Allow invoking vault-indices:vault_indices_apply (Slot::Unlocked-gated upsert of a note's index contribution — title + folder + wikilink edges + tags + typed properties; replace-on-apply)."
 commands.allow = ["vault_indices_apply"]
+
+[[permission]]
+identifier = "allow-vault-indices-apply-batch"
+description = "Allow invoking vault-indices:vault_indices_apply_batch (Slot::Unlocked-gated batch of the same per-note upsert, for the unlock rebuild: one IPC call for the stale set instead of one call per stale note)."
+commands.allow = ["vault_indices_apply_batch"]
 
 [[permission]]
 identifier = "allow-vault-indices-remove"

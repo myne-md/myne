@@ -35,7 +35,7 @@ import {
   SHEET_LEAD,
   SHEET_TITLE,
 } from "../../components";
-import { noteList, noteRead, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote } from "../../lib/notes";
+import { noteList, noteRead, noteReadBatch, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote } from "../../lib/notes";
 import {
   closeLiveNote,
   openLiveNote,
@@ -165,7 +165,7 @@ import { TemplatesSheet } from "./TemplatesSheet";
 import { unmarkTemplate, createTemplate } from "../../lib/templates";
 import { displayTitle, deriveTitleSnippet } from "../../lib/note-title";
 import { searchIndexReplace, searchIndexApply, searchIndexRemove, type SearchDoc } from "../../lib/search";
-import { vaultIndicesApply, vaultIndicesRemove, vaultIndicesAllEdges, vaultIndicesHeadings, vaultIndicesBlockAnchors, vaultIndicesPropertyValues, vaultIndicesPropertyKeys, type WikilinkEdge, type VaultHeadingRow, type VaultBlockAnchor } from "../../lib/vault-indices";
+import { vaultIndicesApply, vaultIndicesApplyBatch, vaultIndicesRemove, vaultIndicesAllEdges, vaultIndicesHeadings, vaultIndicesBlockAnchors, vaultIndicesPropertyValues, vaultIndicesPropertyKeys, type WikilinkEdge, type VaultHeadingRow, type VaultBlockAnchor } from "../../lib/vault-indices";
 import { joinVaultHeadings } from "@myne/editor/host/notes/vaultHeadings";
 import { joinVaultBlockAnchors } from "@myne/editor/host/notes/blockAnchors";
 import type { VaultHeading } from "@myne/editor/wikilink/vault-headings";
@@ -1966,10 +1966,15 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         indicesDelta.markRemoved(id);
         moved = true;
       }
-      for (const note of changed) {
-        if (isCancelled()) return moved;
-        await vaultIndicesApply(extractRecord(note.id, note.title, note.folder, note.body));
-        indicesDelta.markApplied(note);
+      if (changed.length > 0 && !isCancelled()) {
+        // ONE command for the whole changed set; extracting stays TS-side, where
+        // the parse already ran. A rejected chunk leaves every record unmarked,
+        // so the next sweep retries with the same fail direction as before.
+        const records = changed.map((note) =>
+          extractRecord(note.id, note.title, note.folder, note.body),
+        );
+        await vaultIndicesApplyBatch(records);
+        for (const note of changed) indicesDelta.markApplied(note);
         moved = true;
       }
       return moved;
@@ -2178,10 +2183,10 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   const loadEntries = useCallback(async (): Promise<{ entries: NoteEntry[]; texts: Map<string, string> }> => {
     if (HAS_TAURI) {
       const ids = await noteList();
-      const texts = await Promise.all(ids.map((id) => noteRead(id).catch(() => "")));
-      const map = new Map<string, string>();
-      ids.forEach((id, i) => map.set(id, texts[i]));
-      return { entries: ids.map((id, i) => entryFrom(id, texts[i])), texts: map };
+      // ONE batched read for the whole vault, instead of one `note_read` per note.
+      // Decode still happens per note, on the backend's blocking pool.
+      const texts = await noteReadBatch(ids);
+      return { entries: ids.map((id) => entryFrom(id, texts.get(id) ?? "")), texts };
     }
     const map = new Map(devStore());
     return { entries: [...map.entries()].map(([id, text]) => entryFrom(id, text)), texts: map };
@@ -2228,6 +2233,28 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       return next;
     });
     setNotes((prev) => (prev.some((n) => n.id === id) ? prev.filter((n) => n.id !== id) : prev));
+  }, []);
+
+  /** Splice MANY notes' text into the list + bodies in ONE commit, so the sync
+   *  delta path renders once rather than once per note and the index effects see
+   *  one changed body set. */
+  const applyMany = useCallback((items: readonly { id: string; text: string }[]) => {
+    if (items.length === 0) return;
+    setBodies((prev) => {
+      const next = new Map(prev);
+      for (const item of items) next.set(item.id, item.text);
+      return next;
+    });
+    setNotes((prev) => {
+      const updated = new Map(items.map((item) => [item.id, entryFrom(item.id, item.text)]));
+      const next = prev.map((entry) => updated.get(entry.id) ?? entry);
+      const present = new Set(next.map((entry) => entry.id));
+      for (const [id, entry] of updated) {
+        if (!present.has(id)) next.push(entry);
+      }
+      next.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      return next;
+    });
   }, []);
 
   /** Re-read ONE note and splice it - for a write whose resulting body the
@@ -2314,6 +2341,33 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       setLoading(false);
     }
   }, [loadEntries]);
+
+  /** Land a sync pull's notes without re-reading the vault.
+   *
+   *  `sync://changed` carries the ids the cycle wrote (`EventPayload::Ids`), and
+   *  a full-vault decrypt on every pull is what stalled the editor mid-typing.
+   *  A payload without ids is an older host, a reconcile drop, or a cycle that
+   *  also removed a local note, and falls back to the old full refresh.
+   */
+  const refreshPulled = useCallback(
+    async (ids: readonly string[]) => {
+      if (!HAS_TAURI || ids.length === 0) return;
+      try {
+        const texts = await noteReadBatch(ids);
+        const items: { id: string; text: string }[] = [];
+        for (const id of ids) {
+          const text = texts.get(id);
+          if (text !== undefined) items.push({ id, text });
+        }
+        applyMany(items);
+      } catch {
+        // A chunk-level failure means we cannot trust a partial view of the
+        // pull; the full refresh is the honest fallback.
+        await refreshAll();
+      }
+    },
+    [applyMany, refreshAll],
+  );
 
   // #213: the resolver note-set fed to the shared editor so `![[Drawing]]` embeds
   // (and wikilink chips generally) resolve - mobile did not wire this before, so
@@ -2448,10 +2502,16 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     let cancelled = false;
     void (async () => {
       try {
-        // The event carries no payload, so this genuinely cannot know which
-        // notes the pull wrote - one of the two paths that keeps `refreshAll`.
-        const handle = await listen("sync://changed", () => {
-          if (!cancelled) void refreshAll();
+        // A cycle that wrote notes puts their ids in the payload, so this reads
+        // exactly what moved; anything else (a count, a reconcile drop, an older
+        // host) keeps the full refresh as the fallback.
+        const handle = await listen<unknown>("sync://changed", (event) => {
+          if (cancelled) return;
+          const ids = Array.isArray(event.payload)
+            ? event.payload.filter((value): value is string => typeof value === "string")
+            : [];
+          if (ids.length > 0) void refreshPulled(ids);
+          else void refreshAll();
         });
         if (cancelled) handle();
         else unlisten = handle;
@@ -2463,7 +2523,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       cancelled = true;
       if (unlisten) unlisten();
     };
-  }, [refreshAll]);
+  }, [refreshAll, refreshPulled]);
 
   // MYND-478: the sync loop merges remote `vault.prefs` changes onto disk and
   // emits `PREFS_SYNC_APPLIED_EVENT` (never for this device's own IPC writes).

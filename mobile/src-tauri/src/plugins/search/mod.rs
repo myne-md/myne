@@ -68,8 +68,14 @@ pub struct SearchResult {
 /// after any change that the frontend wants reflected. Not slot-gated: the
 /// frontend only calls it while unlocked, and the plaintext already crossed IPC
 /// as note bodies. Never logs any title/body.
+///
+/// **Async, so the build leaves the main thread.** A synchronous Tauri command
+/// runs on the WebView's main thread, and the unlock seed tokenises the whole
+/// vault (~1.2 MB on the owner's 396 notes). The corpus is decoded and indexed
+/// on the blocking pool; only the swap back into `SearchIndexState` touches the
+/// shared lock. The wire payload is unchanged.
 #[tauri::command]
-fn search_index_replace(
+async fn search_index_replace(
     docs: Vec<SearchDoc>,
     search: State<'_, SearchIndexState>,
 ) -> Result<(), ()> {
@@ -83,7 +89,10 @@ fn search_index_replace(
         .collect();
     // Bulk build off the passed corpus, then atomically swap it in (no window
     // where a concurrent query sees a half-built index).
-    search.replace(InvertedIndex::build(documents));
+    let index = tauri::async_runtime::spawn_blocking(move || InvertedIndex::build(documents))
+        .await
+        .map_err(|_| ())?;
+    search.replace(index);
     Ok(())
 }
 

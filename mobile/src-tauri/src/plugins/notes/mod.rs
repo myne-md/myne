@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! `notes` plugin — host-side per-note CRUD + listing (mobile).
 //!
-//! Seven Tauri commands: `note_create`, `note_read`, `note_update`,
+//! Eight Tauri commands: `note_create`, `note_read`, `note_update`,
 //! `note_write_batch_transactional`, `note_delete`, `note_list`,
-//! `note_titles_batch`. Each command pattern-matches `Slot::Unlocked(_) => ...`
-//! only; `Slot::Recovering` is rejected at compile time per
-//! `recovery-flow.md` §4.1. The plugin holds no own state and borrows
+//! `note_titles_batch`, `note_read_batch`. Each command pattern-matches
+//! `Slot::Unlocked(_) => ...` only; `Slot::Recovering` is rejected at compile
+//! time per `recovery-flow.md` §4.1. The plugin holds no own state and borrows
 //! `VaultRuntimeState` cross-plugin.
 //!
 //! The desktop-only search / snapshot / export / attachment-reconcile signals
@@ -45,6 +45,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::note_delete,
             commands::note_list,
             commands::note_titles_batch,
+            commands::note_read_batch,
         ])
         .build()
 }

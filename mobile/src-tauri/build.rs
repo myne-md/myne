@@ -169,6 +169,7 @@ fn main() {
                     "note_delete",
                     "note_list",
                     "note_titles_batch",
+                    "note_read_batch",
                 ]),
             )
             .plugin(
@@ -235,6 +236,7 @@ fn main() {
                 "vault-indices",
                 tauri_build::InlinedPlugin::new().commands(&[
                     "vault_indices_apply",
+                    "vault_indices_apply_batch",
                     "vault_indices_remove",
                     "vault_indices_forward",
                     "vault_indices_all_edges",
