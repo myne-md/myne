@@ -3,7 +3,7 @@
 // `myne-core`; the desktop path is now only a `pub use` re-export).
 //
 // Same hand-mirror discipline as `vault-unlock-error.ts` (a `ts-rs`
-// codegen + CI drift check is the v1.0-end follow-up). Every variant
+// codegen + CI drift check is the pre-release follow-up). Every variant
 // change in the Rust enum must be reflected here in the same change.
 //
 // Wire shape: the Rust enum derives `#[serde(tag = "kind", content =

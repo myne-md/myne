@@ -1,4 +1,4 @@
-// TODO(v1.0-end): Replace this hand-written file with a `ts-rs`
+// TODO(pre-release): Replace this hand-written file with a `ts-rs`
 // auto-generated artifact + a CI drift check. The Rust type lives at:
 //   - core/src/plugins/vault_unlock/state.rs (SlotKind)
 //

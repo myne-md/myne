@@ -8,7 +8,7 @@ You can also report privately through GitHub: open this repository's **Security*
 tab and choose **Report a vulnerability**. The report stays private between you
 and the maintainers.
 
-Please do **not** open a public GitHub issue for vulnerabilities. We don't have a public bug-bounty page yet (planned for v1.0 ship), but we still want to hear about issues before they go public.
+Please do **not** open a public GitHub issue for vulnerabilities. We don't have a public bug-bounty page yet (planned for launch), but we still want to hear about issues before they go public.
 
 If you don't get an acknowledgment within 5 business days, ping again. The address may have failed silently.
 
@@ -54,7 +54,7 @@ Out of scope:
 
 ## Pre-1.0 caveat
 
-Myne is **pre-alpha**. The protocol is v0.1 (under active hardening), there is no third-party cryptographer audit yet (planned for v1.0 ship). The threat model (`docs/threat-model.md`) documents the current guarantee envelope; reports outside that envelope are still welcome but may be classified as "known limitation, will reconsider for v1.0".
+Myne is **pre-alpha**. The protocol is v0.1 (under active hardening), there is no third-party cryptographer audit yet (planned for launch). The threat model (`docs/threat-model.md`) documents the current guarantee envelope; reports outside that envelope are still welcome but may be classified as "known limitation, will reconsider later".
 
 ## Hall of fame
 

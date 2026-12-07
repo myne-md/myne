@@ -7,7 +7,7 @@
 // Wire shape: `#[serde(tag = "kind", content = "detail")]` on the error
 // type, plain `#[serde(tag = "kind")]` on the OK enum (no payload variants).
 //
-// TODO(v1.0-end): Replace this hand-written file with `ts-rs` codegen
+// TODO(pre-release): Replace this hand-written file with `ts-rs` codegen
 // + CI drift check, same as the eventual replacement plan for
 // `protocol-error.ts`.
 

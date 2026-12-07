@@ -112,7 +112,7 @@ Two neighbours in the same family, for the same reason:
 
 ## Tauri command bindings
 
-**No mock layer.** An early plan called for a `VITE_USE_MOCK_BACKEND` mock layer; it was skipped, and the real commands are invoked straight from `src/lib/` — through `src/platform/core.ts`'s `invoke`, never `@tauri-apps/api/core` directly (see Gotchas). Risk: signature drift between Rust `#[command]` definitions and TS callers has no canary. Codegen (`ts-rs`, per the `TODO(v1.0-end)` in `src/types/vault-status.ts`) would close that; nothing schedules it yet, so treat the mirror as hand-maintained.
+**No mock layer.** An early plan called for a `VITE_USE_MOCK_BACKEND` mock layer; it was skipped, and the real commands are invoked straight from `src/lib/` — through `src/platform/core.ts`'s `invoke`, never `@tauri-apps/api/core` directly (see Gotchas). Risk: signature drift between Rust `#[command]` definitions and TS callers has no canary. Codegen (`ts-rs`, per the `TODO(pre-release)` in `src/types/vault-status.ts`) would close that; nothing schedules it yet, so treat the mirror as hand-maintained.
 
 Adding a Tauri command on the Rust side is three edits on this side, and only the third one fails loudly:
 
@@ -170,7 +170,7 @@ Read the function before relying on that summary; the capability gates are what 
 - **Desktop.** The timer is `src-tauri/src/auto_lock.rs`, and its "idle" is machine-level OS idle where the platform exposes one (`effective_idle_from`), falling back — fail-secure, strictly more eager — to a window-level clock this side keeps fresh. That clock is `src/hooks/useActivityHeartbeat.ts`: mounted by `Editor.tsx`, i.e. exactly while a vault is unlocked, throttled to one IPC per 5 s, calling `reportUserActivity()` (`src/lib/vault-unlock.ts` → `plugin:vault-unlock|report_user_activity`) → `VaultRuntimeState::report_activity`, a relaxed store into the `last_activity_millis` atom in `core/src/plugins/vault_unlock/state.rs`. Best-effort by design: a dropped heartbeat only lets idle grow.
 - **Web.** No OS idle source exists, so `src/hooks/useIdleAutoLock.ts` drives the lock from the page — active only where the `osIdleAutoLock` capability is absent, so the two never race. It compares timestamps rather than counting ticks (a hidden tab's timers are throttled to nothing) and calls the Lock button's own flush-then-lock handler, so the keys are dropped and the plaintext unmounted rather than hidden.
 
-The timeout is the `auto_lock_seconds` pref — Settings → Privacy → `usePrefs`'s `setAutoLock` → `plugin:prefs|set_auto_lock_timeout`. On desktop it is clamped by the code-constant protective envelope in `auto_lock.rs` (`MIN_AUTO_LOCK_SECS` / `AUTO_LOCK_CEILING_SECS` / `DEFAULT_AUTO_LOCK_SECS`), which has **no disabled state** — a tampered `vault.prefs` can only make auto-lock stricter. The `UnlockedVault` docstring in `core/src/plugins/vault_unlock/state.rs` still says a `last_activity` field awaits a later release "because there is no v1.0 writer for it"; that rationale is stale — the writer exists, the atoms just live on `VaultRuntimeState` rather than on `UnlockedVault`.
+The timeout is the `auto_lock_seconds` pref — Settings → Privacy → `usePrefs`'s `setAutoLock` → `plugin:prefs|set_auto_lock_timeout`. On desktop it is clamped by the code-constant protective envelope in `auto_lock.rs` (`MIN_AUTO_LOCK_SECS` / `AUTO_LOCK_CEILING_SECS` / `DEFAULT_AUTO_LOCK_SECS`), which has **no disabled state** — a tampered `vault.prefs` can only make auto-lock stricter. The `UnlockedVault` docstring in `core/src/plugins/vault_unlock/state.rs` still says a `last_activity` field awaits a later release "because there is no writer for it"; that rationale is stale — the writer exists, the atoms just live on `VaultRuntimeState` rather than on `UnlockedVault`.
 
 Belt+suspenders invalid-state guard (Q5β-1 of `app-state-machine` grill): `transition()` is React-side defense; `Editor` mount probes `vault_is_unlocked()` at mount as the Rust-side reality check, rendering `<FailClosedError reason="invalid-state" />` if React Stage and Rust slot disagree. That surface's CTA (`t("failClosed.invalidState.cta")` — a **lock**, not an exit) calls `vault_lock` + reprobe via `App.tsx::reprobe()` (out-of-band reset; bypasses transition fn intentionally). Its label comes from the reason's own copy; only the call sites whose CTA is the platform *exit* pass `ctaLabelKey`, because that label has to track behaviour that differs per platform (desktop destroys the window, web reloads the page).
 
@@ -196,7 +196,7 @@ The modal also carries a **settings search** (`src/components/settings/search/`,
 
 **Force-relock plumbing:** VaultPanel's change-password error handler pattern-matches on `VaultChangePasswordError` variants: `InvalidVaultMeta` → `setStageWithSuspicion({kind:"Corrupted"})`; `VaultMetaChangedExternally` → `setStageWithSuspicion({kind:"Exists"}, "vault-meta-changed-externally")`; `VaultLockedDuringChange` → `setStageWithSuspicion({kind:"Exists"}, "vault-locked-during-change")`. Modal closes via Editor unmount cascade after Stage transitions away from `editor`.
 
-**Disabled-control discipline:** disabled toggles / buttons in Privacy / Appearance / Storage / About panels carry **real labels**, not "Coming soon" copy. Each disabled control corresponds to a tracked Plane work item and enables on the same PR that lands the backing feature. This is **distinct** from MYND-130's `ComingSoonPill` removal — that was a marketing-style hope label on a post-v1.0 scope; these are tracked-feature stubs. Don't reflexively delete them. Rationale: `design-notes.md` 2026-05-08 "Desktop modal carve-out + Settings 5-panel taxonomy + disabled-control discipline".
+**Disabled-control discipline:** disabled toggles / buttons in Privacy / Appearance / Storage / About panels carry **real labels**, not "Coming soon" copy. Each disabled control corresponds to a tracked Plane work item and enables on the same PR that lands the backing feature. This is **distinct** from MYND-130's `ComingSoonPill` removal — that was a marketing-style hope label on a later scope; these are tracked-feature stubs. Don't reflexively delete them. Rationale: `design-notes.md` 2026-05-08 "Desktop modal carve-out + Settings 5-panel taxonomy + disabled-control discipline".
 
 ## Note templates (MYND-182 epic)
 
@@ -228,8 +228,7 @@ frontmatter flag (the inverse-visibility twin of `trashed:`; `markdown-dialect.m
   (`dialect/templateEngine.ts`) — **never hard-coded here**, so adding a token to
   the engine surfaces it with no second edit site. Inserting only inserts the
   token text; it never evaluates (anti-scripting, SYNC-6-R).
-- **Variable engine TS mirror** (`dialect/templateEngine.ts`): the v1.0
-  desktop runtime engine (`renderTemplate` + `SUPPORTED_TOKENS`), a hand-mirror
+- **Variable engine TS mirror** (`dialect/templateEngine.ts`): the desktop runtime engine (`renderTemplate` + `SUPPORTED_TOKENS`), a hand-mirror
   of the canonical Rust engine `protocol/src/template.rs` (the spec/wasm-future
   source). The hand-mirror reaches the engine WITHOUT a Tauri command crossing
   the WebView boundary — same Rust↔TS discipline as `MIN_PASSWORD_LEN`
