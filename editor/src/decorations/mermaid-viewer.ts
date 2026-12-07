@@ -532,7 +532,14 @@ export function buildMermaidViewer(opts: {
   // in the Tab order that a sighted keyboard user cannot see.
   frame.classList.add("cm-mermaid-chrome-idle");
   let chromeTimer = 0;
-  let chromePinned = false;
+  // Two reasons to hold the chrome open, tracked apart. One boolean let the
+  // last event win: a `pointerleave` while a control had focus scheduled the
+  // hide, and `visibility: hidden` then dropped the focused control out of the
+  // Tab order, which is the guarantee this pin exists to keep. Pointer-inside
+  // and focus-inside are separate, `pinned` is their OR, and the timeout below
+  // re-checks both.
+  let pointerInside = false;
+  let focusInside = false;
   const hideChrome = () => {
     window.clearTimeout(chromeTimer);
     frame.classList.add("cm-mermaid-chrome-idle");
@@ -541,27 +548,57 @@ export function buildMermaidViewer(opts: {
     frame.classList.remove("cm-mermaid-chrome-idle");
     window.clearTimeout(chromeTimer);
     chromeTimer = window.setTimeout(() => {
-      if (!chromePinned) hideChrome();
+      if (!pointerInside && !focusInside) hideChrome();
     }, CHROME_IDLE_MS);
   };
-  const pinChrome = () => {
-    chromePinned = true;
+  const pinPointer = () => {
+    pointerInside = true;
     revealChrome();
   };
-  const unpinChrome = () => {
-    chromePinned = false;
+  const unpinPointer = () => {
+    pointerInside = false;
     revealChrome();
   };
-  viewport.addEventListener("pointerdown", revealChrome);
+  const pinFocus = () => {
+    focusInside = true;
+    revealChrome();
+  };
+  const unpinFocus = () => {
+    focusInside = false;
+    revealChrome();
+  };
+  // A press focuses the `tabindex` viewport as well, and THAT focus is not the
+  // reader asking to keep the tools: the press is what revealed them and the
+  // idle window is what ends them. So a pointer press marks the focus it is
+  // about to cause, the next `focusin` consumes the mark instead of pinning,
+  // and `pointerup` clears a mark no focus event claimed (a press on an
+  // already-focused viewport). Tab and arrow-key focus still pins.
+  let focusFromPointer = false;
+  viewport.addEventListener("pointerdown", () => {
+    focusFromPointer = true;
+    revealChrome();
+  });
+  viewport.addEventListener("pointerup", () => {
+    focusFromPointer = false;
+  });
+  viewport.addEventListener("pointercancel", () => {
+    focusFromPointer = false;
+  });
   viewport.addEventListener("wheel", revealChrome, { passive: true });
   // Keyboard half: the viewport is the frame's first Tab stop, so revealing on
   // focus makes the clusters reachable at all while they are hidden.
-  frame.addEventListener("focusin", pinChrome);
-  frame.addEventListener("focusout", unpinChrome);
-  chromeBar.addEventListener("pointerenter", pinChrome);
-  chromeBar.addEventListener("pointerleave", unpinChrome);
-  grid.addEventListener("pointerenter", pinChrome);
-  grid.addEventListener("pointerleave", unpinChrome);
+  frame.addEventListener("focusin", () => {
+    if (focusFromPointer) {
+      focusFromPointer = false;
+      return;
+    }
+    pinFocus();
+  });
+  frame.addEventListener("focusout", unpinFocus);
+  chromeBar.addEventListener("pointerenter", pinPointer);
+  chromeBar.addEventListener("pointerleave", unpinPointer);
+  grid.addEventListener("pointerenter", pinPointer);
+  grid.addEventListener("pointerleave", unpinPointer);
 
   // Double-click edits, matching the chrome's Edit button. Registered on the
   // viewport so it works anywhere on the diagram.
