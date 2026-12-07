@@ -4935,8 +4935,12 @@ mod tests {
 
     #[test]
     fn note_search_honours_the_pass_argument() {
+        use myne_core::plugins::vault_unlock::commands::lock_from_host;
         use myne_core::plugins::vault_unlock::state::{fixture_unlocked_with_keys, test_vault_id};
 
+        let _session = crate::test_support::SESSION
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let state = crate::session::state();
         block_on(state.set_unlocked(test_vault_id(), fixture_unlocked_with_keys(1, 2, 3)));
         let search = crate::session::search();
@@ -4959,15 +4963,23 @@ mod tests {
             ids(serde_json::json!({ "query": "sirket", "pass": "exact" })),
             vec!["literal"]
         );
-        let folded = ids(serde_json::json!({ "query": "sirket", "pass": "folded" }));
-        assert!(
-            folded.contains(&"accented".to_string()),
-            "the folded pass must reach the accented note: {folded:?}"
+        // No document holds `yillik` as a raw or stemmed key, so the exact ARM
+        // must answer nothing. The default two-pass rule answers the accented note
+        // here, which is what makes this line pin the arm rather than the rule.
+        assert!(ids(serde_json::json!({ "query": "yillik", "pass": "exact" })).is_empty());
+        assert_eq!(
+            ids(serde_json::json!({ "query": "yillik", "pass": "folded" })),
+            vec!["accented"]
         );
+
+        block_on(lock_from_host(state, crate::session::hooks())).expect("lock the fixture vault");
     }
 
     #[test]
     fn dispatched_names_match_the_router() {
+        let _session = crate::test_support::SESSION
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         // The invariant: every name in `DISPATCHED` has a real arm. Without this
         // the two could drift, and the drift would surface at runtime as a
         // `NotPorted` for a command the table claims is implemented.

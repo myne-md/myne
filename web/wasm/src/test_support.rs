@@ -30,6 +30,11 @@
 use std::future::Future;
 use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 
+/// One process-wide session. A test that MUTATES it (unlocks a fixture vault,
+/// drives the lock arm) holds this, so a reader in another module never observes
+/// the unlocked fixture as its own starting state.
+pub(crate) static SESSION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Generous enough that a lock held by a sibling test is always out-lived, and
 /// small enough that a genuinely suspended future fails promptly.
 const POLL_BUDGET: usize = 1_000_000;

@@ -301,6 +301,9 @@ mod tests {
     /// unlock), but nothing fires while the gate is shut.
     #[test]
     fn a_locked_vault_never_leaves_idle() {
+        let _session = crate::test_support::SESSION
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         signal("local-change");
         signal("poke");
         signal("focus");
@@ -315,6 +318,9 @@ mod tests {
     /// of thing a future `match` arm could quietly turn into `unreachable!()`.
     #[test]
     fn an_unknown_signal_is_ignored() {
+        let _session = crate::test_support::SESSION
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         signal("no-such-signal");
         signal("");
         assert_eq!(block_on(tick()), "idle");
