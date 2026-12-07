@@ -102,7 +102,7 @@ export function QuickUnlockEntry({
         // wiped and no failed attempt is burned (the provider errors before the
         // counter — `quick_unlock_with_dir`), so it works again the moment the
         // user runs a signed build. Which today is nobody on macOS: the released
-        // `.dmg` is unsigned too, not just `tauri dev` (docs/threat-model.md §1 A9,
+        // `.dmg` is unsigned too, not just `tauri dev` (threat-model.md §1 A9,
         // myne-md/myne#214), so this arm is the normal macOS outcome rather than a
         // developer-only one.
         case "HardwareUnavailable":

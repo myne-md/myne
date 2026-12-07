@@ -218,7 +218,7 @@ export const BETA_TERMS_WHAT_HAPPENS_NEXT =
  *  was the moderation reality of Myne's own service, and it is now about
  *  whoever runs the server the reader named. Same bound as the old one: it
  *  claims only the metadata the protocol exposes and the policy-level actions
- *  an operator can take (`docs/threat-model.md` §7, `self-host-policy.md` §7). */
+ *  an operator can take (`threat-model.md` §7, `self-host-policy.md` §7). */
 export const BETA_TERMS_WHAT_WE_CAN_SEE =
   "Whoever runs that server can refuse to serve you, keep a copy of something you deleted until their own retention window passes, and see that an account synced, when, and roughly how much. None of that lets them read a note, because to them a note is ciphertext.";
 
@@ -267,7 +267,7 @@ export function providerLabelOf(wire: string | null | undefined): string | undef
  * Moved here from `src/lib/load-bearing-copy.ts` so the mobile consent screen
  * shows the same sentences as the desktop one, by construction rather than by
  * discipline. Deliberately outside i18n: the exact wording is what
- * `docs/threat-model.md` bounds.
+ * `threat-model.md` bounds.
  */
 
 /** WHAT leaves. Names the content, not a euphemism for it.

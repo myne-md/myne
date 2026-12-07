@@ -181,7 +181,7 @@ export function displaySettingValue(
  *     page already holds the plaintext that window was opened to show, so the
  *     practical difference is small, but the bound is written as what it is.
  *     Moving the check host-side, into the agent's apply and undo commands, is
- *     the change that would make it an enforcement; `docs/threat-model.md` §7
+ *     the change that would make it an enforcement; `threat-model.md` §7
  *     records it as owed.
  *
  * **The failure this prevents is a change offered and then refused after

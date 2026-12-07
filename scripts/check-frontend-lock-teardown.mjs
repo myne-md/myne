@@ -599,7 +599,7 @@ export const TEARDOWN_CALLS = [
     // Every leaving path. Its own comment used to argue it off this roster by
     // asserting the module unloads on lock, and that premise is false: a JS
     // module never unloads, the idle auto-lock path reloads the WebView but the
-    // manual Lock button and the vault switch do not. `docs/threat-model.md`
+    // manual Lock button and the vault switch do not. `threat-model.md`
     // AS7 classes this surface as AS1-class in-RAM plaintext whose exposure is
     // "not widened" beyond A6/A7/A10, and carrying it into a DIFFERENT vault's
     // session is wider than that.

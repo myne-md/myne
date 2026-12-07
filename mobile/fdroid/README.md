@@ -455,7 +455,7 @@ Procedure:
    `SOURCE_DATE_EPOCH` are the first levers.
 4. Either way, write the result into `decisions/` with the entry that lands
    this work. A negative result is a result: desktop builds are not reproducible
-   either (`docs/threat-model.md` section 6), while the wasm bundle is, and the
+   either (`threat-model.md` section 6), while the wasm bundle is, and the
    difference is worth recording.
 
 ---

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! B2B member display names: the `MYO5` vault singleton codec (`docs/spec/protocol.md`
+//! B2B member display names: the `MYO5` vault singleton codec (`protocol.md`
 //! §9.29, `decisions/protocol/0666`).
 //!
 //! One blob per shared vault holding a versioned, optionally tombstoned map of

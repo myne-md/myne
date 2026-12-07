@@ -136,7 +136,7 @@ use tauri::{AppHandle, Runtime, State};
 /// - `decisions.md` 2026-05-26 entries (a)-(d) —
 ///   cryptographic-erase claim, Slot precondition matrix + R3,
 ///   partial-fail posture, VaultArtifactsPresent rename
-/// - `docs/threat-model.md` A5 (lost or stolen device — locked,
+/// - `threat-model.md` A5 (lost or stolen device — locked,
 ///   Strong) — the load-bearing at-rest guarantee that the
 ///   "geri getirilemez" UX claim reaffirms post-unlink
 pub async fn vault_delete_from_host(

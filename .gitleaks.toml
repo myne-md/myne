@@ -7,7 +7,6 @@ description = "Fixture-only generic-api-key matches: docs examples, e2e inputs a
 paths = [
   '''^preview/src/preview\.html$''',
   '''^docs/spec/protocol\.md$''',
-  '''^docs/glossary\.md$''',
   '''^protocol/src/prefs_tests\.rs$''',
   '''^e2e/change-password\.e2e\.ts$''',
   '''^e2e/vault-creation\.e2e\.ts$''',

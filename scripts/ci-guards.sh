@@ -120,17 +120,6 @@ run node scripts/check-cli-sidecar.mjs
 run node scripts/check-token-consumers.mjs
 run node scripts/check-desktop-payload-budget.mjs
 
-# The published bundle-hash record's history gate, phase3-web-client task 56. It
-# compares the record as it stands against the base ref, which is the half that
-# catches a rewritten row. A checkout with no `origin/develop` has nothing to
-# compare, and says so rather than passing quietly.
-if git rev-parse -q --verify origin/develop >/dev/null 2>&1; then
-  run node scripts/check-bundle-record.mjs --append-only origin/develop
-else
-  printf -- '-- SKIP scripts/check-bundle-record.mjs --append-only: no origin/develop ref here, so no history was compared. This line is not a pass.\n'
-  skipped=$((skipped + 1))
-fi
-
 # Cross-repo drift: the companion repositories are not checked out in the public
 # tree, so these compare nothing there. `run_or_skip` keeps that out of the `ok`
 # column instead of hiding it.

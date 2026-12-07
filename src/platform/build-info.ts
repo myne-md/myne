@@ -14,7 +14,7 @@
 // publishes — the same one the post-deploy smoke gate reads and the same one
 // anyone can `curl`. Comparing it against the record of released hashes is a
 // different matter: that record is in a private repository today, so a user
-// cannot look their hash up in it (docs/threat-model.md §5, entry 0534). The
+// cannot look their hash up in it (threat-model.md §5, entry 0534). The
 // value is still worth serving, because quoting it lets someone with access
 // settle the question.
 //

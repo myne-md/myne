@@ -148,7 +148,7 @@ async function pickPreset(session: Session, index: number): Promise<void> {
  *
  *  - the note we created is the one on screen;
  *  - nothing on screen matches the documented account-number display form
- *    (`MY-XXXX-...`, `docs/spec/account-number.md`).
+ *    (`MY-XXXX-...`, `account-number.md`).
  *
  * A future step that opened the Account pane or the vault picker would fail
  * here, by name, instead of publishing that frame.

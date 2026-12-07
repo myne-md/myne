@@ -396,7 +396,7 @@ export function targetReminders(
   // was ever armed for it. Horizons of 2 and up recover, because the window
   // rolls a full day before the instant arrives; horizon 1 has no recovery day,
   // and horizon 1 is both the shortest offered value and the one
-  // `docs/threat-model.md` § 7's short-horizon axis steers a privacy-motivated
+  // `threat-model.md` § 7's short-horizon axis steers a privacy-motivated
   // user toward.
   //
   // Admitting `at == from` is also the right behaviour on its own terms: the

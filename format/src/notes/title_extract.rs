@@ -37,7 +37,7 @@ pub struct TitleSlices<'a> {
 
 /// Locate the FM block boundary and the first H1 line.
 ///
-/// FM detection follows `docs/spec/markdown-dialect.md` §3.6
+/// FM detection follows `markdown-dialect.md` §3.6
 /// "line-1-anchored detection": the source must begin with `"---\n"`,
 /// and the closer is the next line that consists exactly of `"---"`.
 /// An opener without a matching closer is treated as **no

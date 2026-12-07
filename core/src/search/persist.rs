@@ -139,7 +139,7 @@ pub fn decode_snapshot(
 // One record per flush, for the notes whose indexed state changed since the base
 // or the previous record. The record framing and the AEAD live in the protocol
 // crate (`protocol::search_delta`); this module owns the plaintext, which
-// `docs/spec/protocol.md` §9.6.7 leaves engine-opaque.
+// `protocol.md` §9.6.7 leaves engine-opaque.
 //
 // §9.6.7 puts three obligations on that choice, and they are the reason the shape
 // below is what it is:

@@ -1,5 +1,5 @@
 // Platform seam: the plaintext export destination, and the WebView half of the
-// mobile export chokepoint (`docs/glossary.md`, **export chokepoint**).
+// mobile export chokepoint (`glossary.md`, **export chokepoint**).
 //
 // Not a re-export of `@tauri-apps/api/path`. This file used to be
 // `export { documentDir, join } from "@tauri-apps/api/path";` and four export

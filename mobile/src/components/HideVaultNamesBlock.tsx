@@ -29,7 +29,7 @@
 // What must not change with the shape: the COPY. It is the same three sentences
 // the desktop shows, from the same locale keys, so the two clients cannot come to
 // disagree about what is private, and `mobile/tests/hide-vault-names.test.ts`
-// holds the key sets equal. Bounded by `docs/threat-model.md` § 7 and
+// holds the key sets equal. Bounded by `threat-model.md` § 7 and
 // `design-notes/security/0491-…`.
 //
 // ── `unavailable` is a live state here, not an exotic one ──────────────────

@@ -82,7 +82,7 @@ import { fileURLToPath } from "node:url";
 
 import { presentSharedRoots } from "./lib/shared-roots.mjs";
 import { TS_FILES, walkFiles } from "./lib/surface-files.mjs";
-import { docsPath } from "./lib/docs-tree.mjs";
+import { devNotesPath, docsPath } from "./lib/docs-tree.mjs";
 
 // `fileURLToPath` rather than `new URL(...).pathname`, and the difference is not
 // cosmetic. `.pathname` keeps percent-encoding, so a checkout under a path with a
@@ -915,7 +915,7 @@ no reason to open. An item you cannot run for want of hardware is recorded as un
 and acceptable answer.
 `;
 
-export const PROJECTION = docsPath("dev", "manual-test-roster.md");
+export const PROJECTION = devNotesPath("manual-test-roster.md");
 
 export function projectionBody(roster, ratchet) {
   const c = counts(roster, ratchet);

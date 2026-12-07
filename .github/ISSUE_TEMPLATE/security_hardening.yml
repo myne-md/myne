@@ -62,5 +62,5 @@ body:
           required: true
         - label: This is NOT an undisclosed or exploitable vulnerability — it hardens an already-public/documented residual or adds defense-in-depth. (An undisclosed vulnerability goes privately to security@myne.md.)
           required: true
-        - label: This doesn't conflict with Myne's anti-features (docs/vision.md) or exceed the threat model (docs/threat-model.md).
+        - label: This doesn't conflict with Myne's anti-features, or exceed the threat model (docs/threat-model.md).
           required: true

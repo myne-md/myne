@@ -56,7 +56,7 @@ function AttachmentInline({
   // Tap opens the shared @myne/editor lightbox (zoom/pan, MYND-594). Before this
   // there was no handler at all — an image could not be inspected on a phone.
   const src = attachmentSrc(id);
-  // `docs/spec/wikilink.md` §5.1 has two clauses and the shared resolver owns
+  // `wikilink.md` §5.1 has two clauses and the shared resolver owns
   // both, because this surface had only the first: an authored alt is the
   // accessible name, AND an authored EMPTY alt marks the media decorative,
   // which must not fall back to reading the filename out loud.

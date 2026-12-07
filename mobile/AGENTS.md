@@ -84,7 +84,7 @@ right when written: `clipboardManager.ts` landed with the seam in `f643633c` on 
 removed in `48f06b73` the next day, when clipboard writes moved to the sensitive-clipboard plugin.
 The paragraph was never updated. It is the count that went stale, not the history, and saying the
 module "never existed" would be a worse error than the one it replaced, because this sentence exists
-to stop the next reader restoring it. `docs/glossary.md`'s **platform seam** entry carried the same
+to stop the next reader restoring it. `glossary.md`'s **platform seam** entry carried the same
 six for the same reason.)
 
 **`path` is the one member that is not a re-export**, and the difference is load-bearing rather than

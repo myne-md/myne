@@ -42,7 +42,7 @@ export type NoteExportError =
    * AEAD-tag failure on `decode_note`. **By design this single tag
    * does NOT distinguish** parse-level failure, `items_key_id`
    * mismatch, outer-AEAD failure, or inner-AEAD failure — see
-   * `docs/spec/protocol.md` § 6.4. UI: "Bu not okunamadı." —
+   * `protocol.md` § 6.4. UI: "Bu not okunamadı." —
    * deterministic fail; no "try again" CTA.
    */
   | { kind: "CannotDecrypt" }

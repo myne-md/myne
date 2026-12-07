@@ -528,7 +528,7 @@ pub struct NoteRecord {
     /// **A snapshot taken before this field existed does not load as a complete
     /// index.** The postcard blob is non-self-describing, so the read runs out of
     /// record: at end of input for a one-record snapshot, and inside the next
-    /// record's bytes for a many-record one. `docs/spec/protocol.md` §9.8.2 names
+    /// record's bytes for a many-record one. `protocol.md` §9.8.2 names
     /// the residual that makes the second case worth pinning rather than
     /// assuming: `from_bytes` performs no trailing-byte check, so a read whose
     /// remaining bytes happen to satisfy the UTF-8 and discriminant checks could
@@ -563,7 +563,7 @@ pub struct NoteRecord {
     /// the sidebar can draw its tree, its trash, its archive, its template list
     /// and its conflict groups without decrypting the vault.
     ///
-    /// Additive and trailing, which `docs/spec/protocol.md` §9.8.2 explicitly
+    /// Additive and trailing, which `protocol.md` §9.8.2 explicitly
     /// carves OUT of the `index_format_version` bump: postcard is
     /// non-self-describing, so a snapshot written before these fields existed
     /// fails to decode and takes the §9.8.4 fall-to-rebuild path, paid once.

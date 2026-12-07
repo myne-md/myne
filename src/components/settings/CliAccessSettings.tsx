@@ -24,12 +24,12 @@
 // the `myne` sidecar ships inside this bundle, built from the same workspace
 // and the same `Cargo.lock`, and is never paired with anything. (Not "under
 // this bundle's own signature", which this comment said until 2026-08-25: the
-// desktop bundle carries no signature any OS checks. See docs/threat-model.md
+// desktop bundle carries no signature any OS checks. See threat-model.md
 // TB12 and design-notes/security/0534.)
 //
 // # The copy is the load-bearing part
 //
-// Bounds come from `docs/threat-model.md` §7's entry for this door (written
+// Bounds come from `threat-model.md` §7's entry for this door (written
 // first, as task 1, precisely so the copy could not outrun it) and they are
 // tight:
 //
@@ -207,7 +207,7 @@ export function CliAccessSettings({
   // The user was told once by a toast and then shown, for the rest of the
   // session, a folder listed as excluded from the CLI that the CLI can read.
   // That is fail-OPEN on an egress control, and it is the same fix `AiPanel`
-  // got for the same reason: `docs/threat-model.md` A17's mitigation is this
+  // got for the same reason: `threat-model.md` A17's mitigation is this
   // list, and the CLI one is its untested sibling.
   const excludedTouchedRef = useRef(false);
   useEffect(() => {

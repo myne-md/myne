@@ -544,7 +544,7 @@ export function IdentityFlow({
 
   // The type-back challenge (myne-md/myne#855): four positions drawn when the
   // phrase arrives, plus the answers. It REPLACES the acknowledgement checkbox,
-  // for the reason `docs/spec/protocol.md` section 7.1.3 gives and the vault flow
+  // for the reason `protocol.md` section 7.1.3 gives and the vault flow
   // already acted on: a tick is not evidence, the demonstration is. The phrase is
   // the only way to recover an identity, so a user who never wrote it down had no
   // signal at all until they lost the device.

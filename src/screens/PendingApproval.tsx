@@ -19,7 +19,7 @@
 //
 // # What it owes the user
 //
-// The comparison, not a spinner. `docs/threat-model.md` §7 names the vault-head
+// The comparison, not a spinner. `threat-model.md` §7 names the vault-head
 // fingerprint eye-compare as the only mitigation for a server seating a device
 // onto a forked history, and a browser carries a LARGER share of that assurance
 // than desktop does: it has neither certificate pinning nor channel binding
