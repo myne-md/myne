@@ -62,16 +62,21 @@ pub fn catalog() -> Vec<Value> {
                 exactly ONE folder and not its subfolders, so a caller that wants a subtree asks \
                 for each folder. An argument outside the granted scope is refused; a folder that \
                 does not exist is not, and answers an empty list, so an empty result and a \
-                mistyped folder look the same. Note bodies are matched as they were typed: an \
-                ASCII query does not reach a note typed with Turkish diacritics, while text \
-                extracted from a file is reachable from both spellings. At most 50 matches per \
+                mistyped folder look the same. A query is matched as written first, and a \
+                spelling that differs only in Turkish diacritics is tried only when that first \
+                reading finds NOTHING: `sirket` reaches a note whose title or body says `şirket`, \
+                and `şirket` reaches one that says `sirket`, but an exact match is answered with \
+                exactly the matches as typed and is never widened or padded. Text extracted from \
+                a file stays reachable from both spellings either way. At most 50 matches per \
                 call, and the answer says when it was cut. Read-only.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Text to look for in note titles and bodies."
+                        "description": "Text to look for in note titles and bodies. Matched as \
+                            written first; retried with diacritics folded only when that finds \
+                            nothing."
                     },
                     "folder": {
                         "type": "string",
