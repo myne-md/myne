@@ -2483,7 +2483,20 @@ function LibraryFolderCard({
       onMouseLeave={(e) => {
         e.currentTarget.style.borderColor = "var(--line-1)";
       }}
-      style={{ ...TILE_STYLE, padding: "var(--space-3)", display: "flex", alignItems: "center", gap: "var(--space-2)", minWidth: 0 }}
+      // Its own compact box, not `TILE_STYLE`: a tile reserves the frame a thumbnail
+      // needs, and a folder card that leaves two thirds of itself empty reads as a
+      // broken tile rather than a destination.
+      style={{
+        border: "1px solid var(--line-1)",
+        borderRadius: "var(--radius-3)",
+        background: "var(--bg-1)",
+        padding: "var(--space-2) var(--space-3)",
+        display: "flex",
+        alignItems: "center",
+        gap: "var(--space-2)",
+        minWidth: 0,
+        height: 64,
+      }}
     >
       <button
         type="button"
