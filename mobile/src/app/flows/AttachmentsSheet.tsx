@@ -517,7 +517,7 @@ export function AttachmentsSheet({
             >
               {path.replace(/\/$/, "").split("/").pop()}
             </button>
-            {!last && <Icon name="chevron-right" size={14} color="var(--fg-4)" />}
+            {!last && <Icon name="chevron-right" size={14} color="var(--fg-3)" />}
           </span>
         );
       })}
