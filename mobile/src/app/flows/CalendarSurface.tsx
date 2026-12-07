@@ -52,8 +52,8 @@ import {
   rowHour,
 } from "@myne/calendar-layout";
 import { beginCreateGesture, beginMoveGesture, beginResizeGesture } from "@myne/calendar-gesture";
-import { calendarColour } from "@myne/calendar-colour";
-import { visibleRows } from "@myne/calendar-visibility";
+import { CALENDAR_COLOUR_SETTING_PREFIX, calendarColour } from "@myne/calendar-colour";
+import { knownCalendars, visibleRows } from "@myne/calendar-visibility";
 import { EventWriteRefused, applyEventMove, type EventSpan } from "@myne/calendar-drag-write";
 import type { CivilDate } from "@myne/dialect-civil-date";
 import type { CalendarRow } from "@myne/vault-indices";
@@ -467,6 +467,10 @@ export function CalendarSurface({
   const monthHeading = headingLabel(anchor, view, i18n.language, today);
   const headingRef = useFitTitle(monthHeading);
   const calendarSettings = prefs.calendar_settings ?? {};
+  /** Every calendar the vault knows, for the event sheet's picker. The same
+   *  answer `knownCalendars` gives the desktop form and the colour resolver, so a
+   *  name the phone offers is a name the other clients draw. */
+  const calendars = knownCalendars(calendarSettings, rows ?? [], CALENDAR_COLOUR_SETTING_PREFIX);
 
   // The pref resolves after the first render: move the anchor once, and only while it
   // is still the day it started on.
@@ -1001,7 +1005,7 @@ export function CalendarSurface({
         // way down the screen and the rest was empty paper (owner, 2026-11-10).
         // The same sheet is what the desktop pane draws, so the two clients now
         // share the layout arithmetic rather than agreeing by eye.
-        <div className="myne-calendar__month" style={{ flex: "1 1 auto", padding: "var(--space-0) var(--space-2) var(--space-3)" }} data-testid={pageTestId(live, "calendar.grid")}>
+        <div className="myne-calendar__month" style={{ flex: "1 1 auto", paddingTop: "var(--space-0)", paddingBottom: "var(--space-3)", paddingInlineStart: isRegular ? "var(--space-2)" : "var(--space-4)", paddingInlineEnd: isRegular ? "var(--space-2)" : 0 }} data-testid={pageTestId(live, "calendar.grid")}>
           <div className="myne-calendar__weekdays">
             {shortWeekdays(i18n.language).map((label) => (
               <span key={label} className="myne-calendar__weekday">
@@ -1153,18 +1157,19 @@ export function CalendarSurface({
           paddingTop: pageTop,
           // **The title shares the grid's own left edge** (owner, 2026-12-04:
           // "december'ın sol gapı ... alttaki mon 30'un sol kısmıyla eşit
-          // olmalı"). The month grid pads 8 and each cell pads 4 more, so the
-          // weekday and the day number start at 12; the header starts there too,
-          // while its right edge stays at 8 so the today chip lines up with the
-          // last column's right edge. Regular keeps 0: the surface carries the
-          // frame there.
-          // Both from the GRID's own tokens (`--space-2` = the grid's inline
-          // padding, plus the cell's `--space-1` for the left line), so the two
-          // edges cannot drift apart when a token moves: the trailing edge has to
-          // equal the last column's, which is where the today chip's right border
-          // lands (owner, 2026-12-05: "5'in sağ border'ı Sun 6'nın sağıyla eşit
-          // hizalanmalı" — measured, `chip.right === lastColumn.right`).
-          paddingInlineStart: isRegular ? 0 : "calc(var(--space-2) + var(--space-1))",
+          // olmalı"): the grid pads 16 and each cell pads 4 more, so the weekday
+          // and the day number start at 20, and the header starts there too.
+          //
+          // **The grid's inline insets are ASYMMETRIC now** (owner, 2026-12-07:
+          // "calendar'ın sol margin'i artıp sağ margin'inin azalması"). The numbers
+          // are left-aligned in their columns, so the last one carried a column of
+          // dead space to its right while the first sat 12px off the left edge;
+          // moving the band right makes the two sides read as one block (ink was
+          // 12 left and 38 right, it is 20 and 31 now). What is left over is
+          // honest: seven equal columns cannot balance exactly, and the trailing 8
+          // is what keeps the today chip off the screen's edge. Regular keeps the
+          // symmetric grid it always had, because the surface carries the frame.
+          paddingInlineStart: isRegular ? 0 : "calc(var(--space-4) + var(--space-1))",
           paddingInlineEnd: isRegular ? 0 : "var(--space-2)",
           // The 12pt every other page leaves under its title row.
           paddingBottom: 12,
@@ -1327,6 +1332,7 @@ export function CalendarSurface({
           date={composing.date}
           startTime={composing.startTime}
           endTime={composing.endTime}
+          calendars={calendars}
           onClose={() => setComposing(null)}
           onCreated={() => {
             const day = composing.date;
@@ -1341,6 +1347,7 @@ export function CalendarSurface({
         <EventComposerSheet
           date={editing.start.slice(0, 10)}
           edit={editing}
+          calendars={calendars}
           onClose={() => setEditing(null)}
           onCreated={() => {
             setEditing(null);
