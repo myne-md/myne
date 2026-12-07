@@ -1058,7 +1058,11 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
 
       {/* The selection bar. It appears only while something is selected, so the
           library's resting state is unchanged, and it carries the one action a
-          bulk import makes necessary: filing many rows at once (myne-md/myne#1075). */}
+          bulk import makes necessary: filing many rows at once (myne-md/myne#1075).
+          The gap ABOVE matches the one the list's own padding leaves under it
+          (owner, 2026-12-07: "üstünde gap yok toolbar'a yapışmış oraya da gap ekle
+          altındaki kadar"); it was glued to the toolbar while floating off the
+          rows below, which read as part of the toolbar rather than as a bar. */}
       {selected.size > 0 && (
         <div
           style={{
@@ -1066,7 +1070,7 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
             alignItems: "center",
             gap: "var(--space-2)",
             padding: "var(--space-2) var(--space-3)",
-            margin: "0 var(--space-3)",
+            margin: "var(--space-3) var(--space-3) 0",
             borderRadius: "var(--radius-2)",
             border: "1px solid var(--accent)",
             background: "var(--bg-1)",

@@ -22,9 +22,14 @@ export function SheetHeader({
 }) {
   return (
     <div style={ROW_STYLE}>
-      <span style={TITLE_STYLE}>
+      {/* A HEADING, not a span: it titles the sheet, so a screen reader can navigate
+          to it, and the shared `Sheet` reads its accessible name from exactly this
+          element when the caller passes no `label` (review finding on
+          myne-md/myne#183: a sheet titled only by this row drew no dialog role at
+          all, because the sheet looked for a heading and found a span). */}
+      <h2 style={TITLE_STYLE} data-sheet-title="">
         {title}
-      </span>
+      </h2>
       <button
         type="button"
         onClick={onAction}
@@ -48,6 +53,7 @@ const ROW_STYLE: CSSProperties = {
 };
 
 const TITLE_STYLE: CSSProperties = {
+  margin: 0,
   fontSize: "var(--text-lg)",
   fontWeight: "var(--weight-semibold)",
   color: "var(--fg-1)",

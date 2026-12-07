@@ -593,6 +593,35 @@ const CSS = `
 .cm-fm-properties-row {
   display: contents;
 }
+/* EVERY cell names its own column, and that is what keeps the panel aligned.
+   Auto-placement reads cells in DOM order, so it only works while every row
+   contributes the same count - and two rows deliberately do not: a MANAGED row
+   the app owns carries no x (myne-md/myne#872) and the always-drawn tags row
+   carries none either (K12). Each of those dropped a cell and every row after it
+   slid one column left, which is the owner's desktop report of 2026-12-07: the
+   updated key truncated into the 24px icon column, its stamp in the key column,
+   the tags row's key in the x column, Add item clipped underneath. Naming the
+   column makes the grid independent of the count: a row without an x simply
+   leaves its fourth column empty.
+
+   The container query below re-places the cells by AREA on a phone, and its
+   grid-area declarations win on source order, so these stay base-only. */
+.cm-fm-properties-icon {
+  grid-column: 1;
+}
+.cm-fm-properties-key,
+.cm-fm-properties-key-static {
+  grid-column: 2;
+}
+.cm-fm-properties-value,
+.cm-fm-properties-value-static,
+.cm-fm-properties-tags,
+.cm-fm-properties-checkbox {
+  grid-column: 3;
+}
+.cm-fm-properties-remove {
+  grid-column: 4;
+}
 /* The row's x glyph: the fourth grid cell, hidden until the row is hovered or the
    button itself is focused, and always visible on a coarse pointer where nothing
    hovers. It deletes the row's own property line, so it is the one control in
