@@ -537,23 +537,61 @@ pub struct SearchResult {
 /// only — the index data model and the `MYS1` blob are untouched.
 pub const NOTE_SEARCH_RESULT_CAP: usize = 50;
 
+/// Which of the index's two ranked passes a caller wants (myne-md/myne#170).
+///
+/// [`Self::Exact`] matches raw tokens, their stems, and the bare folded keys an
+/// attachment doc carries; [`Self::Folded`] matches the folded family, which is what
+/// reaches a body that spells the word with different accents. They are separate
+/// calls because the choice between them is an ELIGIBILITY question: an exact hit a
+/// caller is about to discard must not suppress the folded pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchPass {
+    Exact,
+    Folded,
+}
+
 /// Rank `query` against the live index.
 ///
 /// Gated on `Slot::Unlocked` and returns an EMPTY vector when it is not — not an
 /// error. A locked vault has nothing to say about its contents, and an index
 /// that has not yet been zeroized must not answer through this door.
+///
+/// The exact pass first, the folded pass only when it found NOTHING. That is the
+/// right rule for a caller that renders every hit (the palette) and the wrong one
+/// for a caller that discards hits afterwards; see [`note_search_pass_core`].
 pub async fn note_search_core(
     state: &VaultRuntimeState,
     search: &SearchIndexState,
     query: &str,
 ) -> Vec<SearchResult> {
+    let exact = note_search_pass_core(state, search, query, SearchPass::Exact).await;
+    if !exact.is_empty() {
+        return exact;
+    }
+    note_search_pass_core(state, search, query, SearchPass::Folded).await
+}
+
+/// One named pass of [`note_search_core`]: the same gate, cap and wire shape, with
+/// the exact/folded choice left to the caller.
+///
+/// A caller that filters ranked hits (the MCP door) needs the passes apart, because
+/// "the exact pass found something" and "the exact pass found something the caller
+/// may SEE" are different questions (myne-md/myne#170).
+pub async fn note_search_pass_core(
+    state: &VaultRuntimeState,
+    search: &SearchIndexState,
+    query: &str,
+    pass: SearchPass,
+) -> Vec<SearchResult> {
     use crate::plugins::vault_unlock::state::SlotKind;
     if !matches!(state.slot_kind_active().await, SlotKind::Unlocked) {
         return Vec::new();
     }
-    search
-        .query(query)
-        .into_iter()
+    let hits = match pass {
+        SearchPass::Exact => search.query_exact(query),
+        SearchPass::Folded => search.query_folded(query),
+    };
+    hits.into_iter()
         .take(NOTE_SEARCH_RESULT_CAP)
         .map(|hit| {
             // An attachment doc's id carries its provenance

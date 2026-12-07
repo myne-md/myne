@@ -24,7 +24,7 @@
       },
       {
         "id": "core/src/plugins/mcp/tools_test.rs",
-        "lines": 35,
+        "lines": 42,
         "copies": 2,
         "verdict": "justified",
         "reason": "Two TEST BODIES in one file, matched on skeleton: build a `Source` fixture, call one verb, assert on the answer. The normaliser drops the fixture's data and the assertion's expectation, which are the whole of each test: one proves a hit whose note vanished is dropped from a search, the other proves an unknown note id is a different refusal from an out-of-scope one. Factoring the shared shape into a helper would hide which verb each test drives, which is the one thing a reader of a tool-surface test needs to see (myne-md/myne#1077)."
@@ -833,6 +833,13 @@
         "copies": 3,
         "verdict": "justified",
         "reason": "Three KAT `expected` arrays share the literal `myne.v0.1|` prefix and version byte, one per AAD builder. Each array is the pinned answer for its builder; a helper that assembles the common prefix would stop the test from showing the bytes it pins."
+      },
+      {
+        "id": "core/src/plugins/mcp/anchor_test.rs + core/src/plugins/mcp/intent_test.rs #3",
+        "lines": 40,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Two test modules each need a `Source` fixture, and each implements the one trait half it drives: anchor_test adds `search_exact`, intent_test adds `derived_note`. The shared 40 lines are the record/body map and `Source::new`; a common test-support base would couple two suites that deliberately exercise different halves of the same trait, and the fixture is test data rather than runtime code."
       }
     ],
     "baseline": [

@@ -1491,11 +1491,15 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
         // index carries no `att:` documents because the `MYE1` producer that
         // builds them does not exist on `wasm32`.
         "plugin:notes|note_search" => {
-            use myne_core::plugins::notes::search_sync_core::note_search_core;
+            use myne_core::plugins::notes::search_sync_core::{
+                note_search_core, note_search_pass_core, SearchPass,
+            };
             #[derive(serde::Deserialize)]
             #[serde(rename_all = "camelCase")]
             struct Args {
                 query: String,
+                #[serde(default)]
+                pass: Option<String>,
             }
             let a: Args = match serde_json::from_value(args) {
                 Ok(a) => a,
@@ -1506,8 +1510,17 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
                     }
                 }
             };
-            let hits =
-                note_search_core(crate::session::state(), crate::session::search(), &a.query).await;
+            let state = crate::session::state();
+            let search = crate::session::search();
+            let hits = match a.pass.as_deref() {
+                Some("exact") => {
+                    note_search_pass_core(state, search, &a.query, SearchPass::Exact).await
+                }
+                Some("folded") => {
+                    note_search_pass_core(state, search, &a.query, SearchPass::Folded).await
+                }
+                _ => note_search_core(state, search, &a.query).await,
+            };
             Outcome::ok(&hits)
         }
 
@@ -4921,7 +4934,52 @@ mod tests {
     }
 
     #[test]
+    fn note_search_honours_the_pass_argument() {
+        use myne_core::plugins::vault_unlock::commands::lock_from_host;
+        use myne_core::plugins::vault_unlock::state::{fixture_unlocked_with_keys, test_vault_id};
+
+        let _session = crate::test_support::SESSION
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let state = crate::session::state();
+        block_on(state.set_unlocked(test_vault_id(), fixture_unlocked_with_keys(1, 2, 3)));
+        let search = crate::session::search();
+        search.upsert("literal", "Literal", "the sirket report");
+        search.upsert("accented", "Accented", "şirketin yıllık geliri");
+
+        let ids = |args: serde_json::Value| -> Vec<String> {
+            match block_on(dispatch("plugin:notes|note_search", args)) {
+                Outcome::Ok { value } => value
+                    .as_array()
+                    .expect("search returns an array")
+                    .iter()
+                    .map(|row| row["note_id"].as_str().expect("note_id").to_string())
+                    .collect(),
+                other => panic!("unexpected outcome: {other:?}"),
+            }
+        };
+
+        assert_eq!(
+            ids(serde_json::json!({ "query": "sirket", "pass": "exact" })),
+            vec!["literal"]
+        );
+        // No document holds `yillik` as a raw or stemmed key, so the exact ARM
+        // must answer nothing. The default two-pass rule answers the accented note
+        // here, which is what makes this line pin the arm rather than the rule.
+        assert!(ids(serde_json::json!({ "query": "yillik", "pass": "exact" })).is_empty());
+        assert_eq!(
+            ids(serde_json::json!({ "query": "yillik", "pass": "folded" })),
+            vec!["accented"]
+        );
+
+        block_on(lock_from_host(state, crate::session::hooks())).expect("lock the fixture vault");
+    }
+
+    #[test]
     fn dispatched_names_match_the_router() {
+        let _session = crate::test_support::SESSION
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         // The invariant: every name in `DISPATCHED` has a real arm. Without this
         // the two could drift, and the drift would surface at runtime as a
         // `NotPorted` for a command the table claims is implemented.

@@ -460,8 +460,34 @@ pub fn init(app: &tauri::App) -> Result<(), tauri::Error> {
     // message — the first paint is protected on macOS + Windows ≥
     // build 19041. A reordering here would be a Tauri runtime bug,
     // not a current risk.
+    // Linux keeps GTK's title bar by default: frameless hands close and resize to
+    // the window manager, which a tiling compositor handles and a floating
+    // desktop does not. `MYNE_FRAMELESS=1` opts in before the show below, so the
+    // first frame is already frameless.
+    if linux_frameless_requested() {
+        match window.set_decorations(false) {
+            Ok(()) => tracing::info!(event = "linux_frameless_enabled"),
+            Err(_) => tracing::warn!(
+                event = "linux_decorations_not_dropped",
+                reason = "set_decorations_failed",
+                "main window keeps a client-side title bar"
+            ),
+        }
+    }
     window.show()?;
     Ok(())
+}
+
+/// `MYNE_FRAMELESS=1|true|yes|on` opts the Linux main window out of GTK's
+/// decorations; every other platform ignores it.
+fn linux_frameless_requested() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var("MYNE_FRAMELESS").is_ok_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
 }
 
 /// Apply screen-capture protection to the main window at runtime.
