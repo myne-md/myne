@@ -1602,10 +1602,66 @@ function frontmatterSelectionGuard(): Extension {
   });
 }
 
+/**
+ * A note keeps its frontmatter (owner decision, 2026-12-07).
+ *
+ * The Properties block is app-owned structure, not prose: it carries the note's
+ * title, its folder and its tags, and the app itself writes it. The caret guard
+ * above already keeps the block out of reach of the arrow keys and of select-all,
+ * but a delete that arrives any other way - a paste over the document, a cut, a
+ * rewrite from another surface - could still take the whole block with it. The
+ * owner hit that and the note came back as an untitled, body-less shell, which
+ * reads as having lost the note rather than having edited it.
+ *
+ * So the block is RESTORED rather than the edit refused: refusing leaves a
+ * keystroke that silently does nothing, which is the harder failure to explain.
+ * What the user typed stays, and the block they did not mean to lose goes back on
+ * top of it with the fields it carried (title, folder, tags, kind) intact.
+ *
+ * Deliberately narrow in two ways:
+ *
+ *   - only a transaction that TOOK the block is touched. A document that never had
+ *     one is left alone, which is what every empty new note is, and what the
+ *     import and template writers produce before they add their own fields.
+ *   - only a user edit (`input`/`delete`). The programmatic writers that replace a
+ *     document wholesale name their own `userEvent`s (or none), and a guard that
+ *     fired on them would fight the very code that owns the block.
+ */
+function frontmatterSurvivalGuard(): Extension {
+  return EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged) return tr;
+    if (!tr.isUserEvent("input") && !tr.isUserEvent("delete")) return tr;
+    const before = cachedLocateFrontmatter(tr.startState.doc);
+    if (before === null) return tr;
+    if (cachedLocateFrontmatter(tr.newDoc) !== null) return tr;
+    // The block exactly as it stood, closing fence included but the newline that
+    // separated it from the body left out: the restore lands at offset 0 and the
+    // user's own text follows it.
+    const block = tr.startState.doc.sliceString(
+      before.blockStart,
+      renderEnd(tr.startState.doc, before.blockEnd),
+    );
+    return [
+      tr,
+      {
+        changes: { from: 0, insert: `${block}\n` },
+        // The caret has to land AFTER the restored block, not at offset 0,
+        // where a Backspace left it. At 0 it sits in front of the Properties
+        // panel, and the next typed character then edits the hidden source -
+        // which this guard restores a second time, leaving two Properties
+        // blocks and a note that grew a duplicate of itself.
+        selection: EditorSelection.cursor(block.length + 1),
+        sequential: true,
+      },
+    ];
+  });
+}
+
 export function frontmatterDecorations(): Extension {
   return [
     frontmatterField,
     frontmatterSelectionGuard(),
+    frontmatterSurvivalGuard(),
     emptyBodyClickHandler(),
   ];
 }

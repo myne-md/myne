@@ -103,19 +103,28 @@ function AttachmentInline({
   );
 }
 
-function renderInline(tokens: Inline[], onOpenWikilink: (target: string) => void): ReactNode[] {
+/** How a run of plain text is rendered. Used for the AI transcript, which
+ *  linkifies note names inside the model's prose (see `MentionText`); the
+ *  reading mode passes nothing and gets the text as typed. */
+export type TextTransform = (text: string) => ReactNode;
+
+function renderInline(
+  tokens: Inline[],
+  onOpenWikilink: (target: string) => void,
+  linkify?: TextTransform,
+): ReactNode[] {
   return tokens.map((t, i) => {
     switch (t.kind) {
       case "bold":
         return (
           <strong key={i} style={{ fontWeight: 700 }}>
-            {t.text}
+            {linkify === undefined ? t.text : linkify(t.text)}
           </strong>
         );
       case "italic":
         return (
           <em key={i} style={{ fontStyle: "italic" }}>
-            {t.text}
+            {linkify === undefined ? t.text : linkify(t.text)}
           </em>
         );
       case "code":
@@ -159,7 +168,9 @@ function renderInline(tokens: Inline[], onOpenWikilink: (target: string) => void
           <AttachmentInline key={i} id={t.id} label={t.label} layout={t.layout} />
         );
       default:
-        return <span key={i}>{t.text}</span>;
+        return (
+          <span key={i}>{linkify === undefined ? t.text : linkify(t.text)}</span>
+        );
     }
   });
 }
@@ -189,7 +200,13 @@ function splitTaskMarker(
   };
 }
 
-function renderBlock(b: Block, key: number, base: number, onOpenWikilink: (target: string) => void): ReactNode {
+function renderBlock(
+  b: Block,
+  key: number,
+  base: number,
+  onOpenWikilink: (target: string) => void,
+  linkify?: TextTransform,
+): ReactNode {
   switch (b.kind) {
     case "heading": {
       const scale = [1.6, 1.4, 1.2, 1.08, 1, 0.95][b.level - 1] ?? 1;
@@ -198,14 +215,14 @@ function renderBlock(b: Block, key: number, base: number, onOpenWikilink: (targe
       // an LTR one left-aligns, in the same note.
       return (
         <div key={key} dir="auto" style={{ fontSize: Math.round(base * scale), fontWeight: 700, lineHeight: 1.3, color: "var(--fg-display)", margin: b.level <= 2 ? "18px 0 8px" : "14px 0 6px" }}>
-          {renderInline(b.content, onOpenWikilink)}
+          {renderInline(b.content, onOpenWikilink, linkify)}
         </div>
       );
     }
     case "paragraph":
       return (
         <p key={key} dir="auto" style={{ margin: "0 0 12px", lineHeight: 1.65 }}>
-          {renderInline(b.content, onOpenWikilink)}
+          {renderInline(b.content, onOpenWikilink, linkify)}
         </p>
       );
     case "code":
@@ -219,7 +236,7 @@ function renderBlock(b: Block, key: number, base: number, onOpenWikilink: (targe
       // bar sits on the right under RTL, matching the text side.
       return (
         <div key={key} dir="auto" style={{ margin: "0 0 12px", borderInlineStart: "3px solid var(--line-2)", paddingBlock: "2px", paddingInlineStart: 14, color: "var(--fg-2)", lineHeight: 1.6 }}>
-          {renderInline(b.content, onOpenWikilink)}
+          {renderInline(b.content, onOpenWikilink, linkify)}
         </div>
       );
     case "list": {
@@ -256,10 +273,10 @@ function renderBlock(b: Block, key: number, base: number, onOpenWikilink: (targe
                   />
                 )}
                 {task === null ? (
-                  renderInline(it, onOpenWikilink)
+                  renderInline(it, onOpenWikilink, linkify)
                 ) : (
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    {renderInline(task.content, onOpenWikilink)}
+                    {renderInline(task.content, onOpenWikilink, linkify)}
                   </span>
                 )}
               </li>
@@ -301,5 +318,39 @@ export function MarkdownView({
         blocks.map((b, i) => renderBlock(b, i, fontSize, onOpenWikilink))
       )}
     </div>
+  );
+}
+
+/**
+ * The same blocks, WITHOUT the full-surface scroller.
+ *
+ * For a surface that renders markdown inside its own layout — today the AI
+ * transcript (owner report, 2026-12-07: the phone printed `**bold**` and
+ * backticks literally, because an assistant turn was one `pre-wrap` paragraph).
+ * The parser and every block renderer are the reading mode's own, so a model's
+ * answer and a note's body cannot disagree about what a list looks like, and
+ * there is no second markdown implementation to drift.
+ *
+ * `linkify` is where a caller adds its own inline rule (the transcript's note
+ * mentions); it never reaches `code`, which is a sample of text rather than
+ * prose about a note.
+ */
+export function MarkdownBlocks({
+  text,
+  onOpenWikilink,
+  fontSize = 16,
+  linkify,
+}: {
+  text: string;
+  onOpenWikilink: (target: string) => void;
+  fontSize?: number;
+  linkify?: TextTransform;
+}) {
+  const blocks = useMemo(() => parseBlocks(text), [text]);
+  if (blocks.length === 0) return null;
+  return (
+    <>
+      {blocks.map((b, i) => renderBlock(b, i, fontSize, onOpenWikilink, linkify))}
+    </>
   );
 }

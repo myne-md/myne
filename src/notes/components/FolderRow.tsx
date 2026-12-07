@@ -274,6 +274,11 @@ export type FolderRowProps = {
   onDropFiles?: (folderPath: string, files: File[]) => void;
   /** This folder row started being dragged (folder reorder). */
   onDragStartFolder?: (e: ReactDragEvent, node: FolderNode) => void;
+  /** The TREE owns hover for this row (owner report, 2026-12-07), exactly as
+   *  `NoteRow` documents: a verdict here outranks the row's own pointer state,
+   *  so a `mouseleave` that never arrived cannot leave a folder with the hover
+   *  fill on, and a row the pointer is not over cannot claim it. */
+  hovered?: boolean;
   /** A folder is hovering over this row at `place` (reorder indicator). */
   onFolderReorderOver?: (node: FolderNode, place: "above" | "below") => void;
   /** A folder drag left this row. */
@@ -335,9 +340,12 @@ export function FolderRow({
   onOpenIndexNote,
   onCreateFolderNote,
   onActivate,
+  hovered,
 }: FolderRowProps) {
   const { t } = useTranslation();
   const [hovering, setHovering] = useState(false);
+  // The tree's verdict when it has one; see `hovered` in the props above.
+  const hoverPaint = hovered ?? hovering;
   const { pressed, handlers } = usePressSurface();
   const inputRef = useRef<HTMLInputElement>(null);
   const paddingLeft = BASE_PADDING_LEFT + depth * INDENT_PER_LEVEL;
@@ -370,7 +378,7 @@ export function FolderRow({
     ? "var(--accent-soft)"
     : pressed
       ? NEUTRAL_PRESS_BG
-      : hovering
+      : hoverPaint
         ? "var(--bg-3)"
         : "transparent";
 
@@ -571,7 +579,7 @@ export function FolderRow({
             )
           ) : (
             onCreateFolderNote &&
-            hovering && (
+            hoverPaint && (
               <button
                 type="button"
                 style={indexAffordanceBaseStyle}

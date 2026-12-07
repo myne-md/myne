@@ -349,6 +349,24 @@ export function VirtualList<T>(props: VirtualListProps<T>): ReactNode {
         const node = containerRef.current;
         if (node === null) return;
         const clamped = Math.max(0, Math.min(items.length - 1, index));
+        const behavior = opts?.behavior ?? "auto";
+        // Prefer the REAL element whenever it is mounted. `scrollIntoView` reads
+        // the box the browser actually laid out; the offset table below is an
+        // estimate for every row that has never been measured, and in a long
+        // list those estimates accumulate into thousands of pixels. That is how
+        // a reveal of a row already on screen turned into a jump to the bottom
+        // and back (owner report, 2026-12-07).
+        const item = items[clamped];
+        const mounted =
+          item === undefined ? undefined : rowNodesRef.current.get(keyOf(item, clamped));
+        if (
+          mounted !== undefined &&
+          typeof mounted.scrollIntoView === "function" &&
+          mounted.getBoundingClientRect().height > 0
+        ) {
+          mounted.scrollIntoView({ block: "nearest", inline: "nearest", behavior });
+          return;
+        }
         const target = revealScrollTarget({
           offsets: cumulativeOffsets,
           index: clamped,
@@ -356,13 +374,12 @@ export function VirtualList<T>(props: VirtualListProps<T>): ReactNode {
           scrollTop: node.scrollTop,
         });
         if (target === null) return;
-        const behavior = opts?.behavior ?? "auto";
         // jsdom has no layout and no `scrollTo`; a real host has both.
         if (typeof node.scrollTo === "function") node.scrollTo({ top: target, behavior });
         else node.scrollTop = target;
       },
     }),
-    [items.length, cumulativeOffsets],
+    [items.length, keyOf, cumulativeOffsets],
   );
 
   const autoScroll = useDragAutoScroll(containerRef);
