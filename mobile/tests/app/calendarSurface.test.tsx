@@ -662,23 +662,27 @@ describe("choosing a view", () => {
 });
 
 describe("creating from the axis", () => {
-  it("opens the form on the hour that was tapped", async () => {
+  it("creates nothing on a tap", async () => {
     const { container } = render(<CalendarSurface />);
     await pickView("day");
     stubColumn(container, TODAY);
-    // A press that does not move is a TAP: it opens the form at 14:00 rather than
-    // asking for a drag on a phone keyboard-less surface.
+    // Owner, 2026-12-07: "tıklama kısmı çok hassas, burda tıklarken event
+    // oluşturmamalı". The axis is a scroll surface as well as a target, so a press
+    // that does not become a hold has to leave nothing behind it.
     pointer(liveSlot(container, 14), "pointerdown", 840);
     pointer(window, "pointerup", 840);
-    const startField = await screen.findByTestId("calendar.composer.start-field");
-    expect((startField as HTMLInputElement).value).toBe("14:00");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByTestId("calendar.composer.start-field")).toBeNull();
   });
 
-  it("opens the form over the RANGE a drag drew", async () => {
+  it("opens a half-hour draft on a hold, resized by the same hold", async () => {
     const { container } = render(<CalendarSurface />);
     await pickView("day");
     stubColumn(container, TODAY);
     pointer(liveSlot(container, 9), "pointerdown", 540);
+    // The hold is fake-timed here the way a thumb would spend it: a real 400ms
+    // press, then the same press dragged to 11:00 before it lifts.
+    await new Promise((resolve) => setTimeout(resolve, 450));
     pointer(window, "pointermove", 660);
     pointer(window, "pointerup", 660);
     const startField = await screen.findByTestId("calendar.composer.start-field");

@@ -175,6 +175,130 @@ export function beginCreateGesture(press: GesturePress, handlers: CreateGestureH
   host.addEventListener("pointerup", onPointerUp);
 }
 
+/** How long a press has to last before the phone opens a draft. Long enough that a
+ *  scroll or a tap cannot reach it, short enough that it does not feel like the
+ *  device missed the press. */
+export const HOLD_CREATE_MS = 400;
+
+/** How far a finger may travel before the hold is abandoned: under this the press
+ *  is still a press, over it the gesture was a drag the surface does not own. */
+export const HOLD_CREATE_SLOP_PX = 8;
+
+/** The slot a fresh hold opens with, before the finger's own drag resizes it. */
+export const HOLD_CREATE_MINUTES = 30;
+
+/** What a surface supplies for a hold-to-create. */
+export type HoldCreateGestureHandlers = {
+  /** The day column that was pressed. */
+  readonly date: string;
+  /** The draft's current range, snapped, `from < to` always. */
+  readonly onRange: (from: number, to: number) => void;
+  /** The finger lifted with a draft open: act on that range once. */
+  readonly onDrawn: (from: number, to: number) => void;
+  /** The draft has to go without being acted on (the platform took the pointer). */
+  readonly onCancelled: () => void;
+};
+
+/**
+ * Press AND HOLD on empty hour space, then drag to size the event.
+ *
+ * **Why a hold rather than a drag or a tap** (owner, 2026-12-07: "tıklama kısmı çok
+ * hassas, burda tıklarken event oluşturmamalı basılı tutarken oluşturmalı"). The
+ * phone's axis is a scroll surface and a tap target at once, so a press that does
+ * nothing but start a form made every attempt to scroll and every stray touch
+ * create something. The three states are now distinct: a tap does NOTHING, a press
+ * held past {@link HOLD_CREATE_MS} opens a {@link HOLD_CREATE_MINUTES} draft, and
+ * the same hold's vertical drag resizes that draft before the finger lifts.
+ *
+ * A drag that never became a hold does nothing either, which is what leaves a
+ * vertical sweep on the axis free to scroll. The gesture therefore owns no path
+ * that writes: the draft is the caller's preview, and only its release hands a
+ * range over.
+ */
+export function beginHoldCreateGesture(
+  press: GesturePress,
+  handlers: HoldCreateGestureHandlers,
+): void {
+  const origin = originColumn(press);
+  const host = hostWindow(press);
+  if (origin === null || host === null) return;
+  const anchor = minuteAt(press.clientY, origin);
+  if (anchor === null) return;
+  const startX = press.clientX;
+  const startY = press.clientY;
+  let timer: number | null = null;
+  let draft: { from: number; to: number } | null = null;
+
+  const stopListening = () => {
+    host.removeEventListener("pointermove", onPointerMove);
+    host.removeEventListener("pointerup", onPointerUp);
+    host.removeEventListener("pointercancel", onPointerCancel);
+    if (timer !== null) {
+      host.clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  /** The draft's range for a pointer at `clientY`: the pressed minute stays one end
+   *  and the finger moves the other, so the event grows in the direction it was
+   *  dragged and never inverts. */
+  const rangeAt = (clientY: number, minimum = SNAP_MINUTES) => {
+    const minute = minuteAt(clientY, origin);
+    if (minute === null) return null;
+    const from = Math.min(anchor, minute);
+    const to = Math.max(Math.max(anchor, minute), from + minimum);
+    // 23:59 because a clock has 1440 minutes and 1440 is not one.
+    const startMin = Math.min(from, DAY_MINUTES - SNAP_MINUTES);
+    return { from: startMin, to: Math.min(Math.max(to, startMin + SNAP_MINUTES), DAY_MINUTES - 1) };
+  };
+
+  const onPointerMove = (next: PointerEvent) => {
+    if (draft === null) {
+      // Still waiting out the hold. A finger that travels is scrolling, not
+      // pressing, so the gesture ends silently rather than guessing.
+      if (
+        Math.abs(next.clientX - startX) > HOLD_CREATE_SLOP_PX ||
+        Math.abs(next.clientY - startY) > HOLD_CREATE_SLOP_PX
+      ) {
+        stopListening();
+      }
+      return;
+    }
+    const range = rangeAt(next.clientY);
+    if (range === null) return;
+    draft = range;
+    handlers.onRange(range.from, range.to);
+  };
+
+  const onPointerUp = () => {
+    const open = draft;
+    stopListening();
+    if (open === null) return;
+    handlers.onDrawn(open.from, open.to);
+  };
+
+  const onPointerCancel = () => {
+    const open = draft;
+    stopListening();
+    if (open !== null) handlers.onCancelled();
+  };
+
+  timer = host.setTimeout(() => {
+    timer = null;
+    // The slot opens at the owner's own size, not at the gesture's grain: holding
+    // still should hand over a half-hour event, and the drag is what makes it
+    // longer or shorter.
+    const range = rangeAt(startY, HOLD_CREATE_MINUTES);
+    if (range === null) return;
+    draft = range;
+    handlers.onRange(range.from, range.to);
+  }, HOLD_CREATE_MS);
+
+  host.addEventListener("pointermove", onPointerMove);
+  host.addEventListener("pointerup", onPointerUp);
+  host.addEventListener("pointercancel", onPointerCancel);
+}
+
 /** Drag one end of a block: that instant moves, the other one stays. */
 export function beginResizeGesture(press: GesturePress, handlers: ResizeGestureHandlers): void {
   const column = originColumn(press);

@@ -51,7 +51,7 @@ import {
   layoutDay,
   rowHour,
 } from "@myne/calendar-layout";
-import { beginCreateGesture, beginMoveGesture, beginResizeGesture } from "@myne/calendar-gesture";
+import { beginHoldCreateGesture, beginMoveGesture, beginResizeGesture } from "@myne/calendar-gesture";
 import { CALENDAR_COLOUR_SETTING_PREFIX, calendarColour } from "@myne/calendar-colour";
 import { knownCalendars, visibleRows } from "@myne/calendar-visibility";
 import { EventWriteRefused, applyEventMove, type EventSpan } from "@myne/calendar-drag-write";
@@ -221,7 +221,7 @@ const HOUR_MAX_PX = 120;
 /** How long a page slide takes, and the fallback the commit arms in case the
  *  transition never reports (a reduced-motion profile can suppress it, and a
  *  transform that does not animate never fires `transitionend`). */
-const PAGE_SLIDE_MS = 180;
+const PAGE_SLIDE_MS = 260;
 
 /** How wide one page of the strip is: a third of the track, or a phone's width
  *  when the track has not been laid out yet. */
@@ -352,6 +352,18 @@ export function CalendarSurface({
     dragXRef.current = px;
     setDragX(px);
   };
+  /** The SETTLE: an offset written one frame after the finger lifts.
+   *
+   *  The transform's transition is off while `dragging`, and the release clears it
+   *  in the same React batch that would write the new offset, so whether the slide
+   *  animated depended on which of the two the commit order happened to apply
+   *  first. The owner saw the losing case: "bırakınca o kadar anlık jump ediyor ki
+   *  ileri mi gitti gitmedi mi anlamıyorum" (2026-12-07). Writing the offset on the
+   *  next frame makes the order explicit: that frame already carries the enabled
+   *  transition, so the strip travels from where the finger stopped. */
+  const settleStrip = (px: number) => {
+    window.requestAnimationFrame(() => moveStrip(px));
+  };
   /** The page slide is IN FLIGHT: a second commit would land mid-transition and
    *  swap the anchor twice. */
   const snapRef = useRef<1 | -1 | null>(null);
@@ -381,7 +393,9 @@ export function CalendarSurface({
     // three flex children are laid out from the right, so `dir` names the page but
     // the offset that brings it on screen is mirrored. `-dir * width` slid it to the
     // page opposite the one it was about to show (owner round, D7).
-    moveStrip((dir === 1) !== isRtl() ? -width : width);
+    // Written through the settle, so the transition is enabled on the frame this
+    // offset lands on (see `settleStrip`).
+    settleStrip((dir === 1) !== isRtl() ? -width : width);
     // **Both triggers, and `settlePage` is idempotent.** The event is the accurate
     // one; the timer is what keeps a suppressed transition (reduced motion, a
     // viewer that does not animate) from freezing the calendar on the old month.
@@ -569,18 +583,23 @@ export function CalendarSurface({
   );
 
   /**
-   * Press and drag on empty hour space: draw the range, then open the form in it.
-   * A press that does not move is a TAP, and it opens the form at that hour: on a
-   * phone that is the whole "create here" gesture, and it needs no second mode.
+   * Press AND HOLD on empty hour space: a half-hour draft appears, the same hold's
+   * drag sizes it, and lifting the finger opens the form on that range.
+   *
+   * **A tap creates nothing** (owner, 2026-12-07: "tıklama kısmı çok hassas, burda
+   * tıklarken event oluşturmamalı basılı tutarken oluşturmalı"). The axis is a
+   * scroll surface and a target at once, and the old tap-to-create made every
+   * stray touch and every attempt to scroll leave a form behind it. A drag that
+   * never became a hold now does nothing at all, which is what leaves a vertical
+   * sweep free to scroll. `+` and the form's typed fields remain the paths that
+   * need no gesture (WCAG 2.5.7).
    */
   const beginCreate = (event: React.PointerEvent<HTMLDivElement>, date: string) => {
     if (event.button !== 0 || event.target !== event.currentTarget) return;
     if ((event.target as HTMLElement).dataset.hour === undefined) return;
     // Without this the finger that paged the week left the create form behind it.
     const swiped = () => belongsToSwipe(swipeFiredAt.current, Date.now());
-    // A drag draws a range and opens the form in it; a TAP opens the form at that
-    // hour, because a phone has no second gesture for "create here".
-    beginCreateGesture(event, {
+    beginHoldCreateGesture(event, {
       date,
       onRange: (from, to) => {
         if (swiped()) return;
@@ -591,11 +610,7 @@ export function CalendarSurface({
         if (swiped()) return;
         setComposing({ date, startTime: clockOf(from), endTime: clockOf(to) });
       },
-      onTap: (minute) => {
-        setCreating(null);
-        if (swiped()) return;
-        setComposing({ date, startTime: clockOf(minute) });
-      },
+      onCancelled: () => setCreating(null),
     });
   };
 
@@ -784,7 +799,9 @@ export function CalendarSurface({
     const commit = Math.abs(travelled) >= swipe.width / 4;
     setDragging(false);
     if (!commit) {
-      moveStrip(0);
+      // Back to where the page was, from the finger's own offset: a spring, not a
+      // teleport (owner, 2026-12-07: the release must complete the slide).
+      settleStrip(0);
       return;
     }
     swipe.fired = true;
@@ -798,7 +815,7 @@ export function CalendarSurface({
     // put the strip back where it belongs, or the page sits at the finger's offset.
     // The finger says which neighbour is coming; the writing direction says which
     // PAGE that is, because the strip's three flex children reverse under RTL.
-    if (!commitPage((travelled < 0) !== isRtl() ? 1 : -1)) moveStrip(0);
+    if (!commitPage((travelled < 0) !== isRtl() ? 1 : -1)) settleStrip(0);
   };
 
   /** Sees every cell of one page, so the strip can draw its neighbours. */
@@ -1193,7 +1210,12 @@ export function CalendarSurface({
           }}
         >
           <span
+            // Keyed on its own text: a new month mounts a new span, which is what
+            // lets the stylesheet's fade run at the spot the old one occupied
+            // (owner, 2026-12-07: the title changed with no transition at all).
+            key={monthHeading}
             ref={headingRef}
+            className="m-calendar-title"
             style={{
               minWidth: 0,
               overflow: "hidden",
@@ -1304,7 +1326,12 @@ export function CalendarSurface({
               // the track's 300% width) carried the middle page off screen entirely.
               // The drag is a physical px delta in both, so it is added unchanged.
               transform: `translateX(calc(${isRtl() ? "" : "-"}33.3333% + ${dragX}px))`,
-              transition: dragging || noTransition ? "none" : "transform var(--duration-base) var(--ease-standard)",
+              // **The slow step for a page turn.** `--duration-base` (180ms) is the
+              // house duration for a hover or a fade; travelling a whole page in it
+              // is what made a release read as a jump rather than as the swipe
+              // finishing (owner, 2026-12-07). The slide keeps its own duration
+              // because it moves the largest thing on the screen.
+              transition: dragging || noTransition ? "none" : "transform var(--duration-slow) var(--ease-out)",
             }}
             // The slide's landing is what changes the anchor (see `commitPage`).
             onTransitionEnd={settlePage}
