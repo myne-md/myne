@@ -130,7 +130,6 @@ export type CalendarEvent = {
 export type EventUnreadableReason =
   | "start-missing"
   | "start-unreadable"
-  | "timezone-unreadable"
   | "end-unreadable"
   | "end-before-start"
   | "end-time-without-start-time"
@@ -515,14 +514,13 @@ export function readEventFromFmBody(fmBody: string, options?: EventReadOptions):
   const start = parseEventInstant(startRaw);
   if (start === null) return { state: "unreadable", reason: "start-unreadable" };
 
-  // A zone the runtime cannot resolve is not a value the reader can place on a
-  // timeline. Absence is different: it is the legacy pre-migration shape, kept
-  // readable so an old vault still renders. The migration writes a zone onto
-  // every timed event, and every writer adds one.
+  // The zone is CARRIED, not adjudicated: absence is the legacy pre-migration
+  // shape and a present value is a coarse location datum the note already holds.
+  // Resolvability is a writer question (`eventNoteBytes` refuses a zone its own
+  // runtime cannot resolve), and the host reader has no zone table to repeat that
+  // check with, so a reader that called the value unreadable would make the two
+  // readers disagree about the same note.
   const timezoneRaw = readField(fmBody, EVENT_FIELD_KEYS.timezone);
-  if (timezoneRaw !== null && start.time !== null && !isValidTimeZone(timezoneRaw)) {
-    return { state: "unreadable", reason: "timezone-unreadable" };
-  }
 
   const endRaw = readField(fmBody, EVENT_FIELD_KEYS.end);
   const end = endRaw === null ? null : parseEventInstant(endRaw);

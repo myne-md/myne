@@ -85,16 +85,19 @@ const REMIND_IDS: readonly string[] = ["none", "10m", "1h", "1d"];
  * inside its own cell so the column had no left edge to follow. A label column
  * and one bordered group is the shape Settings already uses for a list of facts
  * about one thing, and an event IS a list of facts about one thing.
+ *
+ * **The bordered group is gone** (owner, 2026-12-07: "box içinde box gibi olmuş
+ * ... daha şu desktop'taki stile yakın olmalı"): what is left is the desktop
+ * form's own anatomy - a label column, the control, air between rows. Rows stay
+ * 44 tall because they are touched, not clicked.
  */
 function FieldRow({
   label,
   stacked = false,
-  first = false,
   children,
 }: {
   label: string;
   stacked?: boolean;
-  first?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -103,14 +106,31 @@ function FieldRow({
         display: "flex",
         alignItems: stacked ? "flex-start" : "center",
         gap: "var(--space-3)",
-        minHeight: 48,
-        padding: "8px 12px",
-        borderTop: first ? undefined : "1px solid var(--line-1)",
+        minHeight: 44,
       }}
     >
-      <span style={{ flex: "0 0 92px", fontSize: "var(--text-sm)", fontWeight: "var(--weight-medium)", color: "var(--fg-2)", overflowWrap: "anywhere" }}>{label}</span>
+      <span style={{ flex: "0 0 88px", fontSize: "var(--text-sm)", color: "var(--fg-2)", overflowWrap: "anywhere" }}>{label}</span>
       <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--space-2)" }}>{children}</div>
     </div>
+  );
+}
+
+/** A refusal under the row it is about, indented to the control column so it
+ *  continues that row rather than starting a new one at the sheet's edge. */
+function AlertLine({ testId, children }: { testId: string; children: ReactNode }) {
+  return (
+    <p
+      role="alert"
+      data-testid={testId}
+      style={{
+        margin: 0,
+        paddingInlineStart: "calc(88px + var(--space-3))",
+        fontSize: "var(--text-sm)",
+        color: "var(--danger)",
+      }}
+    >
+      {children}
+    </p>
   );
 }
 
@@ -181,6 +201,7 @@ export function EventComposerSheet({
   startTime,
   endTime,
   edit,
+  calendars = [],
   onClose,
   onCreated,
 }: {
@@ -191,6 +212,10 @@ export function EventComposerSheet({
   endTime?: string;
   /** The row being changed. Absent, the sheet creates. */
   edit?: CalendarRow;
+  /** Every calendar name the vault knows (see `knownCalendars`): what the
+   *  calendar picker offers. Empty is a real state - a vault with no events and
+   *  no colour settings - and "New calendar…" is then the only way forward. */
+  calendars?: readonly string[];
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -207,6 +232,11 @@ export function EventComposerSheet({
   const [repeat, setRepeat] = useState(REPEAT_VALUES.indexOf(edit?.repeat ?? ""));
   const [remind, setRemind] = useState(REMIND_VALUES.indexOf(edit?.remind ?? ""));
   const [calendar, setCalendar] = useState(edit?.calendar ?? "");
+  /** The calendar list, open over the sheet. */
+  const [calendarListOpen, setCalendarListOpen] = useState(false);
+  /** The "New calendar…" entry was chosen, so the field takes a NAME instead of
+   *  offering the list. Also the only shape available in a vault that has none. */
+  const [newCalendar, setNewCalendar] = useState(false);
   // The DAY is editable too. Dragging a block is the fast way to move an event, and
   // this field is the way that does not need a pointer (WCAG 2.5.7): without it a
   // keyboard or switch user could change an event's clock but never its day.
@@ -289,46 +319,43 @@ export function EventComposerSheet({
       onClose={onClose}
       style={{ maxHeight: "88%", display: "flex", flexDirection: "column", overflow: "hidden" }}
     >
-      {/* The heading is the sheet's own title and the two actions sit beside it,
-          at the size every other sheet header uses (owner, 2026-12-04: "save event
-          ve cancel butonlarının inner padding'i çok fazla"). They were 40pt tall
-          with a 16pt-capacity ghost fill and a long label, which drew two grey
-          blocks over the title; a quiet ghost is a text link and the primary is a
-          compact button, which is what the rest of this app's sheets do. */}
-      <div style={{ flex: "none", display: "flex", alignItems: "center", gap: "var(--space-1)", paddingBottom: "var(--space-3)" }}>
-        <h2 style={SHEET_HEADING}>
-          {edit === undefined ? t("calendar.composer.title") : t("common.edit")}
+      {/* The header is the desktop dialog's: the title, and one exit on the far
+          side. The two actions that used to sit here moved to the FOOTER, because
+          that is where the desktop form puts them and where a thumb reaches
+          (owner, 2026-12-07: "olabildiğine aynı dili kullan hem tasarım hem de
+          yazı dili anlamında"). */}
+      <div
+        style={{
+          flex: "none",
+          display: "flex",
+          alignItems: "center",
+          gap: "var(--space-2)",
+          paddingBottom: "var(--space-3)",
+          borderBottom: "1px solid var(--line-1)",
+        }}
+      >
+        <h2 style={{ ...SHEET_HEADING, flex: "1 1 auto", minWidth: 0 }}>
+          {edit === undefined ? t("calendar.form.newEvent") : t("calendar.form.editTitle")}
         </h2>
         <Button
           variant="ghost"
           full={false}
           data-quiet="true"
           onClick={onClose}
-          data-testid="calendar.composer.cancel"
-          style={{ minHeight: 36, height: 36, padding: "0 10px", fontSize: "var(--m-text-secondary)" }}
+          data-testid="calendar.composer.close"
+          aria-label={t("common.cancel")}
+          style={{ width: 36, minHeight: 36, height: 36, padding: 0 }}
         >
-          {t("common.cancel")}
-        </Button>
-        <Button
-          full={false}
-          disabled={!canCreate}
-          onClick={() => void create()}
-          data-testid="calendar.composer.create"
-          style={{ minHeight: 36, height: 36, padding: "0 14px", fontSize: "var(--m-text-secondary)" }}
-        >
-          {edit === undefined ? t("calendar.composer.create") : t("calendar.form.save")}
+          <Icon name="x" size={18} />
         </Button>
       </div>
       <div
-        style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)", overflowY: "auto", minHeight: 0, flex: "1 1 auto" }}
+        style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)", overflowY: "auto", minHeight: 0, flex: "1 1 auto", paddingTop: "var(--space-3)" }}
         data-testid="calendar.composer"
       >
-        {/* ONE group, hairlines between the rows: the facts of one event, read
-            top to bottom, the way Settings reads. */}
-        <div style={{ border: "1px solid var(--line-1)", borderRadius: "var(--radius-2)", overflow: "hidden" }}>
-        <FieldRow first label={t("calendar.composer.titleLabel")}>
+        <FieldRow label={t("calendar.form.eventTitle")}>
           <TextField
-            label={t("calendar.composer.titleLabel")}
+            label={t("calendar.form.eventTitle")}
             value={title}
             onChange={setTitle}
             testId="calendar.composer.title-field"
@@ -349,7 +376,9 @@ export function EventComposerSheet({
             style={{ flex: "1 1 auto" }}
           />
         </FieldRow>
-        {dayInvalid && <p role="alert" style={{ margin: "var(--space-0)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.composer.badDate">{t("calendar.composer.badDate")}</p>}
+        {dayInvalid && (
+          <AlertLine testId="calendar.composer.badDate">{t("calendar.composer.badDate")}</AlertLine>
+        )}
 
         {!allDay && (
           // Two fields, one row: each takes an equal share and is allowed to shrink.
@@ -357,27 +386,27 @@ export function EventComposerSheet({
           // their intrinsic ~20-character width in a row narrower than that and the
           // END field hung off the right edge (owner, 2026-11-10).
           <FieldRow label={t("calendar.composer.start")}>
-          <div style={{ display: "flex", gap: "var(--space-2)", flex: "1 1 auto", minWidth: 0 }}>
-            <TextField
-              label={t("calendar.composer.start")}
-              value={start}
-              onChange={setStart}
-              testId="calendar.composer.start-field"
-              // `time`: the field carries a clock affordance and opens the platform
-              // picker on focus, which is what makes it read as a time field rather
-              // than as a mono text box that happens to contain digits.
-              type="time"
-              style={{ flex: "1 1 0", minWidth: 0 }}
-            />
-            <TextField
-              label={t("calendar.composer.end")}
-              value={end}
-              onChange={setEnd}
-              testId="calendar.composer.end-field"
-              type="time"
-              style={{ flex: "1 1 0", minWidth: 0 }}
-            />
-          </div>
+            <div style={{ display: "flex", gap: "var(--space-2)", flex: "1 1 auto", minWidth: 0 }}>
+              <TextField
+                label={t("calendar.composer.start")}
+                value={start}
+                onChange={setStart}
+                testId="calendar.composer.start-field"
+                // `time`: the field carries a clock affordance and opens the platform
+                // picker on focus, which is what makes it read as a time field rather
+                // than as a mono text box that happens to contain digits.
+                type="time"
+                style={{ flex: "1 1 0", minWidth: 0 }}
+              />
+              <TextField
+                label={t("calendar.composer.end")}
+                value={end}
+                onChange={setEnd}
+                testId="calendar.composer.end-field"
+                type="time"
+                style={{ flex: "1 1 0", minWidth: 0 }}
+              />
+            </div>
           </FieldRow>
         )}
 
@@ -388,55 +417,14 @@ export function EventComposerSheet({
           />
         </FieldRow>
 
-        {!allDay && (
-          // Same affordance as the desktop form's Now button: "an event starting
-          // now" is the common case, and the native picker is a wheel to spin.
-          // A quiet text action on the row under the clocks, not a full-width
-          // filled bar: it is a shortcut for two fields, not a third answer.
-          <div style={{ display: "flex", justifyContent: "flex-end", padding: "4px 12px 8px", borderTop: "1px solid var(--line-1)" }}>
-            <Button
-              variant="ghost"
-              full={false}
-              data-quiet="true"
-              data-testid="calendar.composer.now"
-              style={{ minHeight: 36, height: 36, padding: "0 10px", fontSize: "var(--m-text-secondary)" }}
-              onClick={() => {
-                const d = new Date();
-                const hh = String(d.getHours()).padStart(2, "0");
-                const mm = String(d.getMinutes()).padStart(2, "0");
-                setStart(`${hh}:${mm}`);
-                // The end keeps the event an hour long on the same civil day.
-                const later = new Date(d.getTime() + 60 * 60 * 1000);
-                // After 23:00 the hour rolls into tomorrow, but the DAY field has
-                // not moved: writing 00:30 on today's date puts the end before
-                // the start, so clamp to the day's last minute instead (PR #59
-                // review).
-                setEnd(
-                  later.getDate() === d.getDate()
-                    ? `${String(later.getHours()).padStart(2, "0")}:${String(later.getMinutes()).padStart(2, "0")}`
-                    : "23:59",
-                );
-              }}
-            >
-              {t("calendar.form.now")}
-            </Button>
-          </div>
-        )}
-
         {(startInvalid || endInvalid) && (
-          <p role="alert" style={{ margin: "var(--space-0)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.composer.invalid">
-            {t("calendar.composer.badTime")}
-          </p>
+          <AlertLine testId="calendar.composer.invalid">{t("calendar.composer.badTime")}</AlertLine>
         )}
         {endBeforeStart && (
-          <p role="alert" style={{ margin: "var(--space-0)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.composer.endBeforeStart">
-            {t("calendar.form.endBeforeStart")}
-          </p>
+          <AlertLine testId="calendar.composer.endBeforeStart">{t("calendar.form.endBeforeStart")}</AlertLine>
         )}
         {error !== null && (
-          <p role="alert" style={{ margin: "var(--space-0)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.composer.error">
-            {error}
-          </p>
+          <AlertLine testId="calendar.composer.error">{error}</AlertLine>
         )}
 
         {/* Four short choices each rather than the desktop's full rule builder, and
@@ -454,31 +442,134 @@ export function EventComposerSheet({
           />
         </FieldRow>
 
-        <FieldRow label={t("calendar.composer.remindLabel")}>
+        <FieldRow label={t("calendar.form.remindLabel")}>
           <SelectRow
             testId="calendar.composer.remind"
             value={remind}
             onChange={setRemind}
-            sheetTitle={t("calendar.composer.remindLabel")}
+            sheetTitle={t("calendar.form.remindLabel")}
             options={REMIND_LABELS.map((label) => t(label))}
             optionIds={REMIND_IDS}
             unlisted={edit?.remind ?? undefined}
           />
         </FieldRow>
 
-        <FieldRow label={t("calendar.composer.calendarLabel")}>
-          <TextField
-            label={t("calendar.composer.calendarLabel")}
-            value={calendar}
-            onChange={setCalendar}
-            testId="calendar.composer.calendar-field"
-            autoCapitalize="words"
-            style={{ flex: "1 1 auto" }}
-          />
+        {/* **The calendar is a CHOICE, like repeat and remind** (owner,
+            2026-12-07: "orada dropdown olacak diğerleri gibi"). A free-text field
+            asked the user to spell a name the vault already knows, and one letter
+            wrong is a second calendar with no colour. `knownCalendars` is the same
+            answer the desktop form uses. "New calendar" is the one entry that still
+            takes typing, so a vault with none yet is not a dead end. */}
+        <FieldRow label={t("calendar.form.calendarLabel")}>
+          {newCalendar ? (
+            <div style={{ display: "flex", gap: "var(--space-2)", flex: "1 1 auto", minWidth: 0 }}>
+              <TextField
+                label={t("calendar.form.calendarLabel")}
+                value={calendar}
+                onChange={setCalendar}
+                testId="calendar.composer.calendar-field"
+                autoCapitalize="words"
+                style={{ flex: "1 1 0", minWidth: 0 }}
+              />
+              <Button
+                variant="ghost"
+                full={false}
+                data-quiet="true"
+                data-testid="calendar.composer.calendar-cancel-new"
+                aria-label={t("common.cancel")}
+                onClick={() => {
+                  setCalendar(edit?.calendar ?? "");
+                  setNewCalendar(false);
+                }}
+                style={{ width: 36, minHeight: 36, height: 36, padding: 0 }}
+              >
+                <Icon name="x" size={16} />
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="secondary"
+              full={false}
+              data-testid="calendar.composer.calendar-trigger"
+              aria-haspopup="dialog"
+              aria-expanded={calendarListOpen}
+              onClick={() => setCalendarListOpen(true)}
+              style={{ minHeight: 40, height: 40, padding: "0 10px", gap: 6, fontSize: 15 }}
+            >
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {calendar === "" ? t("calendar.form.noCalendar") : calendar}
+              </span>
+              <Icon name="chevron-down" size={14} color="var(--fg-3)" />
+            </Button>
+          )}
         </FieldRow>
-        </div>
-
       </div>
+
+      {/* The desktop dialog's footer: Cancel beside the primary, both on the
+          trailing edge, one hairline above. The primary says SAVE EVENT, in the
+          words the desktop uses (owner, 2026-12-07: "bu add butonu da add to the
+          calendar değil save event olmalı"). */}
+      <div
+        style={{
+          flex: "none",
+          display: "flex",
+          justifyContent: "flex-end",
+          gap: "var(--space-2)",
+          paddingTop: "var(--space-3)",
+          borderTop: "1px solid var(--line-1)",
+        }}
+      >
+        <Button variant="secondary" full={false} onClick={onClose} data-testid="calendar.composer.cancel">
+          {t("common.cancel")}
+        </Button>
+        <Button full={false} disabled={!canCreate} onClick={() => void create()} data-testid="calendar.composer.create">
+          {t("calendar.form.save")}
+        </Button>
+      </div>
+
+      {calendarListOpen && (
+        <Sheet onClose={() => setCalendarListOpen(false)} padded>
+          <SheetHeader
+            title={t("calendar.form.calendarLabel")}
+            actionLabel={t("common.done")}
+            onAction={() => setCalendarListOpen(false)}
+          />
+          {calendars.map((name) => (
+            <ActionRow
+              key={name}
+              icon={name === calendar ? "check" : "chevron-right"}
+              label={name}
+              testId={`calendar.composer.calendar-${name}`}
+              onClick={() => {
+                setCalendar(name);
+                setCalendarListOpen(false);
+              }}
+            />
+          ))}
+          {/* "No calendar" is a real answer on an event that already has none, and
+              the default calendar is a legitimate target on any event: an event
+              without the field belongs to it. */}
+          <ActionRow
+            icon={calendar === "" ? "check" : "chevron-right"}
+            label={t("calendar.form.noCalendar")}
+            testId="calendar.composer.calendar-none"
+            onClick={() => {
+              setCalendar("");
+              setCalendarListOpen(false);
+            }}
+          />
+          <ActionRow
+            icon="plus"
+            label={t("calendar.composer.calendarNew")}
+            testId="calendar.composer.calendar-new"
+            onClick={() => {
+              setCalendar("");
+              setNewCalendar(true);
+              setCalendarListOpen(false);
+            }}
+          />
+        </Sheet>
+      )}
     </Sheet>
   );
 }

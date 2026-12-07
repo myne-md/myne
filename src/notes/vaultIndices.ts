@@ -337,7 +337,6 @@ export interface CalendarRow {
 export type CalendarUnreadableReason =
   | "start-missing"
   | "start-unreadable"
-  | "timezone-unreadable"
   | "end-unreadable"
   | "end-before-start"
   | "end-time-without-start-time"

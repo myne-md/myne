@@ -125,10 +125,12 @@ describe("readEventFromFmBody: the time zone", () => {
     expect(read.event.timezone).toBeNull();
   });
 
-  it("names a zone the runtime cannot resolve", () => {
-    expect(
-      readEventFromFmBody(fm("kind: event", "start: 2026-11-05 09:00", "timezone: Mars/Olympus")),
-    ).toEqual({ state: "unreadable", reason: "timezone-unreadable" });
+  it("carries a zone the runtime cannot resolve rather than refusing the note", () => {
+    const read = readEventFromFmBody(
+      fm("kind: event", "start: 2026-11-05 09:00", "timezone: Mars/Olympus"),
+    );
+    if (read.state !== "ok") throw new Error("expected ok");
+    expect(read.event.timezone).toBe("Mars/Olympus");
   });
 
   it("gives a stray zone on an all-day note no effect", () => {
