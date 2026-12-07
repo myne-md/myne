@@ -376,6 +376,19 @@ export interface PrefsView {
    */
   archived_folders: string[];
   /**
+   * ATTACHMENT folders the user created before anything was filed in them —
+   * canonical trailing-slash form, same set encoding as `deliberate_folders`
+   * (NFC-normalized, sorted, deduped). Absent → defaulted to `[]`.
+   *
+   * The attachment tree itself is derived from each catalog entry's own
+   * `folder:` value; this set only keeps an EMPTY folder alive, exactly the role
+   * `deliberate_folders` plays for the note tree. The two namespaces are
+   * separate: filing a PDF under `Travel/` creates no note folder, and a note
+   * folder never appears in the attachments picker. Write via
+   * {@link mutateAttachmentFolders}.
+   */
+  attachment_folders: string[];
+  /**
    * Active workspace slot id (MYND-308) — the workspace slot the editor restores
    * on unlock. `null` ≡ unset → the host applies its default (first / last-used)
    * workspace policy. A free string stored verbatim (NFC on the wire); the
@@ -1316,6 +1329,21 @@ export async function mutateArchivedFolders(
   mutation: SetMutation,
 ): Promise<number> {
   return await writePref<number>("plugin:prefs|set_archived_folders", { mutation });
+}
+
+/**
+ * Add to and remove from the `attachment_folders` set — the ATTACHMENT folders
+ * that exist while empty. Creating a folder in the attachments view calls this
+ * with `{ add: [folder] }`; deleting an empty one with `{ remove: [folder] }`.
+ * Same canonical set encoding as `deliberate_folders` (the Rust codec
+ * NFC-sorts + exact-dedups). Removals propagate to every device, so deleting an
+ * empty attachment folder is a vault-wide act. A rejected promise means the disk
+ * write failed and the caller's optimistic UI must revert.
+ */
+export async function mutateAttachmentFolders(
+  mutation: SetMutation,
+): Promise<number> {
+  return await writePref<number>("plugin:prefs|set_attachment_folders", { mutation });
 }
 
 /**

@@ -755,6 +755,7 @@ fn set_field<'a>(prefs: &'a protocol::PrefsView, field: &str) -> &'a Vec<String>
     match field {
         "deliberate_folders" => &prefs.deliberate_folders,
         "archived_folders" => &prefs.archived_folders,
+        "attachment_folders" => &prefs.attachment_folders,
         "ai_excluded_folders" => &prefs.ai_excluded_folders,
         "cli_excluded_folders" => &prefs.cli_excluded_folders,
         "spell_languages" => &prefs.spell_languages,
@@ -778,6 +779,7 @@ fn set_field_mut<'a>(prefs: &'a mut protocol::PrefsView, field: &str) -> &'a mut
     match field {
         "deliberate_folders" => &mut prefs.deliberate_folders,
         "archived_folders" => &mut prefs.archived_folders,
+        "attachment_folders" => &mut prefs.attachment_folders,
         "ai_excluded_folders" => &mut prefs.ai_excluded_folders,
         "cli_excluded_folders" => &mut prefs.cli_excluded_folders,
         "spell_languages" => &mut prefs.spell_languages,

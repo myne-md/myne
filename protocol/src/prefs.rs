@@ -691,6 +691,27 @@ pub struct PrefsView {
     #[serde(default)]
     pub archived_folders: Vec<alloc::string::String>,
 
+    /// Attachment folders the user created deliberately (attachment folders): the
+    /// empty ones. The tree itself is DERIVED - a folder exists because an
+    /// attachment carries it in `folder:` - and this set is what keeps a folder the
+    /// user made before anything was in it, the same role `deliberate_folders`
+    /// plays for the note tree.
+    ///
+    /// **An attachment folder is not a note folder.** The two namespaces are
+    /// separate on purpose: filing a PDF under `Travel/` must not create a note
+    /// folder, and a note folder must never appear in the attachments picker.
+    ///
+    /// Canonical key `attachment_folders` — sorts after
+    /// `attachment_compression_enabled` (`attachment_c` < `attachment_f`), before
+    /// `attachment_ocr_enabled` (`attachment_f` < `attachment_o`). Same canonical
+    /// encoding as `deliberate_folders` (NFC-normalized, trailing-slash display
+    /// form, lexicographically sorted, exact-deduped) and **omitted entirely when
+    /// empty**, so a vault that never made one is byte-identical to a v0.1.0
+    /// `vault.prefs`. **Non-load-bearing** — a tampered value can at worst show an
+    /// empty folder nothing is filed in; no protective-envelope clamp.
+    #[serde(default)]
+    pub attachment_folders: Vec<alloc::string::String>,
+
     /// Whether an imported image attachment is downscaled + re-encoded at
     /// ingest time (ingest-image-compression). Canonical key
     /// `attachment_compression_enabled` — sorts after `archived_folders`
@@ -1615,6 +1636,7 @@ impl Default for PrefsView {
             ai_provider_model: None,
             archive_disabled: None,
             archived_folders: Vec::new(),
+            attachment_folders: Vec::new(),
             editor_layout: None,
             editor_line_numbers: None,
             editor_content_width: None,
@@ -1717,6 +1739,24 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
     if !archived_folder_list.is_empty() {
         out.extend_from_slice(b"\"archived_folders\":[");
         for (i, f) in archived_folder_list.iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            push_json_string(&mut out, f);
+        }
+        out.extend_from_slice(b"],");
+    }
+
+    // attachment_folders (canonical key 'attachment_folders' — after archived_folders
+    // ['archived_' < 'attachment_f'], before attachment_compression_enabled
+    // ['attachment_c' < 'attachment_f']). The deliberately-created EMPTY attachment
+    // folders; the tree itself is derived from each entry's own `folder:` value.
+    // SAME canonical set encoding as deliberate_folders and OMITTED entirely when
+    // empty, so a vault with none is byte-identical to a pre-feature vault.prefs.
+    let attachment_folder_list = canonical_folder_list(&prefs.attachment_folders);
+    if !attachment_folder_list.is_empty() {
+        out.extend_from_slice(b"\"attachment_folders\":[");
+        for (i, f) in attachment_folder_list.iter().enumerate() {
             if i > 0 {
                 out.push(b',');
             }
@@ -2491,6 +2531,25 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
             None => (Vec::new(), post_archive),
         };
 
+    // ---- attachment_folders (optional, after archived_folders) ----
+    // Canonical key order archived_folders < attachment_folders <
+    // attachment_compression_enabled, so when present this string array is a
+    // literal PREFIX of the post-archived_folders bytes. Same canonical set
+    // encoding as deliberate_folders; absent → empty.
+    let attachment_folders_marker = b"\"attachment_folders\":";
+    let (attachment_folders, post_attachment_folders) =
+        match post_archived_folders.strip_prefix(attachment_folders_marker) {
+            Some(after) => {
+                let (list, consumed) =
+                    parse_json_string_array(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
+                let rest = after[consumed..]
+                    .strip_prefix(b",")
+                    .ok_or(PrefsBlobError::PlaintextParseFailed)?;
+                (list, rest)
+            }
+            None => (Vec::new(), post_archived_folders),
+        };
+
     // ---- attachment_compression_enabled (optional, after archived_folders) ----
     // Canonical key order archived_folders < attachment_compression_enabled <
     // attachment_ocr_enabled, so when present this bool is a literal PREFIX of
@@ -2502,7 +2561,7 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     // followed by `,`.
     let attachment_compression_marker = b"\"attachment_compression_enabled\":";
     let (attachment_compression_enabled, post_attachment_compression) =
-        match post_archived_folders.strip_prefix(attachment_compression_marker) {
+        match post_attachment_folders.strip_prefix(attachment_compression_marker) {
             Some(after) => {
                 let (val, after_val) =
                     parse_json_bool(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
@@ -2511,7 +2570,7 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
                     .ok_or(PrefsBlobError::PlaintextParseFailed)?;
                 (val, rest)
             }
-            None => (true, post_archived_folders),
+            None => (true, post_attachment_folders),
         };
 
     // ---- attachment_ocr_enabled (optional, after attachment_compression_enabled) ----
@@ -2866,6 +2925,7 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
         ai_provider_consent,
         ai_provider_key,
         ai_provider_model,
+        attachment_folders,
         attachment_compression_enabled,
         attachment_ocr_enabled,
         screen_capture_protection,
