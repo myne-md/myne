@@ -429,11 +429,17 @@ export function HomeSurface() {
   const boardRef = useRef<HTMLDivElement | null>(null);
   const cardsRef = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(COLUMNS * 120);
-  /** The first column rule's offset inside the full-width wrapper, and the step
-   *  between rules. Measured, because the cap is a `min(100%, …)`. */
-  const [guides, setGuides] = useState<{ offset: number; step: number; rowOffset: number } | null>(
-    null,
-  );
+  /** The first column rule's offset inside the full-width wrapper, the step
+   *  between rules, and the band the RESTING board occupies in that wrapper -
+   *  everything outside it is grid the board cannot use. Measured, because the
+   *  cap is a `min(100%, …)`. */
+  const [guides, setGuides] = useState<{
+    offset: number;
+    step: number;
+    rowOffset: number;
+    usableStart: number;
+    usableEnd: number;
+  } | null>(null);
   useEffect(() => {
     const el = rootRef.current;
     if (el === null) return;
@@ -463,6 +469,11 @@ export function HomeSurface() {
       step,
       // Rows start where the first card does, so a rule marks the line a card sits on.
       rowOffset: gridRect.top - boardRect.top,
+      // The columns a card may occupy: the capped board's own box. The rules go
+      // on past it, because the grid IS the full pane's and the tone says where
+      // content can land (owner, 2026-12-07).
+      usableStart: gridRect.left - boardRect.left,
+      usableEnd: gridRect.right - boardRect.left,
     });
   }, [columns, cards.length, width]);
 
@@ -832,6 +843,10 @@ export function HomeSurface() {
                   "--home-guide-offset": `${guides.offset}px`,
                   "--home-row-step": `${HOME_ROW_UNIT + GRID_GAP}px`,
                   "--home-row-guide-offset": `${guides.rowOffset}px`,
+                  // The usable band's edges in the wrapper's own coordinates: a
+                  // percentage would lie once the pane outgrows the capped board.
+                  "--home-usable-start": `${guides.usableStart}px`,
+                  "--home-usable-end": `${guides.usableEnd}px`,
                 } as CSSProperties
               }
             />
@@ -1055,10 +1070,14 @@ function CardFrame({
       // (review finding, myne-md/myne#159).
       data-headerless={headerless ? "true" : undefined}
       className="myne-home__card"
+      data-dragging={dragging ? "true" : undefined}
       style={{
         gridColumn: `span ${span}`,
         gridRow: `span ${rows}`,
-        opacity: dragging ? 0.6 : 1,
+        // No dimming while dragging: the card has to read as PICKED UP, and a
+        // translucent card is one you can see the grid rules through, which is
+        // what made the drag look like a rendering fault (owner, 2026-12-07).
+        // The lift is a surface and a shadow, both in the stylesheet.
         // A row span is a height: the body gives up what it cannot fit.
         minHeight: 0,
         // A ring rather than a shift while dragging: moving the widget under the

@@ -75,7 +75,7 @@ are such commits: neither is an ancestor of `develop`, and a fresh clone will no
 have either until the branch carrying them is fetched.
 
 ```
-git fetch origin <branch-that-built-the-row>
+git fetch origin feat/mynd-574-phase3-web-client
 ```
 
 They are **not** re-pointed at the squash commit afterwards. The append-only gate

@@ -257,8 +257,16 @@ function MemoryRow(props: {
   );
 }
 
-/** The memory + personality section, rendered inside the AI panel when on. */
-export function MemorySection(props: { onToast: (message: string) => void }) {
+/** The memory + personality section. It renders inside a SHEET opened from one
+ *  row of Settings → AI (owner, 2026-12-07: "memory ... bir section gibi değil ama
+ *  buton gibi olsun, tıklayınca sheet memory'ye dönsün"), so the heading is
+ *  optional: the sheet's own header already says what the screen is, and printing
+ *  the name twice is the one thing the sheet anatomy avoids everywhere else. */
+export function MemorySection(props: {
+  onToast: (message: string) => void;
+  /** `false` inside a sheet, whose `SheetHeader` carries the title. */
+  showHeading?: boolean;
+}) {
   const { t } = useTranslation();
   const [rows, setRows] = useState<MemoryListRow[] | null>(null);
   const [texts, setTexts] = useState<Record<string, string>>({});
@@ -332,7 +340,9 @@ export function MemorySection(props: { onToast: (message: string) => void }) {
 
   return (
     <div data-testid="settings.memory-section">
-      <h3 style={HEADING}>{t("settings.memory.heading")}</h3>
+      {props.showHeading === false ? null : (
+        <h3 style={HEADING}>{t("settings.memory.heading")}</h3>
+      )}
       <p style={HELPER}>{t("settings.memory.helper")}</p>
 
       {loadFailed ? (
