@@ -301,3 +301,24 @@ textarea::placeholder {
 .m-calendar-axis .myne-calendar__slot {
   min-height: var(--m-calendar-hour, var(--space-7));
 }
+
+/* =========================================================================
+   The calendar title's arrival (owner, 2026-12-07)
+
+   The heading used to swap with no transition at all, so paging a month changed
+   "Dec" to "Jan" between one frame and the next and the change read as a glitch
+   rather than as a page turn: "hiçbir transition olmadan değişiyor ... bence o da
+   bi fade ile olduğu yerde değişmeli ki bişey olduğu anlaşılsın". The span is
+   keyed on its own text, so the new month mounts and this animation runs once at
+   that spot. `prefers-reduced-motion` is honoured globally (tokens.css zeroes
+   animation durations), which leaves the swap instant for a reader who asked for
+   that.
+   ========================================================================= */
+@keyframes m-calendar-title-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.m-calendar-title {
+  animation: m-calendar-title-in var(--duration-base) var(--ease-standard);
+}

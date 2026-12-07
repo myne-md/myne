@@ -150,25 +150,18 @@ describe("AiChatFlow", () => {
     expect(screen.queryByTestId("ai.composer-device")).toBeNull();
   });
 
-  it("keeps the scope disclosure on one line until it is asked for", async () => {
-    // Owner, 2026-12-05: three stacked sentences above the composer were "çok
-    // gereksiz bir yer kaybı". The one line still names the counts and the
-    // destination; the exact sentences the disclosure is written in are one tap
-    // away, and the egress wording is never reworded — only folded.
+  it("keeps the scope disclosure off the composer entirely", () => {
+    // Owner, 2026-12-07: "alttaki '1 note · 0 excluded from AI · off-device to …'
+    // kısmını komple uçur". Two earlier shapes tried to keep a sentence of it here
+    // (three stacked lines, then one foldable line); both spent a permanent row
+    // under the conversation on figures a reader meets once. It lives on the
+    // consent screen and in Settings → AI, and the widening approval still names
+    // the provider and the size at the moment a run asks for more.
     mount();
-    await waitFor(() => expect(screen.getByTestId("ai.scope-compact")).toBeTruthy());
-    expect(screen.queryByTestId("ai.scope-egress")).toBeNull();
-    expect(screen.getByTestId("ai.scope-compact").textContent).toContain("off-device to");
-    // The third-party fact is IN the compact line, not only behind the tap: the
-    // condensed form still says the provider is not Myne.
-    expect(screen.getByTestId("ai.scope-compact").textContent).toContain("Myne does not run");
-
-    fireEvent.click(screen.getByTestId("ai.scope-expand"));
-    await waitFor(() => expect(screen.getByTestId("ai.scope-egress")).toBeTruthy());
-    expect(screen.getByTestId("ai.scope-egress").textContent).toContain("They leave this device.");
-
-    fireEvent.click(screen.getByTestId("ai.scope-collapse"));
-    await waitFor(() => expect(screen.queryByTestId("ai.scope-egress")).toBeNull());
+    expect(screen.queryByTestId("ai.scope-strip")).toBeNull();
+    expect(screen.queryByTestId("ai.scope-compact")).toBeNull();
+    expect(screen.queryByTestId("ai.scope-expand")).toBeNull();
+    expect(screen.getByTestId("ai.composer-send")).toBeTruthy();
   });
 
   it("answers a question from the run's summary, without proposing an edit", async () => {
