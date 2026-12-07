@@ -150,61 +150,23 @@ describe("AiScopeSheet", () => {
   });
 });
 
-describe("AiChatFlow scope", () => {
-  it("states the scope and the egress before anything is sent", async () => {
+describe("the composer carries no scope strip", () => {
+  it("states nothing about the scope above the send control", () => {
+    // Owner, 2026-12-07: "alttaki '1 note · 0 excluded from AI · off-device to …'
+    // kısmını komple uçur". The line (and its expanded form before it) spent a
+    // permanent row under every message on figures a reader meets once. What the
+    // per-run disclosure still is: the per-device consent screen before the first
+    // send, Settings → AI afterwards, and the widening approval below, which names
+    // the provider and the size at the moment a run asks for more.
     render(<AiChatFlow grant={{ kind: "folder", value: "Projects" }} />);
-
-    // **The compact line is the default** (owner, 2026-12-05: three stacked
-    // sentences were "çok gereksiz bir yer kaybı"), so the facts are read from it
-    // first and then from the FULL sentences the ⓘ expands. Both are before the
-    // send, which is the property that matters.
-    await waitFor(() => expect(screen.getByTestId("ai.scope-compact")).toBeTruthy());
-    expect(screen.getByTestId("ai.scope-compact").textContent).toContain("off-device to");
-    expect(screen.getByTestId("ai.scope-compact").textContent).toContain("Myne does not run");
-    fireEvent.click(screen.getByTestId("ai.scope-expand"));
-    await waitFor(() => expect(screen.getByTestId("ai.scope-excluded")).toBeTruthy());
-    expect(screen.getByTestId("ai.scope-label")).toBeTruthy();
-    // The load-bearing half on a phone: the egress fact is on the SAME screen
-    // as the send control, before the first tool call. A run ships the note-id
-    // and title roster of its approved scope before it has read anything, so
-    // the claim is already true at the first round-trip.
-    expect(screen.getByTestId("ai.scope-egress")).toBeTruthy();
-    expect(screen.getByTestId("ai.composer-send")).toBeTruthy();
-    // And nothing was sent to get any of it. The preview resolves a grant; it
-    // does not start a run.
-    expect(agentStart).not.toHaveBeenCalled();
-  });
-
-  it("does not claim egress when no provider is configured", async () => {
-    prefs.ai_provider = null;
-    render(<AiChatFlow grant={{ kind: "folder", value: "Projects" }} />);
-    await waitFor(() => expect(screen.getByTestId("ai.scope-compact")).toBeTruthy());
-    expect(screen.getByTestId("ai.scope-compact").textContent).not.toContain("off-device");
-    fireEvent.click(screen.getByTestId("ai.scope-expand"));
-    await waitFor(() => expect(screen.getByTestId("ai.scope-excluded")).toBeTruthy());
+    expect(screen.queryByTestId("ai.scope-strip")).toBeNull();
+    expect(screen.queryByTestId("ai.scope-compact")).toBeNull();
     expect(screen.queryByTestId("ai.scope-egress")).toBeNull();
+    expect(screen.getByTestId("ai.composer-send")).toBeTruthy();
   });
+});
 
-  it("says the count could not be checked rather than showing a zero", async () => {
-    agentPreviewGrant.mockRejectedValue(new Error("no index"));
-    render(<AiChatFlow grant={{ kind: "folder", value: "Projects" }} />);
-    // The strip is there either way; what changes is what it says.
-    expect(screen.getByTestId("ai.scope-strip")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("ai.scope-expand"));
-    // The RESOLVED sentence, not the key. This asserted the key while the
-    // harness returned keys verbatim; the catalogs resolve now, so the key form
-    // would never appear and the check would have to be deleted rather than
-    // fixed. Resolving through `i18n.t` keeps it pinning WHICH sentence.
-    await waitFor(() =>
-      expect(screen.getByTestId("ai.scope-label").textContent).toContain(
-        i18n.t("agent.composer.scopeCountUnavailable"),
-      ),
-    );
-    // An exclusion line with no numbers behind it would be a claim nobody
-    // checked, so it is absent rather than zero.
-    expect(screen.queryByTestId("ai.scope-excluded")).toBeNull();
-  });
-
+describe("widening a run's scope", () => {
   it("asks when the run needs more, and grants it", async () => {
     agentStart.mockImplementation(
       // `_lang`, `_hist`, `_settings` and `_attachments` are the required
