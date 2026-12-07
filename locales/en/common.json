@@ -5355,6 +5355,7 @@
       "heading_other": "{{count}} events could not be read",
       "start-missing": "it has no start",
       "start-unreadable": "its start is not a date this app can read",
+      "timezone-unreadable": "its time zone is not one this app can read",
       "end-unreadable": "its end is not a date this app can read",
       "end-before-start": "it ends before it starts",
       "end-time-without-start-time": "it has an end time and no start time",

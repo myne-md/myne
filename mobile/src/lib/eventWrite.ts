@@ -24,6 +24,8 @@ const decoder = new TextDecoder();
 export type NewMobileEvent = {
   readonly title: string;
   readonly start: EventInstant;
+  /** The IANA zone a timed event is read in. Required by the calendar model. */
+  readonly timezone?: string | null;
   readonly end?: EventInstant | null;
   readonly repeat?: string | null;
   readonly remind?: string | null;
@@ -46,6 +48,7 @@ function buildEventNote(input: NewMobileEvent): string {
     eventNoteBytes({
       title: input.title,
       start: input.start,
+      timezone: input.timezone,
       end: input.end,
       repeat: input.repeat,
       remind: input.remind,
