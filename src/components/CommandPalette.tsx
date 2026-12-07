@@ -506,12 +506,23 @@ export function CommandPalette({
   const runNoteSearch = useCallback(
     (q: string) => {
       const seq = (latestSearchSeq.current += 1);
+      // A plain query asks for the exact pass first and retries the folded one
+      // only when THIS palette's own trashed/template filter leaves nothing: a
+      // discarded exact hit must not suppress the folded pass (myne-md/myne#170).
+      const visible = (hits: NoteSearchResult[]) =>
+        hits.filter(
+          (h) => !(isTrashed?.(h.note_id) ?? false) && !(isTemplate?.(h.note_id) ?? false),
+        );
+      const plain = async (): Promise<NoteSearchResult[]> => {
+        const exact = await searchNotes(q, "exact");
+        return visible(exact).length > 0 ? exact : await searchNotes(q, "folded");
+      };
       // An operator/boolean/phrase query parses to a `FilterNode` and resolves
       // through the shared engine + ranker; a plain query keeps the untouched
       // BM25 path (no regression for the common case, MYND-303/307).
       const dispatch = queryHasOperators(q)
         ? runOperatorSearch(parseQuery(q), operatorDeps)
-        : searchNotes(q);
+        : plain();
       void dispatch
         .then((hits) => {
           if (shouldApplyNoteSearchResult(seq, latestSearchSeq.current)) {
@@ -524,7 +535,7 @@ export function CommandPalette({
           }
         });
     },
-    [operatorDeps],
+    [operatorDeps, isTrashed, isTemplate],
   );
 
   // Debounced NOTES-section search. A ~120ms trailing timer coalesces a

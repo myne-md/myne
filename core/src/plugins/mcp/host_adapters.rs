@@ -28,12 +28,15 @@
 //!
 //! ## The search index is the desktop's, and there is no second one
 //!
-//! [`VaultNoteSource::search`] ranks through `note_search_core`, the same
-//! function `myne search` and the command palette answer from. No embedding
-//! index, no scope-narrowed index: the index stays scope-BLIND and the clamp is
-//! applied to its output by `super::tools`, which is the one place a hit becomes
-//! a row (and the reason a future scope-aware index must not be introduced here
-//! without deleting that clamp in the same change).
+//! [`VaultNoteSource::search_exact`] and [`VaultNoteSource::search_folded`] rank
+//! through `note_search_pass_core`, the same core the command palette answers from,
+//! one pass at a time: the door discards hits the index cannot judge (a trashed
+//! note, a folder outside the grant), so it asks for the folded pass itself once the
+//! exact pass leaves nothing it may return (myne-md/myne#170). No embedding index,
+//! no scope-narrowed index: the index stays scope-BLIND and the clamp is applied to
+//! its output by `super::tools`, which is the one place a hit becomes a row (and
+//! the reason a future scope-aware index must not be introduced here without
+//! deleting that clamp in the same change).
 //!
 //! See: src-tauri/AGENTS.md "Secret-handling logging discipline" — nothing in
 //! this module logs at all. A note id, a folder path, a grant name and a body
@@ -49,7 +52,7 @@ use crate::plugins::agent::tools::SearchHit;
 use crate::plugins::mcp::tools::ToolName;
 use crate::plugins::notes::commands::note_read_from_host;
 use crate::plugins::notes::error::NoteReadError;
-use crate::plugins::notes::search_sync_core::note_search_core;
+use crate::plugins::notes::search_sync_core::{note_search_pass_core, SearchPass};
 use crate::plugins::prefs::commands::prefs_read_from_host;
 use crate::plugins::prefs::error::PrefsReadError;
 use crate::plugins::vault_indices::calendar::CalendarRow;
@@ -99,6 +102,40 @@ impl VaultNoteSource<'_> {
         } else {
             Err(McpToolError::VaultUnavailable)
         }
+    }
+
+    /// One named pass of the index, deduplicated by note and bounded by `limit`.
+    ///
+    /// De-duplicated by note id, highest rank kept. One note can own several
+    /// index documents — its own body plus one per embedded attachment whose
+    /// text has been extracted (`att:<attachment>:<note>`) — and
+    /// `note_search_pass_core` decodes each of those to the SAME note id. Without
+    /// this, one note whose attachment matches would occupy several of the
+    /// caller's rows and `limit` would buy less than it says. The command
+    /// palette's `myne search` collapses them for the same reason.
+    async fn ranked_pass(
+        &self,
+        query: &str,
+        limit: usize,
+        pass: SearchPass,
+    ) -> Result<Vec<SearchHit>, McpToolError> {
+        self.ensure_unlocked().await?;
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut hits = Vec::new();
+        for hit in note_search_pass_core(self.state, self.search, query, pass).await {
+            if !seen.insert(hit.note_id.clone()) {
+                continue;
+            }
+            hits.push(SearchHit {
+                note_id: hit.note_id,
+                score: hit.score,
+                matched_terms: hit.matched_terms,
+            });
+            if hits.len() == limit {
+                break;
+            }
+        }
+        Ok(hits)
     }
 }
 
@@ -154,31 +191,20 @@ impl McpNoteSource for VaultNoteSource<'_> {
         }
     }
 
-    async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, McpToolError> {
-        self.ensure_unlocked().await?;
-        // De-duplicated by note id, highest rank kept. One note can own several
-        // index documents — its own body plus one per embedded attachment whose
-        // text has been extracted (`att:<attachment>:<note>`) — and
-        // `note_search_core` decodes each of those to the SAME note id. Without
-        // this, one note whose attachment matches would occupy several of the
-        // caller's rows and `limit` would buy less than it says. The command
-        // palette's `myne search` collapses them for the same reason.
-        let mut seen: BTreeSet<String> = BTreeSet::new();
-        let mut hits = Vec::new();
-        for hit in note_search_core(self.state, self.search, query).await {
-            if !seen.insert(hit.note_id.clone()) {
-                continue;
-            }
-            hits.push(SearchHit {
-                note_id: hit.note_id,
-                score: hit.score,
-                matched_terms: hit.matched_terms,
-            });
-            if hits.len() == limit {
-                break;
-            }
-        }
-        Ok(hits)
+    async fn search_exact(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>, McpToolError> {
+        self.ranked_pass(query, limit, SearchPass::Exact).await
+    }
+
+    async fn search_folded(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>, McpToolError> {
+        self.ranked_pass(query, limit, SearchPass::Folded).await
     }
 
     async fn files(&self) -> Result<Vec<FileRow>, McpToolError> {
