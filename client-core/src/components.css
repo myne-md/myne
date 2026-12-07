@@ -2324,26 +2324,29 @@
     transform var(--duration-base) var(--ease-standard);
 }
 
-/* A card being dragged is LIFTED OFF the grid, so it has to be opaque: the whole
-   board's guide rules are drawn behind it, and a translucent card let them show
-   through it - the drag then read as a rendering fault rather than as a card in
-   the hand (owner, 2026-12-07: "widgetlar drag haline geçince grid'den
-   ayrılabilmesi için bir background almalı"). The fill is the app's own elevated
-   surface, the same one the hover wash comes from, and the shadow is the larger of
-   the two the app publishes, so the card reads above its neighbours and above the
-   rules at once. `grabbing` closes the cursor the grip opened with. */
-.myne-home__card[data-dragging="true"] {
-  z-index: 4;
-  background: var(--bg-1);
-  box-shadow: var(--shadow-2);
-  cursor: grabbing;
-}
-
 /* The lift is what makes the board feel alive without a single line of chrome:
    the panel you are over rises a pixel and takes the app's smallest shadow. */
 .myne-home__card:hover {
   background: color-mix(in srgb, var(--bg-2) 70%, transparent);
   box-shadow: var(--shadow-1);
+}
+
+/* **After the `:hover` wash, and that order is the whole rule.** A drag starts with
+   the pointer on the card's own grip, so the card is hovered for the entire
+   gesture: at equal specificity, whichever rule came last won, and with this block
+   above the hover the lifted state never applied - the card kept the translucent
+   wash the drag was meant to replace, and the guide rules showed through it (owner,
+   2026-12-07: "widgetlar drag haline geçince grid'den ayrılabilmesi için bir
+   background almalı"; caught by the review bot).
+   The fill is the app's own elevated surface and the shadow is the larger of the
+   two the app publishes, so a card in the hand reads above its neighbours and above
+   the rules at once. `grabbing` closes the cursor the grip opened with. */
+.myne-home__card[data-dragging="true"],
+.myne-home__card[data-dragging="true"]:hover {
+  z-index: 4;
+  background: var(--bg-1);
+  box-shadow: var(--shadow-2);
+  cursor: grabbing;
 }
 
 /* The widget's own hue, carried by its glyph only. Six groups, six hues the
