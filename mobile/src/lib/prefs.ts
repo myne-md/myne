@@ -414,6 +414,15 @@ export interface PrefsView {
    */
   archived_folders: string[];
   /**
+   * ATTACHMENT folders that exist while empty — canonical trailing-slash paths,
+   * same set encoding as `deliberate_folders`. The attachment tree is derived
+   * from each catalog entry's own `folder`, so this set is what keeps a folder
+   * the user just made alive before anything is filed in it. A separate namespace
+   * from the note folders: filing a PDF under `Travel/` creates no note folder.
+   * Absent in pre-feature vaults → the Rust decoder defaults it to `[]`.
+   */
+  attachment_folders: string[];
+  /**
    * Active workspace slot id (MYND-308) — the workspace slot the editor restores
    * on unlock. `null` ≡ unset → the host applies its default (first / last-used)
    * workspace policy. A free string stored verbatim (NFC on the wire); the
@@ -962,14 +971,41 @@ const DELIBERATE_RETRY_MS = 300;
 export async function registerDeliberateFolders(
   mutation: SetMutation,
 ): Promise<DeliberateWriteOutcome> {
+  return await registerFolderSet(mutateDeliberateFolders, mutation);
+}
+
+/**
+ * Persist the `attachment_folders` set: the ATTACHMENT folders that exist while
+ * empty. The tree itself comes from each catalog entry's own `folder`, so this
+ * set is what keeps a folder the user just created alive before anything is
+ * filed in it, the role `deliberate_folders` plays for the note tree.
+ */
+export async function mutateAttachmentFolders(
+  mutation: SetMutation,
+): Promise<number> {
+  return await writePref<number>("plugin:prefs|set_attachment_folders", { mutation });
+}
+
+/** {@link registerDeliberateFolders} for the attachment folder set. */
+export async function registerAttachmentFolders(
+  mutation: SetMutation,
+): Promise<DeliberateWriteOutcome> {
+  return await registerFolderSet(mutateAttachmentFolders, mutation);
+}
+
+/** The retry-and-classify body both folder setters share. */
+async function registerFolderSet(
+  write: (mutation: SetMutation) => Promise<number>,
+  mutation: SetMutation,
+): Promise<DeliberateWriteOutcome> {
   try {
-    return (await mutateDeliberateFolders(mutation)) > 0 ? "budget-full" : "ok";
+    return (await write(mutation)) > 0 ? "budget-full" : "ok";
   } catch {
     // Transient, probably. Give it one more go before saying anything.
   }
   await new Promise((r) => setTimeout(r, DELIBERATE_RETRY_MS));
   try {
-    return (await mutateDeliberateFolders(mutation)) > 0 ? "budget-full" : "ok";
+    return (await write(mutation)) > 0 ? "budget-full" : "ok";
   } catch {
     return "failed";
   }

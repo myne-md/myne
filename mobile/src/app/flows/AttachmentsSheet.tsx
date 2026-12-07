@@ -15,13 +15,21 @@ import { attachmentSrc } from "../../lib/attachmentRef";
 import { HAS_TAURI } from "../../lib/app-window";
 import { formatBytes } from "../../lib/util";
 import { usePrefs } from "../../lib/use-prefs";
-import { registerDeliberateFolders } from "../../lib/prefs";
+import { mutateAttachmentFolders, registerAttachmentFolders } from "../../lib/prefs";
+import { useHold } from "./editor/chrome/useHold";
 import { normalizeFolderPath } from "../../dialect/folderPath";
 import { TranscriptSheet } from "./TranscriptSheet";
 import { showAttachmentLightbox } from "@myne/editor/attachments/lightbox";
 import { renderPdfFirstPage } from "@myne/editor/attachments/pdf-render";
 import { tappable } from "../a11y/tappable";
-import { folderMatchesScope } from "@myne/attachment-folder-scope";
+import {
+  attachmentFolderAncestors,
+  attachmentFolderPath,
+  buildAttachmentFolderTree,
+  canonicalAttachmentFolder,
+  findAttachmentFolder,
+  type AttachmentFolderNode,
+} from "@myne/attachment-folder-tree";
 
 const isImage = (t: string) => t.startsWith("image/");
 /** PDFs render a first-page thumbnail (MYND-477) — parity with the desktop
@@ -49,7 +57,6 @@ export function AttachmentsSheet({
   onInsert,
   onInsertText,
   onSavedNote,
-  folders: vaultFolders,
   variant = "sheet",
 }: {
   onClose: () => void;
@@ -66,13 +73,6 @@ export function AttachmentsSheet({
    *  can open it. Present in both entry contexts: saving a transcript is an
    *  action the Files tab offers too, where no note is open. */
   onSavedNote?: (noteId: string) => void;
-  /** The VAULT's folder paths (`EditorFlow`'s `moveFolderPaths`): the folders a
-   *  note can live in, which is the set desktop files a library attachment into
-   *  too. Before this the picker offered only folders the catalog already held a
-   *  file in, so a folder could not be created or even named from the phone: the
-   *  parity gap the owner hit on 2026-12-04 ("folder sistemi mobile hiç parity
-   *  yazılmamış"). */
-  folders?: readonly string[];
   /** `"sheet"` = floating modal (in-editor insert picker). `"page"` = full
    *  bottom-tab page (the top-level Files library). */
   variant?: "sheet" | "page";
@@ -88,12 +88,22 @@ export function AttachmentsSheet({
   const { prefs } = usePrefs();
   const [entries, setEntries] = useState<CatalogEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The folder scope, `null` for every folder (myne-md/myne#1075). A SUBTREE:
-  // a term folder holds week folders under it, and scoping to the term means
-  // the term.
-  const [scope, setScope] = useState<string | null>(null);
-  /** The folder-scope dropdown's sheet (see `scopeChips`). */
-  const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
+  // The folder the view is OPEN IN, `""` for the root. The attachment tree is
+  // navigated, not filtered (owner, 2026-12-06: attachments get their own folder
+  // tree, independent of the note tree). A tap on a folder card goes in and the
+  // breadcrumb walks back out; the list shows one folder at a time, which is what
+  // the desktop library does and what makes a nested tree legible on a phone.
+  const [folderPath, setFolderPath] = useState("");
+  /** The ids held in selection mode, empty when the view is not selecting. */
+  const [selection, setSelection] = useState<Set<string>>(new Set());
+  /** The folder whose own action sheet is open (rename / delete). */
+  const [folderMenu, setFolderMenu] = useState<AttachmentFolderNode | null>(null);
+  const [folderRenameText, setFolderRenameText] = useState("");
+  const [folderRenameTarget, setFolderRenameTarget] = useState<AttachmentFolderNode | null>(null);
+  const [folderDeleteTarget, setFolderDeleteTarget] = useState<AttachmentFolderNode | null>(null);
+  /** Creating a folder from the header, at the folder the view is open in. */
+  const [createFolderOpen, setCreateFolderOpen] = useState(false);
+  const [createFolderText, setCreateFolderText] = useState("");
   // The row a sheet is open for, one at a time: rename, move, or the delete
   // confirmation. These were INLINE row states until 2026-12-04 (a text field
   // replacing the title, a `Segmented` folder strip inside the row), which the
@@ -101,8 +111,8 @@ export function AttachmentsSheet({
   // açılsın".
   const [renameTarget, setRenameTarget] = useState<CatalogEntry | null>(null);
   const [renameText, setRenameText] = useState("");
-  const [moveTarget, setMoveTarget] = useState<CatalogEntry | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<CatalogEntry | null>(null);
+  const [moveTargets, setMoveTargets] = useState<CatalogEntry[] | null>(null);
+  const [deleteTargets, setDeleteTargets] = useState<CatalogEntry[] | null>(null);
   // The move sheet's "new folder" field, open on demand.
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderText, setNewFolderText] = useState("");
@@ -215,48 +225,168 @@ export function AttachmentsSheet({
     }
   }
 
-  async function moveTo(id: string, folder: string) {
-    setMoveTarget(null);
+  /** File one row or the whole selection into `folder`. One command for both,
+   *  because a batch that fails validation writes nothing: a move either lands
+   *  for every row or for none, which is what a multi-select wants. */
+  async function moveInto(folder: string) {
+    const targets = moveTargets;
+    setMoveTargets(null);
     setNewFolderOpen(false);
     setNewFolderText("");
+    if (targets === null || targets.length === 0) return;
+    const ids = targets.map((e) => e.id);
     try {
-      if (HAS_TAURI) await attachmentSetFolders([{ id, folder }]);
-      setEntries((es) => (es ?? []).map((e) => (e.id === id ? { ...e, folder } : e)));
+      if (HAS_TAURI) {
+        await attachmentSetFolders(ids.map((id) => ({ id, folder })));
+      }
+      const moved = new Set(ids);
+      setEntries((es) => (es ?? []).map((e) => (moved.has(e.id) ? { ...e, folder } : e)));
+      setSelection(new Set());
     } catch {
       setError(t("attachments.folderMoveFailed"));
     }
   }
 
-  /** File the open row into a folder typed here, creating it when it is new.
-   *  A created folder is registered as a DELIBERATE vault folder, so it outlives
-   *  the file being moved out of it again and shows in the notes tree: an
-   *  attachment folder is a vault folder (`AttachmentsLibrary`'s `folderPaths`
-   *  read the same set on desktop). */
+  /** Create a folder inside `parent` and return its canonical path, or null when
+   *  the name is not a legal segment.
+   *
+   *  The folder is registered in the ATTACHMENT folder set, never in the note
+   *  folders: the two trees are separate, so filing a PDF under `Travel/` must not
+   *  add a `Travel` to the sidebar. Best effort by the classifier's own rule —
+   *  the caller's own act (the move, the navigation) is what the user asked for,
+   *  and a folder that fails to be remembered still holds the file. */
+  async function createFolder(parent: string, rawName: string): Promise<string | null> {
+    const segment = normalizeFolderPath(rawName.trim());
+    if (segment === null) {
+      setError(t("notes.folderManagement.illegalSegment"));
+      return null;
+    }
+    const path = attachmentFolderPath(parent, segment.replace(/^\/+|\/+$/g, ""));
+    if (HAS_TAURI) {
+      await registerAttachmentFolders({ add: [path] }).catch(() => "failed");
+    }
+    return path;
+  }
+
+  /** The header's create-folder field: make the folder and go into it, so the
+   *  next upload lands inside it without a second trip through the picker. */
+  async function commitCreateFolder() {
+    const path = await createFolder(folderPath, createFolderText);
+    if (path === null) return;
+    setCreateFolderOpen(false);
+    setCreateFolderText("");
+    setFolderPath(path);
+  }
+
+  /** The move sheet's "new folder": create it at the folder being moved INTO.
+   *  Named folders are what the previous version of this sheet got wrong for the
+   *  attachments view — it registered a NOTE folder, which put an attachment tree
+   *  entry in the notes sidebar and could not be seen here at all. */
   async function moveToNewFolder() {
-    const target = moveTarget;
+    const targets = moveTargets;
+    if (targets === null) return;
+    const path = await createFolder(folderPath, newFolderText);
+    if (path === null) return;
+    setNewFolderText("");
+    setNewFolderOpen(false);
+    setMoveTargets(targets);
+    await moveInto(path);
+  }
+
+  /** Rename a folder: every entry under it has its path rewritten in one batch,
+   *  and the empty-folder set re-roots its own entry in the same act. Two halves
+   *  rather than a delete plus a create, because as two acts a rename can
+   *  half-apply and strand every file in it. */
+  async function commitFolderRename() {
+    const target = folderRenameTarget;
+    setFolderRenameTarget(null);
     if (target === null) return;
-    const path = normalizeFolderPath(newFolderText.trim());
-    if (path === null) {
+    const segment = normalizeFolderPath(folderRenameText.trim());
+    if (segment === null) {
       setError(t("notes.folderManagement.illegalSegment"));
       return;
     }
-    if (HAS_TAURI) {
-      // Best effort by the classifier's own rule: the move below is the action,
-      // and a folder that fails to be remembered still holds the file.
-      await registerDeliberateFolders({ add: [path] }).catch(() => "failed");
+    const name = segment.replace(/^\/+|\/+$/g, "");
+    const parent = target.path.slice(0, target.path.length - target.name.length - 1);
+    const to = attachmentFolderPath(parent, name);
+    if (to === target.path) return;
+    const moved = (entries ?? []).filter((e) => {
+      const f = canonicalAttachmentFolder(e.folder ?? "");
+      return f === target.path || f.startsWith(target.path);
+    });
+    try {
+      if (HAS_TAURI) {
+        if (moved.length > 0) {
+          await attachmentSetFolders(
+            moved.map((e) => ({
+              id: e.id,
+              folder: `${to}${canonicalAttachmentFolder(e.folder ?? "").slice(target.path.length)}`,
+            })),
+          );
+        }
+        await mutateAttachmentFolders({ renamePrefix: [{ from: target.path, to }] });
+      }
+      const rename = (folder: string): string => {
+        const f = canonicalAttachmentFolder(folder);
+        return f === target.path || f.startsWith(target.path)
+          ? `${to}${f.slice(target.path.length)}`
+          : folder;
+      };
+      setEntries((es) => (es ?? []).map((e) => ({ ...e, folder: rename(e.folder ?? "") })));
+      // The open folder followed the rename, so the view does not jump to the root
+      // under the user.
+      setFolderPath((current) => rename(current));
+    } catch {
+      setError(t("attachments.folderMoveFailed"));
     }
-    await moveTo(target.id, path);
   }
 
-  /** Every folder the move sheet offers: the vault's own folders, then any
-   *  folder the catalog holds a file in that the tree does not know (a folder a
-   *  computer assigned before the tree saw it). */
-  const folders = [
-    ...new Set([
-      ...(vaultFolders ?? []),
-      ...(entries ?? []).map((e) => e.folder ?? "").filter((f) => f !== ""),
-    ]),
-  ].sort((a, b) => a.localeCompare(b));
+  /** Delete an EMPTY folder. A folder holding anything is refused rather than
+   *  cascading: deleting files is a separate act with its own confirmation, and a
+   *  folder row that silently erased eight attachments is the kind of thing a
+   *  person only does once. */
+  async function commitFolderDelete() {
+    const target = folderDeleteTarget;
+    setFolderDeleteTarget(null);
+    if (target === null) return;
+    try {
+      if (HAS_TAURI) await mutateAttachmentFolders({ removePrefix: [target.path] });
+      setFolderMenu(null);
+      setFolderPath((current) =>
+        current === target.path || current.startsWith(target.path) ? "" : current,
+      );
+    } catch {
+      setError(t("attachments.deleteError"));
+    }
+  }
+
+  // The attachment tree: every folder an entry names, plus every folder prefs
+  // keeps alive while it is empty. Nothing else records folders, so this is the
+  // whole truth about what exists.
+  const tree = buildAttachmentFolderTree(entries ?? [], prefs.attachment_folders ?? []);
+  const here = findAttachmentFolder(tree, folderPath);
+  /** The folder the view is open in, `""` at the root. A path nothing creates any
+   *  more (its last file moved out) falls back to the root rather than showing a
+   *  folder that is not there. */
+  const openFolder = here?.path ?? "";
+  const childFolders = here?.children ?? tree;
+  /** The rows this folder holds: its own files, not its subtree. */
+  const visibleEntries = (entries ?? []).filter(
+    (e) => canonicalAttachmentFolder(e.folder ?? "") === openFolder,
+  );
+  /** Every folder the move sheet offers, in tree order and as full paths: a name
+   *  alone is ambiguous once two folders share a leaf. */
+  const folders = (() => {
+    const out: string[] = [];
+    const walk = (nodes: readonly AttachmentFolderNode[]) => {
+      for (const node of nodes) {
+        out.push(node.path);
+        walk(node.children);
+      }
+    };
+    walk(tree);
+    return out;
+  })();
 
   const totalUnusedBytes = (cleanup ?? []).reduce((s, e) => s + e.size, 0);
 
@@ -286,23 +416,25 @@ export function AttachmentsSheet({
 
   // Upload affordance — a text link in the sheet header, a filled primary button
   // on the Files page. Hidden during the clean-unused review (nothing to upload).
-  const uploadBtn = (kind: "link" | "primary") =>
+  const uploadBtn = (kind: "link" | "icon") =>
     cleanup ? null : (
       <button
         onClick={() => fileRef.current?.click()}
         disabled={uploading}
+        aria-label={t("attachments.coverPicker.upload")}
+        data-testid="files.upload"
         style={
-          kind === "primary"
-            ? { ...uploadPrimaryStyle, opacity: uploading ? 0.6 : 1 }
+          kind === "icon"
+            ? { ...ghostBtnStyle, width: 40, padding: 0, display: "flex", alignItems: "center", justifyContent: "center", opacity: uploading ? 0.5 : 1 }
             : { ...actionLink, opacity: uploading ? 0.5 : 1 }
         }
       >
-        {kind === "primary" && (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
+        {kind === "icon" && (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }} aria-hidden>
             <path d="M12 16V4M7 9l5-5 5 5M5 20h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         )}
-        {uploading ? t("sync.join.submitting") : t("attachments.coverPicker.upload")}
+        {kind === "link" ? (uploading ? t("sync.join.submitting") : t("attachments.coverPicker.upload")) : null}
       </button>
     );
 
@@ -334,74 +466,78 @@ export function AttachmentsSheet({
     </div>
   );
 
-  // The folder scope: ONE row with the current scope on it, opening a sheet of
-  // folders.
-  //
-  // It was a `Segmented` carrying every folder as a segment (owner, 2026-12-05:
-  // "burda bi problem var"). With a real vault that is a horizontal strip of
-  // twelve chips whose labels wrap to two lines, whose heights then disagree, and
-  // which spends the top third of the list before a single file — exactly the
-  // shape the tag browser replaced with a dropdown (item 14). One control, one
-  // line, and the same vocabulary: the scope value is the folder PATH, which is
-  // also what a move sends.
-  const scopeLabelText = scope === null ? t("attachments.folderAll") : scope.replace(/\/$/, "");
-  const scopeChips = !cleanup && folders.length > 0 && (
-    <>
-      <div data-testid="files.folder-scope" style={{ flex: "none", paddingTop: "var(--space-2)", display: "flex" }}>
-        <Button
-          variant="secondary"
-          full={false}
-          data-testid="files.folder-scope-trigger"
-          aria-haspopup="dialog"
-          aria-expanded={scopeMenuOpen}
-          aria-label={t("attachments.folderScope")}
-          onClick={() => setScopeMenuOpen(true)}
-          style={{ minHeight: 34, height: 34, padding: "0 10px", gap: "var(--space-1)", fontSize: "var(--text-sm)", maxWidth: "100%" }}
-        >
-          <Icon name="folder" size={14} color="var(--fg-3)" />
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{scopeLabelText}</span>
-          <Icon name="chevron-down" size={14} color="var(--fg-3)" />
-        </Button>
-      </div>
-      {/* Mounted only while open: `Sheet` paints its scrim on mount, so an
-          always-rendered one would put a modal over the whole list (a browser
-          caught this; jsdom cannot, because nothing intercepts a pointer there). */}
-      {scopeMenuOpen && (
-      <Sheet onClose={() => setScopeMenuOpen(false)} padded>
-        <SheetHeader
-          title={t("attachments.folderScope")}
-          actionLabel={t("common.done")}
-          onAction={() => setScopeMenuOpen(false)}
-        />
-        <ActionRow
-          icon={scope === null ? "check" : "folder"}
-          label={t("attachments.folderAll")}
-          testId="files.folder-scope-all"
-          onClick={() => {
-            setScope(null);
-            setScopeMenuOpen(false);
-          }}
-        />
-        {folders.map((folder) => (
-          <ActionRow
-            key={folder}
-            icon={scope === folder ? "check" : "folder"}
-            label={folder.replace(/\/$/, "")}
-            testId={`files.folder-scope-${folder}`}
-            onClick={() => {
-              setScope(folder);
-              setScopeMenuOpen(false);
-            }}
-          />
-        ))}
-      </Sheet>
-      )}
-    </>
+  // Where the view is, as a breadcrumb that walks back out. It replaces the
+  // folder-scope dropdown: the dropdown FILTERED a flat list, which meant a folder
+  // and the file inside it were both on screen at once and the tree's shape was
+  // invisible. A folder is now a place you go into, and the crumb is the way back
+  // (desktop's attachments library shows the same trail).
+  const crumb = !cleanup && openFolder !== "" && (
+    <div
+      data-testid="files.breadcrumb"
+      style={{ flex: "none", paddingTop: "var(--space-2)", display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}
+    >
+      <button
+        data-testid="files.breadcrumb-back"
+        aria-label={t("common.back")}
+        onClick={() => {
+          const chain = attachmentFolderAncestors(openFolder);
+          setFolderPath(chain.length > 1 ? chain[chain.length - 2]! : "");
+          setSelection(new Set());
+        }}
+        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 32, height: 32, border: "none", background: "transparent", color: "var(--fg-2)", cursor: "pointer", flexShrink: 0, padding: 0 }}
+      >
+        <Icon name="chevron-left" size={20} />
+      </button>
+      {attachmentFolderAncestors(openFolder).map((path, i, chain) => {
+        const last = i === chain.length - 1;
+        return (
+          <span key={path} style={{ display: "flex", alignItems: "center", minWidth: 0 }}>
+            <button
+              data-testid={`files.breadcrumb.${path}`}
+              onClick={() => { setFolderPath(path); setSelection(new Set()); }}
+              aria-current={last ? "location" : undefined}
+              style={{
+                border: "none",
+                background: "transparent",
+                padding: "0 4px",
+                fontFamily: "var(--font-sans)",
+                fontSize: "var(--m-text-secondary)",
+                fontWeight: last ? "var(--weight-semibold)" : "var(--weight-regular)",
+                color: last ? "var(--fg-1)" : "var(--fg-3)",
+                cursor: "pointer",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                maxWidth: 140,
+              }}
+            >
+              {path.replace(/\/$/, "").split("/").pop()}
+            </button>
+            {!last && <Icon name="chevron-right" size={14} color="var(--fg-4)" />}
+          </span>
+        );
+      })}
+    </div>
+  );
+
+  // Folder cards, above the files: the folders inside wherever the view is open.
+  // A grid card rather than a row, because a folder is a destination and not a
+  // file: it holds nothing of its own here and its count is the subtree's. A tap
+  // goes in, a hold opens its own sheet (rename / delete), so the two acts a
+  // folder has are the two gestures the list already uses.
+  const folderCard = (node: AttachmentFolderNode) => (
+    <FolderCard
+      key={node.path}
+      node={node}
+      onOpen={() => { setFolderPath(node.path); setSelection(new Set()); }}
+      onHold={() => setFolderMenu(node)}
+      countLabel={t("attachments.folderCount", { count: node.totalCount })}
+    />
   );
 
   const listInner = (
     <>
-        {scopeChips}
+        {crumb}
         {cleanup ? (
           cleanup.map((e) => (
             <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 4px", borderTop: "1px solid var(--line-1)" }}>
@@ -424,114 +560,69 @@ export function AttachmentsSheet({
           <div style={{ display: "flex", justifyContent: "center", padding: 30 }}>
             <Spinner />
           </div>
-        ) : entries.length === 0 ? (
-          // No wash and no stretch: the message holds the middle of the pane the
-          // list will occupy (owner, 2026-11-27 round 4), rather than sitting as
-          // a caption under the header.
-          <div style={{ // `height: 100%` (not `minHeight`) because the scroll container around it is a
-          // block box with a definite height: a percentage resolves there and the
-          // message truly holds the middle of the pane.
-          height: "100%", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", padding: "30px 20px", color: "var(--fg-3)", fontSize: 14, lineHeight: 1.55 }}>
-            {t("attachments.emptyState")}
-          </div>
         ) : (
-          entries
-            .filter((e) => scope === null || folderMatchesScope(e.folder ?? "", scope))
-            .map((e) => {
-            // The row's activation depends on what the file IS: an image/PDF
-            // opens the shared lightbox, an audio attachment opens its transcript
-            // sheet (myne-md/myne#886: the row is the entry point, replacing the
-            // permanent per-row Transcribe button), and video is inert (it plays
-            // in its tile). An audio row stays tappable even with speech-to-text
-            // off: the setting hides the Transcribe ACTION, and reading a
-            // transcript that already exists needs no engine (the sheet decides
-            // which of the two it is showing, after probing the cache).
-            const rowActivate =
-              isAudio(e.content_type)
-                ? () => setTranscriptFor(e)
-                : previewKind(e.content_type)
-                  ? () => openPreview(e)
-                  : undefined;
-            return (
-            <div key={e.id} style={{ borderTop: "1px solid var(--line-1)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 4px" }}>
+          <>
+            {childFolders.length > 0 && (
               <div
-                // Conditionally a control (myne#728, task 16): audio and video
-                // tiles carry their own transport inside, so the thumbnail is
-                // not a preview target for them and must not announce itself
-                // as one. `tappable` returns null there and the div stays a
-                // plain box.
-                //
-                // Labelled, unlike every row below, and this is the case the
-                // helper's comment warns about in reverse: the tile's contents
-                // are an `<img alt="">` or a glyph, so there IS no text to take
-                // a name from.
-                // Conditionally a control (myne#728, task 16), and only when the
-                // lightbox can actually show the file: audio and video carry
-                // their own transport inside the tile, and a generic file has no
-                // preview at all, so neither may announce itself as one (a
-                // "Preview invoice.zip" button that does nothing is worse than
-                // no button). `tappable` returns null when `onActivate` is
-                // absent, so the div stays a plain box.
-                //
-                // Labelled, unlike every row below, and this is the case the
-                // helper's comment warns about in reverse: the tile's contents
-                // are an `<img alt="">` or a glyph, so there IS no text to take
-                // a name from.
-                {...(tappable({
-                  onActivate:
-                    previewKind(e.content_type) === null ? undefined : () => openPreview(e),
-                  label: t("attachments.library.previewNamed", { name: e.filename }),
-                }) ?? {})}
-                style={{ width: 44, height: 44, borderRadius: 8, background: "var(--bg-2)", flexShrink: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", cursor: previewKind(e.content_type) ? "pointer" : "default" }}
+                data-testid="files.folders"
+                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-2)", paddingTop: "var(--space-2)" }}
               >
-                {isImage(e.content_type) ? (
-                  <img src={attachmentSrc(e.id)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                ) : isAudio(e.content_type) ? (
-                  <AudioTile id={e.id} filename={e.filename} />
-                ) : isVideo(e.content_type) ? (
-                  <VideoTile id={e.id} filename={e.filename} />
-                ) : isPdf(e.content_type) ? (
-                  <PdfThumbnail id={e.id} size={44} glyphSize={20} />
-                ) : (
-                  <FileGlyph size={20} />
-                )}
+                {childFolders.map(folderCard)}
               </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div
-                  {...(tappable({ onActivate: rowActivate }) ?? {})}
-                  data-testid="files.row-open"
-                  data-attachment-id={e.id}
-                  style={{ cursor: rowActivate ? "pointer" : "default" }}
-                >
-                  <div style={{ fontSize: "var(--m-text-secondary)", color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.filename}</div>
-                  <div style={{ fontSize: 12, color: "var(--fg-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {formatBytes(e.size)}
-                    {e.folder ? ` · ${e.folder.replace(/\/$/, "")}` : ""}
-                  </div>
-                </div>
+            )}
+            {visibleEntries.length === 0 && childFolders.length === 0 && (
+              // No wash and no stretch: the message holds the middle of the pane
+              // the list will occupy (owner, 2026-11-27 round 4), rather than
+              // sitting as a caption under the header.
+              <div style={{ // `height: 100%` (not `minHeight`) because the scroll container around it is a
+              // block box with a definite height: a percentage resolves there and the
+              // message truly holds the middle of the pane.
+              height: "100%", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", padding: "30px 20px", color: "var(--fg-3)", fontSize: 14, lineHeight: 1.55 }}>
+                {openFolder === "" ? t("attachments.emptyState") : t("attachments.folderEmpty")}
               </div>
-              <div
-                data-testid={`files.row-actions.${e.id}`}
-                style={{ display: "flex", gap: 0, flexShrink: 0 }}
-              >
-                {onInsert && (
-                  <RowIconAction icon="file-plus" label={t("attachments.insert")} onClick={() => onInsert(e.id, e.filename)} />
-                )}
-                {/* Icons, not words (owner, 2026-12-04: "move rename delete yazı
-                    olarak değil ikon olarak olsun"), and each opens its own bottom
-                    sheet instead of editing the row in place. */}
-                <RowIconAction icon="folder" label={t("attachments.move")} onClick={() => setMoveTarget(e)} testId={`files.row-move.${e.id}`} />
-                <RowIconAction icon="edit" label={t("common.rename")} onClick={() => openRename(e)} testId={`files.row-rename.${e.id}`} />
-                <RowIconAction icon="trash" label={t("attachments.deleteDialog.delete")} onClick={() => setDeleteTarget(e)} danger testId={`files.row-delete.${e.id}`} />
-              </div>
-            </div>
-            </div>
-            );
-          })
+            )}
+            {visibleEntries.map((e) => (
+              <FileRow
+                key={e.id}
+                entry={e}
+                selecting={selection.size > 0}
+                selected={selection.has(e.id)}
+                onToggle={() =>
+                  setSelection((current) => {
+                    const next = new Set(current);
+                    if (next.has(e.id)) next.delete(e.id);
+                    else next.add(e.id);
+                    return next;
+                  })
+                }
+                onActivate={
+                  isAudio(e.content_type)
+                    ? () => setTranscriptFor(e)
+                    : previewKind(e.content_type)
+                      ? () => openPreview(e)
+                      : undefined
+                }
+                actions={!selection.size ? (
+                  <>
+                    {onInsert && (
+                      <RowIconAction icon="file-plus" label={t("attachments.insert")} onClick={() => onInsert(e.id, e.filename)} />
+                    )}
+                    {/* Icons, not words (owner, 2026-12-04: "move rename delete
+                        yazı olarak değil ikon olarak olsun"), and each opens its
+                        own bottom sheet instead of editing the row in place. A
+                        move or a delete of SEVERAL rows is the selection bar's. */}
+                    <RowIconAction icon="folder" label={t("attachments.move")} onClick={() => setMoveTargets([e])} testId={`files.row-move.${e.id}`} />
+                    <RowIconAction icon="edit" label={t("common.rename")} onClick={() => openRename(e)} testId={`files.row-rename.${e.id}`} />
+                    <RowIconAction icon="trash" label={t("attachments.deleteDialog.delete")} onClick={() => setDeleteTargets([e])} danger testId={`files.row-delete.${e.id}`} />
+                  </>
+                ) : null}
+              />
+            ))}
+          </>
         )}
     </>
   );
+
 
   const title = cleanup ? t("attachments.library.cleanUnused") : variant === "page" ? t("settings.shell.panels.files") : t("attachments.library.title");
 
@@ -552,7 +643,13 @@ export function AttachmentsSheet({
   // ── The row's three sheets: rename, move, delete-confirm ───────────────────
   // Rendered from BOTH entry contexts (the Files page and the in-editor insert
   // sheet), because the rows are the same rows.
-  const moveFolders = moveTarget === null ? [] : folders;
+  // The move sheet serves one row and the whole selection: one act, one sheet.
+  const moveTitle =
+    moveTargets !== null && moveTargets.length > 1
+      ? t("attachments.moveCount", { count: moveTargets.length })
+      : (moveTargets?.[0]?.filename ?? "");
+  const moveCurrentFolder =
+    moveTargets !== null && moveTargets.length === 1 ? canonicalAttachmentFolder(moveTargets[0]!.folder ?? "") : null;
   const rowSheets = (
     <>
       {renameTarget !== null && (
@@ -585,28 +682,28 @@ export function AttachmentsSheet({
         </Sheet>
       )}
 
-      {moveTarget !== null && (
-        <Sheet onClose={() => { setMoveTarget(null); setNewFolderOpen(false); setNewFolderText(""); }}>
+      {moveTargets !== null && (
+        <Sheet onClose={() => { setMoveTargets(null); setNewFolderOpen(false); setNewFolderText(""); }}>
           {() => (
             <>
               <div style={SHEET_TITLE}>{t("attachments.move")}</div>
-              <div style={{ ...SHEET_BODY, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{moveTarget.filename}</div>
+              <div style={{ ...SHEET_BODY, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{moveTitle}</div>
               <div
                 data-testid="files.move-folders"
                 style={{ marginTop: 14, maxHeight: "44vh", overflowY: "auto", border: "1px solid var(--line-1)", borderRadius: "var(--radius-3)" }}
               >
                 <FolderChoice
                   label={t("attachments.folderRoot")}
-                  active={(moveTarget.folder ?? "") === ""}
-                  onClick={() => void moveTo(moveTarget.id, "")}
+                  active={moveCurrentFolder === ""}
+                  onClick={() => void moveInto("")}
                   testId="files.move-root"
                 />
-                {moveFolders.map((f) => (
+                {folders.map((f) => (
                   <FolderChoice
                     key={f}
                     label={f.replace(/\/$/, "")}
-                    active={moveTarget.folder === f}
-                    onClick={() => void moveTo(moveTarget.id, f)}
+                    active={moveCurrentFolder === f}
+                    onClick={() => void moveInto(f)}
                     testId={`files.move-folder.${f}`}
                   />
                 ))}
@@ -654,20 +751,27 @@ export function AttachmentsSheet({
         </Sheet>
       )}
 
-      {deleteTarget !== null && (
-        <Sheet onClose={() => setDeleteTarget(null)}>
+      {deleteTargets !== null && (
+        <Sheet onClose={() => setDeleteTargets(null)}>
           {(close) => (
             <>
               <div style={SHEET_TITLE}>{t("attachments.deleteDialog.title")}</div>
               <div data-testid="files.delete-body" style={SHEET_LEAD}>
-                {deleteTarget.filename}
+                {deleteTargets.length === 1
+                  ? deleteTargets[0]!.filename
+                  : t("attachments.deleteCount", { count: deleteTargets.length })}
               </div>
               <div style={SHEET_BODY}>{t("attachments.deleteDialog.confirmPrompt")}</div>
               <div style={SHEET_ACTIONS}>
                 <Button
                   variant="danger"
                   data-testid="files.delete-confirm"
-                  onClick={() => { const id = deleteTarget.id; setDeleteTarget(null); void remove(id); }}
+                  onClick={() => {
+                    const ids = deleteTargets.map((e) => e.id);
+                    setDeleteTargets(null);
+                    setSelection(new Set());
+                    for (const id of ids) void remove(id);
+                  }}
                 >
                   {t("attachments.deleteDialog.delete")}
                 </Button>
@@ -679,8 +783,160 @@ export function AttachmentsSheet({
           )}
         </Sheet>
       )}
+
+      {/* A folder's own two acts, behind the hold. Delete is offered only for an
+          empty folder: a folder holding anything is refused here rather than
+          cascading, because deleting eight attachments is a separate act with its
+          own confirmation. */}
+      {folderMenu !== null && (
+        <Sheet onClose={() => setFolderMenu(null)} padded>
+          <SheetHeader
+            title={folderMenu.path.replace(/\/$/, "")}
+            actionLabel={t("common.done")}
+            onAction={() => setFolderMenu(null)}
+          />
+          <ActionRow
+            icon="edit"
+            label={t("common.rename")}
+            testId="files.folder-rename"
+            onClick={() => {
+              setFolderRenameText(folderMenu.name);
+              setFolderRenameTarget(folderMenu);
+              setFolderMenu(null);
+            }}
+          />
+          <ActionRow
+            icon="trash"
+            label={
+              folderMenu.totalCount === 0 && folderMenu.children.length === 0
+                ? t("attachments.folderDelete")
+                : t("attachments.folderDeleteNotEmpty")
+            }
+            disabled={folderMenu.totalCount > 0 || folderMenu.children.length > 0}
+            testId="files.folder-delete"
+            onClick={() => {
+              setFolderDeleteTarget(folderMenu);
+              setFolderMenu(null);
+            }}
+          />
+        </Sheet>
+      )}
+
+      {folderRenameTarget !== null && (
+        <Sheet onClose={() => setFolderRenameTarget(null)}>
+          {() => (
+            <>
+              <div style={SHEET_TITLE}>{t("attachments.folderRename")}</div>
+              <input
+                data-testid="files.folder-rename-input"
+                aria-label={t("attachments.folderRename")}
+                value={folderRenameText}
+                onChange={(e) => setFolderRenameText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void commitFolderRename(); }}
+                autoFocus
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                style={SHEET_FIELD}
+              />
+              <div style={{ ...SHEET_ACTIONS, flexDirection: "row" }}>
+                <Button variant="primary" data-testid="files.folder-rename-save" onClick={() => void commitFolderRename()}>
+                  {t("common.rename")}
+                </Button>
+                <Button variant="secondary" onClick={() => setFolderRenameTarget(null)}>
+                  {t("common.cancel")}
+                </Button>
+              </div>
+            </>
+          )}
+        </Sheet>
+      )}
+
+      {folderDeleteTarget !== null && (
+        <Sheet onClose={() => setFolderDeleteTarget(null)}>
+          {(close) => (
+            <>
+              <div style={SHEET_TITLE}>{t("attachments.folderDelete")}</div>
+              <div data-testid="files.folder-delete-body" style={SHEET_LEAD}>
+                {folderDeleteTarget.path.replace(/\/$/, "")}
+              </div>
+              <div style={SHEET_BODY}>{t("attachments.folderDeletePrompt")}</div>
+              <div style={SHEET_ACTIONS}>
+                <Button variant="danger" data-testid="files.folder-delete-confirm" onClick={() => void commitFolderDelete()}>
+                  {t("attachments.deleteDialog.delete")}
+                </Button>
+                <Button variant="secondary" onClick={close}>
+                  {t("common.cancel")}
+                </Button>
+              </div>
+            </>
+          )}
+        </Sheet>
+      )}
+
+      {createFolderOpen && (
+        <Sheet onClose={() => { setCreateFolderOpen(false); setCreateFolderText(""); }}>
+          {() => (
+            <>
+              <div style={SHEET_TITLE}>{t("common.newfolder")}</div>
+              <input
+                data-testid="files.create-folder-input"
+                aria-label={t("common.newfolder")}
+                value={createFolderText}
+                onChange={(e) => setCreateFolderText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void commitCreateFolder(); }}
+                autoFocus
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                style={SHEET_FIELD}
+              />
+              <div style={{ ...SHEET_ACTIONS, flexDirection: "row" }}>
+                <Button variant="primary" data-testid="files.create-folder-save" onClick={() => void commitCreateFolder()}>
+                  {t("common.newfolder")}
+                </Button>
+                <Button variant="secondary" onClick={() => { setCreateFolderOpen(false); setCreateFolderText(""); }}>
+                  {t("common.cancel")}
+                </Button>
+              </div>
+            </>
+          )}
+        </Sheet>
+      )}
     </>
   );
+
+  // What selection mode adds to the bottom of the pane, in the Files page and the
+  // in-editor sheet alike. It replaces the row's own icon actions while it is up,
+  // so the same two acts (move, delete) are reachable for one row and for eight.
+  const selectionBar =
+    selection.size === 0 || cleanup !== null ? null : (
+      <div
+        data-testid="files.selection-bar"
+        style={{ flex: "none", display: "flex", alignItems: "center", gap: "var(--space-2)", padding: "var(--space-3) 20px", borderTop: "1px solid var(--line-1)", background: "var(--bg-1)" }}
+      >
+        <span style={{ flex: 1, minWidth: 0, fontSize: "var(--text-sm)", color: "var(--fg-2)" }}>
+          {t("attachments.selectedCount", { count: selection.size })}
+        </span>
+        <Button
+          variant="secondary"
+          full={false}
+          data-testid="files.selection-move"
+          onClick={() => setMoveTargets((entries ?? []).filter((e) => selection.has(e.id)))}
+        >
+          {t("attachments.move")}
+        </Button>
+        <Button
+          variant="secondary"
+          full={false}
+          data-testid="files.selection-delete"
+          onClick={() => setDeleteTargets((entries ?? []).filter((e) => selection.has(e.id)))}
+        >
+          {t("attachments.deleteDialog.delete")}
+        </Button>
+        <RowIconAction icon="x" label={t("common.cancel")} onClick={() => setSelection(new Set())} testId="files.selection-clear" />
+      </div>
+    );
 
   if (variant === "page") {
     return (
@@ -692,13 +948,29 @@ export function AttachmentsSheet({
             <h1 style={{ margin: 0, fontSize: 32, fontWeight: 700, letterSpacing: "-0.025em", color: "var(--fg-display)" }}>{title}</h1>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
               {cleanBtn(ghostBtnStyle)}
-              {uploadBtn("primary")}
+              {/* Icon-only, the two things a files list is FOR: a folder is
+                  created at the folder the view is open in, and an upload lands
+                  there too. Clean unused keeps its words because it is a
+                  maintenance act, not a daily one. */}
+              {!cleanup && (
+                <button
+                  data-testid="files.create-folder"
+                  aria-label={t("common.newfolder")}
+                  onClick={() => setCreateFolderOpen(true)}
+                  disabled={!HAS_TAURI}
+                  style={{ ...ghostBtnStyle, width: 40, padding: 0, display: "flex", alignItems: "center", justifyContent: "center", opacity: HAS_TAURI ? 1 : 0.5 }}
+                >
+                  <Icon name="folder-plus" size={18} />
+                </button>
+              )}
+              {uploadBtn("icon")}
             </div>
           </div>
           {banner}
           {cleanupPanel}
         </div>
         <div style={{ overflowY: "auto", flex: 1, minHeight: 0, padding: "12px 20px 0" }}>{listInner}</div>
+        {selectionBar}
         {transcriptSheet}
         {rowSheets}
       </>
@@ -730,6 +1002,154 @@ export function AttachmentsSheet({
  *  the CSP `media-src`), and playback is paused on unmount so the sound stops —
  *  and the decoded buffer is released — when the row scrolls out or the tab
  *  closes (playback-residue discipline). */
+/**
+ * One file row. It is a component rather than an inline map entry because the
+ * hold gesture is a hook: holding a row is how selection starts (the note list's
+ * gesture, `useHold`, rather than a separate "select" mode button, which would be
+ * a control nobody taps before tapping a row), and a tap inside selection mode
+ * toggles instead of opening.
+ */
+function FileRow({
+  entry,
+  selecting,
+  selected,
+  onToggle,
+  onActivate,
+  actions,
+}: {
+  entry: CatalogEntry;
+  selecting: boolean;
+  selected: boolean;
+  onToggle: () => void;
+  onActivate?: (() => void) | undefined;
+  actions: React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  const { handlers, consumeHeldClick } = useHold(onToggle);
+  const activate = selecting ? onToggle : onActivate;
+  return (
+    <div
+      data-testid="files.row"
+      data-attachment-id={entry.id}
+      data-selected={selected ? "true" : undefined}
+      style={{ borderTop: "1px solid var(--line-1)", background: selected ? "var(--bg-2)" : "transparent" }}
+      {...handlers}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 4px" }}>
+        <div
+          // Conditionally a control (myne#728, task 16), and only when the
+          // lightbox can actually show the file: audio and video carry their own
+          // transport inside the tile, and a generic file has no preview at all,
+          // so neither may announce itself as one. Labelled, because the tile's
+          // contents are an `<img alt="">` or a glyph and there is no text to
+          // take a name from.
+          {...(tappable({
+            onActivate: previewKind(entry.content_type) === null ? undefined : () => openPreview(entry),
+            label: t("attachments.library.previewNamed", { name: entry.filename }),
+          }) ?? {})}
+          style={{ width: 44, height: 44, borderRadius: 8, background: "var(--bg-2)", flexShrink: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", cursor: previewKind(entry.content_type) ? "pointer" : "default" }}
+        >
+          {isImage(entry.content_type) ? (
+            <img src={attachmentSrc(entry.id)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          ) : isAudio(entry.content_type) ? (
+            <AudioTile id={entry.id} filename={entry.filename} />
+          ) : isVideo(entry.content_type) ? (
+            <VideoTile id={entry.id} filename={entry.filename} />
+          ) : isPdf(entry.content_type) ? (
+            <PdfThumbnail id={entry.id} size={44} glyphSize={20} />
+          ) : (
+            <FileGlyph size={20} />
+          )}
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div
+            {...(tappable({
+              onActivate: activate,
+            }) ?? {})}
+            onClickCapture={(event) => {
+              // The click that ends a hold is swallowed, so entering selection
+              // mode does not immediately toggle the row back out of it.
+              if (consumeHeldClick()) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
+            data-testid="files.row-open"
+            style={{ cursor: activate ? "pointer" : "default" }}
+          >
+            <div style={{ fontSize: "var(--m-text-secondary)", color: "var(--fg-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.filename}</div>
+            <div style={{ fontSize: 12, color: "var(--fg-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {formatBytes(entry.size)}
+            </div>
+          </div>
+        </div>
+        <div data-testid={`files.row-actions.${entry.id}`} style={{ display: "flex", gap: 0, flexShrink: 0 }}>
+          {selecting ? (
+            <span
+              aria-hidden
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 999,
+                border: "1px solid " + (selected ? "var(--accent)" : "var(--line-2)"),
+                background: selected ? "var(--accent)" : "transparent",
+                color: "#fff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {selected && <Icon name="check" size={16} color="#fff" />}
+            </span>
+          ) : (
+            actions
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One folder in the grid. A card, not a row: a folder is a destination and holds
+ * nothing of its own here, so its count is the subtree's and its second line says
+ * so. A hold opens the folder's own sheet, the same gesture a file row uses to
+ * enter selection, because the two things a folder has are both there.
+ */
+function FolderCard({
+  node,
+  onOpen,
+  onHold,
+  countLabel,
+}: {
+  node: AttachmentFolderNode;
+  onOpen: () => void;
+  onHold: () => void;
+  countLabel: string;
+}) {
+  const { handlers, consumeHeldClick } = useHold(onHold);
+  return (
+    <button
+      data-testid={`files.folder.${node.path}`}
+      {...handlers}
+      onClickCapture={(event) => {
+        if (consumeHeldClick()) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onClick={onOpen}
+      style={{ textAlign: "start", border: "1px solid var(--line-1)", borderRadius: "var(--radius-3)", background: "var(--bg-1)", padding: "var(--space-3)", display: "flex", alignItems: "center", gap: "var(--space-2)", cursor: "pointer", fontFamily: "var(--font-sans)", minWidth: 0 }}
+    >
+        <Icon name="folder" size={20} color="var(--accent)" />
+        <span style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <span style={{ fontSize: "var(--m-text-secondary)", color: "var(--fg-1)", fontWeight: "var(--weight-semibold)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{node.name}</span>
+          <span style={{ fontSize: 12, color: "var(--fg-3)" }}>{countLabel}</span>
+        </span>
+    </button>
+  );
+}
+
 function AudioTile({ id, filename }: { id: string; filename: string }) {
   const { t } = useTranslation();
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -899,11 +1319,6 @@ function PdfThumbnail({ id, size, glyphSize }: { id: string; size: number; glyph
 const actionLink: React.CSSProperties = { border: "none", background: "transparent", color: "var(--accent)", fontSize: 14, fontWeight: 600, cursor: "pointer", padding: 0 };
 
 // Files-page primary Upload button (filled accent) + ghost bordered Clean-unused.
-const uploadPrimaryStyle: React.CSSProperties = {
-  display: "flex", alignItems: "center", gap: 6, height: 36, border: "none", borderRadius: 10,
-  background: "var(--accent)", color: "var(--accent-on)", padding: "0 14px",
-  fontFamily: "var(--font-sans)", fontSize: 14, fontWeight: 600, cursor: "pointer",
-};
 const ghostBtnStyle: React.CSSProperties = {
   display: "flex", alignItems: "center", height: 36, border: "1px solid var(--line-2)",
   borderRadius: 10, background: "transparent", color: "var(--fg-2)", padding: "0 14px",

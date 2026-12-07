@@ -6047,7 +6047,16 @@
     "folderScope": "Folder",
     "folderRoot": "No folder",
     "folderPickerAria": "Folder for {{name}}",
-    "folderMoveFailed": "Could not move that file. Nothing changed; try again."
+    "folderMoveFailed": "Could not move that file. Nothing changed; try again.",
+    "folderCount": "{{count}} files",
+    "moveCount": "{{count}} files",
+    "deleteCount": "{{count}} files",
+    "folderEmpty": "This folder is empty. Tap Upload to add something.",
+    "selectedCount": "{{count}} selected",
+    "folderDelete": "Delete folder",
+    "folderDeleteNotEmpty": "Delete folder (only an empty one)",
+    "folderRename": "Rename folder",
+    "folderDeletePrompt": "The folder goes away. Nothing else is deleted."
   },
   "welcome": {
     "createCta": "Create new vault",
