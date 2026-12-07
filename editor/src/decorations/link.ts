@@ -1,4 +1,4 @@
-// Inline link decoration `[text](url)` for the Phase 1 editor.
+// Inline link decoration `[text](url)` for the desktop editor.
 //
 // PRD `editor-mvp-baseline` story 10. The @lezer/markdown grammar names
 // inline link nodes `Link` with children including the `[text]` (no

@@ -18,7 +18,7 @@
 //
 // Web-mode (no Tauri runtime) fallback: console.warn + noop. Pure
 // browser dev (e.g. `pnpm dev` outside `pnpm tauri dev`) cannot close
-// the host window — the user closes the browser tab manually. Phase 1
+// the host window — the user closes the browser tab manually. v1.0
 // is desktop-only so this is a developer-experience nicety only.
 
 import { getCurrentWindow } from "../platform/window";

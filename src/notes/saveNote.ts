@@ -12,7 +12,7 @@
 // the γ1+γ2 hybrid state machine (idle-debounce + max-debounce +
 // latest-wins gate + flush triggers) ON TOP of this primitive. The
 // timing constants are exported from THIS file so the hook and any
-// future callers share a single source of truth (Phase 2 settings UI
+// future callers share a single source of truth (the settings UI
 // reads from here per `decisions.md` 2026-05-15 "Autosave γ1+γ2 hybrid
 // concrete timings").
 

@@ -11,7 +11,7 @@
 //!   non-distinguishing tag for AEAD-tag failure on the password
 //!   wrap-key. By design it does NOT distinguish "wrong password"
 //!   from "tampered password section of vault.meta".
-//! - `decisions.md` 2026-05-02 (Phase 1 unlock error discipline,
+//! - `decisions.md` 2026-05-02 (the 2026-05-02 unlock error discipline,
 //!   Task 11): `InvalidVaultMeta` is the single category for parse
 //!   errors AND post-derivation `items_key` wrap failures — both
 //!   leak nothing about credential validity.

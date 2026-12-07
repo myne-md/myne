@@ -1,4 +1,4 @@
-// Footnote collection / ordering / resolution model for the Phase 1 editor.
+// Footnote collection / ordering / resolution model for the desktop editor.
 //
 // PRD `editor-mvp-footnotes` (MYND-153), task 3. A PURE function of editor state
 // (no DOM / no view), factored like `link-reference-collector.ts` /

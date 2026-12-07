@@ -474,7 +474,7 @@ export interface PrefsView {
    * period, which keeps its own three fields and is deliberately not migrated
    * in here (prefs merge per field, so a device on an older build would keep
    * writing the flat ones and the two would silently diverge).
-   * Flat rather than nested so the Phase 2 field clock is per SETTING: a folder
+   * Flat rather than nested so the sync field clock is per SETTING: a folder
    * edit on one device and a template edit on another, to the same period in
    * the same round, both survive. An entry naming a period this build has no UI
    * for decodes and is ignored, which is what makes a fourth period free.
@@ -1303,7 +1303,7 @@ export type PeriodSetting = "folder" | "format" | "template";
 
 /**
  * Set (or clear) one weekly/monthly periodic-note setting (myne#177).
- * The `periodic_notes` map is keyed `<period>.<setting>`, flat so the Phase 2
+ * The `periodic_notes` map is keyed `<period>.<setting>`, flat so the
  * field clock is per SETTING: a folder edit on one device and a template edit on
  * another, to the same period in the same round, both survive. Pass
  * `value = null` to clear the entry; the backend removes the key, which the

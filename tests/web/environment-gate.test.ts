@@ -43,7 +43,7 @@ describe("environment gate", () => {
   });
 
   it("asks for enough memory to cover the measured working set, not just the block", () => {
-    // The Phase 0 spike measured wasm linear memory settling at 321 MiB — the
+    // the initial spike measured wasm linear memory settling at 321 MiB — the
     // 256 MiB Argon2 block plus allocator overhead. A probe sized at 256 MiB
     // would admit a browser that then dies on the overhead.
     const seen: number[] = [];

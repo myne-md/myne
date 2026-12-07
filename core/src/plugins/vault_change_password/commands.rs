@@ -175,7 +175,7 @@ pub(crate) async fn change_password_with_path(
     //      Pre-Argon2id, pre-slot-peek, pre-permit-acquire — a same-
     //      password input must NOT consume a slot read-lock OR an
     //      auth_permits slot OR pay 2× Argon2id cost. Plain UTF-8
-    //      bytes compare; Phase 1 A7 side-channel out of scope per
+    //      bytes compare; the v1.0 A7 side-channel out of scope per
     //      `threat-model.md`. Saves the 2× Argon2id round-trip.
     //
     //      Ordered BEFORE the weak-pw gate so a "I copy-pasted my
@@ -394,7 +394,7 @@ pub(crate) async fn change_password_with_path(
             //       (which would falsely accuse the password). Single
             //       user-facing CTA "vault file is unreadable" per
             //       MYND-22 grilling Q6(b) + `decisions.md` 2026-05-02
-            //       "Phase 1 unlock error discipline" (post-derivation
+            //       "the 2026-05-02 unlock error discipline" (post-derivation
             //       items_key wrap failure → InvalidVaultMeta), now
             //       extended to vault_change_password.
             //
@@ -701,7 +701,7 @@ pub(crate) async fn change_password_with_path(
     // `src-tauri/AGENTS.md` "Secret-handling logging discipline".
     // `duration_ms` rounded down to 10ms granularity per
     // `decisions.md` 2026-05-06 "Tracing event-name pattern" entry —
-    // future-ready timing-channel resistance (Phase 1 A7 side-channel
+    // future-ready timing-channel resistance (the v1.0 A7 side-channel
     // out of scope, but the discipline costs ~zero today).
     // Event name `vault_password_changed` follows the project-wide
     // `vault_<verb_past>` discipline alongside vault_unlocked,
@@ -1994,7 +1994,7 @@ mod tests {
     /// **Note**: The actual race (vault_lock fires DURING Argon2id)
     /// is inspection-only per MYND-22 grilling Q9 — Argon2id at
     /// production parameters cannot be deterministically raced
-    /// without `argon2_mock_with_yield_points` (Phase 2 retrofit
+    /// without `argon2_mock_with_yield_points` (later retrofit
     /// anchor). This test exercises the variant-match arm directly
     /// by manipulating the slot to each state and observing what
     /// `peek_unlocked_root_key_and_hash_clone` returns.

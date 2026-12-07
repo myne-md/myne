@@ -93,7 +93,7 @@ impl SweepOutcome {
 /// Symlinks: uses `symlink_metadata`, so a symlink is treated as a file
 /// (`remove_file` unlinks the link, not its target) — matches
 /// `std::fs::remove_dir_all`'s no-follow semantics and preserves the v0.1
-/// single-vault single-user assumption (Phase 2 symlink-aware revisit
+/// single-vault single-user assumption (a symlink-aware revisit
 /// hook).
 pub fn sweep(dir: &Path, disposal: RootDisposal) -> SweepOutcome {
     let mut results: Vec<(PathBuf, std::io::Result<()>)> = Vec::new();

@@ -2,7 +2,7 @@
 
 > **Scope: the NATIVE desktop client only.** Everything below — the production
 > Tauri bundle, real IPC, tauri-driver, the Linux-only constraint, the
-> page-seat dialog interception — is specific to this harness. The Phase 3 web
+> page-seat dialog interception — is specific to this harness. The web
 > client has a **second, separate lane** at `e2e-web/`, browser-driven, with its
 > own driver and its own constraints, and it is deliberately thin: it covers
 > only what is web-*specific* (capability gating, OPFS persistence across
