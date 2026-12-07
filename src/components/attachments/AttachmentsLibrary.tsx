@@ -1315,18 +1315,28 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
             }}
           />
         ) : view === "grid" ? (
-          <div style={GRID_STYLE}>
-            {childFolders.map((node) => (
-              <LibraryFolderCard
-                key={node.path}
-                node={node}
-                onOpen={() => { setFolderPath(node.path); setSelected(new Set()); }}
-                onRename={() =>
-                  setFolderDraft({ path: node.path, text: node.name, mode: "rename" })
-                }
-                onDelete={() => void handleDeleteFolder(node)}
-              />
-            ))}
+          <>
+            {/* Folders first, then a rule, then the files: the arrangement every
+                file manager uses and the one the phone already had. Sharing one grid
+                put a folder card and a file tile in the same row, which reads as two
+                kinds of the same thing. */}
+            {childFolders.length > 0 && (
+              <div style={GRID_STYLE_GAPLESS}>
+                {childFolders.map((node) => (
+                  <LibraryFolderCard
+                    key={node.path}
+                    node={node}
+                    onOpen={() => { setFolderPath(node.path); setSelected(new Set()); }}
+                    onRename={() =>
+                      setFolderDraft({ path: node.path, text: node.name, mode: "rename" })
+                    }
+                    onDelete={() => void handleDeleteFolder(node)}
+                  />
+                ))}
+              </div>
+            )}
+            {childFolders.length > 0 && visible.length > 0 && <div style={SECTION_RULE_STYLE} />}
+            <div style={GRID_STYLE}>
             {visible.map((entry) => (
               /* The key changes on THIS tile's own cold→warm transition, so the
                  <img> is recreated against the resolved URL rather than left
@@ -1334,7 +1344,8 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
                  scroll that warms a neighbour does not remount this one. */
               <AttachmentTile key={warmKey(entry.id)} {...itemProps(entry)} />
             ))}
-          </div>
+            </div>
+          </>
         ) : (
           <div style={{ display: "flex", flexDirection: "column" }}>
             <ListHeader />
@@ -1349,6 +1360,7 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
                 onDelete={() => void handleDeleteFolder(node)}
               />
             ))}
+            {childFolders.length > 0 && visible.length > 0 && <div style={SECTION_RULE_STYLE} />}
             {visible.map((entry) => (
               /* Keyed the same way as the grid tile. This row used to be keyed
                  on the id alone, so on web a PDF row's first-page render — read
@@ -2186,6 +2198,16 @@ function ThumbnailWithPreview({
 
 // ---- grid tile ------------------------------------------------------------
 
+/** The grid without its top padding: the section rule owns the space above it. */
+const GRID_STYLE_GAPLESS: CSSProperties = { ...GRID_STYLE, paddingTop: 0 };
+
+/** The rule between the folder block and the files. Heavier than a row hairline,
+ *  because it separates two KINDS of thing rather than two rows. */
+const SECTION_RULE_STYLE: CSSProperties = {
+  borderTop: "1px solid var(--line-2)",
+  margin: "var(--space-3) 0",
+};
+
 const CRUMB_ICON_STYLE: CSSProperties = {
   display: "flex",
   alignItems: "center",
@@ -2430,7 +2452,9 @@ function AttachmentTile({
 
 const LIST_ROW_STYLE: CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "32px 2fr 64px 80px 1fr 1.4fr auto",
+  // The first column holds the row checkbox AND its 28px thumbnail, so it is wide
+  // enough for both: at 32px the thumbnail was squeezed into the name column.
+  gridTemplateColumns: "56px 2fr 64px 80px 1fr 1.4fr auto",
   alignItems: "center",
   gap: "var(--space-3)",
   padding: "var(--space-2) var(--space-2)",
@@ -2652,6 +2676,10 @@ function AttachmentListRow({
           style={{
             width: 28,
             height: 28,
+            // `flexShrink: 0` or the box collapses to its 2px glyph inside a tight
+            // row: the flex line shrinks it to min-content, which is what put a thin
+            // vertical sliver between the checkbox and the filename.
+            flexShrink: 0,
             borderRadius: "var(--radius-1)",
             overflow: "hidden",
             border: "1px solid var(--line-1)",

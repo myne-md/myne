@@ -98,12 +98,12 @@ export function AttachmentsSheet({
   const [selection, setSelection] = useState<Set<string>>(new Set());
   /** The folder whose own action sheet is open (rename / delete). */
   const [folderMenu, setFolderMenu] = useState<AttachmentFolderNode | null>(null);
-  const [folderRenameText, setFolderRenameText] = useState("");
-  const [folderRenameTarget, setFolderRenameTarget] = useState<AttachmentFolderNode | null>(null);
   const [folderDeleteTarget, setFolderDeleteTarget] = useState<AttachmentFolderNode | null>(null);
-  /** Creating a folder from the header, at the folder the view is open in. */
-  const [createFolderOpen, setCreateFolderOpen] = useState(false);
-  const [createFolderText, setCreateFolderText] = useState("");
+  /** The open folder-name prompt: creating one at the folder the view is in, or
+   *  renaming one. One piece of state because it is one sheet. */
+  const [folderPrompt, setFolderPrompt] = useState<
+    { mode: "create" | "rename"; path: string; text: string } | null
+  >(null);
   // The row a sheet is open for, one at a time: rename, move, or the delete
   // confirmation. These were INLINE row states until 2026-12-04 (a text field
   // replacing the title, a `Segmented` folder strip inside the row), which the
@@ -271,10 +271,11 @@ export function AttachmentsSheet({
   /** The header's create-folder field: make the folder and go into it, so the
    *  next upload lands inside it without a second trip through the picker. */
   async function commitCreateFolder() {
-    const path = await createFolder(folderPath, createFolderText);
+    const draft = folderPrompt;
+    setFolderPrompt(null);
+    if (draft === null) return;
+    const path = await createFolder(folderPath, draft.text);
     if (path === null) return;
-    setCreateFolderOpen(false);
-    setCreateFolderText("");
     setFolderPath(path);
   }
 
@@ -298,10 +299,12 @@ export function AttachmentsSheet({
    *  rather than a delete plus a create, because as two acts a rename can
    *  half-apply and strand every file in it. */
   async function commitFolderRename() {
-    const target = folderRenameTarget;
-    setFolderRenameTarget(null);
+    const draft = folderPrompt;
+    setFolderPrompt(null);
+    if (draft === null) return;
+    const target = folderNodes.find((n) => n.path === draft.path) ?? null;
     if (target === null) return;
-    const segment = normalizeFolderPath(folderRenameText.trim());
+    const segment = normalizeFolderPath(draft.text.trim());
     if (segment === null) {
       setError(t("notes.folderManagement.illegalSegment"));
       return;
@@ -374,19 +377,22 @@ export function AttachmentsSheet({
   const visibleEntries = (entries ?? []).filter(
     (e) => canonicalAttachmentFolder(e.folder ?? "") === openFolder,
   );
-  /** Every folder the move sheet offers, in tree order and as full paths: a name
-   *  alone is ambiguous once two folders share a leaf. */
-  const folders = (() => {
-    const out: string[] = [];
+  /** Every node in tree order. A prompt opend from a card addresses its folder by
+   *  PATH, so the commit looks it up here rather than holding the node in state. */
+  const folderNodes = (() => {
+    const out: AttachmentFolderNode[] = [];
     const walk = (nodes: readonly AttachmentFolderNode[]) => {
       for (const node of nodes) {
-        out.push(node.path);
+        out.push(node);
         walk(node.children);
       }
     };
     walk(tree);
     return out;
   })();
+  /** What the move sheet offers: full paths, because a leaf name alone is
+   *  ambiguous once two folders share one. */
+  const folders = folderNodes.map((n) => n.path);
 
   const totalUnusedBytes = (cleanup ?? []).reduce((s, e) => s + e.size, 0);
 
@@ -806,8 +812,7 @@ export function AttachmentsSheet({
             label={t("common.rename")}
             testId="files.folder-rename"
             onClick={() => {
-              setFolderRenameText(folderMenu.name);
-              setFolderRenameTarget(folderMenu);
+              setFolderPrompt({ mode: "rename", path: folderMenu.path, text: folderMenu.name });
               setFolderMenu(null);
             }}
           />
@@ -828,34 +833,20 @@ export function AttachmentsSheet({
         </Sheet>
       )}
 
-      {folderRenameTarget !== null && (
-        <Sheet onClose={() => setFolderRenameTarget(null)}>
-          {() => (
-            <>
-              <div style={SHEET_TITLE}>{t("attachments.folderRename")}</div>
-              <input
-                data-testid="files.folder-rename-input"
-                aria-label={t("attachments.folderRename")}
-                value={folderRenameText}
-                onChange={(e) => setFolderRenameText(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") void commitFolderRename(); }}
-                autoFocus
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                style={SHEET_FIELD}
-              />
-              <div style={{ ...SHEET_ACTIONS, flexDirection: "row" }}>
-                <Button variant="primary" data-testid="files.folder-rename-save" onClick={() => void commitFolderRename()}>
-                  {t("common.rename")}
-                </Button>
-                <Button variant="secondary" onClick={() => setFolderRenameTarget(null)}>
-                  {t("common.cancel")}
-                </Button>
-              </div>
-            </>
-          )}
-        </Sheet>
+      {/* Creating and renaming a folder are ONE sheet: the same title row, one text
+          field, the same pair of actions, and the only differences are the words and
+          which handler runs. Two hand-written copies is how the phone ended up with
+          three sizes of the same prompt. */}
+      {folderPrompt !== null && (
+        <FolderPromptSheet
+          prompt={folderPrompt}
+          text={folderPrompt.text}
+          onChange={(next: string) => setFolderPrompt({ ...folderPrompt, text: next })}
+          onConfirm={() =>
+            folderPrompt.mode === "create" ? void commitCreateFolder() : void commitFolderRename()
+          }
+          onCancel={() => setFolderPrompt(null)}
+        />
       )}
 
       {folderDeleteTarget !== null && (
@@ -880,35 +871,6 @@ export function AttachmentsSheet({
         </Sheet>
       )}
 
-      {createFolderOpen && (
-        <Sheet onClose={() => { setCreateFolderOpen(false); setCreateFolderText(""); }}>
-          {() => (
-            <>
-              <div style={SHEET_TITLE}>{t("common.newfolder")}</div>
-              <input
-                data-testid="files.create-folder-input"
-                aria-label={t("common.newfolder")}
-                value={createFolderText}
-                onChange={(e) => setCreateFolderText(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") void commitCreateFolder(); }}
-                autoFocus
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                style={SHEET_FIELD}
-              />
-              <div style={{ ...SHEET_ACTIONS, flexDirection: "row" }}>
-                <Button variant="primary" data-testid="files.create-folder-save" onClick={() => void commitCreateFolder()}>
-                  {t("common.newfolder")}
-                </Button>
-                <Button variant="secondary" onClick={() => { setCreateFolderOpen(false); setCreateFolderText(""); }}>
-                  {t("common.cancel")}
-                </Button>
-              </div>
-            </>
-          )}
-        </Sheet>
-      )}
     </>
   );
 
@@ -962,7 +924,7 @@ export function AttachmentsSheet({
                 <button
                   data-testid="files.create-folder"
                   aria-label={t("common.newfolder")}
-                  onClick={() => setCreateFolderOpen(true)}
+                  onClick={() => setFolderPrompt({ mode: "create", path: folderPath, text: "" })}
                   disabled={!HAS_TAURI}
                   style={{ ...ghostBtnStyle, width: 40, padding: 0, display: "flex", alignItems: "center", justifyContent: "center", opacity: HAS_TAURI ? 1 : 0.5 }}
                 >
@@ -1153,6 +1115,63 @@ function FolderCard({
           <span style={{ fontSize: 12, color: "var(--fg-3)" }}>{countLabel}</span>
         </span>
     </button>
+  );
+}
+
+/**
+ * The one folder-name sheet: creating a folder and renaming one are the same
+ * prompt with different words, so they are one component. Three hand-written
+ * copies of this shape is how the phone grew three sizes of the same field.
+ */
+function FolderPromptSheet({
+  prompt,
+  text,
+  onChange,
+  onConfirm,
+  onCancel,
+}: {
+  prompt: { mode: "create" | "rename" };
+  text: string;
+  onChange: (next: string) => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const title = prompt.mode === "create" ? t("common.newfolder") : t("attachments.folderRename");
+  return (
+    <Sheet onClose={onCancel}>
+      {() => (
+        <>
+          <div style={SHEET_TITLE}>{title}</div>
+          <input
+            data-testid={prompt.mode === "create" ? "files.create-folder-input" : "files.folder-rename-input"}
+            aria-label={title}
+            value={text}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onConfirm();
+            }}
+            autoFocus
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            style={SHEET_FIELD}
+          />
+          <div style={{ ...SHEET_ACTIONS, flexDirection: "row" }}>
+            <Button
+              variant="primary"
+              data-testid={prompt.mode === "create" ? "files.create-folder-save" : "files.folder-rename-save"}
+              onClick={onConfirm}
+            >
+              {title}
+            </Button>
+            <Button variant="secondary" onClick={onCancel}>
+              {t("common.cancel")}
+            </Button>
+          </div>
+        </>
+      )}
+    </Sheet>
   );
 }
 
