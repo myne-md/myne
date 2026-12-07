@@ -1329,17 +1329,32 @@ pub async fn note_snapshot_flush<R: Runtime>(
 
 /// `note_search` — `Slot::Unlocked`-gated full-text search over the live
 /// in-RAM index. The IPC wrapper only; the ranking core is shared.
+///
+/// `pass` names one ranked pass (`exact` / `folded`) for a caller that filters
+/// the hits itself: a discarded exact hit must not suppress the folded pass
+/// (myne-md/myne#170). Omitted, the exact-then-folded rule of
+/// `note_search_core` applies unchanged.
 #[tauri::command]
 pub async fn note_search(
     state: tauri::State<'_, VaultRuntimeState>,
     search: tauri::State<'_, SearchIndexState>,
     query: String,
+    pass: Option<String>,
 ) -> Result<Vec<SearchResult>, ()> {
     // Infallible in practice (the gate yields an empty vec, not an error, when
     // not unlocked; `query` is infallible). The `Result` is only here because
     // Tauri requires reference-taking async commands to return one; the `Err`
     // arm is never produced.
-    Ok(note_search_core(state.inner(), search.inner(), &query).await)
+    let hits = match pass.as_deref() {
+        Some("exact") => {
+            note_search_pass_core(state.inner(), search.inner(), &query, SearchPass::Exact).await
+        }
+        Some("folded") => {
+            note_search_pass_core(state.inner(), search.inner(), &query, SearchPass::Folded).await
+        }
+        _ => note_search_core(state.inner(), search.inner(), &query).await,
+    };
+    Ok(hits)
 }
 
 // The search result shape, the cap and the ranking core moved to
@@ -1349,6 +1364,7 @@ pub async fn note_search(
 // obvious half of the port to leave behind. Re-exported so the `#[tauri::command]`
 // wrapper below and every existing consumer keep their paths.
 pub use myne_core::plugins::notes::search_sync_core::{note_search_core, SearchResult};
+use myne_core::plugins::notes::search_sync_core::{note_search_pass_core, SearchPass};
 // Read only by the cap test below; the production cap lives in the core.
 #[cfg(test)]
 use myne_core::plugins::notes::search_sync_core::NOTE_SEARCH_RESULT_CAP;

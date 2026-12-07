@@ -621,6 +621,9 @@ pub fn run() {
             // cannot see through it, and managing late would let an early
             // `apply` run unresolved and warn about its own wiring.
             app.manage(screen_capture::override_at_startup(app));
+            // The Linux frameless opt-in (`MYNE_FRAMELESS`) lives in
+            // `screen_capture::init`, the one module allowed to look up the main
+            // window, so this setup closure still never names it.
             // Apply screen-capture protection before `window.show()` so
             // the first frame is protected on macOS + Windows 10 build
             // 19041+. The main window is declared `"visible": false` in

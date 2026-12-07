@@ -112,3 +112,8 @@ wasm-bindgen-futures = "0.4"
 # `getrandom`'s real OS source — catastrophic, and silent. It can only ever be
 # compiled where there is no OS source to displace.
 getrandom = { version = "0.2", default-features = false, features = ["custom"] }
+
+[dev-dependencies]
+# The router tests install an unlocked slot and build fixture keys; those helpers
+# live behind this feature so production builds never compile them.
+myne-core = { path = "../../core", default-features = false, features = ["test-support"] }

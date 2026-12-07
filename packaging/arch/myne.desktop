@@ -2,10 +2,11 @@
 Name=Myne
 GenericName=Notes
 Comment=A calm place for your notes
-Exec=myne-desktop
+Exec=myne-desktop %u
 Icon=md.myne.desktop
 Terminal=false
 Type=Application
 Categories=Office;Utility;TextEditor;
+MimeType=x-scheme-handler/myne;
 StartupWMClass=Myne
 Keywords=notes;markdown;encrypted;wikilinks;knowledge;
