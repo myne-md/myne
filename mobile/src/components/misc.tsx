@@ -1,7 +1,8 @@
-import { type CSSProperties, type Dispatch, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction, createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction, createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { Icon, MyneMark, type IconName } from "./Icon";
 import { isRtl } from "../lib/util";
 import { useSizeClass } from "../formfactor/SizeClassContext";
+import { cycleFocusWithin, isTypingTarget } from "../lib/focusTrap";
 
 /** Pill chip / tag. */
 export function Chip({
@@ -137,6 +138,7 @@ export function Fab({ icon = "plus", style }: { icon?: IconName; style?: CSSProp
  */
 const SHEET_MS = 260;
 
+
 /**
  * Mount-time enter choreography for overlays that slide/fade in: returns a
  * `shown` flag that starts false (the hidden endpoint renders first) and flips
@@ -171,11 +173,16 @@ export function Sheet({
   style,
   scrollPaddingBottom,
   coversScreen,
+  label,
 }: {
   children: ReactNode | ((close: () => void) => ReactNode);
   grabber?: boolean;
   padded?: boolean;
   onClose?: () => void;
+  /** The sheet's accessible name, for the `role="dialog"` it carries. A sheet whose
+   *  header already prints a title passes that same string rather than leaving the
+   *  dialog unnamed. */
+  label?: string;
   style?: CSSProperties;
   /**
    * Anchor the scrim to the VIEWPORT rather than the nearest positioned
@@ -203,6 +210,12 @@ export function Sheet({
   scrollPaddingBottom?: CSSProperties["scrollPaddingBottom"];
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
+  /** Where focus was before this sheet opened, so closing puts it back. */
+  const openerRef = useRef<HTMLElement | null>(null);
+  /** The name the sheet announces itself by, when the caller did not pass one.
+   *  Read from the title it already draws rather than asking eighty call sites for
+   *  a string they already print (see the role below). */
+  const [autoLabel, setAutoLabel] = useState<string | undefined>(undefined);
   const scopeCovers = useContext(SheetScope);
   const covers = coversScreen ?? scopeCovers;
   const [shown, setShown] = useEnterTransition(cardRef);
@@ -224,6 +237,65 @@ export function Sheet({
     setShown(false);
     window.setTimeout(onClose, SHEET_MS);
   }, [onClose]);
+
+  /**
+   * **The modal contract, which the sheets in this client share** (review finding on
+   * myne-md/myne#183): a sheet is announced as a dialog, it hides the surface behind
+   * it from assistive tech, Tab cannot walk out of it, and Escape dismisses it. The
+   * two hand-rolled sheets in this tree (`AiHistorySheet`, `ListDrawer`) each
+   * carried their own copy of this; the SHARED sheet carried none, so the memory
+   * roster lost it the day it moved onto this component. It lives here now, which
+   * is one place instead of three.
+   *
+   * `aria-modal` is only claimed when the sheet is dismissible: a sheet with no
+   * `onClose` is a step that has to be finished, and telling a screen reader the
+   * rest of the page is unavailable while nothing can dismiss it is a trap.
+   */
+  /**
+   * **Focus the card on open, and give it back on close** (review finding on
+   * myne-md/myne#183). `aria-modal` says the surface behind this is unavailable,
+   * and the keydown trap only sees keys that originate INSIDE the card: without
+   * this, focus stayed on the control that opened the sheet, so Escape did nothing
+   * and Tab walked the page behind the scrim.
+   *
+   * It does NOT steal focus from a field the sheet autofocused itself (the
+   * password and rename fields do), because a card-level focus that outran a child's
+   * `autoFocus` would put the caret nowhere.
+   */
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    openerRef.current = document.activeElement as HTMLElement | null;
+    if (card !== null && !card.contains(document.activeElement)) {
+      card.focus({ preventScroll: true });
+    }
+    return () => {
+      const opener = openerRef.current;
+      if (opener !== null && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (label !== undefined) return;
+    const heading = cardRef.current?.querySelector<HTMLElement>(
+      "h1, h2, h3, [data-sheet-title]",
+    );
+    const text = heading?.textContent?.trim() ?? "";
+    setAutoLabel(text === "" ? undefined : text);
+  }, [label]);
+
+  const onCardKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      // A field's own Escape cancels the FIELD. Without this the sheet closed under
+      // it, which is how renaming a device and pressing Escape dismissed the whole
+      // Sync hub (`tests/flow-logic/sync/devices.flow.ts`).
+      if (isTypingTarget(event.target) || onClose === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+    cycleFocusWithin(cardRef.current, event);
+  }, [close, onClose]);
 
   const onGrabberDown = useCallback((e: ReactPointerEvent) => {
     if (!onClose) return;
@@ -248,6 +320,7 @@ export function Sheet({
   }, [onClose, close]);
 
   const body = typeof children === "function" ? children(close) : children;
+  const name = label ?? autoLabel;
 
   return (
     // `--z-modal`, not a bare 40. The bottom TabBar sits at
@@ -283,6 +356,14 @@ export function Sheet({
       <div
         ref={cardRef}
         data-testid="sheet.card"
+        // A dialog with no accessible name is worse than no dialog (WCAG 4.1.2),
+        // and an optional prop cannot promise a name: the role is claimed only when
+        // one exists, from the caller's `label` or from the title the sheet draws.
+        role={name === undefined ? undefined : "dialog"}
+        aria-modal={name !== undefined && onClose !== undefined ? true : undefined}
+        aria-label={name}
+        tabIndex={-1}
+        onKeyDown={onCardKeyDown}
         style={{
           position: "relative",
           // Phone: edge to edge (owner, 2026-11-27: "direkt sağ sol bottom ekran

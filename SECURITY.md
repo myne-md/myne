@@ -39,7 +39,7 @@ In scope for security reports:
 - **The documented service-worker update policy and the decision logic that implements it** (`web/src/sw/update-policy.ts`): its signing key, its rotation and revocation story, and any way to get code past the pin that policy defines. The worker that would enforce it **is not implemented yet** (`docs/threat-model.md` A15 / TB11), so a report here is against the design and the policy function, not against a pin running in anyone's browser
 - **The security-header and CSP configuration shipped in the self-host container**: a way to weaken or bypass the strict CSP, the zero-third-party-origin rule, or cross-origin isolation counts, whether via the container's own configuration surface or the runtime sync-origin knob
 - The published v0.1 cryptographic protocol (`docs/spec/protocol.md`) and account-number scheme (`docs/spec/account-number.md`), including formal modeling concerns or attack analyses
-- Reproducible-build chain and signing infrastructure (when Plan 1 §C-launch lands)
+- Reproducible-build chain and signing infrastructure (when the launch plan's §C-launch lands)
 - Any instance Myne itself runs. There is none offered: the client asks for a server address and names no server itself (`decisions/sync/0696`)
 
 Out of scope:

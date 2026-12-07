@@ -4510,7 +4510,7 @@ Items deliberately not addressed by this specification. Each entry names where i
 | Server-side authentication protocol (`serverPassword` is derived but not transmitted in v0.1) | sync; mechanism resolved as SCRAM-SHA-256-PLUS (§11.1 preamble; `decisions.md` 2026-06-20; MYND-420); wire surface in `server-protocol.md` §3.1 |
 | Sync wire format, conflict resolution, version vectors | sync; `sync-protocol.md` §8–§11 (fork-consistency vault head §1–§7) |
 | Cross-device synchronization of `vault.prefs` (carried alongside `vault.meta` + `notes/*.myn` as the v0.1 vault-artifact trio) | sync; `sync-protocol.md` §9 (taxonomy) + §10 (conflict merge) |
-| Multi-device coordination, device key management | ; the next major version adopts MLS; `protocol-next-roadmap.md` (TBD) |
+| Multi-device coordination, device key management | a later release; the next major version adopts MLS; `protocol-next-roadmap.md` (TBD) |
 | Inter-user note sharing, prekey bundles, per-recipient wrapping | a later release; `protocol-next-roadmap.md` (TBD) |
 | Real-time collaborative editing, CRDT integration | the next release (live-collab, `decisions/sync/0655`); supersedes the "a later release" row |
 | Post-quantum primitives (ML-KEM-768 hybrid wrap, ML-DSA signatures) | a later major version |
