@@ -807,18 +807,18 @@
         "reason": "Two panels, one store, and the store path is shared: client-core/memory-roster holds the roster read and the personality draft for both clients, extracted because a fix to 'an unreadable entry is named, not dropped' otherwise had to be made twice. The mobile file's own header declares the rest of the recut (its settings primitives are file-local to SettingsSheet, so the section owns its style consts) and the touch conventions differ where the data does not: destructive confirms stack with Cancel on the bottom edge, per-row delete is an inline two-tap arm, and the list is a sheet's content rather than a dialog's. What this window measures is the two components' state plumbing and row markup. Judged permanent as a twin; it stops matching the day the phone grows the desktop's primitives."
       },
       {
-        "id": "client-core/src/capabilities.ts + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + mobile/src/lib/nav-ribbon.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts + src/platform/history.ts + src/screens/vault-creation/reducer.ts",
+        "id": "client-core/src/capabilities.ts + editor/src/attachments/icons.ts + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + mobile/src/lib/nav-ribbon.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts + src/platform/history.ts + src/screens/vault-creation/reducer.ts",
         "lines": 42,
-        "copies": 14,
+        "copies": 15,
         "verdict": "justified",
-        "reason": "A normalised-skeleton false positive that keeps its baseline rather than licensing a copy: what the group matches is the SHAPE of a docblock plus a string table, which a capability list, an icon table, a provider list and a plugin's command roster all spell because it is the plainest way to write one. The members belong to different seams and none may import another (the cross-client vocabulary is compiled into each client, not shared), so consolidating the skeleton would mean inventing a helper that hides each list behind an import. Membership drifts by a file whenever one of those tables gains an entry; these two entries track today's sets."
+        "reason": "A normalised-skeleton false positive that keeps its baseline rather than licensing a copy: what the group matches is the SHAPE of a docblock plus a string table, which a capability list, an icon table, a provider list and a plugin's command roster all spell because it is the plainest way to write one. The members belong to different seams and none may import another (the cross-client vocabulary is compiled into each client, not shared), so consolidating the skeleton would mean inventing a helper that hides each list behind an import. Membership drifts by a file whenever one of those tables gains an entry; these two entries track today's sets. The attachment menu glyphs (owner report, 2026-12-07) added one more member to the same family: the menu needed icons of its own, and the table they went into is the attachments family already in this group, not a new one."
       },
       {
-        "id": "client-core/src/capabilities.ts + core/src/plugins/agent/edit.rs + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/IdentityFlow.tsx + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + mobile/src/lib/nav-ribbon.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts",
+        "id": "client-core/src/capabilities.ts + core/src/plugins/agent/edit.rs + editor/src/attachments/icons.ts + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/IdentityFlow.tsx + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + mobile/src/lib/nav-ribbon.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts",
         "lines": 42,
-        "copies": 14,
+        "copies": 15,
         "verdict": "justified",
-        "reason": "A normalised-skeleton false positive that keeps its baseline rather than licensing a copy: what the group matches is the SHAPE of a docblock plus a string table, which a capability list, an icon table, a provider list and a plugin's command roster all spell because it is the plainest way to write one. The members belong to different seams and none may import another (the cross-client vocabulary is compiled into each client, not shared), so consolidating the skeleton would mean inventing a helper that hides each list behind an import. Membership drifts by a file whenever one of those tables gains an entry; these two entries track today's sets."
+        "reason": "A normalised-skeleton false positive that keeps its baseline rather than licensing a copy: what the group matches is the SHAPE of a docblock plus a string table, which a capability list, an icon table, a provider list and a plugin's command roster all spell because it is the plainest way to write one. The members belong to different seams and none may import another (the cross-client vocabulary is compiled into each client, not shared), so consolidating the skeleton would mean inventing a helper that hides each list behind an import. Membership drifts by a file whenever one of those tables gains an entry; these two entries track today's sets. The attachment menu glyphs (owner report, 2026-12-07) added one more member to the same family: the menu needed icons of its own, and the table they went into is the attachments family already in this group, not a new one."
       },
       {
         "id": "protocol/src/aead_tests.rs #9",
@@ -954,13 +954,9 @@
       "dialect/src/diff.ts",
       "dialect/src/surgery.ts",
       "editor/src/CMEditor.tsx + src/components/SettingsModal.tsx",
-      "editor/src/attachments/icons.ts + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts",
       "editor/src/attachments/meetingBar.ts + editor/src/attachments/recordingBar.ts #1",
       "editor/src/attachments/meetingBar.ts + editor/src/attachments/recordingBar.ts #2",
       "editor/src/attachments/renamePrompt.ts + src/lib/promptForText.ts",
-      "editor/src/attachments/widgets.ts #1",
-      "editor/src/attachments/widgets.ts #2",
-      "editor/src/attachments/widgets.ts #3",
       "editor/src/decorations/autolink.ts + editor/src/decorations/colored-highlight.ts",
       "editor/src/decorations/autolink.ts + editor/src/decorations/emphasis.ts + editor/src/decorations/inline-code.ts + editor/src/decorations/inline-typography.ts + editor/src/decorations/link.ts + editor/src/decorations/reference-link.ts",
       "editor/src/decorations/colored-highlight.ts + editor/src/decorations/emphasis.ts + editor/src/decorations/inline-code.ts + editor/src/decorations/inline-typography.ts + editor/src/decorations/link.ts",

@@ -125,10 +125,17 @@ export type NoteRowProps = {
    *  NoteList. Renders a subtle index badge after the title. Distinct from
    *  `record.folderIndex`, which can't tell a conflict loser from the winner. */
   isIndexNote?: boolean;
-  /** Whether the note-task marker is shown (MYND-613, `show_task_marker`).
+  /** Whether this note-task marker is shown (MYND-613, `show_task_marker`).
    *  Threaded from NoteList rather than read per row — the list already holds a
    *  `usePrefs` instance and a hook per row would be wasteful. */
   showTaskMarker?: boolean;
+  /** The TREE owns hover for this row (owner report, 2026-12-07). When it holds
+   *  a verdict, the row obeys it instead of its own pointer state: true paints
+   *  the hover fill, false clears it even if a `mouseleave` never arrived. The
+   *  list computes it from one delegated pointerover on the tree, so the fill
+   *  cannot outlive the pointer or land on a row the pointer is not over.
+   *  Undefined (the Favorites section, stories) keeps the local behaviour. */
+  hovered?: boolean;
   /** Whether this note CLAIMED `folder_index: true` but lost the deterministic
    *  tiebreak (its id is in `FolderNode.indexConflictIds`, MYND-370). Surfaces a
    *  muted "folder already has an index" indicator so the user can resolve it. */
@@ -417,11 +424,14 @@ export function NoteRow(props: NoteRowProps) {
   } = props;
 
   const [hovering, setHovering] = useState(false);
+  // The tree's verdict when it has one (owner report, 2026-12-07).
+  const { hovered } = props;
+  const hoverPaint = hovered ?? hovering;
   const { pressed, handlers } = usePressSurface();
   // Star shows when favorited (filled badge) or, when the toggle is wired,
   // on hover (hollow outline = "add to favorites"). Hidden during rename.
   const showStar =
-    !renaming && (favorited || (onToggleFavorite !== undefined && hovering));
+    !renaming && (favorited || (onToggleFavorite !== undefined && hoverPaint));
   // 30s shared tick — re-renders relative-time strings.
   useTick();
 
@@ -530,7 +540,7 @@ export function NoteRow(props: NoteRowProps) {
       ? { backgroundColor: NEUTRAL_PRESS_BG }
       : highlighted
         ? rowSelectedStyle
-        : hovering
+        : hoverPaint
           ? rowHoverStyle
           : {}),
     ...colorWash,
@@ -600,7 +610,7 @@ export function NoteRow(props: NoteRowProps) {
           />
         ) : (
           <TitleLine
-            revealed={hovering}
+            revealed={hoverPaint}
             record={record}
             isIndexNote={isIndexNote}
             indexConflict={indexConflict}

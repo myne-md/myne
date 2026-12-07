@@ -459,3 +459,45 @@ describe("NoteRow — unsynced-edit marker", () => {
     expect(mark.getAttribute("title")).toBeTruthy();
   });
 });
+
+describe("NoteRow — the tree's hover verdict outranks the row's own pointer state", () => {
+  // Owner report, 2026-12-07: with the pointer on the folder header above a
+  // note, the note kept its hover fill, and a right-click then opened the note's
+  // menu while the folder was what the user was pointing at. The tree now hands
+  // every row its hover verdict, and a row obeys it.
+  const row = (): HTMLElement => screen.getByTestId("notes.row");
+
+  it("paints the hover fill when the tree says the pointer is on this row", () => {
+    renderRow({ hovered: true });
+    expect(row().style.backgroundColor).toBe("var(--paper-3)");
+  });
+
+  it("clears the fill when the tree says it is NOT, even with a stale mouseenter", () => {
+    const { rerender } = renderRow({ hovered: true });
+    fireEvent.mouseEnter(row());
+    rerender(<NoteRow {...baseProps({ hovered: false })} />);
+    expect(row().style.backgroundColor).toBe("");
+  });
+
+  it("keeps the local behaviour when the tree has no verdict", () => {
+    renderRow();
+    fireEvent.mouseEnter(row());
+    expect(row().style.backgroundColor).toBe("var(--paper-3)");
+    fireEvent.mouseLeave(row());
+    expect(row().style.backgroundColor).toBe("");
+  });
+
+  function baseProps(over: Partial<NoteRowProps> = {}): NoteRowProps {
+    return {
+      record: rec(),
+      selected: false,
+      renaming: false,
+      onSelect: vi.fn(),
+      onStartRename: vi.fn(),
+      onContextMenu: vi.fn(),
+      onCommitRename: vi.fn(),
+      onCancelRename: vi.fn(),
+      ...over,
+    };
+  }
+});

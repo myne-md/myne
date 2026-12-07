@@ -46,7 +46,7 @@ import {
   renameFileCard,
   revealFileCard,
 } from "./fileCardActions";
-import { buildOverflowMenu, type OverflowAction, type OverflowRow } from "./actionMenu";
+import { buildOverflowMenu, type OverflowRow } from "./actionMenu";
 import {
   type DroppedEmbedSegment,
   type EmbedLayout,
@@ -587,6 +587,7 @@ function buildEmbedOverflowMenu(
             {
               label: i18n.t("common.export"),
               testid: `${testidPrefix}.export`,
+              icon: "download" as const,
               run: () => void exportAttachment(id, filename),
             },
           ]
@@ -594,19 +595,18 @@ function buildEmbedOverflowMenu(
       {
         label: i18n.t("common.rename"),
         testid: `${testidPrefix}.rename`,
+        icon: "pencil" as const,
         run: () => void renameFileCard(view, id, filename),
-      },
-      {
-        label: i18n.t("common.remove"),
-        testid: `${testidPrefix}.remove`,
-        run: () => removeFileCard(view, host, id),
       },
       {
         label: i18n.t("editor.attachment.widget.menu.reveal"),
         testid: `${testidPrefix}.reveal`,
+        icon: "folder-open" as const,
         run: () => revealFileCard(view, id),
       },
-      { separator: true },
+      // The size group, named (owner report, 2026-12-07). A bare rule above four
+      // words left the reader to work out that these four were one choice.
+      { groupLabel: i18n.t("editor.attachment.widget.menu.sizeGroup") },
       ...SIZE_PRESETS.map((preset) => ({
         label: i18n.t(preset.labelKey),
         testid: `${testidPrefix}.size-${preset.name}`,
@@ -624,17 +624,17 @@ function buildEmbedOverflowMenu(
         testid: `${testidPrefix}.size-custom`,
         run: () => void promptCustomSize(view, host, id, current),
       },
-      { separator: true },
+      { groupLabel: i18n.t("editor.attachment.widget.menu.alignGroup") },
       ...EMBED_ALIGNMENTS.map((align) => ({
         label: i18n.t(`editor.attachment.widget.menu.align.${align}`),
         testid: `${testidPrefix}.align-${align}`,
         checked: current.align === align,
         run: () => updateEmbedLayout(view, host, id, toggleAlign(align)),
       })),
-      { separator: true },
       {
         label: i18n.t("editor.attachment.widget.menu.editAlt"),
         testid: `${testidPrefix}.edit-alt`,
+        icon: "type" as const,
         run: () => void promptAltText(view, host, id, current),
       },
       // The verbatim source text §3.9.3 requires. Disabled-not-hidden: it is a
@@ -652,6 +652,17 @@ function buildEmbedOverflowMenu(
             } as OverflowRow,
           ]
         : []),
+      // LAST, alone in its own group, and red (owner report, 2026-12-07). It sat
+      // between `Rename` and `Reveal in library`: the one destructive row in the
+      // menu, one stray click from the row a user aims at.
+      { separator: true },
+      {
+        label: i18n.t("common.remove"),
+        testid: `${testidPrefix}.remove`,
+        icon: "trash-2" as const,
+        danger: true,
+        run: () => removeFileCard(view, host, id),
+      },
     ];
   };
 
@@ -905,6 +916,70 @@ export class UrlImageChipWidget extends WidgetType {
   }
 }
 
+/**
+ * The rows every resolved-attachment widget's menu shares.
+ *
+ * One builder rather than four orderings (owner report, 2026-12-07). The four
+ * widgets had drifted into three different orders of the same four actions, and
+ * every one of them put the DESTRUCTIVE row in the middle of the list: `Remove`
+ * was the row above `Reveal in library`, so a user aiming at Reveal and missing
+ * by one deleted their embed. The order is now stated once - the verbs first,
+ * then any widget-specific row, then `Remove` last and red behind a rule.
+ *
+ * `extra` is a thunk because the audio player's Transcribe row is resolved from
+ * live editor state (the transcription facet) at menu-open time, not at widget
+ * build time.
+ */
+function attachmentActionRows(opts: {
+  testidPrefix: string;
+  /** Absent, not disabled: a platform with no export destination (the web
+   *  client - no API grants a page a write path) omits the row entirely rather
+   *  than offering one that cannot work. */
+  exportable: boolean;
+  onExport: () => void;
+  onRename: () => void;
+  onReveal: () => void;
+  onRemove: () => void;
+  extra?: () => OverflowRow | null;
+}): OverflowRow[] {
+  const rows: OverflowRow[] = [];
+  if (opts.exportable) {
+    rows.push({
+      label: i18n.t("common.export"),
+      testid: `${opts.testidPrefix}.export`,
+      icon: "download",
+      run: opts.onExport,
+    });
+  }
+  rows.push(
+    {
+      label: i18n.t("common.rename"),
+      testid: `${opts.testidPrefix}.rename`,
+      icon: "pencil",
+      run: opts.onRename,
+    },
+    {
+      label: i18n.t("editor.attachment.widget.menu.reveal"),
+      testid: `${opts.testidPrefix}.reveal`,
+      icon: "folder-open",
+      run: opts.onReveal,
+    },
+  );
+  const extra = opts.extra?.();
+  if (extra !== undefined && extra !== null) rows.push(extra);
+  rows.push(
+    { separator: true },
+    {
+      label: i18n.t("common.remove"),
+      testid: `${opts.testidPrefix}.remove`,
+      icon: "trash-2",
+      danger: true,
+      run: opts.onRemove,
+    },
+  );
+  return rows;
+}
+
 // --- resolved generic file (export-only file-card, MYND-173) ---------------
 
 /**
@@ -973,23 +1048,14 @@ export class AttachmentFileCardWidget extends LineHeightWidget {
     card.appendChild(text);
 
     const menu = buildOverflowMenu(
-      [
-        // Absent, not disabled: a platform with no export destination
-        // (the web client — no API grants a page a write path) omits the
-        // item entirely rather than offering one that cannot work.
-        ...(canExportAttachment()
-          ? [
-              {
-                label: i18n.t("common.export"),
-                testid: "attachment-card.export",
-                run: () => void exportAttachment(this.id, this.filename),
-              },
-            ]
-          : []),
-        { label: i18n.t("common.rename"), testid: "attachment-card.rename", run: () => void renameFileCard(view, this.id, this.filename) },
-        { label: i18n.t("common.remove"), testid: "attachment-card.remove", run: () => removeFileCard(view, card, this.id) },
-        { label: i18n.t("editor.attachment.widget.menu.reveal"), testid: "attachment-card.reveal", run: () => revealFileCard(view, this.id) },
-      ],
+      attachmentActionRows({
+        testidPrefix: "attachment-card",
+        exportable: canExportAttachment(),
+        onExport: () => void exportAttachment(this.id, this.filename),
+        onRename: () => void renameFileCard(view, this.id, this.filename),
+        onReveal: () => revealFileCard(view, this.id),
+        onRemove: () => removeFileCard(view, card, this.id),
+      }),
       { buttonTestId: "attachment-card.menu-button", menuTestId: "attachment-card.menu" },
     );
     this.menuTeardown = menu.teardown;
@@ -1123,24 +1189,7 @@ export class AttachmentAudioWidget extends LineHeightWidget {
     // flip, MYND-592), so a list frozen at `toDOM` time would keep offering
     // Transcribe after the user turned transcription off. Reading the facet here
     // means each open reflects the live state (tr2).
-    const buildActions = (): OverflowAction[] => {
-      const actions: OverflowAction[] = [
-        // Absent, not disabled: a platform with no export destination
-        // (the web client — no API grants a page a write path) omits the
-        // item entirely rather than offering one that cannot work.
-        ...(canExportAttachment()
-          ? [
-              {
-                label: i18n.t("common.export"),
-                testid: "attachment-audio.export",
-                run: () => void exportAttachment(this.id, this.filename),
-              },
-            ]
-          : []),
-        { label: i18n.t("common.rename"), testid: "attachment-audio.rename", run: () => void renameFileCard(view, this.id, this.filename) },
-        { label: i18n.t("common.remove"), testid: "attachment-audio.remove", run: () => removeFileCard(view, root, this.id) },
-        { label: i18n.t("editor.attachment.widget.menu.reveal"), testid: "attachment-audio.reveal", run: () => revealFileCard(view, this.id) },
-      ];
+    const buildActions = (): OverflowRow[] => {
       // "Transcribe" (SYNC-V7) — only when the host backs speech-to-text (desktop;
       // mobile leaves the slot unset → row omitted) AND transcription is enabled.
       // When it is off the row is HIDDEN, not shown-disabled (MYND-270 product
@@ -1154,14 +1203,26 @@ export class AttachmentAudioWidget extends LineHeightWidget {
       // is for the embedding store, and a folder excluded from ambient AI
       // *reading* says nothing about whether the user may transcribe a file they
       // explicitly picked.
-      if (getHost().transcribe !== undefined && view.state.facet(transcriptionEnabledFacet)) {
-        actions.push({
-          label: i18n.t("editor.attachment.widget.menu.transcribe"),
-          testid: "attachment-audio.transcribe",
-          run: () => transcript.start(),
-        });
-      }
-      return actions;
+      const transcribable =
+        getHost().transcribe !== undefined &&
+        view.state.facet(transcriptionEnabledFacet);
+      return attachmentActionRows({
+        testidPrefix: "attachment-audio",
+        exportable: canExportAttachment(),
+        onExport: () => void exportAttachment(this.id, this.filename),
+        onRename: () => void renameFileCard(view, this.id, this.filename),
+        onReveal: () => revealFileCard(view, this.id),
+        onRemove: () => removeFileCard(view, root, this.id),
+        // Transcribe sits with the verbs, above the destructive rule.
+        extra: () =>
+          transcribable
+            ? {
+                label: i18n.t("editor.attachment.widget.menu.transcribe"),
+                testid: "attachment-audio.transcribe",
+                run: () => transcript.start(),
+              }
+            : null,
+      });
     };
 
     const menu = buildOverflowMenu(buildActions, {
@@ -1431,22 +1492,14 @@ export class AttachmentVideoWidget extends LineHeightWidget {
     frame.appendChild(video);
 
     const menu = buildOverflowMenu(
-      [
-        // Absent, not disabled: a platform with no export destination (the web
-        // client) omits the item rather than offering one that cannot work.
-        ...(canExportAttachment()
-          ? [
-              {
-                label: i18n.t("common.export"),
-                testid: "attachment-video.export",
-                run: () => void exportAttachment(this.id, this.filename),
-              },
-            ]
-          : []),
-        { label: i18n.t("common.rename"), testid: "attachment-video.rename", run: () => void renameFileCard(view, this.id, this.filename) },
-        { label: i18n.t("common.remove"), testid: "attachment-video.remove", run: () => removeFileCard(view, frame, this.id) },
-        { label: i18n.t("editor.attachment.widget.menu.reveal"), testid: "attachment-video.reveal", run: () => revealFileCard(view, this.id) },
-      ],
+      attachmentActionRows({
+        testidPrefix: "attachment-video",
+        exportable: canExportAttachment(),
+        onExport: () => void exportAttachment(this.id, this.filename),
+        onRename: () => void renameFileCard(view, this.id, this.filename),
+        onReveal: () => revealFileCard(view, this.id),
+        onRemove: () => removeFileCard(view, frame, this.id),
+      }),
       { buttonTestId: "attachment-video.menu-button", menuTestId: "attachment-video.menu" },
     );
     frame.appendChild(menu.wrap);
@@ -1767,23 +1820,14 @@ export class AttachmentTextPreviewWidget extends LineHeightWidget {
     header.appendChild(text);
 
     const menu = buildOverflowMenu(
-      [
-        // Absent, not disabled: a platform with no export destination
-        // (the web client — no API grants a page a write path) omits the
-        // item entirely rather than offering one that cannot work.
-        ...(canExportAttachment()
-          ? [
-              {
-                label: i18n.t("common.export"),
-                testid: "attachment-text-preview.export",
-                run: () => void exportAttachment(this.id, this.filename),
-              },
-            ]
-          : []),
-        { label: i18n.t("common.rename"), testid: "attachment-text-preview.rename", run: () => void renameFileCard(view, this.id, this.filename) },
-        { label: i18n.t("common.remove"), testid: "attachment-text-preview.remove", run: () => removeFileCard(view, card, this.id) },
-        { label: i18n.t("editor.attachment.widget.menu.reveal"), testid: "attachment-text-preview.reveal", run: () => revealFileCard(view, this.id) },
-      ],
+      attachmentActionRows({
+        testidPrefix: "attachment-text-preview",
+        exportable: canExportAttachment(),
+        onExport: () => void exportAttachment(this.id, this.filename),
+        onRename: () => void renameFileCard(view, this.id, this.filename),
+        onReveal: () => revealFileCard(view, this.id),
+        onRemove: () => removeFileCard(view, card, this.id),
+      }),
       { buttonTestId: "attachment-text-preview.menu-button", menuTestId: "attachment-text-preview.menu" },
     );
     this.menuTeardown = menu.teardown;

@@ -276,16 +276,20 @@ describe("Frontmatter Properties selection guard (MYND-608 / #209)", () => {
     );
   });
 
-  it("FM5: Backspace at the top of the body removes the frontmatter as a unit, never a partial char", () => {
+  it("FM5: Backspace at the top of the body leaves the frontmatter alone", () => {
+    // This used to assert the opposite: the press removed the block "as a unit,
+    // never a partial char", which was the right guarantee while it was a
+    // deletion at all. The owner then reported that the frontmatter could be
+    // deleted wholesale and the note came back untitled (2026-12-07), so the
+    // block is now structure the editor keeps: the press reaches for it, and
+    // `frontmatterSurvivalGuard` puts it back, leaving the note as it was.
     mounted = mountFm(FM_DOC, FM_DOC.length);
     const { to } = fmAtomicRange(mounted.view);
     mounted.view.dispatch({ selection: { anchor: to } });
     deleteCharBackward(mounted.view);
     const after = mounted.view.state.doc.toString();
-    // The frontmatter is gone as a unit — not partially mangled into invalid YAML.
-    expect(after).not.toContain("folder:");
-    expect(after).not.toContain("updated:");
-    expect(after.startsWith("---")).toBe(false);
+    expect(after).toBe(FM_DOC);
+    expect(after).toContain("folder:");
     expect(after).toContain("body text");
   });
 
