@@ -43,6 +43,54 @@ describe("extractMatchSnippet", () => {
     expect(extractMatchSnippet("swimming", "swam", 20)).toBeNull(); // stem-only, no literal
   });
 
+  // ── the diacritic-folded fallback (myne-md/myne#84) ─────────────────────
+
+  it("locates the accented word a folded fallback hit matched", () => {
+    // The engine answered a query of `sirket` through its folded pass, so the
+    // body spells the word with a cedilla and no literal occurrence exists. The
+    // row must still show WHAT matched rather than only a badge.
+    const body = "Yıllık notlar: şirketin geliri arttı.";
+    const snip = extractMatchSnippet(body, "sirket", 12);
+    expect(snip).not.toBeNull();
+    // Highlighted as the body spells it, not as the query was typed.
+    expect(snip!.match).toBe("şirketin");
+    expect(snip!.before).toContain("notlar");
+    expect(snip!.after).toContain("geliri");
+  });
+
+  it("does not widen: a literal occurrence is preferred over a folded one", () => {
+    // Both spellings in the body. The exact pass found `sirket` literally and the
+    // snippet must highlight that occurrence, not the accented one.
+    const body = "sirket once, sonra şirketin ikinci satırı";
+    expect(extractMatchSnippet(body, "sirket")!.match).toBe("sirket");
+  });
+
+  it("folds İ and ı like the engine, where toLowerCase alone would miss", () => {
+    // `İSTANBUL`.toLowerCase() is `i̇stanbul` (i + combining dot), so the literal
+    // pass cannot find `istanbul` — this is the case a `toLowerCase`-only
+    // snippet got wrong.
+    const snip = extractMatchSnippet("Toplantı: İSTANBUL ofisi", "istanbul", 8)!;
+    expect(snip.match).toBe("İSTANBUL");
+    expect(extractMatchSnippet("ıspanak tarifi", "ispanak", 8)!.match).toBe("ıspanak");
+  });
+
+  it("locates a decomposed (NFD) word", () => {
+    const body = "rapor: s\u0327irket"; // s + combining cedilla
+    expect(extractMatchSnippet(body, "sirket")!.match).toBe("s\u0327irket");
+  });
+
+  it("finds the word for a multi-term query's LAST term", () => {
+    // The engine ANDs every term; the snippet points at whichever matched word
+    // comes first, so a query whose first term is absent from the body still
+    // has something to show.
+    const body = "şirket yıllık raporu";
+    expect(extractMatchSnippet(body, "rapor sirket")!.match).toBe("şirket");
+  });
+
+  it("returns null when neither the literal nor a folded word matches", () => {
+    expect(extractMatchSnippet("şirketin raporu", "zebra", 10)).toBeNull();
+  });
+
   it("returns null for an empty query", () => {
     expect(extractMatchSnippet("some text", "   ", 20)).toBeNull();
   });

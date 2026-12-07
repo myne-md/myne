@@ -12,13 +12,17 @@
 import { invoke } from "../platform/core";
 import type { NoteSearchResult } from "../types/note-search-result";
 import { parseEmbedAlias } from "@myne/dialect/embedLayout";
+import { earliestFoldedWord, foldDiacritics } from "@myne/client-core/search-fold";
 
 /**
  * Full-text search the live in-RAM index. Resolves to an empty list when the
  * vault is locked or the query is empty.
  */
-export async function searchNotes(query: string): Promise<NoteSearchResult[]> {
-  return await invoke<NoteSearchResult[]>("plugin:notes|note_search", { query });
+export async function searchNotes(
+  query: string,
+  pass?: "exact" | "folded",
+): Promise<NoteSearchResult[]> {
+  return await invoke<NoteSearchResult[]>("plugin:notes|note_search", { query, pass: pass ?? null });
 }
 
 /**
@@ -42,11 +46,12 @@ export function shouldApplyNoteSearchResult(
   return resultSeq === latestSeq;
 }
 
-/** A one-line match-context snippet: the text just before / after the literal
- *  query occurrence, plus the matched span itself (so the UI can highlight it).
- *  Answers "what did this note match?" — e.g. a hit inside an image markdown
- *  reference reads as "…link: ![Clickable image](funny-reaction-gif…" instead
- *  of a bare "matched in body". */
+/** A one-line match-context snippet: the text just before / after the matched
+ *  span, plus that span (so the UI can highlight it). Answers "what did this note
+ *  match?" — e.g. a hit inside an image markdown reference reads as "…link:
+ *  ![Clickable image](funny-reaction-gif…" instead of a bare "matched in body".
+ *  The span is the query as typed when it occurs literally, and the body's own
+ *  word when only the folded fallback could locate it. */
 export type MatchSnippet = { before: string; match: string; after: string };
 
 /** Strip wikilink/embed punctuation + internal ids for a READABLE snippet.
@@ -73,11 +78,14 @@ function cleanSnippetText(s: string): string {
 /**
  * Build a {@link MatchSnippet} around the FIRST case-insensitive literal
  * occurrence of `query` in `body`, with up to `radius` context chars each side
- * (whitespace collapsed to one line, ellipses at truncation). Returns `null`
- * when the query does not occur literally (a stem-only hit) — the caller then
- * keeps the plain "matched in body" marker. Display-only: uses `toLowerCase`
- * (not the engine's Turkish casefold), so a Turkish-cased match may not be
- * located; that is an acceptable degrade to the existing badge.
+ * (whitespace collapsed to one line, ellipses at truncation).
+ *
+ * When nothing occurs literally the engine may still have matched through its
+ * diacritic-folded fallback (myne-md/myne#84), where the body spells the word
+ * differently — `sirket` reaching `şirket`. That pass looks for the earliest WORD
+ * whose folded form starts with a folded query term and highlights it as the body
+ * spells it, so a fallback hit shows its match instead of only a badge. `null`
+ * means neither pass located anything, which leaves the plain badge.
  */
 export function extractMatchSnippet(
   body: string,
@@ -87,14 +95,31 @@ export function extractMatchSnippet(
   const q = query.trim();
   if (q === "") return null;
   const text = cleanSnippetText(body);
-  const idx = text.toLowerCase().indexOf(q.toLowerCase());
-  if (idx < 0) return null;
-  const start = Math.max(0, idx - radius);
-  const end = Math.min(text.length, idx + q.length + radius);
+
+  const literal = text.toLowerCase().indexOf(q.toLowerCase());
+  if (literal >= 0) return windowAt(text, literal, literal + q.length, radius);
+
+  const folded = earliestFoldedWord(
+    text,
+    q.split(/\s+/).filter(Boolean).map(foldDiacritics),
+  );
+  if (folded === null) return null;
+  return windowAt(text, folded.start, folded.end, radius);
+}
+
+/** The snippet window around `[start, end)`: `radius` of context each side. */
+function windowAt(
+  text: string,
+  start: number,
+  end: number,
+  radius: number,
+): MatchSnippet {
+  const from = Math.max(0, start - radius);
+  const to = Math.min(text.length, end + radius);
   const clean = (s: string): string => s.replace(/\s+/g, " ");
   return {
-    before: (start > 0 ? "…" : "") + clean(text.slice(start, idx)),
-    match: text.slice(idx, idx + q.length),
-    after: clean(text.slice(idx + q.length, end)) + (end < text.length ? "…" : ""),
+    before: (from > 0 ? "…" : "") + clean(text.slice(from, start)),
+    match: text.slice(start, end),
+    after: clean(text.slice(end, to)) + (to < text.length ? "…" : ""),
   };
 }
