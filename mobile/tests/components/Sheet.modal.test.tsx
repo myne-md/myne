@@ -43,6 +43,59 @@ describe("the shared sheet's modal contract", () => {
     expect(card.getAttribute("aria-label")).toBe("Memory");
   });
 
+  it("takes the name from the title it already draws", () => {
+    // Eighty call sites print their title in a `SheetHeader` and pass no label, and
+    // an unnamed `role="dialog"` is worse than none (WCAG 4.1.2). The sheet reads the
+    // heading it renders rather than asking every caller for a string it already has.
+    render(
+      <Sheet onClose={vi.fn()} padded>
+        <h2>Rename device</h2>
+        <button type="button">ok</button>
+      </Sheet>,
+    );
+    expect(screen.getByTestId("sheet.card").getAttribute("aria-label")).toBe("Rename device");
+    expect(screen.getByTestId("sheet.card").getAttribute("role")).toBe("dialog");
+  });
+
+  it("stays unnamed rather than inventing one when it has no title", () => {
+    render(
+      <Sheet onClose={vi.fn()} padded>
+        <p>Bare content.</p>
+      </Sheet>,
+    );
+    const card = screen.getByTestId("sheet.card");
+    expect(card.getAttribute("role")).toBeNull();
+    expect(card.getAttribute("aria-label")).toBeNull();
+  });
+
+  it("takes focus on open and gives it back on close", () => {
+    // Without this the keydown trap never sees Escape or Tab: focus stays on the
+    // control that opened the sheet, behind the scrim the sheet says is unavailable.
+    const opener = document.createElement("button");
+    document.body.appendChild(opener);
+    opener.focus();
+    const view = render(
+      <Sheet onClose={vi.fn()} padded label="Memory">
+        <button type="button" data-testid="sheet-first">
+          first
+        </button>
+      </Sheet>,
+    );
+    expect(document.activeElement).toBe(screen.getByTestId("sheet.card"));
+    view.unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it("does not steal focus from a field the sheet autofocused", () => {
+    render(
+      <Sheet onClose={vi.fn()} padded label="Rename">
+        <input data-testid="sheet-field" autoFocus />
+      </Sheet>,
+    );
+    expect(document.activeElement).toBe(screen.getByTestId("sheet-field"));
+  });
+
   it("does not claim modality for a step that cannot be dismissed", () => {
     // A sheet with no `onClose` is a step the user has to finish. Telling a screen
     // reader that the rest of the page is unavailable while nothing can dismiss it

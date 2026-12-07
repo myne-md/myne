@@ -229,10 +229,25 @@ export function beginHoldCreateGesture(
   let timer: number | null = null;
   let draft: { from: number; to: number } | null = null;
 
+  /**
+   * **Hold the axis still once the draft is armed.** The axis is a `pan-y`
+   * scroller, so without this the browser takes the finger's first vertical move
+   * for a scroll, sends `pointercancel`, and the resize the gesture advertises
+   * never happens on a phone (review finding on myne-md/myne#183). A non-passive
+   * `touchmove` that preventDefaults before the finger has travelled anywhere is
+   * what keeps the pan from starting: nothing has been committed while the hold was
+   * being timed, so the first move is still cancelable.
+   */
+  const onTouchMove = (event: TouchEvent) => {
+    if (draft === null) return;
+    if (event.cancelable) event.preventDefault();
+  };
+
   const stopListening = () => {
     host.removeEventListener("pointermove", onPointerMove);
     host.removeEventListener("pointerup", onPointerUp);
     host.removeEventListener("pointercancel", onPointerCancel);
+    host.document.removeEventListener("touchmove", onTouchMove);
     if (timer !== null) {
       host.clearTimeout(timer);
       timer = null;
@@ -297,6 +312,9 @@ export function beginHoldCreateGesture(
   host.addEventListener("pointermove", onPointerMove);
   host.addEventListener("pointerup", onPointerUp);
   host.addEventListener("pointercancel", onPointerCancel);
+  // Non-passive from the start: a listener added later cannot be made passive, and
+  // this one only acts once a draft exists.
+  host.document.addEventListener("touchmove", onTouchMove, { passive: false });
 }
 
 /** Drag one end of a block: that instant moves, the other one stays. */
