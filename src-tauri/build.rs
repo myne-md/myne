@@ -709,7 +709,7 @@ fn main() {
         )
         .plugin(
             "sync",
-            // MYND-424 (Phase 2 client sync engine, SYNC-15). Task 3 ships
+            // MYND-424 (client sync engine, SYNC-15). Task 3 ships
             // the device-local endpoint-config pair (SYNC-14):
             // `sync_get_endpoint` + `sync_set_endpoint`. Later tasks (and
             // MYND-425/426/427) add data-plane commands to this same plugin,

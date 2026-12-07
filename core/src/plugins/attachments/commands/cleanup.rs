@@ -505,7 +505,7 @@ pub async fn attachment_clean_unused_with_dir(
     // an id re-referenced since the list was shown is in `referenced` and
     // gets skipped below. (Residual: a note save landing in the sub-ms
     // window between this scan and the catalog write below is not covered —
-    // there is no vault-wide write lock in v0.1; Phase 2 sync revisit.)
+    // there is no vault-wide write lock in v0.1; sync revisit.)
     let notes_dir = vault_dir.join("notes");
     let mut referenced = crate::plugins::attachments::ref_scan::collect_referenced_attachment_ids(
         io,
@@ -736,7 +736,7 @@ pub(crate) async fn reclaim_stray_blobs(
 /// any failure is logged with a bounded reason and never blocks unlock. Holds
 /// the catalog write mutex across the read+scan so it cannot race a
 /// concurrent import/delete catalog RMW (none can occur at unlock time in
-/// Phase 1's single window, but the guard keeps the invariant explicit).
+/// v1.0's single window, but the guard keeps the invariant explicit).
 pub async fn reclaim_stray_attachment_blobs(
     host: &dyn HostCtx,
     io: &dyn VaultIo,
@@ -752,7 +752,7 @@ pub async fn reclaim_stray_attachment_blobs(
         return;
     };
     let Some(shared) = state.peek_unlocked_shared_singleton_key().await else {
-        // A concurrent lock raced (Phase 2 only) — skip.
+        // A concurrent lock raced (multi-window only) — skip.
         tracing::warn!(event = "stray_scan_skipped", reason = "slot_not_unlocked");
         return;
     };

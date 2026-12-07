@@ -1,4 +1,4 @@
-// Shared link-reference definition collector for the Phase 1 editor.
+// Shared link-reference definition collector for the desktop editor.
 //
 // PRD `editor-mvp-ref-and-block-rendering` (MYND-148, and the deferred MYND-149
 // / MYND-164 image rider). CommonMark resolves reference LINKS (`[text][ref]`)

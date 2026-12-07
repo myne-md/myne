@@ -1,4 +1,4 @@
-# `web/` — the Phase 3 desktop-browser client
+# `web/` — the desktop-browser client
 
 This is a **build target**, not a second UI. It compiles the same `../src/`
 React tree the desktop client compiles; the only substitution is the platform

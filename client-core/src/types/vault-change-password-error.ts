@@ -1,4 +1,4 @@
-// TODO(Phase-1-end): Replace this hand-written file with a `ts-rs`
+// TODO(pre-release): Replace this hand-written file with a `ts-rs`
 // auto-generated artifact + a CI drift check. The Rust types live in:
 //   - core/src/io_failure_kind.rs                          (IoFailureKind)
 //   - core/src/plugins/vault_change_password/error.rs       (VaultChangePasswordError)
@@ -43,7 +43,7 @@ export type VaultChangePasswordError =
    * the re-auth step. **By design this single tag does NOT
    * distinguish** "wrong current password" from "tampered password
    * section of vault.meta", see `protocol.md` §7.3 +
-   * `decisions.md` 2026-05-02 "Phase 1 unlock error discipline".
+   * `decisions.md` 2026-05-02 "the 2026-05-02 unlock error discipline".
    *
    * The variant name is shared with `VaultUnlockError::InvalidCredentialOrVault`
    * and `VaultRecoveryError::InvalidCredentialOrVault` (distinct TS

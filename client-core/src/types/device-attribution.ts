@@ -10,7 +10,7 @@
 // conflict it repaired is repaired by the sync cycle on the device that is party
 // to it.
 //
-// TODO(Phase-1-end): replace this hand-written mirror with a `ts-rs`
+// TODO(pre-release): replace this hand-written mirror with a `ts-rs`
 // auto-generated artifact plus a CI drift check, like every other file in this
 // directory. Until then, a shape change in the Rust view must be reflected here
 // in the same change.

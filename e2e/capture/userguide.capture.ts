@@ -857,7 +857,7 @@ runner(
             "\n| Feature | Status | Notes |\n| --- | --- | --- |\n" +
             "| Notes | Shipped | Encrypted at rest |\n" +
             "| Search | Shipped | Local index |\n" +
-            "| Sync | Planned | Phase 2 |\n",
+            "| Sync | Planned | Later |\n",
         },
         {
           name: "markdown-equation",

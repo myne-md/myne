@@ -1,13 +1,13 @@
 // Importer — the source seam (importer-breadth epic, MYND-579).
 //
 // The shipped importer was a two-phase walk hard-wired to a directory tree of
-// `.md` files: Phase 1 recursed directories applying the `.md`-only
-// `classifyEntry` taxonomy, Phase 2 read each queued path and ingested it. Phase 2
+// `.md` files: stage 1 recursed directories applying the `.md`-only
+// `classifyEntry` taxonomy, stage 2 read each queued path and ingested it. Stage 2
 // was already source-agnostic (it operates on markdown and owns conflict dedup,
 // folder derivation, media, cancellation, progress, the SYNC-4 deliberate-folders
-// write); Phase 1 was the coupled half. This module is the seam that replaces it,
+// write); stage 1 was the coupled half. This module is the seam that replaces it,
 // so the four new sources (Evernote / generic HTML / Notion / CSV) reuse the whole
-// of Phase 2 unchanged.
+// of stage 2 unchanged.
 //
 // TWO STAGES, NOT ONE GENERATOR — the load-bearing shape decision.
 //
@@ -18,7 +18,7 @@
 // streaming source cannot know N until it has finished streaming.
 //
 // Splitting into `plan()` (cheap DESCRIPTORS — no note content, exactly what the
-// old Phase 1 already produced) and `load()` (one item at a time) keeps both
+// old stage 1 already produced) and `load` (one item at a time) keeps both
 // properties: `total` is `plan.items.length` for every source, and only one note's
 // markdown is ever live.
 //

@@ -1126,7 +1126,7 @@ impl VaultIndicesState {
     /// the single resolver and keeps those resolving to the queried note,
     /// then groups by source.
     ///
-    /// Implemented as a scan over all notes' edges (Phase-1-scale
+    /// Implemented as a scan over all notes' edges (v1.0-scale
     /// appropriate, MVP-first per the design's "ship simplest correct,
     /// optimize when measured" discipline). A `title-key → [edges]` aux
     /// index is the obvious optimization if a benchmark ever shows this

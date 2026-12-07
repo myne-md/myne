@@ -1,4 +1,4 @@
-// Heading decoration (H1–H6) for the Phase 1 editor.
+// Heading decoration (H1–H6) for the desktop editor.
 //
 // PRD `editor-mvp-baseline` stories 2–5. The @lezer/markdown grammar names
 // heading nodes `ATXHeading1` … `ATXHeading6` and the leading `#`s as
