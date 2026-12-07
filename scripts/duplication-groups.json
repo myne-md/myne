@@ -304,7 +304,7 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #3",
-        "lines": 93,
+        "lines": 94,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized at 93/72/49 by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
@@ -353,7 +353,7 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #10",
-        "lines": 72,
+        "lines": 73,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized at 93/72/49 by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
@@ -367,63 +367,63 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #12",
-        "lines": 49,
+        "lines": 50,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized at 93/72/49 by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #13",
-        "lines": 56,
+        "lines": 57,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #14",
-        "lines": 54,
-        "copies": 2,
-        "verdict": "consolidate",
-        "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
-      },
-      {
-        "id": "protocol/src/prefs_tests.rs #15",
-        "lines": 56,
-        "copies": 3,
-        "verdict": "consolidate",
-        "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
-      },
-      {
-        "id": "protocol/src/prefs_tests.rs #16",
-        "lines": 56,
-        "copies": 3,
-        "verdict": "consolidate",
-        "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
-      },
-      {
-        "id": "protocol/src/prefs_tests.rs #17",
         "lines": 55,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
+        "id": "protocol/src/prefs_tests.rs #15",
+        "lines": 57,
+        "copies": 3,
+        "verdict": "consolidate",
+        "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
+      },
+      {
+        "id": "protocol/src/prefs_tests.rs #16",
+        "lines": 57,
+        "copies": 3,
+        "verdict": "consolidate",
+        "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
+      },
+      {
+        "id": "protocol/src/prefs_tests.rs #17",
+        "lines": 56,
+        "copies": 2,
+        "verdict": "consolidate",
+        "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
+      },
+      {
         "id": "protocol/src/prefs_tests.rs #18",
-        "lines": 84,
+        "lines": 85,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #19",
-        "lines": 84,
+        "lines": 85,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #20",
-        "lines": 82,
+        "lines": 83,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
@@ -451,42 +451,42 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #24",
-        "lines": 81,
+        "lines": 82,
         "copies": 3,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #25",
-        "lines": 80,
+        "lines": 81,
         "copies": 3,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #26",
-        "lines": 77,
+        "lines": 78,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #27",
-        "lines": 78,
+        "lines": 79,
         "copies": 5,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #28",
-        "lines": 60,
+        "lines": 61,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent."
       },
       {
         "id": "protocol/src/prefs_tests.rs #29",
-        "lines": 96,
+        "lines": 97,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
@@ -689,14 +689,14 @@
       },
       {
         "id": "core/src/plugins/prefs/commands_tests.rs + core/src/plugins/vault_unlock/commands.rs",
-        "lines": 57,
+        "lines": 58,
         "copies": 3,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs.rs + protocol/src/prefs_tests.rs #1",
-        "lines": 50,
+        "lines": 51,
         "copies": 5,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent."
