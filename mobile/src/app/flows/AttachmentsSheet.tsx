@@ -565,7 +565,9 @@ export function AttachmentsSheet({
             {childFolders.length > 0 && (
               <div
                 data-testid="files.folders"
-                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-2)", paddingTop: "var(--space-2)" }}
+                // `paddingBottom` is the space before the first file row's hairline:
+                // without it the last card sits ON the rule.
+                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-2)", paddingTop: "var(--space-2)", paddingBottom: "var(--space-3)" }}
               >
                 {childFolders.map(folderCard)}
               </div>

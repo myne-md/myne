@@ -1016,7 +1016,7 @@
     "mobile/src/app/flows/AiReviewFlow.tsx": 132,
     "mobile/src/app/flows/AiScopeSheet.tsx": 74,
     "mobile/src/app/flows/ApprovalWaitFlow.tsx": 136,
-    "mobile/src/app/flows/AttachmentsSheet.tsx": 195,
+    "mobile/src/app/flows/AttachmentsSheet.tsx": 197,
     "mobile/src/app/flows/CalendarSurface.tsx": 408,
     "mobile/src/app/flows/CreateVaultFlow.tsx": 332,
     "mobile/src/app/flows/EditorFlow.tsx": 1932,
