@@ -2233,7 +2233,7 @@ const CRUMB_SAVE_STYLE: CSSProperties = {
   border: "none",
   borderRadius: "var(--radius-2)",
   background: "var(--accent)",
-  color: "var(--fg-on-accent)",
+  color: "var(--accent-on)",
   fontFamily: "var(--font-sans)",
   fontSize: "var(--text-sm)",
   fontWeight: "var(--weight-semibold)",
