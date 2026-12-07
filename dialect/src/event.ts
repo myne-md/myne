@@ -415,8 +415,8 @@ function residualsOf(raw: string | null, keep: (token: string) => boolean): stri
   return out;
 }
 
-/** What a brand-new event note says, before any client's folder handling. */
-export type NewEventNote = {
+/** The shared shape both clients supply when creating an event. */
+export type EventNoteInput = {
   readonly title: string;
   readonly start: EventInstant;
   /**
@@ -427,9 +427,12 @@ export type NewEventNote = {
    */
   readonly timezone?: string | null;
   readonly end?: EventInstant | null;
+  readonly calendar?: string | null;
   readonly repeat?: string | null;
   readonly remind?: string | null;
-  readonly calendar?: string | null;
+};
+
+export type NewEventNote = EventNoteInput & {
   readonly uid?: string | null;
 };
 

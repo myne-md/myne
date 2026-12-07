@@ -54,6 +54,7 @@ export type {
   EventRead,
   EventReadOptions,
   EventUnreadableReason,
+  EventNoteInput,
   NewEventNote,
   ReminderLead,
 } from "./event";

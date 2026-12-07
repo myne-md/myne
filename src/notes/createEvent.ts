@@ -13,7 +13,7 @@
 // and the emitted form is the one `@myne/dialect` reads (`formatEventInstant`, a
 // single space between date and time).
 
-import { appendSkipDate, eventNoteBytes, type EventInstant } from "@myne/dialect/event";
+import { appendSkipDate, eventNoteBytes, type EventNoteInput } from "@myne/dialect/event";
 import { parseCivilDate } from "@myne/dialect/civilDate";
 import { normalizeFolderPath } from "../dialect/folderPath";
 import { patchFrontmatterField } from "../dialect/surgery";
@@ -22,16 +22,7 @@ import { noteCreate } from "./createNote";
 const decoder = new TextDecoder();
 
 /** What a caller supplies when creating an event. */
-export type NewEventInput = {
-  readonly title: string;
-  readonly start: EventInstant;
-  /** The IANA zone a timed event is read in. Required by the calendar model. */
-  readonly timezone?: string | null;
-  readonly end?: EventInstant | null;
-  readonly calendar?: string | null;
-  readonly repeat?: string | null;
-  /** A relative lead: `30m`, `2h`, `1d`. */
-  readonly remind?: string | null;
+export type NewEventInput = EventNoteInput & {
   /**
    * The event's stable identity, and the field an IMPORT sets.
    *

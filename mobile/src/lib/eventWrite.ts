@@ -12,7 +12,7 @@
 // above the seam: the surgery, the instant formatter, the field vocabulary, so a
 // note created on a phone is byte-identical to one created on a laptop.
 
-import { eventNoteBytes, type EventInstant } from "../dialect/event";
+import { eventNoteBytes, type EventNoteInput } from "../dialect/event";
 import { patchFrontmatterField } from "@myne/dialect/surgery";
 import { normalizeFolderPath } from "../dialect/folderPath";
 import { noteCreate } from "./notes";
@@ -21,15 +21,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 /** What the composer supplies. */
-export type NewMobileEvent = {
-  readonly title: string;
-  readonly start: EventInstant;
-  /** The IANA zone a timed event is read in. Required by the calendar model. */
-  readonly timezone?: string | null;
-  readonly end?: EventInstant | null;
-  readonly repeat?: string | null;
-  readonly remind?: string | null;
-  readonly calendar?: string | null;
+export type NewMobileEvent = EventNoteInput & {
   readonly folder?: string | null;
 };
 
