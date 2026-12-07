@@ -276,7 +276,9 @@ export function Sheet({
 
   useLayoutEffect(() => {
     if (label !== undefined) return;
-    const heading = cardRef.current?.querySelector<HTMLElement>("h1, h2, h3");
+    const heading = cardRef.current?.querySelector<HTMLElement>(
+      "h1, h2, h3, [data-sheet-title]",
+    );
     const text = heading?.textContent?.trim() ?? "";
     setAutoLabel(text === "" ? undefined : text);
   }, [label]);

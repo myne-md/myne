@@ -18,6 +18,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { fireEvent } from "@testing-library/dom";
 
 import { Sheet } from "../../src/components/misc";
+import { SheetHeader } from "../../src/components/SheetHeader";
 
 afterEach(cleanup);
 
@@ -55,6 +56,20 @@ describe("the shared sheet's modal contract", () => {
     );
     expect(screen.getByTestId("sheet.card").getAttribute("aria-label")).toBe("Rename device");
     expect(screen.getByTestId("sheet.card").getAttribute("role")).toBe("dialog");
+  });
+
+  it("names itself from the shared header row too", () => {
+    // `SheetHeader` titles almost every sheet in this client, and it drew a span, so
+    // a sheet titled only by that row found no heading and claimed no role at all
+    // (review finding on myne-md/myne#183). It is a heading now.
+    render(
+      <Sheet onClose={vi.fn()} padded>
+        <SheetHeader title="Calendar view" actionLabel="Done" onAction={vi.fn()} />
+      </Sheet>,
+    );
+    const card = screen.getByTestId("sheet.card");
+    expect(card.getAttribute("aria-label")).toBe("Calendar view");
+    expect(card.getAttribute("role")).toBe("dialog");
   });
 
   it("stays unnamed rather than inventing one when it has no title", () => {

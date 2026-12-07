@@ -1082,7 +1082,7 @@
     "mobile/src/components/MentionText.tsx": 42,
     "mobile/src/components/PeriodicNotesBlock.tsx": 91,
     "mobile/src/components/ReminderSettings.tsx": 116,
-    "mobile/src/components/SheetHeader.tsx": 11,
+    "mobile/src/components/SheetHeader.tsx": 16,
     "mobile/src/components/SnapshotFailedBanner.tsx": 13,
     "mobile/src/components/SyncBanners.tsx": 31,
     "mobile/src/components/SyncDevicesPanel.tsx": 96,
