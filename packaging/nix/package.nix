@@ -22,6 +22,12 @@
 , sqlite
 , src
 , version
+# The commit this derivation was built from, and the daily-nightly stamp that
+# names it. Both come from the flake's own metadata (flake.nix); a tree Nix
+# cannot attribute to a commit passes `rev = "unknown"` and `stamp = null`,
+# which keeps the previous `-unstable-dirty` behaviour.
+, rev ? "unknown"
+, stamp ? null
 }:
 
 let
@@ -75,6 +81,12 @@ stdenv.mkDerivation {
   CARGO_NET_OFFLINE = "true";
   pnpm_config_manage_package_manager_versions = "false";
 
+  # `__BUILD_COMMIT__` (vite.config.ts) reads this before falling back to
+  # `git rev-parse --short=9 HEAD`. That fallback cannot work here: the flake
+  # source carries no `.git`, so the About panel printed "unknown" for a build
+  # whose commit the store path already named.
+  MYNE_BUILD_COMMIT = rev;
+
   buildPhase = ''
     runHook preBuild
 
@@ -82,6 +94,21 @@ stdenv.mkDerivation {
     # CARGO_TARGET_DIR would split the build into two target dirs (the sidecars
     # in <root>/target, the app in <root>/src-tauri/target).
     export CARGO_TARGET_DIR="$PWD/target"
+
+    ${lib.optionalString (stamp != null) ''
+      # The version the About title and `app_started` print is the commit's,
+      # not the release number: stamp the three files the release and nightly
+      # lanes stamp. Re-derive the string with scripts/nightly-version.mjs
+      # first, so a drift between this expression's format and the script's
+      # fails the build instead of shipping a version nothing else agrees
+      # with.
+      derived="$(node scripts/nightly-version.mjs --at ${stamp.at} --sha ${stamp.sha})"
+      if [ "$derived" != "${version}" ]; then
+        echo "package.nix: version ${version} disagrees with scripts/nightly-version.mjs ($derived)" >&2
+        exit 1
+      fi
+      node scripts/nightly-version.mjs --stamp "${version}"
+    ''}
 
     # `tauri build` runs beforeBuildCommand:
     #   pnpm sidecar:release && pnpm build
