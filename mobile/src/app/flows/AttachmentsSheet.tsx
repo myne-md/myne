@@ -25,6 +25,7 @@ import { tappable } from "../a11y/tappable";
 import {
   attachmentFolderAncestors,
   attachmentFolderPath,
+  attachmentFolderTail,
   buildAttachmentFolderTree,
   canonicalAttachmentFolder,
   findAttachmentFolder,
@@ -313,27 +314,28 @@ export function AttachmentsSheet({
     const parent = target.path.slice(0, target.path.length - target.name.length - 1);
     const to = attachmentFolderPath(parent, name);
     if (to === target.path) return;
-    const moved = (entries ?? []).filter((e) => {
-      const f = canonicalAttachmentFolder(e.folder ?? "");
-      return f === target.path || f.startsWith(target.path);
+    const moved = (entries ?? []).flatMap((e) => {
+      const tail = attachmentFolderTail(e.folder ?? "", target.path);
+      return tail === null ? [] : [{ entry: e, tail }];
     });
     try {
       if (HAS_TAURI) {
         if (moved.length > 0) {
           await attachmentSetFolders(
-            moved.map((e) => ({
-              id: e.id,
-              folder: `${to}${canonicalAttachmentFolder(e.folder ?? "").slice(target.path.length)}`,
+            moved.map(({ entry, tail }) => ({
+              id: entry.id,
+              folder: tail === "" ? to : attachmentFolderPath(to, tail),
             })),
           );
         }
         await mutateAttachmentFolders({ renamePrefix: [{ from: target.path, to }] });
       }
+      // Case-insensitive for the same reason the batch is: `travel/2024/` and
+      // `Travel/` are one folder, and a display-spelling compare would leave the
+      // in-memory rows on the old path after the write moved them.
       const rename = (folder: string): string => {
-        const f = canonicalAttachmentFolder(folder);
-        return f === target.path || f.startsWith(target.path)
-          ? `${to}${f.slice(target.path.length)}`
-          : folder;
+        const tail = attachmentFolderTail(folder, target.path);
+        return tail === null ? folder : tail === "" ? to : attachmentFolderPath(to, tail);
       };
       setEntries((es) => (es ?? []).map((e) => ({ ...e, folder: rename(e.folder ?? "") })));
       // The open folder followed the rename, so the view does not jump to the root

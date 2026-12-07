@@ -82,7 +82,11 @@ test.describe("the default scope is the open note, or the whole vault", () => {
     await page.goto("/");
     await page.getByTestId("workspace.tab-chat").click();
 
-    await expect(page.getByTestId("ai.scope-strip")).toBeVisible();
+    // The composer's scope line is GONE (owner, 2026-12-07: "o kısmı komple
+    // uçur"), so the surface this asserts is the composer itself. What states the
+    // scope now is the per-device consent before the first send and Settings → AI.
+    await expect(page.getByTestId("ai.scope-strip")).toHaveCount(0);
+    await expect(page.getByTestId("ai.composer-send")).toBeVisible();
     await page.getByTestId("ai.composer-input").fill("do something");
     // The vault grant covers `A_NOTE`, so there is something to run against and
     // the button is live. Before the change this was disabled and the strip said

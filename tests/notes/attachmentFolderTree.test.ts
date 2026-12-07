@@ -4,6 +4,7 @@ import {
   attachmentFolderAncestors,
   attachmentFolderLeaf,
   attachmentFolderPath,
+  attachmentFolderTail,
   buildAttachmentFolderTree,
   canonicalAttachmentFolder,
   findAttachmentFolder,
@@ -98,6 +99,29 @@ describe("buildAttachmentFolderTree", () => {
     const roots = buildAttachmentFolderTree(entries("Travel/"), ["Travel/"]);
     expect(roots).toHaveLength(1);
     expect(roots[0]!.fileCount).toBe(1);
+  });
+});
+
+describe("attachmentFolderTail", () => {
+  it("returns the tail below a display-cased prefix", () => {
+    expect(attachmentFolderTail("Travel/2024/Passport/", "Travel/")).toBe("2024/Passport");
+    expect(attachmentFolderTail("Travel/2024/", "Travel/2024/")).toBe("");
+  });
+
+  it("matches the prefix case-insensitively, like folder identity", () => {
+    expect(attachmentFolderTail("travel/2024/", "Travel/")).toBe("2024");
+    expect(attachmentFolderTail("TRAVEL/2024/", "travel/")).toBe("2024");
+  });
+
+  it("rejects a sibling and a shorter path", () => {
+    expect(attachmentFolderTail("Trips/2024/", "Travel/")).toBeNull();
+    expect(attachmentFolderTail("Travel", "Travel/2024/")).toBeNull();
+    expect(attachmentFolderTail("", "Travel/")).toBeNull();
+  });
+
+  it("treats the root prefix as everything", () => {
+    expect(attachmentFolderTail("Travel/2024/", "")).toBe("Travel/2024");
+    expect(attachmentFolderTail("", "")).toBe("");
   });
 });
 
