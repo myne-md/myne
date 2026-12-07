@@ -248,10 +248,10 @@ describe("the copy this surface uses", () => {
   it("names every key it renders in the English catalog", () => {
     const keys = [
       "attachments.move",
-      "attachments.moveCount",
-      "attachments.deleteCount",
-      "attachments.folderCount",
-      "attachments.selectedCount",
+      "attachments.moveCount_other",
+      "attachments.deleteCount_other",
+      "attachments.folderCount_other",
+      "attachments.selectedCount_other",
       "attachments.folderEmpty",
       "attachments.folderRename",
       "attachments.folderDelete",

@@ -87,7 +87,7 @@ describe("the attachments folder tree", () => {
     // The count is the SUBTREE's: the folder holds no file of its own and still
     // totals the two filed under it.
     expect(card.textContent).toContain("Ders Notları");
-    expect(card.textContent).toContain("2");
+    expect(card.textContent).toContain("2 files");
     // A folder prefs keeps alive while empty sits in the same grid.
     expect(screen.getByTestId("attachments.folder.Invoices/")).toBeTruthy();
     // Only the root's own files are listed beside them.
