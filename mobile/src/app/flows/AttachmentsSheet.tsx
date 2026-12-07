@@ -474,8 +474,12 @@ export function AttachmentsSheet({
   const crumb = !cleanup && openFolder !== "" && (
     <div
       data-testid="files.breadcrumb"
-      style={{ flex: "none", paddingTop: "var(--space-2)", display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}
+      style={{ flex: "none", paddingTop: "var(--space-2)", display: "flex", alignItems: "center", minWidth: 0 }}
     >
+      {/* Raw buttons, like the desktop crumb: a trail is inline text, and `<Button>`
+          is the sheet's big action shape. The folder card below the breadcrumb is a
+          raw button for the same reason (it carries the name and count itself).
+          Recorded in `scripts/primitive-adoption.json` by `--record`. */}
       <button
         data-testid="files.breadcrumb-back"
         aria-label={t("common.back")}

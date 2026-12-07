@@ -1186,6 +1186,9 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
           data-testid="attachments.breadcrumb"
           style={{ display: "flex", alignItems: "center", gap: "var(--space-1)", flexWrap: "wrap", padding: "0 0 var(--space-2)" }}
         >
+          {/* The crumb's parts are raw buttons for the same reason: a breadcrumb is
+              inline text, and `<Button>`'s geometry (height, padding, border) is a
+              form action's, not a trail's. Recorded by `--record`. */}
           {openFolder !== "" && (
             <button
               type="button"
@@ -2498,6 +2501,11 @@ function LibraryFolderCard({
         height: 64,
       }}
     >
+      {/* A raw button on purpose: `<Button>` is a bordered action and this is the
+          card's own body, a transparent hit area that carries the folder's name and
+          count. The card's two actions beside it are `IconButton`s. Recorded in
+          `scripts/primitive-adoption.json` by `--record`, which is the comment the
+          guard asks for at the call site. */}
       <button
         type="button"
         onClick={onOpen}
