@@ -327,6 +327,12 @@ describe("in-place editing", () => {
       hasPointerCapture: () => true,
     });
     fireEvent.pointerDown(handle, { pointerId: 1, clientX: 50, clientY: 50 });
+    // The card in the hand is marked, not dimmed: the drag reads as LIFTED OFF the
+    // grid (a surface and a shadow, both in the stylesheet), and an inline
+    // `opacity` here would put the grid rules back through it (owner, 2026-12-07).
+    const lifted = screen.getByTestId(`home.card.${first.id}`);
+    expect(lifted.getAttribute("data-dragging")).toBe("true");
+    expect(lifted.style.opacity).toBe("");
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 150, clientY: 50 });
     fireEvent.pointerUp(handle, { pointerId: 1, clientX: 150, clientY: 50 });
     await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
@@ -830,6 +836,41 @@ describe("in-place editing", () => {
     const grown = setHomeCards.mock.calls[0]![0] as { options?: Record<string, string> }[];
     // +86px is one row step past two rows: three rows.
     expect(grown[0]?.options?.rows).toBe("3");
+  });
+
+  it("widens a card from its corner, so the pointer path writes a span too", async () => {
+    // The corner is the surface's own resize affordance, and only its HEIGHT path
+    // was pinned. The width is what a split-pane dashboard actually edits, so the
+    // same gesture has to land the nearest quarter-span rather than nothing.
+    prefsState.current = {
+      ...EMPTY_PREFS,
+      home_cards: [{ id: "a", kind: "storage", span: 1, options: { rows: "2" } }],
+    };
+    render(<HomeSurface />);
+    const el = screen.getByTestId("home.card.a");
+    // A stored span of 1 is a QUARTER of a 1200px board: three of its twelve
+    // columns, so the card is 300px wide at the left edge.
+    el.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 300, height: 144, right: 300, bottom: 144, x: 0, y: 0 }) as DOMRect;
+    const grid = el.parentElement!;
+    grid.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 1200, height: 400, right: 1200, bottom: 400, x: 0, y: 0 }) as DOMRect;
+    const corner = screen.getByTestId("home.card.resize.a");
+    Object.assign(corner, {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+      hasPointerCapture: () => true,
+    });
+    fireEvent.pointerDown(corner, { pointerId: 1, clientX: 300, clientY: 144 });
+    // +250px leaves the quarter (300) nearer the half (600) than the
+    // three-quarter width (900), so the release snaps to span 2.
+    fireEvent.pointerMove(corner, { pointerId: 1, clientX: 550, clientY: 144 });
+    fireEvent.pointerUp(corner, { pointerId: 1, clientX: 550, clientY: 144 });
+    await waitFor(() => expect(setHomeCards).toHaveBeenCalledTimes(1));
+    const grown = setHomeCards.mock.calls[0]![0] as { span: number; options?: Record<string, string> }[];
+    expect(grown[0]?.span).toBe(2);
+    // The height stayed where it was: one axis per gesture.
+    expect(grown[0]?.options?.rows).toBe("2");
   });
 
   it("resizes height from the keyboard, without touching the width", async () => {
