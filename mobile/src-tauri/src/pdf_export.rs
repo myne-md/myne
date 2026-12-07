@@ -264,6 +264,7 @@ pub fn teardown_on_lock<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /// `tauri-plugin-pdf-export`.
 #[cfg(target_os = "android")]
 mod android {
+    use super::{lock_generation, presentation_superseded};
     use tauri::Manager;
 
     /// Render off the main thread and, once the file exists, hand it to the same
