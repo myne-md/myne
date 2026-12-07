@@ -10890,7 +10890,7 @@ fn emit_attachment_folders_prefs_vectors() {
     dump.push_str("  {\n");
     dump.push_str("    \"vector_id\": \"vault-prefs/v0.1/decrypt-attachment-folders\",\n");
     dump.push_str(
-        "    \"description\": \"Round-trip with encrypt-attachment-folders: the same blob decodes back to a PrefsView carrying the two attachment folders as a sorted, deduplicated set beside the two attachment toggles. A decoder that does not know the field tolerates it per the 9.5.2 forward-compat rule and reads it as an EMPTY set, the state that means 'no empty attachment folder was ever appointed' rather than 'the attachment folders were removed'.\",\n",
+        "    \"description\": \"Round-trip with encrypt-attachment-folders: the same blob decodes back to a PrefsView carrying the two attachment folders as a sorted, deduplicated set beside the two attachment toggles. Because attachment_folders sorts inside the decoder's strip_prefix run (before auto_lock_seconds), a pre-feature client does NOT skip the key: it misses the markers behind it, silently takes those fields' defaults, and its next read-modify-write persists the loss. The key is additive only within a fleet that ships it — protocol/src/prefs.rs, 'What forward-compatibility promises, and where it stops' states that parser constraint.\",\n",
     );
     dump.push_str("    \"case_kind\": \"decrypt_ok\",\n");
     dump.push_str(&alloc::format!(
