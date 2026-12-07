@@ -35,11 +35,17 @@ the package to the default `rustPlatform` without re-testing that path.
 
 ## Notes
 
+- The version is the commit's identity, not the release number: the package
+  stamps the nightly calendar version `scripts/nightly-version.mjs` defines
+  (`YYYY.M.D-nightly.tHHMM.g<sha7>`), computed from the commit's own UTC
+  timestamp so the same commit always produces the same store path. The
+  release number stays in the tree for the release lane.
+- The About panel's Build row prints the commit, read from
+  `MYNE_BUILD_COMMIT` at Vite build time. The source carries no `.git`, so the
+  panel's `git rev-parse` fallback cannot answer and used to read "unknown".
 - The in-app updater cannot replace a Nix store path. Updates come from
-  `nix flake update myne` + a rebuild.
-- The application version stays the repository's `package.json` version
-  (`0.19.0`); the Nix package version adds `-unstable-<short rev>` so the store
-  path identifies the commit.
+  `nix flake update myne` + a rebuild, so the update channel row keeps reading
+  the stable feed; a Nix build never self-updates.
 - The package installs the four sidecars (`myne`, `myne-mcp`, `myne-tor`,
   `myne-clipper-host`) beside `myne-desktop` in `$out/bin`, and the
   dictionaries and model manifests in `$out/lib/Myne` — the same
