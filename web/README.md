@@ -135,6 +135,6 @@ deleted the `scripts/check-web-no-phrase.mjs` artefact grep that enforced it).
 What remains absent is the B2B member plane, quick-unlock and backup
 import/export — a runtime capability refusal rather than a build-time
 substitution. Sync is required: there is no offline-first first run.
-[`docs/threat-model.md`](../docs/threat-model.md) A15 / TB11 states what the
+[`threat-model.md`](../threat-model.md) A15 / TB11 states what the
 served-code delivery channel costs relative to a signed desktop build, and A18
 records that no rule now tells a user which phrase prompt is legitimate.

@@ -27,7 +27,7 @@
 // flush and the next unlock rebuilds the missing delta; mobile's ordinary exit
 // is a backgrounding, so the app-background seam flushes too. A settle timer
 // was tried and removed: it turned the blob's mtime into an editing-activity
-// log (`docs/threat-model.md` §7's `vault.workspace` posture) for a cache whose
+// log (`threat-model.md` §7's `vault.workspace` posture) for a cache whose
 // staleness costs one slower unlock.
 //
 // `vault.indices` is a Class-3 rebuildable cache (`sync-protocol.md` §9, never

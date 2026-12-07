@@ -17,7 +17,7 @@
 //
 // # The copy is the load-bearing part
 //
-// The description is bounded by `docs/threat-model.md`: Tor mode is an opt-in
+// The description is bounded by `threat-model.md`: Tor mode is an opt-in
 // client-side reduction of the **AS14 / A2 source-IP** exposure and nothing
 // else. It does not touch A13 (the server still sees sync timing, blob count and
 // blob size), it does not make anyone anonymous *to Myne*, and it does not undo

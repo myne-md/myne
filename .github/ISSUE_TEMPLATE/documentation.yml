@@ -6,12 +6,12 @@ body:
   - type: markdown
     attributes:
       value: |
-        Note that the decision log is append-only and the glossary keeps one A–Z entry per term.
+        Point at the section of the protocol or the threat model that is wrong, by § number.
   - type: input
     id: where
     attributes:
       label: Which document or page?
-      placeholder: "e.g. docs/spec/protocol.md §9.14, README.md, glossary entry 'account number'"
+      placeholder: "e.g. docs/spec/protocol.md §9.14, README.md"
     validations:
       required: true
   - type: textarea

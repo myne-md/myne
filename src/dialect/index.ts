@@ -1,5 +1,5 @@
 // Public aggregator. Consumers import from this entry only.
-// Spec: docs/spec/markdown-dialect.md (D1).
+// Spec: markdown-dialect.md (D1).
 
 export type {
   ByteRange,

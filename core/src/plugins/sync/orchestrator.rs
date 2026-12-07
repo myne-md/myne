@@ -1976,8 +1976,8 @@ struct PrefsPhase {
 /// **Why these two and not "device-local fields".** `ai_provider_consent` is
 /// device-local, and a device that inherited a consent it never gave would begin
 /// sending this vault's note text to a named remote provider with nobody at that
-/// device having seen the consent screen. `docs/spec/sync-protocol.md` §10.2.1
-/// and `docs/threat-model.md` TB13 both name this seed path as one of the two
+/// device having seen the consent screen. `sync-protocol.md` §10.2.1
+/// and `threat-model.md` TB13 both name this seed path as one of the two
 /// that had to close for the per-device claim to hold. `ai_enabled` goes with it
 /// because it is the other half of the same gate: inherited "AI is on", plus an
 /// inherited consent, plus the key (which still syncs), is a device fully
@@ -2072,7 +2072,7 @@ async fn sync_prefs_phase(
                 // has to ask for. A CONSENT is not a convenience. Inheriting it
                 // means a device begins sending note plaintext to a third party
                 // with nobody at that device having seen the screen that says
-                // so, which is exactly what `docs/threat-model.md` TB13 names
+                // so, which is exactly what `threat-model.md` TB13 names
                 // as the crossing condition.
                 //
                 // Reclassifying the field to `DeviceLocal` (entry 0559) was

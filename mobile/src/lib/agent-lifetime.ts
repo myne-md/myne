@@ -16,7 +16,7 @@
 //   - A store that survives a LOCK leaves note text resident in a locked
 //     vault's memory. `design-notes/ai/0515` rests its no-new-blob-family
 //     argument on that text being RAM-only and dropped on lock, and
-//     `docs/threat-model.md` says the same at AS1 and TB2.
+//     `threat-model.md` says the same at AS1 and TB2.
 //   - A store that survives a VAULT SWITCH mixes two vaults. Mobile's re-seed
 //     is additive, which is exactly how myne-md/myne#454's three empty teardown
 //     hooks put one vault's records on top of another's across Tasks, the

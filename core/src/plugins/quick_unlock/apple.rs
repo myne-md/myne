@@ -241,7 +241,7 @@ impl KeychainOps for RealKeychain {
         // taken from it later: this `Vec` holds the wrap key that unwraps
         // `vault.quickunlock`'s third `root_key` copy, and every caller arm —
         // including `wrap_key_from_item`'s wrong-length reject — must leave a
-        // wiped allocation behind. **Honest limit** (`docs/threat-model.md` §7
+        // wiped allocation behind. **Honest limit** (`threat-model.md` §7
         // defers forensic-grade scrubbing): `security_framework` builds this
         // `Vec` from a `CFData` it then releases without wiping, so a
         // CoreFoundation-side residue survives; reaching it would mean dropping

@@ -51,7 +51,7 @@ import { scopeRequestCopy, type ScopeRequest } from "@myne/agent-protocol";
  *  privacy overclaim.** "Myne runs no model on a phone" is false: a quantized
  *  whisper-tiny GGUF ships in the mobile bundle and runs IN PROCESS for
  *  transcription, and OCR weights ship there too. So the in-process,
- *  not-sandboxed residual `docs/threat-model.md` states for a bundled
+ *  not-sandboxed residual `threat-model.md` states for a bundled
  *  first-party model applies on this client as much as on the desktop, and a
  *  sentence that removes it for a whole platform is the direction the
  *  marketing-copy rule exists to prevent. */

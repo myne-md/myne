@@ -5,12 +5,13 @@
 // stale report fall-through are never exercised by a test. This file spawns the
 // real script in a sandboxed copy of the tree instead.
 //
-// The script derives ROOT from its own location and reads `docs/` and the source
-// roots relative to that root, so copying the script, its `lib/` helper, the
-// real `duplication-groups.json` record and the source roots into a temp tree
-// gives a self-contained checkout whose `docs/dev/` we can add or omit at will.
-// The real sources are what make the closure-name staleness check pass on a
-// green tree; an empty tree would fail it for the wrong reason.
+// The script derives ROOT from its own location and reads the generated-report
+// directory and the source roots relative to that root, so copying the script,
+// its `lib/` helper, the real `duplication-groups.json` record and the source
+// roots into a temp tree gives a self-contained checkout whose `dev-notes/` we
+// can add or omit at will. The real sources are what make the closure-name
+// staleness check pass on a green tree; an empty tree would fail it for the
+// wrong reason.
 
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -30,7 +31,7 @@ interface Sandbox {
   dir: string;
 }
 
-function makeSandbox(opts: { docsDev: boolean; report: boolean; reportBody?: string }): Sandbox {
+function makeSandbox(opts: { devNotes: boolean; report: boolean; reportBody?: string }): Sandbox {
   const dir = mkdtempSync(join(tmpdir(), "dup-cli-"));
   // scripts/ (includes check-duplication.mjs, lib/, duplication-groups.json)
   cpSync(SCRIPTS, join(dir, "scripts"), { recursive: true });
@@ -39,15 +40,14 @@ function makeSandbox(opts: { docsDev: boolean; report: boolean; reportBody?: str
     const src = join(ROOT, sub);
     if (existsSync(src)) cpSync(src, join(dir, sub), { recursive: true });
   }
-  // The public docs/ tree is present in every public checkout; only docs/dev/ (the
-  // private report directory) is absent there. Create docs/ unconditionally so the
-  // skip arm is exercised against the real "docs present, docs/dev absent" state.
-  mkdirSync(join(dir, "docs"), { recursive: true });
-  if (opts.docsDev) {
-    mkdirSync(join(dir, "docs", "dev"), { recursive: true });
+  // The report directory is `dev-notes/` beside the scripts (or whatever
+  // `MYNE_DEV_NOTES_ROOT` names), never a `docs/` tree: the reports are not
+  // published. Omitting it is the clean-checkout arm.
+  if (opts.devNotes) {
+    mkdirSync(join(dir, "dev-notes"), { recursive: true });
     if (opts.report) {
       writeFileSync(
-        join(dir, "docs", "dev", "duplication.md"),
+        join(dir, "dev-notes", "duplication.md"),
         opts.reportBody ?? "stale content that does not match\n",
       );
     }
@@ -81,8 +81,8 @@ function cleanup(dir: string): void {
 const SPAWN_TIMEOUT_MS = 60_000;
 
 describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
-  it("exits 0 and prints the skip note when docs/dev is absent", () => {
-    const { dir } = makeSandbox({ docsDev: false, report: false });
+  it("exits 0 and prints the skip note when dev-notes is absent", () => {
+    const { dir } = makeSandbox({ devNotes: false, report: false });
     try {
       const r = run(dir);
       // The message carries what the child said. A bare exit code turned a red
@@ -95,8 +95,8 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
     }
   }, SPAWN_TIMEOUT_MS);
 
-  it("exits non-zero when docs/dev exists but duplication.md is missing", () => {
-    const { dir } = makeSandbox({ docsDev: true, report: false });
+  it("exits non-zero when dev-notes exists but duplication.md is missing", () => {
+    const { dir } = makeSandbox({ devNotes: true, report: false });
     try {
       const r = run(dir);
       expect(r.code, r.out).not.toBe(0);
@@ -106,8 +106,8 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
     }
   }, SPAWN_TIMEOUT_MS);
 
-  it("exits non-zero when docs/dev/duplication.md is stale", () => {
-    const { dir } = makeSandbox({ docsDev: true, report: true, reportBody: "stale content\n" });
+  it("exits non-zero when dev-notes/duplication.md is stale", () => {
+    const { dir } = makeSandbox({ devNotes: true, report: true, reportBody: "stale content\n" });
     try {
       const r = run(dir);
       expect(r.code, r.out).not.toBe(0);
@@ -117,8 +117,8 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
     }
   }, SPAWN_TIMEOUT_MS);
 
-  it("runs --emit in a docs/dev-absent sandbox: writes the record and prints the skip note", () => {
-    const { dir } = makeSandbox({ docsDev: false, report: false });
+  it("runs --emit in a dev-notes-absent sandbox: writes the record and prints the skip note", () => {
+    const { dir } = makeSandbox({ devNotes: false, report: false });
     try {
       const r = run(dir, ["--emit"]);
       // The message carries what the child said. A bare exit code turned a red
@@ -127,7 +127,7 @@ describe("check-duplication.mjs process-level (clean-checkout arms)", () => {
       expect(r.code, r.out).toBe(0);
       expect(r.out).toContain("report skipped");
       expect(existsSync(join(dir, "scripts", "duplication-groups.json"))).toBe(true);
-      expect(existsSync(join(dir, "docs", "dev", "duplication.md"))).toBe(false);
+      expect(existsSync(join(dir, "dev-notes", "duplication.md"))).toBe(false);
     } finally {
       cleanup(dir);
     }

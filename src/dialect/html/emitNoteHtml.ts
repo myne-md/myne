@@ -3,7 +3,7 @@
 //
 // Projects a note's plaintext to a STANDALONE HTML document body — independent
 // of the PDF capture step, reusable by any print/HTML-export/read-view surface.
-// Coverage contract: docs/spec/markdown-dialect.md §3 (the construct
+// Coverage contract: markdown-dialect.md §3 (the construct
 // inventory); golden-tested per construct under tests/dialect/html/.
 //
 // Postures (the load-bearing ones):
@@ -1055,7 +1055,7 @@ function renderAttachmentEmbed(
   // every layout segment the author wrote was invisible to it: an authored alt
   // never reached `alt=`, and the width and alignment were dropped.
   //
-  // `alt` is the one that is not merely fidelity. `docs/spec/wikilink.md` §5.1 is
+  // `alt` is the one that is not merely fidelity. `wikilink.md` §5.1 is
   // normative: an authored alt replaces the filename as the accessible name, and
   // an authored EMPTY alt marks the media decorative. HTML is the one output
   // format where both are native and free, and it was emitting the filename for

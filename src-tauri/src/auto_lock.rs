@@ -17,7 +17,7 @@
 //! always-on flag and the `[MIN, CEILING]` bounds are *code constants*. A
 //! disk-level attacker (A4) who replays, deletes, or tampers `vault.prefs`
 //! can therefore only make auto-lock **stricter** — never disable it or push
-//! it past the ceiling. See `docs/threat-model.md` §7 (two-class prefs
+//! it past the ceiling. See `threat-model.md` §7 (two-class prefs
 //! taxonomy) and `decisions.md` 2026-05-30 "Auto-lock on idle".
 //!
 //! The single entry point, [`effective_auto_lock_secs`], returns a plain

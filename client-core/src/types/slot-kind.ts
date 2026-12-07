@@ -24,7 +24,7 @@
  * - `"Recovering"`, A8d (`vault_recover_with_phrase`) succeeded
  *   and the user has not yet committed a new master password via
  *   `vault_complete_recovery` (A8f). Per
- *   `docs/spec/recovery-flow.md` § 4.1, the password-reset form is
+ *   `recovery-flow.md` § 4.1, the password-reset form is
  *   non-dismissible from this state. Frontend routes to the
  *   password-reset form.
  * - `"Unlocked"`, vault is fully unlocked. Frontend routes to the

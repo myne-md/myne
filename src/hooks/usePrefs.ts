@@ -578,7 +578,7 @@ export function usePrefs(onError?: (message: string) => void): UsePrefsResult {
    *   - the reserved byte budget REFUSED some additions
    *     (`SET_FIELD_BUDGET_BYTES`), so the cache is now claiming a folder is
    *     excluded from the AI or the CLI that is not excluded on disk. That is a
-   *     fail-open reading of a control `docs/threat-model.md` A17 names, so
+   *     fail-open reading of a control `threat-model.md` A17 names, so
    *     converge to disk truth and say what happened rather than leaving the
    *     safer-looking value up;
    *   - the write threw, so re-read disk truth and report the ordinary error.

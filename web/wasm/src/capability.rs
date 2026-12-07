@@ -935,7 +935,7 @@ const PER_COMMAND: &[(&str, Class)] = &[
         Class::Unsupported,
     ),
     // Task 27 "Absent on web: screen-capture protection". `set_content_protected`
-    // is a Tauri window API (`docs/dependency-policy.md` load-bearing API
+    // is a Tauri window API (`dependency-policy.md` load-bearing API
     // watchlist) with no browser counterpart — a page cannot ask the compositor
     // to exclude it from a capture.
     //

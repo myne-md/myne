@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! The ONE hand-rolled canonical-JSON reader every in-crate decoder shares
-//! (`docs/spec/protocol.md` § 9.5.2).
+//! (`protocol.md` § 9.5.2).
 //!
 //! The tree + recursive parser used to exist twice, byte for byte, in
 //! [`crate::saved_view`] and [`crate::paired_extension`] — the second copy carried

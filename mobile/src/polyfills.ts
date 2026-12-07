@@ -23,7 +23,7 @@
 // both of them mint ids during module initialisation.
 //
 // A hand-written shim rather than a `core-js` dependency, per
-// `myne-agents/docs/dependency-policy.md` §"Is there a way to do this without
+// `myne-agents/dependency-policy.md` §"Is there a way to do this without
 // the dep?": twenty lines of spec text against a polyfill library that would
 // bring a few hundred KB into a bundle shipped to phones.
 

@@ -9,7 +9,7 @@ that are not published.
 Myne is an end-to-end encrypted, local-first markdown notes application. This
 repository holds all three clients (Tauri desktop, browser web, iOS/Android),
 the Rust protocol crate, the shared backend, the CLI and MCP sidecars, the
-theme tooling, and the public documentation subset under `docs/`.
+theme tooling, and the published documentation under `docs/`.
 
 ## Toolchain
 
@@ -48,8 +48,8 @@ weights still builds, but the features that need them are unavailable.
 - `protocol/` — the cryptographic protocol crate (`#![no_std]` + `alloc`).
 - `core/`, `format/`, `decrypt/`, `cli/`, `mcp/`, `tor-sidecar/` — Rust crates
   and sidecars.
-- `docs/` — public specification, threat model, glossary and bundle-hash
-  record, licensed CC-BY-4.0.
+- `docs/` — the protocol specification and the threat model, licensed
+  CC-BY-4.0.
 - `scripts/`, `tests/`, `e2e/`, `e2e-web/` — repo guards and test lanes.
 - `qa/` — the agent pre-walk lane: it walks a curated slice of the manual-test
   roster on a synthetic vault and reports what it saw. Not a release gate, and a

@@ -4,7 +4,7 @@
 //!
 //! `decisions.md` "CLI terminal access is a default-off, unlock-gated
 //! local socket with a folder exclusion list (MYND-490)" and
-//! `docs/threat-model.md` §7 are the governing spec entries (task 1 of this
+//! `threat-model.md` §7 are the governing spec entries (task 1 of this
 //! feature) — read them before changing anything here. In one line: the
 //! command socket exists ONLY while `cli_enabled` is true AND the vault is
 //! unlocked, created the instant both hold and torn down the instant either

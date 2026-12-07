@@ -125,7 +125,7 @@ export async function canHoldSecretOnClipboard(): Promise<boolean> {
  *
  * Rendering the button meanwhile would have the product assert an unmeasured OS
  * behaviour to the user, about the one asset whose leak is total vault
- * reconstruction. `docs/threat-model.md` is normative and its §6 fixes the
+ * reconstruction. `threat-model.md` is normative and its §6 fixes the
  * order: never ship the copy and verify afterwards.
  *
  * TO UNBLOCK: run the runbook's three iOS checks, record the OS versions in the

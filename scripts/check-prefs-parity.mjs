@@ -109,7 +109,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { deadBindings, readTree } from "./check-ipc-binding-callers.mjs";
-import { DOCS_ABSENT, docsPath, docsPresent } from "./lib/docs-tree.mjs";
+import { DOCS_ABSENT, devNotesPath, docsPath, docsPresent } from "./lib/docs-tree.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const COMMANDS_RS = "core/src/plugins/prefs/commands.rs";
@@ -126,7 +126,7 @@ const MOBILE_PREFS = "mobile/src/lib/prefs.ts";
  */
 const PROJECTION = process.env.MYNE_PREFS_PARITY_PROJECTION
   ? resolve(process.env.MYNE_PREFS_PARITY_PROJECTION)
-  : docsPath("dev", "settings-parity.md");
+  : devNotesPath("settings-parity.md");
 if (!docsPresent() && !process.argv.includes("--emit")) {
   console.log(`note: ${DOCS_ABSENT}`);
   process.exit(0);

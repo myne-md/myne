@@ -105,13 +105,13 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { docsPath } from "./lib/docs-tree.mjs";
+import { devNotesPath, docsPath } from "./lib/docs-tree.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = dirname(HERE);
 
 export const RECORD_PATH = join(HERE, "duplication-groups.json");
-export const REPORT_PATH = docsPath("dev", "duplication.md");
+export const REPORT_PATH = devNotesPath("duplication.md");
 
 // The roots myne#995 measured, so the guard answers the question that filed it.
 // `src-tauri/src`, `cli` and `mcp` join the two scanners' union: the issue's
