@@ -32,6 +32,9 @@ async function openMemorySection(page: Page) {
   // on. These specs are about memory, not about the gate, so they take Skip.
   const skip = page.getByTestId("settings.ai-intro-skip");
   if (await skip.isVisible()) await skip.click();
+  // **One row, one sheet** (owner, 2026-12-07): the roster and the personality
+  // editor are behind a row in the AI panel now rather than inline in it.
+  await page.getByTestId("settings.ai-memory-open").click();
   await expect(page.getByTestId("settings.memory-section")).toBeVisible();
 }
 
@@ -127,23 +130,27 @@ test.describe("phone memory settings", () => {
   });
 });
 
-test.describe("phone memory sheet", () => {
-  test("opens from the AI flow and deletes a row", async ({ page }) => {
+test.describe("where memory lives", () => {
+  test("the conversation header carries no memory glyph", async ({ page }) => {
+    // Owner, 2026-12-07: "o brain ikonunu uçur". What the agent carries forward
+    // is managed in Settings → AI, one row that opens the same roster.
     await installMockIpc(page, {
       prefs: { ai_enabled: true },
       memory: { rows: ROWS, texts: TEXTS, directives: [] },
     });
     await page.goto("/");
     await page.getByTestId("workspace.tab-chat").click();
-    await page.getByTestId("ai.memory-button").click();
+    await expect(page.getByTestId("ai.memory-button")).toHaveCount(0);
+  });
 
-    await expect(page.getByTestId("ai.memory-sheet")).toBeVisible();
-    const rows = page.getByTestId("ai.memory-row");
+  test("the settings row opens the roster with every entry's text", async ({ page }) => {
+    await installMockIpc(page, {
+      prefs: { ai_enabled: true },
+      memory: { rows: ROWS, texts: TEXTS, directives: [] },
+    });
+    await openMemorySection(page);
+    const rows = page.getByTestId("settings.memory.row");
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText("Works in Berlin");
-
-    await rows.nth(0).getByTestId("ai.memory-delete").click();
-    await page.getByTestId("ai.memory-delete-confirm").click();
-    await expect(page.getByTestId("ai.memory-row")).toHaveCount(1);
   });
 });

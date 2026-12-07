@@ -109,7 +109,7 @@ export function ListDrawer({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [close]);
 
-  // Tab-cycle trap, the same shape `MemorySheet` uses: the surface claims
+  // Tab-cycle trap, the same shape `AiHistorySheet` uses: the surface claims
   // `aria-modal`, so focus must not leave it while it is open. Wraps
   // last-to-first and first-to-last, and pulls back a focus that starts outside.
   const onPanelKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
