@@ -229,8 +229,8 @@ The 16-byte hash is stored in `vault.meta` (§9.3 of the protocol spec) and bind
 ## 7. Privacy properties
 
 - **No PII** — the account number does not encode any personal information. It is 95 bits of CSPRNG output, formatted for human use.
-- **Bearer-token semantics** — anyone in possession of the account number can authenticate sync requests for that account. This is by design, similar to Mullvad VPN. Two consequences:
-  - Treat account numbers like cash: write them down, do not paste them into untrusted forms.
+- **A routing identifier, not a bearer token** — possession of the account number is enough to ADDRESS sync requests for that account, but not to authenticate them: access is a SCRAM session on that account (`server-protocol.md` §3.1), and the server stores only `account_number_hash` (§6), never the number. Two consequences:
+  - It is a privacy datum rather than a credential: knowing it identifies the account and by itself decrypts nothing, so do not paste it into untrusted forms where it can be used to target the account.
   - Do not display the full account number in shared screenshots; UI MAY redact middle groups after first display.
 - **Presentation at creation** (myne-md/myne#468, `decisions/ui/0642`) — the number is shown ONCE, in the recovery kit (`recovery-flow.md` §2.2), beside the phrase and saved in the same file. Its stated reason is **adding another device**, which is what a second device uses it for; "register for sync later" was not something a new user does or can act on. It has no separate step and no acknowledgement checkbox.
 - **Cross-account precomputation is prevented** by mixing `account_number_hash` into the Argon2id salts (`protocol.md §3.1`).
