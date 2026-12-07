@@ -4,7 +4,7 @@
 //! tasks 1–3).
 //!
 //! **App-global by design, NOT AI-scoped.** The whole Myne client must not
-//! gain a network egress path beyond the three named, gated ones: the Phase-2
+//! gain a network egress path beyond the three named, gated ones: the sync
 //! sync TLS transport, the AI remote provider arm (four host-side
 //! preconditions, all default off), and the desktop self-update check. The
 //! WebView is bound by the CSP `connect-src` allowlist; the Rust host carries
@@ -33,7 +33,7 @@
 //!      spawns something lives one directory over and its identifier says
 //!      nothing about it, so the two layers look at different files on purpose.
 //!
-//! `rustls` is deliberately NOT denylisted: it is the legitimate Phase-2 sync
+//! `rustls` is deliberately NOT denylisted: it is the legitimate sync
 //! TLS transport (`decisions.md` MYND-424), not an HTTP client or telemetry
 //! sink, and it is not reachable from the AI module. The denylist targets
 //! crates that *originate* outbound requests, not TLS primitives.

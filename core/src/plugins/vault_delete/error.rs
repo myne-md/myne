@@ -50,7 +50,7 @@ pub enum VaultDeleteError {
     /// vault_change_password) holds the `auth_permits` capacity-1
     /// semaphore. `vault_delete` uses `try_acquire` (reject, never
     /// queue) per the `auth_permits` discipline established by
-    /// `decisions.md` 2026-05-02 "Phase 1 unlock UI semantics — single
+    /// `decisions.md` 2026-05-02 "the 2026-05-02 unlock UI semantics — single
     /// in-flight, run to completion" and extended in MYND-105 grill
     /// Q3-D3. Frontend CTA: "try again in a moment".
     #[error("vault busy with auth operation")]

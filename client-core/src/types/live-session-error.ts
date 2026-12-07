@@ -1,4 +1,4 @@
-// TODO(Phase-1-end): Replace this hand-written file with a `ts-rs` artifact + a CI
+// TODO(v1.0-end): Replace this hand-written file with a `ts-rs` artifact + a CI
 // drift check. The Rust type lives in:
 //   - core/src/plugins/live/commands.rs   (LiveSessionCommandError)
 

@@ -18,7 +18,7 @@
  *
  * **Append-only, NOT in the spec table's order.** `done` and `cover` were each
  * appended at the end when they landed, while §3.6.1's table places them before
- * the Phase 2 sync trio. The order here carries no meaning: the only consumer
+ * the sync trio. The order here carries no meaning: the only consumer
  * is a membership test. §3.6.1 is the canonical ordering.
  *
  * NOTE for MYND-613 tasks 2–3: the task class marker rides the existing `kind`

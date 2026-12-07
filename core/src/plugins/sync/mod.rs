@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! `sync` Tauri plugin (MYND-424, the Phase 2 client sync engine namespace).
+//! `sync` Tauri plugin (MYND-424, the client sync engine namespace).
 //!
 //! Shared plugin namespace that MYND-424 (engine) + MYND-425 (device-mgmt) + MYND-426
 //! (deletion/cache) + MYND-427 (fork-conflict) all add commands to — one plugin, one capability

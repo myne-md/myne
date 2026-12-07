@@ -1,4 +1,4 @@
-// TODO(Phase-1-end): Replace this hand-written file with a `ts-rs`
+// TODO(v1.0-end): Replace this hand-written file with a `ts-rs`
 // auto-generated artifact + a CI drift check. The Rust types live in:
 //   - core/src/io_failure_kind.rs                  (IoFailureKind)
 //   - core/src/plugins/vault_unlock/error.rs       (VaultUnlockError)
@@ -84,7 +84,7 @@ export type VaultUnlockError =
    * **Not** "use recovery", recovery also requires parsing
    * `vault.meta` (specifically `salt_recovery` + `nonce_recovery_wrap`),
    * so a corrupt header strands the phrase too. See `decisions.md`
-   * 2026-05-02 (Phase 1 unlock error discipline).
+   * 2026-05-02 (the 2026-05-02 unlock error discipline).
    */
   | { kind: "InvalidVaultMeta" }
   /**
@@ -99,7 +99,7 @@ export type VaultUnlockError =
    * Another unlock attempt is already in progress, the unlock
    * permit (`Semaphore` capacity 1) is held. Returned by Rust-side
    * `Semaphore::try_acquire()` rather than queued (see
-   * `decisions.md` 2026-05-02 Phase 1 unlock UI semantics,
+   * `decisions.md` 2026-05-02 the 2026-05-02 unlock UI semantics,
    * recovery-flow.md § 3.3 reject-not-queue posture).
    *
    * **Not user-facing**: B4a holds an `inFlight` boolean locally

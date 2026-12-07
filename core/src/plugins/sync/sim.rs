@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Multi-device sync **simulation harness** (Phase 1 of the sync test-env work).
+//! Multi-device sync **simulation harness** (stage 1 of the sync test-env work).
 //!
 //! **KNOWN GAP, whole-harness: every scenario here is a v0.1 vault.** Not just
 //! the two `MetaVersion::V0_1` literals below, but every version-less v0.1-only

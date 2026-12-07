@@ -6,7 +6,7 @@
 // `vault.member-names` through the same `myne-core` command cores, and this is the
 // shape `member_names_set_mine` / `member_names_clear_mine` return.
 //
-// TODO(Phase-1-end): replace this hand-written mirror with a `ts-rs`
+// TODO(v1.0-end): replace this hand-written mirror with a `ts-rs`
 // auto-generated artifact plus a CI drift check, like every other file in this
 // directory. Until then, a shape change in the Rust map must be reflected here in
 // the same change.

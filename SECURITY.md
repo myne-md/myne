@@ -8,7 +8,7 @@ You can also report privately through GitHub: open this repository's **Security*
 tab and choose **Report a vulnerability**. The report stays private between you
 and the maintainers.
 
-Please do **not** open a public GitHub issue for vulnerabilities. We don't have a public bug-bounty page yet (planned for Phase 1 ship), but we still want to hear about issues before they go public.
+Please do **not** open a public GitHub issue for vulnerabilities. We don't have a public bug-bounty page yet (planned for v1.0 ship), but we still want to hear about issues before they go public.
 
 If you don't get an acknowledgment within 5 business days, ping again. The address may have failed silently.
 
@@ -39,7 +39,7 @@ In scope for security reports:
 - **The documented service-worker update policy and the decision logic that implements it** (`web/src/sw/update-policy.ts`): its signing key, its rotation and revocation story, and any way to get code past the pin that policy defines. The worker that would enforce it **is not implemented yet** (`docs/threat-model.md` A15 / TB11), so a report here is against the design and the policy function, not against a pin running in anyone's browser
 - **The security-header and CSP configuration shipped in the self-host container**: a way to weaken or bypass the strict CSP, the zero-third-party-origin rule, or cross-origin isolation counts, whether via the container's own configuration surface or the runtime sync-origin knob
 - The published v0.1 cryptographic protocol (`docs/spec/protocol.md`) and account-number scheme (`docs/spec/account-number.md`), including formal modeling concerns or attack analyses
-- Reproducible-build chain and signing infrastructure (when Phase 1 §C-launch lands)
+- Reproducible-build chain and signing infrastructure (when Plan 1 §C-launch lands)
 - Any instance Myne itself runs. There is none offered: the client asks for a server address and names no server itself (`decisions/sync/0696`)
 
 Out of scope:
@@ -54,7 +54,7 @@ Out of scope:
 
 ## Pre-1.0 caveat
 
-Myne is **pre-alpha**. The protocol is v0.1 (under active hardening), there is no third-party cryptographer audit yet (planned for Phase 1 ship). The threat model (`docs/threat-model.md`) documents the current guarantee envelope; reports outside that envelope are still welcome but may be classified as "known limitation, will reconsider for v1.0".
+Myne is **pre-alpha**. The protocol is v0.1 (under active hardening), there is no third-party cryptographer audit yet (planned for v1.0 ship). The threat model (`docs/threat-model.md`) documents the current guarantee envelope; reports outside that envelope are still welcome but may be classified as "known limitation, will reconsider for v1.0".
 
 ## Hall of fame
 

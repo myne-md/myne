@@ -1,4 +1,4 @@
-// TODO(Phase-1-end): Replace this hand-written file with a `ts-rs`
+// TODO(v1.0-end): Replace this hand-written file with a `ts-rs`
 // auto-generated artifact + a CI drift check. The Rust type lives in:
 //   - src-tauri/src/plugins/importer/error.rs           (ImportReadError)
 //   - core/src/io_failure_kind.rs                       (IoFailureKind)

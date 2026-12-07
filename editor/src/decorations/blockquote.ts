@@ -1,4 +1,4 @@
-// Blockquote decoration (`> ...`) for the Phase 1 editor.
+// Blockquote decoration (`> ...`) for the desktop editor.
 //
 // PRD `editor-mvp-baseline` story 26 + `editor-mvp-ref-and-block-rendering`
 // polish pass (MYND-155). The @lezer/markdown grammar names the block

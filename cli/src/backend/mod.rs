@@ -5,7 +5,7 @@
 //! (`main.rs`, `output.rs`, `exit.rs`) never talks to a socket directly — it
 //! calls a `MyneBackend`. This task implements exactly one backend,
 //! [`ipc::IpcBackend`], which talks to the running desktop's command
-//! socket. Phase 2 (MYND-491+) adds a `CoreBackend` BESIDE it (opens the
+//! socket. MYND-491+ adds a `CoreBackend` BESIDE it (opens the
 //! vault directly when the desktop isn't running) — this trait must never
 //! grow an IPC-specific concept (a frame, a socket path, a JSON wire shape)
 //! in its signature, or that addition breaks. Same provider-seam pattern as
@@ -18,7 +18,7 @@
 //! documented contract (every note id in scope, ascending UUIDv7; no
 //! title, no folder — that function is explicit it does no AEAD and
 //! carries no metadata beyond the id) — never as "whatever the desktop
-//! happens to do". Phase 2's `CoreBackend` must reproduce the identical
+//! happens to do". The `CoreBackend` must reproduce the identical
 //! result for the identical vault state; violating this is the single
 //! named trap of the whole two-phase plan.
 

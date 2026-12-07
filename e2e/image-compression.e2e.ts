@@ -300,7 +300,7 @@ describeE2E("ic1 ingest-time image compression (ingest-image-compression)", () =
             const t = await toastText(s);
             return t === null || !COMPRESSION_NOTICE.test(t) ? true : null;
           },
-          { label: "phase-1 compression notice cleared", timeoutMs: 20_000 },
+          { label: "phase 1 compression notice cleared", timeoutMs: 20_000 },
         );
         await setCompressionEnabled(s, false);
 

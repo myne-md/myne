@@ -41,7 +41,7 @@ Reusable-for-free and **already landed** (link `core`/`protocol`): vault lifecyc
 - **Reuses React UI** from main repo `src/` — no second UI codebase to maintain
 - pnpm + pinned Node (`.nvmrc`); same toolchain as main repo
 
-> Pending: this stack choice supersedes the "React Native mobile" portion of `decisions.md` 2026-04-26 (which was SUPERSEDED for desktop only). A new `decisions.md` entry should land before Phase 3 work begins — something like *"2026-MM-DD — Phase 3 mobile stack: Tauri 2 Mobile (supersedes React Native portion of 2026-04-26 tech stack)"*.
+> Pending: this stack choice supersedes the "React Native mobile" portion of `decisions.md` 2026-04-26 (which was SUPERSEDED for desktop only). The build shipped without that superseding entry ever being written; a `decisions.md` entry recording *"Tauri 2 Mobile as the mobile stack (supersedes the React Native portion of 2026-04-26)"* still owes writing.
 
 ### Why Tauri Mobile (not React Native, Flutter, Expo, or native split)
 
@@ -52,21 +52,21 @@ Per project's reproducible-build + minimal-trust-surface discipline:
 - **Cross-platform frameworks add a third runtime + their own crypto wrappers** — RN/Flutter/Expo each introduce a JS bridge (or Dart VM) layer that must be audited as a trust boundary on top of native crypto. Tauri Mobile is closer to "Rust binary + WebView", which is the existing trust model.
 - **Native iOS Swift + Android Kotlin** would mean three crypto codebases (Rust desktop + Swift iOS + Kotlin Android), each requiring its own libsodium binding, each a separate audit surface. The "no custom primitive implementations" rule survives but the "single auditable codebase" advantage evaporates.
 
-### Trade-offs to surface (pre-Phase-3 design pass)
+### Trade-offs to surface (recorded before the build started)
 
-- **Tauri Mobile is newer** (Tauri 2.x feature, GA in 2024) than the desktop track. Phase 3 start should re-verify maturity, App Store / Play Store distribution story, and known issues vs. the ~year-of-experience desktop track.
+- **Tauri Mobile is newer** (Tauri 2.x feature, GA in 2024) than the desktop track. The build has since settled that question in practice: both stores ship it.
 - **WKWebView (iOS) ≠ WebView (Android) ≠ Chromium (desktop)** — feature parity gaps exist (CSS, fonts, storage quotas, gesture handling). Test all three.
 - **Mobile-specific UX** (offline-first sync indicators, biometric vault unlock, file-picker for Obsidian import, share-extension for "Save to Myne") is real product work that doesn't reuse from desktop.
 
 ## Cross-implementation discipline
 
-- Same `protocol/` Rust crate as Phase 1 desktop — primitives are bit-identical by construction, not by parallel implementation
+- Same `protocol/` Rust crate as v1.0 desktop — primitives are bit-identical by construction, not by parallel implementation
 - `myne-test-vectors/` companion still validates the underlying primitives as regression coverage; new vector failures stop-the-world for ALL clients (since they share the crate)
-- Phase 2 Go server's primitives (separate codebase, validated via vectors) are the only client-vs-server vector gate
+- Go sync server's primitives (separate codebase, validated via vectors) are the only client-vs-server vector gate
 
-## Phase parity (NOT a goal at start)
+## Parity (NOT a goal at start)
 
-Phase 3 mobile is the **minimum viable** read+write client. Feature parity with desktop is not a goal at launch — establish core flow first (vault unlock, note read, note edit, sync). The codebase reuse means parity creeps closer naturally over time.
+The mobile client is the **minimum viable** read+write client. Feature parity with desktop is not a goal at launch — establish core flow first (vault unlock, note read, note edit, sync). The codebase reuse means parity creeps closer naturally over time.
 
 ## Hard architectural commitments (apply to all clients)
 
@@ -122,7 +122,7 @@ Full rationale: `decisions/clients/0497-*`.
 - **App icons: `gen/` is regenerated with STOCK Tauri icons** — the committed Myne set lives in `src-tauri/icons/{ios,android}`, but every `tauri [ios|android] init` re-stamps the git-ignored `src-tauri/gen` with the default Tauri logo. `scripts/sync-icons.sh` restores the Myne set: it runs automatically on every dev/build (`tauri.conf.json` before-hooks → `pnpm sync-icons`) and from `android-postinit.sh`. Never hand-edit icon files under `gen/` — the next hook run overwrites them; change `src-tauri/icons/` instead.
 - **Biometric vault unlock shipped with its mandated threat-model entry** (main repo `decisions.md` 2026-07-12 — `provider_kind 0x01` = Apple-Keychain, shared `myne-core` provider). Still open: the **biometric-hardware verification checklist** (a real device must confirm the Keychain read actually prompts and a non-authenticated read fails — the Bitwarden CVE-2023-27706 class) before the gate is presented as trusted. The OS Face ID sheet is unreachable from the flow-logic tier; the manual device checklist owns it.
 - **iOS background-execution limits** — Argon2id at `m=256 MiB, t=3, p=2` may exceed mobile background-task budgets. Calibrated lower-cost params for unlock are documented in `decisions.md` 2026-04-26 ("middle-ground between SN004 64 MiB and research recommendation 1 GiB; works on mid-tier mobile ≈2-3s"); verify on real devices early.
-- **Tauri Mobile capability ACL is per-platform** — iOS and Android entitlements differ; the desktop `capabilities/default.json` may not be a 1:1 fit. Audit the mobile-specific permission model when Phase 3 begins.
+- **Tauri Mobile capability ACL is per-platform** — iOS and Android entitlements differ; the desktop `capabilities/default.json` may not be a 1:1 fit. The mobile-specific permission model is audited per plugin as it lands.
 - **Giving a shared primitive an ARIA role makes every existing caller's missing name a defect, so the name has to become required in the same change.** `mobile/src/components/inputs.tsx`'s `Segmented` was four `div`s with an `onClick`: no role, nothing to announce, nothing to name. Adding `role="radiogroup"` to the wired form and leaving `ariaLabel` optional gave its five untouched callers an announced group with `aria-label={undefined}`, which is worse than the unannounced divs, and `tsc` had nothing to say because the prop was optional. The fix is a discriminated union, `{ onChange: (i: number) => void; ariaLabel: string }` against `{ onChange?: undefined; ariaLabel?: undefined }`, which makes the compiler name each site (six, here). The same shape waits in any primitive that grows `role`, `aria-checked` or `aria-describedby` while its describing prop stays optional. myne-md/myne#508.
 - **A settings sentence may not describe a mechanism that is not running, and one predicate gates all of them.** Mobile rendered "Reminders are registered through \<date\>" in 32 locales while `mobile/src/lib/reminderPass.ts` had no production caller, so nothing was registered with any OS. Gating that one sentence is not the fix: `ExactAlarmBlock` beside it offered to make delivery precise and asked Android for `SCHEDULE_EXACT_ALARM` to do it, for the same absent delivery. `remindersReachTheOs()` in `mobile/src/lib/reminders.ts` is the one predicate both read, and `mobile/tests/reminders.test.ts` asserts it agrees with what `scripts/check-unwired.mjs` records, so wiring the pass cannot land without flipping it. A control may still ship ungated where the preference is real; what may not ship is a sentence claiming the bound is in force.
 - **A spec whose `useTranslation` is stubbed to echo its keys makes every copy assertion in it vacuous, and a header claiming otherwise is not a guard.** `mobile/tests/components/IdentityFlowAccept.test.tsx` asserted in its own header that a second assertion is what stops an echoed key from passing while rendering nothing, and no such assertion existed: the only occurrences of the catalog path in the file were inside that comment. So renaming or deleting `sync.nameGate.label` left the spec green while the phone rendered the raw key on the step that gates an accepted vault, which is the worst place in the flow to lose a string. The flow-logic tier's `mock-ipc.ts` echoes keys the same way, so any spec there that asserts user-visible text owes an assertion that the key itself exists in `locales/en/common.json`, otherwise it is testing the stub rather than the product. Proved by injection: a bogus key now fails the spec. The general shape is that a test double which returns its input can never fail a "did the product show the right thing" assertion, so the assertion has to reach past the double to the catalog.
