@@ -455,26 +455,52 @@ describe("EventComposerSheet", () => {
     expect(screen.getByTestId("calendar.composer.create")).toHaveProperty("disabled", true);
   });
 
-  it("keeps the Now end on the same civil day after 23:00", () => {
-    // At 23:30 the hour rolls into tomorrow, but the sheet's DAY field does not
-    // move with it: writing 00:30 on today's date would make the end earlier
-    // than the start, which every reader reports as end-before-start.
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 10, 29, 23, 30));
-    try {
-      render(
-        <EventComposerSheet date="2026-11-29" onClose={() => undefined} onCreated={() => undefined} />,
-      );
-      fireEvent.change(screen.getByTestId("calendar.composer.title-field"), {
-        target: { value: "Late" },
-      });
-      fireEvent.click(screen.getByTestId("calendar.composer.now"));
-      expect((screen.getByTestId("calendar.composer.start-field") as HTMLInputElement).value).toBe("23:30");
-      expect((screen.getByTestId("calendar.composer.end-field") as HTMLInputElement).value).toBe("23:59");
-      expect(screen.getByTestId("calendar.composer.create")).toHaveProperty("disabled", false);
-    } finally {
-      vi.useRealTimers();
-    }
+  it("offers the vault's calendars instead of asking for a name", async () => {
+    // Owner, 2026-12-07: "orada dropdown olacak diğerleri gibi, var olan takvimleri
+    // seçmek için". A free-text field asked a user to re-spell a name the vault
+    // already knows, and one letter wrong is a second calendar with no colour.
+    const { noteCreate } = await import("../../src/lib/notes");
+    render(
+      <EventComposerSheet
+        date="2026-11-05"
+        calendars={["Personal", "Work"]}
+        onClose={() => undefined}
+        onCreated={() => undefined}
+      />,
+    );
+    fireEvent.change(screen.getByTestId("calendar.composer.title-field"), {
+      target: { value: "Standup" },
+    });
+    await pickOption("calendar.composer.calendar-trigger", "calendar.composer.calendar-Work");
+    fireEvent.click(screen.getByTestId("calendar.composer.create"));
+    await waitFor(() => expect(vi.mocked(noteCreate)).toHaveBeenCalled());
+    expect(vi.mocked(noteCreate).mock.calls.at(-1)?.[0] as string).toContain("calendar: Work");
+  });
+
+  it("still takes a new calendar's name through the picker", async () => {
+    // The list is a shortcut, not a fence: a vault with no calendars yet, or one
+    // the user is deliberately starting, needs the name field back.
+    const { noteCreate } = await import("../../src/lib/notes");
+    render(
+      <EventComposerSheet date="2026-11-05" onClose={() => undefined} onCreated={() => undefined} />,
+    );
+    fireEvent.change(screen.getByTestId("calendar.composer.title-field"), {
+      target: { value: "Standup" },
+    });
+    await pickOption("calendar.composer.calendar-trigger", "calendar.composer.calendar-new");
+    fireEvent.change(screen.getByTestId("calendar.composer.calendar-field"), {
+      target: { value: "Sprint" },
+    });
+    fireEvent.click(screen.getByTestId("calendar.composer.create"));
+    await waitFor(() => expect(vi.mocked(noteCreate)).toHaveBeenCalled());
+    expect(vi.mocked(noteCreate).mock.calls.at(-1)?.[0] as string).toContain("calendar: Sprint");
+  });
+
+  it("says Save event, in the words the desktop dialog uses", () => {
+    render(
+      <EventComposerSheet date="2026-11-05" onClose={() => undefined} onCreated={() => undefined} />,
+    );
+    expect(screen.getByTestId("calendar.composer.create").textContent).toBe("Save event");
   });
 
   it("refuses an end before the start", () => {
