@@ -21,6 +21,7 @@ import {
   parseEventInstant,
   parseReminderLead,
   eventNoteBytes,
+  isValidTimeZone,
   parseOverrides,
   parseSkipDates,
   readEventFromFmBody,
@@ -105,6 +106,45 @@ describe("readEventFromFmBody: the time shape", () => {
     if (instant === null) throw new Error("expected an instant");
     expect(formatEventInstant(instant)).toBe("2026-11-05 09:00");
     expect(parseEventInstant(formatEventInstant(instant))).toEqual(instant);
+  });
+});
+
+describe("readEventFromFmBody: the time zone", () => {
+  it("reads an IANA zone on a timed event", () => {
+    const read = readEventFromFmBody(
+      fm("kind: event", "start: 2026-11-05 09:00", "timezone: Europe/Berlin"),
+    );
+    if (read.state !== "ok") throw new Error("expected ok");
+    expect(read.event.timezone).toBe("Europe/Berlin");
+    expect(read.event.allDay).toBe(false);
+  });
+
+  it("keeps a legacy timed event readable with no zone", () => {
+    const read = readEventFromFmBody(fm("kind: event", "start: 2026-11-05 09:00"));
+    if (read.state !== "ok") throw new Error("expected ok");
+    expect(read.event.timezone).toBeNull();
+  });
+
+  it("names a zone the runtime cannot resolve", () => {
+    expect(
+      readEventFromFmBody(fm("kind: event", "start: 2026-11-05 09:00", "timezone: Mars/Olympus")),
+    ).toEqual({ state: "unreadable", reason: "timezone-unreadable" });
+  });
+
+  it("gives a stray zone on an all-day note no effect", () => {
+    const read = readEventFromFmBody(
+      fm("kind: event", "start: 2026-11-05", "timezone: Europe/Berlin"),
+    );
+    if (read.state !== "ok") throw new Error("expected ok");
+    expect(read.event.allDay).toBe(true);
+    expect(read.event.timezone).toBeNull();
+  });
+
+  it("accepts UTC and rejects an empty or padded value", () => {
+    expect(isValidTimeZone("UTC")).toBe(true);
+    expect(isValidTimeZone("Europe/Berlin")).toBe(true);
+    expect(isValidTimeZone("")).toBe(false);
+    expect(isValidTimeZone(" Europe/Berlin")).toBe(false);
   });
 });
 
@@ -350,6 +390,7 @@ describe("eventNoteBytes: one builder for both clients", () => {
     const bytes = eventNoteBytes({
       title: "Standup",
       start: { date: { year: 2026, month: 11, day: 5 }, time: "09:00" },
+      timezone: "Europe/Berlin",
       end: { date: { year: 2026, month: 11, day: 5 }, time: "09:30" },
       repeat: "every tuesday",
       remind: "10m",
@@ -357,10 +398,30 @@ describe("eventNoteBytes: one builder for both clients", () => {
       uid: "abc-123",
     });
     const text = new TextDecoder().decode(bytes);
-    const order = ["kind: event", "start: 2026-11-05 09:00", "end: 2026-11-05 09:30", "calendar: Work", "repeat: every tuesday", "remind: 10m", "uid: abc-123"];
+    const order = ["kind: event", "start: 2026-11-05 09:00", "timezone: Europe/Berlin", "end: 2026-11-05 09:30", "calendar: Work", "repeat: every tuesday", "remind: 10m", "uid: abc-123"];
     const positions = order.map((line) => text.indexOf(line));
     expect(positions.every((at) => at >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+  });
+
+  it("refuses a time zone the reader could not place on a timeline", () => {
+    expect(() =>
+      eventNoteBytes({
+        title: "Dentist",
+        start: { date: { year: 2026, month: 11, day: 5 }, time: "09:00" },
+        timezone: "Mars/Olympus",
+      }),
+    ).toThrow(/unresolvable event timezone/);
+  });
+
+  it("refuses a time zone on an all-day event", () => {
+    expect(() =>
+      eventNoteBytes({
+        title: "Dentist",
+        start: { date: { year: 2026, month: 11, day: 5 }, time: null },
+        timezone: "Europe/Berlin",
+      }),
+    ).toThrow(/all-day event cannot carry a timezone/);
   });
 
   it("leaves out every absent field rather than writing an empty one", () => {
@@ -371,7 +432,7 @@ describe("eventNoteBytes: one builder for both clients", () => {
       }),
     );
     expect(text).toContain("kind: event");
-    for (const absent of ["end:", "calendar:", "repeat:", "remind:", "uid:"]) {
+    for (const absent of ["timezone:", "end:", "calendar:", "repeat:", "remind:", "uid:"]) {
       expect(text).not.toContain(absent);
     }
   });

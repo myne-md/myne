@@ -25,6 +25,8 @@ const decoder = new TextDecoder();
 export type NewEventInput = {
   readonly title: string;
   readonly start: EventInstant;
+  /** The IANA zone a timed event is read in. Required by the calendar model. */
+  readonly timezone?: string | null;
   readonly end?: EventInstant | null;
   readonly calendar?: string | null;
   readonly repeat?: string | null;

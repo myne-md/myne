@@ -6,12 +6,14 @@
 // and round-trip, for a setting most people set once.
 //
 // The timezone row is worth reading twice, because what it does is narrower than
-// it looks. `dialect/src/taskFields.ts` is normative that note times are
-// zone-free local wall-clock — "09:00" means 09:00 wherever the user is — and
+// it looks. `dialect/src/taskFields.ts` is normative that TASK times are
+// zone-free local wall-clock - "09:00" means 09:00 wherever the user is - and
 // this setting does not walk that back. It decides what the app treats as
 // "today" and how a genuine INSTANT (an attachment's `created_at`) is printed.
-// A stored note date or time is never converted, and no zone identifier ever
-// reaches a `.myn` file, so a note never records where its author was.
+// A stored task date or time is never converted. A timed EVENT is different:
+// §3.10.2 puts an IANA `timezone` on the note, and this setting converts that
+// event's absolute instant for display. The display zone never reaches a `.myn`
+// file; an event's own zone does, by design, and is not this preference.
 //
 // Be exact about the rest of the reach, because the looser claim was written
 // here first and this file is one of nine that carried it: the zone DOES live in

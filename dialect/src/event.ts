@@ -1,9 +1,9 @@
 // The event vocabulary for calendar notes (myne-md/myne#1037).
 //
 // Spec: `docs/spec/markdown-dialect.md` §3.10 (the keys, their typing, all-day,
-// the relative `remind` grammar) plus §3.6.1 (`kind: event`), §3.8.3 (wall-clock
-// time, no offset, no IANA zone) and §3.8.7 (the CLOSED recurrence vocabulary,
-// which this file reuses and never redefines).
+// the relative `remind` grammar and the event time zone) plus §3.6.1
+// (`kind: event`) and §3.8.7 (the CLOSED recurrence vocabulary, which this file
+// reuses and never redefines).
 //
 // WHY THIS IS A DIALECT MODULE AND NOT CALENDAR CODE. An event is a NOTE. The
 // reader therefore belongs beside the other value-strict frontmatter readers, so
@@ -19,11 +19,16 @@
 // answer fails the other. That is the same device the property-coercion vectors
 // use across clients (§3.6.4).
 //
-// WALL CLOCK, DELIBERATELY. "09:00" means 09:00 wherever the reader is, and no
-// offset is ever stored or emitted, so a plaintext export carries no coarse
-// geolocation datum. An `.ics` value that carries a zone is converted to the
-// importing device's wall clock at the boundary (the codec's job), which is the
-// one place the two meanings of a time in a vault can differ.
+// ZONED, DELIBERATELY. A timed event carries an IANA `timezone`; `start` and
+// `end` are wall clocks in that zone, so `09:00 Europe/Berlin` is one absolute
+// instant and reads as 03:00 in New York. An all-day event is date-only and
+// carries no zone. A timed event without a `timezone` is a LEGACY record: the
+// reader keeps it (`timezone: null`) so a vault that has not run the calendar
+// model migration is still readable, and every writer adds the field. There is
+// no `floating` value: the model has no zone-less timed event.
+//
+// Task times stay wall-clock per §3.8.3. The event zone is a separate field on
+// the event note, not an offset on `start`.
 
 import { compareCivilDates, formatCivilDate, parseCivilDate, type CivilDate } from "./civilDate";
 import { isLegalSegment } from "./folderPath";
@@ -34,6 +39,7 @@ import { EVENT_KIND_VALUE, extractFmScalar, patchFrontmatterField, patchTitleFie
 /** The frontmatter keys of the event vocabulary (§3.10). */
 export const EVENT_FIELD_KEYS = {
   start: "start",
+  timezone: "timezone",
   end: "end",
   calendar: "calendar",
   uid: "uid",
@@ -75,6 +81,15 @@ export type CalendarEvent = {
   readonly start: EventInstant;
   readonly end: EventInstant | null;
   readonly allDay: boolean;
+  /**
+   * The IANA zone a timed event's wall clock is read in (§3.10.2).
+   *
+   * `null` means an all-day event (a date has no zone) or a LEGACY timed event
+   * written before the calendar model migration. The reader keeps the legacy
+   * shape rather than calling it unreadable, so an old vault still renders; the
+   * migration writes a zone onto every timed event and every writer adds one.
+   */
+  readonly timezone: string | null;
   readonly calendar: string | null;
   readonly uid: string | null;
   /** The raw rule expression, preserved verbatim (§3.8.7). */
@@ -115,6 +130,7 @@ export type CalendarEvent = {
 export type EventUnreadableReason =
   | "start-missing"
   | "start-unreadable"
+  | "timezone-unreadable"
   | "end-unreadable"
   | "end-before-start"
   | "end-time-without-start-time"
@@ -139,6 +155,7 @@ export type EventReadOptions = {
 
 const FIELD_KEY_RES = {
   start: /^(start[ \t]*:[ \t]*)(.*)$/,
+  timezone: /^(timezone[ \t]*:[ \t]*)(.*)$/,
   end: /^(end[ \t]*:[ \t]*)(.*)$/,
   calendar: /^(calendar[ \t]*:[ \t]*)(.*)$/,
   uid: /^(uid[ \t]*:[ \t]*)(.*)$/,
@@ -153,6 +170,27 @@ const TIME_RE = /^(\d{2}):(\d{2})(?::(\d{2}))?$/;
 const LEAD_RE = /^(\d{1,4})([mhd])$/i;
 
 const MINUTES_PER_UNIT: Readonly<Record<string, number>> = { m: 1, h: 60, d: 1440 };
+
+/**
+ * Whether `value` is an IANA zone this runtime can resolve.
+ *
+ * The stored value is a zone identifier, not an offset and not a free-form
+ * label. `Intl` is the only zone table the client ships (§3.10.2), and a value
+ * it cannot resolve is a value the reader cannot place on a timeline, so the
+ * event is surfaced as unreadable rather than silently treated as the device
+ * zone.
+ *
+ * `UTC` is accepted. `floating` is not: the model has no zone-less timed event.
+ */
+export function isValidTimeZone(value: string): boolean {
+  if (value === "" || value !== value.trim()) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value }).format(0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Read every occurrence of a key, first match only, through the shared scalar
@@ -385,6 +423,13 @@ function residualsOf(raw: string | null, keep: (token: string) => boolean): stri
 export type NewEventNote = {
   readonly title: string;
   readonly start: EventInstant;
+  /**
+   * The IANA zone a timed event is read in. Required for a timed event by the
+   * calendar model; `null` is only the legacy read shape. `eventNoteBytes` omits
+   * the line when this is absent, which is how a pre-migration note stays
+   * byte-identical until the migration writes one.
+   */
+  readonly timezone?: string | null;
   readonly end?: EventInstant | null;
   readonly repeat?: string | null;
   readonly remind?: string | null;
@@ -406,10 +451,27 @@ export type NewEventNote = {
  * `normalizeFolderPath`.
  */
 export function eventNoteBytes(input: NewEventNote): Uint8Array {
+  // A zone that is present must be one the reader can resolve, and an all-day
+  // event must not carry one at all. The builder is the last place that can stop
+  // a note the reader would immediately surface as unreadable. A missing zone on
+  // a timed event is the legacy shape and is left absent here; the write-path
+  // enforcement that requires one ships with the model migration.
+  if (input.timezone !== undefined && input.timezone !== null && input.timezone !== "") {
+    if (input.start.time === null) {
+      throw new Error("an all-day event cannot carry a timezone");
+    }
+    if (!isValidTimeZone(input.timezone)) {
+      throw new Error(`unresolvable event timezone: ${input.timezone}`);
+    }
+  }
+
   const encoder = new TextEncoder();
   let bytes = patchTitleField(encoder.encode(""), input.title);
   bytes = patchFrontmatterField(bytes, "kind", EVENT_KIND_VALUE);
   bytes = patchFrontmatterField(bytes, "start", formatEventInstant(input.start));
+  if (input.timezone !== undefined && input.timezone !== null && input.timezone !== "") {
+    bytes = patchFrontmatterField(bytes, "timezone", input.timezone);
+  }
   if (input.end !== undefined && input.end !== null) {
     bytes = patchFrontmatterField(bytes, "end", formatEventInstant(input.end));
   }
@@ -454,6 +516,15 @@ export function readEventFromFmBody(fmBody: string, options?: EventReadOptions):
   const start = parseEventInstant(startRaw);
   if (start === null) return { state: "unreadable", reason: "start-unreadable" };
 
+  // A zone the runtime cannot resolve is not a value the reader can place on a
+  // timeline. Absence is different: it is the legacy pre-migration shape, kept
+  // readable so an old vault still renders. The migration writes a zone onto
+  // every timed event, and every writer adds one.
+  const timezoneRaw = readField(fmBody, FIELD_KEY_RES.timezone);
+  if (timezoneRaw !== null && start.time !== null && !isValidTimeZone(timezoneRaw)) {
+    return { state: "unreadable", reason: "timezone-unreadable" };
+  }
+
   const endRaw = readField(fmBody, FIELD_KEY_RES.end);
   const end = endRaw === null ? null : parseEventInstant(endRaw);
   if (endRaw !== null && end === null) return { state: "unreadable", reason: "end-unreadable" };
@@ -494,6 +565,7 @@ export function readEventFromFmBody(fmBody: string, options?: EventReadOptions):
       start,
       end,
       allDay: start.time === null,
+      timezone: start.time === null ? null : timezoneRaw,
       calendar: calendarRaw,
       uid,
       repeatRaw,
