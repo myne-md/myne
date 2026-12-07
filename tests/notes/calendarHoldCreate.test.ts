@@ -138,6 +138,29 @@ describe("holding on empty hour space", () => {
     expect(seen.ranges.at(-1)).toEqual([540, 555]);
   });
 
+  it("keeps the axis from scrolling the drag away once a draft exists", () => {
+    // The axis is a `pan-y` scroller, so the browser takes a vertical move for a
+    // scroll and cancels the pointer: without the guard the resize never happens on
+    // a phone (review finding on myne-md/myne#183).
+    const seen = empty();
+    press(540, seen);
+    vi.advanceTimersByTime(HOLD_CREATE_MS);
+    const move = new Event("touchmove", { bubbles: true, cancelable: true });
+    document.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(true);
+    pointer("pointerup", 540);
+  });
+
+  it("leaves the axis free to scroll before a draft exists", () => {
+    // The same guard must not stop a scroll on a press that never became a hold.
+    const seen = empty();
+    press(540, seen);
+    const move = new Event("touchmove", { bubbles: true, cancelable: true });
+    document.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(false);
+    pointer("pointerup", 540);
+  });
+
   it("drops the draft when the platform takes the pointer", () => {
     const seen = empty();
     press(540, seen);
