@@ -2324,6 +2324,21 @@
     transform var(--duration-base) var(--ease-standard);
 }
 
+/* A card being dragged is LIFTED OFF the grid, so it has to be opaque: the whole
+   board's guide rules are drawn behind it, and a translucent card let them show
+   through it - the drag then read as a rendering fault rather than as a card in
+   the hand (owner, 2026-12-07: "widgetlar drag haline geçince grid'den
+   ayrılabilmesi için bir background almalı"). The fill is the app's own elevated
+   surface, the same one the hover wash comes from, and the shadow is the larger of
+   the two the app publishes, so the card reads above its neighbours and above the
+   rules at once. `grabbing` closes the cursor the grip opened with. */
+.myne-home__card[data-dragging="true"] {
+  z-index: 4;
+  background: var(--bg-1);
+  box-shadow: var(--shadow-2);
+  cursor: grabbing;
+}
+
 /* The lift is what makes the board feel alive without a single line of chrome:
    the panel you are over rises a pixel and takes the app's smallest shadow. */
 .myne-home__card:hover {
@@ -2866,10 +2881,20 @@
    was what made a resize throw the whole board around (owner, 2026-12-02). */
 
 /* ── The board's grid ───────────────────────────────────────────────────────
-   The columns are drawn across the WHOLE pane and fade out at both edges: the
-   rules say where content could go, the fade says where it actually goes. Cards
-   stay inside their capped column, so the gutters read as grid that is not in use
-   rather than as missing content (owner, 2026-12-05). */
+   The columns are drawn across the WHOLE pane, and the ones outside the capped
+   board are drawn FAINTER rather than fading out: the rules say where content
+   could go, the tone says which of it a card can actually reach, and the board's
+   own gutters read as grid in use (owner, 2026-12-05).
+
+   **A flat dim, not a ramp** (owner, 2026-12-07: "en sağ ve soldaki column'ların
+   kullanılamadığını fade out etmek mantıklı değil, direkt o column'ların tamamı
+   daha soluk olmalı"). The gradient this replaces faded the outermost 14% of the
+   pane, which drew a soft edge INSIDE a column and left the column beside the cap
+   fully lit - so the boundary between usable and unusable ran through a gutter
+   nobody could point at. The mask now steps at the board's own edges, which the
+   surface measures and passes in as custom properties: one tone for the columns a
+   card can occupy, one for the columns it cannot, and the step lands in the
+   gutter between them. */
 .myne-home__guides {
   background-image:
     repeating-linear-gradient(
@@ -2889,14 +2914,19 @@
   background-position: var(--home-guide-offset, 0) var(--home-row-guide-offset, 0);
   /* Faint at rest: this is a scaffold, not content. */
   opacity: 0.55;
+  --home-unusable-alpha: 0.22;
   -webkit-mask-image: linear-gradient(
     to right,
-    transparent 0,
-    black 14%,
-    black 86%,
-    transparent 100%
+    rgb(0 0 0 / var(--home-unusable-alpha)) 0 var(--home-usable-start, 0px),
+    black var(--home-usable-start, 0px) var(--home-usable-end, 100%),
+    rgb(0 0 0 / var(--home-unusable-alpha)) var(--home-usable-end, 100%) 100%
   );
-  mask-image: linear-gradient(to right, transparent 0, black 14%, black 86%, transparent 100%);
+  mask-image: linear-gradient(
+    to right,
+    rgb(0 0 0 / var(--home-unusable-alpha)) 0 var(--home-usable-start, 0px),
+    black var(--home-usable-start, 0px) var(--home-usable-end, 100%),
+    rgb(0 0 0 / var(--home-unusable-alpha)) var(--home-usable-end, 100%) 100%
+  );
 }
 
 .myne-home__resize-ghost {
