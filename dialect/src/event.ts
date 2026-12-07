@@ -153,18 +153,6 @@ export type EventReadOptions = {
   readonly reminderHorizonDays?: number;
 };
 
-const FIELD_KEY_RES = {
-  start: /^(start[ \t]*:[ \t]*)(.*)$/,
-  timezone: /^(timezone[ \t]*:[ \t]*)(.*)$/,
-  end: /^(end[ \t]*:[ \t]*)(.*)$/,
-  calendar: /^(calendar[ \t]*:[ \t]*)(.*)$/,
-  uid: /^(uid[ \t]*:[ \t]*)(.*)$/,
-  repeat: /^(repeat[ \t]*:[ \t]*)(.*)$/,
-  remind: /^(remind[ \t]*:[ \t]*)(.*)$/,
-  skip: /^(skip[ \t]*:[ \t]*)(.*)$/,
-  override: /^(override[ \t]*:[ \t]*)(.*)$/,
-} as const;
-
 const TIME_RE = /^(\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 const LEAD_RE = /^(\d{1,4})([mhd])$/i;
@@ -197,12 +185,20 @@ export function isValidTimeZone(value: string): boolean {
  * extractor so quoting and a trailing YAML comment behave exactly as they do for
  * every other value-strict field (`cover:` is the precedent for a value that can
  * legitimately contain `#` and `"`).
+ *
+ * The key is matched by string, not by a regex over library input. The shape is
+ * still the one the frontmatter writer emits: the key at column zero, optional
+ * spaces or tabs, a colon, optional spaces or tabs, then the value.
  */
-function readField(fmBody: string, re: RegExp): string | null {
+function readField(fmBody: string, key: string): string | null {
   for (const line of fmBody.split(NEWLINE)) {
-    const m = re.exec(line);
-    if (m === null) continue;
-    return extractFmScalar(m[2] ?? "");
+    if (!line.startsWith(key)) continue;
+    let at = key.length;
+    while (line[at] === " " || line[at] === "\t") at += 1;
+    if (line[at] !== ":") continue;
+    at += 1;
+    while (line[at] === " " || line[at] === "\t") at += 1;
+    return extractFmScalar(line.slice(at));
   }
   return null;
 }
@@ -511,7 +507,7 @@ export function resolveDayAnchor(raw: string | undefined | null): string {
 export function readEventFromFmBody(fmBody: string, options?: EventReadOptions): EventRead {
   if (readKindFromFmBody(fmBody) !== EVENT_KIND_VALUE) return { state: "absent" };
 
-  const startRaw = readField(fmBody, FIELD_KEY_RES.start);
+  const startRaw = readField(fmBody, EVENT_FIELD_KEYS.start);
   if (startRaw === null) return { state: "unreadable", reason: "start-missing" };
   const start = parseEventInstant(startRaw);
   if (start === null) return { state: "unreadable", reason: "start-unreadable" };
@@ -520,12 +516,12 @@ export function readEventFromFmBody(fmBody: string, options?: EventReadOptions):
   // timeline. Absence is different: it is the legacy pre-migration shape, kept
   // readable so an old vault still renders. The migration writes a zone onto
   // every timed event, and every writer adds one.
-  const timezoneRaw = readField(fmBody, FIELD_KEY_RES.timezone);
+  const timezoneRaw = readField(fmBody, EVENT_FIELD_KEYS.timezone);
   if (timezoneRaw !== null && start.time !== null && !isValidTimeZone(timezoneRaw)) {
     return { state: "unreadable", reason: "timezone-unreadable" };
   }
 
-  const endRaw = readField(fmBody, FIELD_KEY_RES.end);
+  const endRaw = readField(fmBody, EVENT_FIELD_KEYS.end);
   const end = endRaw === null ? null : parseEventInstant(endRaw);
   if (endRaw !== null && end === null) return { state: "unreadable", reason: "end-unreadable" };
   if (end !== null && start.time === null && end.time !== null) {
@@ -535,16 +531,16 @@ export function readEventFromFmBody(fmBody: string, options?: EventReadOptions):
     return { state: "unreadable", reason: "end-before-start" };
   }
 
-  const calendarRaw = readField(fmBody, FIELD_KEY_RES.calendar);
+  const calendarRaw = readField(fmBody, EVENT_FIELD_KEYS.calendar);
   if (calendarRaw !== null && !isLegalSegment(calendarRaw)) {
     return { state: "unreadable", reason: "calendar-unreadable" };
   }
 
-  const uid = readField(fmBody, FIELD_KEY_RES.uid);
-  const repeatRaw = readField(fmBody, FIELD_KEY_RES.repeat);
-  const remindRaw = readField(fmBody, FIELD_KEY_RES.remind);
-  const skipRaw = readField(fmBody, FIELD_KEY_RES.skip);
-  const overrideRaw = readField(fmBody, FIELD_KEY_RES.override);
+  const uid = readField(fmBody, EVENT_FIELD_KEYS.uid);
+  const repeatRaw = readField(fmBody, EVENT_FIELD_KEYS.repeat);
+  const remindRaw = readField(fmBody, EVENT_FIELD_KEYS.remind);
+  const skipRaw = readField(fmBody, EVENT_FIELD_KEYS.skip);
+  const overrideRaw = readField(fmBody, EVENT_FIELD_KEYS.override);
 
   let remind: ReminderLead | null = null;
   if (remindRaw !== null) {
