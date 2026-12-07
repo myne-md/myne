@@ -52,7 +52,8 @@ use super::daily_match::{
 use super::drawing_text::{is_drawing, project_drawing_text};
 use super::error::{
     note_set_field_error_kind, NoteBatchError, NoteCreateError, NoteDeleteError, NoteListError,
-    NoteReadError, NoteSetFieldError, NoteTitleBatchError, NoteTitleError, NoteUpdateError,
+    NoteReadBatchError, NoteReadError, NoteSetFieldError, NoteTitleBatchError, NoteTitleError,
+    NoteUpdateError,
 };
 use super::note_id::NoteId;
 use super::title_extract::{extract_title_slices, resolve_note_title};
@@ -476,6 +477,92 @@ pub async fn note_read<R: Runtime>(
     .await
 }
 
+/// Decrypt one `.myn` blob to its UTF-8 markdown, accepting BOTH note
+/// generations (`MY01` and `NC05`), with the command layer's error mapping.
+///
+/// The single decode, shared with `note_read`: a second copy of the NC05/MY01
+/// branch is where the two would drift, and a drift here would make a note
+/// readable alone but blank in the list.
+///
+/// Runs on the blocking pool: `AutoCommit::load` is CPU-bound and a CRDT
+/// note's `save()` grows with its edit history.
+fn decode_read_blob(
+    blob: Vec<u8>,
+    note_uuid_bytes: [u8; protocol::blob::NOTE_UUID_LEN],
+    items_key: Zeroizing<[u8; protocol::AEAD_KEY_LEN]>,
+    items_key_id: [u8; protocol::blob::ITEMS_KEY_ID_LEN],
+) -> Result<String, NoteReadError> {
+    // NC05 dispatch: a migrated CRDT note decodes through the single-`Text`
+    // Automerge bridge, not the `MY01` codec. Branch on the cleartext magic
+    // BEFORE the `MY01` decode.
+    if crate::plugins::notes::crdt::is_nc05_blob(&blob) {
+        use crate::plugins::notes::crdt::DecodeNoteBlobError;
+        return match crate::plugins::notes::crdt::decode_note_blob(
+            &blob,
+            &note_uuid_bytes,
+            &items_key,
+            &items_key_id,
+        ) {
+            // Same non-distinguishing §6.4 collapse as the `MY01` arm: the
+            // codec logged the sub-cause; the IPC surface sees only
+            // `CannotDecrypt`.
+            Err(DecodeNoteBlobError::CannotDecrypt) => {
+                tracing::debug!(
+                    stage = "decode",
+                    outcome = "cannot_decrypt",
+                    "note read: NC05 decode returned CannotDecrypt"
+                );
+                Err(NoteReadError::CannotDecrypt)
+            }
+            // The AEAD opened but the payload was not a well-formed
+            // single-`Text` document — structural corruption, the CRDT
+            // analogue of a non-UTF-8 `MY01` plaintext.
+            Err(DecodeNoteBlobError::Malformed) => {
+                tracing::error!(
+                    stage = "decode",
+                    error_kind = "InvalidPlaintextEncoding",
+                    "note read: NC05 payload was not a valid single-Text document"
+                );
+                Err(NoteReadError::InvalidPlaintextEncoding)
+            }
+            Ok(markdown) => Ok(markdown),
+        };
+    }
+
+    let decrypted = decode_note(&blob, &note_uuid_bytes, &items_key, &items_key_id).map_err(
+        |_: DecryptError| {
+            // The codec emitted its sub-cause via
+            // `tracing::debug!(stage = ?cause, ...)` from inside
+            // `decode_note`; the host adds a parallel non-distinguishing
+            // event without re-introducing the distinguisher at the IPC
+            // boundary (`protocol.md` §6.4 preserved).
+            tracing::debug!(
+                stage = "decode",
+                outcome = "cannot_decrypt",
+                "note read: decode_note returned CannotDecrypt"
+            );
+            NoteReadError::CannotDecrypt
+        },
+    )?;
+
+    // UTF-8 boundary at the command layer (codec stays content_type-agnostic
+    // per the Q4 grilling decision). The intermediate `to_vec()` allocation
+    // is non-Zeroizing — accepted under the V8-leak-dominance argument in
+    // `decisions.md` 2026-05-07: V8-side retention strictly dominates this
+    // Rust-side window. The original plaintext bytes inside `decrypted`
+    // (`Zeroizing<Vec<u8>>`) wipe on `decrypted`'s drop.
+    let utf8_check = String::from_utf8(decrypted.plaintext().to_vec());
+    drop(decrypted);
+    utf8_check.map_err(|_| {
+        tracing::error!(
+            stage = "utf8_check",
+            error_kind = "InvalidPlaintextEncoding",
+            "note read: post-AEAD plaintext is not valid UTF-8 — structural corruption suspected"
+        );
+        NoteReadError::InvalidPlaintextEncoding
+    })
+}
+
 /// Inner — pure-and-testable helper. Mirror of [`note_create_with_dir`].
 pub async fn note_read_with_dir(
     notes_dir: PathBuf,
@@ -550,91 +637,17 @@ pub async fn note_read_with_dir(
     };
 
     // NC05 dispatch (automerge-sync-migration): a migrated CRDT note decodes
-    // through the single-`Text` Automerge bridge, not the `MY01` codec. Branch on
-    // the cleartext magic BEFORE the `MY01` decode; the AEAD + automerge `load()`
-    // stays on the blocking pool (a CRDT note's `save()` grows with edit history).
-    // Every arm of this block returns, so `blob` / `items_key` / `note_uuid_bytes`
-    // are still available to the `MY01` path below (the CRDT branch diverges).
-    if crate::plugins::notes::crdt::is_nc05_blob(&blob) {
-        use crate::plugins::notes::crdt::DecodeNoteBlobError;
-        let join = crate::task::run_blocking(move || {
-            crate::plugins::notes::crdt::decode_note_blob(
-                &blob,
-                &note_uuid_bytes,
-                &items_key,
-                &items_key_id,
-            )
-        })
-        .await;
-        let duration_ms = host.monotonic_millis().saturating_sub(started_ms);
-        let plaintext = match join {
-            Err(_join_err) => {
-                tracing::error!(
-                    stage = "spawn_blocking_join",
-                    error_kind = "JoinFailure",
-                    "note_read NC05 read+decode panicked or runtime shutdown"
-                );
-                return Err(NoteReadError::JoinFailure);
-            }
-            // Same non-distinguishing §6.4 collapse as the `MY01` arm: the codec
-            // logged the sub-cause; the IPC surface sees only `CannotDecrypt`.
-            Ok(Err(DecodeNoteBlobError::CannotDecrypt)) => {
-                tracing::debug!(
-                    stage = "decode",
-                    outcome = "cannot_decrypt",
-                    "note_read NC05 decode returned CannotDecrypt"
-                );
-                return Err(NoteReadError::CannotDecrypt);
-            }
-            // The AEAD opened but the payload was not a well-formed single-`Text`
-            // document — structural corruption, the CRDT analogue of a non-UTF-8
-            // `MY01` plaintext.
-            Ok(Err(DecodeNoteBlobError::Malformed)) => {
-                tracing::error!(
-                    stage = "decode",
-                    error_kind = "InvalidPlaintextEncoding",
-                    "note_read NC05 payload was not a valid single-Text document"
-                );
-                return Err(NoteReadError::InvalidPlaintextEncoding);
-            }
-            Ok(Ok(markdown)) => markdown,
-        };
-        drop(slot);
-        tracing::debug!(
-            stage = "success",
-            event = "note_read",
-            note_type = "nc05",
-            duration_ms = duration_ms,
-        );
-        return Ok(plaintext);
-    }
-
-    let join_result =
-        crate::task::run_blocking(move || -> Result<protocol::DecryptedNote, NoteReadError> {
-            // `decode_note` parameter order is
-            // (blob, note_uuid, items_key, items_key_id) — note_uuid is
-            // the SECOND argument (different from `encode_new_note`'s).
-            decode_note(&blob, &note_uuid_bytes, &items_key, &items_key_id).map_err(
-                |_: DecryptError| {
-                    // The codec emitted its sub-cause via
-                    // `tracing::debug!(stage = ?cause, ...)` from inside
-                    // `decode_note`; the host adds a parallel non-
-                    // distinguishing event without re-introducing the
-                    // distinguisher at the IPC boundary
-                    // (`protocol.md` §6.4 preserved).
-                    tracing::debug!(
-                        stage = "decode",
-                        outcome = "cannot_decrypt",
-                        "note_read decode_note returned CannotDecrypt"
-                    );
-                    NoteReadError::CannotDecrypt
-                },
-            )
-        })
-        .await;
+    // through the single-`Text` Automerge bridge, not the `MY01` codec. The
+    // branch lives in `decode_read_blob` so `note_read_batch` decodes exactly
+    // the same way; the AEAD + automerge `load()` stays on the blocking pool
+    // (a CRDT note's `save()` grows with edit history).
+    let join_result = crate::task::run_blocking(move || {
+        decode_read_blob(blob, note_uuid_bytes, items_key, items_key_id)
+    })
+    .await;
     let duration_ms = host.monotonic_millis().saturating_sub(started_ms);
 
-    let decrypted = match join_result {
+    let plaintext = match join_result {
         Err(_join_err) => {
             tracing::error!(
                 stage = "spawn_blocking_join",
@@ -644,7 +657,7 @@ pub async fn note_read_with_dir(
             return Err(NoteReadError::JoinFailure);
         }
         Ok(Err(e)) => return Err(e),
-        Ok(Ok(decrypted)) => decrypted,
+        Ok(Ok(plaintext)) => plaintext,
     };
     tracing::debug!(
         stage = "decode",
@@ -652,31 +665,182 @@ pub async fn note_read_with_dir(
         "note_read read + AEAD verification + decrypt succeeded"
     );
 
-    // UTF-8 boundary at the command layer (codec stays content_type-
-    // agnostic per the Q4 grilling decision). The intermediate
-    // `to_vec()` allocation is non-Zeroizing — accepted under the V8-
-    // leak-dominance argument in `decisions.md` 2026-05-07: V8-side
-    // retention strictly dominates this Rust-side window. The original
-    // plaintext bytes inside `decrypted` (Zeroizing<Vec<u8>>) wipe on
-    // `decrypted`'s drop at end-of-scope.
-    let utf8_check = String::from_utf8(decrypted.plaintext().to_vec());
-    drop(decrypted);
-    let plaintext = match utf8_check {
-        Ok(s) => s,
-        Err(_) => {
-            tracing::error!(
-                stage = "utf8_check",
-                error_kind = "InvalidPlaintextEncoding",
-                "note_read post-AEAD plaintext is not valid UTF-8 — structural corruption suspected"
-            );
-            return Err(NoteReadError::InvalidPlaintextEncoding);
-        }
-    };
-
     drop(slot);
 
     tracing::debug!(stage = "success", event = "note_read");
     Ok(plaintext)
+}
+
+/// Per-call ceiling for [`note_read_batch`]: one IPC call for a vault well past
+/// the owner's 396 notes, with a response still under a few megabytes. A larger
+/// vault chunks at this value; the caller owns the chunking, as with
+/// `note_titles_batch`.
+pub const NOTE_READ_BATCH_CAP: usize = 512;
+
+/// Items one batch keeps in flight on native. Each is one file read plus one
+/// blocking Automerge decode, so eight keeps the blocking pool busy without
+/// turning a 512-item chunk into a thread burst.
+#[cfg(not(target_arch = "wasm32"))]
+pub const NOTE_READ_BATCH_CONCURRENCY: usize = 8;
+
+/// Read and decrypt a set of notes in one command, preserving input order.
+///
+/// The mobile unlock path. One `note_read` per note is one WebView IPC round
+/// trip, so a 400-note vault paid 400 of them before the list could paint.
+///
+/// Per-item failures stay at their own index as [`NoteReadError`]; a single
+/// unreadable note must not blank the other 511. The outer error covers only
+/// the conditions that stop the call before any item is read.
+pub async fn note_read_batch_from_host(
+    host: &dyn HostCtx,
+    state: &VaultRuntimeState,
+    ids: Vec<String>,
+    io: &dyn VaultIo,
+) -> Result<Vec<Result<String, NoteReadError>>, NoteReadBatchError> {
+    if ids.len() > NOTE_READ_BATCH_CAP {
+        tracing::warn!(
+            stage = "cap_check",
+            requested = ids.len(),
+            cap = NOTE_READ_BATCH_CAP,
+            "note_read_batch rejected: input exceeds per-call cap"
+        );
+        return Err(NoteReadBatchError::BatchTooLarge {
+            cap: NOTE_READ_BATCH_CAP,
+        });
+    }
+    let notes_dir = paths::notes_dir_for_host_io(host, io, state.active_vault_id().await)
+        .await
+        .map_err(|e| {
+            map_notes_dir_error(
+                e,
+                "note_read_batch",
+                NoteReadBatchError::NotesDirNotADirectory,
+                |io_error_kind| NoteReadBatchError::Io { io_error_kind },
+            )
+        })?;
+    note_read_batch_with_dir(notes_dir, state, ids, io).await
+}
+
+/// IPC wrapper. Delegates; the command name and payload the WebView sends are
+/// the contract.
+#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
+#[tauri::command]
+pub async fn note_read_batch<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, VaultRuntimeState>,
+    ids: Vec<String>,
+) -> Result<Vec<Result<String, NoteReadError>>, NoteReadBatchError> {
+    note_read_batch_from_host(
+        &TauriHost::new(app),
+        state.inner(),
+        ids,
+        &crate::vault_io::StdVaultIo,
+    )
+    .await
+}
+
+/// Inner — pure-and-testable helper. Holds the slot read guard across the
+/// whole batch, so `vault_lock` waits for the in-flight decrypts through the
+/// same fair-queue rule as `note_read_with_dir`.
+pub async fn note_read_batch_with_dir(
+    notes_dir: PathBuf,
+    state: &VaultRuntimeState,
+    ids: Vec<String>,
+    io: &dyn VaultIo,
+) -> Result<Vec<Result<String, NoteReadError>>, NoteReadBatchError> {
+    let slot = state.slot_read_active().await;
+    let (items_key, items_key_id) = match &*slot {
+        Slot::Unlocked(uv) => (uv.items_key.clone(), uv.items_key_id),
+        Slot::Empty | Slot::Recovering { .. } | Slot::ImportSource { .. } => {
+            tracing::debug!(
+                stage = "slot_check",
+                outcome = "vault_locked",
+                "note_read_batch rejected: slot is not Unlocked"
+            );
+            return Err(NoteReadBatchError::VaultNotUnlocked);
+        }
+    };
+    let results = batch_read_notes(&notes_dir, ids, &items_key, &items_key_id, io).await;
+    drop(slot);
+    let ok_count = results.iter().filter(|r| r.is_ok()).count();
+    tracing::debug!(
+        stage = "success",
+        event = "note_read_batched",
+        count = results.len(),
+        ok_count = ok_count,
+        "note_read_batch completed"
+    );
+    Ok(results)
+}
+
+/// Per-item work for one batch, bounded-parallel on native and sequential on
+/// wasm (one thread, exclusive OPFS handles).
+async fn batch_read_notes(
+    notes_dir: &std::path::Path,
+    ids: Vec<String>,
+    items_key: &Zeroizing<[u8; protocol::AEAD_KEY_LEN]>,
+    items_key_id: &[u8; protocol::blob::ITEMS_KEY_ID_LEN],
+    io: &dyn crate::vault_io::VaultIo,
+) -> Vec<Result<String, NoteReadError>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use futures_util::stream::{self, StreamExt};
+        stream::iter(ids)
+            .map(|id_str| async move {
+                read_and_decode_note(notes_dir, id_str, items_key, items_key_id, io).await
+            })
+            .buffered(NOTE_READ_BATCH_CONCURRENCY)
+            .collect()
+            .await
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut results = Vec::with_capacity(ids.len());
+        for id_str in ids {
+            results
+                .push(read_and_decode_note(notes_dir, id_str, items_key, items_key_id, io).await);
+        }
+        results
+    }
+}
+
+/// One batch item: parse the id, read its blob, decode on the blocking pool.
+async fn read_and_decode_note(
+    notes_dir: &std::path::Path,
+    id_str: String,
+    items_key: &Zeroizing<[u8; protocol::AEAD_KEY_LEN]>,
+    items_key_id: &[u8; protocol::blob::ITEMS_KEY_ID_LEN],
+    io: &dyn crate::vault_io::VaultIo,
+) -> Result<String, NoteReadError> {
+    let note_id = NoteId::parse(&id_str).map_err(|cause| {
+        tracing::debug!(stage = ?cause, "note_read_batch note_id strict-parse failed");
+        NoteReadError::InvalidNoteId
+    })?;
+    let path = notes_dir.join(format!("{}.myn", note_id.as_uuid()));
+    let blob = match io.read(&path).await {
+        Ok(bytes) => bytes,
+        Err(IoFailureKind::NotFound) => return Err(NoteReadError::NoteNotFound),
+        Err(io_error_kind) => return Err(NoteReadError::Io { io_error_kind }),
+    };
+    let note_uuid_bytes = *note_id.as_uuid().as_bytes();
+    let items_key = items_key.clone();
+    let items_key_id = *items_key_id;
+    match crate::task::run_blocking(move || {
+        decode_read_blob(blob, note_uuid_bytes, items_key, items_key_id)
+    })
+    .await
+    {
+        Ok(res) => res,
+        Err(_join_err) => {
+            tracing::error!(
+                stage = "spawn_blocking_join",
+                error_kind = "JoinFailure",
+                "note_read_batch per-item task panicked or runtime shutdown"
+            );
+            Err(NoteReadError::JoinFailure)
+        }
+    }
 }
 
 /// Static-string label for [`NoteReadError`] variants — same
@@ -3534,6 +3698,114 @@ mod tests {
                 "result {i} carries the wrong title: {fm:?}"
             );
         }
+    }
+
+    /// The body batch's two properties: input order is preserved, and one
+    /// unreadable note stays an error at its own index instead of aborting the
+    /// others. The unlock path reads a whole vault through this, so a shifted
+    /// result would put one note's body under another note's id.
+    #[test]
+    fn read_batch_preserves_order_and_maps_per_item_failures() {
+        use crate::host::test_host::TestHost;
+        use crate::plugins::notes::note_id::NoteId;
+        use zeroize::Zeroizing;
+
+        let tmp = ScopedTempDir::new("read-batch-order").unwrap();
+        let notes_dir = notes_dir_under(tmp.path()).unwrap();
+        std::fs::create_dir_all(&notes_dir).unwrap();
+        let host = TestHost::new("/base");
+        let ik = Zeroizing::new([0x77u8; 32]);
+        let ikid = [0x88u8; 16];
+
+        let mut ids: Vec<String> = Vec::new();
+        let mut bodies: Vec<String> = Vec::new();
+        for label in ["First", "Second", "Third"] {
+            let id = NoteId::new_v7();
+            let uuid = *id.as_uuid().as_bytes();
+            let md = format!("---\ntitle: {label}\n---\n\nbody of {label}\n");
+            let blob = crate::plugins::notes::crdt::encode_note_blob(
+                &md,
+                &ik,
+                &ikid,
+                &uuid,
+                &[0x99u8; 16],
+                &host,
+            )
+            .expect("NC05");
+            std::fs::write(notes_dir.join(format!("{id}.myn")), blob).unwrap();
+            ids.push(id.to_string());
+            bodies.push(md);
+        }
+        let missing = NoteId::new_v7().to_string();
+        ids.insert(1, missing);
+        bodies.insert(1, String::new());
+
+        let results = rt().block_on(super::batch_read_notes(
+            &notes_dir,
+            ids.clone(),
+            &ik,
+            &ikid,
+            &crate::vault_io::StdVaultIo,
+        ));
+
+        assert_eq!(results.len(), ids.len());
+        assert!(matches!(
+            results[1],
+            Err(super::NoteReadError::NoteNotFound)
+        ));
+        for (i, result) in results.iter().enumerate() {
+            if i == 1 {
+                continue;
+            }
+            let text = result
+                .as_ref()
+                .unwrap_or_else(|e| panic!("note {i} must decode: {e:?}"));
+            assert_eq!(text, &bodies[i], "result {i} carries another note's body");
+        }
+    }
+
+    /// The cap is checked before any path resolution or slot acquisition, so an
+    /// oversized call cannot cost a directory scan or touch the vault.
+    #[test]
+    fn read_batch_rejects_oversized_input_before_touching_the_vault() {
+        use crate::plugins::vault_unlock::state::VaultRuntimeState;
+
+        let state = VaultRuntimeState::default();
+        let ids = vec!["x".to_string(); super::NOTE_READ_BATCH_CAP + 1];
+        let err = rt()
+            .block_on(super::note_read_batch_from_host(
+                &crate::host::NoopHost,
+                &state,
+                ids,
+                &crate::vault_io::StdVaultIo,
+            ))
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            super::NoteReadBatchError::BatchTooLarge { cap }
+                if cap == super::NOTE_READ_BATCH_CAP
+        ));
+    }
+
+    /// A locked vault is refused before any per-item read starts.
+    #[test]
+    fn read_batch_rejects_locked_vault() {
+        use crate::plugins::notes::note_id::NoteId;
+        use crate::plugins::vault_unlock::state::VaultRuntimeState;
+
+        let tmp = ScopedTempDir::new("read-batch-locked").unwrap();
+        let notes_dir = notes_dir_under(tmp.path()).unwrap();
+        std::fs::create_dir_all(&notes_dir).unwrap();
+        let state = VaultRuntimeState::default();
+        let err = rt()
+            .block_on(super::note_read_batch_with_dir(
+                notes_dir,
+                &state,
+                vec![NoteId::new_v7().to_string()],
+                &crate::vault_io::StdVaultIo,
+            ))
+            .unwrap_err();
+        assert!(matches!(err, super::NoteReadBatchError::VaultNotUnlocked));
     }
 
     // ---- expected-base guard (§11.3 ms-race closure) -----------------------

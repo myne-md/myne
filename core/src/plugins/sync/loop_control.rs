@@ -668,8 +668,19 @@ pub fn spawn_sync_loop<R: Runtime>(app: AppHandle<R>) {
                     }
                     if summary.pulled > 0 || summary.dropped > 0 {
                         // Pulled notes are on disk (or reconcile quarantined
-                        // absentees) — tell the UI to reload.
-                        let _ = app.emit("sync://changed", summary.pulled);
+                        // absentees) — tell the UI to reload. The ids travel with
+                        // the event when there are any, so a client can re-read
+                        // only what moved; a listener that ignores the payload
+                        // keeps the old count behaviour. A reconcile drop removes
+                        // a local note and an id list can only name writes, so it
+                        // needs the count (a full refresh) even when notes were
+                        // pulled in the same cycle.
+                        let payload = if summary.pulled_note_ids.is_empty() || summary.dropped > 0 {
+                            crate::host::EventPayload::Count(summary.pulled as u32)
+                        } else {
+                            crate::host::EventPayload::Ids(summary.pulled_note_ids.clone())
+                        };
+                        let _ = app.emit("sync://changed", payload);
                     }
                     let _ = app.emit("sync://status-changed", ());
                 }

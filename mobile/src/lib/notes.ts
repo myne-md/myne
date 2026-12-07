@@ -107,6 +107,83 @@ export async function noteRead(noteId: string): Promise<string> {
   return await invoke<string>("plugin:notes|note_read", { noteId });
 }
 
+/** Per-call cap mirrored from `NOTE_READ_BATCH_CAP` in
+ *  `core/src/plugins/notes/commands.rs`. A larger vault chunks at this value;
+ *  one chunk is one WebView IPC round trip. */
+export const NOTE_READ_BATCH_CHUNK = 500;
+
+/** Chunks in flight for one `noteReadBatch`. Two keeps a 10k-note vault from
+ *  opening twenty callbacks at once; the backend parallelises eight items
+ *  inside a chunk. */
+const NOTE_READ_BATCH_IN_FLIGHT = 2;
+
+type ReadItemResult = { Ok: string } | { Err: NoteReadError };
+
+/**
+ * Read + decrypt many notes in one IPC command (or a few chunks). The batched
+ * twin of {@link noteRead}, and it keeps BOTH of its rules: the backend decodes
+ * eight notes at a time and returns them in input order, and a note with an
+ * open live session is read from that session (see {@link noteRead}).
+ *
+ * Per-item failures are omitted from the returned map rather than rejecting
+ * the batch: one unreadable note must not blank the other 399. A failed chunk
+ * rejects, and the caller's load-error surface owns that (the same behaviour as
+ * a failed `noteList`).
+ */
+export async function noteReadBatch(ids: readonly string[]): Promise<Map<string, string>> {
+  const texts = new Map<string, string>();
+  if (ids.length === 0) return texts;
+
+  // Session-first, for the reason `noteRead` states: a peer edit lands in the
+  // session and is NOT flushed, so disk lags until this device's next write and
+  // a disk read here would splice stale text over the note the editor shows.
+  // A session that closed between the check and the read answers `null`; that
+  // id falls through to the disk batch, which is then current again.
+  const sessionText = new Map<string, string>();
+  await Promise.all(
+    ids.map(async (id) => {
+      if (!isLiveNote(id)) return;
+      const live = await readLiveNote(id);
+      if (live !== null) sessionText.set(id, live);
+    }),
+  );
+
+  const diskIds: string[] = [];
+  for (const id of ids) {
+    const live = sessionText.get(id);
+    if (live !== undefined) texts.set(id, live);
+    else diskIds.push(id);
+  }
+  if (diskIds.length === 0) return texts;
+
+  const chunks: string[][] = [];
+  for (let i = 0; i < diskIds.length; i += NOTE_READ_BATCH_CHUNK) {
+    chunks.push(diskIds.slice(i, i + NOTE_READ_BATCH_CHUNK));
+  }
+
+  let next = 0;
+  const run = async (): Promise<void> => {
+    for (;;) {
+      const at = next++;
+      if (at >= chunks.length) return;
+      const chunk = chunks[at];
+      const results = await invoke<ReadItemResult[]>("plugin:notes|note_read_batch", {
+        ids: chunk,
+      });
+      if (!Array.isArray(results) || results.length !== chunk.length) {
+        throw { kind: "Io", detail: { io_error_kind: "Other" } } satisfies NoteReadError;
+      }
+      results.forEach((result, index) => {
+        if ("Ok" in result) texts.set(chunk[index], result.Ok);
+      });
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(NOTE_READ_BATCH_IN_FLIGHT, chunks.length) }, () => run()),
+  );
+  return texts;
+}
+
 /**
  * Re-encrypt an existing `.myn` note in place. Stateless idempotent
  * overwrite primitive — autosave coalescing lives at the UI layer, not

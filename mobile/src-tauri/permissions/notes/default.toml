@@ -19,6 +19,7 @@ permissions = [
     "allow-note-delete",
     "allow-note-list",
     "allow-note-titles-batch",
+    "allow-note-read-batch",
 ]
 
 [[permission]]
@@ -60,3 +61,8 @@ commands.allow = ["note_list"]
 identifier = "allow-note-titles-batch"
 description = "Allow invoking notes:note_titles_batch (per-item decrypt of <=100 .myn blobs returning hybrid byte-range slices — frontmatter block + first H1 line — for sidebar title/updated_at extraction; TS dialect parses the slices on the WebView side per the MYND-82 grill Q3 hybrid byte-range decision)."
 commands.allow = ["note_titles_batch"]
+
+[[permission]]
+identifier = "allow-note-read-batch"
+description = "Allow invoking notes:note_read_batch (bounded-parallel read + AEAD decrypt of up to 512 notes in ONE IPC call, returning each note's UTF-8 plaintext in input order with per-item errors; the unlock path's replacement for one note_read per note)."
+commands.allow = ["note_read_batch"]

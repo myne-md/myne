@@ -8,11 +8,13 @@
 //!
 //! The whole plugin core (state + commands + `MYI1` persist + error) lives in
 //! `myne-core` (`myne_core::plugins::vault_indices`, shared with the desktop
-//! client). Mobile registers the same 16 commands the desktop registers and
-//! manages `VaultIndicesState` in `lib.rs` setup. Three sites move in lockstep
-//! and nothing compares them: this list, `build.rs`'s `InlinedPlugin` mirror,
-//! and `permissions/vault-indices/default.toml` (two edits, the `[default]`
-//! array and a `[[permission]]` block). The count is written out as a weak stand
+//! client). Mobile registers the 17 commands its surfaces consume; the desktop
+//! registers the same core plus `vault_indices_notes` and
+//! `vault_indices_calendar_series`, which no mobile reader calls yet. Three
+//! sites move in lockstep and nothing compares them: this list, `build.rs`'s
+//! `InlinedPlugin` mirror, and `permissions/vault-indices/default.toml` (two
+//! edits, the `[default]` array and a `[[permission]]` block). The count is
+//! written out as a weak stand
 //! -in and it has been stale twice, which is the argument for adopting what
 //! `plugins::agent` and `plugins::prefs` already carry: an in-crate
 //! `#[cfg(test)]` parity check that `include_str!`s all three and compares them
@@ -49,6 +51,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::<R>::new("vault-indices")
         .invoke_handler(tauri::generate_handler![
             commands::vault_indices_apply,
+            commands::vault_indices_apply_batch,
             commands::vault_indices_remove,
             commands::vault_indices_forward,
             commands::vault_indices_all_edges,
