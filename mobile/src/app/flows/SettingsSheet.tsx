@@ -1416,7 +1416,7 @@ function AiPanel({
       )}
 
       {memoryOpen && (
-        <Sheet onClose={() => setMemoryOpen(false)} padded>
+        <Sheet onClose={() => setMemoryOpen(false)} padded label={t("settings.memory.heading")}>
           <SheetHeader
             title={t("settings.memory.heading")}
             actionLabel={t("common.done")}
