@@ -1,4 +1,4 @@
-import { type CSSProperties, type Dispatch, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction, createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction, createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { Icon, MyneMark, type IconName } from "./Icon";
 import { isRtl } from "../lib/util";
 import { useSizeClass } from "../formfactor/SizeClassContext";
@@ -137,6 +137,11 @@ export function Fab({ icon = "plus", style }: { icon?: IconName; style?: CSSProp
  */
 const SHEET_MS = 260;
 
+/** What Tab may land on inside a sheet: the same roster the two hand-rolled
+ *  sheets in this tree keep (`AiHistorySheet`, `ListDrawer`). */
+const SHEET_FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /**
  * Mount-time enter choreography for overlays that slide/fade in: returns a
  * `shown` flag that starts false (the hidden endpoint renders first) and flips
@@ -171,11 +176,16 @@ export function Sheet({
   style,
   scrollPaddingBottom,
   coversScreen,
+  label,
 }: {
   children: ReactNode | ((close: () => void) => ReactNode);
   grabber?: boolean;
   padded?: boolean;
   onClose?: () => void;
+  /** The sheet's accessible name, for the `role="dialog"` it carries. A sheet whose
+   *  header already prints a title passes that same string rather than leaving the
+   *  dialog unnamed. */
+  label?: string;
   style?: CSSProperties;
   /**
    * Anchor the scrim to the VIEWPORT rather than the nearest positioned
@@ -224,6 +234,46 @@ export function Sheet({
     setShown(false);
     window.setTimeout(onClose, SHEET_MS);
   }, [onClose]);
+
+  /**
+   * **The modal contract, which the sheets in this client share** (review finding on
+   * myne-md/myne#183): a sheet is announced as a dialog, it hides the surface behind
+   * it from assistive tech, Tab cannot walk out of it, and Escape dismisses it. The
+   * two hand-rolled sheets in this tree (`AiHistorySheet`, `ListDrawer`) each
+   * carried their own copy of this; the SHARED sheet carried none, so the memory
+   * roster lost it the day it moved onto this component. It lives here now, which
+   * is one place instead of three.
+   *
+   * `aria-modal` is only claimed when the sheet is dismissible: a sheet with no
+   * `onClose` is a step that has to be finished, and telling a screen reader the
+   * rest of the page is unavailable while nothing can dismiss it is a trap.
+   */
+  const onCardKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape" && onClose !== undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const root = cardRef.current;
+    if (root === null) return;
+    const focusables = root.querySelectorAll<HTMLElement>(SHEET_FOCUSABLE);
+    if (focusables.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusables[0]!;
+    const last = focusables[focusables.length - 1]!;
+    const active = document.activeElement as HTMLElement | null;
+    if (event.shiftKey && (active === first || active === null || !root.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || active === null || !root.contains(active))) {
+      event.preventDefault();
+      first.focus();
+    }
+  }, [close, onClose]);
 
   const onGrabberDown = useCallback((e: ReactPointerEvent) => {
     if (!onClose) return;
@@ -283,6 +333,10 @@ export function Sheet({
       <div
         ref={cardRef}
         data-testid="sheet.card"
+        role="dialog"
+        aria-modal={onClose === undefined ? undefined : true}
+        aria-label={label}
+        onKeyDown={onCardKeyDown}
         style={{
           position: "relative",
           // Phone: edge to edge (owner, 2026-11-27: "direkt sağ sol bottom ekran
