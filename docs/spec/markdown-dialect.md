@@ -480,7 +480,7 @@ A value carrying an offset in `start` or `end` (`2026-11-05T09:00:00Z`, `…+03:
 
 **Legacy shape.** A timed event written before the calendar model, or by a tool that has not learned the field, has no `timezone`. A reader keeps it and reports it as unzoned (`timezone: null`) rather than calling it unreadable, so an old vault still renders. The calendar model migration writes a zone onto every timed event; every writer after that MUST emit one. `floating` is not a fallback value: the model has no zone-less timed event.
 
-An `.ics` value that carries a zone (`DTSTART;TZID=Europe/Istanbul:…`) stores that zone and the wall clock in `start`, and does not convert the clock to the importing device's zone. A floating `.ics` value with no `TZID` is assigned the importing calendar's zone at the import boundary. The `.ics` codec owns that boundary; the stored bytes always carry one zone on a timed event.
+An `.ics` value that carries a zone (`DTSTART;TZID=Europe/Istanbul:…`) or a `Z` suffix names an instant, and the codec renders it in the importing device's wall clock because the note's vocabulary is a wall clock: the source zone is **not** preserved through this import, and the loss is reported as the `zone-not-preserved` warning rather than hidden. A floating `.ics` value with no `TZID` is already a wall clock and is stored as written. Threading the `TZID` through the import into the note's `timezone` is the follow-up that removes the warning; until it lands, an imported timed event may carry no zone, which is the legacy shape above.
 
 **The emitted form is the stored form.** A write emits `YYYY-MM-DD` for an all-day point and `YYYY-MM-DD HH:MM` (or `… HH:MM:SS`) for a timed one, with a single space and no other separator. Reading accepts the `T` form a foreign tool may have written (§3.8.5's recognize-only rule); writing emits one form, because two accepted spellings on disk is how one note acquires two and every save produces a spurious diff.
 
@@ -496,9 +496,9 @@ An all-day event has no time for the lead to count back from, so it anchors at o
 
 #### 3.10.4 Preserve and surface
 
-A note carrying `kind: event` whose `start` is absent or does not type, whose `timezone` is present but is not a zone the runtime can resolve, whose `end` precedes the `start`, whose `end` carries a time while the `start` is all-day, or whose `calendar` is not a legal segment, MUST be **preserved** and surfaced in an **unreadable group**, with the reason named. It MUST NOT be dropped from the calendar view, silently repaired, or treated as an ordinary note with a stray property: the note claims to be an event, so a reader that hides it has hidden something the user wrote.
+A note carrying `kind: event` whose `start` is absent or does not type, whose `end` precedes the `start`, whose `end` carries a time while the `start` is all-day, or whose `calendar` is not a legal segment, MUST be **preserved** and surfaced in an **unreadable group**, with the reason named. It MUST NOT be dropped from the calendar view, silently repaired, or treated as an ordinary note with a stray property: the note claims to be an event, so a reader that hides it has hidden something the user wrote. A `timezone` value is carried rather than adjudicated: the reader has no zone table to test it against (the host reader has none either), and the writer already refuses a zone its own runtime cannot resolve, so a present value is a datum the surface may display but must not convert with.
 
-A timed event with **no** `timezone` is the legacy shape, not an unreadable one: it is preserved, surfaced as unzoned, and given a zone by the calendar model migration. A writer MUST NOT create a new timed event without one.
+A timed event with **no** `timezone` is the legacy shape, not an unreadable one: it is preserved, surfaced as unzoned, and given a zone by the calendar model migration. Once that migration has run, a writer MUST NOT create a new timed event without one.
 
 A `repeat` outside the §3.8.7 vocabulary is preserved verbatim and surfaced as **unrecognized**, and MUST NOT fall back to any default rule (§3.8.7's load-bearing clause, unchanged here).
 

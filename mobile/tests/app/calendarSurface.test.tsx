@@ -455,26 +455,52 @@ describe("EventComposerSheet", () => {
     expect(screen.getByTestId("calendar.composer.create")).toHaveProperty("disabled", true);
   });
 
-  it("keeps the Now end on the same civil day after 23:00", () => {
-    // At 23:30 the hour rolls into tomorrow, but the sheet's DAY field does not
-    // move with it: writing 00:30 on today's date would make the end earlier
-    // than the start, which every reader reports as end-before-start.
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 10, 29, 23, 30));
-    try {
-      render(
-        <EventComposerSheet date="2026-11-29" onClose={() => undefined} onCreated={() => undefined} />,
-      );
-      fireEvent.change(screen.getByTestId("calendar.composer.title-field"), {
-        target: { value: "Late" },
-      });
-      fireEvent.click(screen.getByTestId("calendar.composer.now"));
-      expect((screen.getByTestId("calendar.composer.start-field") as HTMLInputElement).value).toBe("23:30");
-      expect((screen.getByTestId("calendar.composer.end-field") as HTMLInputElement).value).toBe("23:59");
-      expect(screen.getByTestId("calendar.composer.create")).toHaveProperty("disabled", false);
-    } finally {
-      vi.useRealTimers();
-    }
+  it("offers the vault's calendars instead of asking for a name", async () => {
+    // Owner, 2026-12-07: "orada dropdown olacak diğerleri gibi, var olan takvimleri
+    // seçmek için". A free-text field asked a user to re-spell a name the vault
+    // already knows, and one letter wrong is a second calendar with no colour.
+    const { noteCreate } = await import("../../src/lib/notes");
+    render(
+      <EventComposerSheet
+        date="2026-11-05"
+        calendars={["Personal", "Work"]}
+        onClose={() => undefined}
+        onCreated={() => undefined}
+      />,
+    );
+    fireEvent.change(screen.getByTestId("calendar.composer.title-field"), {
+      target: { value: "Standup" },
+    });
+    await pickOption("calendar.composer.calendar-trigger", "calendar.composer.calendar-Work");
+    fireEvent.click(screen.getByTestId("calendar.composer.create"));
+    await waitFor(() => expect(vi.mocked(noteCreate)).toHaveBeenCalled());
+    expect(vi.mocked(noteCreate).mock.calls.at(-1)?.[0] as string).toContain("calendar: Work");
+  });
+
+  it("still takes a new calendar's name through the picker", async () => {
+    // The list is a shortcut, not a fence: a vault with no calendars yet, or one
+    // the user is deliberately starting, needs the name field back.
+    const { noteCreate } = await import("../../src/lib/notes");
+    render(
+      <EventComposerSheet date="2026-11-05" onClose={() => undefined} onCreated={() => undefined} />,
+    );
+    fireEvent.change(screen.getByTestId("calendar.composer.title-field"), {
+      target: { value: "Standup" },
+    });
+    await pickOption("calendar.composer.calendar-trigger", "calendar.composer.calendar-new");
+    fireEvent.change(screen.getByTestId("calendar.composer.calendar-field"), {
+      target: { value: "Sprint" },
+    });
+    fireEvent.click(screen.getByTestId("calendar.composer.create"));
+    await waitFor(() => expect(vi.mocked(noteCreate)).toHaveBeenCalled());
+    expect(vi.mocked(noteCreate).mock.calls.at(-1)?.[0] as string).toContain("calendar: Sprint");
+  });
+
+  it("says Save event, in the words the desktop dialog uses", () => {
+    render(
+      <EventComposerSheet date="2026-11-05" onClose={() => undefined} onCreated={() => undefined} />,
+    );
+    expect(screen.getByTestId("calendar.composer.create").textContent).toBe("Save event");
   });
 
   it("refuses an end before the start", () => {
@@ -636,23 +662,27 @@ describe("choosing a view", () => {
 });
 
 describe("creating from the axis", () => {
-  it("opens the form on the hour that was tapped", async () => {
+  it("creates nothing on a tap", async () => {
     const { container } = render(<CalendarSurface />);
     await pickView("day");
     stubColumn(container, TODAY);
-    // A press that does not move is a TAP: it opens the form at 14:00 rather than
-    // asking for a drag on a phone keyboard-less surface.
+    // Owner, 2026-12-07: "tıklama kısmı çok hassas, burda tıklarken event
+    // oluşturmamalı". The axis is a scroll surface as well as a target, so a press
+    // that does not become a hold has to leave nothing behind it.
     pointer(liveSlot(container, 14), "pointerdown", 840);
     pointer(window, "pointerup", 840);
-    const startField = await screen.findByTestId("calendar.composer.start-field");
-    expect((startField as HTMLInputElement).value).toBe("14:00");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByTestId("calendar.composer.start-field")).toBeNull();
   });
 
-  it("opens the form over the RANGE a drag drew", async () => {
+  it("opens a half-hour draft on a hold, resized by the same hold", async () => {
     const { container } = render(<CalendarSurface />);
     await pickView("day");
     stubColumn(container, TODAY);
     pointer(liveSlot(container, 9), "pointerdown", 540);
+    // The hold is fake-timed here the way a thumb would spend it: a real 400ms
+    // press, then the same press dragged to 11:00 before it lifts.
+    await new Promise((resolve) => setTimeout(resolve, 450));
     pointer(window, "pointermove", 660);
     pointer(window, "pointerup", 660);
     const startField = await screen.findByTestId("calendar.composer.start-field");

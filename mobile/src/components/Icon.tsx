@@ -63,6 +63,7 @@ export type IconName =
   | "download"
   | "link"
   | "columns-2"
+  | "diff"
   | "rotate-ccw"
   | "archive"
   // The action-sheet glyphs the desktop `ContextMenu` already draws
@@ -154,6 +155,13 @@ const PATHS: Record<IconName, string> = {
   download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4|M7 10l5 5 5-5|M12 15V3",
   link: "M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1|M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1",
   "columns-2": "M5 3h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2z|M12 3v18",
+  // A PLUS over a MINUS: the one picture a diff has (owner, 2026-12-07: "diff
+  // ikonu deyince akla ne geliyorsa"). The proposal opener drew `columns-2`, a
+  // split pane, which says "sidebar" to everyone who has not read this file - and
+  // it sat one row above the answer it opened the changes of. Two strokes at
+  // 24-grid weight stay legible at 14px, where a boxed plus-and-minus turns to
+  // mush.
+  diff: "M4 7h6|M7 4v6|M14 17h6",
   // The sync glyph (Lucide `rotate-ccw`). The old string was two disjoint
   // fragments — an ellipse arc plus a corner tick — which rendered as the
   // "broken" mark the owner saw on the Sync row and in Settings → Data.
