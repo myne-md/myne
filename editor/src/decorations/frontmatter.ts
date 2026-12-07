@@ -1641,7 +1641,19 @@ function frontmatterSurvivalGuard(): Extension {
       before.blockStart,
       renderEnd(tr.startState.doc, before.blockEnd),
     );
-    return [tr, { changes: { from: 0, insert: `${block}\n` }, sequential: true }];
+    return [
+      tr,
+      {
+        changes: { from: 0, insert: `${block}\n` },
+        // The caret has to land AFTER the restored block, not at offset 0,
+        // where a Backspace left it. At 0 it sits in front of the Properties
+        // panel, and the next typed character then edits the hidden source -
+        // which this guard restores a second time, leaving two Properties
+        // blocks and a note that grew a duplicate of itself.
+        selection: EditorSelection.cursor(block.length + 1),
+        sequential: true,
+      },
+    ];
   });
 }
 

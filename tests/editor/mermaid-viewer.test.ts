@@ -271,4 +271,41 @@ describe("buildMermaidViewer — the chrome rests hidden and a press reveals it"
     vi.advanceTimersByTime(3000);
     expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(true);
   });
+
+  it("a press that focuses the diagram still lets the chrome go idle", () => {
+    vi.useFakeTimers();
+    const { frame, viewport } = mount();
+    // The press focuses the `tabindex` viewport, which fires `focusin` right
+    // after `pointerdown`. That focus belongs to the press: the press revealed
+    // the chrome, and the idle window must still end it. A `focusin` that pins
+    // unconditionally keeps the toolbar over the picture until focus leaves.
+    viewport.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    viewport.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(false);
+    vi.advanceTimersByTime(3000);
+    expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(true);
+  });
+
+  it("keyboard focus pins the chrome, and a pointer leaving does not take it away", () => {
+    vi.useFakeTimers();
+    const { card, frame } = mount();
+    // Tab into the frame: no pointer press preceded this focus, so it pins.
+    frame.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    vi.advanceTimersByTime(6000);
+    expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(false);
+
+    // Hovering a cluster and leaving it must not hide the chrome out from under
+    // a focused control. One shared flag let the `pointerleave` win, hid the
+    // bar, and dropped the focused control out of the Tab order.
+    const grid = card.querySelector(".cm-mermaid-controls") as HTMLElement;
+    grid.dispatchEvent(new MouseEvent("pointerenter", { bubbles: false }));
+    grid.dispatchEvent(new MouseEvent("pointerleave", { bubbles: false }));
+    vi.advanceTimersByTime(6000);
+    expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(false);
+
+    // Leaving the frame entirely restarts the window, and then it hides.
+    frame.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    vi.advanceTimersByTime(3000);
+    expect(frame.classList.contains("cm-mermaid-chrome-idle")).toBe(true);
+  });
 });

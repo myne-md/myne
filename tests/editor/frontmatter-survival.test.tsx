@@ -71,6 +71,30 @@ describe("frontmatterSurvivalGuard", () => {
     expect(text.trimEnd()).toBe("---\ntitle: 1 Eylul\nfolder: 00 - INBOX/\ntags: [a]\n---");
   });
 
+  it("leaves the caret after the restored block, so the next keystroke cannot double it", () => {
+    const v = mountDoc(DOC, DOC.indexOf("body line"));
+    // The exact path from the report: Backspace takes everything, the block
+    // comes back, and the next typed character goes wherever the caret was
+    // left. At offset 0 it lands in front of the block, `locateFrontmatter`
+    // stops finding one, and this guard restores a second copy.
+    v.dispatch({
+      changes: { from: 0, to: v.state.doc.length, insert: "" },
+      userEvent: "delete.deleteBackward",
+    });
+    const head = v.state.selection.main.head;
+    expect(head, "the caret was left inside the restored block").toBe(v.state.doc.length);
+
+    v.dispatch({
+      changes: { from: head, insert: "x" },
+      selection: { anchor: head + 1 },
+      userEvent: "input.type",
+    });
+    const text = v.state.doc.toString();
+    expect(text.match(/title: 1 Eylul/g)?.length, "the block was restored twice").toBe(1);
+    expect(text.startsWith("---\ntitle: 1 Eylul\n")).toBe(true);
+    expect(text.endsWith("x")).toBe(true);
+  });
+
   it("leaves a programmatic rewrite alone", () => {
     const v = mountDoc(DOC, DOC.indexOf("body line"));
     // A writer that replaces a document wholesale names its own user event (a
