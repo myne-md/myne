@@ -1,3 +1,4 @@
+import { cycleFocusWithin } from "../../../../lib/focusTrap";
 import {
   useCallback,
   useEffect,
@@ -39,9 +40,6 @@ const DISMISS_VELOCITY = 0.5;
 /** Horizontal travel before a press becomes a drag. Below it, the press belongs
  *  to whatever is under the pointer: the list's own rows and buttons. */
 const DRAG_THRESHOLD = 8;
-
-const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function ListDrawer({
   label,
@@ -109,28 +107,11 @@ export function ListDrawer({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [close]);
 
-  // Tab-cycle trap, the same shape `AiHistorySheet` uses: the surface claims
-  // `aria-modal`, so focus must not leave it while it is open. Wraps
-  // last-to-first and first-to-last, and pulls back a focus that starts outside.
+  // Tab-cycle trap: the drawer claims `aria-modal`, so focus must not leave it
+  // while it is open. One implementation for every modal in this client
+  // (`lib/focusTrap`), which is also what keeps it from being a second copy.
   const onPanelKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab") return;
-    const root = panelRef.current;
-    if (root === null) return;
-    const focusables = root.querySelectorAll<HTMLElement>(FOCUSABLE);
-    if (focusables.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = focusables[0]!;
-    const last = focusables[focusables.length - 1]!;
-    const active = document.activeElement as HTMLElement | null;
-    if (event.shiftKey && (active === first || active === null || !root.contains(active))) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && (active === last || active === null || !root.contains(active))) {
-      event.preventDefault();
-      first.focus();
-    }
+    cycleFocusWithin(panelRef.current, event);
   }, []);
 
   // A press only becomes a drag after real horizontal travel, and the capture

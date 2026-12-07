@@ -2,6 +2,7 @@ import { type CSSProperties, type Dispatch, type KeyboardEvent as ReactKeyboardE
 import { Icon, MyneMark, type IconName } from "./Icon";
 import { isRtl } from "../lib/util";
 import { useSizeClass } from "../formfactor/SizeClassContext";
+import { cycleFocusWithin, isTypingTarget } from "../lib/focusTrap";
 
 /** Pill chip / tag. */
 export function Chip({
@@ -137,10 +138,6 @@ export function Fab({ icon = "plus", style }: { icon?: IconName; style?: CSSProp
  */
 const SHEET_MS = 260;
 
-/** What Tab may land on inside a sheet: the same roster the two hand-rolled
- *  sheets in this tree keep (`AiHistorySheet`, `ListDrawer`). */
-const SHEET_FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * Mount-time enter choreography for overlays that slide/fade in: returns a
@@ -249,30 +246,17 @@ export function Sheet({
    * rest of the page is unavailable while nothing can dismiss it is a trap.
    */
   const onCardKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape" && onClose !== undefined) {
+    if (event.key === "Escape") {
+      // A field's own Escape cancels the FIELD. Without this the sheet closed under
+      // it, which is how renaming a device and pressing Escape dismissed the whole
+      // Sync hub (`tests/flow-logic/sync/devices.flow.ts`).
+      if (isTypingTarget(event.target) || onClose === undefined) return;
       event.preventDefault();
       event.stopPropagation();
       close();
       return;
     }
-    if (event.key !== "Tab") return;
-    const root = cardRef.current;
-    if (root === null) return;
-    const focusables = root.querySelectorAll<HTMLElement>(SHEET_FOCUSABLE);
-    if (focusables.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = focusables[0]!;
-    const last = focusables[focusables.length - 1]!;
-    const active = document.activeElement as HTMLElement | null;
-    if (event.shiftKey && (active === first || active === null || !root.contains(active))) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && (active === last || active === null || !root.contains(active))) {
-      event.preventDefault();
-      first.focus();
-    }
+    cycleFocusWithin(cardRef.current, event);
   }, [close, onClose]);
 
   const onGrabberDown = useCallback((e: ReactPointerEvent) => {

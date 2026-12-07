@@ -67,6 +67,23 @@ describe("the shared sheet's modal contract", () => {
     vi.useRealTimers();
   });
 
+  it("leaves Escape inside a text field to the field", () => {
+    // A field's own Escape cancels the EDIT. A sheet that also dismissed itself on
+    // that key closed the whole surface instead, which is how renaming a device and
+    // pressing Escape dismissed the Sync hub (mobile-flow, `devices.flow.ts`).
+    vi.useFakeTimers();
+    const onClose = vi.fn();
+    render(
+      <Sheet onClose={onClose} padded label="Rename">
+        <input data-testid="sheet-field" defaultValue="Work phone" />
+      </Sheet>,
+    );
+    fireEvent.keyDown(screen.getByTestId("sheet-field"), { key: "Escape" });
+    vi.advanceTimersByTime(400);
+    expect(onClose).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
   it("keeps Tab inside the card, wrapping both ways", () => {
     const { card } = renderSheet();
     const first = screen.getByTestId("sheet-first");
