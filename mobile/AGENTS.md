@@ -60,7 +60,7 @@ Per project's reproducible-build + minimal-trust-surface discipline:
 
 ## Cross-implementation discipline
 
-- Same `protocol/` Rust crate as v1.0 desktop — primitives are bit-identical by construction, not by parallel implementation
+- Same `protocol/` Rust crate as the desktop client — primitives are bit-identical by construction, not by parallel implementation
 - `myne-test-vectors/` companion still validates the underlying primitives as regression coverage; new vector failures stop-the-world for ALL clients (since they share the crate)
 - Go sync server's primitives (separate codebase, validated via vectors) are the only client-vs-server vector gate
 

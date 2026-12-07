@@ -21,7 +21,7 @@ Three small reference tables at the bottom (§ "Quick-reference indices") cover 
 | 🗝️ *Key/identifier* | A key, derived value, or identifier used by the Myne protocol |
 | 📋 *Protocol* | A protocol-level concept (version byte, AAD prefix, magic bytes, etc.) |
 | ⚠️ *Threat* | A threat-model term (adversary, asset, trust boundary, attack class) |
-| 📦 *Product* | A product / architecture / deployment term (vault, hosted sync, v1.0) |
+| 📦 *Product* | A product / architecture / deployment term (vault, hosted sync, desktop client) |
 | 🛠️ *Tooling* | A library, build artifact, or development tool |
 
 ### Notation
@@ -555,9 +555,9 @@ Used in: `decisions/sync/0431`, `decisions/security/0493`; `spec/sync-protocol.m
 
 *(Aliases: backlinks, wikilinks.)*
 
-Links between notes that are queryable from both endpoints — opening a note shows which other notes link to it. Myne supports the `[[wikilink]]` syntax in v0.1 with a [Links tab](#links-tab) answering both directions; the graph view (d3-force + hand-rolled render) is also part of v1.0 scope (`vision.md` v1.0 Scope).
+Links between notes that are queryable from both endpoints — opening a note shows which other notes link to it. Myne supports the `[[wikilink]]` syntax in v0.1 with a [Links tab](#links-tab) answering both directions; the graph view (d3-force + hand-rolled render) is also part of the product scope (`vision.md` Scope).
 
-Used in: `vision.md` v1.0 Scope
+Used in: `vision.md` Scope
 
 ### **block anchor** &nbsp; 📦 *Product*
 
@@ -607,7 +607,7 @@ Reference: https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki
 
 ### **bootstrap-fingerprint** &nbsp; 📋 *Protocol*
 
-A short, eye-comparable code derived from a [vault head](#vault-head)'s [head_id](#head_id), compared **out-of-band** between two devices at the device-approval moment to harden the [TOFU bootstrap](#tofu-bootstrap) of a newly-enrolled device against a malicious server — the same role as Signal/Matrix safety numbers. A fresh device has no prior head to compare against, so its first adopted state would otherwise be taken on faith; the user eye-comparing the fingerprint on both screens turns "trust the server" into "verified against an existing trusted device". Exactly **40 bits**, not the full 32-byte `head_id`: `SHA-256("myne.v0.1 vault-head-fingerprint" || head_id)` truncated to its first 5 bytes and rendered as eight Crockford-base32 characters, displayed grouped `XXXX-XXXX`. Every element of that construction is normative and cross-implementation byte-identical (`spec/sync-protocol.md` §6.3, pinned by the `head-fingerprint` golden vectors) — a second implementation that changed the domain string, the truncation width, the bit order, the alphabet or the grouping would show a different code for the same head. There is **no** check character: this code is compared by eye, never typed, so the Damm-32 machinery of `account-number.md` §4 does not apply. v1 ships the substrate (the fingerprint is a deterministic function of `head_id`); the general always-available fork-audit fingerprint UI is v1.x.
+A short, eye-comparable code derived from a [vault head](#vault-head)'s [head_id](#head_id), compared **out-of-band** between two devices at the device-approval moment to harden the [TOFU bootstrap](#tofu-bootstrap) of a newly-enrolled device against a malicious server — the same role as Signal/Matrix safety numbers. A fresh device has no prior head to compare against, so its first adopted state would otherwise be taken on faith; the user eye-comparing the fingerprint on both screens turns "trust the server" into "verified against an existing trusted device". Exactly **40 bits**, not the full 32-byte `head_id`: `SHA-256("myne.v0.1 vault-head-fingerprint" || head_id)` truncated to its first 5 bytes and rendered as eight Crockford-base32 characters, displayed grouped `XXXX-XXXX`. Every element of that construction is normative and cross-implementation byte-identical (`spec/sync-protocol.md` §6.3, pinned by the `head-fingerprint` golden vectors) — a second implementation that changed the domain string, the truncation width, the bit order, the alphabet or the grouping would show a different code for the same head. There is **no** check character: this code is compared by eye, never typed, so the Damm-32 machinery of `account-number.md` §4 does not apply. The client ships the substrate (the fingerprint is a deterministic function of `head_id`); the general always-available fork-audit fingerprint UI is later.
 
 Used in: `spec/sync-protocol.md` §6.3 (normative construction); `spec/protocol.md` §3.4 (MYND-416); `protocol/src/vault_head.rs::head_fingerprint`
 
@@ -742,7 +742,7 @@ A folder the user has excluded from [CLI terminal access](#cli-terminal-access):
 
 *(Alias: the terminal-access door, CLI thin client.)*
 
-The first stage of the `myne` CLI epic (MYND-490, `agent-tooling` epic `myne-cli` ledger CLI-18): a `myne` binary shipped as a Tauri `externalBin` sidecar inside the desktop bundle, registered on the user's PATH, that never opens the vault itself. It connects over a local socket (a Unix domain socket on macOS/Linux, a named pipe on Windows) to the already-running, already-unlocked desktop process and asks it to read/write vault content on its behalf — no key, no password prompt, ever. Gated on two conditions simultaneously: the `cli_enabled` preference (default off, `DeviceLocal`, the `ai_enabled` precedent) and the vault's unlock state — the socket exists only while both hold, so auto-lock closes the door with no CLI-specific logic and no risk of falling out of sync with it. Its Settings block sits behind [Developer mode](#developer-mode) (myne-md/myne#181): opening a running vault to an external process is the clearest case of the membership rule, so the control is not in the default surface. That gate is **visibility only** — hiding it never closes an open socket, which `cli_enabled` alone does. Reach is further narrowed by [CLI-excluded folder](#cli-excluded-folder). Deliberately carries **no identity-checking gatekeeper**: a paired token, a peer-PID check, or a code-signature check would each be defeated by construction by any program already running as the same OS user (confused deputy), so none is built — the residual (any same-user program can drive the door while it is open) is stated rather than hidden. See `threat-model.md` §7, `decisions.md` 2026-07-29. A later stage (MYND-491..495, out of scope for v1.0) adds a standalone `CoreBackend` that opens the vault directly when the desktop isn't running.
+The first stage of the `myne` CLI epic (MYND-490, `agent-tooling` epic `myne-cli` ledger CLI-18): a `myne` binary shipped as a Tauri `externalBin` sidecar inside the desktop bundle, registered on the user's PATH, that never opens the vault itself. It connects over a local socket (a Unix domain socket on macOS/Linux, a named pipe on Windows) to the already-running, already-unlocked desktop process and asks it to read/write vault content on its behalf — no key, no password prompt, ever. Gated on two conditions simultaneously: the `cli_enabled` preference (default off, `DeviceLocal`, the `ai_enabled` precedent) and the vault's unlock state — the socket exists only while both hold, so auto-lock closes the door with no CLI-specific logic and no risk of falling out of sync with it. Its Settings block sits behind [Developer mode](#developer-mode) (myne-md/myne#181): opening a running vault to an external process is the clearest case of the membership rule, so the control is not in the default surface. That gate is **visibility only** — hiding it never closes an open socket, which `cli_enabled` alone does. Reach is further narrowed by [CLI-excluded folder](#cli-excluded-folder). Deliberately carries **no identity-checking gatekeeper**: a paired token, a peer-PID check, or a code-signature check would each be defeated by construction by any program already running as the same OS user (confused deputy), so none is built — the residual (any same-user program can drive the door while it is open) is stated rather than hidden. See `threat-model.md` §7, `decisions.md` 2026-07-29. A later stage (MYND-491..495, out of scope here) adds a standalone `CoreBackend` that opens the vault directly when the desktop isn't running.
 
 ### **clip** &nbsp; 📦 *Product*
 
@@ -766,7 +766,7 @@ Used in: `threat-model.md` TB7, §4 A9, §6
 
 The code-editor framework used as the markdown editor in the desktop client. Provides syntax highlighting, live preview, and the foundation for `[[wikilink]]` parsing. Same library that Obsidian uses internally.
 
-Used in: `vision.md` v1.0 Scope
+Used in: `vision.md` Scope
 
 ### **color group** &nbsp; 📦 *Product*
 
@@ -788,7 +788,7 @@ Used in: `spec/markdown-dialect.md` §3.1, §3.2, §3.7.5, §6, §8; `decisions.
 
 ### **command palette** &nbsp; 📦 *Product*
 
-Global keyboard-first action launcher in the desktop client, opened via `Cmd+K` / `Ctrl+K`. Renders a centered modal with a fuzzy-match input + scrollable action list; ArrowUp/Down navigates, Enter runs the highlighted action, Esc dismisses. v1 ships five actions across Vault / App / Navigation / Editor categories: Lock vault, Open settings, Switch to note (transitions into a note-picker sub-palette), Import Obsidian vault (disabled stub for v1.x), Convert wikilinks in this note (disabled stub for `editor-mvp-wikilinks`). Action visibility respects the current `Stage` — non-editor stages hide editor-only actions; the palette never exposes actions unavailable in the current state. The action registry is a frozen `readonly CommandAction[]`; no plugin / scripting API is introduced (acceptance criterion enforced structurally). Distinct from the editor's **slash command** menu, which is editor-internal (cursor-anchored) and bound to insertable markdown elements.
+Global keyboard-first action launcher in the desktop client, opened via `Cmd+K` / `Ctrl+K`. Renders a centered modal with a fuzzy-match input + scrollable action list; ArrowUp/Down navigates, Enter runs the highlighted action, Esc dismisses. It ships five actions across Vault / App / Navigation / Editor categories: Lock vault, Open settings, Switch to note (transitions into a note-picker sub-palette), Import Obsidian vault (disabled stub, planned), Convert wikilinks in this note (disabled stub for `editor-mvp-wikilinks`). Action visibility respects the current `Stage` — non-editor stages hide editor-only actions; the palette never exposes actions unavailable in the current state. The action registry is a frozen `readonly CommandAction[]`; no plugin / scripting API is introduced (acceptance criterion enforced structurally). Distinct from the editor's **slash command** menu, which is editor-internal (cursor-anchored) and bound to insertable markdown elements.
 
 Used in: `internal/features/editor-mvp-baseline/prd.md` (T7), `src/commands/`
 
@@ -949,13 +949,13 @@ Used in: `spec/markdown-dialect.md` §3.10; `decisions/storage/0792`; `myne-md/m
 
 ### **d3-force** &nbsp; 🛠️ *Tooling*
 
-The force-directed-layout simulation library (`d3-force`, ISC) used for Myne's minimal graph view in v1.0. It computes node positions only; the canvas render, pan/zoom/hit-test, and interaction are hand-rolled (no graph framework). Lazy-loaded into a separate panel rather than rendered in the editor surface. Chosen over [Cytoscape.js](#cytoscapejs) per `decisions.md` 2026-06-08 — the Envelope-A scale target (smooth to low-thousands of nodes, controlled degradation above) shrinks the dependency question to "force-simulation only", which `dependency-policy.md` Q1 then resolves to the hand-roll-plus-leaf-dep form.
+The force-directed-layout simulation library (`d3-force`, ISC) used for Myne's minimal graph view. It computes node positions only; the canvas render, pan/zoom/hit-test, and interaction are hand-rolled (no graph framework). Lazy-loaded into a separate panel rather than rendered in the editor surface. Chosen over [Cytoscape.js](#cytoscapejs) per `decisions.md` 2026-06-08 — the Envelope-A scale target (smooth to low-thousands of nodes, controlled degradation above) shrinks the dependency question to "force-simulation only", which `dependency-policy.md` Q1 then resolves to the hand-roll-plus-leaf-dep form.
 
 ### **decoration layer** &nbsp; 📦 *Product*
 
 The CodeMirror 6 render overlay that hides or replaces ranges of the markdown buffer visually without mutating the underlying text. Decorations come in four kinds: `mark` (apply a CSS class to a range — used to hide leading `#`s), `widget` (insert a DOM element at a position — used for wikilink chips, task list checkboxes), `replace` (hide a range and substitute a widget — used for table widgets and code-block frames), and `line` (per-line attributes on the wrapping `cm-line` div — used for blockquote left-border styling). The decoration layer reads the `@lezer/markdown` AST and produces decorations per node type. The text buffer is canonical; decorations are ephemeral state derived from the buffer plus cursor position.
 
-Used in: `vision.md` v1.0 Scope
+Used in: `vision.md` Scope
 
 ### **definition list** &nbsp; 📦 *Product*
 
@@ -1496,7 +1496,7 @@ Used in: `spec/markdown-dialect.md` §3.6
 
 ### **γ1+γ2 hybrid autosave** &nbsp; 📦 *Product*
 
-The canonical Myne autosave call-pattern locked in `decisions.md` 2026-05-07 "`note_update` IPC … UI-level autosave coalescing": a UI-side state machine composing **γ1 idle-debounce** (a save fires after the user has been idle for N milliseconds since the last keystroke) + **γ2 max-debounce** (a save fires regardless every M milliseconds during sustained typing, so a writer who never pauses still gets a save) + a **latest-wins single-in-flight gate** (if a save is already in flight when another fire is due, the in-flight completes first, then a single follow-up save fires with the latest body — no IPC thrashing) + canonical **flush triggers** (`flush-on-vault-lock` from the original entry; `flush-on-blur` and `flush-on-window-close` pinned by `decisions.md` 2026-05-15). v1.0 v0.1 timings are N=1000ms, M=10000ms. The pattern lives entirely in the UI; the Rust `note_update` command is stateless and plaintext-blind. Backend-side queueing (γ3) was explicitly rejected because the `notes` plugin holds no own state per `decisions.md` 2026-05-07 "notes plugin scaffold". The Greek-letter naming is internal shorthand inherited from the 2026-05-07 MYND-27 grill where four call-pattern alternatives were enumerated (α stateless, β stateful-handle, γ hybrid, δ deferred — α + γ shipped).
+The canonical Myne autosave call-pattern locked in `decisions.md` 2026-05-07 "`note_update` IPC … UI-level autosave coalescing": a UI-side state machine composing **γ1 idle-debounce** (a save fires after the user has been idle for N milliseconds since the last keystroke) + **γ2 max-debounce** (a save fires regardless every M milliseconds during sustained typing, so a writer who never pauses still gets a save) + a **latest-wins single-in-flight gate** (if a save is already in flight when another fire is due, the in-flight completes first, then a single follow-up save fires with the latest body — no IPC thrashing) + canonical **flush triggers** (`flush-on-vault-lock` from the original entry; `flush-on-blur` and `flush-on-window-close` pinned by `decisions.md` 2026-05-15). The v0.1 timings are N=1000ms, M=10000ms. The pattern lives entirely in the UI; the Rust `note_update` command is stateless and plaintext-blind. Backend-side queueing (γ3) was explicitly rejected because the `notes` plugin holds no own state per `decisions.md` 2026-05-07 "notes plugin scaffold". The Greek-letter naming is internal shorthand inherited from the 2026-05-07 MYND-27 grill where four call-pattern alternatives were enumerated (α stateless, β stateful-handle, γ hybrid, δ deferred — α + γ shipped).
 
 Used in: `decisions.md` 2026-05-07 (pattern), 2026-05-15 (concrete timings); MYND-81
 
@@ -1518,9 +1518,9 @@ Used in: `src/notes/components/GraphList.tsx`; myne-md/myne#727
 
 ### **graph view** &nbsp; 📦 *Product*
 
-The visualization of `[[wikilink]]` relationships between notes as a force-directed graph. Myne v1.0 includes a minimal graph view, [d3-force](#d3-force) layout + a hand-rolled canvas renderer, in a separate, lazy-loaded panel (`vision.md` v1.0 Scope). Nodes are notes, plus, in the whole-vault view, one [tag node](#tag-node) per tag claimed by an enabled bare-`hasTag` [color group](#color-group) rule (myne-md/myne#727, `decisions/ui/0602`, which supersedes the notes-only clause of `decisions.md` 2026-06-08); folders remain a filter dimension only. Edges are resolved cross-note references, plus one edge per (tag node, note) pair.
+The visualization of `[[wikilink]]` relationships between notes as a force-directed graph. Myne includes a minimal graph view, [d3-force](#d3-force) layout + a hand-rolled canvas renderer, in a separate, lazy-loaded panel (`vision.md` Scope). Nodes are notes, plus, in the whole-vault view, one [tag node](#tag-node) per tag claimed by an enabled bare-`hasTag` [color group](#color-group) rule (myne-md/myne#727, `decisions/ui/0602`, which supersedes the notes-only clause of `decisions.md` 2026-06-08); folders remain a filter dimension only. Edges are resolved cross-note references, plus one edge per (tag node, note) pair.
 
-Used in: `vision.md` v1.0 Scope
+Used in: `vision.md` Scope
 
 ### **group key** &nbsp; 🗝️ *Key/identifier*
 
@@ -1878,7 +1878,7 @@ Used in: `decisions.md` 2026-07-25
 
 A note with **zero resolved cross-note wikilink edges** in the graph view, nothing links to it and it links to nothing (MYND-198 / SYNC-13). Graph-STRUCTURAL, not "no authored links": a note whose only outbound link is broken (`[[Typo]]`) is still isolated (a broken link is not an edge), and a note connected only by a shared tag is still isolated (a tag node is a HUB the graph draws in the whole-vault view, not an edge between the notes carrying it, `decisions/ui/0602`). Embed / anchor / block-ref references (`![[Note]]`, `[[Note#h]]`, `[[Note^b]]`) DO count as edges, so a note reached only by an embed is not isolated. Surfaced by the graph view's "Isolated" filter (a degree-0 index query that works at any vault size).
 
-Used in: `vision.md` v1.0 Scope (graph view); `decisions.md` 2026-06-08 (graph visualization)
+Used in: `vision.md` Scope (graph view); `decisions.md` 2026-06-08 (graph visualization)
 
 ### **item order** &nbsp; 📦 *Product*
 
@@ -2238,9 +2238,9 @@ A source-note reference shown beneath a grounded [conversational AI chat](#conve
 
 ### **local graph** &nbsp; 📦 *Product*
 
-The open note's neighborhood (1-2 hop) subgraph in the [graph view](#graph-view) — the note plus the notes it links to and that link to it, expanded one or two hops (MYND-199). It is a MODE of the graph modal (a note-relative entry centered on the open note), NOT a separate sidebar pane — a deliberate choice to keep the persistent UI calm (a persistent animated graph beside the editor would be the loudest element against the no-decorative-motion canon; deferred behind a dogfood trip-wire as a v1.x canon amendment). A single click pivots (re-centers on the clicked node, no navigation); a double-click opens the note. Selecting the "All" filter chip returns to the whole-vault graph.
+The open note's neighborhood (1-2 hop) subgraph in the [graph view](#graph-view) — the note plus the notes it links to and that link to it, expanded one or two hops (MYND-199). It is a MODE of the graph modal (a note-relative entry centered on the open note), NOT a separate sidebar pane — a deliberate choice to keep the persistent UI calm (a persistent animated graph beside the editor would be the loudest element against the no-decorative-motion canon; deferred behind a dogfood trip-wire as a later canon amendment). A single click pivots (re-centers on the clicked node, no navigation); a double-click opens the note. Selecting the "All" filter chip returns to the whole-vault graph.
 
-Used in: `vision.md` v1.0 Scope (graph view)
+Used in: `vision.md` Scope (graph view)
 
 ### **legacy snapshot** &nbsp; 📋 *Protocol*
 
@@ -2366,7 +2366,7 @@ Used in: `spec/protocol.md` §10.4, §10.4.1
 
 ### **MIN_PASSWORD_LEN** &nbsp; 🛠️ *Tooling*
 
-Project-wide minimum number of Unicode characters a master password must contain before any Argon2id-bound auth-pipeline plugin (`vault_creation`, `vault_recover`, `vault_change_password`) accepts it. v1.0 value: `12`. Defined in `protocol::password_policy`; mirrored by the frontend `PasswordForm` component (TS hand-mirror; v1.0-end CI drift check planned). A **structural floor against trivial bypass** (e.g., DevTools-IPC manipulation), not an entropy guarantee — entropy gating (zxcvbn) is deliberately frontend-only per `decisions.md` 2026-05-06 "Auth-pipeline backend MIN_PASSWORD_LEN floor; project-wide retroactive". Counts via `str::chars.count`, not UTF-8 byte length.
+Project-wide minimum number of Unicode characters a master password must contain before any Argon2id-bound auth-pipeline plugin (`vault_creation`, `vault_recover`, `vault_change_password`) accepts it. Current value: `12`. Defined in `protocol::password_policy`; mirrored by the frontend `PasswordForm` component (TS hand-mirror; a CI drift check is planned). A **structural floor against trivial bypass** (e.g., DevTools-IPC manipulation), not an entropy guarantee — entropy gating (zxcvbn) is deliberately frontend-only per `decisions.md` 2026-05-06 "Auth-pipeline backend MIN_PASSWORD_LEN floor; project-wide retroactive". Counts via `str::chars.count`, not UTF-8 byte length.
 
 Used in: `protocol/src/password_policy.rs`, `decisions.md` 2026-05-06.
 
@@ -2478,7 +2478,7 @@ Used in: `decisions/ai/0628`, `decisions/ui/0693`; `src/components/settings/AiMo
 
 ### **Myne markdown dialect (D1)** &nbsp; 📦 *Product* (deep entry, *Myne-divergent*)
 
-The markdown dialect Myne v0.1 reads and writes: **GFM (GitHub-Flavored Markdown) plus a footnote extension plus a wikilink extension plus YAML frontmatter recognition**. Internally referenced as **D1**. Codified in `spec/markdown-dialect.md`. The dialect is selected as the smallest pin that covers Myne v0.1's editor decoration commitments (tables, task lists, footnotes, wikilinks, frontmatter) while preserving byte-stable round-trip with Obsidian-imported notes (`vision.md` v1.0 importer commitment). Two alternatives were considered and declined in `decisions.md` 2026-05-01: D2 (D1 + Pandoc extras — declined because the extras are not load-bearing for v0.1 and Obsidian renders them as raw text) and D3 (Djot — declined because `.dj` is not markdown and would break the "walk away into any markdown editor" wedge). Hard rule **C1**: vault imports never silently rewrite content; non-canonical syntax in imported notes is preserved byte-for-byte. Forward-incompatible with the next major version by design — a later version will pin its own dialect.
+The markdown dialect Myne v0.1 reads and writes: **GFM (GitHub-Flavored Markdown) plus a footnote extension plus a wikilink extension plus YAML frontmatter recognition**. Internally referenced as **D1**. Codified in `spec/markdown-dialect.md`. The dialect is selected as the smallest pin that covers Myne v0.1's editor decoration commitments (tables, task lists, footnotes, wikilinks, frontmatter) while preserving byte-stable round-trip with Obsidian-imported notes (`vision.md` importer commitment). Two alternatives were considered and declined in `decisions.md` 2026-05-01: D2 (D1 + Pandoc extras — declined because the extras are not load-bearing for v0.1 and Obsidian renders them as raw text) and D3 (Djot — declined because `.dj` is not markdown and would break the "walk away into any markdown editor" wedge). Hard rule **C1**: vault imports never silently rewrite content; non-canonical syntax in imported notes is preserved byte-for-byte. Forward-incompatible with the next major version by design — a later version will pin its own dialect.
 
 ### **Myne Sync** &nbsp; 📦 *Product*
 
@@ -3201,7 +3201,7 @@ Used in: `spec/protocol.md` §1.3, §10
 
 ### **React** &nbsp; 🛠️ *Tooling*
 
-The UI library used for the desktop client UI inside the Tauri WebView, and the planned UI library for the web and mobile clients (the latter via React Native). React 19 with TypeScript per the scaffold. Chosen for the maturity of its CodeMirror 6 (`@uiw/react-codemirror`) integration — the largest UI dependency in the v1.0 scope. (The graph view uses [d3-force](#d3-force) for layout with a hand-rolled canvas renderer rather than a React graph wrapper, so it adds no React-specific UI dependency — superseding the earlier `react-cytoscapejs` plan, `decisions.md` 2026-06-08.) The web client shares this UI by **compiling the same `src/` tree** rather than through an extracted package: the `packages/ui/` workspace member once anticipated here was not built and is not planned, because the only boundary that actually differs between the two clients is the platform seam (`src/platform/`), which the web build substitutes at build time (`decisions.md` 2026-07-26).
+The UI library used for the desktop client UI inside the Tauri WebView, and the planned UI library for the web and mobile clients (the latter via React Native). React 19 with TypeScript per the scaffold. Chosen for the maturity of its CodeMirror 6 (`@uiw/react-codemirror`) integration — the largest UI dependency in the product. (The graph view uses [d3-force](#d3-force) for layout with a hand-rolled canvas renderer rather than a React graph wrapper, so it adds no React-specific UI dependency — superseding the earlier `react-cytoscapejs` plan, `decisions.md` 2026-06-08.) The web client shares this UI by **compiling the same `src/` tree** rather than through an extracted package: the `packages/ui/` workspace member once anticipated here was not built and is not planned, because the only boundary that actually differs between the two clients is the platform seam (`src/platform/`), which the web build substitutes at build time (`decisions.md` 2026-07-26).
 
 Used in: `decisions.md`; `threat-model.md` §7
 Reference: https://react.dev
@@ -3674,7 +3674,7 @@ Used in: `internal/features/editor-mvp-baseline/prd.md`, `internal/sessions/gril
 
 ### **sidebar batch refresh** &nbsp; 📦 *Product*
 
-The Notes sidebar's hybrid refresh strategy pinned in `decisions.md` 2026-05-15: **initial-boot chunked Promise.all** (on Editor mount, call `note_list` → split returned IDs into ≤100-ID chunks per `note_titles_batch`'s `BatchTooLarge` cap → fire all chunks via `Promise.all` → populate the `Map<NoteId, TitleRecord>` cache) **plus action-driven surgical `refreshOne(id)`** (after every successful `saveNote / renameNote / createNote / deleteNote`, call `note_titles_batch([id])` for that single ID and update the matching cache entry). The pattern is event-driven, not poll-based — no periodic background re-fetch, no broadcast-channel listener. Backend events (Tauri `emit("note_updated", ...)`) were explicitly rejected for v1.0 as premature complexity in a single-window scenario; a future multi-window Myne adopts them by replacing `refreshOne` call sites with event handlers (same function, different trigger). Pairs with `optimistic UI rollback` for instant-feedback paths.
+The Notes sidebar's hybrid refresh strategy pinned in `decisions.md` 2026-05-15: **initial-boot chunked Promise.all** (on Editor mount, call `note_list` → split returned IDs into ≤100-ID chunks per `note_titles_batch`'s `BatchTooLarge` cap → fire all chunks via `Promise.all` → populate the `Map<NoteId, TitleRecord>` cache) **plus action-driven surgical `refreshOne(id)`** (after every successful `saveNote / renameNote / createNote / deleteNote`, call `note_titles_batch([id])` for that single ID and update the matching cache entry). The pattern is event-driven, not poll-based — no periodic background re-fetch, no broadcast-channel listener. Backend events (Tauri `emit("note_updated", ...)`) were explicitly rejected as premature complexity in a single-window scenario; a future multi-window Myne adopts them by replacing `refreshOne` call sites with event handlers (same function, different trigger). Pairs with `optimistic UI rollback` for instant-feedback paths.
 
 Used in: `decisions.md` 2026-05-15; MYND-82
 
@@ -4303,7 +4303,7 @@ Used in: `spec/protocol.md` §9.1
 
 ### **v0.1** &nbsp; 📦 *Product*
 
-The first Myne protocol specification (`spec/protocol.md`). Covers v1.0 at-rest encryption only. Sync, multi-device, sharing, and post-quantum primitives are out of scope; they appear in a later major version.
+The first Myne protocol specification (`spec/protocol.md`). Covers at-rest encryption only. Sync, multi-device, sharing, and post-quantum primitives are out of scope; they appear in a later major version.
 
 Used in: `spec/protocol.md` (titled v0.1)
 
@@ -4521,7 +4521,7 @@ Used in: `spec/protocol.md` §9.3, §9.3.2, §9.3.5
 
 ### **vault.prefs** &nbsp; 📦 *Product*
 
-Vault-level singleton encrypted blob holding user-configurable preferences (v1.0: the screen-capture-protection toggle from MYND-55/MYND-160). Magic bytes `MYP1` for v0.1. Lives at `<app_data_dir>/vault/vault.prefs` next to `vault.meta`. Outer envelope is a 34-byte fixed-offset header followed by AEAD-wrapped canonical JSON plaintext under `prefs_key`; layout + AAD construction + canonical encoding rules + size cap + migration-less semantic in `spec/protocol.md` §9.5. Written eagerly at `vault_create` (closed invariant: post-MYND-160 vaults always have `vault.prefs` on disk) and lazily re-read by every `prefs_read` IPC call (disk is canonical; not cached in `Slot::Unlocked`). Read failure (absent / truncated / AEAD-fail / parse-fail) returns `PrefsView::default` per the §9.5.5 non-distinguishing semantic.
+Vault-level singleton encrypted blob holding user-configurable preferences (the screen-capture-protection toggle from MYND-55/MYND-160). Magic bytes `MYP1` for v0.1. Lives at `<app_data_dir>/vault/vault.prefs` next to `vault.meta`. Outer envelope is a 34-byte fixed-offset header followed by AEAD-wrapped canonical JSON plaintext under `prefs_key`; layout + AAD construction + canonical encoding rules + size cap + migration-less semantic in `spec/protocol.md` §9.5. Written eagerly at `vault_create` (closed invariant: post-MYND-160 vaults always have `vault.prefs` on disk) and lazily re-read by every `prefs_read` IPC call (disk is canonical; not cached in `Slot::Unlocked`). Read failure (absent / truncated / AEAD-fail / parse-fail) returns `PrefsView::default` per the §9.5.5 non-distinguishing semantic.
 
 Used in: `spec/protocol.md` §9.5; `decisions.md` 2026-05-27 "Vault preferences blob"
 
@@ -4660,9 +4660,9 @@ Reference: https://vite.dev
 
 ### **unlinked mention** &nbsp; 📦 *Product*
 
-A note whose prose mentions the open note's **title** as a whole-word, fold-identity phrase **without** `[[wikilink]]`-ing it — surfaced collapsed-by-default in the **Unlinked** right-panel tab (sibling of the [Links tab](#links-tab)) with a one-click "link" action (Obsidian-parity discovery/cleanup aid; MYND-196, build-phase v1.1). Distinct from a backlink, which is an explicit link. Candidate recall rides the existing encrypted `vault.search` body index as a *filter only*; identity is verified by a `foldSegment` word-boundary match on the decrypted candidate body (`vault.search`'s language-detecting tokenizer is never the identity authority). A corpus-relative phrase document-frequency floor (df > ~0.15 → suppress) plus a ≤2-folded-char guard suppress common/short titles; the 0.15 threshold is a **tunable code constant, not spec** (deliberate contrast with the frozen Damm-32 table). Adds **no new at-rest artefact** — the guarantee surface does not move. Clicking "link" inserts `[[Title]]` through the canonical `saveNote` write path and never clobbers an open+dirty note (SYNC-15 guard).
+A note whose prose mentions the open note's **title** as a whole-word, fold-identity phrase **without** `[[wikilink]]`-ing it — surfaced collapsed-by-default in the **Unlinked** right-panel tab (sibling of the [Links tab](#links-tab)) with a one-click "link" action (Obsidian-parity discovery/cleanup aid; MYND-196, a later build phase). Distinct from a backlink, which is an explicit link. Candidate recall rides the existing encrypted `vault.search` body index as a *filter only*; identity is verified by a `foldSegment` word-boundary match on the decrypted candidate body (`vault.search`'s language-detecting tokenizer is never the identity authority). A corpus-relative phrase document-frequency floor (df > ~0.15 → suppress) plus a ≤2-folded-char guard suppress common/short titles; the 0.15 threshold is a **tunable code constant, not spec** (deliberate contrast with the frozen Damm-32 table). Adds **no new at-rest artefact** — the guarantee surface does not move. Clicking "link" inserts `[[Title]]` through the canonical `saveNote` write path and never clobbers an open+dirty note (SYNC-15 guard).
 
-Used in: `internal/features/unlinked-mentions/prd.md`, `spec/wikilink.md`, `vision.md` v1.0 Scope
+Used in: `internal/features/unlinked-mentions/prd.md`, `spec/wikilink.md`, `vision.md` Scope
 
 ### **math (markdown)** &nbsp; 📦 *Product*
 
@@ -4704,7 +4704,7 @@ Used in: `decisions.md` 2026-07-26 (web capability set); `vision.md`
 
 Myne's first-class internal-link syntax: `[[…]]`-bracketed references that resolve against the current vault and render as atomic chip widgets in the editor. Recognized forms include title-only (`[[Note]]`), aliased (`[[Note|Display]]`), heading-anchored (`[[Note#Heading]]`), block-referenced (`[[Note^block-id]]`), path-encoded (`[[vault/relative/path.md|Display]]`), and embed prefixes (`![[Note]]`, `![[image.png]]`). Full grammar in `spec/wikilink.md`. **Myne-divergent from Obsidian conventions in two load-bearing ways:** (1) new Myne-authored wikilinks emit the **path-with-alias** form `[[vault/relative/path.md|Display Title]]` rather than the title-only form, making every Myne-authored wikilink self-resolvable from the markdown alone — improving the wedge sentence from "plain markdown after decryption" to "*resolvable* plain markdown after decryption"; (2) imported Obsidian wikilinks are preserved byte-for-byte (hard rule C1) and coexist indefinitely with Myne-authored path forms. Decoration treats both forms identically as atomic chips; click-resolution differs (title-only via vault-index lookup; path-form follows directly). Auto-update on rename preserves syntactic shape — never promotes form. The manual conversion command (R2 in `wikilink.md` §7) is the only sanctioned migration path from imported title-only to path-form. Wikilinks are **not** standard markdown; no CommonMark / GFM / Pandoc / Djot dialect natively defines them.
 
-Used in: `spec/wikilink.md`, `spec/markdown-dialect.md` §3.5, `vision.md` v1.0 Scope
+Used in: `spec/wikilink.md`, `spec/markdown-dialect.md` §3.5, `vision.md` Scope
 
 ### **wikilink chip** &nbsp; 📦 *Product*
 

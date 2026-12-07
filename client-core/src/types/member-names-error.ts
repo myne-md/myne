@@ -5,7 +5,7 @@
 // clients, because the store is: desktop and mobile write the same
 // `vault.member-names` through the same `myne-core` command cores.
 //
-// TODO(v1.0-end): replace this hand-written mirror with a `ts-rs`
+// TODO(pre-release): replace this hand-written mirror with a `ts-rs`
 // auto-generated artifact plus a CI drift check, like every other file in this
 // directory. Until then, a variant change in the Rust enum must be reflected
 // here in the same change.

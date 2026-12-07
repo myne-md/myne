@@ -315,7 +315,7 @@ This primitive **requires a primitive-level cryptographic review, not merely an 
 
 ### 6.1 Genesis
 
-The **genesis** head is authored by the first device to push, at **first sync** — not at vault creation (the head is wire-only; a vault that never syncs has no head, and v1.0 must not gain a sync artefact). Genesis commits the **entire existing local corpus**: `manifest_hash` over every current content blob's `(uuid, content_nonce)`, `VV = {author: 1}`, `seq = 1`, `parent_count = 0`. The authoring device is **authoritative** — it knows its own local state is real, so genesis carries no TOFU risk.
+The **genesis** head is authored by the first device to push, at **first sync** — not at vault creation (the head is wire-only; a vault that never syncs has no head, and the client must not gain a sync artefact). Genesis commits the **entire existing local corpus**: `manifest_hash` over every current content blob's `(uuid, content_nonce)`, `VV = {author: 1}`, `seq = 1`, `parent_count = 0`. The authoring device is **authoritative** — it knows its own local state is real, so genesis carries no TOFU risk.
 
 An **empty corpus is a valid genesis.** A device with zero content blobs still authors the genesis head on its first push (the `manifest_hash` is simply computed over the empty manifest) — a **head-only push** (no blobs, `new_head` only). This is required for liveness: a device joining an as-yet-empty account must be able to adopt a verifiable head to complete its §6.3 bootstrap-fingerprint eye-compare; without a genesis-on-empty, a zero-note account would never author a head, the joiner's pull would return no head, and the enrollment compare would be unreachable (the joiner would wait indefinitely). The genesis-on-empty push is gated to **push cycles** (never a poll-only pull — the §8.3 privacy cadence is untouched) and fires **exactly once**: once any head exists, a subsequent no-local-change cycle adopts it (§5) rather than re-authoring.
 
@@ -331,11 +331,11 @@ A re-enrolled device generates a **new** `device_id` (§4.1) — it does not rec
 
 ### 6.3 Bootstrap-fingerprint (the only hardening)
 
-The bootstrap is **not** in a vacuum: enrollment (MYND-425) runs a **device-approval gate** where an existing, unlocked device approves the newcomer — so the user is physically at *both* devices, and an out-of-band channel (their eyes) is naturally present. v1 hardens TOFU by having both devices display a short **bootstrap-fingerprint** derived from the adopted `head_id`, for the user to eye-compare — exactly Signal/Matrix safety-number verification. A match turns "trust the untrusted server" into "verified against an existing trusted device."
+The bootstrap is **not** in a vacuum: enrollment (MYND-425) runs a **device-approval gate** where an existing, unlocked device approves the newcomer — so the user is physically at *both* devices, and an out-of-band channel (their eyes) is naturally present. The client hardens TOFU by having both devices display a short **bootstrap-fingerprint** derived from the adopted `head_id`, for the user to eye-compare — exactly Signal/Matrix safety-number verification. A match turns "trust the untrusted server" into "verified against an existing trusted device."
 
 - The fingerprint is **~SAS-magnitude** — 40 bits rendered as an 8-character eye-comparable code, a deterministic function of `head_id` (not the full 32-byte value). The exact construction is normative below.
-- It is **targeted** to the approval moment. If the device-approval gate ships in v1, this compare ships in v1 (the marginal UX cost is one glance on a screen the user is already on, at the exact vulnerability point).
-- It is distinct from the **general fork-audit fingerprint** — an always-available affordance to compare current heads across devices at any time — whose prompt-UX stays v1.x. v1 ships the *substrate* (a deterministic fingerprint of any `head_id`); the general UI is later.
+- It is **targeted** to the approval moment. If the device-approval gate ships, this compare ships with it (the marginal UX cost is one glance on a screen the user is already on, at the exact vulnerability point).
+- It is distinct from the **general fork-audit fingerprint** — an always-available affordance to compare current heads across devices at any time — whose prompt-UX stays later. The client ships the *substrate* (a deterministic fingerprint of any `head_id`); the general UI is later.
 
 **Construction (normative).** The compare is only worth anything if both sides derive the same code, so the derivation is fixed here rather than left to the client:
 
