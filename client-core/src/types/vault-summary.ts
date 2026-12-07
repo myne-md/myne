@@ -10,7 +10,7 @@
 // every `vaults/<id>/` directory the disk-scan finds and returns one
 // VaultSummary per vault.
 //
-// TODO(Phase-1-end): Replace this hand-written file with `ts-rs` codegen
+// TODO(v1.0-end): Replace this hand-written file with `ts-rs` codegen
 // + CI drift check, same as the eventual replacement plan for
 // `protocol-error.ts` / `vault-status.ts`.
 

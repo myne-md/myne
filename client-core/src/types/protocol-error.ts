@@ -1,4 +1,4 @@
-// TODO(Phase-1-end): Replace this hand-written file with a `ts-rs`
+// TODO(v1.0-end): Replace this hand-written file with a `ts-rs`
 // auto-generated artifact + a CI drift check. The Rust types live in:
 //   - protocol/src/error.rs        (ProtocolError)
 //   - core/src/plugins/vault_creation/error.rs  (AppError, IoErrorKind)

@@ -5,7 +5,7 @@ import type { RestoreBackupFlowProps } from "./types";
 /**
  * Restore-from-backup — wired placeholder.
  *
- * Backup/restore is a Phase-2 capability that the mobile backend does not yet
+ * Backup/restore is a desktop capability that the mobile backend does not yet
  * include, so there is no IPC to call here. Rather than show the desktop-style
  * restore UI (the BK-01 static screen) and dead-end on a missing command, this
  * renders an honest on-brand notice and routes the user back out to the flows

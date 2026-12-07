@@ -568,7 +568,7 @@ pub(crate) async fn complete_recovery_with_path(
     //     entry "vault_complete_recovery post-Argon2id slot peek
     //     symmetric retrofit".
     //
-    //     The clone is a stack-bound 32-byte copy (Phase 1 A7 side-
+    //     The clone is a stack-bound 32-byte copy (v1.0 A7 side-
     //     channel out of scope); the original Zeroizing<[u8; 32]>
     //     stays in the slot, the clone moves into the spawn_blocking
     //     closure and zeroizes on closure exit.

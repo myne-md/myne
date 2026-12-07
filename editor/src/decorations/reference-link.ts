@@ -1,4 +1,4 @@
-// Reference-style link decoration for the Phase 1 editor.
+// Reference-style link decoration for the desktop editor.
 //
 // PRD `editor-mvp-ref-and-block-rendering` (MYND-148). Renders reference-style
 // link USAGES (`[text][ref]`, collapsed `[text][]`, shortcut `[ref]`) by

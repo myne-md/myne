@@ -57,7 +57,7 @@ export default defineConfig({
     // sequential and a failure names one scenario rather than a race.
     maxConcurrency: 1,
     // Production-KDF unlocks run in the browser here (Argon2id m=256 MiB, t=3,
-    // measured 464–680 ms across engines in the Phase 0 spike), plus a real
+    // measured 464–680 ms across engines in the initial spike), plus a real
     // first-sync materialisation. Generous, and it fails loudly rather than
     // quietly stretching.
     testTimeout: 120_000,

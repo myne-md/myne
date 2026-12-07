@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! `sync` plugin — mobile shim over the shared [`myne_core::plugins::sync`] core.
 //!
-//! The Phase-2 client sync engine (MYND-424–427) — commands, engine,
+//! The client sync engine (MYND-424–427) — commands, engine,
 //! orchestrator, transport, conflict/reconcile, device enrollment — lives in the
 //! shared `myne-core` crate (extracted from the desktop crate, decisions.md
 //! 2026-07-07). This mobile crate keeps only the per-client wiring: [`init()`] +

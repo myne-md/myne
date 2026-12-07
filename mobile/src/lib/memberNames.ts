@@ -13,7 +13,7 @@
 // ## What is deliberately NOT here
 //
 // **`clearMyMemberName`.** Post-onboarding name editing is out of task 15's scope by
-// its own task body (the desktop row editor is judged enough for phase 2), so a
+// its own task body (the desktop row editor is judged enough for now), so a
 // binding for it would have no production caller, which is the dead export
 // `scripts/check-ipc-binding-callers.mjs` exists to refuse. The command stays
 // registered and granted on the Rust side, so adding the editor later needs no

@@ -62,7 +62,7 @@ pub enum NoteCreateError {
     NoteAlreadyExists,
 
     /// Plaintext exceeds `protocol::MAX_PLAINTEXT_LEN` (16 MiB). UI
-    /// surfaces "16 MiB sınırını aşıyor" with an attachment-Phase 1.5+
+    /// surfaces "16 MiB sınırını aşıyor" with an attachment-support-after-v1.0
     /// affordance (PRD U11 / task 5).
     #[error("plaintext too large")]
     PlaintextTooLarge,

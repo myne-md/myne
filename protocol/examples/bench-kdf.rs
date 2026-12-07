@@ -10,7 +10,7 @@
 //!
 //! # Why this exists as a committed example rather than a throwaway
 //!
-//! The Phase 0 spike measured the browser against native once, in a scratchpad,
+//! the initial spike measured the browser against native once, in a scratchpad,
 //! and the report's own conclusion is that **the ratio is the transferable
 //! number** — 1.13–1.65× wasm-over-native — because absolute milliseconds are a
 //! property of the machine. A ratio needs both halves measured on the SAME

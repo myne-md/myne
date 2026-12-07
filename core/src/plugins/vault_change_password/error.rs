@@ -48,7 +48,7 @@ pub enum VaultChangePasswordError {
     /// = AEAD-tag-verify success). **By design this single variant
     /// does NOT distinguish** "wrong current password" from "tampered
     /// password section of vault.meta", per `protocol.md` §7.3 +
-    /// `decisions.md` 2026-05-02 "Phase 1 unlock error discipline".
+    /// `decisions.md` 2026-05-02 "the 2026-05-02 unlock error discipline".
     /// Shared variant name with `VaultUnlockError::InvalidCredentialOrVault`
     /// and `VaultRecoveryError::InvalidCredentialOrVault` (distinct
     /// Rust types, identical name + JSON wire encoding).

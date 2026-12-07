@@ -85,7 +85,7 @@ const MOBILE_ANSWERS: Readonly<Record<Capability, boolean>> = Object.freeze({
   personCredentialPersisted: true,
   // Vault backup (MYB1). The mobile backend carries no backup command at all:
   // `RestoreBackupFlow` is a WIRED PLACEHOLDER whose own header says
-  // "Backup/restore is a Phase-2 capability that the mobile backend does not yet
+  // "Backup/restore is a desktop capability that the mobile backend does not yet
   // include, so there is no IPC to call here". Note that `backup_exclude` is a
   // different thing entirely: it keeps the plaintext EXPORT directory out of the
   // platform's cloud backup, and it says nothing about vault backup.

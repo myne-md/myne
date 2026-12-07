@@ -41,7 +41,7 @@ use unicode_normalization::UnicodeNormalization;
 /// whatever the client wrote, exactly like `auto_lock_seconds`. These
 /// are AS3-low-sensitivity (window-layout metadata) and ride inside the
 /// AEAD-encrypted blob like every other field. Conflict semantics for
-/// Phase 2 sync are deferred (last-writer-wins on the whole object is
+/// sync are deferred (last-writer-wins on the whole object is
 /// the likely shape).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EditorLayout {

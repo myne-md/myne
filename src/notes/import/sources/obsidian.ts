@@ -1,7 +1,7 @@
 // Importer — the Obsidian source (importer-breadth epic, MYND-579).
 //
 // The shipped Obsidian walk, expressed as an `ImportSource`. This file is a
-// BEHAVIOUR-PRESERVING extraction of `engine.ts`'s old Phase 1: same
+// BEHAVIOUR-PRESERVING extraction of `engine.ts`'s old stage 1: same
 // `classifyEntry` taxonomy, same recursion rule, same tallies, same ordering. The
 // ten pre-existing `tests/notes/import-*.test.ts` suites are the regression gate —
 // they exercise `importVault`, which now runs through this source.
