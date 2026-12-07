@@ -79,7 +79,6 @@ import {
   type ChatTurnJson,
 } from "../../lib/chatHistory";
 import { AiHistorySheet } from "./AiHistorySheet";
-import { MemorySheet } from "./MemorySheet";
 import { usePrefs } from "../../lib/use-prefs";
 // This client's own nonce, passed into the shared undo hook below.
 import { bumpPrefsNonce } from "../../lib/prefsNonce";
@@ -243,49 +242,14 @@ const CAPTION: CSSProperties = {
 };
 
 /**
- * The scope strip: ONE line by default, expandable to the full disclosure.
- *
- * Owner, 2026-12-05: "bu 3 yazının orda olması çok gereksiz bir yer kaplıyor,
- * buna daha mantıklı bi çözüm bulalım". Three stacked sentences above the
- * composer cost ~45pt on a phone, permanently, for facts a user reads once. The
- * compact line keeps every fact that matters BEFORE a send — how many notes, how
- * many are excluded, and that they leave this device for a named third party —
- * and the ⓘ expands to the exact sentences the disclosure is written in (the
- * egress wording is load bearing, so it is never reworded, only folded away).
+ * The composer's scope strip is GONE (owner, 2026-12-07: "alttaki '1 note · 0
+ * excluded from AI · off-device to …' kısmını komple uçur"), and the facts it
+ * carried live where the run's own controls are: the per-device consent screen
+ * before the first send, and Settings → AI afterwards. Two earlier shapes tried to
+ * keep a sentence of it on this screen - three stacked lines (2026-12-05) and then
+ * one foldable line - and both spent a permanent row on figures a reader meets
+ * once, right under the message they were reading.
  */
-const SCOPE_STRIP: CSSProperties = {
-  flex: "none",
-  display: "flex",
-  alignItems: "center",
-  gap: "var(--space-2)",
-  padding: "var(--space-1) var(--space-3)",
-  borderTop: "1px solid var(--line-1)",
-  background: "var(--bg-2)",
-  fontSize: "var(--text-sm)",
-  lineHeight: "var(--leading-normal)",
-  color: "var(--fg-2)",
-};
-
-/** The expanded body: the three original sentences, one per line, inside the
- *  strip's own chrome (it does NOT paint its own padding — the strip does, so the
- *  background is continuous in both states). */
-const SCOPE_DETAIL: CSSProperties = {
-  flex: 1,
-  minWidth: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: "var(--space-1)",
-};
-
-const SCOPE_TOGGLE: CSSProperties = { // geometry only; paint, hover and press are `.myne-btn`'s
-  flex: "none",
-  color: "var(--fg-3)",
-  padding: 0,
-  width: 28,
-  height: 28,
-  minHeight: 28, // the strip's corner glyph, not a target: the button floor is 48
-};
-
 const COST: CSSProperties = {
   display: "block",
   marginTop: "var(--space-1)",
@@ -399,10 +363,9 @@ export function AiChatFlow({
   // the RUN's state and this is the composer's memory of its own send.
   const [asked, setAsked] = useState<string | null>(null);
   const { prefs } = usePrefs();
-  // What the scope the user is about to send actually covers, resolved by the
-  // host. `null` when the call has not landed or failed.
-  const [preview, setPreview] = useState<GrantPreview | null>(null);
-  // The scope the model has asked to widen into, previewed the same way.
+  // What the scope the model asked to widen into covers, resolved by the host.
+  // `null` when the call has not landed or failed. This is the ONLY preview the
+  // composer keeps: the one the sheet needs, not one shown on the surface.
   const [expansion, setExpansion] = useState<GrantPreview | null>(null);
   // In flight only. The VERDICT is session state and lives in the run store, so
   // a remount does not pay for it twice and the lock teardown drops it.
@@ -433,10 +396,6 @@ export function AiChatFlow({
    *  pair now would mark it drawn and swallow the answer it was allowed to
    *  fetch. */
   const scopePauseTaskRef = useRef<string | null>(null);
-  const [memorySheetOpen, setMemorySheetOpen] = useState(false);
-  // The scope strip is the compact line by default (see SCOPE_STRIP); this is
-  // the one bit of state that opens the full disclosure over it.
-  const [scopeOpen, setScopeOpen] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   // Persist health (myne-md/myne#675 review): a failed flush keeps the write
   // staged and raises this until a flush lands, so "shown but unsaved" never
@@ -523,40 +482,6 @@ export function AiChatFlow({
   const arm: ProviderArm =
     provider === null || provider === "" ? "none" : "remote";
   const providerName = provider === null ? undefined : (providerLabelOf(provider) ?? provider);
-
-  // **The disclosure BEFORE the first tool call.** The host resolves the grant
-  // with the same code the run will use, so the number on screen is the number
-  // the run will honour: computing it here would leave out the excluded-folder
-  // clamp and would add rather than union, and the user would be approving
-  // against a figure wrong in two directions.
-  //
-  // A preview, never a reservation: the set is resolved again when the run
-  // starts, and the frozen set is that one.
-  useEffect(() => {
-    let live = true;
-    setPreview(null);
-    // Nothing to preview, and nothing to ask the host about. Skipping is not an
-    // optimisation: the host REFUSES a root grant, so the call would spend a
-    // round-trip to be told what this branch already knows.
-    if (grant === null) return;
-    void agentPreviewGrant(grant)
-      .then((p) => {
-        if (live) setPreview(p);
-      })
-      .catch(() => {
-        // Left null. The strip renders "could not be checked" rather than a
-        // zero, because a zero is a claim and this is the absence of one.
-        if (live) setPreview(null);
-      });
-    return () => {
-      live = false;
-    };
-    // **Keyed on a STABLE string, not on the grant's fields.** `grant.value` is
-    // a fresh array for the `notes` case, so every parent render re-fired this
-    // effect: another `agent_preview_grant` round-trip, and the scope figure
-    // blanking to "could not be checked" in between.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey(grant)]);
 
   // The expansion's numbers, fetched against the RUN so the total is the run's
   // new total rather than the folder's own size.
@@ -962,17 +887,12 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           {t("agent.title")}
         </h1>
         <span style={{ flex: "1 1 auto" }} />
-        <Button
-          variant="ghost"
-          full={false}
-          data-testid="ai.memory-button"
-          aria-label={t("editor.chrome.rightPanel.aiChat.memory")}
-          onClick={() => setMemorySheetOpen(true)}
-          data-quiet="true"
-          style={HEADER_ICON}
-        >
-          <Icon name="brain" size={22} />
-        </Button>
+        {/* The memory glyph is NOT here (owner, 2026-12-07: "o brain ikonunu
+            uçur"). Its roster is a settings surface - what the agent carries
+            forward and what the user may delete - and the header of a
+            conversation is not where that is read; it lives under Settings → AI
+            as one row that opens the sheet. The chat header keeps only what acts
+            on this conversation: the history drawer and the run's undo. */}
         {undoRunId !== null && !undoHosted ? (
           <Button
             variant="ghost"
@@ -1039,13 +959,28 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
                   <p style={{ ...BODY_TEXT, margin: 0 }}>{turn.text}</p>
                 ) : (
                   <>
+                    {/* `flow-root`, so the floated controls above are enclosed: a
+                        float is not counted in a plain block's height, and a
+                        one-line answer would otherwise let the glyphs hang out of
+                        the bottom of its bubble. */}
+                    <div style={{ display: "flow-root" }}>
                     {proposal !== null || canRevert ? (
+                      // **Inline-end, not a row above the answer** (owner,
+                      // 2026-12-07: "proposed changes butonu o row'u height işgal
+                      // ediyor, yazıyla aynı hizada olacak ... card design'a çok
+                      // aykırı"). A flex row reserved a full touch target of
+                      // height before the first line, which read as a gap no other
+                      // card in this client has; a float is inline content, so the
+                      // answer's first line starts level with the glyphs and the
+                      // lines below wrap beside them. `inline-end` because the
+                      // controls belong on the reading side's end edge under RTL
+                      // too.
                       <div
                         style={{
+                          float: "inline-end",
                           display: "flex",
                           gap: "var(--space-1)",
-                          justifyContent: "flex-end",
-                          marginBottom: "var(--space-1)",
+                          marginInlineStart: "var(--space-1)",
                         }}
                       >
                         {proposal !== null ? (
@@ -1057,7 +992,11 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
                             onClick={() => setDiffProposal(proposal)}
                             style={TURN_ICON_BUTTON}
                           >
-                            <Icon name="columns-2" size={14} />
+                            {/* A DIFF glyph, not a split pane (owner, 2026-12-07:
+                                "diff ikonu deyince akla ne geliyorsa"). A plus
+                                over a minus is what every diff view draws, and the
+                                two-way split this replaces said "sidebar". */}
+                            <Icon name="diff" size={14} />
                           </button>
                         ) : null}
                         {canRevert && runId !== null ? (
@@ -1093,6 +1032,7 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
                       fontSize={14}
                       linkify={linkifyMentionsIn}
                     />
+                    </div>
                     {undoReport !== null ? (
                       <p data-testid="ai.undo-result" style={MUTED}>
                         {undoResultText(undoReport, t)}
@@ -1199,88 +1139,6 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           )}
         </div>
       </ScreenScroll>
-
-      {/* **The scope and what approving it discloses, on the same screen as the
-          button that sends it.** `design-notes/ai/0528`: the run opens with
-          its scope and the disclosure figure counts. On a phone "the same
-          screen" is the load-bearing half, because a figure one tap away is a
-          figure nobody read. */}
-      {scopeOpen ? (
-        <div data-testid="ai.scope-strip" style={{ ...SCOPE_STRIP, alignItems: "flex-start" }}>
-          <div style={SCOPE_DETAIL}>
-            <span data-testid="ai.scope-label">
-              {t("agent.composer.scopeLabel")}{" "}
-              {grant === null
-                ? t("agent.composer.scopeNone")
-                : preview === null
-                  ? t("agent.composer.scopeCountUnavailable")
-                  : t("agent.composer.scopeCount", { count: preview.newTotal })}
-            </span>
-            {/* Stated even at zero: an absent line would have to be read as "no
-                exclusions" or as "we did not check", and those are different. */}
-            {preview !== null && (
-              <span data-testid="ai.scope-excluded">
-                {t("agent.scope.excluded", { count: preview.excludedCount })}
-              </span>
-            )}
-            {/* The egress fact, before the first tool call rather than after it. A
-                run ships the note-id and title roster of its approved scope before
-                it has read anything (docs/threat-model.md TB13, 2026-08-16
-                amendment), so "these leave the device" is true from the first
-                round-trip and has to be readable before the send, not after. */}
-            {arm === "remote" && (
-              <span data-testid="ai.scope-egress">
-                {t("agent.scope.egressRemote", { provider: providerName ?? "" })}
-              </span>
-            )}
-          </div>
-          {/* **The one control, in the same corner in both states** (owner,
-              2026-12-05: "bu hide kısmı en alt yerine sağ üstte olmalı"). It used
-              to sit under the sentences, so expanding moved the way back down the
-              block. Same slot, two glyphs: ⓘ opens, chevron closes. */}
-          <Button
-            type="button"
-            variant="ghost"
-            full={false}
-            data-quiet="true"
-            data-testid="ai.scope-collapse"
-            aria-expanded="true"
-            aria-label={t("agent.scope.collapse")}
-            style={SCOPE_TOGGLE}
-            onClick={() => setScopeOpen(false)}
-          >
-            <Icon name="chevron-up" size={16} />
-          </Button>
-        </div>
-      ) : (
-        <div data-testid="ai.scope-strip" style={SCOPE_STRIP}>
-          {/* **The same facts, on one line.** `·` between them so the line reads
-              as one statement rather than three fields; the counts are the same
-              numbers the expanded body shows, from the same state. */}
-          <span data-testid="ai.scope-compact" style={{ flex: 1, minWidth: 0 }}>
-            {grant === null
-              ? t("agent.composer.scopeNone")
-              : preview === null
-                ? t("agent.composer.scopeCountUnavailable")
-                : t("agent.composer.scopeCount", { count: preview.newTotal })}
-            {preview !== null ? ` · ${t("agent.composer.scopeExcluded", { count: preview.excludedCount })}` : null}
-            {arm === "remote" ? ` · ${t("agent.scope.egressShort", { provider: providerName ?? "" })}` : null}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            full={false}
-            data-quiet="true"
-            data-testid="ai.scope-expand"
-            aria-expanded="false"
-            aria-label={t("agent.scope.expand")}
-            style={SCOPE_TOGGLE}
-            onClick={() => setScopeOpen(true)}
-          >
-            <Icon name="info" size={16} />
-          </Button>
-        </div>
-      )}
 
       {/* **The one place a user finds out agent mode is unavailable on the model
           they chose.** Two different failures get two different sentences: a
@@ -1546,9 +1404,6 @@ const GATE_REFUSALS: ReadonlySet<ProviderErrorCause> = new Set([
           }}
           onClose={() => setSheetOpen(false)}
         />
-      ) : null}
-      {memorySheetOpen ? (
-        <MemorySheet onDeleted={() => {}} onClose={() => setMemorySheetOpen(false)} />
       ) : null}
 
       {/* The frozen proposal, read-only (myne-md/myne#741). It replaces the

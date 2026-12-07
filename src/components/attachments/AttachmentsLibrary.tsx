@@ -47,6 +47,7 @@ import { mutateAttachmentFolders } from "../../lib/prefs";
 import {
   attachmentFolderAncestors,
   attachmentFolderPath,
+  attachmentFolderTail,
   buildAttachmentFolderTree,
   canonicalAttachmentFolder,
   findAttachmentFolder,
@@ -633,16 +634,16 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
     const from = draft.path;
     const to = attachmentFolderPath(from.slice(0, from.length - from.replace(/\/$/, "").split("/").pop()!.length - 1), name);
     if (to === from) return;
-    const under = (entries ?? []).filter((e) => {
-      const f = canonicalAttachmentFolder(e.folder);
-      return f === from || f.startsWith(from);
+    const under = (entries ?? []).flatMap((e) => {
+      const tail = attachmentFolderTail(e.folder, from);
+      return tail === null ? [] : [{ entry: e, tail }];
     });
     try {
       if (under.length > 0) {
         await attachmentSetFolders(
-          under.map((e) => ({
-            id: e.id,
-            folder: `${to}${canonicalAttachmentFolder(e.folder).slice(from.length)}`,
+          under.map(({ entry, tail }) => ({
+            id: entry.id,
+            folder: tail === "" ? to : attachmentFolderPath(to, tail),
           })),
         );
       }
@@ -1143,7 +1144,11 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
 
       {/* The selection bar. It appears only while something is selected, so the
           library's resting state is unchanged, and it carries the one action a
-          bulk import makes necessary: filing many rows at once (myne-md/myne#1075). */}
+          bulk import makes necessary: filing many rows at once (myne-md/myne#1075).
+          The gap ABOVE matches the one the list's own padding leaves under it
+          (owner, 2026-12-07: "üstünde gap yok toolbar'a yapışmış oraya da gap ekle
+          altındaki kadar"); it was glued to the toolbar while floating off the
+          rows below, which read as part of the toolbar rather than as a bar. */}
       {selected.size > 0 && (
         <div
           style={{
@@ -1151,7 +1156,7 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
             alignItems: "center",
             gap: "var(--space-2)",
             padding: "var(--space-2) var(--space-3)",
-            margin: "0 var(--space-3)",
+            margin: "var(--space-3) var(--space-3) 0",
             borderRadius: "var(--radius-2)",
             border: "1px solid var(--accent)",
             background: "var(--bg-1)",

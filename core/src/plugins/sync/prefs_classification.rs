@@ -641,6 +641,7 @@ mod tests {
             "archive_disabled",
             "archived_folders",
             "attachment_compression_enabled",
+            "attachment_folders",
             "attachment_ocr_enabled",
             "auto_lock_seconds",
             "auto_tag_enabled",

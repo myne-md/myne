@@ -48,6 +48,34 @@ export function attachmentFolderLeaf(path: string): string {
 }
 
 /**
+ * The part of `path` below `prefix`, matched **case-insensitively**, or `null`.
+ *
+ * Folder identity folds case (`travel/` and `Travel/` are one folder), so a
+ * rewrite that compares the display spelling misses every entry stored under a
+ * different case and splits one folder in two. The returned tail is sliced by
+ * SEGMENTS rather than by `prefix.length`, because folding can change a string's
+ * length (`İ`.toLowerCase() is two code points) and a length slice would then cut
+ * inside a name.
+ *
+ * `""` means `path` IS `prefix`; the empty prefix matches everything at root.
+ */
+export function attachmentFolderTail(path: string, prefix: string): string | null {
+  const canonical = canonicalAttachmentFolder(path);
+  const root = canonicalAttachmentFolder(prefix);
+  if (root === "") return canonical === "" ? "" : canonical.slice(0, -1);
+  if (canonical === "") return null;
+  const pathSegments = canonical.slice(0, -1).split("/");
+  const rootSegments = root.slice(0, -1).split("/");
+  if (pathSegments.length < rootSegments.length) return null;
+  for (let i = 0; i < rootSegments.length; i += 1) {
+    if ((pathSegments[i] ?? "").toLowerCase() !== (rootSegments[i] ?? "").toLowerCase()) {
+      return null;
+    }
+  }
+  return pathSegments.slice(rootSegments.length).join("/");
+}
+
+/**
  * Every folder path from the root down to `path`, both inclusive, so a
  * breadcrumb can render all of it: `Travel/2024/` → `["Travel/", "Travel/2024/"]`.
  */

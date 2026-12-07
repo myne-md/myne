@@ -1193,6 +1193,9 @@ function AiPanel({
   /** Which option sheet is open over the panel: the provider list or the model
    *  list. One at a time, because a second sheet over a sheet is a maze. */
   const [picker, setPicker] = useState<"provider" | "model" | null>(null);
+  /** The memory roster's own sheet (owner, 2026-12-07). It was an inline section
+   *  in this panel; it is one row now, and the section lives one sheet down. */
+  const [memoryOpen, setMemoryOpen] = useState(false);
 
   const providerOptions: { wire: string | null; label: string; testId: string }[] = [
     { wire: null, label: t("settings.ai.providerNone"), testId: "none" },
@@ -1397,12 +1400,32 @@ function AiPanel({
             </>
           )}
 
-          {/* Agent memory + personality (myne-md/myne#697): the desktop
-              MemorySection twin. Gated on the opt-in only. Memory is written by
-              local runs too, so hiding it behind a provider selection would make
-              an enabled device's memory invisible. */}
-          <MemorySection onToast={onToast} />
+          {/* Agent memory + personality (myne-md/myne#697), gated on the opt-in
+              only: local runs write memory too, so a provider gate would make an
+              enabled device's memory invisible. **One row, not an inline
+              section** (owner, 2026-12-07): the roster and the personality editor
+              are unchanged, one sheet down. */}
+          <SectionLabel>{t("settings.ai.memorySectionLabel")}</SectionLabel>
+          <Group>
+            <Row first onClick={() => setMemoryOpen(true)} testId="settings.ai-memory-open">
+              <span style={rowLabel}>{t("settings.memory.heading")}</span>
+              <RowChevron />
+            </Row>
+          </Group>
         </>
+      )}
+
+      {memoryOpen && (
+        <Sheet onClose={() => setMemoryOpen(false)} padded label={t("settings.memory.heading")}>
+          <SheetHeader
+            title={t("settings.memory.heading")}
+            actionLabel={t("common.done")}
+            onAction={() => setMemoryOpen(false)}
+          />
+          {/* The sheet's own header carries the title, so the section's heading is
+              suppressed rather than printed twice. */}
+          <MemorySection onToast={onToast} showHeading={false} />
+        </Sheet>
       )}
 
       {picker !== null && (

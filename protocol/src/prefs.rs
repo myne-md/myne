@@ -1747,9 +1747,20 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.extend_from_slice(b"],");
     }
 
-    // attachment_folders (canonical key 'attachment_folders' — after archived_folders
-    // ['archived_' < 'attachment_f'], before attachment_compression_enabled
-    // ['attachment_c' < 'attachment_f']). The deliberately-created EMPTY attachment
+    // attachment_compression_enabled (canonical key 'attachment_compression_enabled' — after
+    // archived_folders ['archived_' < 'attachment_c'], before attachment_folders
+    // ['attachment_c' < 'attachment_f']). Ingest-time image compression opt-out
+    // (ingest-image-compression). Emitted ONLY when FALSE — same inverse-of-`ai_enabled` rule as
+    // attachment_ocr_enabled, because this one also defaults to TRUE. A vault that never touched
+    // the toggle is therefore byte-identical to a pre-feature vault.prefs, which preserves the
+    // existing KAT vectors.
+    if !prefs.attachment_compression_enabled {
+        out.extend_from_slice(b"\"attachment_compression_enabled\":false,");
+    }
+
+    // attachment_folders (canonical key 'attachment_folders' — after
+    // attachment_compression_enabled ['attachment_c' < 'attachment_f'], before attachment_ocr_enabled
+    // ['attachment_f' < 'attachment_o']). The deliberately-created EMPTY attachment
     // folders; the tree itself is derived from each entry's own `folder:` value.
     // SAME canonical set encoding as deliberate_folders and OMITTED entirely when
     // empty, so a vault with none is byte-identical to a pre-feature vault.prefs.
@@ -1765,19 +1776,8 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.extend_from_slice(b"],");
     }
 
-    // attachment_compression_enabled (canonical key 'attachment_compression_enabled' — after
-    // archived_folders ['archived_' < 'attachment_c'], before attachment_ocr_enabled
-    // ['attachment_c' < 'attachment_o']). Ingest-time image compression opt-out
-    // (ingest-image-compression). Emitted ONLY when FALSE — same inverse-of-`ai_enabled` rule as
-    // attachment_ocr_enabled, because this one also defaults to TRUE. A vault that never touched
-    // the toggle is therefore byte-identical to a pre-feature vault.prefs, which preserves the
-    // existing KAT vectors.
-    if !prefs.attachment_compression_enabled {
-        out.extend_from_slice(b"\"attachment_compression_enabled\":false,");
-    }
-
     // attachment_ocr_enabled (canonical key 'attachment_ocr_enabled' — after
-    // attachment_compression_enabled ['attachment_c' < 'attachment_o'], before auto_lock_seconds
+    // attachment_folders ['attachment_f' < 'attachment_o'], before auto_lock_seconds
     // ['att' < 'aut']). Image-OCR opt-out (MYND-441). Emitted ONLY when FALSE — the inverse of the
     // `ai_enabled` rule, because this one defaults to TRUE. A vault that never touched the toggle
     // is therefore byte-identical to a pre-feature vault.prefs, which preserves the existing KAT
@@ -2531,28 +2531,9 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
             None => (Vec::new(), post_archive),
         };
 
-    // ---- attachment_folders (optional, after archived_folders) ----
-    // Canonical key order archived_folders < attachment_folders <
-    // attachment_compression_enabled, so when present this string array is a
-    // literal PREFIX of the post-archived_folders bytes. Same canonical set
-    // encoding as deliberate_folders; absent → empty.
-    let attachment_folders_marker = b"\"attachment_folders\":";
-    let (attachment_folders, post_attachment_folders) =
-        match post_archived_folders.strip_prefix(attachment_folders_marker) {
-            Some(after) => {
-                let (list, consumed) =
-                    parse_json_string_array(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                let rest = after[consumed..]
-                    .strip_prefix(b",")
-                    .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                (list, rest)
-            }
-            None => (Vec::new(), post_archived_folders),
-        };
-
     // ---- attachment_compression_enabled (optional, after archived_folders) ----
     // Canonical key order archived_folders < attachment_compression_enabled <
-    // attachment_ocr_enabled, so when present this bool is a literal PREFIX of
+    // attachment_folders, so when present this bool is a literal PREFIX of
     // the post-archived_folders bytes (strip_prefix, not find_subslice — a
     // folder name containing an `"attachment_compression_enabled":`-looking
     // substring cannot fool it). The encoder emits it only as `false`; `true`
@@ -2561,7 +2542,49 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     // followed by `,`.
     let attachment_compression_marker = b"\"attachment_compression_enabled\":";
     let (attachment_compression_enabled, post_attachment_compression) =
-        match post_attachment_folders.strip_prefix(attachment_compression_marker) {
+        match post_archived_folders.strip_prefix(attachment_compression_marker) {
+            Some(after) => {
+                let (val, after_val) =
+                    parse_json_bool(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
+                let rest = after_val
+                    .strip_prefix(b",")
+                    .ok_or(PrefsBlobError::PlaintextParseFailed)?;
+                (val, rest)
+            }
+            None => (true, post_archived_folders),
+        };
+
+    // ---- attachment_folders (optional, after attachment_compression_enabled) ----
+    // Canonical key order attachment_compression_enabled < attachment_folders <
+    // attachment_ocr_enabled, so when present this string array is a
+    // literal PREFIX of the post-attachment_compression_enabled bytes. Same
+    // canonical set encoding as deliberate_folders; absent → empty.
+    let attachment_folders_marker = b"\"attachment_folders\":";
+    let (attachment_folders, post_attachment_folders) =
+        match post_attachment_compression.strip_prefix(attachment_folders_marker) {
+            Some(after) => {
+                let (list, consumed) =
+                    parse_json_string_array(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
+                let rest = after[consumed..]
+                    .strip_prefix(b",")
+                    .ok_or(PrefsBlobError::PlaintextParseFailed)?;
+                (list, rest)
+            }
+            None => (Vec::new(), post_attachment_compression),
+        };
+
+    // ---- attachment_ocr_enabled (optional, after attachment_folders) ----
+    // Canonical key order attachment_folders < attachment_ocr_enabled <
+    // auto_lock_seconds, so when present this bool is a literal PREFIX of the
+    // post-attachment_folders bytes (strip_prefix, not
+    // find_subslice — a folder name containing an
+    // `"attachment_ocr_enabled":`-looking substring cannot fool it). The
+    // encoder emits it only as `false`; `true` is tolerated for robustness.
+    // **Absent → TRUE**, the default, which is what makes every pre-MYND-441
+    // blob decode with the feature on. MUST be followed by `,`.
+    let attachment_ocr_marker = b"\"attachment_ocr_enabled\":";
+    let (attachment_ocr_enabled, post_attachment_ocr) =
+        match post_attachment_folders.strip_prefix(attachment_ocr_marker) {
             Some(after) => {
                 let (val, after_val) =
                     parse_json_bool(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
@@ -2571,29 +2594,6 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
                 (val, rest)
             }
             None => (true, post_attachment_folders),
-        };
-
-    // ---- attachment_ocr_enabled (optional, after attachment_compression_enabled) ----
-    // Canonical key order attachment_compression_enabled < attachment_ocr_enabled <
-    // auto_lock_seconds, so when present this bool is a literal PREFIX of the
-    // post-attachment_compression_enabled bytes (strip_prefix, not
-    // find_subslice — a folder name containing an
-    // `"attachment_ocr_enabled":`-looking substring cannot fool it). The
-    // encoder emits it only as `false`; `true` is tolerated for robustness.
-    // **Absent → TRUE**, the default, which is what makes every pre-MYND-441
-    // blob decode with the feature on. MUST be followed by `,`.
-    let attachment_ocr_marker = b"\"attachment_ocr_enabled\":";
-    let (attachment_ocr_enabled, post_attachment_ocr) =
-        match post_attachment_compression.strip_prefix(attachment_ocr_marker) {
-            Some(after) => {
-                let (val, after_val) =
-                    parse_json_bool(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                let rest = after_val
-                    .strip_prefix(b",")
-                    .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                (val, rest)
-            }
-            None => (true, post_attachment_compression),
         };
 
     // ---- auto_lock_seconds (optional, after archived_folders) ----

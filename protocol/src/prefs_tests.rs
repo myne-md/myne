@@ -2127,9 +2127,8 @@ fn archived_folders_default_empty_when_absent_on_decode() {
 
 #[test]
 fn attachment_folders_encode_sorts_dedupes_between_compression_and_ocr() {
-    // Canonical key order: attachment_folders < attachment_compression_enabled
-    // ... no: 'attachment_c' < 'attachment_f' < 'attachment_o', so the set sits
-    // between the two attachment toggles. Sorted + exact-deduped like
+    // Canonical key order: 'attachment_c' < 'attachment_f' < 'attachment_o', so
+    // the set sits between the two attachment toggles. Sorted + exact-deduped like
     // deliberate_folders, and this vault also turns compression off, which is the
     // only way that neighbour is emitted at all.
     let encoded = canonical_json_encode(&PrefsView {
@@ -2143,7 +2142,7 @@ fn attachment_folders_encode_sorts_dedupes_between_compression_and_ocr() {
     });
     assert_eq!(
         encoded.as_slice(),
-        br#"{"attachment_folders":["Invoices/","Travel/"],"attachment_compression_enabled":false,"screen_capture_protection":true}"#,
+        br#"{"attachment_compression_enabled":false,"attachment_folders":["Invoices/","Travel/"],"screen_capture_protection":true}"#,
     );
 }
 
@@ -10796,5 +10795,126 @@ fn emit_calendar_settings_prefs_vectors() {
         hex_lower(&canonical)
     ));
     dump.push_str("    }");
+    std::println!("{dump}");
+}
+
+/// Mint the `attachment_folders` vault-prefs cases (attachment-folders) for the
+/// companion repo:
+///
+/// `cargo test -p protocol --lib emit_attachment_folders_prefs_vectors -- --ignored`
+///
+/// `encrypt-attachment-folders` pins three things at once, because each is a way
+/// this field can be encoded wrong:
+/// - the canonical order `attachment_compression_enabled` < `attachment_folders`
+///   < `attachment_ocr_enabled` (`attachment_c` < `attachment_f` < `attachment_o`),
+///   with the compression/OCR neighbours present so the position is observable;
+/// - the set encoding (NFC, byte-sorted, exact-deduplicated) — the generator is
+///   fed `travel/2024/` before `Travel/` and must emit `Travel/` first;
+/// - omit-when-empty is covered by every other vector in the family, whose
+///   plaintexts carry no `attachment_folders` key.
+///
+/// `decrypt-attachment-folders` is the round-trip half. Shared nonce `0xE5` is
+/// this case's slot; `0xE0`-`0xE4` are spent on the meeting-ai, set-entry-clock
+/// and calendar cases.
+#[test]
+#[ignore]
+fn emit_attachment_folders_prefs_vectors() {
+    extern crate std;
+
+    let root_a = fixed_root_key();
+    let account_hash_a = fixed_account_number_hash();
+    let prefs_key_a = derive_subkey(&root_a, SubkeyRole::PrefsKey);
+    let nonce: [u8; AEAD_NONCE_LEN] = [0xE5; AEAD_NONCE_LEN];
+
+    // Deliberately unsorted input: the encoder owns the canonical order, and a
+    // caller that happened to pass the sorted list would not prove it.
+    let prefs = PrefsView {
+        attachment_folders: alloc::vec![
+            String::from("travel/2024/"),
+            String::from("Travel/"),
+        ],
+        attachment_compression_enabled: false,
+        attachment_ocr_enabled: false,
+        ..PrefsView::default()
+    };
+    let canonical = canonical_json_encode(&prefs);
+    assert_eq!(
+        canonical.as_slice(),
+        br#"{"attachment_compression_enabled":false,"attachment_folders":["Travel/","travel/2024/"],"attachment_ocr_enabled":false,"screen_capture_protection":true}"#
+            .as_slice(),
+        "canonical plaintext must sort attachment_c < attachment_f < attachment_o and the set bytes",
+    );
+    let blob = encode_prefs_blob_raw(&prefs_key_a, &account_hash_a, &prefs, &nonce)
+        .expect("encode attachment-folders prefs");
+    let expected_view = PrefsView {
+        attachment_folders: alloc::vec![String::from("Travel/"), String::from("travel/2024/")],
+        ..prefs.clone()
+    };
+    let decoded =
+        decode_prefs_blob(&prefs_key_a, &account_hash_a, &blob).expect("decode attachment-folders");
+    assert_eq!(decoded, expected_view, "round trip must return the canonical set");
+
+    let mut dump = alloc::string::String::new();
+    dump.push_str("[\n");
+    dump.push_str("  {\n");
+    dump.push_str("    \"vector_id\": \"vault-prefs/v0.1/encrypt-attachment-folders\",\n");
+    dump.push_str(
+        "    \"description\": \"Attachment folders (attachment-folders): the deliberately created EMPTY attachment folders, a namespace separate from the note folders. PrefsView carries attachment_folders plus both neighbouring attachment toggles (false) so the canonical position is observable: attachment_compression_enabled (attachment_c) < attachment_folders (attachment_f) < attachment_ocr_enabled (attachment_o). The generator is fed the folders deliberately out of order (travel/2024/ before Travel/) and the encoder MUST emit them byte-ascending (Travel/ first) with one trailing slash each; a vault with no empty attachment folder omits the key entirely, as every other vector in this family already pins. Generated by `cargo test -p protocol --lib emit_attachment_folders_prefs_vectors -- --ignored` (in protocol/src/prefs_tests.rs).\",\n",
+    );
+    dump.push_str("    \"case_kind\": \"encrypt\",\n");
+    dump.push_str(&alloc::format!(
+        "    \"input_root_key_hex\": \"{}\",\n",
+        hex_lower(&root_a)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"input_account_number_hash_hex\": \"{}\",\n",
+        hex_lower(&account_hash_a)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"input_plaintext_canonical_utf8_hex\": \"{}\",\n",
+        hex_lower(&canonical)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"input_prefs_nonce_hex\": \"{}\",\n",
+        hex_lower(&nonce)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"informational_prefs_key_hex\": \"{}\",\n",
+        hex_lower(&*prefs_key_a)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"expected_prefs_blob_hex\": \"{}\"\n",
+        hex_lower(&blob)
+    ));
+    dump.push_str("  },\n");
+    dump.push_str("  {\n");
+    dump.push_str("    \"vector_id\": \"vault-prefs/v0.1/decrypt-attachment-folders\",\n");
+    dump.push_str(
+        "    \"description\": \"Round-trip with encrypt-attachment-folders: the same blob decodes back to a PrefsView carrying the two attachment folders as a sorted, deduplicated set beside the two attachment toggles. A decoder that does not know the field tolerates it per the 9.5.2 forward-compat rule and reads it as an EMPTY set, the state that means 'no empty attachment folder was ever appointed' rather than 'the attachment folders were removed'.\",\n",
+    );
+    dump.push_str("    \"case_kind\": \"decrypt_ok\",\n");
+    dump.push_str(&alloc::format!(
+        "    \"input_blob_hex\": \"{}\",\n",
+        hex_lower(&blob)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"input_root_key_hex\": \"{}\",\n",
+        hex_lower(&root_a)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"input_account_number_hash_hex\": \"{}\",\n",
+        hex_lower(&account_hash_a)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"expected_plaintext_canonical_utf8_hex\": \"{}\",\n",
+        hex_lower(&canonical)
+    ));
+    dump.push_str(
+        "    \"expected_prefs_view\": {\"attachment_compression_enabled\":false,\"attachment_folders\":[\"Travel/\",\"travel/2024/\"],\"attachment_ocr_enabled\":false,\"screen_capture_protection\":true}\n",
+    );
+    dump.push_str("  }\n");
+    dump.push_str("]\n");
+    std::fs::write("/tmp/myne_attachment_folders_vectors.json", dump.as_bytes())
+        .expect("write attachment-folders vector dump");
     std::println!("{dump}");
 }
