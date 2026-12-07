@@ -74,7 +74,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "CredentialField": { file: "src/components/primitives/CredentialField.tsx", line: 94 },
   "CustomizeList": { file: "src/components/settings/CustomizeList.tsx", line: 1 },
   "CustomThemesSection": { file: "src/components/settings/CustomThemesSection.tsx", line: 119 },
-  "DateTimeSettings": { file: "src/components/settings/DateTimeSettings.tsx", line: 45 },
+  "DateTimeSettings": { file: "src/components/settings/DateTimeSettings.tsx", line: 47 },
   "DecorationPopover": { file: "src/notes/components/DecorationPopover.tsx", line: 110 },
   "DecryptingStep": { file: "src/screens/vault-recover/DecryptingStep.tsx", line: 15 },
   "DefaultViewModeSettings": { file: "src/components/settings/DefaultViewModeSettings.tsx", line: 30 },
