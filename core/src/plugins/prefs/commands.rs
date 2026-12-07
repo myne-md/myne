@@ -1940,6 +1940,85 @@ pub(crate) async fn ensure_deliberate_folder_with_dir(
     Ok(registered)
 }
 
+/// Slot::Unlocked-gated setter for the `attachment_folders` set (attachment
+/// folders) — the ATTACHMENT folders the user created before anything was filed
+/// in them. The tree itself is derived from each catalog entry's own `folder:`,
+/// so this set is what keeps an empty folder alive; it plays the role
+/// [`set_deliberate_folders`] plays for the note tree.
+///
+/// **A separate namespace from the note folders on purpose**: filing a PDF under
+/// `Travel/` must not create a note folder, and a note folder must never appear in
+/// the attachments picker. Read-modify-write under the per-plugin write mutex, no
+/// native side-effect (a pure disk commit, the `archived_folders` shape).
+///
+/// Takes a [`SetMutation`] rather than a whole set, for the reason spelled out on
+/// [`set_deliberate_folders_from_host`]. This set propagates removals, so deleting
+/// an empty attachment folder is a vault-wide act.
+pub async fn set_attachment_folders_from_host(
+    host: &dyn HostCtx,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    mutation: SetMutation,
+    io: &dyn crate::vault_io::VaultIo,
+) -> Result<u32, PrefsWriteError> {
+    let dir =
+        vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
+    set_attachment_folders_with_dir(&dir, state, hooks, mutation, io, host).await
+}
+
+#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
+#[tauri::command]
+pub async fn set_attachment_folders<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, VaultRuntimeState>,
+    hooks: State<'_, crate::hooks::Hooks>,
+    mutation: SetMutation,
+) -> Result<u32, PrefsWriteError> {
+    set_attachment_folders_from_host(
+        &TauriHost::new(app),
+        state.inner(),
+        hooks.inner(),
+        mutation,
+        &crate::vault_io::StdVaultIo,
+    )
+    .await
+}
+
+/// Testable core of [`set_attachment_folders`].
+pub async fn set_attachment_folders_with_dir(
+    vault_dir: &Path,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    mutation: SetMutation,
+    io: &dyn crate::vault_io::VaultIo,
+    host: &dyn HostCtx,
+) -> Result<u32, PrefsWriteError> {
+    let (added, removed) = (mutation.add.len(), mutation.remove.len());
+    let mut refused: usize = 0;
+    update_prefs_with_dir(
+        vault_dir,
+        state,
+        hooks,
+        |prefs| {
+            refused = apply_set_mutation(prefs, "attachment_folders", &mutation);
+        },
+        io,
+        host,
+    )
+    .await?;
+
+    // Folder COUNT only — never the paths (folder structure is AS3 Sensitive;
+    // see the `set_deliberate_folders` note + ../../AGENTS.md).
+    tracing::info!(
+        event = "prefs_written",
+        field = "attachment_folders",
+        added,
+        removed,
+        refused,
+    );
+    Ok(refused as u32)
+}
+
 /// Slot::Unlocked-gated setter for the `archived_folders` set (folder-archive)
 /// — folders archived as a unit (their subtree drops out of the working-set
 /// sidebar/tree while the notes stay resolvable). Read-modify-write under the

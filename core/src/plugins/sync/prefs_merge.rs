@@ -792,6 +792,10 @@ pub fn merge_prefs(local: &PrefsView, remote: &PrefsView) -> PrefsView {
         // case-sensitive language codes cannot drift apart from their rows.
         ai_excluded_folders: set_union!("ai_excluded_folders", ai_excluded_folders),
         archived_folders: set_union!("archived_folders", archived_folders),
+        // Attachment folders: the appointment of an empty attachments folder, the
+        // same organisational discipline as archived_folders one line up, and NOT
+        // the monotone union the two egress sets use (see the classification row).
+        attachment_folders: set_union!("attachment_folders", attachment_folders),
         // myne-cli epic (MYND-490): a folder-path set, same discipline as
         // ai_excluded_folders/archived_folders/deliberate_folders — an exclusion
         // added on one device must never be lost in a merge with a device that
@@ -2146,6 +2150,7 @@ mod tests {
         match field {
             "ai_excluded_folders" => view.ai_excluded_folders = v,
             "archived_folders" => view.archived_folders = v,
+            "attachment_folders" => view.attachment_folders = v,
             "cli_excluded_folders" => view.cli_excluded_folders = v,
             "deliberate_folders" => view.deliberate_folders = v,
             "spell_languages" => view.spell_languages = v,
@@ -2157,6 +2162,7 @@ mod tests {
         match field {
             "ai_excluded_folders" => &view.ai_excluded_folders,
             "archived_folders" => &view.archived_folders,
+            "attachment_folders" => &view.attachment_folders,
             "cli_excluded_folders" => &view.cli_excluded_folders,
             "deliberate_folders" => &view.deliberate_folders,
             "spell_languages" => &view.spell_languages,

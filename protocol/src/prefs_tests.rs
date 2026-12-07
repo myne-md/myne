@@ -73,6 +73,7 @@ fn canonical_json_encodes_true_to_expected_bytes() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -165,6 +166,7 @@ fn canonical_json_encodes_false_to_expected_bytes() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -625,6 +627,7 @@ fn canonical_json_decodes_true() {
             ai_provider_key: None,
             ai_provider_model: None,
             archived_folders: Vec::new(),
+            attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
             ribbon_items: None,
@@ -719,6 +722,7 @@ fn canonical_json_decodes_false() {
             ai_provider_key: None,
             ai_provider_model: None,
             archived_folders: Vec::new(),
+            attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
             ribbon_items: None,
@@ -1831,6 +1835,7 @@ fn ai_fields_default_off_empty_when_absent_on_decode() {
 fn archived_folders_omitted_when_empty_present_when_set() {
     let empty = canonical_json_encode(&PrefsView {
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         ..PrefsView::default()
     });
     assert!(!core::str::from_utf8(&empty)
@@ -2116,6 +2121,60 @@ fn archived_folders_default_empty_when_absent_on_decode() {
     // default, spec § 9.5.2 forward-compat fall-back.
     let decoded = canonical_json_decode(br#"{"screen_capture_protection":true}"#).expect("decode");
     assert!(decoded.archived_folders.is_empty());
+}
+
+// ---- attachment_folders (attachment folders) -----------------------
+
+#[test]
+fn attachment_folders_encode_sorts_dedupes_between_compression_and_ocr() {
+    // Canonical key order: attachment_folders < attachment_compression_enabled
+    // ... no: 'attachment_c' < 'attachment_f' < 'attachment_o', so the set sits
+    // between the two attachment toggles. Sorted + exact-deduped like
+    // deliberate_folders, and this vault also turns compression off, which is the
+    // only way that neighbour is emitted at all.
+    let encoded = canonical_json_encode(&PrefsView {
+        attachment_compression_enabled: false,
+        attachment_folders: alloc::vec![
+            alloc::string::String::from("Travel/"),
+            alloc::string::String::from("Invoices/"),
+            alloc::string::String::from("Travel/"),
+        ],
+        ..PrefsView::default()
+    });
+    assert_eq!(
+        encoded.as_slice(),
+        br#"{"attachment_folders":["Invoices/","Travel/"],"attachment_compression_enabled":false,"screen_capture_protection":true}"#,
+    );
+}
+
+#[test]
+fn attachment_folders_round_trip_through_decode() {
+    let original = PrefsView {
+        attachment_folders: alloc::vec![
+            alloc::string::String::from("Invoices/"),
+            alloc::string::String::from("Travel/"),
+        ],
+        ..PrefsView::default()
+    };
+    let encoded = canonical_json_encode(&original);
+    let decoded = canonical_json_decode(&encoded).expect("decode");
+    assert_eq!(decoded, original);
+}
+
+#[test]
+fn attachment_folders_default_empty_when_absent_on_decode() {
+    // A pre-feature blob decodes to the empty default: no vault has an
+    // attachment folder until one is made (spec § 9.5.2 forward-compat).
+    let decoded = canonical_json_decode(br#"{"screen_capture_protection":true}"#).expect("decode");
+    assert!(decoded.attachment_folders.is_empty());
+}
+
+#[test]
+fn encode_omits_attachment_folders_when_empty() {
+    // Byte-identical to a pre-feature vault.prefs, so every existing golden
+    // vector stays valid.
+    let encoded = canonical_json_encode(&PrefsView::default());
+    assert!(!String::from_utf8_lossy(&encoded).contains("attachment_folders"));
 }
 
 // ---- archive_disabled (archive-disable, MYND-…) --------------------
@@ -2619,6 +2678,7 @@ fn encode_emits_theme_after_all_other_fields() {
         cli_rate_limit_disabled: None,
         color_groups: Vec::new(),
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
         ribbon_items: None,
@@ -3261,6 +3321,7 @@ fn encode_emits_sorted_keys_with_nonempty_folders() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3360,6 +3421,7 @@ fn encode_sorts_and_dedupes_folder_elements() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3457,6 +3519,7 @@ fn encode_escapes_quote_in_folder_name() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3553,6 +3616,7 @@ fn encode_nfc_normalizes_folder_elements() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3710,6 +3774,7 @@ fn full_blob_round_trip_with_deliberate_folders() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3836,6 +3901,7 @@ fn encode_emits_favorites_and_item_order_in_canonical_key_position() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3942,6 +4008,7 @@ fn encode_preserves_order_does_not_sort_or_dedupe() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4122,6 +4189,7 @@ fn full_blob_round_trip_with_all_fields() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4235,6 +4303,7 @@ fn encode_places_hidden_bar_items_between_folder_icons_and_item_colors() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4588,6 +4657,7 @@ fn encode_emits_auto_lock_seconds_first_in_canonical_order() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4684,6 +4754,7 @@ fn encode_emits_all_three_fields_in_canonical_order() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4782,6 +4853,7 @@ fn encode_auto_lock_seconds_zero_has_no_leading_zeros() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4945,6 +5017,7 @@ fn full_blob_round_trip_with_auto_lock_seconds() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -5051,6 +5124,7 @@ fn encode_emits_editor_layout_in_canonical_key_position() {
         cli_rate_limit_disabled: None,
         color_groups: Vec::new(),
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
         ribbon_items: None,
@@ -5416,6 +5490,7 @@ fn round_trip_toggled_off() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -5515,6 +5590,7 @@ fn round_trip_via_getrandom_convenience() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -5919,6 +5995,7 @@ fn emit_prefs_vectors_for_paste() {
             ai_provider_key: None,
             ai_provider_model: None,
             archived_folders: Vec::new(),
+            attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
             ribbon_items: None,
@@ -6012,6 +6089,7 @@ fn emit_prefs_vectors_for_paste() {
             ai_provider_key: None,
             ai_provider_model: None,
             archived_folders: Vec::new(),
+            attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
             ribbon_items: None,
@@ -6139,6 +6217,7 @@ fn emit_prefs_vectors_for_paste() {
         ai_provider_key: None,
         ai_provider_model: None,
         archived_folders: Vec::new(),
+        attachment_folders: Vec::new(),
         reminder_horizon_days: Some(7),
         folder_icons: Default::default(),
         device_names: Default::default(),
