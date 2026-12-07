@@ -6008,7 +6008,9 @@
       },
       "usedInCount_one": "Used in {{count}} note",
       "usedInCount_other": "Used in {{count}} notes",
-      "usedInLoading": "…"
+      "usedInLoading": "…",
+      "createFolderTitle": "Create a folder here",
+      "folderCreateFailed": "Could not create that folder. Nothing changed; try again."
     },
     "thumbnail": {
       "audioLabel": "Audio: {{filename}}",

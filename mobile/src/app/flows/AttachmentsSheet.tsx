@@ -1040,9 +1040,9 @@ function FileRow({
           // Conditionally a control (myne#728, task 16), and only when the
           // lightbox can actually show the file: audio and video carry their own
           // transport inside the tile, and a generic file has no preview at all,
-          // so neither may announce itself as one. Labelled, because the tile's
-          // contents are an `<img alt="">` or a glyph and there is no text to
-          // take a name from.
+          // so none of them may announce itself as one. Labelled, because the
+          // tile's contents are an image with an empty alt or a glyph, so there
+          // is no text to take a name from.
           {...(tappable({
             onActivate: previewKind(entry.content_type) === null ? undefined : () => openPreview(entry),
             label: t("attachments.library.previewNamed", { name: entry.filename }),

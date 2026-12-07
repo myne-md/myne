@@ -33,7 +33,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "AttachmentCompressionSettings": { file: "src/components/settings/AttachmentCompressionSettings.tsx", line: 33 },
   "AttachmentOcrSettings": { file: "src/components/settings/AttachmentOcrSettings.tsx", line: 30 },
   "AttachmentPickerDialog": { file: "src/notes/components/AttachmentPickerDialog.tsx", line: 61 },
-  "AttachmentsLibrary": { file: "src/components/attachments/AttachmentsLibrary.tsx", line: 308 },
+  "AttachmentsLibrary": { file: "src/components/attachments/AttachmentsLibrary.tsx", line: 316 },
   "AttachmentSyncProgress": { file: "src/components/attachments/AttachmentSyncProgress.tsx", line: 147 },
   "AttachmentThumbnail": { file: "src/components/attachments/AttachmentThumbnail.tsx", line: 189 },
   "AuthShell": { file: "src/screens/AuthShell.tsx", line: 123 },
