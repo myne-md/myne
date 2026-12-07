@@ -1097,7 +1097,7 @@
     "mobile/src/components/inputs.tsx": 280,
     "mobile/src/components/layout.tsx": 83,
     "mobile/src/components/list.tsx": 11,
-    "mobile/src/components/misc.tsx": 166,
+    "mobile/src/components/misc.tsx": 167,
     "mobile/src/components/syncPanelChrome.tsx": 7,
     "mobile/src/device/AndroidFrame.tsx": 8,
     "mobile/src/device/IOSFrame.tsx": 10,
