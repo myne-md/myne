@@ -4384,7 +4384,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         {tab === "files" && (
           <AttachmentsSheet
             variant="page"
-            folders={moveFolderPaths}
             onClose={() => setTab("notes")}
             // Saving a transcript from the Files tab creates a note and opens
             // it, so the action lands somewhere the user can see. `openFromList`
@@ -5183,7 +5182,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
 
       {manageAttachments && (
         <AttachmentsSheet
-          folders={moveFolderPaths}
           onClose={() => setManageAttachments(false)}
           onInsert={(id, filename) => {
             insertIntoEditor(emitAttachmentEmbed(id, filename));
