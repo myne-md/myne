@@ -556,7 +556,7 @@ commands.allow = ["set_attachment_compression_enabled"]
 
 [[permission]]
 identifier = "allow-set-attachment-folders"
-description = "Allow invoking prefs:set_attachment_folders (Slot::Unlocked-gated setter for the attachment_folders set — the deliberately created EMPTY attachment folders, a namespace separate from the note folders; takes a SetMutation so a removal propagates vault-wide; atomic-writes vault.prefs with no native side-effect)."
+description = "Allow invoking prefs:set_attachment_folders (Slot::Unlocked-gated setter for the deliberate_attachment_folders set — the deliberately created EMPTY attachment folders, a namespace separate from the note folders; takes a SetMutation so a removal propagates vault-wide; atomic-writes vault.prefs with no native side-effect)."
 commands.allow = ["set_attachment_folders"]
 
 [[permission]]

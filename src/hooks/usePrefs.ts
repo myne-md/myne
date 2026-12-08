@@ -96,7 +96,7 @@ export const DEFAULT_PREFS: PrefsView = {
   developer_mode: false,
   chat_history_budget: null,
   archived_folders: [],
-  attachment_folders: [],
+  deliberate_attachment_folders: [],
   auto_lock_seconds: null,
   // MYND-651: matches the Rust default. A default-off positive opt-in, so the
   // optimistic pre-read value is `false` — the same polarity as `ai_enabled`,

@@ -1940,7 +1940,7 @@ pub(crate) async fn ensure_deliberate_folder_with_dir(
     Ok(registered)
 }
 
-/// Slot::Unlocked-gated setter for the `attachment_folders` set (attachment
+/// Slot::Unlocked-gated setter for the `deliberate_attachment_folders` set (attachment
 /// folders) — the ATTACHMENT folders the user created before anything was filed
 /// in them. The tree itself is derived from each catalog entry's own `folder:`,
 /// so this set is what keeps an empty folder alive; it plays the role
@@ -2000,7 +2000,7 @@ pub async fn set_attachment_folders_with_dir(
         state,
         hooks,
         |prefs| {
-            refused = apply_set_mutation(prefs, "attachment_folders", &mutation);
+            refused = apply_set_mutation(prefs, "deliberate_attachment_folders", &mutation);
         },
         io,
         host,
@@ -2011,7 +2011,7 @@ pub async fn set_attachment_folders_with_dir(
     // see the `set_deliberate_folders` note + ../../AGENTS.md).
     tracing::info!(
         event = "prefs_written",
-        field = "attachment_folders",
+        field = "deliberate_attachment_folders",
         added,
         removed,
         refused,

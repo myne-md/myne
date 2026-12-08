@@ -451,8 +451,8 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
   // the whole truth, and it is why the note folders no longer feed this picker:
   // filing a PDF under `Travel/` must not create a folder in the sidebar.
   const tree = useMemo(
-    () => buildAttachmentFolderTree(entries ?? [], prefs.attachment_folders ?? []),
-    [entries, prefs.attachment_folders],
+    () => buildAttachmentFolderTree(entries ?? [], prefs.deliberate_attachment_folders ?? []),
+    [entries, prefs.deliberate_attachment_folders],
   );
   const here = findAttachmentFolder(tree, folderPath);
   /** The folder the view is open in, `""` at the root. A path nothing creates any

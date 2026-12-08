@@ -368,7 +368,7 @@ export function AttachmentsSheet({
   // The attachment tree: every folder an entry names, plus every folder prefs
   // keeps alive while it is empty. Nothing else records folders, so this is the
   // whole truth about what exists.
-  const tree = buildAttachmentFolderTree(entries ?? [], prefs.attachment_folders ?? []);
+  const tree = buildAttachmentFolderTree(entries ?? [], prefs.deliberate_attachment_folders ?? []);
   const here = findAttachmentFolder(tree, folderPath);
   /** The folder the view is open in, `""` at the root. A path nothing creates any
    *  more (its last file moved out) falls back to the root rather than showing a

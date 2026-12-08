@@ -6,7 +6,7 @@
 // whole rule: `Travel/2024/Passport.pdf` means `Travel/` and `Travel/2024/`
 // exist whether or not anything else is filed in them.
 //
-// Empty folders need one more input: `attachment_folders` from prefs, because a
+// Empty folders need one more input: `deliberate_attachment_folders` from prefs, because a
 // folder the user created and has not filled yet is in no entry. It plays the
 // role `deliberate_folders` plays for the note tree, and the two sets are
 // separate namespaces on purpose (filing a PDF under `Travel/` creates no note

@@ -387,7 +387,7 @@ export interface PrefsView {
    * folder never appears in the attachments picker. Write via
    * {@link mutateAttachmentFolders}.
    */
-  attachment_folders: string[];
+  deliberate_attachment_folders: string[];
   /**
    * Active workspace slot id (MYND-308) — the workspace slot the editor restores
    * on unlock. `null` ≡ unset → the host applies its default (first / last-used)
@@ -1332,7 +1332,7 @@ export async function mutateArchivedFolders(
 }
 
 /**
- * Add to and remove from the `attachment_folders` set — the ATTACHMENT folders
+ * Add to and remove from the `deliberate_attachment_folders` set — the ATTACHMENT folders
  * that exist while empty. Creating a folder in the attachments view calls this
  * with `{ add: [folder] }`; deleting an empty one with `{ remove: [folder] }`.
  * Same canonical set encoding as `deliberate_folders` (the Rust codec
