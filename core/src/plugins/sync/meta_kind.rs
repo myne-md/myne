@@ -175,9 +175,9 @@ mod generation_matrix {
     fn spec_magics() -> Vec<String> {
         let spec = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../protocol.md"
+            "/../docs/spec/protocol.md"
         ))
-        .expect("protocol.md is part of the tree");
+        .expect("docs/spec/protocol.md is part of the tree");
         let mut out: Vec<String> = Vec::new();
         let bytes = spec.as_bytes();
         for (i, _) in spec.match_indices(['M', 'N']) {
