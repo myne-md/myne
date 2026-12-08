@@ -568,9 +568,11 @@ export interface PrefsView {
    * Display timezone override (myne#279) — an IANA zone identifier, or `null` ≡
    * the host's own zone.
    * **Display only.** It decides what the app treats as "today" and how a stored
-   * wall-clock value is printed. It never enters a `.myn` file, so a note never
-   * records where its author was: `dialect/src/taskFields.ts` keeps note times
-   * zone-free and this does not walk that back.
+   * wall-clock value is printed. It never enters a `.myn` file. `dialect/src/taskFields.ts`
+   * keeps TASK times zone-free and this does not walk that back; a timed event
+   * carries its own IANA `timezone` on the note, and converting that event's
+   * instant for display waits until the zone is threaded into the host row and
+   * the pane; this release draws the stored wall clock rather than defining it.
    * It DOES live in the encrypted `vault.prefs` blob, which is pushed and pulled
    * like every other prefs field. Corrected by myne-md/myne#609, which found
    * this comment claiming "never enters a blob or the sync wire" and then found
