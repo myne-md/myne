@@ -1932,7 +1932,10 @@ fn deliberate_attachment_folders_round_trip_via_set_then_read() {
         let after = prefs_read_with_dir(tmp.path(), &state, &crate::vault_io::StdVaultIo)
             .await
             .expect("read after remove");
-        assert_eq!(after.deliberate_attachment_folders, alloc_vec(["Travel/2024/"]));
+        assert_eq!(
+            after.deliberate_attachment_folders,
+            alloc_vec(["Travel/2024/"])
+        );
     });
 }
 
