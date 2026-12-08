@@ -131,7 +131,7 @@ pub use myne_format::embed_span::{extract_att_embed_spans, AttEmbedSpan, ATT_ID_
 /// In-RAM bidirectional attachment reference graph. Lives only while
 /// `Slot::Unlocked`; wiped on lock. The forward map (`note → ids`) makes
 /// per-note replace-on-apply cheap; the reverse query
-/// ([`Self::referencing_notes`]) scans it (Phase-1-scale appropriate,
+/// ([`Self::referencing_notes`]) scans it (v1.0-scale appropriate,
 /// like `vault_indices::backlink_candidates`).
 #[derive(Default)]
 struct AttachmentRefs {

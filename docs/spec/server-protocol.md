@@ -1,6 +1,6 @@
-# Myne Server Protocol Specification (Phase 2)
+# Myne Server Protocol Specification
 
-> **Status: draft.** Phase 2 sync-server contract — what the server stores, counts, and must not do. It is the server-side companion to [`sync-protocol.md`](sync-protocol.md) (the client wire protocol + the vault head) and builds on the at-rest protocol in [`protocol.md`](protocol.md) and the normative [`threat-model.md`](../threat-model.md). The server is **fully untrusted** (TB5); this document describes a *blind* store, not a trusted coordinator. The server implementation (Go) is the `myne-server` companion (MYND-419/421); this is the spec it implements. The server-auth **mechanism** is **SCRAM-SHA-256(-PLUS)** and is specified in §3.1 below; `decisions.md` 2026-06-20 canonicalized it, superseding the deferral recorded in `protocol.md` §11.1 (MYND-420).
+> **Status: draft.** The sync-server contract — what the server stores, counts, and must not do. It is the server-side companion to [`sync-protocol.md`](sync-protocol.md) (the client wire protocol + the vault head) and builds on the at-rest protocol in [`protocol.md`](protocol.md) and the normative [`threat-model.md`](../threat-model.md). The server is **fully untrusted** (TB5); this document describes a *blind* store, not a trusted coordinator. The server implementation (Go) is the `myne-server` companion (MYND-419/421); this is the spec it implements. The server-auth **mechanism** is **SCRAM-SHA-256(-PLUS)** and is specified in §3.1 below; `decisions.md` 2026-06-20 canonicalized it, superseding the deferral recorded in `protocol.md` §11.1 (MYND-420).
 
 ---
 
@@ -118,7 +118,7 @@ The **floor** is not a strength claim: the secret is a uniformly-random 256-bit 
 
 **Channel binding (R3 — not yet channel-bound).** The mechanism is **SCRAM-SHA-256-PLUS** with channel binding = the **TLS exporter** (`tls-server-end-point`-class exporter keying material). Over the loopback-http test harness there is **no** TLS exporter, so the server's expected channel-binding data is **empty** and the client matches it; over real TLS both ends feed the exporter. Wiring the live exporter on both the Go server (`serverCbind`) and the client rustls transport is the **R3-pending** step. **Until R3 lands, no channel-binding / "-PLUS"-verified claim may be made** — the handshake authenticates the account and mints a token, but it is not yet bound to the TLS channel (documented so a reader does not over-read the `-PLUS` suffix). See the epic sync-ledger R3.
 
-**Non-channel-bound sessions are accepted; a bound client cannot be downgraded (MYND-574).** A browser obtains neither TLS-exporter keying material nor a certificate pin — no browser exposes either to page JavaScript — so the Phase 3 web client can **never** be channel-bound (`decisions.md` 2026-07-26; `threat-model.md` A4 splits per client on exactly this). The server therefore accepts a client that authenticates with the RFC 5802 unbound gs2 form (`n,,`, no channel-binding data), under these normative rules:
+**Non-channel-bound sessions are accepted; a bound client cannot be downgraded (MYND-574).** A browser obtains neither TLS-exporter keying material nor a certificate pin — no browser exposes either to page JavaScript — so the web client can **never** be channel-bound (`decisions.md` 2026-07-26; `threat-model.md` A4 splits per client on exactly this). The server therefore accepts a client that authenticates with the RFC 5802 unbound gs2 form (`n,,`, no channel-binding data), under these normative rules:
 
 - **The unbound form is accepted only where the server advertised no channel binding.** If the init response advertised `cbind: "tls-exporter"` — i.e. the application itself terminated TLS 1.3 and a real exporter exists — a client-final carrying `n,,` MUST be **refused**. Accepting it there would mean an attacker who strips the advertisement can talk a bindable client out of binding.
 - **Accepting `n,,` does not weaken a bound client.** The gs2 header is part of the `c=` attribute, `c=` is part of the AuthMessage, and the AuthMessage is what the client proof MACs. Rewriting `p=tls-exporter,,` to `n,,` on the wire therefore invalidates the proof. A client that always binds cannot be downgraded; accepting the unbound form affects only clients that genuinely send it.
@@ -268,7 +268,7 @@ Normative points:
 
 ### 3.1b Cross-origin access for the web client (CORS; MYND-574)
 
-The Phase 3 web client runs on **its own origin** (`decisions.md` 2026-07-26 — OPFS is origin-scoped, so the app may not share an origin with anything else), which makes every call it issues to the sync origin cross-origin. Until this section the server assumed a native caller and answered no preflight, so a browser could not complete even the first step of the handshake.
+The web client runs on **its own origin** (`decisions.md` 2026-07-26 — OPFS is origin-scoped, so the app may not share an origin with anything else), which makes every call it issues to the sync origin cross-origin. Until this section the server assumed a native caller and answered no preflight, so a browser could not complete even the first step of the handshake.
 
 The server MUST therefore answer CORS, and MUST do so under the following normative constraints.
 

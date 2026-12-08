@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! [`IpcBackend`] — the Phase 1 [`MyneBackend`]: talks to the desktop's
+//! [`IpcBackend`] — the v1.0 [`MyneBackend`]: talks to the desktop's
 //! already-running, already-unlocked CLI bridge command socket
 //! (`src-tauri/src/cli_bridge/`). Never opens the vault, never holds a
 //! key, never prompts for a password.

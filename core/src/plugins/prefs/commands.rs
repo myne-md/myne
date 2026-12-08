@@ -32,7 +32,7 @@ use tokio::sync::Mutex;
 
 /// Per-plugin write serialization. `OnceLock<Mutex<()>>` is lazily
 /// initialized on first `set_*` call; subsequent calls reuse the
-/// same lock instance. Phase 1 single-window means the practical
+/// same lock instance. v1.0 single-window means the practical
 /// risk of concurrent writers is low (the SettingsModal serializes
 /// toggle interactions at the UI level), but the mutex is structural
 /// preparation for v0.2 multi-window where two SettingsModals could
@@ -581,7 +581,7 @@ macro_rules! bool_pref_setter {
 }
 
 /// Tauri event announcing a `vault.prefs` change applied OUTSIDE the user's
-/// own IPC round-trip — today the Phase 2 sync merge phase (MYND-478). A
+/// own IPC round-trip — today the sync merge phase (MYND-478). A
 /// local setter needs no event (its own IPC success is the signal, and the
 /// WebView dispatches its window-level refresh itself); a sync-applied merge
 /// is invisible to the WebView without this. Frontends bridge it into their
@@ -3908,7 +3908,7 @@ const PERIOD_SETTINGS: [&str; 3] = ["folder", "format", "template"];
 
 /// Slot::Unlocked-gated setter for one `periodic_notes` entry (myne#177),
 /// keyed `<period>.<setting>`, e.g. `weekly` + `folder`. `Some(value)` sets it,
-/// `None` removes the key, which the Phase 2 merge represents as a stamped
+/// `None` removes the key, which the sync merge represents as a stamped
 /// absence rather than as "this device never had it". Read-modify-write under
 /// the write mutex; disk-first; non-load-bearing.
 ///
@@ -4127,7 +4127,7 @@ const CALENDAR_HIDDEN_VALUE: &str = "1";
 
 /// Slot::Unlocked-gated setter for one `calendar_settings` entry
 /// (myne-md/myne#1037). `Some(value)` sets it, `None` removes the key, which the
-/// Phase 2 merge represents as a stamped absence rather than as "this device
+/// sync merge represents as a stamped absence rather than as "this device
 /// never had it". Read-modify-write under the write mutex; disk-first;
 /// non-load-bearing.
 ///
@@ -5751,7 +5751,7 @@ pub(crate) async fn vault_set_label_with_dir(
     // Effect SECOND (only on disk success): refresh the active vault's entry in
     // the per-session RAM label cache so `vault_list` reflects the rename
     // immediately. SYNC-1: the sole `Unlocked` slot is the active vault we just
-    // wrote to. If a concurrent lock raced (Phase 2 only; impossible Phase 1
+    // wrote to. If a concurrent lock raced (multi-window only; impossible in v1.0
     // single-window), `active_vault_id` returns None and the cache update is
     // skipped — disk truth is canonical and the next unlock re-decrypts it.
     if let Some(active) = state.active_vault_id().await {
@@ -5860,7 +5860,7 @@ pub(crate) async fn vault_set_icon_with_dir(
     // Effect SECOND (only on disk success): refresh the active vault's entry in
     // the per-session RAM icon cache so `vault_list` reflects the change
     // immediately. SYNC-1: the sole `Unlocked` slot is the active vault we just
-    // wrote to; a concurrent lock race (Phase 2 only) makes `active_vault_id`
+    // wrote to; a concurrent lock race (multi-window only) makes `active_vault_id`
     // return None and the cache update is skipped — disk truth is canonical.
     if let Some(active) = state.active_vault_id().await {
         state.set_cached_icon(active, icon).await;

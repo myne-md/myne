@@ -1,4 +1,4 @@
-// Autolink decoration for the Phase 1 editor.
+// Autolink decoration for the desktop editor.
 //
 // Covers two markdown forms the @lezer/markdown GFM grammar recognizes:
 //

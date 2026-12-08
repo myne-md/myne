@@ -204,7 +204,7 @@ const THEMES_FILE: &str = "vault.themes";
 /// Per-plugin write serialization. `OnceLock<Mutex<()>>` lazily initialized on
 /// first write; every `themes_import` / `themes_delete` shares it so concurrent
 /// read-modify-write mutations of the whole-map blob commit FIFO and never lose
-/// an update. (Phase 1 single-window makes a real race unlikely; the mutex is
+/// an update. (v1.0 single-window makes a real race unlikely; the mutex is
 /// structural preparation, mirroring the `prefs` plugin.)
 ///
 /// `pub` so the sync orchestrator's `vault.themes` phase holds it across its own

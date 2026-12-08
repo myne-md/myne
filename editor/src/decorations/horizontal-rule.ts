@@ -1,5 +1,5 @@
 // Horizontal rule decoration (`---` / `***` / `___` on their own line)
-// for the Phase 1 editor.
+// for the desktop editor.
 //
 // PRD `editor-mvp-baseline` story 27. The @lezer/markdown grammar names
 // this node `HorizontalRule`. We replace the `---` line with an `<hr>`

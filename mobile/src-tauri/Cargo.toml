@@ -59,7 +59,7 @@ tauri-build = { version = "2", features = [] }
 tauri-utils = { version = "2", features = ["build"] }
 
 [dependencies]
-# Reuse the audited Phase-1 crypto crate directly (no port). From this
+# Reuse the audited v1.0 crypto crate directly (no port). From this
 # crate's directory the main repo's `protocol/` is two levels up.
 protocol = { path = "../../protocol" }
 # Shared backend logic (vault / notes / prefs plugin cores + crate-root
