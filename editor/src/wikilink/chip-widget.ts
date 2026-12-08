@@ -1,4 +1,4 @@
-// Wikilink chip widget for the Phase 1 editor.
+// Wikilink chip widget for the desktop editor.
 //
 // PRD `editor-mvp-baseline` stories 11–21. The dialect's lezer parser
 // (`src/dialect/lezer/wikilink.ts`) names the Wikilink range with children

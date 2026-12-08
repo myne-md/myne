@@ -592,11 +592,11 @@ pub struct PrefsView {
     /// render time and pruned on the next write (no codec-level GC). Default
     /// empty; omitted entirely from the canonical JSON when empty, so a vault
     /// with no favorites is byte-identical to one without the key. Conflict
-    /// semantics (Phase 2) deferred = last-writer-wins on the whole sequence.
+    /// semantics deferred = last-writer-wins on the whole sequence.
     #[serde(default)]
     pub favorites: Vec<alloc::string::String>,
 
-    /// Per-field LWW clocks for the Phase 2 prefs sync (MYND-478;
+    /// Per-field LWW clocks for the prefs sync (MYND-478;
     /// `sync-protocol.md` §10.2, spec §9.5.2). Maps a **shared** preference's
     /// field name — or a `device_names/<key>` per-entry name — to the
     /// epoch-**milliseconds** at which a setter last changed that field. The
@@ -1419,7 +1419,7 @@ pub struct PrefsView {
     /// which buys two things. The canonical encoder emits keys in lexicographic
     /// order for free and the existing string-map codec applies unchanged (the
     /// `folder_icons` / `item_colors` precedent class, keys + values
-    /// NFC-normalized at encode time). And the Phase 2 field clock is then
+    /// NFC-normalized at encode time). And the sync field clock is then
     /// `periodic_notes/<period>.<setting>`, i.e. per SETTING: a folder edit on
     /// one device and a template edit on another, to the same period in the
     /// same round, both survive.
@@ -1907,7 +1907,7 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
     }
 
     // field_clocks (canonical key 'fi' — after 'favorites' [fa < fi], before
-    // 'folder_icons' [fi < fo]). The per-field LWW clock map for the Phase 2
+    // 'folder_icons' [fi < fo]). The per-field LWW clock map for the
     // prefs sync (MYND-478, sync-protocol.md §10.2): string key (shared field
     // name or device_names/<key>) → epoch-ms integer. Omitted entirely when
     // empty so a never-stamped vault is byte-identical to a pre-MYND-478
@@ -2666,7 +2666,7 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     let favorites = parse_optional_array_field(rest, &mut cursor, b"\"favorites\":")?;
     // field_clocks (key 'fi') sits between favorites (fa) and folder_icons (fo)
     // in canonical order (MYND-478) — the per-field LWW clock map for the
-    // Phase 2 prefs sync; parsed from the same monotonic cursor. Absent →
+    // prefs sync; parsed from the same monotonic cursor. Absent →
     // empty map (= every clock 0 to the merge, sync-protocol.md §10.2).
     let field_clocks = parse_optional_u64_map_field(rest, &mut cursor, b"\"field_clocks\":")?;
     // folder_icons (key 'f') + item_colors (key 'i') — the decoration string

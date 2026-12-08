@@ -76,7 +76,7 @@ pub const SEARCH_BLOB_ACCOUNT_HASH_LEN: usize = 16;
 pub const SEARCH_BLOB_HEADER_LEN: usize = 34;
 
 /// Upper bound on the inner plaintext (serialized index + manifest). A
-/// generous 256 MiB ceiling — far above any realistic Phase-1 vault — that
+/// generous 256 MiB ceiling — far above any realistic v1.0 vault — that
 /// turns a hostile `ciphertext_len` into a clean error instead of an absurd
 /// allocation / panicking slice index.
 pub const MAX_SEARCH_INDEX_PLAINTEXT_LEN: usize = 256 * 1024 * 1024;

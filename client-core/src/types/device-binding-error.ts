@@ -6,7 +6,7 @@
 // mobile read the same `vault.device-bindings` through the same `myne-core`
 // command cores.
 //
-// TODO(Phase-1-end): replace this hand-written mirror with a `ts-rs`
+// TODO(pre-release): replace this hand-written mirror with a `ts-rs`
 // auto-generated artifact plus a CI drift check, like every other file in this
 // directory. Until then, a variant change in the Rust enum must be reflected
 // here in the same change.

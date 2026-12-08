@@ -142,7 +142,7 @@ fn is_vault_switch(
 /// `&str` — no clone, no format-arg, no log of the password.
 ///
 /// Internal sequence (permit-first per grilling Q5 +
-/// `decisions.md` 2026-05-02 Phase 1 unlock UI semantics):
+/// `decisions.md` 2026-05-02 the 2026-05-02 unlock UI semantics):
 ///
 /// 1. Slot peek (cheap read-lock). If the vault is already unlocked,
 ///    return [`VaultUnlockError::VaultAlreadyUnlocked`] immediately —
@@ -454,7 +454,7 @@ pub(crate) async fn run_post_unlock_pipeline(
     // logical pipeline ordering ("by the time the user sees unlock
     // success, prefs are applied") is preserved — the slot transitions
     // to `Unlocked` inside `unlock_with_path` first, then steps 4-6
-    // run before this command returns to the WebView. Phase 1
+    // run before this command returns to the WebView. v1.0
     // single-window guarantees no concurrent reader observes the
     // brief "slot=Unlocked but prefs not yet applied" window. See
     // `decisions.md` 2026-05-27 "Vault preferences blob".
@@ -896,8 +896,8 @@ pub async fn unlock_with_person_phrase<R: Runtime>(
 /// `unlock_with_path`, so the peek inside `prefs::commands::
 /// prefs_read_with_dir` is expected to succeed. If a concurrent
 /// `vault_lock` raced between `unlock_with_path` return and this
-/// call (theoretically possible under Phase 2 multi-window or a
-/// future spawn-after-unlock-callback pattern; impossible in Phase 1
+/// call (theoretically possible under multi-window or a
+/// future spawn-after-unlock-callback pattern; impossible in v1.0
 /// single-window), `prefs_read_with_dir` returns
 /// `PrefsReadError::SlotNotUnlocked`, which we collapse to defaults
 /// (protection ON) — the lock-on-default-ON discipline from
@@ -915,7 +915,7 @@ pub(crate) async fn apply_persisted_prefs(
     // (`unlock_with_path` set the slot to `Unlocked` before this runs, so
     // `active_vault_id` is the vault we just opened — the correct target once
     // two or more vaults exist, where the old sole-vault disk heuristic
-    // mis-resolved). `None` (a concurrent lock raced — Phase 2 only) falls back
+    // mis-resolved). `None` (a concurrent lock raced — multi-window only) falls back
     // to the sole-vault path, harmless since prefs_read then fails the slot gate.
     let Ok(vault_dir) =
         crate::paths::active_vault_root_io_from_host(host, state.active_vault_id().await)
@@ -1634,7 +1634,7 @@ async fn unlock_with_credential(
     // `src-tauri/AGENTS.md` "Secret-handling logging discipline".
     // `duration_ms` rounded down to 10ms granularity per
     // `decisions.md` 2026-05-06 "Tracing event-name pattern" entry —
-    // future-ready timing-channel resistance (Phase 1 A7 side-channel
+    // future-ready timing-channel resistance (the v1.0 A7 side-channel
     // out of scope, but the discipline costs ~zero today).
     tracing::info!(
         event = "vault_unlocked",
@@ -1737,7 +1737,7 @@ fn password_or_meta(e: protocol::ProtocolError) -> VaultUnlockError {
 /// `InvalidVaultMeta`, NOT `InvalidCredentialOrVault`, because the
 /// password wrap-key has already verified by the time this is
 /// called — distinguishing items_key wrap failure leaks nothing
-/// about credential validity (`decisions.md` 2026-05-02 "Phase 1
+/// about credential validity (`decisions.md` 2026-05-02 "v1.0
 /// unlock error discipline"). User-facing CTA is uniform with parse
 /// errors: "vault file unreadable, restore from a backup".
 fn derive_items_key(
@@ -1818,10 +1818,10 @@ fn open_32_byte_secret(
 ///
 /// Lock arriving while an unlock/recovery is mid-Argon2id finds the
 /// slot still `Empty`; the in-flight op completes and populates the
-/// slot afterward, so the lock intent is silently swallowed. Phase 1
+/// slot afterward, so the lock intent is silently swallowed. v1.0
 /// mitigates this UI-side (Lock affordance hidden during
 /// `decrypting`); a Rust-side "lock requested" signal that the
-/// pipelines check before populating the slot is a Phase 2+ fix.
+/// pipelines check before populating the slot is a fix.
 pub async fn lock_from_host(
     state: &VaultRuntimeState,
     hooks: &crate::hooks::Hooks,
@@ -4617,7 +4617,7 @@ mod tests {
     // Each test below targets one branch of `protocol::parse_vault_meta`
     // (spec §9.3). All branches must surface as `InvalidVaultMeta` —
     // the single user-facing category for structural vault.meta
-    // corruption per `decisions.md` 2026-05-02 (Phase 1 unlock error
+    // corruption per `decisions.md` 2026-05-02 (v1.0 unlock error
     // discipline, Task 11). None of these branches may collapse into
     // `InvalidCredentialOrVault`: they precede password derivation and
     // reveal nothing password-conditional.

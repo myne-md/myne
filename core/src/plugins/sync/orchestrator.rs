@@ -613,7 +613,7 @@ async fn quarantine_note(
         n += 1;
     }
     // WRITE-then-REMOVE, not `rename` (phase3-web-client task 86). Rename is the
-    // one filesystem operation this product cannot rely on: the Phase 0 spike
+    // one filesystem operation this product cannot rely on: the initial spike
     // measured Safari implementing no `FileSystemFileHandle.move()` at all, at
     // 400 and at 3 000 files. Task 20 settled the replacement shape for
     // write-once directory entries and this is one.

@@ -1,4 +1,4 @@
-// Task list decoration (`- [ ]` / `- [x]`) for the Phase 1 editor.
+// Task list decoration (`- [ ]` / `- [x]`) for the desktop editor.
 //
 // PRD `editor-mvp-baseline` stories 24–25. The @lezer/markdown GFM extension
 // names the marker `TaskMarker` inside a `ListItem`. The marker text is

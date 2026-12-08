@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn round_trip_phase_3_mobile_style_params() {
-        // Spec § 4.2 explicitly permits reduced parameters on Phase 3
+        // Spec § 4.2 explicitly permits reduced parameters on the mobile client
         // mobile ports. Make sure the encoder/decoder round-trips a
         // realistic mobile baseline (64 MiB, t=2, p=1).
         let mobile = KdfParams {

@@ -1,5 +1,5 @@
 // Aggregator: composes the foundational decoration extensions for the
-// Phase 1 editor. Each decoration lives in its own file under
+// desktop editor. Each decoration lives in its own file under
 // `src/editor/decorations/` and is exported as an `Extension` so the editor
 // surface (`src/editor/extensions.ts`) can compose them in a single array.
 //

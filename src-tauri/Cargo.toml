@@ -216,7 +216,7 @@ tokenizers = { version = "0.20", optional = true, default-features = false, feat
 sha2 = { version = "0.10", default-features = false }
 spellbook = "=0.4.2"
 
-# Phase 2 sync (MYND-424): decode the base64-encoded head record + blob
+# sync (MYND-424): decode the base64-encoded head record + blob
 # ciphertext the Go server emits on /sync/pull (record_b64 / ciphertext_b64)
 # and encode them on /sync/push. Transitive→direct promotion — `base64 0.22.1`
 # is already locked via the dependency tree, so this is zero Cargo.lock tree
@@ -227,7 +227,7 @@ spellbook = "=0.4.2"
 # (decisions.md 2026-07-07); this stays because local_inference still needs it.
 base64 = "0.22"
 
-# NOTE: the Phase-2 sync transport crates (rustls + ring provider +
+# NOTE: the sync transport crates (rustls + ring provider +
 # rustls-pki-types) moved to `myne-core` with the sync engine extraction
 # (decisions.md 2026-07-07) — they are now inherited transitively via the
 # `myne-core` path dependency, not declared here.

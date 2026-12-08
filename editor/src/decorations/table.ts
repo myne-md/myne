@@ -1,4 +1,4 @@
-// GFM pipe-table rendering + in-place editing for the Phase 1 editor.
+// GFM pipe-table rendering + in-place editing for the desktop editor.
 //
 // PRD `editor-table-editing` (private-companion/features/editor-table-editing/prd.md,
 // MYND-162), grill 2026-06-13. Builds on `editor-mvp-tables` (MYND-139).

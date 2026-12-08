@@ -440,7 +440,7 @@ async function isDir(path: string): Promise<boolean> {
 /**
  * Move a file. **Copy-then-unlink, deliberately not `move()`.**
  *
- * The Phase 0 spike measured Safari not implementing `FileSystemHandle.move()`
+ * the initial spike measured Safari not implementing `FileSystemHandle.move`
  * at all — a `TypeError`, reproduced at both 400 and 3 000 files. So a
  * rename-based port has no correct implementation on a browser this product
  * ships to.

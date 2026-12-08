@@ -1,4 +1,4 @@
-// Form-C attachment-embed rendering for the Phase 1 editor (epic MYND-164,
+// Form-C attachment-embed rendering for the desktop editor (epic MYND-164,
 // sub-feature editor-image-embeds, stories 1 / 2 / 3 / 6).
 //
 // Form C is `![[att:<id>|filename]]` — a wikilink EMBED whose target carries the

@@ -117,7 +117,7 @@ impl HostCtx for WebHost {
         // Exactly the contract: unspecified origin, only differences meaningful.
         //
         // NOT `Date.now()`. This value backs elapsed-time measurements — an
-        // unlock's duration, the recovery-session TTL, the Phase 2+ auto-lock
+        // unlock's duration, the recovery-session TTL, the auto-lock
         // idle timer — and `Date.now()` steps backwards on an NTP correction or
         // a user changing the system clock. A backwards step would extend a
         // recovery session indefinitely, which is precisely what the TTL exists

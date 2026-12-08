@@ -131,7 +131,7 @@ export function isMobileFormFactor(s: FormFactorSignals): boolean {
 }
 
 /**
- * Argon2id at the v0.1 baseline needs a 256 MiB block; the Phase 0 spike
+ * Argon2id at the v0.1 baseline needs a 256 MiB block; the initial spike
  * measured wasm linear memory settling at **321 MiB** across all three
  * browsers (the block plus allocator overhead). Probe a little above that so a
  * browser that can serve 256 MiB but not the real working set is caught here

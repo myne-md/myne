@@ -127,7 +127,7 @@ const ROLE_STR_SESSION_STATE_KEY: &[u8] = b"session-state-key";
 /// `itemsKey`-independent and survives a later epoch rotation.
 const ROLE_STR_PERSONAL_DICT_KEY: &[u8] = b"personal-dictionary-key";
 
-/// Registered role string for the Phase 2 sync blob-id of `vault.dictionary`
+/// Registered role string for the sync blob-id of `vault.dictionary`
 /// (myne-md/myne#640; `protocol.md` §3.4, `sync-protocol.md` §10.2.1). The
 /// dictionary is a synced singleton outside the vault-head manifest like
 /// `vault.prefs` / `vault.themes`, so it needs the same deterministic,
@@ -156,7 +156,7 @@ const ROLE_STR_VAULT_INDICES_KEY: &[u8] = b"vault-indices-key";
 /// Load-bearing: drift silently changes every head MAC.
 const ROLE_STR_VAULT_HEAD_MAC: &[u8] = b"vault-head-mac";
 
-/// Registered role string for the Phase 2 server-authentication secret
+/// Registered role string for the sync server-authentication secret
 /// (`protocol.md` §3.4 + §11.1; MYND-420). `secret = HKDF(root_key, "server-auth")`
 /// is a 256-bit high-entropy SCRAM-SHA-256-PLUS credential proven at device-enroll
 /// (never transmitted). Derived but unused until sync auth ships. NOT a blob KEK.
@@ -171,7 +171,7 @@ const ROLE_STR_SERVER_AUTH: &[u8] = b"server-auth";
 /// distinct subkey. DISTINCT from the AAD role string `"attachment-text-blob"`.
 const ROLE_STR_ATTACHMENT_TEXT_KEY: &[u8] = b"attachment-text-key";
 
-/// Registered role string for the Phase 2 sync blob-id of the
+/// Registered role string for the sync blob-id of the
 /// `vault.attachments` catalog (MYND-468; `protocol.md` §3.4,
 /// `sync-protocol.md` §8.1). The catalog is a synced singleton outside
 /// the head manifest, so it needs a deterministic, device-independent
@@ -183,7 +183,7 @@ const ROLE_STR_ATTACHMENT_TEXT_KEY: &[u8] = b"attachment-text-key";
 /// record on every existing account.
 const ROLE_STR_CATALOG_SYNC_ID: &[u8] = b"catalog-sync-id";
 
-/// Registered role string for the Phase 2 sync blob-id of `vault.prefs`
+/// Registered role string for the sync blob-id of `vault.prefs`
 /// (MYND-478; `protocol.md` §3.4, `sync-protocol.md` §10.2.1). Like the
 /// attachments catalog, `vault.prefs` is a synced singleton outside the
 /// head manifest, so it needs a deterministic, device-independent
@@ -203,7 +203,7 @@ const ROLE_STR_PREFS_SYNC_ID: &[u8] = b"prefs-sync-id";
 /// rotation. DISTINCT from the AAD role string `"custom-themes-blob"`.
 const ROLE_STR_CUSTOM_THEMES_KEY: &[u8] = b"custom-themes-key";
 
-/// Registered role string for the Phase 2 sync blob-id of `vault.themes`
+/// Registered role string for the sync blob-id of `vault.themes`
 /// (MYND-486; `protocol.md` §3.4, `sync-protocol.md` §10.x). Like the
 /// attachments catalog and `vault.prefs`, `vault.themes` is a synced
 /// singleton outside the head manifest, so it needs a deterministic,
@@ -224,7 +224,7 @@ const ROLE_STR_THEMES_SYNC_ID: &[u8] = b"themes-sync-id";
 /// `"chats-catalog"` and from the per-file family KEK `"chats-key"`.
 const ROLE_STR_CHATS_CATALOG_KEY: &[u8] = b"chats-catalog-key";
 
-/// Registered role string for the Phase 2 sync blob-id of `vault.chats`
+/// Registered role string for the sync blob-id of `vault.chats`
 /// (myne-md/myne#675; `protocol.md` § 3.4, `sync-protocol.md` § 4.2). Like
 /// the attachments catalog, `vault.prefs` and `vault.themes`, the
 /// conversations catalog is a synced singleton outside the head manifest,
@@ -315,7 +315,7 @@ const ROLE_STR_PERSON_VAULT_CARRIER: &[u8] = b"person-vault-carrier";
 /// `"agent-memory-key"`.
 const ROLE_STR_AGENT_MEMORY_CATALOG_KEY: &[u8] = b"agent-memory-catalog-key";
 
-/// Registered role string for the Phase 2 sync blob-id of `vault.agent-memory`
+/// Registered role string for the sync blob-id of `vault.agent-memory`
 /// (myne-md/myne#697; `protocol.md` § 3.4, `sync-protocol.md` § 10.2.6). Like
 /// the chats/themes catalogs, the memory catalog is a synced singleton outside
 /// the head manifest, so it needs a deterministic, device-independent 16-byte
@@ -350,7 +350,7 @@ const ROLE_STR_AGENT_MEMORY_KEY: &[u8] = b"agent-memory-key";
 /// string `"personality-blob"`.
 const ROLE_STR_AGENT_PERSONALITY_KEY: &[u8] = b"agent-personality-key";
 
-/// Registered role string for the Phase 2 sync blob-id of `vault.personality`
+/// Registered role string for the sync blob-id of `vault.personality`
 /// (myne-md/myne#697; `protocol.md` § 3.4, `sync-protocol.md` § 10.2.7). The
 /// personality singleton is a synced singleton outside the head manifest, so
 /// it needs a deterministic, device-independent 16-byte identifier in the sync
@@ -703,11 +703,11 @@ pub enum SubkeyRole {
     /// HMAC key for the v0.1 sync **vault head** (`vault.head-state` / wire head,
     /// MYND-416; `sync-protocol.md` §3). Keys `HMAC-SHA-256(key, head_mac_input)`
     /// for the fork-consistency head and re-verifies the device-local `MYH1`
-    /// baseline. **Phase 2** — derived but not transmitted until sync ships
+    /// baseline. **Sync** — derived but not transmitted until sync ships
     /// (like the reserved `server-auth` material). NOT a blob KEK; distinct from
     /// every other role so the head MAC is domain-separated.
     VaultHeadMac,
-    /// Phase 2 server-authentication secret (`protocol.md` §3.4 + §11.1; MYND-420).
+    /// sync server-authentication secret (`protocol.md` §3.4 + §11.1; MYND-420).
     /// `secret = HKDF(root_key, "server-auth")` — a 256-bit high-entropy credential
     /// proven to the sync server via SCRAM-SHA-256-PLUS at device-enroll and NEVER
     /// transmitted (the server stores only a StoredKey/ServerKey verifier). Derived
@@ -721,7 +721,7 @@ pub enum SubkeyRole {
     /// `attachment_id` AAD binding (§ 9.15.3). Distinct from every other
     /// `root_key`-derived blob KEK so the families stay domain-separated.
     AttachmentTextKey,
-    /// Phase 2 sync blob-id derivation for the `vault.attachments` catalog
+    /// sync blob-id derivation for the `vault.attachments` catalog
     /// (MYND-468; `protocol.md` §3.4, `sync-protocol.md` §8.1). The first 16
     /// bytes of the derived output are the catalog's reserved sync-plane
     /// blob-id — deterministic across the fleet, indistinguishable from a
@@ -729,7 +729,7 @@ pub enum SubkeyRole {
     /// (like `AttachmentsIdHmac`); the catalog KEK stays
     /// `AttachmentsCatalogKey`. Domain-separated from every other role.
     CatalogSyncId,
-    /// Phase 2 sync blob-id derivation for `vault.prefs` (MYND-478;
+    /// sync blob-id derivation for `vault.prefs` (MYND-478;
     /// `protocol.md` §3.4, `sync-protocol.md` §10.2.1). The first 16 bytes
     /// of the derived output are the prefs blob's reserved sync-plane
     /// blob-id — deterministic across the fleet, indistinguishable from a
@@ -745,7 +745,7 @@ pub enum SubkeyRole {
     /// `root_key`-derived blob KEK so every blob family is cryptographically
     /// domain-separated; distinct from the AAD role `"custom-themes-blob"`.
     CustomThemesKey,
-    /// Phase 2 sync blob-id derivation for `vault.themes` (MYND-486;
+    /// sync blob-id derivation for `vault.themes` (MYND-486;
     /// `protocol.md` §3.4, `sync-protocol.md` §10.x). The first 16 bytes of
     /// the derived output are the themes blob's reserved sync-plane blob-id —
     /// deterministic across the fleet, indistinguishable from a note UUID to
@@ -770,7 +770,7 @@ pub enum SubkeyRole {
     /// families stay domain-separated; distinct from the per-file family KEK
     /// `ChatsKey` and from the AAD role `"chats-catalog"`.
     ChatsCatalogKey,
-    /// Phase 2 sync blob-id derivation for `vault.chats` (myne-md/myne#675;
+    /// sync blob-id derivation for `vault.chats` (myne-md/myne#675;
     /// `protocol.md` § 3.4, `sync-protocol.md` § 4.2). The first 16 bytes of
     /// the derived output are the catalog's reserved sync-plane blob-id:
     /// deterministic across the fleet, indistinguishable from a note UUID to
@@ -808,7 +808,7 @@ pub enum SubkeyRole {
     /// the families stay domain-separated; distinct from the per-file family KEK
     /// `AgentMemoryKey` and from the AAD role `"agent-memory-catalog"`.
     AgentMemoryCatalogKey,
-    /// Phase 2 sync blob-id derivation for `vault.agent-memory` (myne-md/myne#697;
+    /// sync blob-id derivation for `vault.agent-memory` (myne-md/myne#697;
     /// `protocol.md` § 3.4, `sync-protocol.md` § 10.2.6). The first 16 bytes of
     /// the derived output are the catalog's reserved sync-plane blob-id:
     /// deterministic across the fleet, indistinguishable from a note UUID to
@@ -836,7 +836,7 @@ pub enum SubkeyRole {
     /// every other blob KEK so the families stay domain-separated; distinct
     /// from the AAD role `"personality-blob"`.
     AgentPersonalityKey,
-    /// Phase 2 sync blob-id derivation for `vault.personality` (myne-md/myne#697;
+    /// sync blob-id derivation for `vault.personality` (myne-md/myne#697;
     /// `protocol.md` § 3.4, `sync-protocol.md` § 10.2.7). The first 16 bytes of
     /// the derived output are the singleton's reserved sync-plane blob-id:
     /// deterministic across the fleet, indistinguishable from a note UUID to
@@ -867,7 +867,7 @@ pub enum SubkeyRole {
     /// `GroupRole::AwarenessKey`, so a member removal rotates it with the group
     /// key.
     AwarenessKey,
-    /// Phase 2 sync blob-id derivation for `vault.dictionary`
+    /// sync blob-id derivation for `vault.dictionary`
     /// (myne-md/myne#640; `protocol.md` §3.4, `sync-protocol.md` §10.2.1).
     /// The first 16 bytes of the derived output are the dictionary blob's
     /// reserved sync-plane blob-id: deterministic across the fleet,
@@ -1824,7 +1824,7 @@ mod tests {
             ),
             (
                 "zero-root-vault-head-mac",
-                "All-zero root_key with the VaultHeadMac role (MYND-416/417, §3.4; sync-protocol.md §3). HMAC key for the Phase 2 sync vault head — keys HMAC-SHA-256(key, head_mac_input) for the fork-consistency head and re-verifies the device-local MYH1 vault.head-state baseline; role string 'vault-head-mac' (14 ASCII bytes). NOT a blob KEK. Pairs with the other zero-root vectors under the same trivial root — catches a role-confusion bug that would collapse the head-MAC lineage onto a blob KEK's info string.",
+                "All-zero root_key with the VaultHeadMac role (MYND-416/417, §3.4; sync-protocol.md §3). HMAC key for the sync vault head — keys HMAC-SHA-256(key, head_mac_input) for the fork-consistency head and re-verifies the device-local MYH1 vault.head-state baseline; role string 'vault-head-mac' (14 ASCII bytes). NOT a blob KEK. Pairs with the other zero-root vectors under the same trivial root — catches a role-confusion bug that would collapse the head-MAC lineage onto a blob KEK's info string.",
                 &zero_root,
                 SubkeyRole::VaultHeadMac,
                 false,
@@ -1838,7 +1838,7 @@ mod tests {
             ),
             (
                 "zero-root-server-auth",
-                "All-zero root_key with the ServerAuth role (MYND-420, §3.4 + §11.1). The Phase 2 server-authentication secret proven to the sync server via SCRAM-SHA-256-PLUS at device-enroll and NEVER transmitted (the server stores only a StoredKey/ServerKey verifier); role string 'server-auth' (11 ASCII bytes). NOT a blob KEK. Pairs with the other zero-root vectors under the same trivial root.",
+                "All-zero root_key with the ServerAuth role (MYND-420, §3.4 + §11.1). The sync server-authentication secret proven to the sync server via SCRAM-SHA-256-PLUS at device-enroll and NEVER transmitted (the server stores only a StoredKey/ServerKey verifier); role string 'server-auth' (11 ASCII bytes). NOT a blob KEK. Pairs with the other zero-root vectors under the same trivial root.",
                 &zero_root,
                 SubkeyRole::ServerAuth,
                 false,
@@ -1909,7 +1909,7 @@ mod tests {
             ),
             (
                 "chats-catalog-sync-id",
-                "Phase-2 sync blob-id of vault.chats (§3.4 + sync-protocol.md §10.2.5): the FIRST 16 BYTES of the 32-byte output are the id; an IDENTIFIER derivation like catalog-sync-id, NOT a KEK (the catalog KEK stays chats-catalog-key).",
+                "sync blob-id of vault.chats (§3.4 + sync-protocol.md §10.2.5): the FIRST 16 BYTES of the 32-byte output are the id; an IDENTIFIER derivation like catalog-sync-id, NOT a KEK (the catalog KEK stays chats-catalog-key).",
                 &chats_agent_root,
                 SubkeyRole::ChatsCatalogSyncId,
                 true,
