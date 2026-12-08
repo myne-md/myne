@@ -98,6 +98,7 @@ export {
   appendSkipDate,
   clearOverride,
   formatEventInstant,
+  isValidTimeZone,
   parseEventInstant,
   parseOverrides,
   parseReminderLead,
@@ -111,6 +112,8 @@ export type {
   EventRead,
   EventReadOptions,
   EventUnreadableReason,
+  EventNoteInput,
+  NewEventNote,
   ReminderLead,
 } from "./event";
 export { parseStream } from "./worker";

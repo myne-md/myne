@@ -728,8 +728,8 @@ export function EditorPanel({ onShowToast, focusAnchorId }: EditorPanelProps = {
             Source a note opens in; per-tab override via ⇧⌘E. */}
         <DefaultViewModeSettings />
         {/* Date, time and zone DISPLAY (myne#279) - the single home for how a
-            date is printed, replacing four surfaces that each decided for
-            themselves. Display only: note bytes stay zone-free wall-clock. */}
+            date is printed. Display only: task bytes stay zone-free wall-clock;
+            a timed event carries its own IANA zone on the note. */}
         <DateTimeSettings />
         {/* Focus-mode behaviours (focus-mode, MYND-348) - typewriter scroll +
             dim inactive lines, honored when focus mode (⇧⌘F) is active. */}

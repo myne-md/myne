@@ -10,19 +10,20 @@
 // # What the settings do, and what they deliberately do NOT do
 //
 // `dialect/src/taskFields.ts` states the on-disk rule these settings must not
-// walk back:
+// walk back for TASK fields:
 //
 //   > No timezone offset and no zone identifier is ever produced. Times are
 //   > local wall-clock: "09:00" means 09:00 wherever the user is, which is what
 //   > a personal reminder means, and it keeps a coarse geolocation datum out of
 //   > a file that gets exported as plaintext.
 //
-// So this module is display-side only, and the zone setting has a narrower job
-// than it first appears. A stored note date or time is **zone-free wall-clock**:
-// converting it would not just be unnecessary, it would be WRONG — a reminder
+// So this module is display-side, and the zone setting has a narrower job than
+// it first appears. A stored TASK date or time is **zone-free wall-clock**:
+// converting it would not just be unnecessary, it would be WRONG - a reminder
 // written as 09:00 must read 09:00 on every device, and shifting it by a zone
-// offset would invent an instant the user never wrote. The zone therefore
-// applies to exactly two things:
+// offset would invent an instant the user never wrote. A timed EVENT is
+// different: §3.10.2 puts an IANA `timezone` on the note, and that field is the
+// instant. The zone setting then applies to exactly two things:
 //
 //   1. **what counts as "today"** ({@link todayIn}), and
 //   2. **absolute instants** ({@link formatInstant}) — an attachment's
