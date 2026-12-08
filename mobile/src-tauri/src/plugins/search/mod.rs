@@ -16,8 +16,12 @@
 //! the index is a live, session-only, plaintext-derived RAM structure rebuilt
 //! from the WebView on each unlock.
 //!
-//! No slot gate: the frontend only calls these while the vault is unlocked, and
-//! the plaintext already crossed IPC as the note bodies it is re-pushing here.
+//! No slot gate on the delta verbs: the frontend only calls `search_index_apply`
+//! and `search_index_remove` while the vault is unlocked, and the plaintext
+//! already crossed IPC as the note bodies they re-push here. The two
+//! whole-index doors are gated — `note_search` refuses to answer and
+//! `search_index_replace` refuses to swap when the slot is not `Unlocked` —
+//! because a locked vault must end with an empty plaintext-derived index.
 //! The index (`SearchIndexState`) is managed in `lib.rs` setup, like the
 //! structurally-twin `vault-indices` state, and torn down on the same leg:
 //! `crate::hooks::MobileHooks::zeroize_search_index` clears it wherever
@@ -29,7 +33,7 @@
 //! See: the main repo's `src-tauri/AGENTS.md` "Secret-handling logging
 //! discipline" — no note plaintext (title/body/query) is ever logged here.
 
-use myne_core::plugins::vault_unlock::state::{SlotKind, VaultRuntimeState};
+use myne_core::plugins::vault_unlock::state::{Slot, SlotKind, VaultRuntimeState};
 use myne_core::search::{Document, InvertedIndex, SearchIndex, SearchIndexState};
 use serde::{Deserialize, Serialize};
 use tauri::plugin::{Builder, TauriPlugin};
@@ -65,19 +69,32 @@ pub struct SearchResult {
 
 /// `search_index_replace` — rebuild the live in-RAM index from the WebView's
 /// full `(id, title, body)` corpus (bulk, atomic replace). Called on unlock and
-/// after any change that the frontend wants reflected. Not slot-gated: the
-/// frontend only calls it while unlocked, and the plaintext already crossed IPC
-/// as note bodies. Never logs any title/body.
+/// after any change that the frontend wants reflected. Never logs any
+/// title/body.
 ///
 /// **Async, so the build leaves the main thread.** A synchronous Tauri command
 /// runs on the WebView's main thread, and the unlock seed tokenises the whole
 /// vault (~1.2 MB on the owner's 396 notes). The corpus is decoded and indexed
 /// on the blocking pool; only the swap back into `SearchIndexState` touches the
 /// shared lock. The wire payload is unchanged.
+///
+/// **The slot read guard is held across BOTH the build and the swap, and that is
+/// a correctness requirement of going async.** `MobileHooks::zeroize_search_index`
+/// clears this index wherever `myne-core` drops the slot (myne-md/myne#454), so a
+/// locked vault must end with an empty plaintext-derived index. A build that
+/// outlived a lock — or a vault switch — and then swapped unconditionally would
+/// reinstall the plaintext AFTER that wipe, leaving decrypted titles and bodies
+/// resident under a lock, and on a switch it could put vault A's index over
+/// vault B's. Holding the read guard makes `vault_lock` and the switch queue
+/// behind this command (the same `tokio::sync::RwLock` fair-queue rule the notes
+/// commands use), so the teardown always lands after the swap. A call that finds
+/// the slot not `Unlocked` is refused rather than served: the frontend leaves
+/// the delta unmarked on a rejection and so re-seeds after the next unlock.
 #[tauri::command]
 async fn search_index_replace(
     docs: Vec<SearchDoc>,
     search: State<'_, SearchIndexState>,
+    runtime: State<'_, VaultRuntimeState>,
 ) -> Result<(), ()> {
     let documents: Vec<Document> = docs
         .into_iter()
@@ -87,12 +104,19 @@ async fn search_index_replace(
             body: d.body,
         })
         .collect();
+    let slot = runtime.slot_read_active().await;
+    if !matches!(&*slot, Slot::Unlocked(_)) {
+        return Err(());
+    }
     // Bulk build off the passed corpus, then atomically swap it in (no window
-    // where a concurrent query sees a half-built index).
+    // where a concurrent query sees a half-built index). The guard stays alive
+    // to the end of the function, so the swap happens before any pending
+    // `vault_lock` / switch reaches its teardown.
     let index = tauri::async_runtime::spawn_blocking(move || InvertedIndex::build(documents))
         .await
         .map_err(|_| ())?;
     search.replace(index);
+    drop(slot);
     Ok(())
 }
 
