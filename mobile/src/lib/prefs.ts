@@ -601,8 +601,9 @@ export interface PrefsView {
    * instant is printed. `dialect/src/taskFields.ts` keeps TASK times zone-free
    * wall-clock and this does not walk that back: a task reminder written as 09:00
    * reads 09:00 on every device, and shifting it by an offset would invent an instant nobody wrote.
-   * A timed event carries its own IANA `timezone` on the note, and this pref
-   * converts that instant for display.
+   * A timed event carries its own IANA `timezone` on the note, and converting
+   * that instant for display waits until the zone is threaded into the host row
+   * and the pane; this release draws the stored wall clock.
    * Be exact about the reach, because the looser claim was written here first:
    * the display zone never enters a `.myn` file. It DOES live in the encrypted
    * `vault.prefs` blob, which is pushed and pulled like every other prefs field;

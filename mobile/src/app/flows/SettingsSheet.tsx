@@ -664,8 +664,9 @@ const BLOCK_LABEL_STYLE: CSSProperties = {
  *
  * It decides what counts as "today" and how a real instant prints. A TASK time
  * written in a note is never converted: 09:00 reads 09:00 everywhere. A timed
- * event carries its own IANA `timezone` on the note, and this pref converts that
- * instant for display.
+ * event carries its own IANA `timezone` on the note, and converting that
+ * instant for display waits until the zone is threaded into the host row and
+ * the pane; this release draws the stored wall clock.
  */
 function DateTimeBlock({
   dateFormat,

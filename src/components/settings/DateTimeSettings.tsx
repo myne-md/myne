@@ -11,8 +11,9 @@
 // this setting does not walk that back. It decides what the app treats as
 // "today" and how a genuine INSTANT (an attachment's `created_at`) is printed.
 // A stored task date or time is never converted. A timed EVENT is different:
-// §3.10.2 puts an IANA `timezone` on the note, and this setting converts that
-// event's absolute instant for display. The display zone never reaches a `.myn`
+// §3.10.2 puts an IANA `timezone` on the note, and converting that event's
+// absolute instant for display waits until the zone is threaded into the host
+// row and the pane; this release draws the stored wall clock. The display zone never reaches a `.myn`
 // file; an event's own zone does, by design, and is not this preference.
 //
 // Be exact about the rest of the reach, because the looser claim was written
