@@ -656,14 +656,17 @@ const BLOCK_LABEL_STYLE: CSSProperties = {
  *
  * Be exact about what device-local buys, because the looser claim was written
  * here first: it is a MERGE classification (`PrefClass::DeviceLocal`,
- * sync-protocol.md 10.2), not a transmission one. The zone never enters a `.myn`
- * file, so a note never records where its author was, but it DOES live in the
- * encrypted `vault.prefs` blob, which is pushed and pulled like every other
- * prefs field; what device-local means is that the local value survives the
- * merge, and 10.2.1 has a newly enrolled device adopt it as a starting default.
+ * sync-protocol.md 10.2), not a transmission one. The display zone never enters
+ * a `.myn` file, but it DOES live in the encrypted `vault.prefs` blob, which is
+ * pushed and pulled like every other prefs field; what device-local means is
+ * that the local value survives the merge, and 10.2.1 has a newly enrolled
+ * device adopt it as a starting default.
  *
- * It decides what counts as "today" and how a real instant prints. A time
- * written in a note is never converted: 09:00 reads 09:00 everywhere.
+ * It decides what counts as "today" and how a real instant prints. A TASK time
+ * written in a note is never converted: 09:00 reads 09:00 everywhere. A timed
+ * event carries its own IANA `timezone` on the note, and converting that
+ * instant for display waits until the zone is threaded into the host row and
+ * the pane; this release draws the stored wall clock.
  */
 function DateTimeBlock({
   dateFormat,
