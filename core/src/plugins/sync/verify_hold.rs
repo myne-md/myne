@@ -198,7 +198,7 @@ impl VerifyHold {
     }
 }
 
-/// The process-wide hold. One active unlocked vault in Phase 1, so one
+/// The process-wide hold. One active unlocked vault in v1.0, so one
 /// singleton is a correct serializer — the same reasoning, and the same shape,
 /// as [`super::cycle::sync_cycle_mutex`].
 pub fn verify_hold() -> &'static VerifyHold {

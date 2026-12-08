@@ -26,7 +26,7 @@
 #
 # THE "NOT AN AI DEPENDENCY" CLAUSE THIS SENTENCE USED TO CARRY IS NOW FALSE,
 # and it is corrected here rather than deleted (myne#415 task 11). Until
-# 2026-08-09 that stack was reachable from exactly one path: the Phase-2 sync
+# 2026-08-09 that stack was reachable from exactly one path: the sync
 # transport, gated by CSP `connect-src` + Tauri sync capabilities. It is now
 # reachable from TWO:
 #
@@ -119,7 +119,7 @@ FEATURE="local-inference"
 # Narrow allowlist: networked crates that are legitimately in the shipped tree.
 # It is no longer only the TLS transport stack. The desktop self-update
 # (tauri-plugin-updater) adds an HTTP client for the signed update check, so
-# three gated paths reach these crates: the Phase-2 sync transport (CSP
+# three gated paths reach these crates: the sync transport (CSP
 # `connect-src` + Tauri sync capabilities), the AI remote-provider arm (four
 # host-side preconditions since myne-md/myne#456, all defaulting to off), and
 # the host-side update check (never granted to the WebView). Keep this list

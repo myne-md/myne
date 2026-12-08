@@ -74,7 +74,7 @@ pub enum ProtocolError {
     /// boundary check before any allocation; symmetric with the
     /// decoder's parse-level reject of `ciphertext_len > MAX + 32`.
     /// Larger payloads belong to the §11 attachment subsystem
-    /// (Phase 1.5+).
+    ///.
     #[error("plaintext too large")]
     PlaintextTooLarge,
 }

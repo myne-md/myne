@@ -1,5 +1,5 @@
 [workspace]
-# `web/wasm` is the Phase 3 web client's wasm entry surface (task 11). It joins
+# `web/wasm` is the web client's wasm entry surface (task 11). It joins
 # THIS workspace rather than forming its own so the tree keeps a single
 # `Cargo.lock` — the TB9 audit anchor, and a constraint enforced three separate
 # ways (`scripts/hooks-parity-check.sh`, `src-tauri/scripts/ai-no-network-check.sh`,
@@ -22,7 +22,7 @@
 # `myne-desktop`'s `cargo tree -e normal` closure and the no-egress gate keeps
 # scanning a tree with no networked crate in it.
 #
-# `mobile/src-tauri` (+ its in-repo Tauri plugins) is the Phase 3 mobile client,
+# `mobile/src-tauri` (+ its in-repo Tauri plugins) is the mobile client,
 # moved in-repo from the `myne-mobile` companion. It joins here for the reason
 # the split could never deliver: it path-depends on `protocol` and `core` and
 # aliases ~25 TS specifiers into `src/`, `editor/`, `dialect/` and `ornaments/`,

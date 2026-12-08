@@ -633,7 +633,7 @@
     "set, so the increments are summed rather than chosen between.",
     "",
     "`stable_max_failures` stays 0. A floor is a MINIMUM: ag1 executes on the",
-    "merged tree alongside ch1, and the merged-tree run in the Phase 2 sweep",
+    "merged tree alongside ch1, and the merged-tree run",
     "is what checks the sum rather than this arithmetic."
   ],
   "_comment_366_to_367": [

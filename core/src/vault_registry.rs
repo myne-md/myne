@@ -6,7 +6,7 @@
 //! The authoritative answer to "which vaults exist" is a **scan of
 //! `<app_data_dir>/vaults/`**: every `<id>/` subdirectory whose name parses
 //! as a [`VaultId`] is a discovered vault. This is consistent with the
-//! project-wide "files are canonical" posture and is robust to Phase-2 sync
+//! project-wide "files are canonical" posture and is robust to sync
 //! and manual file operations. The on-disk registry (below) is a *cache*,
 //! never the authority — discovery NEVER fails because the cache is gone.
 //!

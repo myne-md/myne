@@ -1,4 +1,4 @@
-// TODO(Phase-1-end): Replace this hand-written file with a `ts-rs`
+// TODO(pre-release): Replace this hand-written file with a `ts-rs`
 // auto-generated artifact + a CI drift check. The Rust types live in:
 //   - core/src/io_failure_kind.rs                  (IoFailureKind)
 //   - core/src/plugins/notes/error.rs              (NoteCreateError)
@@ -47,7 +47,7 @@ export type NoteCreateError =
   | { kind: "NoteAlreadyExists" }
   /**
    * Plaintext exceeds `protocol::MAX_PLAINTEXT_LEN` (16 MiB). UI:
-   * "Bu not 16 MiB sınırını aşıyor; attachment desteği Phase 1.5+'da
+   * "Bu not 16 MiB sınırını aşıyor; attachment desteği v1.0 sonrasında
    * geliyor."
    */
   | { kind: "PlaintextTooLarge" }
