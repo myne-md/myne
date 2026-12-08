@@ -82,6 +82,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             // fails closed — same fail-closed discipline as MYND-548 below.
             commands::set_attachment_compression_enabled,
             commands::set_deliberate_folders,
+            commands::set_attachment_folders,
             commands::set_archived_folders,
             commands::set_auto_lock_timeout,
             commands::set_item_order,

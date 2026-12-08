@@ -1573,6 +1573,7 @@ fn prefs_read_returns_default_when_vault_prefs_tampered() {
                 chat_history_budget: None,
                 archive_disabled: None,
                 archived_folders: Vec::new(),
+                deliberate_attachment_folders: Vec::new(),
                 editor_layout: None,
                 editor_line_numbers: None,
                 editor_content_width: None,
@@ -1877,6 +1878,64 @@ fn archived_folders_round_trip_via_set_then_read() {
             .await
             .expect("read after clear");
         assert!(cleared.archived_folders.is_empty());
+    });
+}
+
+// ---- deliberate_attachment_folders setter (attachment folders) ---------------
+
+#[test]
+fn deliberate_attachment_folders_round_trip_via_set_then_read() {
+    rt().block_on(async {
+        let (tmp, state) = make_temp_vault_with_unlocked_state(0x35).await;
+
+        set_attachment_folders_with_dir(
+            tmp.path(),
+            &state,
+            &noop_hooks(),
+            SetMutation::adding_all(alloc_vec(["Travel/2024/", "Invoices/"])),
+            &crate::vault_io::StdVaultIo,
+            &crate::host::NoopHost,
+        )
+        .await
+        .expect("write must succeed");
+
+        let view = prefs_read_with_dir(tmp.path(), &state, &crate::vault_io::StdVaultIo)
+            .await
+            .expect("read must succeed after write");
+        // Canonical sort applies at encode → read-back is sorted.
+        assert_eq!(
+            view.deliberate_attachment_folders,
+            alloc_vec(["Invoices/", "Travel/2024/"]),
+        );
+        // The note-folder sets stay untouched: an attachment folder is not a note
+        // folder, and filing a PDF must not create one.
+        assert!(view.deliberate_folders.is_empty());
+        assert!(view.archived_folders.is_empty());
+
+        // Deleting an empty folder is a removal, not a whole-set rewrite.
+        set_attachment_folders_with_dir(
+            tmp.path(),
+            &state,
+            &noop_hooks(),
+            SetMutation {
+                add: Vec::new(),
+                add_unless_removed: Vec::new(),
+                remove: vec!["Invoices/".to_string()],
+                remove_prefix: Vec::new(),
+                rename_prefix: Vec::new(),
+            },
+            &crate::vault_io::StdVaultIo,
+            &crate::host::NoopHost,
+        )
+        .await
+        .expect("remove must succeed");
+        let after = prefs_read_with_dir(tmp.path(), &state, &crate::vault_io::StdVaultIo)
+            .await
+            .expect("read after remove");
+        assert_eq!(
+            after.deliberate_attachment_folders,
+            alloc_vec(["Travel/2024/"])
+        );
     });
 }
 

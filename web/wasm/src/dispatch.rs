@@ -3416,6 +3416,36 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
             }
         }
 
+        "plugin:prefs|set_attachment_folders" => {
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Args {
+                mutation: myne_core::plugins::prefs::set_mutation::SetMutation,
+            }
+            let a: Args = match serde_json::from_value(args) {
+                Ok(a) => a,
+                Err(e) => {
+                    return Outcome::BadArgs {
+                        command: cmd.to_string(),
+                        detail: e.to_string(),
+                    }
+                }
+            };
+            match myne_core::plugins::prefs::commands::set_attachment_folders_from_host(
+                host_ctx(),
+                crate::session::state(),
+                crate::session::hooks(),
+                a.mutation,
+                vault_io(),
+            )
+            .await
+            {
+                // Same answer as desktop: the count the byte budget refused.
+                Ok(refused) => Outcome::ok(&refused),
+                Err(e) => Outcome::error(&e),
+            }
+        }
+
         "plugin:prefs|set_attachment_compression_enabled" => {
             #[derive(serde::Deserialize)]
             #[serde(rename_all = "camelCase")]

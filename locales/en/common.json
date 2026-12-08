@@ -6010,7 +6010,9 @@
       },
       "usedInCount_one": "Used in {{count}} note",
       "usedInCount_other": "Used in {{count}} notes",
-      "usedInLoading": "…"
+      "usedInLoading": "…",
+      "createFolderTitle": "Create a folder here",
+      "folderCreateFailed": "Could not create that folder. Nothing changed; try again."
     },
     "thumbnail": {
       "audioLabel": "Audio: {{filename}}",
@@ -6049,7 +6051,20 @@
     "folderScope": "Folder",
     "folderRoot": "No folder",
     "folderPickerAria": "Folder for {{name}}",
-    "folderMoveFailed": "Could not move that file. Nothing changed; try again."
+    "folderMoveFailed": "Could not move that file. Nothing changed; try again.",
+    "folderEmpty": "This folder is empty. Tap Upload to add something.",
+    "folderDelete": "Delete folder",
+    "folderDeleteNotEmpty": "Delete folder (only an empty one)",
+    "folderRename": "Rename folder",
+    "folderDeletePrompt": "The folder goes away. Nothing else is deleted.",
+    "folderCount_one": "{{count}} file",
+    "folderCount_other": "{{count}} files",
+    "moveCount_one": "{{count}} file",
+    "moveCount_other": "{{count}} files",
+    "deleteCount_one": "{{count}} file",
+    "deleteCount_other": "{{count}} files",
+    "selectedCount_one": "{{count}} selected",
+    "selectedCount_other": "{{count}} selected"
   },
   "welcome": {
     "createCta": "Create new vault",
