@@ -47,7 +47,7 @@
 //!   attachment-id keys; per-entry keys are the fixed canonical order
 //!   `content_type` < `created_at` < `deleted_at` (optional) <
 //!   `filename` < `size` < `updated_at` (optional) — the two optional
-//!   Phase-2-sync fields, § 9.10.2 / MYND-468, are emitted only when
+//!   sync fields, § 9.10.2 / MYND-468, are emitted only when
 //!   present, so a catalog without them is byte-identical to a
 //!   pre-sync encode).
 //! - No insignificant whitespace.
@@ -168,7 +168,7 @@ impl AttachmentScope {
 /// `filename` and `size`, which is the slot §9.10.2 pins and the one a port
 /// reads; the comment was a second, wrong answer to the only question the
 /// ordering exists to settle. The `Option` fields plus `version` are the
-/// additive Phase-2-sync fields (MYND-468 + myne-md/myne#405); all
+/// additive sync fields (MYND-468 + myne-md/myne#405); all
 /// absent/zero = pre-sync shape, byte-identical to the original four-field
 /// encode.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -536,7 +536,7 @@ impl Parser<'_> {
     /// updated_at?, but the parser accepts them tolerantly (any order,
     /// unknown keys ignored) to honor the forward-compat additive-field
     /// rule (§ 9.10.2). The four original fields are REQUIRED;
-    /// `deleted_at` / `updated_at` are the optional Phase-2-sync fields
+    /// `deleted_at` / `updated_at` are the optional sync fields
     /// (MYND-468).
     fn parse_meta_object(&mut self) -> Option<AttachmentMeta> {
         self.eat(b'{')?;
@@ -2446,7 +2446,7 @@ mod tests {
     /// Run with:
     /// `cargo test -p protocol --lib emit_catalog_tombstone_vectors -- --ignored`
     ///
-    /// Pins the §9.10.2 optional Phase-2-sync fields: an attachment
+    /// Pins the §9.10.2 optional sync fields: an attachment
     /// catalog tombstone entry (`deleted_at`, metadata scrubbed) beside a
     /// live renamed entry (`updated_at`), with the canonical emit order
     /// content_type < created_at < deleted_at < filename < size <

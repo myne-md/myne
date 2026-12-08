@@ -91,7 +91,7 @@ const RESTORE_ERROR_KINDS: Readonly<Record<BackupRestoreError["kind"], true>> =
  *
  * It is also the drift this file is most exposed to.
  * `src/types/backup-export-error.ts` is a hand-written mirror of three Rust
- * files carrying a `TODO(Phase-1-end)` and, by its own admission, no CI drift
+ * files carrying a `TODO(pre-release)` and, by its own admission, no CI drift
  * check, so a variant gaining or losing a payload arrives unannounced.
  */
 type PayloadCheck = (detail: unknown) => boolean;

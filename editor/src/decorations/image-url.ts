@@ -1,4 +1,4 @@
-// Non-fetching image-chip rendering for the Phase 1 editor (epic MYND-164,
+// Non-fetching image-chip rendering for the desktop editor (epic MYND-164,
 // MYND-147 + MYND-149).
 //
 // Markdown-native image forms that point at a URL are rendered as a NON-FETCHING

@@ -12,8 +12,8 @@ housekeeping one.
 | Subtree | License | License file |
 |---|---|---|
 | `src/`, `src-tauri/` (desktop client) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
-| `web/` (Phase 3 browser client: bundle, seam implementation, self-host container) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
-| `mobile/` (Phase 3 iOS + Android client: a second Tauri app, and a pnpm workspace member) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
+| `web/` (browser client: bundle, seam implementation, self-host container) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
+| `mobile/` (iOS + Android client: a second Tauri app, and a pnpm workspace member) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
 | `core/` (myne-core shared backend crate) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
 | `format/` (myne-format on-disk-format crate) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
 | `decrypt/` (myne-decrypt CLI) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |

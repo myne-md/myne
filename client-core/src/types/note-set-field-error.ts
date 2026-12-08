@@ -1,4 +1,4 @@
-// TODO(Phase-1-end): Replace this hand-written file with a `ts-rs`
+// TODO(pre-release): Replace this hand-written file with a `ts-rs`
 // auto-generated artifact + a CI drift check. The Rust type lives in:
 //   - core/src/plugins/notes/error.rs                (NoteSetFieldError)
 //   - core/src/io_failure_kind.rs                    (IoFailureKind)

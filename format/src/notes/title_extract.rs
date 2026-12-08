@@ -49,7 +49,7 @@ pub struct TitleSlices<'a> {
 /// v0.1 — the sidebar's mirror-existing-source-of-truth read precedence
 /// (Q2) is "frontmatter `title:` ↳ first `# H1` ↳ None", and indented
 /// headings are deliberately routed through the FM `title:` slot
-/// instead (negligible Phase 1 dogfood prevalence).
+/// instead (negligible v1.0 dogfood prevalence).
 pub fn extract_title_slices(plaintext: &[u8]) -> TitleSlices<'_> {
     let (frontmatter_bytes, body_offset) = scan_frontmatter(plaintext);
 

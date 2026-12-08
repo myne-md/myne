@@ -6,7 +6,7 @@
 //! The desktop's durability contract — `core/src/atomic_write.rs`: "either the
 //! previous file or no file, never a half-written one" — is built on temp file +
 //! `fsync` + platform rename + parent-directory sync. **OPFS offers `flush()`
-//! and no crash-atomicity guarantee at all**, and the Phase 0 spike measured
+//! and no crash-atomicity guarantee at all**, and the initial spike measured
 //! that Safari does not implement `FileSystemFileHandle.move()`: a `TypeError`,
 //! reproduced at 400 and at 3 000 files. So a rename-based port is not slower or
 //! less elegant on a browser we ship to — it has no correct implementation.

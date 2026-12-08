@@ -1,4 +1,4 @@
-// Definition-list decoration (`Term \n : Definition`) for the Phase 1 editor.
+// Definition-list decoration (`Term \n : Definition`) for the desktop editor.
 //
 // PRD `editor-mvp-ref-and-block-rendering` (MYND-152). Keys off the custom
 // `DefinitionList` node produced by `src/dialect/lezer/definition-list.ts`

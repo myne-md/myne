@@ -157,7 +157,7 @@ pub(crate) async fn try_claim_token(
 }
 
 /// Process-wide async lock serializing EVERY sync-cycle entry against every
-/// other cycle AND against [`sync_reset_local`]. Phase 1 has exactly one active
+/// other cycle AND against [`sync_reset_local`]. v1.0 has exactly one active
 /// unlocked vault, so a single mutex is a correct per-vault serializer (a future
 /// multi-vault design would key it by vault id). Same `OnceLock<Mutex<()>>` shape
 /// as `attachments::catalog_write_mutex`.

@@ -484,7 +484,7 @@ export interface PrefsView {
    * period, which keeps its own three fields and is deliberately not migrated
    * in here (prefs merge per field, so a device on an older build would keep
    * writing the flat ones and the two would silently diverge).
-   * Flat rather than nested so the Phase 2 field clock is per SETTING: a folder
+   * Flat rather than nested so the sync field clock is per SETTING: a folder
    * edit on one device and a template edit on another, to the same period in
    * the same round, both survive. An entry naming a period this build has no UI
    * for decodes and is ignored, which is what makes a fourth period free.
@@ -501,7 +501,7 @@ export interface PrefsView {
    * `hidden.<calendar name>` (`1` while the view draws that calendar nowhere; its
    * ABSENCE is "shown", never a stored `0`).
    *
-   * Flat and per setting for the same reason as `periodic_notes`: the Phase 2
+   * Flat and per setting for the same reason as `periodic_notes`: the
    * field clock is `calendar_settings/<key>`, so a colour edit on one device and
    * an anchor edit on another in the same round both survive. An entry naming a
    * setting this build has no UI for decodes and is ignored. Absent in vaults
@@ -636,7 +636,7 @@ export interface PrefsView {
    * makes the editor modal (normal/insert/visual); `false` keeps the plain
    * editor. Serialized from Rust `Option<bool>`; omitted from the encrypted blob
    * when `null` (byte-identical to a pre-feature vault). **Device-local**: the
-   * vim choice never crosses devices in the Phase 2 prefs merge — a physical
+   * vim choice never crosses devices in the prefs merge — a physical
    * keyboard and a touch keyboard want different answers.
    */
   editor_vim_mode: boolean | null;
@@ -1658,7 +1658,7 @@ export type PeriodSetting = "folder" | "format" | "template";
 /**
  * Set ONE periodic-notes entry (myne#177): `periodic_notes["<period>.<setting>"]`.
  * Unlike {@link setFolderIcons} this takes a single entry rather than the whole
- * map, which is what gives the entry its own Phase 2 field clock: two devices
+ * map, which is what gives the entry its own sync field clock: two devices
  * editing two settings of the same period in one round both keep their edit.
  * Pass `value = null` to clear the entry; the backend removes the key, which
  * the merge represents as a stamped absence rather than as "never had it".
@@ -1690,7 +1690,7 @@ export const CALENDAR_COLOUR_PREFIX = CALENDAR_COLOUR_SETTING_PREFIX;
  * `calendar_settings["colours.<calendar name>"]`.
  *
  * One entry at a time rather than the whole map, for the reason
- * {@link setPeriodicNoteSetting} is: the entry is the Phase 2 field clock, so two
+ * {@link setPeriodicNoteSetting} is: the entry is the sync field clock, so two
  * devices editing two settings in one round both keep their edit. Pass
  * `value = null` to clear it.
  *

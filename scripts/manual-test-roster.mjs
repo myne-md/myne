@@ -7287,7 +7287,6 @@ export const ROSTER = Object.freeze([
     paths: [
       "web/src/sw/update-policy.ts",
       "web/container/Caddyfile",
-      "web-bundle-hashes.md",
     ],
     clients: ["web"],
     automatedBy: [

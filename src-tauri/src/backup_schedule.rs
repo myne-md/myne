@@ -12,7 +12,7 @@
 //!
 //! The target folder is inherently device-specific — a filesystem path on
 //! machine X is meaningless on machine Y — so the schedule cannot live in the
-//! encrypted, Phase-2-syncing `vault.prefs`. Per the design session
+//! encrypted, synced `vault.prefs`. Per the design session
 //! (`private-companion/sessions/design/2026-06-17-scheduled-local-backup.md`,
 //! Model A) all schedule fields are bound together device-locally: binding the
 //! "enabled + interval + N" intent to the device-local target avoids a

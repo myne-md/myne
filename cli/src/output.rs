@@ -4,7 +4,7 @@
 //! human-readable rendering.
 //!
 //! The envelope's SHAPE is a promise to scripts, independent of the wire
-//! protocol between this binary and the desktop (`wire.rs`) — Phase 2's
+//! protocol between this binary and the desktop (`wire.rs`) — a future
 //! `CoreBackend` may not even use a socket, and this shape must still hold.
 //! `{"ok": true, "notes": [...]}` on a `list` success, `{"ok": true, "body":
 //! "..."}` on a `show` success, `{"ok": false, "error": {"kind": "...",

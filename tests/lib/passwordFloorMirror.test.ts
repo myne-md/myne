@@ -3,7 +3,7 @@
 //
 // `protocol/src/password_policy.rs` states the problem in its own module doc:
 // "the frontend's minimum-length constant duplicates this value via a TS
-// hand-mirror … A CI drift-check is a Phase 1 end task" — i.e. nothing checked
+// hand-mirror … A CI drift-check is a v1.0 end task" — i.e. nothing checked
 // it. Two things could drift, and both did damage:
 //
 //   - the VALUE (12), which would let the form accept what the host refuses;

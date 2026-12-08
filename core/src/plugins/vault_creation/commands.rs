@@ -720,7 +720,7 @@ pub(crate) async fn commit_with_permit(
 /// `vault_delete` — sealed under a prior `root_key`/`itemsKey` lineage,
 /// same gate rationale as orphan `notes/*.myn`).
 ///
-/// Future per-vault artefact families (Phase 1.5 FTS index, attachments)
+/// Future per-vault artefact families (the post-v1.0 FTS index, attachments)
 /// extend this helper by adding a check in the same PR that introduces
 /// the artefact — concrete maintenance discipline preserved by the dual
 /// taxonomy with `vault_delete`'s recursive unlink (decisions.md
