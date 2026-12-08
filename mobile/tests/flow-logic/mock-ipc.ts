@@ -1557,6 +1557,22 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         };
         return null;
       },
+      // The batched twin of the apply above. Recorded PER ITEM, so every count
+      // in the feed ledger keeps meaning "notes applied" rather than "IPC
+      // commands", and a spec that ran against the per-note verb reads the same
+      // numbers after the boundary was batched.
+      "plugin:vault-indices|vault_indices_apply_batch": (args) => {
+        const items = (args.items ?? []) as Array<Record<string, unknown>>;
+        for (const item of items) {
+          const noteId = String(item.noteId ?? "");
+          feed().indicesApplies.push(noteId);
+          appliedStore()[noteId] = {
+            headings: (item.headings ?? []) as unknown[],
+            blockAnchors: (item.blockAnchors ?? []) as unknown[],
+          };
+        }
+        return null;
+      },
       "plugin:vault-indices|vault_indices_remove": (args) => {
         feed().indicesRemoves.push(String(args.noteId ?? ""));
         delete appliedStore()[String(args.noteId ?? "")];
@@ -2000,6 +2016,20 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         feed().noteReads.push(id);
         if (config.noteReadErrorIds?.includes(id)) throw { kind: "Io", detail: { io_error_kind: "NotFound" } };
         return noteText.get(id) ?? config.noteBodies?.[id] ?? "";
+      },
+      // The batched twin the unlock path actually uses: input order preserved,
+      // and a per-item `Err` rather than a rejection, which is the real
+      // command's contract (one unreadable note must not blank the rest). The
+      // feed still records every id read, so a spec asserting coverage or "the
+      // save read no other note" is unchanged by the batched boundary.
+      "plugin:notes|note_read_batch": (args) => {
+        const ids = ((args.ids ?? []) as unknown[]).map(String);
+        return ids.map((id) => {
+          feed().noteReads.push(id);
+          if (config.noteReadErrorIds?.includes(id))
+            return { Err: { kind: "Io", detail: { io_error_kind: "NotFound" } } };
+          return { Ok: noteText.get(id) ?? config.noteBodies?.[id] ?? "" };
+        });
       },
       "plugin:captures|seal_staged": () => {
         const w = window as unknown as { __sealStagedCalls?: number };

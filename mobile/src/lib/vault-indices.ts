@@ -117,6 +117,44 @@ export function vaultIndicesApply(r: IndexRecord): Promise<void> {
   });
 }
 
+/** Records per `vault_indices_apply_batch` call: 200 keeps a 10k-note rebuild at
+ *  fifty calls without a multi-megabyte payload. */
+export const VAULT_INDICES_APPLY_BATCH_CHUNK = 200;
+
+/**
+ * Upsert many index records, one command per chunk.
+ *
+ * The unlock sweep used to issue one `vault_indices_apply` per stale note, which
+ * on mobile is one WebView IPC round trip each. The per-record shape and
+ * replace semantics are unchanged; only the boundary is batched.
+ *
+ * A rejected chunk rejects the whole call, and the caller leaves those records
+ * unmarked so the next sweep retries them — the same fail direction as a failed
+ * single apply.
+ */
+export async function vaultIndicesApplyBatch(records: readonly IndexRecord[]): Promise<void> {
+  for (let i = 0; i < records.length; i += VAULT_INDICES_APPLY_BATCH_CHUNK) {
+    const chunk = records.slice(i, i + VAULT_INDICES_APPLY_BATCH_CHUNK);
+    await invoke("plugin:vault-indices|vault_indices_apply_batch", {
+      items: chunk.map((r) => ({
+        noteId: r.noteId,
+        title: r.title,
+        folder: r.folder,
+        titleKey: r.titleKey,
+        wikilinks: r.wikilinks,
+        tags: r.tags,
+        properties: r.properties,
+        blockAnchors: r.blockAnchors,
+        tasks: r.tasks,
+        headings: r.headings,
+        live: r.live,
+        grantable: r.grantable,
+        template: r.template,
+      })),
+    });
+  }
+}
+
 /** Every heading in the vault as `{noteId, text, level}` (myne#216): the one
  *  query behind the `[[##` picker. Trash-blind, so the caller joins against the
  *  resident note-set, which is where trashed/template exclusion lives for every

@@ -1917,7 +1917,20 @@ pub async fn sync_now_from_host(
                 // absentees) — mirror the loop's refresh nudge so the UI
                 // reloads. The loop emits the same event on its own cycles;
                 // this covers the manual path on top of it.
-                host.emit("sync://changed", EventPayload::Count(summary.pulled as u32));
+                //
+                // The ids travel when there are any, so a client re-reads what
+                // moved instead of the whole vault (the mobile editor did the
+                // latter on every pull and stalled mid-typing).
+                //
+                // `dropped > 0` falls back to the count even when notes were
+                // pulled: a reconcile drop REMOVES a local note, and an id list
+                // can only name writes, so a delta reader would keep a stale row.
+                let payload = if summary.pulled_note_ids.is_empty() || summary.dropped > 0 {
+                    EventPayload::Count(summary.pulled as u32)
+                } else {
+                    EventPayload::Ids(summary.pulled_note_ids.clone())
+                };
+                host.emit("sync://changed", payload);
             }
             // A `Ran` that could not upload is NOT `Idle`: the cycle's own verdict travels
             // on the summary, and answering "Synced" here would hide the very state this
