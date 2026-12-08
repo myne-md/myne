@@ -1,4 +1,4 @@
-// Emphasis decoration (bold + italic + strikethrough) for the Phase 1 editor.
+// Emphasis decoration (bold + italic + strikethrough) for the desktop editor.
 //
 // PRD `editor-mvp-baseline` stories 6–8. The @lezer/markdown grammar names:
 //   - `StrongEmphasis` → bold (`**...**` or `__...__`)

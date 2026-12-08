@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 // to look at all three.
 //
 // **Why a test and not `ts-rs`.** Every one of these files opens with a
-// `TODO(Phase-1-end)` proposing `ts-rs` codegen plus a `git diff --exit-code`
+// `TODO(pre-release)` proposing `ts-rs` codegen plus a `git diff --exit-code`
 // drift check. That is a bigger change than the defect warrants, a proc-macro
 // dependency in the crypto-adjacent crates, a generated-artefact convention, and
 // a build step in a repo whose guards are deliberately zero-dependency Node. The
@@ -65,7 +65,7 @@ type Mirror = {
  * an enum (myne-md/myne#851).
  *
  * The defect it closes is the one this file already names twice. That file
- * carries the `TODO(Phase-1-end)` marker, so it declares itself a mirror, and
+ * carries the `TODO(pre-release)` marker, so it declares itself a mirror, and
  * before this roster existed it was the ONE such file with no row: it
  * type-checked, it shipped, and nothing compared it to the Rust struct, so a
  * field renamed in `member_names_blob.rs` would have arrived on the client as
@@ -471,7 +471,7 @@ const MIRROR_DIRS = ["client-core/src/types", "src/types", "mobile/src/types"];
  * filename pattern is what makes the denominator honest: `note-search-result.ts`
  * is a `src/types/` file that mirrors no enum and says so by not carrying it.
  */
-const MIRROR_MARKER = "TODO(Phase-1-end)";
+const MIRROR_MARKER = "TODO(pre-release)";
 
 /** Strip `//`-comments and `#[…]`/`#![…]` attributes from Rust source. */
 function stripRust(src: string): string {

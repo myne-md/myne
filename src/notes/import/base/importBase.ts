@@ -5,7 +5,7 @@
 // (`upsert_saved_view`, the same place hand-authored views live, #3/SYNC-6) — no
 // new magic byte, no KEK, no AAD, no dedicated blob: zero new crypto surface.
 // Because they're ordinary `vault.prefs` entries they're automatically in the
-// MYB1 backup + Phase-2 sync, and bounded by MYP1's 64 KiB pre-AEAD cap (which
+// MYB1 backup + sync, and bounded by MYP1's 64 KiB pre-AEAD cap (which
 // the prefs setter enforces — an oversize write rejects atomically, so a single
 // view never half-writes; per-view `atomic_write` means no torn blob).
 

@@ -64,7 +64,7 @@ use zeroize::Zeroizing;
 ///
 /// Shared across `vault_unlock`, `vault_recover_with_phrase`, and
 /// `vault_complete_recovery`. `recovery-flow.md` §3.3 ("single in-flight,
-/// run to completion") plus `decisions.md` 2026-05-02 (Phase 1 unlock UI
+/// run to completion") plus `decisions.md` 2026-05-02 (v1.0 unlock UI
 /// semantics, Task 11) generalize the posture: **at most one Argon2id
 /// auth op in flight client-wide**, defense-in-depth across plugins.
 /// Duplicate submits are rejected with the appropriate per-plugin guard
@@ -2141,13 +2141,13 @@ pub enum SlotKind {
 ///
 /// Both key fields are `Zeroizing<[u8; 32]>` so the bytes are wiped when
 /// the struct drops — whether via explicit `vault_lock`
-/// (`take()` + drop), process exit, or Phase 2+ auto-lock.
+/// (`take` + drop), process exit, or auto-lock.
 ///
 /// `items_key_id` is the UUIDv7 of the singleton v0.1 `itemsKey`
 /// (spec §3.3 / §9.3 offset 241); not secret-bearing and held bare.
 ///
 /// `unlocked_at` records the host's MONOTONIC millisecond reading at the moment
-/// of successful unlock, for diagnostics and for the Phase 2+ auto-lock idle
+/// of successful unlock, for diagnostics and for the auto-lock idle
 /// timer. Monotonic, not wall-clock, because its only use is measuring elapsed
 /// time: an idle timer driven by a wall clock unlocks itself when the clock
 /// steps backwards. Supplied by [`crate::host::HostCtx::monotonic_millis`]
@@ -2156,8 +2156,8 @@ pub enum SlotKind {
 /// time backend) — phase3-web-client task 12. The origin is unspecified; only
 /// differences are meaningful.
 ///
-/// Phase 2+ auto-lock will add a `last_activity` field updated by
-/// activity-tracking commands; not added here because there is no Phase 1
+/// A later auto-lock pass will add a `last_activity` field updated by
+/// activity-tracking commands; not added here because this struct has no
 /// writer for it.
 ///
 /// `vault_meta_bytes_hash` is `SHA-256(vault.meta bytes)` captured at
@@ -2171,7 +2171,7 @@ pub enum SlotKind {
 ///
 /// Production reads materialize when note CRUD ships (Lane A `A9`):
 /// note encrypt/decrypt borrows `root_key` + `items_key`; lock-on-idle
-/// (Phase 2+) borrows `unlocked_at`; `vault_change_password` borrows
+/// borrows `unlocked_at`; `vault_change_password` borrows
 /// `vault_meta_bytes_hash` for the CAS check.
 /// Whether the unlocked vault is held as its administrator or as an invited
 /// participant. Set at unlock (or, later, at member adopt); the roster UI and

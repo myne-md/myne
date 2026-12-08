@@ -1,4 +1,4 @@
-// Inline code decoration (`` `code` ``) for the Phase 1 editor.
+// Inline code decoration (`` `code` ``) for the desktop editor.
 //
 // PRD `editor-mvp-baseline` story 9. The @lezer/markdown grammar names the
 // inline code node `InlineCode` with `CodeMark` children for the backticks.

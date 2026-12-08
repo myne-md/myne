@@ -226,7 +226,7 @@ export function drawConfirmPositions(): readonly [number, number, number, number
 /**
  * Normalize a word for confirmation comparison: NFKD + trim + lowercase. Trailing
  * whitespace and case mismatches must not falsely block the user; the recovery flow
- * (Phase 1 DoD drill) applies the same normalization when accepting typed phrase input.
+ * (v1.0 DoD drill) applies the same normalization when accepting typed phrase input.
  *
  * The body moved to `@myne/client-core/phrase-challenge` in myne-md/myne#851, where the
  * mobile client's byte-identical copy of it lived too, and is re-exported here so every

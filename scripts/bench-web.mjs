@@ -6,7 +6,7 @@
 //
 // # What this replaces
 //
-// The Phase 0 spike (`private-companion/features/phase3-web-client/spike-phase0.md`)
+// the initial spike (`private-companion/features/phase3-web-client/spike-phase0.md`)
 // measured Argon2id and OPFS once, from a scratchpad harness that no longer
 // exists. Its own conclusion is that **the ratio is the transferable number** —
 // 1.13–1.65× wasm-over-native — because absolute milliseconds belong to the
@@ -70,7 +70,7 @@ if (process.argv.includes("--native")) {
     "== no native reference this run ==\n" +
       "   Pass --native to measure it on THIS machine and get the ratio. Without\n" +
       "   it the page reports milliseconds only, which do not transfer between\n" +
-      "   machines — the ratio is the number the Phase 0 report says to compare.\n",
+      "   machines — the ratio is the number the initial spike report says to compare.\n",
   );
 }
 

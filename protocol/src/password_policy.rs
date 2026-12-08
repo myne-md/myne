@@ -20,7 +20,7 @@
 //!
 //! The frontend's minimum-length constant duplicates this value via a
 //! TS hand-mirror; the canonical source is here. A CI drift-check is a
-//! Phase 1 end task.
+//! v1.0 end task.
 //!
 //! ## Counting characters, not bytes
 //!
@@ -37,7 +37,7 @@ use crate::error::ProtocolError;
 
 /// Minimum number of Unicode characters required in a master password.
 ///
-/// Phase 1 value: `12`. Frontend `PasswordForm` mirrors this constant
+/// v1.0 value: `12`. Frontend `PasswordForm` mirrors this constant
 /// via TS hand-mirror; both sides must move together if the floor is
 /// ever raised.
 ///

@@ -1,4 +1,4 @@
-// Note-template variable engine — Phase-1 desktop TypeScript implementation.
+// Note-template variable engine — v1.0 desktop TypeScript implementation.
 //
 // This is the desktop client's runtime engine for `{{token}}` substitution in
 // note templates (MYND-188). It is a **hand-mirror** of the canonical Rust

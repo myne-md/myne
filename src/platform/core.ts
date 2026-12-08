@@ -1,7 +1,7 @@
 // Platform seam — `@tauri-apps/api/core`.
 //
 // Every `invoke` in `src/` goes through this file. On desktop it is a
-// straight re-export of Tauri's IPC entry point; the Phase 3 web build
+// straight re-export of Tauri's IPC entry point; the web build
 // substitutes a module with the same shape that routes the same
 // `(cmd, args) => Promise` call into the wasm Worker instead of Tauri IPC
 // (`prd.md` "Never fork the UI"). The call shape is the contract: do not

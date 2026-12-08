@@ -98,7 +98,7 @@ fi
 # `wasm-bindgen-test-runner` picks its browser from whichever driver it is given.
 # Chrome is the default here because it is the one every CI image can install
 # (`chromium-driver` on Debian); Firefox works identically via GECKODRIVER, and
-# the Phase 0 spike already measured all three engines deriving byte-identical
+# the initial spike already measured all three engines deriving byte-identical
 # keys, so the choice is about availability rather than coverage.
 if [ -z "${CHROMEDRIVER:-}" ] && [ -z "${GECKODRIVER:-}" ] && [ -z "${SAFARIDRIVER:-}" ]; then
   if command -v chromedriver >/dev/null 2>&1; then

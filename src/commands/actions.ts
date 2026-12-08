@@ -646,7 +646,7 @@ const revealVaultFolderAction: CommandAction = {
   visibility: editorOnly,
   // Opens THIS vault's directory, `<app_data_dir>/vaults/<id>/` — the
   // multi-vault layout (`decisions.md` 2026-06-09 "Vault disk layout:
-  // vaults/<id>/ + eager boot migration"), NOT the retired Phase-1 single
+  // vaults/<id>/ + eager boot migration"), NOT the retired v1.0 single
   // `<app_data_dir>/vault` the previous version opened. The id comes from the
   // AUTHORITATIVE runtime slot (`activeVaultId()`), never from `listVaults()`'s
   // `last_unlock`-ordered registry cache, which names a different vault after a

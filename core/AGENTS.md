@@ -62,7 +62,7 @@ The trait is deliberately scoped to note-CRUD + unlock/lock. Hooks that fire onl
 | `secret_export` | the single narrow-seam `save_secret_text` write |
 | `share_import` | `MYF1` OS-share-sheet staging queue — mobile-only |
 | `snapshots` | list / preview / restore / prune over encrypted note history |
-| `sync` | the whole Phase 2 client engine: transport, SCRAM enroll, cycle, reconcile, conflict, device roster |
+| `sync` | the whole client sync engine: transport, SCRAM enroll, cycle, reconcile, conflict, device roster |
 | `themes` | `vault.themes` (`MYT1`/`MYT5`) custom-palette store, validated through `theme-validator` |
 | `vault_change_password` | `change_password` rotation |
 | `vault_creation` | begin / commit / cancel session flow — **and its own `init()`**, see below |
