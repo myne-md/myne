@@ -377,7 +377,7 @@ export function AttachmentsSheet({
   const childFolders = here?.children ?? tree;
   /** The rows this folder holds: its own files, not its subtree. */
   const visibleEntries = (entries ?? []).filter(
-    (e) => canonicalAttachmentFolder(e.folder ?? "") === openFolder,
+    (e) => canonicalAttachmentFolder(e.folder ?? "").toLowerCase() === openFolder.toLowerCase(),
   );
   /** Every node in tree order. A prompt opend from a card addresses its folder by
    *  PATH, so the commit looks it up here rather than holding the node in state. */
@@ -716,7 +716,7 @@ export function AttachmentsSheet({
                   <FolderChoice
                     key={f}
                     label={f.replace(/\/$/, "")}
-                    active={moveCurrentFolder === f}
+                    active={moveCurrentFolder !== null && moveCurrentFolder.toLowerCase() === f.toLowerCase()}
                     onClick={() => void moveInto(f)}
                     testId={`files.move-folder.${f}`}
                   />

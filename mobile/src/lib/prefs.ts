@@ -607,15 +607,18 @@ export interface PrefsView {
    * Display timezone override (myne#279, reached mobile in myne-md/myne#609):
    * an IANA zone identifier, or `null` ≡ this device's own zone.
    * **Display only.** It decides what the app treats as "today" and how a real
-   * instant is printed. `dialect/src/taskFields.ts` keeps note times zone-free
-   * wall-clock and this does not walk that back: a reminder written as 09:00
+   * instant is printed. `dialect/src/taskFields.ts` keeps TASK times zone-free
+   * wall-clock and this does not walk that back: a task reminder written as 09:00
    * reads 09:00 on every device, and shifting it by an offset would invent an instant nobody wrote.
+   * A timed event carries its own IANA `timezone` on the note, and converting
+   * that instant for display waits until the zone is threaded into the host row
+   * and the pane; this release draws the stored wall clock.
    * Be exact about the reach, because the looser claim was written here first:
-   * it never enters a `.myn` file, so a note never records where its author
-   * was. It DOES live in the encrypted `vault.prefs` blob, which is pushed and
-   * pulled like every other prefs field; device-local is a MERGE classification
-   * (`PrefClass::DeviceLocal`, sync-protocol.md 10.2), meaning the local value
-   * survives the merge, and 10.2.1 has a newly enrolled device adopt it as a starting default.
+   * the display zone never enters a `.myn` file. It DOES live in the encrypted
+   * `vault.prefs` blob, which is pushed and pulled like every other prefs field;
+   * device-local is a MERGE classification (`PrefClass::DeviceLocal`,
+   * sync-protocol.md 10.2), meaning the local value survives the merge, and
+   * 10.2.1 has a newly enrolled device adopt it as a starting default.
    * **Device-local**, deliberately unlike its two siblings above. The right zone
    * is a property of where a given device IS, so a phone that travels and a
    * computer that does not should not have to agree, and the merge is what

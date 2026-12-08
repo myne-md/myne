@@ -486,7 +486,7 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
       // The files filed IN this folder. Its subfolders are cards, so their
       // contents are one click away rather than mixed in: the count on a folder
       // card is what says a subtree holds more.
-      if (canonicalAttachmentFolder(e.folder) !== openFolder) return false;
+      if (canonicalAttachmentFolder(e.folder).toLowerCase() !== openFolder.toLowerCase()) return false;
       return true;
     });
     const sorted = [...filtered].sort((a, b) => {

@@ -117,6 +117,19 @@ describe("the attachments folder tree", () => {
     expect(screen.queryByTestId("files.breadcrumb")).toBeNull();
   });
 
+  it("shows a case-variant spelling inside the folder it belongs to", async () => {
+    catalogList.mockResolvedValue([
+      ...ROWS,
+      { id: id("d"), content_type: "application/pdf", created_at: 4, filename: "hafta-3.pdf", folder: "ders notları/", size: 40 },
+    ]);
+    renderSheet();
+
+    // The tree folds case, so `ders notları/` is the same folder as whichever
+    // spelling the card shows; its row must not vanish because they differ.
+    fireEvent.click(await screen.findByTestId(/files\.folder\.(ders|Ders) notları\//));
+    await waitFor(() => expect(screen.getByText("hafta-3.pdf")).toBeTruthy());
+  });
+
   it("creates a folder in the ATTACHMENT set, never in the note folders", async () => {
     catalogList.mockResolvedValue([]);
     renderSheet();
