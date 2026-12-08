@@ -291,7 +291,7 @@ impl AgentSessionState {
     /// and `agent_apply` takes the approved settings. Without this check a caller
     /// could name any of the twelve intent ids in its own start call and then write
     /// them, which made the offer whatever the caller said it was rather than a
-    /// bound. That is what the detached-window arm of `docs/threat-model.md` §7's
+    /// bound. That is what the detached-window arm of `threat-model.md` §7's
     /// first bound had been describing, and why the bullet needed correcting.
     ///
     /// **Compared by value, like the edit half, and the ORIGINAL index rides

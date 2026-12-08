@@ -1,6 +1,6 @@
 // Lazy heavy-renderer loading for the HTML projection emitter (MYND-255).
 //
-// SYNC-4 lazy-load discipline (docs/dependency-policy.md): every heavy
+// SYNC-4 lazy-load discipline (dependency-policy.md): every heavy
 // dependency stays a dynamic `import()` — KaTeX, mermaid, and DOMPurify reach
 // this module ONLY through the editor's existing lazy loaders
 // (`render-math.ts` / `render-mermaid.ts` / `sanitize.ts`), so their test

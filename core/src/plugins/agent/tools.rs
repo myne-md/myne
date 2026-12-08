@@ -10,7 +10,7 @@
 //! **The fifth is the calendar** (myne-md/myne#1037, grill Q15): a window read,
 //! bounded by the host so "the whole calendar in one call" is not expressible, and
 //! clamped by the same exclusion set as every other tool. Its argument is in
-//! `decisions/ai/` and its risk row in `docs/threat-model.md` §7.
+//! `decisions/ai/` and its risk row in `threat-model.md` §7.
 //!
 //! **The fourth was such a change, and this line was not updated with it.** The
 //! header said "three" for as long as `search_vault` had existed, which is the

@@ -2,7 +2,7 @@
 
 //! Canonical `PairedExtension` record + its `vault.prefs`-embedded array codec
 //! — the on-disk projection of the browser-clipper pairing-token registry
-//! (`ext-foundation-handoff` task 7, MYND-443). See `docs/spec/protocol.md`
+//! (`ext-foundation-handoff` task 7, MYND-443). See `protocol.md`
 //! § 9.5 and `decisions.md` 2026-06-20 "Browser-clipper pairing-token
 //! persistence: encrypted prefs-family blob".
 //!

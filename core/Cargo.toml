@@ -91,7 +91,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # reproducible build (no C/CMake toolchain → cross-compiles for iOS/Android).
 # NOTE: the TLS trust path + tls-exporter wiring are R3-gated, so a
 # primitive-level security review + live interop test are still owed before
-# production trust. Recorded in `docs/dependency-policy.md`. Apache-2.0/ISC/MIT.
+# production trust. Recorded in `dependency-policy.md`. Apache-2.0/ISC/MIT.
 base64 = "0.22"
 # `#[async_trait]` for the `VaultIo` filesystem seam (phase3-web-client task 17).
 # The seam MUST be `dyn`-compatible — core holds `&dyn VaultIo` exactly as it

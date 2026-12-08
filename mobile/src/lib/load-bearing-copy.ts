@@ -2,7 +2,7 @@
 // wording is a privacy property, not a style choice.
 //
 // These two literals are pinned by `design-notes.md` (2026-05-02
-// "LITERAL compound" entry) and `docs/spec/recovery-flow.md` §3.4 /
+// "LITERAL compound" entry) and `recovery-flow.md` §3.4 /
 // §7.3: the UI must never collapse them into a single distinguishing
 // leg ("wrong password" alone would leak whether the file is intact;
 // a per-word phrase error would leak which words were wrong). E2E

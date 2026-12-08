@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Automatic apply, and the three bounds `docs/threat-model.md` rests on
+// Automatic apply, and the three bounds `threat-model.md` rests on
 // (myne-md/myne#551).
 //
 // This mode is a change to a normative guarantee: SYNC-17 says the AI never

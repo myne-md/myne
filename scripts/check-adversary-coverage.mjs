@@ -35,11 +35,11 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DOCS_ABSENT, docsPath, docsPresent } from "./lib/docs-tree.mjs";
+import { DOCS_ABSENT, devNotesPath, docsPath, docsPresent } from "./lib/docs-tree.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const THREAT_MODEL = docsPath("threat-model.md");
-const PROJECTION = docsPath("dev", "adversary-coverage.md");
+const PROJECTION = devNotesPath("adversary-coverage.md");
 if (!existsSync(PROJECTION) && !process.argv.includes("--emit")) {
   console.log("adversary-coverage: skipped (private docs/dev/adversary-coverage.md is not present)");
   process.exit(0);

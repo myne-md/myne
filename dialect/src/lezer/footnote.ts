@@ -1,6 +1,6 @@
 // Footnote extension for the Myne markdown dialect.
 //
-// Spec: docs/spec/markdown-dialect.md §3.4 (the two footnote constructs) + §8
+// Spec: markdown-dialect.md §3.4 (the two footnote constructs) + §8
 // (informative parser config). GFM does NOT parse footnotes — the @lezer/markdown
 // `GFM` bundle is `[Table, TaskList, Strikethrough, Autolink]` and the package
 // exports no `Footnote` config — so there is no AST node to decorate without this

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! B2B device-to-person bindings: the `MYU5` vault singleton codec
-//! (`docs/spec/protocol.md` §9.30; the `member-devices` feature).
+//! (`protocol.md` §9.30; the `member-devices` feature).
 //!
 //! One blob per shared vault holding a versioned, optionally tombstoned map of
 //! `device_id -> { person_fingerprint, version, tombstone }`. The blob is sealed

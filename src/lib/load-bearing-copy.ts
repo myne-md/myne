@@ -3,7 +3,7 @@
 // never passed through `t()`; E2E pins them by full-string equality (SYNC-8).
 //
 // Non-distinguishing banners pinned by `design-notes.md` (2026-05-02
-// "LITERAL compound") and `docs/spec/recovery-flow.md` §3.4/§7.3: collapsing
+// "LITERAL compound") and `recovery-flow.md` §3.4/§7.3: collapsing
 // "wrong password" vs "corrupted file" would leak whether the file is intact.
 // Changing either string is a decisions.md event, not a copy edit.
 //

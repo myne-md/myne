@@ -28,7 +28,7 @@ housekeeping one.
 | `qa/` (the agent pre-walk lane: scope, runner, report, prompt) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
 | `qa/harness/` (Android and desktop screenshot and typing drivers vendored from `myne-md/mobile-agent-testers`) | **MIT** | [`qa/harness/LICENSE`](qa/harness/LICENSE) |
 | `packaging/` (Arch PKGBUILDs and the `.desktop` entry) | **AGPL-3.0-only** | [`LICENSE`](LICENSE) |
-| `docs/` (specifications, threat model, glossary, bundle-hash record) | **CC-BY-4.0** | [`docs/LICENSE`](docs/LICENSE) |
+| `docs/` (protocol specification, threat model) | **CC-BY-4.0** | [`docs/LICENSE`](docs/LICENSE) |
 | `README.md` and prose documentation outside `docs/` | **CC-BY-4.0** | [`LICENSE-CONTENT`](LICENSE-CONTENT) |
 | Visual and brand assets (icons, screenshots, theme previews, bundled imagery) | **All rights reserved** | [`LICENSE-ASSETS`](LICENSE-ASSETS) |
 | `public/fonts/` (the two bundled webfonts) | **SIL OFL-1.1** | [`public/fonts/LICENSE.txt`](public/fonts/LICENSE.txt) |

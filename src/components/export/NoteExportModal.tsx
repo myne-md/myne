@@ -50,7 +50,7 @@ interface NoteExportModalProps {
    * Same TB3 posture as Export — deliberate, user-initiated plaintext egress —
    * but a DIFFERENT surface, not a shortcut for the same one: the clipboard is
    * readable by any local app and the user does not choose where it lands.
-   * `docs/threat-model.md` §5's export exception already covers user-initiated
+   * `threat-model.md` §5's export exception already covers user-initiated
    * plaintext egress, so no spec change; it earns the mention because "copy" is
    * easy to read as cosmetic.
    *

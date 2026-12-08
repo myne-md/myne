@@ -168,7 +168,7 @@ import {
 } from "node:fs";
 import { join, relative, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { docsPath } from "./lib/docs-tree.mjs";
+import { devNotesPath, docsPath } from "./lib/docs-tree.mjs";
 
 /**
  * Repo-relative paths are resolved against THIS FILE's location, never against
@@ -1719,7 +1719,7 @@ function discover(pairs = TREE_PAIRS, curated = CURATED_TWINS) {
 }
 
 
-const PROJECTION = docsPath("dev", "twin-inventory.md");
+const PROJECTION = devNotesPath("twin-inventory.md");
 
 /**
  * Regenerate the prose projection from the roster.

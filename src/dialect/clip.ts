@@ -1,7 +1,7 @@
 // Clip serializer — re-emits handed-off best-effort markdown as canonical-D1
 // bytes (capture-extraction sub-feature, browser-extension epic).
 //
-// Spec: docs/spec/markdown-dialect.md §5 (canonical emit forms). Ledger:
+// Spec: markdown-dialect.md §5 (canonical emit forms). Ledger:
 // SYNC-7 (a clip is AUTHORED canonical-D1, NOT a C1-preserved import) +
 // SYNC-11 (canonicalization runs DESKTOP-side via a NEW @lezer/markdown-tree
 // → canonical-D1 serializer in the WebView dialect layer — this module).

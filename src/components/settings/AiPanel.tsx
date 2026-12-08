@@ -554,7 +554,7 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
   // `mutationFrom(seed, folders)` add-only: an exclusion stored before the panel
   // opened could not be removed through this surface AT ALL. Before the
   // add/remove verbs the whole-set write removed it, destructively but
-  // effectively, so this regressed the control `docs/threat-model.md` A17 rests
+  // effectively, so this regressed the control `threat-model.md` A17 rests
   // its remote-provider mitigation on.
   //
   // Re-seed once, when the read lands. `touchedRef` is what keeps a user who

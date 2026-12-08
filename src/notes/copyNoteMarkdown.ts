@@ -5,7 +5,7 @@
 // long way round.
 //
 // **Threat-model posture (TB3).** This is deliberate, user-initiated plaintext
-// egress, the same class `docs/threat-model.md` §5 records for the `.md` export,
+// egress, the same class `threat-model.md` §5 records for the `.md` export,
 // so it needs no new spec exception. It is worth naming as a distinct surface
 // rather than a shortcut for the existing one: unlike a file, the clipboard is
 // readable by any local app and the user does not choose where it lands. A

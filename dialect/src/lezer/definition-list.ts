@@ -1,7 +1,7 @@
 // Pandoc-style definition lists (`Term \n : Definition`) for the Myne markdown
 // dialect.
 //
-// Spec: docs/spec/markdown-dialect.md §3 (recognized block syntax) + §8
+// Spec: markdown-dialect.md §3 (recognized block syntax) + §8
 // (informative parser config). The GFM grammar does NOT parse definition lists,
 // so there is no AST node to decorate without this custom `MarkdownConfig`.
 // MYND-152; scope reversal recorded in decisions.md 2026-05-30.

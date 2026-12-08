@@ -21,7 +21,7 @@ import type { ScreenDef } from "../../gallery/types";
  * yours, and claims nothing about a removal a phone cannot perform.
  *
  * - **No live presence and no co-editing cursor.** Real-time collaboration is
- *   NOT shipped: `docs/vision.md` reversed the anti-feature on 2026-10-10 for a
+ *   NOT shipped: `vision.md` reversed the anti-feature on 2026-10-10 for a
  *   future release. A listing frame showing a peer's cursor would be depicting a
  *   flow a user cannot reach, which is Apple guideline 2.3.1 (misleading
  *   metadata). The `live-awareness relay` README says the codec landed and the

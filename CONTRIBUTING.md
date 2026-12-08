@@ -17,7 +17,7 @@ that outlives the diff.
 **Large, contested or unclear work gets a design pass first**: an issue, then a stress-test
 interview, then a PRD and a task list, then implementation. Work that touches cryptography, the
 on-disk format, sync, a capability ACL or the egress allowlist is never small, however short the
-diff, because [`docs/threat-model.md`](docs/threat-model.md) has to change in the same commit.
+diff, because [`threat-model.md`](docs/threat-model.md) has to change in the same commit.
 
 **A change to `protocol/` ships with its vectors** in
 [`myne-test-vectors`](https://github.com/myne-md/myne-test-vectors). That obligation is not advice:
