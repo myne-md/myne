@@ -421,7 +421,7 @@ export interface PrefsView {
    * from the note folders: filing a PDF under `Travel/` creates no note folder.
    * Absent in pre-feature vaults → the Rust decoder defaults it to `[]`.
    */
-  attachment_folders: string[];
+  deliberate_attachment_folders: string[];
   /**
    * Active workspace slot id (MYND-308) — the workspace slot the editor restores
    * on unlock. `null` ≡ unset → the host applies its default (first / last-used)
@@ -975,7 +975,7 @@ export async function registerDeliberateFolders(
 }
 
 /**
- * Persist the `attachment_folders` set: the ATTACHMENT folders that exist while
+ * Persist the `deliberate_attachment_folders` set: the ATTACHMENT folders that exist while
  * empty. The tree itself comes from each catalog entry's own `folder`, so this
  * set is what keeps a folder the user just created alive before anything is
  * filed in it, the role `deliberate_folders` plays for the note tree.

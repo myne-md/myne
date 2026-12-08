@@ -19,7 +19,7 @@ import { catalogList, attachmentSetFolders, type CatalogEntry } from "../../src/
 import { referencingNotes } from "../../src/notes/attachmentRefs";
 import { mutateAttachmentFolders } from "../../src/lib/prefs";
 
-const prefs = vi.hoisted(() => ({ attachment_folders: ["Invoices/"] as string[] }));
+const prefs = vi.hoisted(() => ({ deliberate_attachment_folders: ["Invoices/"] as string[] }));
 
 vi.mock("../../src/lib/prefs", () => ({
   mutateAttachmentFolders: vi.fn().mockResolvedValue(0),
@@ -67,7 +67,7 @@ function renderLibrary() {
 }
 
 beforeEach(() => {
-  prefs.attachment_folders = ["Invoices/"];
+  prefs.deliberate_attachment_folders = ["Invoices/"];
   mockedRefs.mockResolvedValue([]);
   mockedSetFolders.mockResolvedValue(undefined);
   mockedPrefsWrite.mockResolvedValue(0);

@@ -203,7 +203,7 @@ pub const CLASSIFICATION: &[(&str, PrefClass)] = &[
     // AI reads by folder, so the monotone union the two exclusion sets use would
     // be the wrong shape here.
     (
-        "attachment_folders",
+        "deliberate_attachment_folders",
         PrefClass::Shared(SharedDiscipline::SetUnion {
             folded: true,
             removals_propagate: true,
@@ -547,7 +547,7 @@ mod tests {
             ai_provider_model: _,
             archive_disabled: _,
             archived_folders: _,
-            attachment_folders: _,
+            deliberate_attachment_folders: _,
             attachment_compression_enabled: _,
             attachment_ocr_enabled: _,
             auto_lock_seconds: _,
@@ -641,7 +641,7 @@ mod tests {
             "archive_disabled",
             "archived_folders",
             "attachment_compression_enabled",
-            "attachment_folders",
+            "deliberate_attachment_folders",
             "attachment_ocr_enabled",
             "auto_lock_seconds",
             "auto_tag_enabled",

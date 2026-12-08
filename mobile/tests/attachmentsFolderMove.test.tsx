@@ -45,7 +45,7 @@ vi.mock("../src/lib/attachmentRef", () => ({
 }));
 vi.mock("../src/lib/app-window", () => ({ HAS_TAURI: true }));
 vi.mock("../src/lib/use-prefs", () => ({
-  usePrefs: () => ({ prefs: { attachment_folders: ["Invoices/"], transcription_enabled: false } }),
+  usePrefs: () => ({ prefs: { deliberate_attachment_folders: ["Invoices/"], transcription_enabled: false } }),
 }));
 vi.mock("../src/lib/prefs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/prefs")>()),

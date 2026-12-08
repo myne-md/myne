@@ -701,16 +701,16 @@ pub struct PrefsView {
     /// separate on purpose: filing a PDF under `Travel/` must not create a note
     /// folder, and a note folder must never appear in the attachments picker.
     ///
-    /// Canonical key `attachment_folders` — sorts after
-    /// `attachment_compression_enabled` (`attachment_c` < `attachment_f`), before
-    /// `attachment_ocr_enabled` (`attachment_f` < `attachment_o`). Same canonical
+    /// Canonical key `deliberate_attachment_folders` — sorts after
+    /// `date_format` (`dat` < `del`), before `deliberate_folders`
+    /// (`deliberate_a` < `deliberate_f`). Same canonical
     /// encoding as `deliberate_folders` (NFC-normalized, trailing-slash display
     /// form, lexicographically sorted, exact-deduped) and **omitted entirely when
     /// empty**, so a vault that never made one is byte-identical to a v0.1.0
     /// `vault.prefs`. **Non-load-bearing** — a tampered value can at worst show an
     /// empty folder nothing is filed in; no protective-envelope clamp.
     #[serde(default)]
-    pub attachment_folders: Vec<alloc::string::String>,
+    pub deliberate_attachment_folders: Vec<alloc::string::String>,
 
     /// Whether an imported image attachment is downscaled + re-encoded at
     /// ingest time (ingest-image-compression). Canonical key
@@ -1636,7 +1636,7 @@ impl Default for PrefsView {
             ai_provider_model: None,
             archive_disabled: None,
             archived_folders: Vec::new(),
-            attachment_folders: Vec::new(),
+            deliberate_attachment_folders: Vec::new(),
             editor_layout: None,
             editor_line_numbers: None,
             editor_content_width: None,
@@ -1748,8 +1748,8 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
     }
 
     // attachment_compression_enabled (canonical key 'attachment_compression_enabled' — after
-    // archived_folders ['archived_' < 'attachment_c'], before attachment_folders
-    // ['attachment_c' < 'attachment_f']). Ingest-time image compression opt-out
+    // archived_folders ['archived_' < 'attachment_c'], before attachment_ocr_enabled
+    // ['attachment_c' < 'attachment_o']). Ingest-time image compression opt-out
     // (ingest-image-compression). Emitted ONLY when FALSE — same inverse-of-`ai_enabled` rule as
     // attachment_ocr_enabled, because this one also defaults to TRUE. A vault that never touched
     // the toggle is therefore byte-identical to a pre-feature vault.prefs, which preserves the
@@ -1758,26 +1758,8 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.extend_from_slice(b"\"attachment_compression_enabled\":false,");
     }
 
-    // attachment_folders (canonical key 'attachment_folders' — after
-    // attachment_compression_enabled ['attachment_c' < 'attachment_f'], before attachment_ocr_enabled
-    // ['attachment_f' < 'attachment_o']). The deliberately-created EMPTY attachment
-    // folders; the tree itself is derived from each entry's own `folder:` value.
-    // SAME canonical set encoding as deliberate_folders and OMITTED entirely when
-    // empty, so a vault with none is byte-identical to a pre-feature vault.prefs.
-    let attachment_folder_list = canonical_folder_list(&prefs.attachment_folders);
-    if !attachment_folder_list.is_empty() {
-        out.extend_from_slice(b"\"attachment_folders\":[");
-        for (i, f) in attachment_folder_list.iter().enumerate() {
-            if i > 0 {
-                out.push(b',');
-            }
-            push_json_string(&mut out, f);
-        }
-        out.extend_from_slice(b"],");
-    }
-
     // attachment_ocr_enabled (canonical key 'attachment_ocr_enabled' — after
-    // attachment_folders ['attachment_f' < 'attachment_o'], before auto_lock_seconds
+    // attachment_compression_enabled ['attachment_c' < 'attachment_o'], before auto_lock_seconds
     // ['att' < 'aut']). Image-OCR opt-out (MYND-441). Emitted ONLY when FALSE — the inverse of the
     // `ai_enabled` rule, because this one defaults to TRUE. A vault that never touched the toggle
     // is therefore byte-identical to a pre-feature vault.prefs, which preserves the existing KAT
@@ -1897,6 +1879,24 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.extend_from_slice(b"\"date_format\":");
         push_json_string(&mut out, &v.nfc().collect::<String>());
         out.push(b',');
+    }
+
+    // deliberate_attachment_folders (canonical key 'deliberate_attachment_folders' — after
+    // date_format ['dat' < 'del'], before deliberate_folders ['deliberate_a' < 'deliberate_f']).
+    // The deliberately-created EMPTY attachment folders; the tree itself is derived from each
+    // entry's own `folder:` value.
+    // SAME canonical set encoding as deliberate_folders and OMITTED entirely when
+    // empty, so a vault with none is byte-identical to a pre-feature vault.prefs.
+    let attachment_folder_list = canonical_folder_list(&prefs.deliberate_attachment_folders);
+    if !attachment_folder_list.is_empty() {
+        out.extend_from_slice(b"\"deliberate_attachment_folders\":[");
+        for (i, f) in attachment_folder_list.iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            push_json_string(&mut out, f);
+        }
+        out.extend_from_slice(b"],");
     }
 
     let folders = canonical_folder_list(&prefs.deliberate_folders);
@@ -2533,7 +2533,7 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
 
     // ---- attachment_compression_enabled (optional, after archived_folders) ----
     // Canonical key order archived_folders < attachment_compression_enabled <
-    // attachment_folders, so when present this bool is a literal PREFIX of
+    // attachment_ocr_enabled, so when present this bool is a literal PREFIX of
     // the post-archived_folders bytes (strip_prefix, not find_subslice — a
     // folder name containing an `"attachment_compression_enabled":`-looking
     // substring cannot fool it). The encoder emits it only as `false`; `true`
@@ -2554,29 +2554,10 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
             None => (true, post_archived_folders),
         };
 
-    // ---- attachment_folders (optional, after attachment_compression_enabled) ----
-    // Canonical key order attachment_compression_enabled < attachment_folders <
-    // attachment_ocr_enabled, so when present this string array is a
-    // literal PREFIX of the post-attachment_compression_enabled bytes. Same
-    // canonical set encoding as deliberate_folders; absent → empty.
-    let attachment_folders_marker = b"\"attachment_folders\":";
-    let (attachment_folders, post_attachment_folders) =
-        match post_attachment_compression.strip_prefix(attachment_folders_marker) {
-            Some(after) => {
-                let (list, consumed) =
-                    parse_json_string_array(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                let rest = after[consumed..]
-                    .strip_prefix(b",")
-                    .ok_or(PrefsBlobError::PlaintextParseFailed)?;
-                (list, rest)
-            }
-            None => (Vec::new(), post_attachment_compression),
-        };
-
-    // ---- attachment_ocr_enabled (optional, after attachment_folders) ----
-    // Canonical key order attachment_folders < attachment_ocr_enabled <
+    // ---- attachment_ocr_enabled (optional, after attachment_compression_enabled) ----
+    // Canonical key order attachment_compression_enabled < attachment_ocr_enabled <
     // auto_lock_seconds, so when present this bool is a literal PREFIX of the
-    // post-attachment_folders bytes (strip_prefix, not
+    // post-attachment_compression_enabled bytes (strip_prefix, not
     // find_subslice — a folder name containing an
     // `"attachment_ocr_enabled":`-looking substring cannot fool it). The
     // encoder emits it only as `false`; `true` is tolerated for robustness.
@@ -2584,7 +2565,7 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     // blob decode with the feature on. MUST be followed by `,`.
     let attachment_ocr_marker = b"\"attachment_ocr_enabled\":";
     let (attachment_ocr_enabled, post_attachment_ocr) =
-        match post_attachment_folders.strip_prefix(attachment_ocr_marker) {
+        match post_attachment_compression.strip_prefix(attachment_ocr_marker) {
             Some(after) => {
                 let (val, after_val) =
                     parse_json_bool(after).ok_or(PrefsBlobError::PlaintextParseFailed)?;
@@ -2593,7 +2574,7 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
                     .ok_or(PrefsBlobError::PlaintextParseFailed)?;
                 (val, rest)
             }
-            None => (true, post_attachment_folders),
+            None => (true, post_attachment_compression),
         };
 
     // ---- auto_lock_seconds (optional, after archived_folders) ----
@@ -2690,6 +2671,11 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     // deliberate_folders (`da` < `de`) — same monotonic cursor, so canonical key
     // order holds. Optional → None when the key is absent.
     let date_format = parse_optional_string_field(rest, &mut cursor, b"\"date_format\":")?;
+    // deliberate_attachment_folders (canonical key 'del' — after date_format 'dat',
+    // before deliberate_folders 'deliberate_f'). The deliberately created EMPTY
+    // attachment folders, a namespace separate from the note folders; absent → empty.
+    let deliberate_attachment_folders =
+        parse_optional_array_field(rest, &mut cursor, b"\"deliberate_attachment_folders\":")?;
     let deliberate_folders =
         parse_optional_array_field(rest, &mut cursor, b"\"deliberate_folders\":")?;
     // developer_mode (canonical key 'd' — after deliberate_folders
@@ -2925,7 +2911,7 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
         ai_provider_consent,
         ai_provider_key,
         ai_provider_model,
-        attachment_folders,
+        deliberate_attachment_folders,
         attachment_compression_enabled,
         attachment_ocr_enabled,
         screen_capture_protection,
