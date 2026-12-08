@@ -1344,7 +1344,7 @@
     "dialect/src/diff.ts": 73,
     "dialect/src/embedLayout.ts": 233,
     "dialect/src/emoji-shortcodes.ts": 21,
-    "dialect/src/event.ts": 249,
+    "dialect/src/event.ts": 251,
     "dialect/src/exampleVault.ts": 40,
     "dialect/src/folderPath.ts": 82,
     "dialect/src/frontmatterSequence.ts": 192,
