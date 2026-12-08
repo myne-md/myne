@@ -10849,12 +10849,18 @@ fn emit_deliberate_attachment_folders_prefs_vectors() {
     let blob = encode_prefs_blob_raw(&prefs_key_a, &account_hash_a, &prefs, &nonce)
         .expect("encode attachment-folders prefs");
     let expected_view = PrefsView {
-        deliberate_attachment_folders: alloc::vec![String::from("Travel/"), String::from("travel/2024/")],
+        deliberate_attachment_folders: alloc::vec![
+            String::from("Travel/"),
+            String::from("travel/2024/")
+        ],
         ..prefs.clone()
     };
     let decoded =
         decode_prefs_blob(&prefs_key_a, &account_hash_a, &blob).expect("decode attachment-folders");
-    assert_eq!(decoded, expected_view, "round trip must return the canonical set");
+    assert_eq!(
+        decoded, expected_view,
+        "round trip must return the canonical set"
+    );
 
     let mut dump = alloc::string::String::new();
     dump.push_str("[\n");
@@ -10916,7 +10922,10 @@ fn emit_deliberate_attachment_folders_prefs_vectors() {
     );
     dump.push_str("  }\n");
     dump.push_str("]\n");
-    std::fs::write("/tmp/myne_deliberate_attachment_folders_vectors.json", dump.as_bytes())
-        .expect("write attachment-folders vector dump");
+    std::fs::write(
+        "/tmp/myne_deliberate_attachment_folders_vectors.json",
+        dump.as_bytes(),
+    )
+    .expect("write attachment-folders vector dump");
     std::println!("{dump}");
 }

@@ -795,7 +795,10 @@ pub fn merge_prefs(local: &PrefsView, remote: &PrefsView) -> PrefsView {
         // Attachment folders: the appointment of an empty attachments folder, the
         // same organisational discipline as archived_folders one line up, and NOT
         // the monotone union the two egress sets use (see the classification row).
-        deliberate_attachment_folders: set_union!("deliberate_attachment_folders", deliberate_attachment_folders),
+        deliberate_attachment_folders: set_union!(
+            "deliberate_attachment_folders",
+            deliberate_attachment_folders
+        ),
         // myne-cli epic (MYND-490): a folder-path set, same discipline as
         // ai_excluded_folders/archived_folders/deliberate_folders — an exclusion
         // added on one device must never be lost in a merge with a device that
