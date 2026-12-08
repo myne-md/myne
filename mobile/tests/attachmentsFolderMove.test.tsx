@@ -124,10 +124,12 @@ describe("the attachments folder tree", () => {
     ]);
     renderSheet();
 
-    // The tree folds case, so `ders notları/` is the same folder as whichever
-    // spelling the card shows; its row must not vanish because they differ.
+    // The tree folds case, so `ders notları/` and `Ders Notları/` are one folder
+    // and the card may show either spelling; the row filed under the OTHER
+    // spelling must still be visible (a case-sensitive filter hides hafta-1.pdf).
     fireEvent.click(await screen.findByTestId(/files\.folder\.(ders|Ders) notları\//));
-    await waitFor(() => expect(screen.getByText("hafta-3.pdf")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("hafta-1.pdf")).toBeTruthy());
+    expect(screen.getByText("hafta-3.pdf")).toBeTruthy();
   });
 
   it("creates a folder in the ATTACHMENT set, never in the note folders", async () => {
