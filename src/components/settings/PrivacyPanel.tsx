@@ -141,7 +141,7 @@ function AutoLockRow({ seconds, onChange }: AutoLockRowProps) {
 // "erases" and letting the reader supply their own idea of how far it reaches
 // is the failure this row exists to prevent, and a bound the reader has to
 // click for is a bound most readers never see. They are bounded by
-// `docs/threat-model.md` §7 and by `design-notes/security/0491-…`, and they
+// `threat-model.md` §7 and by `design-notes/security/0491-…`, and they
 // say the same two things the user guide says at greater length.
 //
 // # Omitted, not greyed, where there are no vault names to hide

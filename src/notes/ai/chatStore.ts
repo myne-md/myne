@@ -459,7 +459,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const turn = state.turns[i]!;
       // **The FIRST decision wins, and this arm is where that is enforced**
       // (myne-md/myne#894, from review). The field lands on a turn that has
-      // already settled, which `docs/spec/protocol.md` §9.24.2 permits only
+      // already settled, which `protocol.md` §9.24.2 permits only
       // because it is MONOTONE, and the sync merge's decided-wins rule is
       // commutative only while at most one side of a turn is decided
       // (`conflict::merge_turn_content`). Both were false while this overwrote

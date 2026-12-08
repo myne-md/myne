@@ -658,7 +658,7 @@ function App() {
   // the invalid-state guard): those are Editor-internal, so a check can start
   // while one is on screen, where the banner's own mount could not. Destination,
   // payload, cadence and the device-local toggle are unchanged, and
-  // `docs/threat-model.md` §7 records the ordinary case ("ten seconds after the
+  // `threat-model.md` §7 records the ordinary case ("ten seconds after the
   // editor mounts"), which is what the stage gate is keyed to.
   // The stage as of this render, for the one callback that has to read it
   // synchronously: `onUpdateLocked` computes the transition itself so it can

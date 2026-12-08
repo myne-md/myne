@@ -6,7 +6,7 @@
 //! vault. State (e.g. in-flight vault-creation sessions) lives in callers,
 //! not here — the crate is composed of pure functions and value types.
 //!
-//! The protocol specification lives at `docs/spec/protocol.md` (in the main
+//! The protocol specification lives at `protocol.md` (in the main
 //! `myne` repository). Each `pub` function carries a doc comment naming its
 //! protocol section so reviewers can walk spec → code by following imports.
 //!
@@ -30,7 +30,7 @@
 extern crate alloc;
 
 /// Per-note plaintext upper bound, inclusive (`16 MiB`). The per-note
-/// `.myn` blob's `ciphertext_len` field (`docs/spec/protocol.md` § 9.2,
+/// `.myn` blob's `ciphertext_len` field (`protocol.md` § 9.2,
 /// 4-byte big-endian at offset 72+N) is capped at
 /// `MAX_PLAINTEXT_LEN + 32` — the trailing `+ 32` is the CTX commitment
 /// tag that follows the ciphertext.
@@ -46,7 +46,7 @@ extern crate alloc;
 /// is post-allocation by construction).
 ///
 /// Pinned by `decisions.md` 2026-05-06 entry; spec amendment in
-/// `docs/spec/protocol.md` § 9.2 (SHOULD-tone). Larger payloads belong
+/// `protocol.md` § 9.2 (SHOULD-tone). Larger payloads belong
 /// to the post-v1.0 attachment subsystem (spec § 11).
 pub const MAX_PLAINTEXT_LEN: usize = 16 * 1024 * 1024;
 
@@ -111,7 +111,7 @@ pub mod vault_meta_ntv7;
 pub mod vault_meta_ntv8;
 pub mod vault_meta_v0_2;
 /// The `.myneview` view manifest: one `SavedView` read STRICTLY, for the import
-/// path only (`view-manifests`; `docs/spec/protocol.md` §9.5.2).
+/// path only (`view-manifests`; `protocol.md` §9.5.2).
 pub mod view_manifest;
 pub mod workspace_blob;
 

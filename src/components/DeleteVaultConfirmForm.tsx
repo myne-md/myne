@@ -19,7 +19,7 @@
 // `appDataDir()` call. AccountPanel (consumer) drives state.
 //
 // **No "Re-display recovery phrase" affordance anywhere** — Story 17 +
-// `docs/spec/recovery-flow.md` §2.4 explicit prohibition.
+// `recovery-flow.md` §2.4 explicit prohibition.
 
 // A third render axis, orthogonal to the two above (phase3-web-client task 72):
 // **what the command means on this client.** Where `localOnlyVault` is absent —

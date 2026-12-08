@@ -919,7 +919,7 @@ pub struct SearchIndexState {
     persisted_revision: std::sync::atomic::AtomicU64,
     /// Notes whose indexed INPUTS changed since the last persist, so a flush can
     /// write one delta record for them instead of the whole index
-    /// (myne-md/myne#87, `docs/spec/protocol.md` §9.6.10).
+    /// (myne-md/myne#87, `protocol.md` §9.6.10).
     ///
     /// It holds title and body text, so it is plaintext-derived RAM of the same
     /// class as the index and [`Self::clear`] wipes it on the same path. It is

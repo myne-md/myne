@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The `vault.search.delta` lifecycle over a memory store (myne-md/myne#87).
 //!
-//! Every case here is one row of `docs/spec/protocol.md` §9.6.8's crash table or
+//! Every case here is one row of `protocol.md` §9.6.8's crash table or
 //! one bound of §9.6.9, driven through the same `run_flush` / `replay_log` the
 //! hosts run. The store is [`MemoryVaultIo`], so a "crash" is a file written in a
 //! particular shape, and the assertion is always the same question: does hydrate

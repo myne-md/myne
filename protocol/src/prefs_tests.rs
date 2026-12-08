@@ -7225,7 +7225,7 @@ fn emit_opencode_provider_prefs_vectors() {
 /// Generator for the `device_names` vector pair (appended to the companion
 /// repo's `vault-prefs` family; per-feature generator, keeps the originals
 /// byte-stable) — pins the MYND-459 / SYNC-41 `device_names` additive field
-/// (`docs/spec/protocol.md` §9.5). Golden AEAD bytes cannot be hand-authored,
+/// (`protocol.md` §9.5). Golden AEAD bytes cannot be hand-authored,
 /// so this `#[ignore]` emitter is the mechanism even though the companion
 /// vectors are the deliverable — it emits, it is not a runtime test.
 ///
@@ -8791,7 +8791,7 @@ fn emit_field_clocks_prefs_vectors() {
 /// named `agent_history_budget` it would have landed inside the
 /// prefix-matched run that ends at `auto_lock_seconds`, where an
 /// unrecognised key blinds every field behind it in a client that predates
-/// it (`docs/spec/protocol.md` §9.5.2, schema-evolution paragraph). A port
+/// it (`protocol.md` §9.5.2, schema-evolution paragraph). A port
 /// that emits the right value in the wrong slot produces a blob this crate
 /// cannot decode, and until these cases existed no vector said so: the
 /// companion repo carried a schema property with the claim written in prose
@@ -10415,7 +10415,7 @@ fn emit_periodic_notes_prefs_vectors() {
 /// spliced by hand into the companion repo's existing `cases` array.
 ///
 /// **Two halves, and the ABSENT half is the load-bearing one.**
-/// `docs/spec/protocol.md` §9.5.2 says the map is omitted when empty, so a
+/// `protocol.md` §9.5.2 says the map is omitted when empty, so a
 /// vault that has approved nothing encodes byte-identically to a
 /// pre-feature blob, and a freshly enrolled device's approval state cannot
 /// be manufactured by re-writing the prefs. A suite that pinned only the

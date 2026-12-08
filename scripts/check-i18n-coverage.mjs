@@ -85,12 +85,12 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DOCS_ABSENT, docsPath, docsPresent } from "./lib/docs-tree.mjs";
+import { DOCS_ABSENT, devNotesPath, docsPath, docsPresent } from "./lib/docs-tree.mjs";
 
 export const CONFIG_PATH = "src/i18n/config.ts";
 export const EXTRACTOR_PATH = "i18next.config.js";
 export const LOCALES_DIR = "locales";
-export const RECORD_PATH = docsPath("dev", "i18n-coverage.md");
+export const RECORD_PATH = devNotesPath("i18n-coverage.md");
 const IS_CLI = Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (!existsSync(RECORD_PATH) && !process.argv.includes("--emit") && IS_CLI) {
   console.log("i18n coverage: skipped (private docs/dev/i18n-coverage.md is not present)");

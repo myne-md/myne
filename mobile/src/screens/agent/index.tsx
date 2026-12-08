@@ -18,7 +18,7 @@ import type { ScreenDef } from "../../gallery/types";
  *    which a frame can claim that nothing left the device.
  * 3. **Mobile runs no model on device.** `mobile/src-tauri/src/plugins/agent/state.rs`
  *    holds `NoLocalEngine` and says so: on a phone every AI request goes to a
- *    user-named remote provider, by decision. `docs/threat-model.md` states the
+ *    user-named remote provider, by decision. `threat-model.md` states the
  *    invariant this section holds: no note content, prompt or model output
  *    leaves the device unless the user has named a provider, and when one is
  *    named the notes a run is pointed at DO leave the device for that provider.

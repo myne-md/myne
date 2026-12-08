@@ -21,7 +21,7 @@
 //
 // ── What is NOT here ────────────────────────────────────────────────────────
 // Nothing writes to the transcript. The `title_derived_from` snapshot (§9.24.2
-// of `docs/spec/protocol.md`) is the derivation INPUT and is produced by
+// of `protocol.md`) is the derivation INPUT and is produced by
 // `serializeTranscript` from the first turn; a generated title renames the
 // catalog row and leaves that snapshot byte-identical, which is what keeps a
 // later manual rename detectable as a divergence from the input.

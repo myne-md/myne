@@ -141,7 +141,7 @@ aiDescribe("aux1 AI settings surface + right-sidebar AI Chat tab (ai-ux-surface)
 });
 
 describeE2E("aux2 the excluded-folders picker writes the list the AI honors", () => {
-  // myne-md/myne#848. The list is the control `docs/threat-model.md` A17 rests its
+  // myne-md/myne#848. The list is the control `threat-model.md` A17 rests its
   // remote-provider mitigation on, and it gained a picker: the box stays the
   // authority (a pasted list still works, and an egress control must not require
   // a picker), while the common case stops being a hand-typed path that does not

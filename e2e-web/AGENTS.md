@@ -71,7 +71,7 @@ of tauri-driver. Playwright was evaluated and rejected: its whole case was a
 WebKit seat for Safari-specific storage behaviour, and **Playwright's WebKit is a
 build of WebKit, not Safari** — the seat would imply coverage it does not
 provide. Full reasoning in `decisions.md` 2026-07-27 and the ledger entry in
-`docs/dependency-policy.md`.
+`dependency-policy.md`.
 
 `support/harness.ts`'s `SUPPORTED_BROWSERS` is the source of truth for what this
 lane can drive: `chrome`, `firefox`, `safari`. What CI *seats* is narrower.

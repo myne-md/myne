@@ -466,7 +466,7 @@ fn three_records_replay_to_the_compaction_that_would_have_followed_them() {
 /// effect of `cargo test`. Run with:
 /// `cargo test -p protocol --lib emit_vault_search_delta_vectors_for_paste -- --ignored`
 ///
-/// 15 cases pin `docs/spec/protocol.md` §9.6.6 to §9.6.8:
+/// 15 cases pin `protocol.md` §9.6.6 to §9.6.8:
 /// - 2 `encrypt` — a one-record log and a three-record log. Each pins the
 ///   30-byte header (magic / protocol_version / delta_format_version / epoch /
 ///   base_tag) and the record framing, byte for byte. `base_tag` is DERIVED from

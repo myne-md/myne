@@ -352,7 +352,7 @@ pub enum SettingRefusal {
     /// exist.
     UnknownIntent,
     /// The field is one of the two egress-control sets, so writing it would let
-    /// the agent move the bound it runs under. `docs/threat-model.md` A17 rests
+    /// the agent move the bound it runs under. `threat-model.md` A17 rests
     /// its remote-provider mitigation on `ai_excluded_folders`.
     EgressControl,
     /// The field describes this device rather than the vault.

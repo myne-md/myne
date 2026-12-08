@@ -7,7 +7,7 @@
 //! with the vault instead of with the change. This crate half adds the second
 //! file the spec puts beside it: an append-only log that takes one sealed record
 //! per flush for the notes that changed, and keeps `MYS1` byte for byte as the
-//! base those records extend (`docs/spec/protocol.md` §9.6.6 to §9.6.11).
+//! base those records extend (`protocol.md` §9.6.6 to §9.6.11).
 //!
 //! # What this module does, and what it deliberately does not
 //!

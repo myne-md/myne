@@ -68,7 +68,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// Relative name of the append-only delta log beside `vault.search`
-/// (`docs/spec/protocol.md` §9.6.6, myne-md/myne#87).
+/// (`protocol.md` §9.6.6, myne-md/myne#87).
 pub const SEARCH_DELTA_FILE: &str = "vault.search.delta";
 
 /// One note rebuilt by hydrate, in the shape the first flush needs it: the id,

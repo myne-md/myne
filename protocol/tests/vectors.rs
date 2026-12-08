@@ -6079,7 +6079,7 @@ fn search_delta_error_name(e: &protocol::SearchDeltaError) -> &'static str {
 }
 
 /// `vault-search-delta` — the `MYS2` append-only delta log for the search index
-/// (`docs/spec/protocol.md` §9.6.6 to §9.6.9, myne-md/myne#87).
+/// (`protocol.md` §9.6.6 to §9.6.9, myne-md/myne#87).
 ///
 /// The category is the one place the crash table is executable from outside the
 /// implementation: `replay` cases pin the surviving record set and the byte

@@ -31,7 +31,7 @@
 //
 // What deliberately does NOT change: the disclosure copy stays in the row it
 // belongs to (`CliAccessSettings`), always visible and never behind a
-// disclosure toggle. `docs/threat-model.md` §7 bounds it, and a bound the
+// disclosure toggle. `threat-model.md` §7 bounds it, and a bound the
 // reader has to click for is a bound most readers never see.
 //
 // # Why `CliAccessSettings` survives as a separate file

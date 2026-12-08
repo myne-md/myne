@@ -675,7 +675,7 @@ export interface PrefsView {
    * decision, so this value never travels in a merge. Rationale:
    * `design-notes.md` "CLI terminal access is a default-off, unlock-gated
    * local socket with a folder exclusion list (MYND-490)" and
-   * `docs/threat-model.md` §7.
+   * `threat-model.md` §7.
    */
   cli_enabled: boolean;
   /**

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Account number scheme — see `docs/spec/account-number.md`.
+//! Account number scheme — see `account-number.md`.
 //!
 //! 20-character self-generated identifier: 19 Crockford-base32 entropy
 //! characters (95 bits of CSPRNG output) plus 1 Damm-32 check character.
 //! The display form is `MY-XXXX-XXXX-XXXX-XXXX-X`. The hash field is
 //! `SHA-256(canonical_ascii)[:16]` and feeds into both Argon2id salts
-//! (`docs/spec/protocol.md` § 3.1) so vault keys cannot be precomputed
+//! (`protocol.md` § 3.1) so vault keys cannot be precomputed
 //! across accounts.
 //!
 //! Two entry points fill those 95 bits, and they share the encoder below
@@ -162,7 +162,7 @@ pub fn damm32_table() -> &'static [[u8; 32]; 32] {
     &DAMM32_TABLE
 }
 
-/// Self-generated user identifier per `docs/spec/account-number.md`.
+/// Self-generated user identifier per `account-number.md`.
 ///
 /// Holds the canonical 20-byte Crockford form (entropy + Damm-32 check),
 /// the display form with `MY-` prefix and dash separators, and the

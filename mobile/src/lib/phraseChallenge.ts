@@ -1,6 +1,6 @@
 // The recovery-phrase type-back challenge, shared by the two mobile flows that
 // put a 24-word phrase on screen: vault creation (`CreateVaultFlow`) and identity
-// creation (`IdentityFlow`). `docs/spec/protocol.md` section 7.1.3's "demonstrate
+// creation (`IdentityFlow`). `protocol.md` section 7.1.3's "demonstrate
 // the phrase, not memorize" is a property of the secret, not of which ceremony
 // produced it, so the identity phrase gets the same challenge the vault phrase
 // does (myne-md/myne#855; `design-notes/ui/0665` supersedes that clause of 0615

@@ -122,7 +122,7 @@ describe("refsInText", () => {
 describe("classOf", () => {
   it("routes the append-only log to its own class", () => {
     expect(classOf("agent-tooling/design-notes/ui/0331-x.md")).toBe("append-only-record");
-    expect(classOf("docs/glossary.md")).toBe("living-document");
+    expect(classOf("glossary.md")).toBe("living-document");
     expect(classOf("src/screens/Editor.tsx")).toBe("living-document");
   });
 });
