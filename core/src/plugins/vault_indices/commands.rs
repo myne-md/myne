@@ -26,6 +26,7 @@ use super::state::{
 use crate::host::HostCtx;
 use crate::plugins::vault_unlock::state::{SlotKind, VaultRuntimeState};
 use protocol::{parse_vault_meta_any, SubkeyRole, VAULT_INDICES_BLOB_ACCOUNT_HASH_LEN};
+use serde::Deserialize;
 use std::path::Path;
 // Tauri types serve only the cfg-gated IPC wrappers (task 79, Option B).
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
@@ -200,6 +201,96 @@ pub async fn vault_indices_apply(
         indices.inner(),
     )
     .await
+}
+
+/// One item of [`vault_indices_apply_batch`], carrying exactly the fields the
+/// single-note `vault_indices_apply` takes. `camelCase` because the WebView's
+/// `IndexRecord` is camelCase; the three vectors stay optional for the same
+/// wire-compat reason they are optional on the single command.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultIndexApplyItem {
+    pub note_id: String,
+    pub title: Option<String>,
+    pub folder: Option<String>,
+    pub title_key: Option<String>,
+    pub wikilinks: Vec<WikilinkEdge>,
+    pub tags: Vec<TagEntry>,
+    pub properties: Vec<PropertyEntry>,
+    pub block_anchors: Option<Vec<BlockAnchor>>,
+    pub tasks: Option<Vec<TaskRecord>>,
+    pub headings: Option<Vec<HeadingEntry>>,
+    pub live: bool,
+    pub flags: Option<NoteDisplayFlags>,
+    pub grantable: bool,
+    pub template: bool,
+}
+
+impl VaultIndexApplyItem {
+    fn into_record(self) -> (String, NoteRecord) {
+        (
+            self.note_id,
+            NoteRecord {
+                title: self.title,
+                folder: self.folder,
+                title_key: self.title_key,
+                edges: self.wikilinks,
+                tags: self.tags,
+                properties: self.properties,
+                block_anchors: self.block_anchors.unwrap_or_default(),
+                tasks: self.tasks.unwrap_or_default(),
+                headings: self.headings.unwrap_or_default(),
+                live: self.live,
+                grantable: self.grantable,
+                template: self.template,
+                trashed: self.flags.as_ref().and_then(|f| f.trashed.clone()),
+                deleted: self.flags.as_ref().and_then(|f| f.deleted.clone()),
+                archived: self.flags.as_ref().and_then(|f| f.archived.clone()),
+                folder_index: self.flags.as_ref().is_some_and(|f| f.folder_index),
+                conflict: self.flags.as_ref().is_some_and(|f| f.conflict),
+                conflict_of: self.flags.as_ref().and_then(|f| f.conflict_of.clone()),
+                has_source: self.flags.as_ref().is_some_and(|f| f.has_source),
+                kind: self.flags.as_ref().and_then(|f| f.kind.clone()),
+                done: self.flags.as_ref().and_then(|f| f.done.clone()),
+                updated: self.flags.as_ref().and_then(|f| f.updated),
+            },
+        )
+    }
+}
+
+/// Upsert many notes' index contributions in ONE command.
+///
+/// The unlock sweep used to issue one `vault_indices_apply` per stale note, one
+/// WebView IPC round trip each. Same `NoteRecord` upsert, looped under one slot
+/// check and one command boundary.
+///
+/// Replace semantics per item, unchanged: a re-applied id fully overwrites its
+/// prior record. The store's `apply` zeroizes the prior record before insert, so
+/// batching does not widen the plaintext-in-RAM window.
+pub async fn vault_indices_apply_batch_from_host(
+    items: Vec<VaultIndexApplyItem>,
+    runtime: &VaultRuntimeState,
+    indices: &VaultIndicesState,
+) -> Result<(), VaultIndicesError> {
+    if runtime.slot_kind_active().await != SlotKind::Unlocked {
+        return Err(VaultIndicesError::SlotNotUnlocked);
+    }
+    for item in items {
+        let (note_id, record) = item.into_record();
+        indices.apply(&note_id, record);
+    }
+    Ok(())
+}
+
+/// IPC wrapper for [`vault_indices_apply_batch_from_host`].
+#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
+#[tauri::command]
+pub async fn vault_indices_apply_batch(
+    items: Vec<VaultIndexApplyItem>,
+    runtime: State<'_, VaultRuntimeState>,
+    indices: State<'_, VaultIndicesState>,
+) -> Result<(), VaultIndicesError> {
+    vault_indices_apply_batch_from_host(items, runtime.inner(), indices.inner()).await
 }
 
 /// Defensive ceiling on a single whole-vault edge dump. The client no longer
@@ -912,4 +1003,82 @@ pub async fn vault_indices_hydrate<R: Runtime>(
         &crate::vault_io::StdVaultIo,
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugins::vault_unlock::state::{
+        fixture_unlocked_with_keys, test_vault_id, VaultRuntimeState,
+    };
+
+    fn rt() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    }
+
+    fn item(note_id: &str, title: &str) -> VaultIndexApplyItem {
+        VaultIndexApplyItem {
+            note_id: note_id.to_string(),
+            title: Some(title.to_string()),
+            folder: None,
+            title_key: Some(title.to_lowercase()),
+            wikilinks: Vec::new(),
+            tags: Vec::new(),
+            properties: Vec::new(),
+            block_anchors: None,
+            tasks: None,
+            headings: None,
+            live: true,
+            flags: None,
+            grantable: true,
+            template: false,
+        }
+    }
+
+    /// The batch is the unlock rebuild's write; every item must land, in one
+    /// slot check, with the same replace semantics as the single command.
+    #[test]
+    fn apply_batch_upserts_every_record() {
+        let state = VaultRuntimeState::default();
+        let indices = VaultIndicesState::default();
+        rt().block_on(async {
+            state
+                .set_unlocked(test_vault_id(), fixture_unlocked_with_keys(7, 9, 1))
+                .await;
+            vault_indices_apply_batch_from_host(
+                vec![item("id-1", "One"), item("id-2", "Two")],
+                &state,
+                &indices,
+            )
+            .await
+            .expect("batch apply");
+        });
+        assert_eq!(indices.note_count(), 2);
+        let summaries = indices.note_summaries();
+        assert_eq!(summaries.len(), 2);
+        let titles: Vec<_> = summaries
+            .iter()
+            .map(|s| s.title.as_deref().unwrap_or_default())
+            .collect();
+        assert_eq!(titles, vec!["One", "Two"]);
+    }
+
+    /// A locked vault refuses the whole batch before any record is touched.
+    #[test]
+    fn apply_batch_rejects_locked_vault() {
+        let state = VaultRuntimeState::default();
+        let indices = VaultIndicesState::default();
+        let err = rt()
+            .block_on(vault_indices_apply_batch_from_host(
+                vec![item("id-1", "One")],
+                &state,
+                &indices,
+            ))
+            .unwrap_err();
+        assert!(matches!(err, VaultIndicesError::SlotNotUnlocked));
+        assert_eq!(indices.note_count(), 0);
+    }
 }

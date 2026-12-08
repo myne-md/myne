@@ -41,7 +41,7 @@ vi.mock("../src/lib/liveNote", () => ({
   readLiveNote: seam.readLiveNote,
 }));
 
-import { deleteNoteRouted, noteRead, noteUpdate } from "../src/lib/notes";
+import { deleteNoteRouted, noteRead, noteReadBatch, noteUpdate, NOTE_READ_BATCH_CHUNK } from "../src/lib/notes";
 
 beforeEach(() => {
   seam.invoke.mockReset();
@@ -204,5 +204,82 @@ describe("the funnel is in the primitive, so every writer inherits it", () => {
       return text.includes('"plugin:notes|note_update"');
     });
     expect(callers.map((f) => f.slice(root.length + 1))).toEqual(["lib/notes.ts"]);
+  });
+});
+
+describe("reading many notes in one batch (noteReadBatch)", () => {
+  it("is one command for the whole set, and keeps the backend's per-item results with their ids", async () => {
+    // The unlock path's replacement for one `note_read` per note: 400 notes used
+    // to be 400 WebView round trips. The map is keyed by the id the CALLER sent,
+    // never by the position alone, because a shifted result would put one note's
+    // body under another note's id.
+    seam.invoke.mockImplementation(
+      async () => [{ Ok: "first" }, { Ok: "second" }] as never,
+    );
+    const texts = await noteReadBatch(["a", "b"]);
+
+    expect(commands()).toEqual(["plugin:notes|note_read_batch"]);
+    expect(seam.invoke.mock.calls[0][1]).toEqual({ ids: ["a", "b"] });
+    expect([...texts.entries()]).toEqual([
+      ["a", "first"],
+      ["b", "second"],
+    ]);
+  });
+
+  it("omits a note that failed to decode instead of losing the rest", async () => {
+    // The backend returns each note's error at its own index. Failing the whole
+    // batch over one unreadable file would blank every other note in the list.
+    seam.invoke.mockImplementation(
+      async () => [{ Ok: "kept" }, { Err: { kind: "CannotDecrypt" } }, { Ok: "also kept" }] as never,
+    );
+    expect([...(await noteReadBatch(["a", "b", "c"])).keys()]).toEqual(["a", "c"]);
+  });
+
+  it("rejects rather than returning a short map when a chunk breaks the contract", async () => {
+    // A response of the wrong length cannot be trusted to line up with the ids,
+    // so the caller's load-error surface owns it instead of half the vault
+    // silently going missing.
+    seam.invoke.mockImplementation(async () => [{ Ok: "one" }] as never);
+    await expect(noteReadBatch(["a", "b"])).rejects.toMatchObject({ kind: "Io" });
+  });
+
+  it("reads a live note from the SESSION, and leaves it out of the batch", async () => {
+    // The same rule `noteRead` states: a live peer edit sits in the session and
+    // is not flushed, so disk lags. Batched from disk, a pull would splice stale
+    // text over the note the editor is showing.
+    seam.isLiveNote.mockImplementation((noteId: string) => noteId === "live");
+    seam.readLiveNote.mockResolvedValue("session text");
+    seam.invoke.mockImplementation(async () => [{ Ok: "disk text" }] as never);
+
+    const texts = await noteReadBatch(["live", "disk"]);
+
+    expect(texts.get("live")).toBe("session text");
+    expect(texts.get("disk")).toBe("disk text");
+    expect(seam.invoke.mock.calls[0][1]).toEqual({ ids: ["disk"] });
+  });
+
+  it("falls back to disk for a live note whose session closed mid-read", async () => {
+    seam.isLiveNote.mockReturnValue(true);
+    seam.readLiveNote.mockResolvedValue(null);
+    seam.invoke.mockImplementation(async () => [{ Ok: "disk text" }] as never);
+    expect((await noteReadBatch(["n1"])).get("n1")).toBe("disk text");
+  });
+
+  it("chunks under the backend's per-call cap", async () => {
+    // One contract split across two languages: a chunk larger than
+    // `NOTE_READ_BATCH_CAP` (core/src/plugins/notes/commands.rs) fails the WHOLE
+    // read with `BatchTooLarge`, so a raised TS chunk would silently break unlock
+    // for every vault.
+    expect(NOTE_READ_BATCH_CHUNK).toBeLessThanOrEqual(512);
+
+    const ids = Array.from({ length: NOTE_READ_BATCH_CHUNK + 1 }, (_, i) => `n${i}`);
+    seam.invoke.mockImplementation(
+      async (_cmd: string, args: { ids: string[] }) => args.ids.map((id) => ({ Ok: id })) as never,
+    );
+    const texts = await noteReadBatch(ids);
+
+    expect(texts.size).toBe(ids.length);
+    const sizes = seam.invoke.mock.calls.map((c) => (c[1] as { ids: string[] }).ids.length);
+    expect(sizes.sort()).toEqual([1, NOTE_READ_BATCH_CHUNK]);
   });
 });

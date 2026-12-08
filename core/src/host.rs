@@ -95,6 +95,12 @@ pub enum EventPayload {
     /// Never a title, never a path: an event payload crosses into the WebView
     /// and is not covered by the vault's AEAD, so it carries identifiers only.
     Text(String),
+    /// A set of opaque identifiers, e.g. the notes a sync cycle wrote.
+    ///
+    /// The plural of [`Self::Text`] and under the same rule: ids only, never
+    /// titles, paths or bodies. A listener that cannot express a removal from an
+    /// id list must fall back to [`Self::Count`].
+    Ids(Vec<String>),
     /// Progress as counts plus a phase tag. Counts only — see `Text`.
     Progress {
         done: u32,
@@ -518,6 +524,10 @@ mod tests {
         assert_eq!(j(EventPayload::Unit), "null");
         assert_eq!(j(EventPayload::Count(7)), "7");
         assert_eq!(j(EventPayload::Text("n1".into())), "\"n1\"");
+        assert_eq!(
+            j(EventPayload::Ids(vec!["n1".into(), "n2".into()])),
+            r#"["n1","n2"]"#
+        );
         assert_eq!(
             j(EventPayload::Progress {
                 done: 2,
