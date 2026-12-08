@@ -272,7 +272,7 @@ export const NO_FIELD = new Set(["prefs_read", "ai_provider_has_key", "device_pl
 /**
  * Commands whose field name is not `set_<field>`.
  *
- * Eight of the 76, and each is a real naming difference rather than an
+ * Nine of the 76, and each is a real naming difference rather than an
  * oversight: a plural map (`saved_views`, `device_names`), a nested map
  * (`periodic_notes`), a unit conversion (`auto_lock_timeout` writes
  * `auto_lock_seconds`), an action verb (`upsert_`/`delete_` on one field) and
@@ -311,6 +311,10 @@ export const FIELD_OVERRIDES = {
   // set_periodic_note_setting precedent above).
   set_calendar_setting: "calendar_settings",
   set_auto_lock_timeout: "auto_lock_seconds",
+  // attachment-folders: the command keeps its verb-object name while the
+  // synced field is deliberate_attachment_folders, which sorts after
+  // auto_lock_seconds in the decoder's cursor-scanned region (protocol/src/prefs.rs).
+  set_attachment_folders: "deliberate_attachment_folders",
   set_device_name: "device_names",
   vault_set_label: "label",
   vault_set_icon: "icon",

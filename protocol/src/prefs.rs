@@ -691,6 +691,27 @@ pub struct PrefsView {
     #[serde(default)]
     pub archived_folders: Vec<alloc::string::String>,
 
+    /// Attachment folders the user created deliberately (attachment folders): the
+    /// empty ones. The tree itself is DERIVED - a folder exists because an
+    /// attachment carries it in `folder:` - and this set is what keeps a folder the
+    /// user made before anything was in it, the same role `deliberate_folders`
+    /// plays for the note tree.
+    ///
+    /// **An attachment folder is not a note folder.** The two namespaces are
+    /// separate on purpose: filing a PDF under `Travel/` must not create a note
+    /// folder, and a note folder must never appear in the attachments picker.
+    ///
+    /// Canonical key `deliberate_attachment_folders` — sorts after
+    /// `date_format` (`dat` < `del`), before `deliberate_folders`
+    /// (`deliberate_a` < `deliberate_f`). Same canonical
+    /// encoding as `deliberate_folders` (NFC-normalized, trailing-slash display
+    /// form, lexicographically sorted, exact-deduped) and **omitted entirely when
+    /// empty**, so a vault that never made one is byte-identical to a v0.1.0
+    /// `vault.prefs`. **Non-load-bearing** — a tampered value can at worst show an
+    /// empty folder nothing is filed in; no protective-envelope clamp.
+    #[serde(default)]
+    pub deliberate_attachment_folders: Vec<alloc::string::String>,
+
     /// Whether an imported image attachment is downscaled + re-encoded at
     /// ingest time (ingest-image-compression). Canonical key
     /// `attachment_compression_enabled` — sorts after `archived_folders`
@@ -1615,6 +1636,7 @@ impl Default for PrefsView {
             ai_provider_model: None,
             archive_disabled: None,
             archived_folders: Vec::new(),
+            deliberate_attachment_folders: Vec::new(),
             editor_layout: None,
             editor_line_numbers: None,
             editor_content_width: None,
@@ -1857,6 +1879,24 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.extend_from_slice(b"\"date_format\":");
         push_json_string(&mut out, &v.nfc().collect::<String>());
         out.push(b',');
+    }
+
+    // deliberate_attachment_folders (canonical key 'deliberate_attachment_folders' — after
+    // date_format ['dat' < 'del'], before deliberate_folders ['deliberate_a' < 'deliberate_f']).
+    // The deliberately-created EMPTY attachment folders; the tree itself is derived from each
+    // entry's own `folder:` value.
+    // SAME canonical set encoding as deliberate_folders and OMITTED entirely when
+    // empty, so a vault with none is byte-identical to a pre-feature vault.prefs.
+    let attachment_folder_list = canonical_folder_list(&prefs.deliberate_attachment_folders);
+    if !attachment_folder_list.is_empty() {
+        out.extend_from_slice(b"\"deliberate_attachment_folders\":[");
+        for (i, f) in attachment_folder_list.iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            push_json_string(&mut out, f);
+        }
+        out.extend_from_slice(b"],");
     }
 
     let folders = canonical_folder_list(&prefs.deliberate_folders);
@@ -2631,6 +2671,11 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     // deliberate_folders (`da` < `de`) — same monotonic cursor, so canonical key
     // order holds. Optional → None when the key is absent.
     let date_format = parse_optional_string_field(rest, &mut cursor, b"\"date_format\":")?;
+    // deliberate_attachment_folders (canonical key 'del' — after date_format 'dat',
+    // before deliberate_folders 'deliberate_f'). The deliberately created EMPTY
+    // attachment folders, a namespace separate from the note folders; absent → empty.
+    let deliberate_attachment_folders =
+        parse_optional_array_field(rest, &mut cursor, b"\"deliberate_attachment_folders\":")?;
     let deliberate_folders =
         parse_optional_array_field(rest, &mut cursor, b"\"deliberate_folders\":")?;
     // developer_mode (canonical key 'd' — after deliberate_folders
@@ -2866,6 +2911,7 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
         ai_provider_consent,
         ai_provider_key,
         ai_provider_model,
+        deliberate_attachment_folders,
         attachment_compression_enabled,
         attachment_ocr_enabled,
         screen_capture_protection,

@@ -73,6 +73,7 @@ fn canonical_json_encodes_true_to_expected_bytes() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -165,6 +166,7 @@ fn canonical_json_encodes_false_to_expected_bytes() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -625,6 +627,7 @@ fn canonical_json_decodes_true() {
             ai_provider_key: None,
             ai_provider_model: None,
             archived_folders: Vec::new(),
+            deliberate_attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
             ribbon_items: None,
@@ -719,6 +722,7 @@ fn canonical_json_decodes_false() {
             ai_provider_key: None,
             ai_provider_model: None,
             archived_folders: Vec::new(),
+            deliberate_attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
             ribbon_items: None,
@@ -1831,6 +1835,7 @@ fn ai_fields_default_off_empty_when_absent_on_decode() {
 fn archived_folders_omitted_when_empty_present_when_set() {
     let empty = canonical_json_encode(&PrefsView {
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         ..PrefsView::default()
     });
     assert!(!core::str::from_utf8(&empty)
@@ -2116,6 +2121,61 @@ fn archived_folders_default_empty_when_absent_on_decode() {
     // default, spec § 9.5.2 forward-compat fall-back.
     let decoded = canonical_json_decode(br#"{"screen_capture_protection":true}"#).expect("decode");
     assert!(decoded.archived_folders.is_empty());
+}
+
+// ---- deliberate_attachment_folders (attachment folders) -----------------------
+
+#[test]
+fn deliberate_attachment_folders_encode_sorts_dedupes_between_date_format_and_deliberate_folders() {
+    // Canonical key order: 'date_format' (dat) < 'deliberate_attachment_folders' (del…a)
+    // < 'deliberate_folders' (del…f). The two toggles are emitted before it now, and
+    // setting both here proves the set no longer sits inside the attachment run — the
+    // parser contract requires a new key to sort after auto_lock_seconds.
+    let encoded = canonical_json_encode(&PrefsView {
+        attachment_compression_enabled: false,
+        attachment_ocr_enabled: false,
+        date_format: Some(alloc::string::String::from("dmy")),
+        deliberate_attachment_folders: alloc::vec![
+            alloc::string::String::from("Travel/"),
+            alloc::string::String::from("Invoices/"),
+            alloc::string::String::from("Travel/"),
+        ],
+        ..PrefsView::default()
+    });
+    assert_eq!(
+        encoded.as_slice(),
+        br#"{"attachment_compression_enabled":false,"attachment_ocr_enabled":false,"date_format":"dmy","deliberate_attachment_folders":["Invoices/","Travel/"],"screen_capture_protection":true}"#,
+    );
+}
+
+#[test]
+fn deliberate_attachment_folders_round_trip_through_decode() {
+    let original = PrefsView {
+        deliberate_attachment_folders: alloc::vec![
+            alloc::string::String::from("Invoices/"),
+            alloc::string::String::from("Travel/"),
+        ],
+        ..PrefsView::default()
+    };
+    let encoded = canonical_json_encode(&original);
+    let decoded = canonical_json_decode(&encoded).expect("decode");
+    assert_eq!(decoded, original);
+}
+
+#[test]
+fn deliberate_attachment_folders_default_empty_when_absent_on_decode() {
+    // A pre-feature blob decodes to the empty default: no vault has an
+    // attachment folder until one is made (spec § 9.5.2 forward-compat).
+    let decoded = canonical_json_decode(br#"{"screen_capture_protection":true}"#).expect("decode");
+    assert!(decoded.deliberate_attachment_folders.is_empty());
+}
+
+#[test]
+fn encode_omits_deliberate_attachment_folders_when_empty() {
+    // Byte-identical to a pre-feature vault.prefs, so every existing golden
+    // vector stays valid.
+    let encoded = canonical_json_encode(&PrefsView::default());
+    assert!(!String::from_utf8_lossy(&encoded).contains("deliberate_attachment_folders"));
 }
 
 // ---- archive_disabled (archive-disable, MYND-…) --------------------
@@ -2619,6 +2679,7 @@ fn encode_emits_theme_after_all_other_fields() {
         cli_rate_limit_disabled: None,
         color_groups: Vec::new(),
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
         ribbon_items: None,
@@ -3261,6 +3322,7 @@ fn encode_emits_sorted_keys_with_nonempty_folders() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3360,6 +3422,7 @@ fn encode_sorts_and_dedupes_folder_elements() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3457,6 +3520,7 @@ fn encode_escapes_quote_in_folder_name() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3553,6 +3617,7 @@ fn encode_nfc_normalizes_folder_elements() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3710,6 +3775,7 @@ fn full_blob_round_trip_with_deliberate_folders() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3836,6 +3902,7 @@ fn encode_emits_favorites_and_item_order_in_canonical_key_position() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -3942,6 +4009,7 @@ fn encode_preserves_order_does_not_sort_or_dedupe() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4122,6 +4190,7 @@ fn full_blob_round_trip_with_all_fields() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4235,6 +4304,7 @@ fn encode_places_hidden_bar_items_between_folder_icons_and_item_colors() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4588,6 +4658,7 @@ fn encode_emits_auto_lock_seconds_first_in_canonical_order() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4684,6 +4755,7 @@ fn encode_emits_all_three_fields_in_canonical_order() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4782,6 +4854,7 @@ fn encode_auto_lock_seconds_zero_has_no_leading_zeros() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -4945,6 +5018,7 @@ fn full_blob_round_trip_with_auto_lock_seconds() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -5051,6 +5125,7 @@ fn encode_emits_editor_layout_in_canonical_key_position() {
         cli_rate_limit_disabled: None,
         color_groups: Vec::new(),
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
         ribbon_items: None,
@@ -5416,6 +5491,7 @@ fn round_trip_toggled_off() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -5515,6 +5591,7 @@ fn round_trip_via_getrandom_convenience() {
         ai_provider_model: None,
         archive_disabled: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         editor_layout: None,
         editor_line_numbers: None,
         editor_content_width: None,
@@ -5919,6 +5996,7 @@ fn emit_prefs_vectors_for_paste() {
             ai_provider_key: None,
             ai_provider_model: None,
             archived_folders: Vec::new(),
+            deliberate_attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
             ribbon_items: None,
@@ -6012,6 +6090,7 @@ fn emit_prefs_vectors_for_paste() {
             ai_provider_key: None,
             ai_provider_model: None,
             archived_folders: Vec::new(),
+            deliberate_attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
             ribbon_items: None,
@@ -6139,6 +6218,7 @@ fn emit_prefs_vectors_for_paste() {
         ai_provider_key: None,
         ai_provider_model: None,
         archived_folders: Vec::new(),
+        deliberate_attachment_folders: Vec::new(),
         reminder_horizon_days: Some(7),
         folder_icons: Default::default(),
         device_names: Default::default(),
@@ -10717,5 +10797,135 @@ fn emit_calendar_settings_prefs_vectors() {
         hex_lower(&canonical)
     ));
     dump.push_str("    }");
+    std::println!("{dump}");
+}
+
+/// Mint the `deliberate_attachment_folders` vault-prefs cases (attachment-folders) for the
+/// companion repo:
+///
+/// `cargo test -p protocol --lib emit_deliberate_attachment_folders_prefs_vectors -- --ignored`
+///
+/// `encrypt-attachment-folders` pins three things at once, because each is a way
+/// this field can be encoded wrong:
+/// - the canonical order `date_format` < `deliberate_attachment_folders` <
+///   `deliberate_folders` (`dat` < `del`…a < `del`…f), after `auto_lock_seconds` —
+///   the parser contract forbids a new key inside the `strip_prefix` run;
+/// - the set encoding (NFC, byte-sorted, exact-deduplicated) — the generator is
+///   fed `travel/2024/` before `Travel/` and must emit `Travel/` first;
+/// - omit-when-empty is covered by every other vector in the family, whose
+///   plaintexts carry no `deliberate_attachment_folders` key.
+///
+/// `decrypt-attachment-folders` is the round-trip half. Shared nonce `0xE5` is
+/// this case's slot; `0xE0`-`0xE4` are spent on the meeting-ai, set-entry-clock
+/// and calendar cases.
+#[test]
+#[ignore]
+fn emit_deliberate_attachment_folders_prefs_vectors() {
+    extern crate std;
+
+    let root_a = fixed_root_key();
+    let account_hash_a = fixed_account_number_hash();
+    let prefs_key_a = derive_subkey(&root_a, SubkeyRole::PrefsKey);
+    let nonce: [u8; AEAD_NONCE_LEN] = [0xE5; AEAD_NONCE_LEN];
+
+    // Deliberately unsorted input: the encoder owns the canonical order, and a
+    // caller that happened to pass the sorted list would not prove it.
+    let prefs = PrefsView {
+        deliberate_attachment_folders: alloc::vec![
+            String::from("travel/2024/"),
+            String::from("Travel/"),
+        ],
+        attachment_compression_enabled: false,
+        attachment_ocr_enabled: false,
+        ..PrefsView::default()
+    };
+    let canonical = canonical_json_encode(&prefs);
+    assert_eq!(
+        canonical.as_slice(),
+        br#"{"attachment_compression_enabled":false,"attachment_ocr_enabled":false,"deliberate_attachment_folders":["Travel/","travel/2024/"],"screen_capture_protection":true}"#
+            .as_slice(),
+        "canonical plaintext must sort date_format < deliberate_attachment_folders and the set bytes",
+    );
+    let blob = encode_prefs_blob_raw(&prefs_key_a, &account_hash_a, &prefs, &nonce)
+        .expect("encode attachment-folders prefs");
+    let expected_view = PrefsView {
+        deliberate_attachment_folders: alloc::vec![
+            String::from("Travel/"),
+            String::from("travel/2024/")
+        ],
+        ..prefs.clone()
+    };
+    let decoded =
+        decode_prefs_blob(&prefs_key_a, &account_hash_a, &blob).expect("decode attachment-folders");
+    assert_eq!(
+        decoded, expected_view,
+        "round trip must return the canonical set"
+    );
+
+    let mut dump = alloc::string::String::new();
+    dump.push_str("[\n");
+    dump.push_str("  {\n");
+    dump.push_str("    \"vector_id\": \"vault-prefs/v0.1/encrypt-attachment-folders\",\n");
+    dump.push_str(
+        "    \"description\": \"Attachment folders (attachment-folders): the deliberately created EMPTY attachment folders, a namespace separate from the note folders. PrefsView carries deliberate_attachment_folders plus both attachment toggles (false) so the canonical position is observable: attachment_compression_enabled (attachment_c) < attachment_ocr_enabled (attachment_o) < auto_lock_seconds (au) < date_format (dat) < deliberate_attachment_folders (del). The key was renamed from attachment_folders precisely because a new key inside the strip_prefix run (before auto_lock_seconds) blinds the fields behind it in a pre-feature client; it now sorts in the cursor-scanned region. The generator is fed the folders deliberately out of order (travel/2024/ before Travel/) and the encoder MUST emit them byte-ascending (Travel/ first) with one trailing slash each; a vault with no empty attachment folder omits the key entirely, as every other vector in this family already pins. Generated by `cargo test -p protocol --lib emit_deliberate_attachment_folders_prefs_vectors -- --ignored` (in protocol/src/prefs_tests.rs).\",\n",
+    );
+    dump.push_str("    \"case_kind\": \"encrypt\",\n");
+    dump.push_str(&alloc::format!(
+        "    \"input_root_key_hex\": \"{}\",\n",
+        hex_lower(&root_a)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"input_account_number_hash_hex\": \"{}\",\n",
+        hex_lower(&account_hash_a)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"input_plaintext_canonical_utf8_hex\": \"{}\",\n",
+        hex_lower(&canonical)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"input_prefs_nonce_hex\": \"{}\",\n",
+        hex_lower(&nonce)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"informational_prefs_key_hex\": \"{}\",\n",
+        hex_lower(&*prefs_key_a)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"expected_prefs_blob_hex\": \"{}\"\n",
+        hex_lower(&blob)
+    ));
+    dump.push_str("  },\n");
+    dump.push_str("  {\n");
+    dump.push_str("    \"vector_id\": \"vault-prefs/v0.1/decrypt-attachment-folders\",\n");
+    dump.push_str(
+        "    \"description\": \"Round-trip with encrypt-attachment-folders: the same blob decodes back to a PrefsView carrying the two attachment folders as a sorted, deduplicated set beside the two attachment toggles. The key is named deliberate_attachment_folders so it sorts AFTER auto_lock_seconds (`del` > `au`), in the decoder's cursor-scanned region: a pre-feature client that does not know it steps over it, where a key inside the strip_prefix run would blind every field behind it (protocol/src/prefs.rs, 'What forward-compatibility promises, and where it stops').\",\n",
+    );
+    dump.push_str("    \"case_kind\": \"decrypt_ok\",\n");
+    dump.push_str(&alloc::format!(
+        "    \"input_blob_hex\": \"{}\",\n",
+        hex_lower(&blob)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"input_root_key_hex\": \"{}\",\n",
+        hex_lower(&root_a)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"input_account_number_hash_hex\": \"{}\",\n",
+        hex_lower(&account_hash_a)
+    ));
+    dump.push_str(&alloc::format!(
+        "    \"expected_plaintext_canonical_utf8_hex\": \"{}\",\n",
+        hex_lower(&canonical)
+    ));
+    dump.push_str(
+        "    \"expected_prefs_view\": {\"attachment_compression_enabled\":false,\"deliberate_attachment_folders\":[\"Travel/\",\"travel/2024/\"],\"attachment_ocr_enabled\":false,\"screen_capture_protection\":true}\n",
+    );
+    dump.push_str("  }\n");
+    dump.push_str("]\n");
+    std::fs::write(
+        "/tmp/myne_deliberate_attachment_folders_vectors.json",
+        dump.as_bytes(),
+    )
+    .expect("write attachment-folders vector dump");
     std::println!("{dump}");
 }

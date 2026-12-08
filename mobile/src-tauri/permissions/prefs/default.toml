@@ -28,6 +28,7 @@ permissions = [
   "allow-set-ai-provider-model",
   "allow-ai-provider-has-key",
   "allow-set-attachment-compression-enabled",
+  "allow-set-attachment-folders",
   "allow-set-deliberate-folders",
   "allow-set-archived-folders",
   "allow-set-auto-lock-timeout",
@@ -109,6 +110,14 @@ commands.allow = ["set_screen_capture_protection"]
 identifier = "allow-set-attachment-compression-enabled"
 description = "Allow invoking prefs:set_attachment_compression_enabled (Slot::Unlocked-gated setter for the attachment_compression_enabled ingest-time image-compression toggle; atomic-writes vault.prefs with no native side-effect; shared per sync-protocol.md §10.2 — a content-fidelity switch with a vault-wide irreversible effect, unlike the device-local attachment_ocr_enabled/spell_enabled cluster; defaults to true, so it is emitted on disk only when false)."
 commands.allow = ["set_attachment_compression_enabled"]
+
+# attachment-folders: the deliberately created EMPTY attachment folders. Same
+# main-window-only invariant as every other allow-set-* permission — v0.2
+# multi-window MUST NOT grant it to a non-main window.
+[[permission]]
+identifier = "allow-set-attachment-folders"
+description = "Allow invoking prefs:set_attachment_folders (Slot::Unlocked-gated setter for the deliberate_attachment_folders set — the deliberately created EMPTY attachment folders, a namespace separate from the note folders; takes a SetMutation so a removal propagates vault-wide; atomic-writes vault.prefs with no native side-effect)."
+commands.allow = ["set_attachment_folders"]
 
 # MYND-144: a write setter, so it inherits the same main-window-only
 # invariant as allow-set-screen-capture-protection — v0.2 multi-window

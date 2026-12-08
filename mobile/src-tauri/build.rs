@@ -103,6 +103,7 @@ fn main() {
                     "set_ai_provider_model",
                     "ai_provider_has_key",
                     "set_deliberate_folders",
+                    "set_attachment_folders",
                     "set_archived_folders",
                     // Periodic-notes settings (myne#177, wired to mobile by
                     // myne-md/myne#880): one weekly/monthly entry of the
