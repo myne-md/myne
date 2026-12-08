@@ -54,6 +54,20 @@ describe("buildEventNoteBytes", () => {
     expect(read.event.allDay).toBe(true);
   });
 
+  it("carries a time zone through the create helper", () => {
+    const plaintext = decoder.decode(
+      buildEventNoteBytes({
+        title: "Dentist",
+        start: parseEventInstant("2026-11-05 09:00")!,
+        timezone: "Europe/Berlin",
+      }),
+    );
+    expect(plaintext).toContain("timezone: Europe/Berlin");
+    const read = readEventFromFmBody(fmBody(plaintext));
+    if (read.state !== "ok") throw new Error("expected ok");
+    expect(read.event.timezone).toBe("Europe/Berlin");
+  });
+
   it("carries an end, a calendar, a rule and a relative lead", () => {
     const plaintext = decoder.decode(
       buildEventNoteBytes({

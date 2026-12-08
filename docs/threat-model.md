@@ -520,6 +520,7 @@ also supersedes the Tor-specific pin claims in the A4 row and in the glossary.
 - **What is NOT claimed.** No sandbox, no separate process, no fuzzing campaign yet. The residual is the same A7
   in-process one every parser in this tree carries: a defect in the reader runs where the keys are. The compensations are
   the strictness, the caps and the absence of any evaluation path, not isolation.
+- **The event zone is a coarse location datum.** A timed event carries an IANA `timezone` so its wall clock has one meaning. The field is inside the encrypted `MY01` blob at rest, but it leaves that boundary wherever the note does: a markdown export, an `.ics` export, a clipboard copy or an AI request carries `timezone: Europe/Berlin` beside the title and the time. The product accepts that disclosure when it stores the field; this bullet records it rather than claiming the field is secret. All-day events carry no zone.
 - **The reminder anchor pref.** `calendar_settings["day_reminder_anchor"]` is the time of day an all-day event's reminder
   counts back from. It is a preference, not a secret, and it is **shared**: it syncs inside the sealed `vault.prefs` blob
   with a per-key merge (`docs/spec/protocol.md` §9.5.2, `sync-protocol.md` §10.2), so every device of the account reads
