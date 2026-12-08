@@ -81,7 +81,7 @@ rten-tensor = "0.24"
 # format decoder is extra untrusted-input parsing on an attachment path.
 # GIF (animation) and SVG (already text) are deliberately not decoded.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-# Phase 2 sync transport (extracted from the desktop crate with the sync engine,
+# sync transport (extracted from the desktop crate with the sync engine,
 # decisions.md 2026-07-07). base64 = the SCRAM/enroll wire encoding; the
 # raw-rustls connection layer that SCRAM auth + sync push/pull share — one TLS
 # path with public CA-chain and hostname verification (A4) and keying-material export (tls-exporter, SCRAM
@@ -128,7 +128,7 @@ automerge = "0.10"
 # entropy source stays the caller's explicit `crate::rng::OsRng`.
 rand_core = { version = "0.10.1", default-features = false }
 
-# ── Target split for the Phase 3 web client (phase3-web-client task 78) ──────
+# ── Target split for the web client (phase3-web-client task 78) ──────
 #
 # `cargo check -p myne-core --target wasm32-unknown-unknown` on the pre-change
 # tree stopped in the DEPENDENCY GRAPH, before a single line of core code was

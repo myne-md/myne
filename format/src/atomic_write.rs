@@ -79,18 +79,18 @@
 //!   `Path::exists()` returns [`std::io::ErrorKind::AlreadyExists`]; the
 //!   caller maps it to a plugin-specific `<X>AlreadyExists` variant.
 //!
-//! TOCTOU window for `replace=false` is benign under Phase 1 single-
+//! TOCTOU window for `replace=false` is benign under v1.0 single-
 //! writer assumption (Slot is singleton per process; OS-level
 //! `app_data_dir` locking prevents two clients sharing the same vault
 //! path). `RENAME_NOREPLACE` / `renamex_np` / Win32 atomic-create-only
-//! is deferred to Phase 2 multi-writer prep.
+//! is deferred to the multi-writer work.
 //!
 //! ## Anchors
 //!
 //! - `decisions.md` 2026-05-07 "atomic_write durability hardening +
 //!   replace:bool parameter" carries the full design rationale (write-
 //!   frequency pressure, dual-helper rejection, Windows primitive
-//!   choice, Phase 2 deferral) and the cross-reference list.
+//!   choice, post-v1.0 deferral) and the cross-reference list.
 //! - `private-companion/sessions/grill/2026-05-07-mynd-26-note-tauri-commands.md`
 //!   Q5 and Q6 sub-decision 1 are the grilling that produced this
 //!   design.
@@ -430,7 +430,7 @@ pub fn finalize_atomic(src: &Path, dst: &Path, _replace: bool) -> std::io::Resul
 
 /// wasm32 arm: **there is no rename**, and that is not a gap to fill later.
 ///
-/// OPFS offers `flush()` and no crash-atomicity guarantee, and the Phase 0
+/// OPFS offers `flush` and no crash-atomicity guarantee, and the initial spike
 /// spike measured that **Safari does not implement `move()` at all**
 /// (`TypeError`, reproduced at 400 and 3,000 files). So a rename-based
 /// finalize has no correct implementation on a browser this client ships to.

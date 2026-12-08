@@ -4,7 +4,7 @@
 // `calendar_settings`, keyed by setting: `day_reminder_anchor` (the wall-clock hour
 // an all-day event's relative reminder counts back from) and `colours.<calendar
 // name>` (the design-token name that calendar draws in). The map is written one
-// entry at a time because the entry IS the Phase 2 field clock (protocol.md
+// entry at a time because the entry IS the sync field clock (protocol.md
 // §9.5.2): a colour changed on one device and an anchor changed on another, in the
 // same round, both survive.
 //

@@ -1,5 +1,5 @@
 // Setext heading decoration (`Title\n===` → H1, `Title\n---` → H2) for the
-// Phase 1 editor.
+// desktop editor.
 //
 // PRD `editor-mvp-ref-and-block-rendering` (MYND-146). The @lezer/markdown
 // grammar already produces `SetextHeading1` / `SetextHeading2` nodes (no parser

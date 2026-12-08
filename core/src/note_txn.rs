@@ -42,7 +42,7 @@ use crate::vault_io::{VaultIo, WriteOpts};
 /// the temp.
 ///
 /// **Replaces `finalize_atomic`'s rename** (phase3-web-client task 86). Rename
-/// is the one filesystem operation this product cannot rely on — the Phase 0
+/// is the one filesystem operation this product cannot rely on — the initial spike
 /// spike measured Safari implementing no `FileSystemFileHandle.move()` at all —
 /// and this was the last one in the note-write path.
 ///

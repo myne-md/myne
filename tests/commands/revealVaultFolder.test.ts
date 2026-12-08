@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 // T6.3: the `vault.reveal-folder` palette action must open THIS vault's
 // directory, `<app_data_dir>/vaults/<id>/`.
 //
-// The previous version opened the retired Phase-1 `<app_data_dir>/vault`, which
+// The previous version opened the retired v1.0 `<app_data_dir>/vault`, which
 // after the `vaults/<id>/` layout migration is a path that no longer exists — a
 // silent no-op. What a machine can judge here is the RESOLVED PATH (the open
 // itself is the OS file manager's job), so `activeVaultId` / the path seam /

@@ -47,7 +47,7 @@ extern crate alloc;
 ///
 /// Pinned by `decisions.md` 2026-05-06 entry; spec amendment in
 /// `docs/spec/protocol.md` § 9.2 (SHOULD-tone). Larger payloads belong
-/// to the Phase 1.5+ attachment subsystem (spec § 11).
+/// to the post-v1.0 attachment subsystem (spec § 11).
 pub const MAX_PLAINTEXT_LEN: usize = 16 * 1024 * 1024;
 
 pub mod account_number;

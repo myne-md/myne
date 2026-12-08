@@ -1,4 +1,4 @@
-# Permissions for the in-app `sync` Tauri plugin (MYND-424/458, Phase 2 client
+# Permissions for the in-app `sync` Tauri plugin (MYND-424/458, client
 # sync engine — mobile shim). Picked up under the `sync:` ACL namespace because
 # `build.rs` declares this as an `InlinedPlugin`. Capability files reference these
 # as `sync:default` (or `sync:allow-sync-get-endpoint` /

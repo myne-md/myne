@@ -1,4 +1,4 @@
-// Footnote rendering for the Phase 1 editor.
+// Footnote rendering for the desktop editor.
 //
 // PRD `editor-mvp-footnotes` (MYND-153). Renders the two footnote constructs the
 // dialect parser (`src/dialect/lezer/footnote.ts`) emits:

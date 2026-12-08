@@ -1534,7 +1534,7 @@ export type Panel =
   | "delete-vault"
   // MYND-555: editor format-bar customization (device-local layout).
   | "format-bar"
-  // Phase-2 sync (MYND-459): the sync settings panel + its sub-screens.
+  // Sync (MYND-459): the sync settings panel + its sub-screens.
   | "sync"
   | "sync-endpoint"
   | "sync-enroll"
@@ -1816,7 +1816,7 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
   // the effect beside `eff` below replaces it with the vault's answer.
   const [choice, setChoice] = useState<ThemeChoice>(() => readStoredChoice());
   const [toast, setToast] = useState<string | null>(null);
-  // Phase-2 sync (MYND-459): honest enrollment status for the Sync section, plus
+  // Sync (MYND-459): honest enrollment status for the Sync section, plus
   // the force-sync trigger surfaced there now that the general-UI glyph is gone
   // (MYND-481).
   const { status: syncStatus, syncNow, busy: syncBusy } = useSyncStatus();
