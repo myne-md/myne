@@ -895,7 +895,6 @@
       "core/src/plugins/notes/commands.rs + src-tauri/src/plugins/notes/desktop_commands.rs",
       "core/src/plugins/notes/commands.rs + src-tauri/src/plugins/pdf_export/commands.rs",
       "core/src/plugins/notes/error.rs",
-      "core/src/plugins/notes/error.rs + core/src/plugins/vault_change_password/error.rs",
       "core/src/plugins/notes/error.rs + core/src/plugins/vault_change_password/error.rs + core/src/plugins/vault_recover/error.rs",
       "core/src/plugins/notes/error.rs + core/src/plugins/vault_unlock/error.rs #1",
       "core/src/plugins/notes/error.rs + core/src/plugins/vault_unlock/error.rs #2",
