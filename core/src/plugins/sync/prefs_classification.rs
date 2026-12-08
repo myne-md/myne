@@ -196,6 +196,19 @@ pub const CLASSIFICATION: &[(&str, PrefClass)] = &[
             removals_propagate: true,
         }),
     ),
+    // Shared (attachment folders): the appointment of an EMPTY attachments folder.
+    // ORGANISATIONAL like `archived_folders`, so a deletion propagates: a folder
+    // the user emptied and dropped on one device must not come back from another
+    // device's older snapshot. It is not an egress control and names nothing the
+    // AI reads by folder, so the monotone union the two exclusion sets use would
+    // be the wrong shape here.
+    (
+        "deliberate_attachment_folders",
+        PrefClass::Shared(SharedDiscipline::SetUnion {
+            folded: true,
+            removals_propagate: true,
+        }),
+    ),
     // Shared (ingest-image-compression, MYND-478 §10.2 row): a deliberate
     // divergence from the neighboring compute-budget cluster just below
     // (`attachment_ocr_enabled` / `ai_enabled` / `spell_enabled`) — those are
@@ -534,6 +547,7 @@ mod tests {
             ai_provider_model: _,
             archive_disabled: _,
             archived_folders: _,
+            deliberate_attachment_folders: _,
             attachment_compression_enabled: _,
             attachment_ocr_enabled: _,
             auto_lock_seconds: _,
@@ -627,6 +641,7 @@ mod tests {
             "archive_disabled",
             "archived_folders",
             "attachment_compression_enabled",
+            "deliberate_attachment_folders",
             "attachment_ocr_enabled",
             "auto_lock_seconds",
             "auto_tag_enabled",

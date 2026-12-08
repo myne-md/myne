@@ -43,8 +43,16 @@ import {
   type CleanResult,
 } from "../../lib/attachments";
 import { attachmentUrl } from "../../notes/attachmentRef";
-import { listFolderPaths, type FolderPathOption } from "../../notes/listFolderPaths";
-import { folderMatchesScope } from "../../notes/attachmentFolderScope";
+import { mutateAttachmentFolders } from "../../lib/prefs";
+import {
+  attachmentFolderAncestors,
+  attachmentFolderPath,
+  attachmentFolderTail,
+  buildAttachmentFolderTree,
+  canonicalAttachmentFolder,
+  findAttachmentFolder,
+  type AttachmentFolderNode,
+} from "../../notes/attachmentFolderTree";
 import { importFolderTree } from "../../notes/attachments/folderImport";
 import { useWarmAttachmentRefs } from "./useWarmAttachmentRefs";
 import {
@@ -60,6 +68,7 @@ import { useSelectedNote, type NoteId } from "../../notes/sidebarState";
 import { showAttachmentLightbox } from "../../editor/attachments/lightbox";
 import { exportAttachment } from "../../editor/attachments/fileCardActions";
 import { Icon } from "../primitives/Icon";
+import { IconButton } from "../primitives/IconButton";
 import { Button } from "../primitives/Button";
 import { Checkbox } from "../primitives/Checkbox";
 import { EmptyState } from "../primitives/EmptyState";
@@ -335,8 +344,13 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
   // The folder the library is scoped to, or `null` for every folder (myne-md/myne#1075).
   // The vault's OWN folder paths, from the same source the sidebar and the
   // new-note picker read, so a file is filed in a folder a note can also be in.
-  const [folderScope, setFolderScope] = useState<string | null>(null);
-  const [folderPaths, setFolderPaths] = useState<readonly FolderPathOption[]>([]);
+  // The folder the library is OPEN IN (`""` at the root). A folder is a place the
+  // view goes into, not a filter over one flat list: the scope dropdown this
+  // replaces showed a folder and the files inside it side by side, which is the
+  // one arrangement in which a tree has no shape.
+  const [folderPath, setFolderPath] = useState("");
+  /** The folder being created or renamed right now, and its draft name. */
+  const [folderDraft, setFolderDraft] = useState<{ path: string; text: string; mode: "create" | "rename" } | null>(null);
   // Multi-select, for the move that a bulk import makes necessary: filing four
   // hundred rows one at a time is not a workflow.
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -432,32 +446,33 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
     void refresh();
   }, [refresh]);
 
-  // The folder set, refreshed whenever the catalog is: a folder that only
-  // exists because a file was just filed into it must appear in the picker.
-  useEffect(() => {
-    let cancelled = false;
-    void listFolderPaths()
-      .then((paths) => {
-        if (!cancelled) setFolderPaths(paths);
-      })
-      .catch(() => {
-        /* locked vault or a read failure: the scope control simply offers the root */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [entries]);
-
-  const folderOptions: readonly SelectOption<string>[] = useMemo(() => {
-    const root: SelectOption<string> = {
-      value: "",
-      label: t("attachments.library.folderAll"),
-    };
-    return [
-      root,
-      ...folderPaths.map((p) => ({ value: p.path, label: p.label })),
+  // The ATTACHMENT tree: every folder an entry names, plus every folder prefs
+  // keeps alive while it is still empty. Nothing else records folders, so this is
+  // the whole truth, and it is why the note folders no longer feed this picker:
+  // filing a PDF under `Travel/` must not create a folder in the sidebar.
+  const tree = useMemo(
+    () => buildAttachmentFolderTree(entries ?? [], prefs.deliberate_attachment_folders ?? []),
+    [entries, prefs.deliberate_attachment_folders],
+  );
+  const here = findAttachmentFolder(tree, folderPath);
+  /** The folder the view is open in, `""` at the root. A path nothing creates any
+   *  more falls back to the root rather than showing a folder that is gone. */
+  const openFolder = here?.path ?? "";
+  const childFolders = here?.children ?? tree;
+  /** Every folder path in tree order: what a move offers as a destination. */
+  const folderOptions = useMemo(() => {
+    const out: { value: string; label: string }[] = [
+      { value: "", label: t("attachments.library.folderAll") },
     ];
-  }, [folderPaths, t]);
+    const walk = (nodes: readonly AttachmentFolderNode[]) => {
+      for (const node of nodes) {
+        out.push({ value: node.path, label: node.path.replace(/\/$/, "") });
+        walk(node.children);
+      }
+    };
+    walk(tree);
+    return out;
+  }, [tree, t]);
 
   // Derived, filtered + sorted view of the catalog.
   const visible = useMemo(() => {
@@ -468,11 +483,10 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
         return false;
       }
       if (q !== "" && !e.filename.toLowerCase().includes(q)) return false;
-      // A scope covers its SUBTREE: "the files in Ders Notları" has to mean the
-      // ones a term's subfolders hold, or the answer is half a term.
-      if (folderScope !== null && !folderMatchesScope(e.folder, folderScope)) {
-        return false;
-      }
+      // The files filed IN this folder. Its subfolders are cards, so their
+      // contents are one click away rather than mixed in: the count on a folder
+      // card is what says a subtree holds more.
+      if (canonicalAttachmentFolder(e.folder).toLowerCase() !== openFolder.toLowerCase()) return false;
       return true;
     });
     const sorted = [...filtered].sort((a, b) => {
@@ -488,7 +502,7 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
       }
     });
     return sorted;
-  }, [entries, query, sort, typeFilter, folderScope]);
+  }, [entries, query, sort, typeFilter, openFolder]);
 
   // ---- actions -----------------------------------------------------------
 
@@ -589,6 +603,79 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
       }
     },
     [selected, refresh, t],
+  );
+
+  /**
+   * Create the folder named in the draft, inside the folder the library is open
+   * in, then go into it. The folder is registered in the ATTACHMENT folder set,
+   * not the note folders: the two trees are separate, so filing a PDF under
+   * `Travel/` must not add a folder to the sidebar.
+   */
+  const commitFolderDraft = useCallback(async () => {
+    const draft = folderDraft;
+    setFolderDraft(null);
+    if (draft === null) return;
+    const name = draft.text.trim().replace(/^\/+|\/+$/g, "");
+    if (name === "" || name.includes("/")) return;
+    if (draft.mode === "create") {
+      const path = attachmentFolderPath(folderPath, name);
+      try {
+        await mutateAttachmentFolders({ add: [path] });
+      } catch {
+        showAttachmentToast(t("attachments.library.folderCreateFailed"), "error");
+        return;
+      }
+      setFolderPath(path);
+      return;
+    }
+    // Rename: every entry under the folder is rewritten in ONE batch, and the
+    // empty-folder set re-roots in the same act, so a rename cannot half-apply and
+    // strand the files under the old name.
+    const from = draft.path;
+    const to = attachmentFolderPath(from.slice(0, from.length - from.replace(/\/$/, "").split("/").pop()!.length - 1), name);
+    if (to === from) return;
+    const under = (entries ?? []).flatMap((e) => {
+      const tail = attachmentFolderTail(e.folder, from);
+      return tail === null ? [] : [{ entry: e, tail }];
+    });
+    try {
+      if (under.length > 0) {
+        await attachmentSetFolders(
+          under.map(({ entry, tail }) => ({
+            id: entry.id,
+            folder: tail === "" ? to : attachmentFolderPath(to, tail),
+          })),
+        );
+      }
+      await mutateAttachmentFolders({ renamePrefix: [{ from, to }] });
+      setFolderPath((current) =>
+        current === from || current.startsWith(from) ? `${to}${current.slice(from.length)}` : current,
+      );
+      await refresh();
+    } catch {
+      showAttachmentToast(t("attachments.library.moveFailed"), "error");
+    }
+  }, [folderDraft, folderPath, entries, refresh, t]);
+
+  /**
+   * Delete an EMPTY folder. A folder holding anything is refused rather than
+   * cascading: deleting the files is a separate act with its own dialog, and a
+   * folder menu that silently erased eight attachments is the kind of thing a
+   * person only does once.
+   */
+  const handleDeleteFolder = useCallback(
+    async (node: AttachmentFolderNode) => {
+      if (node.totalCount > 0 || node.children.length > 0) return;
+      try {
+        await mutateAttachmentFolders({ removePrefix: [node.path] });
+        setFolderPath((current) =>
+          current === node.path || current.startsWith(node.path) ? "" : current,
+        );
+      } catch {
+        showAttachmentToast(t("attachments.library.moveFailed"), "error");
+      }
+    },
+    [t],
   );
 
   const handleImport = useCallback(async () => {
@@ -991,15 +1078,6 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
             aria-label={t("attachments.library.filterAriaLabel")}
           />
           <Select
-            value={folderScope ?? ""}
-            options={folderOptions}
-            onChange={(v) => {
-              setFolderScope(v === "" ? null : v);
-              setSelected(new Set());
-            }}
-            aria-label={t("attachments.library.folderScopeAriaLabel")}
-          />
-          <Select
             value={sort}
             options={sortOptions}
             onChange={setSort}
@@ -1008,6 +1086,14 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
           <ViewToggleButton view={view} onToggle={() => setView((v) => (v === "grid" ? "list" : "grid"))} />
         </div>
         <div style={RIGHT_CLUSTER_STYLE}>
+          <ToolbarActionButton
+            icon="folder-plus"
+            label={t("common.newfolder")}
+            onClick={() => setFolderDraft({ path: "", text: "", mode: "create" })}
+            hoverColor="var(--accent)"
+            testId="attachments.create-folder"
+            title={t("attachments.library.createFolderTitle")}
+          />
           <ToolbarActionButton
             icon="trash-2"
             label={
@@ -1030,7 +1116,7 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
             spinning={importing}
           />
           <ToolbarActionButton
-            icon="folder-plus"
+            icon="folder"
             label={
               folderImport === null
                 ? t("attachments.library.importFolder")
@@ -1093,6 +1179,81 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
             onChange={(v) => void handleMoveSelected(v)}
             aria-label={t("attachments.library.moveToAriaLabel")}
           />
+        </div>
+      )}
+
+      {/* Where the library is, and the way back out. It replaces the folder
+          dropdown: a folder is now a place the view goes into, so the trail is how
+          a nested tree stays legible and how a file is filed one level in without
+          a picker. */}
+      {(openFolder !== "" || folderDraft !== null) && (
+        <div
+          data-testid="attachments.breadcrumb"
+          style={{ display: "flex", alignItems: "center", gap: "var(--space-1)", flexWrap: "wrap", padding: "0 0 var(--space-2)" }}
+        >
+          {/* The crumb's parts are raw buttons for the same reason: a breadcrumb is
+              inline text, and `<Button>`'s geometry (height, padding, border) is a
+              form action's, not a trail's. Recorded by `--record`. */}
+          {openFolder !== "" && (
+            <button
+              type="button"
+              data-testid="attachments.breadcrumb-back"
+              aria-label={t("common.back")}
+              onClick={() => {
+                const chain = attachmentFolderAncestors(openFolder);
+                setFolderPath(chain.length > 1 ? chain[chain.length - 2]! : "");
+                setSelected(new Set());
+              }}
+              style={CRUMB_ICON_STYLE}
+            >
+              <Icon name="chevron-left" size={16} />
+            </button>
+          )}
+          {openFolder !== "" && (
+            <button type="button" data-testid="attachments.breadcrumb-root" onClick={() => setFolderPath("")} style={CRUMB_STYLE(false)}>
+              {t("attachments.library.title")}
+            </button>
+          )}
+          {attachmentFolderAncestors(openFolder).map((path, i, chain) => {
+            const last = i === chain.length - 1;
+            return (
+              <span key={path} style={{ display: "flex", alignItems: "center", gap: "var(--space-1)", minWidth: 0 }}>
+                <Icon name="chevron-right" size={14} />
+                <button
+                  type="button"
+                  data-testid={`attachments.breadcrumb.${path}`}
+                  aria-current={last ? "location" : undefined}
+                  onClick={() => { setFolderPath(path); setSelected(new Set()); }}
+                  style={CRUMB_STYLE(last)}
+                >
+                  {path.replace(/\/$/, "").split("/").pop()}
+                </button>
+              </span>
+            );
+          })}
+          {folderDraft !== null && (
+            <span style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginInlineStart: openFolder === "" ? 0 : "var(--space-2)" }}>
+              <input
+                data-testid="attachments.folder-draft"
+                aria-label={folderDraft.mode === "create" ? t("common.newfolder") : t("attachments.folderRename")}
+                value={folderDraft.text}
+                onChange={(e) => setFolderDraft({ ...folderDraft, text: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void commitFolderDraft();
+                  if (e.key === "Escape") setFolderDraft(null);
+                }}
+                autoFocus
+                placeholder={t("common.newfolder")}
+                style={CRUMB_INPUT_STYLE}
+              />
+              <button type="button" data-testid="attachments.folder-draft-save" onClick={() => void commitFolderDraft()} style={CRUMB_SAVE_STYLE}>
+                {folderDraft.mode === "create" ? t("common.newfolder") : t("common.rename")}
+              </button>
+              <button type="button" onClick={() => setFolderDraft(null)} style={CRUMB_CANCEL_STYLE}>
+                {t("common.cancel")}
+              </button>
+            </span>
+          )}
         </div>
       )}
 
@@ -1159,7 +1320,28 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
             }}
           />
         ) : view === "grid" ? (
-          <div style={GRID_STYLE}>
+          <>
+            {/* Folders first, then a rule, then the files: the arrangement every
+                file manager uses and the one the phone already had. Sharing one grid
+                put a folder card and a file tile in the same row, which reads as two
+                kinds of the same thing. */}
+            {childFolders.length > 0 && (
+              <div style={GRID_STYLE_GAPLESS}>
+                {childFolders.map((node) => (
+                  <LibraryFolderCard
+                    key={node.path}
+                    node={node}
+                    onOpen={() => { setFolderPath(node.path); setSelected(new Set()); }}
+                    onRename={() =>
+                      setFolderDraft({ path: node.path, text: node.name, mode: "rename" })
+                    }
+                    onDelete={() => void handleDeleteFolder(node)}
+                  />
+                ))}
+              </div>
+            )}
+            {childFolders.length > 0 && visible.length > 0 && <div style={SECTION_RULE_STYLE} />}
+            <div style={GRID_STYLE}>
             {visible.map((entry) => (
               /* The key changes on THIS tile's own cold→warm transition, so the
                  <img> is recreated against the resolved URL rather than left
@@ -1167,10 +1349,23 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
                  scroll that warms a neighbour does not remount this one. */
               <AttachmentTile key={warmKey(entry.id)} {...itemProps(entry)} />
             ))}
-          </div>
+            </div>
+          </>
         ) : (
           <div style={{ display: "flex", flexDirection: "column" }}>
             <ListHeader />
+            {childFolders.map((node) => (
+              <LibraryFolderRow
+                key={node.path}
+                node={node}
+                onOpen={() => { setFolderPath(node.path); setSelected(new Set()); }}
+                onRename={() =>
+                  setFolderDraft({ path: node.path, text: node.name, mode: "rename" })
+                }
+                onDelete={() => void handleDeleteFolder(node)}
+              />
+            ))}
+            {childFolders.length > 0 && visible.length > 0 && <div style={SECTION_RULE_STYLE} />}
             {visible.map((entry) => (
               /* Keyed the same way as the grid tile. This row used to be keyed
                  on the id alone, so on web a PDF row's first-page render — read
@@ -2008,6 +2203,76 @@ function ThumbnailWithPreview({
 
 // ---- grid tile ------------------------------------------------------------
 
+/** The grid without its top padding: the section rule owns the space above it. */
+const GRID_STYLE_GAPLESS: CSSProperties = { ...GRID_STYLE, paddingTop: 0 };
+
+/** The rule between the folder block and the files. Heavier than a row hairline,
+ *  because it separates two KINDS of thing rather than two rows. */
+const SECTION_RULE_STYLE: CSSProperties = {
+  borderTop: "1px solid var(--line-2)",
+  margin: "var(--space-3) 0",
+};
+
+const CRUMB_ICON_STYLE: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: 28,
+  height: 28,
+  border: "1px solid var(--line-1)",
+  borderRadius: "var(--radius-2)",
+  background: "transparent",
+  color: "var(--fg-2)",
+  cursor: "pointer",
+  padding: 0,
+};
+
+const CRUMB_STYLE = (current: boolean): CSSProperties => ({
+  border: "none",
+  background: "transparent",
+  padding: "2px 4px",
+  fontFamily: "var(--font-sans)",
+  fontSize: "var(--text-sm)",
+  fontWeight: current ? "var(--weight-semibold)" : "var(--weight-regular)",
+  color: current ? "var(--fg-1)" : "var(--fg-3)",
+  cursor: "pointer",
+  maxWidth: 180,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+
+const CRUMB_INPUT_STYLE: CSSProperties = {
+  height: 28,
+  padding: "0 var(--space-2)",
+  border: "1px solid var(--line-2)",
+  borderRadius: "var(--radius-2)",
+  background: "var(--bg-1)",
+  color: "var(--fg-1)",
+  fontFamily: "var(--font-sans)",
+  fontSize: "var(--text-sm)",
+  width: 180,
+};
+
+const CRUMB_SAVE_STYLE: CSSProperties = {
+  height: 28,
+  padding: "0 var(--space-3)",
+  border: "none",
+  borderRadius: "var(--radius-2)",
+  background: "var(--accent)",
+  color: "var(--accent-on)",
+  fontFamily: "var(--font-sans)",
+  fontSize: "var(--text-sm)",
+  fontWeight: "var(--weight-semibold)",
+  cursor: "pointer",
+};
+
+const CRUMB_CANCEL_STYLE: CSSProperties = {
+  ...CRUMB_SAVE_STYLE,
+  background: "transparent",
+  color: "var(--fg-3)",
+};
+
 const TILE_STYLE: CSSProperties = {
   display: "flex",
   flexDirection: "column",
@@ -2192,7 +2457,9 @@ function AttachmentTile({
 
 const LIST_ROW_STYLE: CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "32px 2fr 64px 80px 1fr 1.4fr auto",
+  // The first column holds the row checkbox AND its 28px thumbnail, so it is wide
+  // enough for both: at 32px the thumbnail was squeezed into the name column.
+  gridTemplateColumns: "56px 2fr 64px 80px 1fr 1.4fr auto",
   alignItems: "center",
   gap: "var(--space-3)",
   padding: "var(--space-2) var(--space-2)",
@@ -2218,6 +2485,128 @@ const LIST_HEADER_STYLE: CSSProperties = {
   zIndex: 1,
   background: "var(--bg-1)",
 };
+
+/**
+ * One folder in the grid. A card, not a tile: it holds nothing of its own here,
+ * so its second line is the SUBTREE's count, and hovering reveals the two things
+ * a folder has beyond going into it. Delete is refused for a folder that holds
+ * anything (see `handleDeleteFolder`), so the control is disabled rather than
+ * hidden: a control that disappears reads as a bug.
+ */
+function LibraryFolderCard({
+  node,
+  onOpen,
+  onRename,
+  onDelete,
+}: {
+  node: AttachmentFolderNode;
+  onOpen: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation();
+  const empty = node.totalCount === 0 && node.children.length === 0;
+  return (
+    <div
+      data-testid={`attachments.folder.${node.path}`}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.borderColor = "var(--accent)";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.borderColor = "var(--line-1)";
+      }}
+      // Its own compact box, not `TILE_STYLE`: a tile reserves the frame a thumbnail
+      // needs, and a folder card that leaves two thirds of itself empty reads as a
+      // broken tile rather than a destination.
+      style={{
+        border: "1px solid var(--line-1)",
+        borderRadius: "var(--radius-3)",
+        background: "var(--bg-1)",
+        padding: "var(--space-2) var(--space-3)",
+        display: "flex",
+        alignItems: "center",
+        gap: "var(--space-2)",
+        minWidth: 0,
+        height: 64,
+      }}
+    >
+      {/* A raw button on purpose: `<Button>` is a bordered action and this is the
+          card's own body, a transparent hit area that carries the folder's name and
+          count. The card's two actions beside it are `IconButton`s. Recorded in
+          `scripts/primitive-adoption.json` by `--record`, which is the comment the
+          guard asks for at the call site. */}
+      <button
+        type="button"
+        onClick={onOpen}
+        style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--space-2)", border: "none", background: "transparent", padding: 0, cursor: "pointer", textAlign: "start", fontFamily: "var(--font-sans)" }}
+      >
+        <Icon name="folder" size={18} />
+        <span style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <span style={{ color: "var(--fg-1)", fontWeight: "var(--weight-semibold)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{node.name}</span>
+          <span style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)" }}>
+            {t("attachments.folderCount", { count: node.totalCount })}
+          </span>
+        </span>
+      </button>
+      <IconButton
+        icon="pencil"
+        label={t("attachments.folderRename")}
+        onClick={onRename}
+        testId={`attachments.folder-rename.${node.path}`}
+      />
+      <IconButton
+        icon="trash-2"
+        label={empty ? t("attachments.folderDelete") : t("attachments.folderDeleteNotEmpty")}
+        onClick={onDelete}
+        disabled={!empty}
+        testId={`attachments.folder-delete.${node.path}`}
+      />
+    </div>
+  );
+}
+
+/** The list view's folder row: the same act and the same two controls, in the row
+ *  shape the rest of the list uses. */
+function LibraryFolderRow({
+  node,
+  onOpen,
+  onRename,
+  onDelete,
+}: {
+  node: AttachmentFolderNode;
+  onOpen: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation();
+  const empty = node.totalCount === 0 && node.children.length === 0;
+  return (
+    <div
+      data-testid={`attachments.folder-row.${node.path}`}
+      style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", padding: "var(--space-2) var(--space-3)", borderTop: "1px solid var(--line-1)" }}
+    >
+      <button
+        type="button"
+        onClick={onOpen}
+        style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--space-2)", border: "none", background: "transparent", padding: 0, cursor: "pointer", textAlign: "start", fontFamily: "var(--font-sans)" }}
+      >
+        <Icon name="folder" size={16} />
+        <span style={{ color: "var(--fg-1)", fontWeight: "var(--weight-semibold)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{node.name}</span>
+        <span style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)" }}>
+          {t("attachments.folderCount", { count: node.totalCount })}
+        </span>
+      </button>
+      <IconButton icon="pencil" label={t("attachments.folderRename")} onClick={onRename} testId={`attachments.folder-row-rename.${node.path}`} />
+      <IconButton
+        icon="trash-2"
+        label={empty ? t("attachments.folderDelete") : t("attachments.folderDeleteNotEmpty")}
+        onClick={onDelete}
+        disabled={!empty}
+        testId={`attachments.folder-row-delete.${node.path}`}
+      />
+    </div>
+  );
+}
 
 function ListHeader() {
   const { t } = useTranslation();
@@ -2292,6 +2681,10 @@ function AttachmentListRow({
           style={{
             width: 28,
             height: 28,
+            // `flexShrink: 0` or the box collapses to its 2px glyph inside a tight
+            // row: the flex line shrinks it to min-content, which is what put a thin
+            // vertical sliver between the checkbox and the filename.
+            flexShrink: 0,
             borderRadius: "var(--radius-1)",
             overflow: "hidden",
             border: "1px solid var(--line-1)",

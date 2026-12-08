@@ -183,6 +183,7 @@ fn main() {
                 "prefs_read",
                 "set_screen_capture_protection",
                 "set_deliberate_folders",
+                "set_attachment_folders",
                 "set_archived_folders",
                 "set_device_name",
                 "device_platform",
