@@ -8,10 +8,11 @@
 //    `Intl.DateTimeFormat` answer from the host's own ICU data, so the list and
 //    every offset are right for the runtime drawing them, and DST is right by
 //    construction (`decisions/editor/0793`).
-// 2. **A zone never reaches a note.** The value is a display choice kept in the
-//    encrypted prefs blob (`prefs.timezone`), so a vault that exports as plaintext
-//    still says "09:00" and nothing about where anybody lives (`0806`, and `0797`
-//    before it moved the store here so a phone receives the choice too).
+// 2. **The display zone never reaches a note.** The value is a choice kept in
+//    the encrypted prefs blob (`prefs.timezone`), so a vault that exports as
+//    plaintext still says "09:00" and nothing about where anybody lives. A timed
+//    EVENT carries its own IANA `timezone` on the note, by design; that is the
+//    event's meaning, not this display choice.
 // 3. **Two clocks, one axis.** The hour gutter prints the chosen zone's hour
 //    and, under it, what the device's clock reads at that same instant. When the
 //    two are the same zone there is no second label: one fact, stated once.
