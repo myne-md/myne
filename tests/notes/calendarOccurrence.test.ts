@@ -23,10 +23,16 @@ import {
   seriesNoteId,
 } from "../../src/notes/calendar/occurrence";
 import { buildEventNoteBytes } from "../../src/notes/createEvent";
-import { readEventFromFmBody } from "../../src/dialect/event";
+import { readEventFromFmBody, type EventContext } from "../../src/dialect/event";
 import type { CalendarRow } from "../../src/notes/vaultIndices";
 
 const decoder = new TextDecoder();
+const context: EventContext = {
+  defaultCalendar: "Work",
+  calendarZone: () => "UTC",
+  deviceZone: null,
+  displayZone: null,
+};
 
 function row(over: Partial<CalendarRow> = {}): CalendarRow {
   return {
@@ -120,7 +126,7 @@ describe("the sanctioned alternative", () => {
     const seed = oneOffSeed(row({ start: "2026-11-05 09:00", end: "2026-11-05 10:30" }));
     if (seed === null) throw new Error("unreachable");
     // 90 minutes in, 90 minutes out.
-    const bytes = decoder.decode(buildEventNoteBytes(seed));
+    const bytes = decoder.decode(buildEventNoteBytes(seed, context));
     const read = readEventFromFmBody(fmBody(bytes));
     expect(read.state).toBe("ok");
     if (read.state !== "ok") throw new Error("unreachable");
@@ -131,7 +137,7 @@ describe("the sanctioned alternative", () => {
   it("writes a note with no rule, so it cannot be mistaken for the series", () => {
     const seed = oneOffSeed(row());
     if (seed === null) throw new Error("unreachable");
-    const plaintext = decoder.decode(buildEventNoteBytes(seed));
+    const plaintext = decoder.decode(buildEventNoteBytes(seed, context));
     const read = readEventFromFmBody(fmBody(plaintext));
     if (read.state !== "ok") throw new Error("unreachable");
     expect(read.event.repeatRaw).toBeNull();

@@ -9,7 +9,11 @@
 
 import { describe, expect, it } from "vitest";
 import { editFromPlan, applyEventEdit, type EventEdit } from "../../src/notes/calendar/updateEvent";
-import type { EventSpan, EventWriteIo } from "../../src/notes/calendar/dragWrite";
+import {
+  EventWriteRefused,
+  type EventSpan,
+  type EventWriteIo,
+} from "../../src/notes/calendar/dragWrite";
 import { formFromRow, planEventForm } from "../../src/notes/components/CalendarEventForm";
 
 const NOTE = [
@@ -17,6 +21,7 @@ const NOTE = [
   "title: Standup",
   "kind: event",
   "start: 2026-11-05 09:00",
+  "timezone: Europe/Berlin",
   "calendar: work",
   "repeat: 1w",
   "remind: 30",
@@ -46,6 +51,7 @@ const row = {
   start: "2026-11-05 09:00",
   end: null,
   calendar: "work",
+  timezone: "Europe/Berlin",
   repeat: "1w",
   remind: "30",
 };
@@ -94,5 +100,63 @@ describe("an unrepresentable repeat or remind", () => {
     const edit = editFromPlan(plan.input);
     expect(edit.repeat).toBeUndefined();
     expect(edit.remind).toBeUndefined();
+  });
+});
+
+
+describe("the event's time zone", () => {
+  const next: EventEdit = {
+    title: "Standup",
+    start: "2026-11-05 09:00",
+    end: null,
+    calendar: "work",
+  };
+
+  it("leaves the stored zone alone when the form could not represent it", async () => {
+    const host = io(NOTE);
+    await applyEventEdit({
+      noteId: "n1",
+      rendered: span,
+      next: { ...next, title: "Standup renamed" },
+      io: host,
+    });
+    expect(host.body()).toContain("timezone: Europe/Berlin");
+  });
+
+  it("patches a newly chosen zone", async () => {
+    const host = io(NOTE);
+    await applyEventEdit({
+      noteId: "n1",
+      rendered: span,
+      next: { ...next, timezone: "America/New_York" },
+      io: host,
+    });
+    expect(host.body()).toContain("timezone: America/New_York");
+  });
+
+  it("deletes the line when an all-day edit says null", async () => {
+    const host = io(NOTE);
+    await applyEventEdit({
+      noteId: "n1",
+      rendered: span,
+      next: { ...next, start: "2026-11-05", timezone: null },
+      io: host,
+    });
+    expect(host.body()).not.toContain("timezone:");
+    expect(host.body()).toContain("start: 2026-11-05");
+  });
+
+  it("refuses a timed edit on a legacy note with no zone", async () => {
+    const legacy = NOTE.split("\n")
+      .filter((line) => !line.startsWith("timezone:"))
+      .join("\n");
+    const host = io(legacy);
+    await expect(
+      applyEventEdit({ noteId: "n1", rendered: span, next, io: host }),
+    ).rejects.toMatchObject({ reason: "timezone-missing" });
+    expect(host.body()).toBeNull();
+    await expect(
+      applyEventEdit({ noteId: "n1", rendered: span, next, io: host }),
+    ).rejects.toBeInstanceOf(EventWriteRefused);
   });
 });

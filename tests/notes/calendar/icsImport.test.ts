@@ -29,7 +29,7 @@ vi.mock("../../../src/notes/vaultIndices", () => ({
 
 import { importIcsIntoVault } from "../../../src/notes/calendar/icsImport";
 
-function event(uid: string, title: string) {
+function event(uid: string, title: string, extra: Record<string, unknown> = {}) {
   return {
     uid,
     title,
@@ -40,6 +40,8 @@ function event(uid: string, title: string) {
     description: null,
     remind: null,
     calendar: null,
+    timezone: null,
+    ...extra,
   };
 }
 
@@ -82,5 +84,57 @@ describe("importIcsIntoVault", () => {
     const outcome = await importIcsIntoVault();
     expect(outcome).toEqual({ kind: "refused", reason: "too-large" });
     expect(created).toHaveLength(0);
+  });
+});
+
+
+describe("the time zone an event arrives with", () => {
+  it("keeps a resolvable TZID as the event's own zone", async () => {
+    file.result = {
+      kind: "ok",
+      events: [event("tz@example.com", "Standup", { timezone: "America/New_York" })],
+      warnings: [],
+    };
+    await importIcsIntoVault({
+      settings: { default_timezone: "Europe/Berlin", "calendars.Personal.timezone": "Europe/Berlin" },
+    });
+    expect(created[0]).toMatchObject({
+      timezone: "America/New_York",
+      calendar: "Personal",
+    });
+  });
+
+  it("falls back to the target calendar's zone, then the vault default", async () => {
+    file.result = {
+      kind: "ok",
+      events: [event("plain@example.com", "Call", { timezone: null })],
+      warnings: [],
+    };
+    await importIcsIntoVault({
+      settings: {
+        default_calendar: "Work",
+        default_timezone: "UTC",
+        "calendars.Work.timezone": "Asia/Tokyo",
+      },
+    });
+    expect(created[0]).toMatchObject({ timezone: "Asia/Tokyo", calendar: "Work" });
+  });
+
+  it("leaves an all-day event without a zone", async () => {
+    file.result = {
+      kind: "ok",
+      events: [
+        event("day@example.com", "Holiday", {
+          start: "2026-11-05",
+          allDay: true,
+          timezone: null,
+        }),
+      ],
+      warnings: [],
+    };
+    await importIcsIntoVault({ settings: { default_timezone: "Europe/Berlin" } });
+    const input = created[0] as { timezone?: string | null; calendar?: string };
+    expect(input.timezone).toBeNull();
+    expect(input.calendar).toBe("Personal");
   });
 });

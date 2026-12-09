@@ -620,7 +620,12 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
     #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
     impl CalendarReader for StubCalendar {
-        async fn range(&self, _from: &str, _to: &str) -> Result<Vec<CalendarRow>, CalendarRefusal> {
+        async fn range(
+            &self,
+            _from: &str,
+            _to: &str,
+            _zone: Option<&str>,
+        ) -> Result<Vec<CalendarRow>, CalendarRefusal> {
             self.0.clone()
         }
     }
@@ -633,6 +638,9 @@ mod tests {
             calendar: Some("work".to_string()),
             start: start.to_string(),
             end: None,
+            timezone: Some("UTC".to_string()),
+            start_utc: None,
+            end_utc: None,
             all_day: false,
             occurrence_of: None,
             occurrence_date: None,
@@ -665,6 +673,7 @@ mod tests {
                 "r",
                 "2026-11-01",
                 "2026-11-30",
+                None,
                 Some(&reader),
                 &records(&[("a", "Standup"), ("b", "Dentist")]),
                 &no_exclusions(),
@@ -697,6 +706,7 @@ mod tests {
                 "r",
                 "2026-11-01",
                 "2026-11-30",
+                None,
                 Some(&reader),
                 &recs,
                 &StubExclusions(vec!["Private".to_string()]),
@@ -726,6 +736,7 @@ mod tests {
                 "r",
                 "2026-11-01",
                 "2026-11-30",
+                None,
                 Some(&reader),
                 &records(&[("a", "Standup"), ("b", "Boarding pass")]),
                 &no_exclusions(),
@@ -750,6 +761,7 @@ mod tests {
                 "r",
                 "2020-01-01",
                 "2026-12-31",
+                None,
                 Some(&reader),
                 &records(&[]),
                 &no_exclusions(),
@@ -769,6 +781,7 @@ mod tests {
                 "r",
                 "2026-11-01",
                 "2026-11-30",
+                None,
                 None,
                 &records(&[]),
                 &no_exclusions(),
@@ -1508,6 +1521,8 @@ pub enum CalendarRefusal {
     WindowTooWide { max_days: i64 },
     /// No calendar is readable on this client (locked vault, no index).
     Unavailable,
+    /// The caller named a zone this runtime cannot resolve.
+    ZoneUnreadable,
 }
 
 /// The seam a `calendar_range` call reads through.
@@ -1521,10 +1536,14 @@ pub enum CalendarRefusal {
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 pub trait CalendarReader: Send + Sync {
     /// The rows in `from..to`, bounded the way a model's read must be.
+    ///
+    /// `zone` is the window's display zone. `None` asks the host for UTC, which is
+    /// the same default every other caller gets when it names none.
     async fn range(
         &self,
         from: &str,
         to: &str,
+        zone: Option<&str>,
     ) -> Result<Vec<crate::plugins::vault_indices::calendar::CalendarRow>, CalendarRefusal>;
 }
 
@@ -1538,7 +1557,12 @@ pub struct NoCalendar;
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 impl CalendarReader for NoCalendar {
-    async fn range(&self, _from: &str, _to: &str) -> Result<Vec<CalendarRow>, CalendarRefusal> {
+    async fn range(
+        &self,
+        _from: &str,
+        _to: &str,
+        _zone: Option<&str>,
+    ) -> Result<Vec<CalendarRow>, CalendarRefusal> {
         Err(CalendarRefusal::Unavailable)
     }
 }
@@ -1563,6 +1587,7 @@ pub async fn calendar_range(
     run_id: &str,
     from: &str,
     to: &str,
+    zone: Option<&str>,
     reader: Option<&dyn CalendarReader>,
     records: &BTreeMap<String, NoteRecord>,
     exclusions: &dyn ExclusionSource,
@@ -1570,7 +1595,7 @@ pub async fn calendar_range(
     let Some(reader) = reader else {
         return Ok(calendar_unavailable());
     };
-    let rows = match reader.range(from, to).await {
+    let rows = match reader.range(from, to, zone).await {
         Ok(rows) => rows,
         Err(CalendarRefusal::WindowUnreadable) => {
             return Ok((
@@ -1593,6 +1618,17 @@ pub async fn calendar_range(
             ));
         }
         Err(CalendarRefusal::Unavailable) => return Ok(calendar_unavailable()),
+        Err(CalendarRefusal::ZoneUnreadable) => {
+            return Ok((
+                format!(
+                    "calendar_range could not read the zone I asked for. \
+                     `{zone}` is not a zone this device knows; call again without a \
+                     zone or with an IANA name such as Europe/Berlin.\n",
+                    zone = zone.unwrap_or("(none)"),
+                ),
+                None,
+            ));
+        }
     };
 
     // The SCOPE comes first, and it is resolved before anything is filtered:
@@ -1614,9 +1650,10 @@ pub async fn calendar_range(
     let dropped = out_of_scope + (rows.len() - out_of_scope - kept.len());
 
     let mut prose = format!(
-        "calendar_range found {} entr(y/ies) between {from} and {to}, in start order. \
-         A row that overlaps another says `conflict`.\n",
-        kept.len()
+        "calendar_range found {} entr(y/ies) between {from} and {to}{}, in start \
+         order. A row that overlaps another says `conflict`.\n",
+        kept.len(),
+        zone.map(|zone| format!(" in {zone}")).unwrap_or_default(),
     );
     if dropped > 0 {
         prose.push_str(&format!(

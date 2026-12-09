@@ -24,9 +24,19 @@
 // Deleting such a line because the control could not draw it would lose a rule the
 // user wrote, so those fields arrive absent and are skipped here.
 
-import { formatEventInstant } from "@myne/dialect/event";
+import {
+  formatEventInstant,
+  isValidTimeZone,
+  parseEventInstant,
+} from "@myne/dialect/event";
 import { patchFrontmatterField } from "@myne/dialect/surgery";
-import { commitEventWrite, openEventWrite, type EventSpan, type EventWriteIo } from "./dragWrite";
+import {
+  commitEventWrite,
+  EventWriteRefused,
+  openEventWriteWithEvent,
+  type EventSpan,
+  type EventWriteIo,
+} from "./dragWrite";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -36,6 +46,7 @@ export type EventEdit = {
   readonly title: string;
   readonly start: string;
   readonly end: string | null;
+  readonly timezone?: string | null;
   readonly calendar?: string | null;
   readonly repeat?: string | null;
   readonly remind?: string | null;
@@ -46,6 +57,7 @@ export function editFromPlan(plan: {
   readonly title: string;
   readonly start: Parameters<typeof formatEventInstant>[0];
   readonly end?: Parameters<typeof formatEventInstant>[0] | null;
+  readonly timezone?: string | null;
   readonly calendar?: string | null;
   readonly repeat?: string | null;
   readonly remind?: string | null;
@@ -54,6 +66,10 @@ export function editFromPlan(plan: {
     title: plan.title,
     start: formatEventInstant(plan.start),
     end: plan.end === null || plan.end === undefined ? null : formatEventInstant(plan.end),
+    // `undefined` keeps the stored line; `null` and a value are the form's two
+    // explicit answers. An all-day event carries no zone, so an empty value also
+    // means "leave it out".
+    timezone: plan.timezone === undefined ? undefined : plan.timezone === "" ? null : plan.timezone,
     // `undefined` survives: it is the form's way of saying it could not represent
     // the stored value, and `null` is its way of saying the user cleared it.
     calendar: plan.calendar === "" ? null : plan.calendar,
@@ -78,11 +94,24 @@ export async function applyEventEdit(args: {
   const { noteId, rendered, next, io } = args;
   // Same three steps a drag owes, from the same two helpers: flush, read, and
   // refuse unless the note still says the `start` this row was drawn from.
-  const source = await openEventWrite({ noteId, rendered, io });
+  const { source, event } = await openEventWriteWithEvent({ noteId, rendered, io });
+
+  const start = parseEventInstant(next.start);
+  const effectiveZone =
+    next.timezone !== undefined ? next.timezone : event.timezone;
+  if (start !== null && start.time !== null) {
+    if (effectiveZone === null || effectiveZone.trim() === "") {
+      throw new EventWriteRefused("timezone-missing", noteId);
+    }
+    if (!isValidTimeZone(effectiveZone)) {
+      throw new EventWriteRefused("timezone-unreadable", noteId);
+    }
+  }
 
   let bytes = patchFrontmatterField(encoder.encode(source), "title", next.title);
   bytes = patchFrontmatterField(bytes, "start", next.start);
   bytes = patchFrontmatterField(bytes, "end", next.end);
+  if (next.timezone !== undefined) bytes = patchFrontmatterField(bytes, "timezone", next.timezone);
   if (next.calendar !== undefined) bytes = patchFrontmatterField(bytes, "calendar", next.calendar);
   if (next.repeat !== undefined) bytes = patchFrontmatterField(bytes, "repeat", next.repeat);
   if (next.remind !== undefined) bytes = patchFrontmatterField(bytes, "remind", next.remind);

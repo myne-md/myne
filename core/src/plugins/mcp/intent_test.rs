@@ -168,7 +168,12 @@ impl McpNoteSource for Source {
         Ok(None)
     }
 
-    async fn calendar(&self, _from: &str, _to: &str) -> Result<Vec<CalendarRow>, McpToolError> {
+    async fn calendar(
+        &self,
+        _from: &str,
+        _to: &str,
+        _zone: Option<&str>,
+    ) -> Result<Vec<CalendarRow>, McpToolError> {
         Ok(Vec::new())
     }
 

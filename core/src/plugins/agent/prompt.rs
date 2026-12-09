@@ -47,7 +47,15 @@ pub enum AgentAction {
     /// the host with the bound in the message, which is what keeps "the whole
     /// calendar in one call" structurally unreachable from the model's side
     /// (myne-md/myne#1037, grill Q15).
-    CalendarRange { from: String, to: String },
+    CalendarRange {
+        from: String,
+        to: String,
+        /// The window zone the model asked to read in. Absent means the host's
+        /// default (UTC), and the tool's prose names the zone when one was asked,
+        /// so a model that meant Berlin knows which clock the rows are on.
+        #[serde(default)]
+        zone: Option<String>,
+    },
     /// Verb 1: propose an anchored edit to a note in scope.
     ProposeEdit {
         note_id: String,
@@ -339,6 +347,10 @@ const BASE_INSTRUCTIONS: &str = concat!(
         "{\"action\":\"search_scope\",\"query\":\"...\"}\n",
         "{\"action\":\"search_vault\",\"query\":\"...\"}\n",
         "{\"action\":\"calendar_range\",\"from\":\"2026-11-01\",\"to\":\"2026-11-30\"}\n",
+        "calendar_range also takes an optional `zone`, an IANA name such as ",
+        "Europe/Berlin, which is the clock the window and all-day dates are read in. ",
+        "A timed event always reports its own zone, so the rows are absolute instants ",
+        "whichever window zone you ask in.\n",
         "{\"action\":\"propose_edit\",\"note_id\":\"...\",\"anchor\":\"...\",\"replacement\":\"...\"}\n",
         "{\"action\":\"append_to_note\",\"note_id\":\"...\",\"text\":\"...\"}\n",
         "{\"action\":\"move_note\",\"note_id\":\"...\",\"folder\":\"...\"}\n",

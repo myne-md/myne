@@ -22,7 +22,13 @@ import { useTranslation } from "react-i18next";
 import { Button, Icon, Sheet, SheetHeader, SHEET_HEADING, Switch, TextField } from "../../components";
 import { ActionRow } from "./editor/sheets/ActionRow";
 import { createEventNote, parseClock } from "../../lib/eventWrite";
-import { formatEventInstant, parseEventInstant, type EventInstant } from "../../dialect/event";
+import {
+  formatEventInstant,
+  parseEventInstant,
+  type EventContext,
+  type EventInstant,
+} from "../../dialect/event";
+import { calendarEventContextFromSettings } from "../../lib/prefs";
 import { parseCivilDate } from "@myne/dialect-civil-date";
 import type { CalendarRow } from "@myne/vault-indices";
 import { applyEventEdit } from "@myne/calendar-update";
@@ -202,6 +208,7 @@ export function EventComposerSheet({
   endTime,
   edit,
   calendars = [],
+  eventContext,
   onClose,
   onCreated,
 }: {
@@ -216,6 +223,8 @@ export function EventComposerSheet({
    *  calendar picker offers. Empty is a real state - a vault with no events and
    *  no colour settings - and "New calendar…" is then the only way forward. */
   calendars?: readonly string[];
+  /** The vault's registry-derived planner context: default calendar and zone. */
+  eventContext?: EventContext;
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -231,7 +240,9 @@ export function EventComposerSheet({
   // the save leaves the line alone instead of replacing it with a simpler phrase.
   const [repeat, setRepeat] = useState(REPEAT_VALUES.indexOf(edit?.repeat ?? ""));
   const [remind, setRemind] = useState(REMIND_VALUES.indexOf(edit?.remind ?? ""));
-  const [calendar, setCalendar] = useState(edit?.calendar ?? "");
+  const [calendar, setCalendar] = useState(
+    edit?.calendar ?? (edit === undefined ? (eventContext?.defaultCalendar ?? "") : ""),
+  );
   /** The calendar list, open over the sheet. */
   const [calendarListOpen, setCalendarListOpen] = useState(false);
   /** The "New calendar…" entry was chosen, so the field takes a NAME instead of
@@ -284,16 +295,19 @@ export function EventComposerSheet({
           },
         });
       } else {
-        await createEventNote({
-          title: title.trim(),
-          start: startInstant,
-          end: endInstant,
-          // Empty means "the file carries no such field", which is the absence the
-          // readers treat as "one-off" and "no reminder" rather than a value.
-          repeat: repeat < 0 ? null : (REPEAT_VALUES[repeat] ?? ""),
-          remind: remind < 0 ? null : (REMIND_VALUES[remind] ?? ""),
-          calendar: calendar.trim() === "" ? null : calendar.trim(),
-        });
+        await createEventNote(
+          {
+            title: title.trim(),
+            start: startInstant,
+            end: endInstant,
+            // Empty means "the file carries no such field", which is the absence the
+            // readers treat as "one-off" and "no reminder" rather than a value.
+            repeat: repeat < 0 ? null : (REPEAT_VALUES[repeat] ?? ""),
+            remind: remind < 0 ? null : (REMIND_VALUES[remind] ?? ""),
+            calendar: calendar.trim() === "" ? null : calendar.trim(),
+          },
+          eventContext ?? calendarEventContextFromSettings({}),
+        );
       }
       onCreated();
     } catch (err) {
