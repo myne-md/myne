@@ -874,6 +874,9 @@ export interface VaultNoteSummary {
   readonly done: string | null;
   /** `updated:` in Unix milliseconds, or null. */
   readonly updated: number | null;
+  /** The note's tags, so a list can paint its tag chips without decrypting the
+   *  body. */
+  readonly tags: readonly { readonly folded: string; readonly display: string }[];
 }
 
 /** A summary as the record every list surface already consumes, so one reader

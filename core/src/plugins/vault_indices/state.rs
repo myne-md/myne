@@ -448,6 +448,11 @@ pub struct NoteSummary {
     pub done: Option<String>,
     /// The note's `updated:` stamp in Unix milliseconds.
     pub updated: Option<i64>,
+    /// The note's tags, so the metadata-first list can paint its tag chips
+    /// without decrypting the body. `#[serde(default)]` keeps an older
+    /// payload deserializing.
+    #[serde(default)]
+    pub tags: Vec<TagEntry>,
 }
 
 /// Per-note record in the index.
@@ -876,6 +881,7 @@ impl VaultIndicesState {
                         kind: record.kind.clone(),
                         done: record.done.clone(),
                         updated: record.updated,
+                        tags: record.tags.clone(),
                     })
                     .collect();
                 out.sort_by(|a, b| a.note_id.cmp(&b.note_id));
@@ -1326,6 +1332,39 @@ mod tests {
         // than filtered, because the caller owns the liveness predicate.
         assert!(!rows[2].live);
         assert!(rows[..2].iter().all(|r| r.live));
+    }
+
+    #[test]
+    fn note_summaries_carry_tags() {
+        let state = VaultIndicesState::default();
+        let mut a = rec("Alpha", None);
+        a.tags = vec![tag("area/project", "Area/Project"), tag("kitap", "Kitap")];
+        state.apply("a", a);
+
+        let rows = state.note_summaries();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].tags.len(), 2);
+        assert_eq!(rows[0].tags[0].folded, "area/project");
+        assert_eq!(rows[0].tags[0].display, "Area/Project");
+        assert_eq!(rows[0].tags[1].folded, "kitap");
+        assert_eq!(rows[0].tags[1].display, "Kitap");
+    }
+
+    #[test]
+    fn note_summaries_carry_display_markers() {
+        let state = VaultIndicesState::default();
+        let mut a = rec("Alpha", None);
+        a.trashed = Some("2026-12-02T09:30:00Z".into());
+        a.kind = Some("event".into());
+        a.done = Some("2026-12-02T10:00:00Z".into());
+        a.updated = Some(1_766_000_000_000);
+        state.apply("a", a);
+
+        let rows = state.note_summaries();
+        assert_eq!(rows[0].trashed.as_deref(), Some("2026-12-02T09:30:00Z"));
+        assert_eq!(rows[0].kind.as_deref(), Some("event"));
+        assert_eq!(rows[0].done.as_deref(), Some("2026-12-02T10:00:00Z"));
+        assert_eq!(rows[0].updated, Some(1_766_000_000_000));
     }
 
     #[test]

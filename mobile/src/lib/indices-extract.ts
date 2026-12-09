@@ -8,12 +8,18 @@
 
 import { foldSegment } from "../dialect/folderPath";
 import { parse } from "../dialect/parse";
+import {
+  readConflictOfFromFmBody,
+  readDoneFromFmBody,
+  readFolderIndexFromFmBody,
+  readUpdatedFromFmBody,
+} from "../dialect/surgery";
 import { extractLineTasks } from "../dialect/visitors/lineTasks";
 import { extractProperties } from "@myne/editor/host/notes/propertyTyping";
 import { extractWikilinkEdges } from "@myne/editor/host/notes/graphModel";
 import { extractBlockAnchorEntries } from "@myne/editor/host/notes/blockAnchors";
 import { parseTags } from "./tags";
-import { isGrantableNote, isLiveNote, readNoteFlags } from "./note-organize";
+import { frontmatterBody, isGrantableNote, isLiveNote, readNoteFlags } from "./note-organize";
 import type { WikilinkEdge, TagEntry, IndexRecord } from "./vault-indices";
 
 /**
@@ -55,11 +61,31 @@ export function extractRecord(noteId: string, title: string, folder: string | nu
   // the same five markers (myne#82), and scanning the body twice for them would
   // be a second reader of the same fields.
   const flags = readNoteFlags(body);
+  // The persisted index must carry the display markers, or a metadata-first
+  // unlock paints a trashed/archived note in the live list and loses its
+  // `updated:` row. The remaining markers come from the same frontmatter slice.
+  const fm = frontmatterBody(body);
+  const updatedIso = readUpdatedFromFmBody(fm);
+  const updated = updatedIso === null ? null : Date.parse(updatedIso);
   return {
     noteId,
     title: title || null,
     folder,
     titleKey: title ? foldSegment(title) : null,
+    flags: {
+      trashed: flags.trashed,
+      deleted: flags.deleted,
+      archived: flags.archived,
+      folderIndex: readFolderIndexFromFmBody(fm),
+      conflict: flags.conflict,
+      conflictOf: readConflictOfFromFmBody(fm),
+      // Presence of the unmanaged `source:` key, the same fact desktop's
+      // marker reader reports (SYNC-16).
+      hasSource: /^[ \t]*source[ \t]*:/m.test(fm),
+      kind: flags.kind,
+      done: readDoneFromFmBody(fm),
+      updated: updated === null || Number.isNaN(updated) ? null : updated,
+    },
     wikilinks: extractWikilinkEdges(parsed.wikilinks),
     tags: extractTagEntries(body),
     // §3.6.4 typed frontmatter properties — the same coercion desktop's

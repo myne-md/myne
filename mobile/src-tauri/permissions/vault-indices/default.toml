@@ -3,7 +3,7 @@
 # this as an `InlinedPlugin`. Referenced by `capabilities/default.json` as
 # `vault-indices:default`.
 #
-# The plugin core is shared from `myne-core`; mobile registers the 17 commands
+# The plugin core is shared from `myne-core`; mobile registers the 18 commands
 # its surfaces consume. All are Slot::Unlocked-gated and consume the
 # `VaultRuntimeState` singleton (registered by `vault-unlock::init`); the index
 # itself (`VaultIndicesState`) is managed in `lib.rs` setup. The index is
@@ -13,7 +13,7 @@
 "$schema" = "../../gen/schemas/mobile-schema.json"
 
 [default]
-description = "Default permission set for the mobile vault-indices plugin — apply + remove + forward + graph/tag/property queries + MYI1 persist/hydrate."
+description = "Default permission set for the mobile vault-indices plugin — apply + remove + forward + graph/tag/property queries + MYI1 persist/hydrate + the persisted index's per-note summaries."
 permissions = [
   "allow-vault-indices-apply",
   "allow-vault-indices-apply-batch",
@@ -28,6 +28,7 @@ permissions = [
   "allow-vault-indices-property-keys",
   "allow-vault-indices-persist",
   "allow-vault-indices-hydrate",
+  "allow-vault-indices-notes",
   "allow-vault-indices-tasks",
   "allow-vault-indices-calendar-range",
   "allow-vault-indices-headings",
@@ -98,6 +99,11 @@ commands.allow = ["vault_indices_persist"]
 identifier = "allow-vault-indices-hydrate"
 description = "Allow invoking vault-indices:vault_indices_hydrate (Slot::Unlocked-gated load of the vault.indices / MYI1 blob as the unlock fast path — populates the store with unchanged-note records, drops deleted, and returns the stale note ids for TS to re-apply, Build-B reconcile; absent/undecodable/stale -> full rebuild). Returns vault-wide stale-id list (AS3/AS4-Sensitive) -> main-window-only."
 commands.allow = ["vault_indices_hydrate"]
+
+[[permission]]
+identifier = "allow-vault-indices-notes"
+description = "Allow invoking vault-indices:vault_indices_notes (Slot::Unlocked-gated read of the persisted index's per-note summaries — title, folder, lifecycle flags, updated, tags — for the metadata-first note list). Returns vault-wide note metadata (AS3/AS4-Sensitive) → main-window-only, the same invariant as every other setter here."
+commands.allow = ["vault_indices_notes"]
 
 [[permission]]
 identifier = "allow-vault-indices-tasks"
