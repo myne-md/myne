@@ -57,6 +57,7 @@ function note(
     kind: null,
     done: null,
     updated: null,
+    tags: [],
   };
 }
 

@@ -8,6 +8,7 @@
 
 import { invoke } from "../platform/core";
 import type { LineTask } from "../dialect/visitors/lineTasks";
+import type { NoteKind } from "../dialect/surgery";
 import type { PropertyEntry } from "@myne/editor/host/notes/propertyTyping";
 import type { StoredProperty } from "@myne/editor/host/notes/queryEngine";
 // The `[[##` and `[[^^` wire types come from the shared package rather than
@@ -88,6 +89,9 @@ export interface IndexRecord {
 
 /** Replace-semantics upsert of a note's index contribution. */
 export function vaultIndicesApply(r: IndexRecord): Promise<void> {
+  // Bumped before the write, so a summaries read that was cached before this
+  // mutation cannot be reused after it.
+  notesRevision += 1;
   return invoke("plugin:vault-indices|vault_indices_apply", {
     noteId: r.noteId,
     title: r.title,
@@ -135,6 +139,7 @@ export const VAULT_INDICES_APPLY_BATCH_CHUNK = 200;
 export async function vaultIndicesApplyBatch(records: readonly IndexRecord[]): Promise<void> {
   for (let i = 0; i < records.length; i += VAULT_INDICES_APPLY_BATCH_CHUNK) {
     const chunk = records.slice(i, i + VAULT_INDICES_APPLY_BATCH_CHUNK);
+    notesRevision += 1;
     await invoke("plugin:vault-indices|vault_indices_apply_batch", {
       items: chunk.map((r) => ({
         noteId: r.noteId,
@@ -202,6 +207,7 @@ export function vaultIndicesPropertyKeys(): Promise<string[]> {
 
 /** Drop a hard-deleted note from the index. */
 export function vaultIndicesRemove(noteId: string): Promise<void> {
+  notesRevision += 1;
   return invoke("plugin:vault-indices|vault_indices_remove", { noteId });
 }
 
@@ -242,4 +248,59 @@ export function vaultIndicesBacklinkCandidates(titleKey: string): Promise<Candid
 /** Degree-0 note ids. */
 export function vaultIndicesOrphans(): Promise<string[]> {
   return invoke<string[]>("plugin:vault-indices|vault_indices_orphans");
+}
+
+/** One note's metadata as the index answers it — the camelCase mirror of the
+ *  Rust `NoteSummary`. The metadata-first list reads this instead of decrypting
+ *  note bodies. */
+export interface VaultNoteSummary {
+  readonly noteId: string;
+  readonly title: string | null;
+  readonly folder: string | null;
+  readonly live: boolean;
+  readonly trashed: string | null;
+  readonly deleted: string | null;
+  readonly archived: string | null;
+  readonly template: boolean;
+  readonly folderIndex: boolean;
+  readonly conflict: boolean;
+  readonly conflictOf: string | null;
+  readonly hasSource: boolean;
+  readonly kind: NoteKind;
+  readonly done: string | null;
+  readonly updated: number | null;
+  readonly tags: readonly TagEntry[];
+}
+
+/** Mobile has no index-changed nonce, so the summaries memo carries its own
+ *  revision: every mutation this client performs bumps it, and a cached promise
+ *  is reused only while its revision matches. */
+let notesRevision = 0;
+
+let notesMemo: {
+  revision: number;
+  promise: Promise<VaultNoteSummary[]>;
+} | null = null;
+
+/** Metadata for every indexed note, sorted by note id. */
+export async function vaultIndicesNotes(): Promise<VaultNoteSummary[]> {
+  if (notesMemo !== null && notesMemo.revision === notesRevision) return notesMemo.promise;
+  const revision = notesRevision;
+  // A locked vault, a window without the grant and a host that never registered
+  // the command all answer nothing rather than throwing, and every reader of
+  // this memo iterates the result.
+  const promise = invoke<VaultNoteSummary[] | null | undefined>(
+    "plugin:vault-indices|vault_indices_notes",
+  ).then((rows) => (Array.isArray(rows) ? rows : []));
+  notesMemo = { revision, promise };
+  promise.catch(() => {
+    if (notesMemo?.promise === promise) notesMemo = null;
+  });
+  return promise;
+}
+
+/** Drop the cached answer, called from the lock teardown so a locked vault keeps
+ *  no note titles in RAM. */
+export function forgetVaultIndicesNotes(): void {
+  notesMemo = null;
 }

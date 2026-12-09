@@ -152,6 +152,7 @@ function rows(): VaultNoteSummary[] {
     kind: null,
     done: null,
     updated: null,
+    tags: [],
   }));
 }
 
