@@ -16,9 +16,9 @@
 //! changed note; instead it returns the stale ids to TS, which re-reads,
 //! re-parses, and re-applies only those (the rebuild-on-unlock sweep, narrowed
 //! to the delta). The persisted blob is a derived, rebuildable cache. An
-//! absent, AEAD-failed, or unsupported-format blob decodes to an empty load,
-//! every on-disk note becomes stale, and TS does a full rebuild; deleting the
-//! blob loses nothing (spec §9.8.4 / SYNC-1).
+//! absent, AEAD-failed, or unsupported-format blob is unusable, every on-disk
+//! note becomes stale, and TS does a full rebuild; deleting the blob loses
+//! nothing (spec §9.8.4 / SYNC-1).
 //!
 //! The `manifest` (note_id → content_nonce) and `records` (title / folder /
 //! edges / tags / typed properties — all plaintext-derived) both ride INSIDE
@@ -150,6 +150,41 @@ pub fn reconcile_delta(
         .cloned()
         .collect();
     ReconcileDelta { stale, deleted }
+}
+
+/// What a hydrate installs, decided before anything is touched (myne#207).
+pub struct HydratePlan {
+    /// `Some` installs the loaded snapshot minus the notes deleted since it.
+    /// `None` leaves the live index alone: the snapshot is unusable, and
+    /// emptying a warm index blanks every note list until the sweep ends.
+    pub install: Option<BTreeMap<String, NoteRecord>>,
+    /// Ids TS must re-read and re-apply.
+    pub stale: Vec<String>,
+}
+
+/// An unusable load (`None`) is not an empty one: it installs nothing, so the
+/// live index keeps its records and TS rebuilds on top of them.
+pub fn plan_hydrate(
+    loaded: Option<(NonceManifest, BTreeMap<String, NoteRecord>)>,
+    on_disk: &NonceManifest,
+) -> HydratePlan {
+    match loaded {
+        Some((manifest, mut records)) => {
+            let delta = reconcile_delta(&manifest, on_disk, &records);
+            // Filter before the install rather than installing then removing.
+            for id in &delta.deleted {
+                records.remove(id);
+            }
+            HydratePlan {
+                install: Some(records),
+                stale: delta.stale,
+            }
+        }
+        None => HydratePlan {
+            install: None,
+            stale: on_disk.keys().cloned().collect(),
+        },
+    }
 }
 
 #[cfg(test)]
@@ -641,5 +676,38 @@ mod tests {
         stale.sort();
         assert_eq!(stale, vec!["a".to_string(), "b".to_string()]);
         assert!(delta.deleted.is_empty());
+    }
+
+    /// myne#207: an unusable snapshot installs NOTHING, or the empty set would
+    /// zeroize a warm index and blank every note list until the sweep finished.
+    #[test]
+    fn an_unusable_snapshot_leaves_the_live_index_alone_and_stales_everything() {
+        let on_disk = manifest_of(&[("a", 1), ("b", 1)]);
+        let plan = plan_hydrate(None, &on_disk);
+        assert!(
+            plan.install.is_none(),
+            "an unusable snapshot must not install, or the live index is emptied"
+        );
+        assert_eq!(plan.stale, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    /// The loaded path installs minus the deleted and stales only changes.
+    #[test]
+    fn a_loaded_snapshot_installs_minus_deleted_and_stales_only_changes() {
+        let recs = records();
+        let loaded = (manifest_of(&[("a", 1), ("b", 1), ("c", 1)]), recs);
+        // `a` changed, `b` unchanged, `c` deleted, `d` new.
+        let on_disk = manifest_of(&[("a", 2), ("b", 1), ("d", 1)]);
+
+        let plan = plan_hydrate(Some(loaded), &on_disk);
+
+        let installed = plan.install.expect("a usable snapshot installs");
+        // `c` is gone from disk, so its record must not be installed; `a` and
+        // `b` are served straight from the snapshot.
+        assert_eq!(
+            installed.keys().cloned().collect::<Vec<_>>(),
+            vec!["a".to_string(), "b".to_string()]
+        );
+        assert_eq!(plan.stale, vec!["a".to_string(), "d".to_string()]);
     }
 }
