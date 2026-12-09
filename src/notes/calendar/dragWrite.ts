@@ -257,7 +257,7 @@ export async function openEventWriteWithEvent(args: {
   return { source, event };
 }
 
-export async function openEventWrite(args: {
+async function openEventWrite(args: {
   readonly noteId: string;
   readonly rendered: EventSpan;
   readonly io: EventWriteIo;
