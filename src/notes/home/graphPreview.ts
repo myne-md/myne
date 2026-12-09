@@ -15,7 +15,7 @@
 // adds is one cache keyed on the index nonce, so re-entering home does not re-read
 // the index, and a `null` until the first build resolves.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buildGraphOverlay, type GraphOverlay, type GraphTag } from "../graphOverlay";
 import { collectRuleTags } from "../graphColorGroups";
 import { loadWholeVaultGraph } from "../graphAdapter";
@@ -89,63 +89,92 @@ export function useGraphStage(): GraphStage | null {
   const rulesKey = useMemo(() => JSON.stringify(prefs.color_groups ?? []), [prefs.color_groups]);
   const stageKey = `${nonce}|${rulesKey}`;
   const [stage, setStage] = useState<GraphStage | null>(() => stages.get(stageKey) ?? null);
+  // The latest committed stage, so the effect can tell "first load" (nothing
+  // to show yet, load immediately) from "next generation" (keep the current
+  // picture up and wait for quiet).
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
+  const loadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const hit = stages.get(stageKey);
     if (hit !== undefined) {
+      if (loadTimerRef.current !== null) {
+        clearTimeout(loadTimerRef.current);
+        loadTimerRef.current = null;
+      }
       setStage(hit);
       return;
     }
     let cancelled = false;
-    setStage(null);
-    void (async () => {
-      const loaded = await Promise.all([
-        modelFor(nonce, notes),
-        tagTree().then(
-          (tree) => tree,
-          () => [],
-        ),
-      ]);
-      const [model, tags] = loaded;
-      if (cancelled) return;
-      const graphTags: GraphTag[] = tags.map((tag) => ({
-        key: tag.key,
-        display: tag.display,
-        subtreeCount: tag.subtreeCount,
-      }));
-      const rules = JSON.parse(rulesKey) as NonNullable<typeof prefs.color_groups>;
-      const liveIds = new Set(notes.map((note) => note.noteUuid));
-      // The same set the graph pane asks for: every tag the enabled rules name,
-      // plus every tag when the derived default grouping is what paints.
-      const wanted = new Set([
-        ...collectRuleTags(rules),
-        ...(rules.length === 0 ? graphTags.map((tag) => tag.key) : []),
-      ]);
-      const members = await tagMemberships([...wanted], liveIds);
-      if (cancelled) return;
-      const overlay = buildGraphOverlay({
-        model,
-        colorGroups: rules,
-        tags: graphTags,
-        members,
-        folderById: new Map(notes.map((note) => [note.noteUuid, note.folder])),
-        // The board draws the whole vault, tag hubs included: that is the picture
-        // the graph pane opens on.
-        wholeVault: true,
+    const load = () => {
+      void (async () => {
+        const loaded = await Promise.all([
+          modelFor(nonce, notes),
+          tagTree().then(
+            (tree) => tree,
+            () => [],
+          ),
+        ]);
+        const [model, tags] = loaded;
+        if (cancelled) return;
+        const graphTags: GraphTag[] = tags.map((tag) => ({
+          key: tag.key,
+          display: tag.display,
+          subtreeCount: tag.subtreeCount,
+        }));
+        const rules = JSON.parse(rulesKey) as NonNullable<typeof prefs.color_groups>;
+        const liveIds = new Set(notes.map((note) => note.noteUuid));
+        // The same set the graph pane asks for: every tag the enabled rules name,
+        // plus every tag when the derived default grouping is what paints.
+        const wanted = new Set([
+          ...collectRuleTags(rules),
+          ...(rules.length === 0 ? graphTags.map((tag) => tag.key) : []),
+        ]);
+        const members = await tagMemberships([...wanted], liveIds);
+        if (cancelled) return;
+        const overlay = buildGraphOverlay({
+          model,
+          colorGroups: rules,
+          tags: graphTags,
+          members,
+          folderById: new Map(notes.map((note) => [note.noteUuid, note.folder])),
+          // The board draws the whole vault, tag hubs included: that is the picture
+          // the graph pane opens on.
+          wholeVault: true,
+        });
+        if (overlay.model === null) return;
+        const built: GraphStage = { model: overlay.model, colors: overlay.colors };
+        // Same rule as the model above: the current stage only.
+        stages.clear();
+        stages.set(stageKey, built);
+        setStage(built);
+      })().catch(() => {
+        // A host that cannot answer leaves the widget empty; it never rejects into
+        // the console of a surface the person is looking at.
+        if (!cancelled) setStage(null);
       });
-      if (overlay.model === null) return;
-      const built: GraphStage = { model: overlay.model, colors: overlay.colors };
-      // Same rule as the model above: the current stage only.
-      stages.clear();
-      stages.set(stageKey, built);
-      setStage(built);
-    })().catch(() => {
-      // A host that cannot answer leaves the widget empty; it never rejects into
-      // the console of a surface the person is looking at.
-      if (!cancelled) setStage(null);
-    });
+    };
+    if (stageRef.current === null) {
+      // First load: nothing to keep on screen, so fetching immediately is what
+      // avoids a pointless empty frame.
+      load();
+    } else {
+      // A later generation keeps the CURRENT stage visible while the vault is
+      // still changing. Every nonce bump (a note write during an import) resets
+      // this timer instead of starting a build, so one burst costs one load.
+      if (loadTimerRef.current !== null) clearTimeout(loadTimerRef.current);
+      loadTimerRef.current = setTimeout(() => {
+        loadTimerRef.current = null;
+        load();
+      }, 900);
+    }
     return () => {
       cancelled = true;
+      if (loadTimerRef.current !== null) {
+        clearTimeout(loadTimerRef.current);
+        loadTimerRef.current = null;
+      }
     };
   }, [nonce, notes, rulesKey, stageKey]);
 

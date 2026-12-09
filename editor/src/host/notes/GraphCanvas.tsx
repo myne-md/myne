@@ -32,6 +32,8 @@ import {
   seedInitialPosition,
   seedPositions,
   setGraphPositions,
+  setGraphWarmPositions,
+  settledLayoutCovers,
   type GraphPosition,
 } from "./graphLayoutStore";
 import {
@@ -63,6 +65,10 @@ import {
 import { CAMERA_TWEEN_MS, tweenTransform } from "./graphCameraTween";
 import { clampK, fitTransform } from "./graphCamera";
 import { isEdgeVisible, isNodeVisible, visibleBounds } from "./graphCulling";
+import {
+  selectGraphLabels,
+  type GraphLabelBox,
+} from "./graphLabelLayout";
 
 /** A model's content as one string: ids and kinds in order, plus the edges. The
  *  canvas rebuilds on this and not on the prop's identity. */
@@ -76,6 +82,26 @@ function graphModelContentKey(model: GraphModel): string {
 
 type SimNode = GraphNode & { x: number; y: number };
 type SimLink = { source: SimNode; target: SimNode; weight: number };
+
+/** A label that survived the fit step, with what the draw pass needs. Kept
+ *  beside the box so a title is measured once per frame, not twice. */
+interface LabelDraw {
+  id: string;
+  text: string;
+  left: number;
+  baseline: number;
+  top: number;
+  bottom: number;
+  width: number;
+  available: number;
+  lit: boolean;
+}
+
+/** Label priority bands, lowest first: the hovered note, its neighbours, then
+ *  everything else ordered by degree (see the label pass). */
+const LABEL_PRIORITY_HOVERED = 0;
+const LABEL_PRIORITY_NEIGHBOUR = 1;
+const LABEL_PRIORITY_OTHER = 2;
 
 // A color-group key is a bare design-token name (`group-teal`), resolved as
 // `--group-teal` off the canvas's own computed style — so group colors follow
@@ -312,28 +338,15 @@ export default function GraphCanvas({
   // Per-node degree (in + out), computed once per model build — the input to
   // `radiusOf` alongside the live `nodeSize`/`nodeSizeStrength` refs.
   const degreeRef = useRef<Map<string, number>>(new Map());
-  // Whether the camera has been framed for this set of NOTES. A ref rather than
-  // a closure local inside the `[model]` effect, and the distinction is
-  // load-bearing since task 18: adding a TAG node rebuilds the model, same
-  // notes, one more hub, and refitting then would move the view out from under
-  // a user who is looking at it. A genuine filter change changes the NOTE set,
-  // and that IS a new picture worth framing. Only tag nodes are ignored here; a
-  // note arriving (a re-layout after an import) refits, as it always did.
-  //
-  // It is declared HERE, in the component's hook block, rather than beside the
-  // code that reads it: a hook called inside an effect callback is a
-  // Rules-of-Hooks violation, and React throws "Invalid hook call" at runtime
-  // the moment the effect runs. Nothing static catches that, tsc, the build
-  // and every pure unit test stay green, and the throw lands on the app-root
-  // error boundary, which is the whole-workspace fail-closed card. Only a real
-  // mount of this component reaches it.
-  const fittedKeyRef = useRef<string | null>(null);
   // How many times this instance has framed the camera. A bounded count, never
-  // a note id (SYNC-8 class, same as the nonces), written to `data-fit-count`
-  // so a canvas test can hold the note-set keying contract: adding a hub must
-  // NOT bump it, adding a note must. jsdom's zero-size canvas makes the fitted
-  // transform itself unobservable (it clamps to the floor), so the count is the
-  // only fixture that can hold that defect.
+  // a note id (SYNC-8 class, same as the nonces), written to `data-fit-count`.
+  // A canvas frames its FIRST model only: a filter change or an explicit
+  // Refresh unmounts and remounts it (GraphPane sets `model` to null), so it
+  // still gets a fresh fit. A growing model inside one canvas instance is an
+  // import/generation, not a new picture, and refitting it on every note is the
+  // camera jump this count pins as never happening. jsdom's zero-size canvas
+  // makes the fitted transform itself unobservable (it clamps to the floor), so
+  // the count is the only fixture that can hold that contract.
   const fitCountRef = useRef(0);
   // The four force settings the model effect's `requestFrom` must read. That
   // effect deliberately does NOT depend on them (a slider drag would tear the
@@ -615,20 +628,27 @@ export default function GraphCanvas({
           n.y = p.y;
         }
       }
+      // Keep the shared store's LIVE arrangement on every streamed frame, not
+      // only on settle. A model rebuild (tag nodes arriving, a bulk import)
+      // tears this canvas down mid-settle; the next run must warm-start from the
+      // arrangement the user is looking at, or it jumps back to the stale
+      // settled snapshot. This is the WARM tier, deliberately not the settled
+      // one: a half-cooled frame is not a restored layout, and treating it as
+      // one both skipped the simulation on the next mount and could flush a
+      // half-settled arrangement to `vault.graph`. In-memory only; the disk
+      // flush stays settle-only/debounced via `onPositionsChanged` below.
+      setGraphWarmPositions(positions);
     };
 
     // The node the pointer is currently holding, if any. Set on the first
     // movement that crosses the drag threshold and cleared on pointer up.
     let draggingId: string | null = null;
-    // Whether this run should frame the camera. See `fittedKeyRef` in the hook
-    // block above for why the key is the NOTE set rather than the node set.
-    const noteKey = model.nodes
-      .filter((n) => n.kind !== "tag")
-      .map((n) => n.id)
-      .join("\u0000");
-    const shouldFit = fittedKeyRef.current !== noteKey;
+    // Whether this run should frame the camera. Only the FIRST model of this
+    // canvas instance does; a model that grows under it (tag nodes arriving, a
+    // bulk import) keeps the camera where the user left it. A filter change or
+    // Refresh remounts the canvas and starts the count again.
+    const shouldFit = fitCountRef.current === 0;
     if (shouldFit) {
-      fittedKeyRef.current = noteKey;
       fitCountRef.current += 1;
       canvas.dataset["fitCount"] = String(fitCountRef.current);
     }
@@ -671,7 +691,7 @@ export default function GraphCanvas({
       onSettled: (positions) => {
         if (layoutCancelled) return;
         applyPositions(positions);
-        setGraphPositions(positions); // persist for warm-start next open
+        setGraphPositions(positions); // settled: what a mount may call restored and a flush may write
         cbRef.current.onPositionsChanged?.(); // debounced flush to the encrypted vault.graph
         if (fit && shouldFit) {
           fitToContent();
@@ -705,7 +725,14 @@ export default function GraphCanvas({
     // everything a little and a write followed, on every single open. The
     // mobile renderer had the better rule; it is now the shared one
     // (myne-md/myne#200).
-    const fullyRestored = nodeIds.length > 0 && Object.keys(seed).length === nodeIds.length;
+    //
+    // "Restored" is asked of the SETTLED snapshot, never of `seed`. The two are
+    // different on purpose: `seed` also carries frames from a run that was torn
+    // down before it cooled, which is exactly what a mount mid-settle sees (a
+    // tag node arriving, a bulk import). Asking `seed` reported a finished
+    // layout for a half-settled arrangement, skipped the simulation that owed
+    // it a settle, and could flush it to disk as the saved one.
+    const fullyRestored = nodeIds.length > 0 && settledLayoutCovers(nodeIds);
     if (fullyRestored) {
       setLayoutSettled(true);
     } else {
@@ -927,9 +954,12 @@ export default function GraphCanvas({
         if (drewRing) ctx.stroke();
       }
 
-      // --- Labels: only when zoomed in (calm at overview) and only for the
-      // visible nodes. A dimmed node's label dims with it. Lit labels are drawn
-      // last so a hovered node's plate cannot be covered by a dimmed neighbour.
+      // --- Labels: only when zoomed in (calm at overview), and only a readable
+      // subset of the visible titles. Painting every visible title at once is a
+      // wall of text on a dense graph, so `selectGraphLabels` keeps the ones
+      // that clear each other and the neighbouring discs. A dimmed node's label
+      // dims with it, and lit labels are drawn last so a hovered node's plate
+      // cannot be covered by a dimmed neighbour.
       if (showLabels) {
         const labelSize = 13 / v.k;
         ctx.font = `${labelSize}px ${labelFont}`;
@@ -942,14 +972,13 @@ export default function GraphCanvas({
             : (value: string) => value.length * labelSize * 0.55;
         const paneRight = (cssW - v.x) / v.k;
         const platePad = 2 / v.k;
-        const labelNodes =
-          hover === null
-            ? visibleNodes
-            : [
-                ...visibleNodes.filter((n) => !nodeIsLit(hover, n.id)),
-                ...visibleNodes.filter((n) => nodeIsLit(hover, n.id)),
-              ];
-        for (const n of labelNodes) {
+        const boxes: GraphLabelBox[] = [];
+        const drawable: LabelDraw[] = [];
+        const maxDegree = visibleNodes.reduce(
+          (max, n) => Math.max(max, degreeRef.current.get(n.id) ?? 0),
+          0,
+        );
+        for (const n of visibleNodes) {
           if (!n.title) continue;
           // A name waits for its node: the reveal is staged as structure, then
           // discs, then names, and a label beside a not-yet-there disc is the
@@ -967,21 +996,63 @@ export default function GraphCanvas({
           const top = baseline - labelSize * 0.85 - platePad;
           const bottom = baseline + labelSize * 0.2 + platePad;
           const lit = nodeIsLit(hover, n.id);
-          ctx.globalAlpha = labelAlpha * highlightAlpha(hover, lit);
-          // Background plate first, then the ink. `fillText` keeps `available`
-          // as a final guard, so a font whose metrics differ from `measureText`
-          // still cannot paint past the pane.
-          ctx.fillStyle = colLabelPlate;
-          ctx.beginPath();
-          ctx.moveTo(left - platePad, top);
-          ctx.lineTo(left + width + platePad, top);
-          ctx.lineTo(left + width + platePad, bottom);
-          ctx.lineTo(left - platePad, bottom);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = lit ? colLabelStrong : colLabel;
-          ctx.fillText(text, left, baseline, available);
+          const degree = degreeRef.current.get(n.id) ?? 0;
+          boxes.push({
+            id: n.id,
+            left: left - platePad,
+            top,
+            right: left + width + platePad,
+            bottom,
+            // Lower wins: the hovered note, then its neighbours, then everything
+            // else by degree. The helper breaks what is left by id.
+            priority:
+              hover !== null && n.id === hover.id
+                ? LABEL_PRIORITY_HOVERED
+                : hover !== null && lit
+                  ? LABEL_PRIORITY_NEIGHBOUR
+                  : LABEL_PRIORITY_OTHER + (maxDegree - degree),
+          });
+          drawable.push({
+            id: n.id,
+            text,
+            left,
+            baseline,
+            top,
+            bottom,
+            width,
+            available,
+            lit,
+          });
         }
+        // The budget scales with the pane, so a phone draws fewer titles than a
+        // desktop, and the visible centres are the discs a plate must not cover.
+        const selected = selectGraphLabels(boxes, {
+          maxLabels: Math.max(12, Math.round((cssW * cssH) / 28000)),
+          obstacles: visibleNodes.map((n) => ({ id: n.id, x: n.x, y: n.y })),
+        });
+        canvas.dataset["labelCount"] = String(selected.size);
+        for (const lit of [false, true]) {
+          for (const label of drawable) {
+            if (label.lit !== lit || !selected.has(label.id)) continue;
+            const { text, left, baseline, top, bottom, width, available } = label;
+            ctx.globalAlpha = labelAlpha * highlightAlpha(hover, lit);
+            // Background plate first, then the ink. `fillText` keeps `available`
+            // as a final guard, so a font whose metrics differ from `measureText`
+            // still cannot paint past the pane.
+            ctx.fillStyle = colLabelPlate;
+            ctx.beginPath();
+            ctx.moveTo(left - platePad, top);
+            ctx.lineTo(left + width + platePad, top);
+            ctx.lineTo(left + width + platePad, bottom);
+            ctx.lineTo(left - platePad, bottom);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = lit ? colLabelStrong : colLabel;
+            ctx.fillText(text, left, baseline, available);
+          }
+        }
+      } else {
+        canvas.dataset["labelCount"] = "0";
       }
 
       // --- The hovered node's own ring, drawn last so it sits above its
@@ -1045,8 +1116,9 @@ export default function GraphCanvas({
       cameraRaf = requestAnimationFrame(step);
     };
     // The opening framing is applied immediately: a graph should ARRIVE framed,
-    // not drift into frame while the user waits for it. Skipped when this model
-    // is the same note-set with tag nodes added, the camera is already right.
+    // not drift into frame while the user waits for it. Only this instance's
+    // first model frames; a later model is a growth of the same picture, not a
+    // new one.
     if (shouldFit) fitToContent(false);
     schedule();
 
@@ -1523,6 +1595,11 @@ export default function GraphCanvas({
               n.y = p.y;
             }
           }
+          // Same reason as `applyPositions`: a force re-layout must not lose
+          // its live arrangement if a model rebuild tears the canvas down
+          // before it settles. Warm, not settled, for the same reason too. The
+          // disk flush stays in `onSettled`.
+          setGraphWarmPositions(positions);
           scheduleRef.current?.();
         },
         onSettled: (positions) => {

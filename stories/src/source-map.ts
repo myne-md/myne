@@ -107,7 +107,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "FolderRow": { file: "src/notes/components/FolderRow.tsx", line: 315 },
   "FolderScopePicker": { file: "src/components/settings/FolderScopePicker.tsx", line: 64 },
   "FolderTreePicker": { file: "src/components/settings/FolderTreePicker.tsx", line: 32 },
-  "GraphCanvas": { file: "src/notes/components/GraphCanvas.tsx", line: 23 },
+  "GraphCanvas": { file: "src/notes/components/GraphCanvas.tsx", line: 27 },
   "GraphList": { file: "src/notes/components/GraphList.tsx", line: 40 },
   "GraphSettingsPanel": { file: "src/notes/components/GraphSettingsPanel.tsx", line: 157 },
   "GraphView": { file: "src/notes/components/GraphView.tsx", line: 1 },
