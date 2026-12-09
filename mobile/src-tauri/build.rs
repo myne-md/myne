@@ -143,6 +143,7 @@ fn main() {
                     // command absent from any of them fails CLOSED at runtime.
                     "set_reminders_enabled",
                     "set_reminder_horizon_days",
+                    "set_reminder_show_text",
                     // MYND-563: on-device transcription opt-out (default on).
                     // Shared core setter; registered here, in the prefs
                     // generate_handler, and permissions/prefs/default.toml — a

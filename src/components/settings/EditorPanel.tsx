@@ -673,6 +673,10 @@ export function EditorPanel({ onShowToast, focusAnchorId }: EditorPanelProps = {
   useEffect(() => {
     setRemindersEnabledEcho(null);
   }, [prefs.reminders_enabled]);
+  const [remindersShowText, setRemindersShowTextEcho] = useState<boolean | null>(null);
+  useEffect(() => {
+    setRemindersShowTextEcho(null);
+  }, [prefs.reminder_show_text]);
   // Resolved once: two adjacent rows read it, and the horizon row's visibility
   // is the switch's own state rather than a second copy of it.
   const remindersOn = remindersEnabled ?? prefs.reminders_enabled;
@@ -750,7 +754,12 @@ export function EditorPanel({ onShowToast, focusAnchorId }: EditorPanelProps = {
         {/* Task reminders (MYND-618) - note-authoring behaviour, which is why it
             belongs in this group rather than under Appearance. Device-local:
             whether THIS machine is interrupted is a property of the machine. */}
-        <ReminderSettings enabled={remindersOn} onEnabledChange={setRemindersEnabledEcho} />
+        <ReminderSettings
+          enabled={remindersOn}
+          showText={remindersShowText ?? prefs.reminder_show_text}
+          onEnabledChange={setRemindersEnabledEcho}
+          onShowTextChange={setRemindersShowTextEcho}
+        />
         {/* Its own row rather than a control nested under the switch (myne#508):
             the canon's shape for a setting, and the only one that gives the
             picker a visible label. It holds no state of its own:

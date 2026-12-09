@@ -197,6 +197,9 @@ export interface PrefsView {
    *  PRIVACY bound before a resource one — pending times sit in OS-owned
    *  plaintext (`threat-model.md` §7), so a shorter horizon exposes less. */
   reminder_horizon_days: number | null;
+  /** Whether reminder notifications carry the task or event name (device-local,
+   *  default true). Only the non-default `false` is persisted. */
+  reminder_show_text: boolean;
   /**
    * The calendar's own map (`protocol.md` §9.5.2), keyed by setting:
    * `day_reminder_anchor` and `colours.<calendar name>`.
@@ -865,6 +868,14 @@ export async function setTranscriptionEnabled(enabled: boolean): Promise<void> {
  */
 export async function setReminderHorizonDays(days: number | null): Promise<void> {
   await writePref("plugin:prefs|set_reminder_horizon_days", { days });
+}
+
+/**
+ * Set whether reminder notifications carry the task or event name (device-local,
+ * default on). Turning it off keeps the reminders and drops the text.
+ */
+export async function setReminderShowText(enabled: boolean): Promise<void> {
+  await writePref("plugin:prefs|set_reminder_show_text", { enabled });
 }
 
 /**

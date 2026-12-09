@@ -34,7 +34,10 @@ import {
   horizonEndDate,
   resolveHorizonDays,
 } from "@myne/reminder-schedule";
-import { REMINDER_APPROXIMATE_DELIVERY_SENTENCE } from "../lib/load-bearing-copy";
+import {
+  REMINDER_APPROXIMATE_DELIVERY_SENTENCE,
+  REMINDER_SHOW_TEXT_SENTENCE,
+} from "../lib/load-bearing-copy";
 import {
   createExactAlarmApi,
   remindersReachTheOs,
@@ -87,8 +90,10 @@ export function horizonDate(horizonDays: number | null, today: Date): string {
 export type ReminderSwitchBlockProps = {
   enabled: boolean;
   horizonDays: number | null;
+  showText: boolean;
   onEnabledChange: (next: boolean) => void;
   onHorizonChange: (next: number) => void;
+  onShowTextChange: (next: boolean) => void;
   /** Injected in tests; production reads the local calendar day. */
   today?: Date;
 };
@@ -115,8 +120,10 @@ export type ReminderSwitchBlockProps = {
 export function ReminderSwitchBlock({
   enabled,
   horizonDays,
+  showText,
   onEnabledChange,
   onHorizonChange,
+  onShowTextChange,
   today,
 }: ReminderSwitchBlockProps): ReactNode {
   const { t, i18n } = useTranslation();
@@ -160,6 +167,13 @@ export function ReminderSwitchBlock({
       </Group>
       {enabled && (
         <>
+          <div style={{ marginTop: "var(--space-3)" }} data-testid="settings.reminders-text-row">
+            <div style={rowLabel}>{t("settings.reminders.showTextLabel")}</div>
+            <Switch on={showText} onToggle={() => onShowTextChange(!showText)} />
+            <p style={helper} data-testid="settings.reminders-text-helper">
+              {REMINDER_SHOW_TEXT_SENTENCE}
+            </p>
+          </div>
           {/* myne#508: the horizon had a line stating it and no way to change
               it. It sits under the switch rather than in a card of its own
               because the switch owns this section's heading (see

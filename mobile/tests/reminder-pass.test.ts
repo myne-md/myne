@@ -19,16 +19,18 @@ import {
 /** A notifier that behaves like a platform: it remembers, and replaces by id. */
 function fakeNotifier() {
   const held = new Map<string, string>();
+  const labels = new Map<string, string>();
   const calls: string[] = [];
   return {
     held,
     calls,
     notifier: {
       listPending: async (): Promise<readonly PendingReminder[]> =>
-        [...held].map(([id, at]) => ({ id, at })),
-      schedule: async (payload: { id: string; at: string }): Promise<void> => {
+        [...held].map(([id, at]) => ({ id, at, label: labels.get(id) ?? "" })),
+      schedule: async (payload: { id: string; at: string; label: string }): Promise<void> => {
         calls.push(`schedule:${payload.id}`);
         held.set(payload.id, payload.at);
+        labels.set(payload.id, payload.label);
       },
       cancel: async (id: string): Promise<void> => {
         calls.push(`cancel:${id}`);
@@ -81,10 +83,10 @@ describe("the bound is sized for a device, not for a vault", () => {
 
 describe("bounded selection", () => {
   const target: PendingReminder[] = [
-    { id: "d", at: at(7) },
-    { id: "b", at: at(3) },
-    { id: "a", at: at(2) },
-    { id: "c", at: at(5) },
+    { id: "d", at: at(7), label: "" },
+    { id: "b", at: at(3), label: "" },
+    { id: "a", at: at(2), label: "" },
+    { id: "c", at: at(5), label: "" },
   ];
 
   it("keeps the soonest, not the first seen", () => {
@@ -99,9 +101,9 @@ describe("bounded selection", () => {
   // swap places between passes and the diff would report churn that is not there.
   it("breaks ties deterministically", () => {
     const same: PendingReminder[] = [
-      { id: "z", at: at(2) },
-      { id: "a", at: at(2) },
-      { id: "m", at: at(2) },
+      { id: "z", at: at(2), label: "" },
+      { id: "a", at: at(2), label: "" },
+      { id: "m", at: at(2), label: "" },
     ];
     expect(boundedReminders(same, 2).map((r) => r.id)).toEqual(["a", "m"]);
     expect(boundedReminders([...same].reverse(), 2).map((r) => r.id)).toEqual(["a", "m"]);
@@ -124,7 +126,7 @@ describe("the pass registers a bounded set, not everything", () => {
     const { notifier, held } = fakeNotifier();
     const tasks = [task("n", 1, at(5)), task("n", 2, at(2)), task("n", 3, at(7))];
 
-    const result = await runBoundedReminderPass({ tasks, notifier, clock, max: 2 });
+    const result = await runBoundedReminderPass({ tasks, notifier, clock, showText: true, max: 2 });
 
     expect(result.scheduled).toBe(2);
     expect(result.failed).toBe(0);
@@ -135,9 +137,9 @@ describe("the pass registers a bounded set, not everything", () => {
     const { notifier, held, calls } = fakeNotifier();
     const tasks = [task("n", 1, at(5)), task("n", 2, at(2)), task("n", 3, at(7))];
 
-    await runBoundedReminderPass({ tasks, notifier, clock, max: 2 });
+    await runBoundedReminderPass({ tasks, notifier, clock, showText: true, max: 2 });
     calls.length = 0;
-    const second = await runBoundedReminderPass({ tasks, notifier, clock, max: 2 });
+    const second = await runBoundedReminderPass({ tasks, notifier, clock, showText: true, max: 2 });
 
     expect(calls).toEqual([]);
     expect(second).toEqual({ scheduled: 0, cancelled: 0, failed: 0 });
@@ -152,12 +154,12 @@ describe("the pass registers a bounded set, not everything", () => {
     const late = task("n", 1, at(7));
     const mid = task("n", 2, at(5));
 
-    await runBoundedReminderPass({ tasks: [late, mid], notifier, clock, max: 2 });
+    await runBoundedReminderPass({ tasks: [late, mid], notifier, clock, showText: true, max: 2 });
     expect(held.size).toBe(2);
 
     calls.length = 0;
     const soon = task("n", 3, at(2));
-    await runBoundedReminderPass({ tasks: [late, mid, soon], notifier, clock, max: 2 });
+    await runBoundedReminderPass({ tasks: [late, mid, soon], notifier, clock, showText: true, max: 2 });
 
     expect(held.size).toBe(2);
     expect([...held.values()].sort()).toEqual([at(2), at(5)]);
@@ -170,8 +172,8 @@ describe("the pass registers a bounded set, not everything", () => {
     const { notifier, held } = fakeNotifier();
     const tasks = [task("n", 1, at(2)), task("n", 2, at(5))];
 
-    await runBoundedReminderPass({ tasks, notifier, clock, max: 2 });
-    const result = await runBoundedReminderPass({ tasks, notifier, clock, max: 0 });
+    await runBoundedReminderPass({ tasks, notifier, clock, showText: true, max: 2 });
+    const result = await runBoundedReminderPass({ tasks, notifier, clock, showText: true, max: 0 });
 
     expect(result.cancelled).toBe(2);
     expect(held.size).toBe(0);
@@ -189,6 +191,7 @@ describe("the pass registers a bounded set, not everything", () => {
       tasks: [done, farAway, noReminder, task("n", 4, at(3))],
       notifier,
       clock,
+      showText: true,
       max: 10,
     });
 
@@ -215,6 +218,7 @@ describe("the pass registers a bounded set, not everything", () => {
       tasks: [task("n", 1, at(2))],
       notifier: hostile,
       clock,
+      showText: true,
       max: 10,
     });
 
@@ -227,7 +231,7 @@ describe("no platform repeating trigger exists to be used", () => {
   // The payload that crosses the seam has nowhere to put a repeat rule, which is
   // a stronger guarantee than "we do not set one". Recurrence stays a vault-side
   // concept: one pending occurrence at a time, re-derived by the next pass.
-  it("what is handed to the platform is only { id, at }", async () => {
+  it("what is handed to the platform is only { id, at, label }", async () => {
     const seen: Record<string, unknown>[] = [];
     const notifier = {
       listPending: async (): Promise<readonly PendingReminder[]> => [],
@@ -241,11 +245,12 @@ describe("no platform repeating trigger exists to be used", () => {
       tasks: [{ ...task("n", 1, at(2)), repeat: "every week" }],
       notifier,
       clock,
+      showText: true,
       max: 10,
     });
 
     expect(seen).toHaveLength(1);
-    expect(Object.keys(seen[0]!).sort()).toEqual(["at", "id"]);
+    expect(Object.keys(seen[0]!).sort()).toEqual(["at", "id", "label"]);
     expect(JSON.stringify(seen)).not.toContain("week");
   });
 });

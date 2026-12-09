@@ -69,6 +69,7 @@ function toSource(row: CalendarRow): EventReminderSource {
     start: row.start,
     allDay: row.allDay,
     occurrenceDate: row.occurrenceDate,
+    title: row.title ?? null,
     // `?? null`: a row read from an older index may predate the field, and an
     // undefined lead must read as "no reminder" rather than as a crash in a
     // background pass.

@@ -194,9 +194,13 @@ export interface PrefsView {
   reminders_enabled: boolean;
   /** How many days ahead this device registers reminders with the OS
    *  (MYND-618); null falls back to the client's built-in horizon. A
-   *  PRIVACY bound before a resource one — pending times sit in OS-owned
+   *  PRIVACY bound before a resource one, pending times sit in OS-owned
    *  plaintext, so a shorter horizon exposes less. */
   reminder_horizon_days: number | null;
+  /** Whether the notification carries the task or event name (device-local,
+   *  default true). Only the non-default `false` is persisted, the same
+   *  polarity as `show_note_timestamps`. */
+  reminder_show_text: boolean;
   /**
    * The left ribbon's pinned command ids (myne-md/myne#699), in display order.
    * `null` means never configured (render the curated default set); `[]` is a
@@ -1974,6 +1978,14 @@ export async function setRemindersEnabled(enabled: boolean): Promise<void> {
  */
 export async function setReminderHorizonDays(days: number | null): Promise<void> {
   await writePref("plugin:prefs|set_reminder_horizon_days", { days });
+}
+
+/**
+ * Set whether reminder notifications carry the task or event name (device-local,
+ * default on). Turning it off keeps the reminders and drops the text.
+ */
+export async function setReminderShowText(enabled: boolean): Promise<void> {
+  await writePref("plugin:prefs|set_reminder_show_text", { enabled });
 }
 
 /**

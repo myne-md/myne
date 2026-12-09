@@ -22,6 +22,7 @@
 // first and a resource bound second.
 
 import { parseReminderLead } from "@myne/dialect/event";
+import { displayTaskText } from "../notes/taskDisplayText";
 import type { VaultTask } from "../notes/taskIndex";
 
 // Re-exported so a consumer of this module needs only this module. Mobile
@@ -121,7 +122,7 @@ export function resolveHorizonDays(stored: number | null): number {
   return Math.min(Math.max(Math.trunc(stored), 1), REMINDER_HORIZON_DAYS);
 }
 
-/** One reminder as the OS holds it. Content-free by design — see below. */
+/** One reminder as the OS holds it. */
 export type PendingReminder = {
   /**
    * Stable identity, derived from the task's location rather than its text, so
@@ -130,19 +131,22 @@ export type PendingReminder = {
   readonly id: string;
   /** Local wall-clock instant, `YYYY-MM-DDTHH:MM`. */
   readonly at: string;
+  /** The notification text, or `""` for none. Bounded by {@link REMINDER_LABEL_MAX_CHARS}. */
+  readonly label: string;
 };
 
 /**
  * What the OS is asked to show.
  *
- * **Content-free by default**: the body carries no task text and no note
- * identifier. The registration lives in OS-owned plaintext storage and can
- * surface on a locked screen, so putting the task's words in it would hand
- * content to a shoulder-surfer for a convenience nobody asked for.
+ * The label carries the task or event name by default. It is vault content in
+ * OS-owned plaintext (`threat-model.md` §7), so it is bounded by
+ * {@link REMINDER_LABEL_MAX_CHARS} and the device-local `reminder_show_text`
+ * pref empties it while keeping the reminder.
  */
 export type ReminderPayload = {
   readonly id: string;
   readonly at: string;
+  readonly label: string;
 };
 
 /** The injected OS surface. Every method may fail; none may throw upward. */
@@ -155,6 +159,20 @@ export type ReminderNotifier = {
 
 /** Injected clock. This module never reads the wall clock itself. */
 export type ReminderClock = () => Date;
+
+/**
+ * The label stored in OS plaintext, bounded like the horizon is.
+ *
+ * Whitespace runs collapse to one space and the result is cut at the bound. No
+ * ellipsis is appended: the bound is a silent cut, not a new character in the
+ * OS store.
+ */
+export const REMINDER_LABEL_MAX_CHARS = 120;
+
+/** Collapse whitespace, trim, and clamp to {@link REMINDER_LABEL_MAX_CHARS}. */
+export function clampReminderLabel(text: string | null | undefined): string {
+  return (text ?? "").replace(/\s+/g, " ").trim().slice(0, REMINDER_LABEL_MAX_CHARS);
+}
 
 /** Identity of a task's reminder: its note plus its line, never its text. */
 export function reminderId(task: VaultTask): string {
@@ -215,12 +233,16 @@ export type EventReminderSource = {
   readonly occurrenceDate?: string | null;
   /** The raw lead (`30m`, `2h`, `1d`), as the file holds it. */
   readonly remind?: string | null;
+  /** The event's title, or `null`. The core decides whether to put it in a label. */
+  readonly title: string | null;
 };
 
 /** Everything the pass schedules, in one value, so a caller cannot forget a source. */
 export type ReminderSources = {
   readonly tasks: readonly VaultTask[];
   readonly events: readonly EventReminderSource[];
+  /** The device-local `reminder_show_text` pref; `false` empties every label. */
+  readonly showText: boolean;
   /**
    * The wall-clock anchor an ALL-DAY event's reminder uses
    * (`calendar.day_reminder_anchor`, default 09:00).
@@ -259,6 +281,7 @@ function minusMinutes(at: string, minutes: number): string {
 export function targetEventReminders(
   events: readonly EventReminderSource[],
   now: Date,
+  showText: boolean,
   horizonDays: number = REMINDER_HORIZON_DAYS,
   dayAnchor: string = CALENDAR_DAY_ANCHOR_DEFAULT,
 ): PendingReminder[] {
@@ -278,10 +301,15 @@ export function targetEventReminders(
       : instantOf(event.start);
     const at = minusMinutes(base, parsed.minutes);
     if (!withinWindow(at, from, to)) continue;
-    out.push({ id: eventReminderId(event), at });
+    out.push({ id: eventReminderId(event), at, label: showText ? clampReminderLabel(event.title) : "" });
   }
   out.sort((a, b) => (a.id === b.id ? 0 : a.id < b.id ? -1 : 1));
   return out;
+}
+
+/** The task's display text: a line task through the reader's view, a note task by its title. */
+function taskLabel(task: VaultTask): string {
+  return task.lineIndex === null ? (task.noteTitle ?? "") : displayTaskText(task.rawLine);
 }
 
 /** The anchor an all-day event's reminder uses when the user never chose one. */
@@ -304,15 +332,21 @@ function withinWindow(at: string, from: string, to: string): boolean {
  * Tasks and events are separate SOURCES with separate identities rather than one
  * merged list, because they are separate record kinds: a task's reminder belongs to
  * a line, an event's to an occurrence. What they share is everything that matters
- * here — the window, the horizon and the content-free payload.
+ * here: the window, the horizon and one label rule.
  */
 export function targetRemindersFor(
   sources: ReminderSources,
   now: Date,
   horizonDays: number = REMINDER_HORIZON_DAYS,
 ): PendingReminder[] {
-  const tasks = targetReminders(sources.tasks, now, horizonDays);
-  const events = targetEventReminders(sources.events, now, horizonDays, sources.dayAnchor);
+  const tasks = targetReminders(sources.tasks, now, sources.showText, horizonDays);
+  const events = targetEventReminders(
+    sources.events,
+    now,
+    sources.showText,
+    horizonDays,
+    sources.dayAnchor,
+  );
   if (events.length === 0) return tasks;
   const out = [...tasks, ...events];
   out.sort((a, b) => (a.id === b.id ? 0 : a.id < b.id ? -1 : 1));
@@ -373,6 +407,7 @@ export function horizonEndDate(
 export function targetReminders(
   tasks: readonly VaultTask[],
   now: Date,
+  showText: boolean,
   horizonDays: number = REMINDER_HORIZON_DAYS,
 ): PendingReminder[] {
   const from = localStamp(now);
@@ -417,7 +452,7 @@ export function targetReminders(
     if (task.remind == null) continue;
     const at = instantOf(task.remind);
     if (at < from || at > to) continue;
-    out.push({ id: reminderId(task), at });
+    out.push({ id: reminderId(task), at, label: showText ? clampReminderLabel(taskLabel(task)) : "" });
   }
   // Sorted so two runs over the same input produce byte-identical output — a
   // diff that depended on iteration order would report spurious churn.
@@ -434,21 +469,21 @@ export type ReminderDiff = {
 /**
  * The diff from `current` to `target`.
  *
- * A reminder whose **time changed** appears in both halves — cancel then
- * reschedule — because no OS surface here offers an atomic move, and pretending
- * otherwise would leave the old time registered.
+ * A reminder whose **time or label changed** appears in both halves, cancel
+ * then reschedule, because no OS surface here offers an atomic move and
+ * pretending otherwise would leave the old time or the old name registered.
  */
 export function diffReminders(
   current: readonly PendingReminder[],
   target: readonly PendingReminder[],
 ): ReminderDiff {
-  const currentById = new Map(current.map((r) => [r.id, r.at]));
-  const targetById = new Map(target.map((r) => [r.id, r.at]));
+  const changed = (a: PendingReminder | undefined, b: PendingReminder): boolean =>
+    a === undefined || a.at !== b.at || a.label !== b.label;
+  const currentById = new Map(current.map((r) => [r.id, r]));
+  const targetById = new Map(target.map((r) => [r.id, r]));
 
-  const schedule = target.filter((r) => currentById.get(r.id) !== r.at);
-  const cancel = current
-    .filter((r) => targetById.get(r.id) !== r.at)
-    .map((r) => r.id);
+  const schedule = target.filter((r) => changed(currentById.get(r.id), r));
+  const cancel = current.filter((r) => changed(targetById.get(r.id), r)).map((r) => r.id);
   return { schedule, cancel };
 }
 
@@ -474,9 +509,10 @@ export async function runReminderPass(
   tasks: readonly VaultTask[],
   notifier: ReminderNotifier,
   clock: ReminderClock,
+  showText: boolean,
   horizonDays: number = REMINDER_HORIZON_DAYS,
 ): Promise<ReminderPassResult> {
-  return await runReminderPassFor({ tasks, events: [] }, notifier, clock, horizonDays);
+  return await runReminderPassFor({ tasks, events: [], showText }, notifier, clock, horizonDays);
 }
 
 /**
@@ -521,7 +557,7 @@ export async function runReminderPassFor(
   }
   for (const reminder of schedule) {
     try {
-      await notifier.schedule({ id: reminder.id, at: reminder.at });
+      await notifier.schedule({ id: reminder.id, at: reminder.at, label: reminder.label });
       scheduled++;
     } catch {
       failed++;

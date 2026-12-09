@@ -122,3 +122,8 @@ export const REMINDER_APPROXIMATE_DELIVERY_SENTENCE =
 // stopped the two from drifting. Both now import it from `@myne/copy`, which is
 // the construction, and `tests/lib/aiTrustCopy.test.ts` pins the shared bytes.
 export { AI_TRUST_INVARIANT } from "@myne/copy";
+
+// Reminder notification text (MYND-618). Single-sourced in `@myne/copy` so the
+// phone and the desktop render the same privacy disclosure byte for byte.
+// `reminder_show_text` removes the label while keeping the reminder.
+export { REMINDER_SHOW_TEXT_SENTENCE } from "@myne/copy";

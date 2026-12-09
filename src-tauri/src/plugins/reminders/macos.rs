@@ -59,9 +59,15 @@ fn await_answer<T>(receiver: mpsc::Receiver<T>) -> Result<T, ReminderError> {
 }
 
 /// Register one reminder at one wall-clock instant.
-pub fn schedule(id: &str, clock: WallClock) -> Result<(), ReminderError> {
+pub fn schedule(id: &str, clock: WallClock, label: &str) -> Result<(), ReminderError> {
     let identifier = NSString::from_str(id);
-    let title = NSString::from_str(NOTIFICATION_TITLE);
+    // The task or event name when the core supplied one, the fixed title otherwise.
+    // The body never varies.
+    let title = if label.is_empty() {
+        NSString::from_str(NOTIFICATION_TITLE)
+    } else {
+        NSString::from_str(label)
+    };
     let body = NSString::from_str(NOTIFICATION_BODY);
 
     let content = UNMutableNotificationContent::new();
