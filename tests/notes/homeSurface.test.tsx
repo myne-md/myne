@@ -377,6 +377,12 @@ describe("in-place editing", () => {
       expect(screen.queryByTestId("home.grid-guides")).not.toBeNull();
       fireEvent.pointerUp(corner, { pointerId: 1, clientX: 400, clientY: 144 });
       expect(screen.queryByTestId("home.grid-guides")).toBeNull();
+
+      // A KEY that arranges is arranging too, and it stops when the grip loses focus.
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+      expect(screen.queryByTestId("home.grid-guides")).not.toBeNull();
+      fireEvent.focusOut(handle);
+      expect(screen.queryByTestId("home.grid-guides")).toBeNull();
     } finally {
       Element.prototype.getBoundingClientRect = measured;
     }
