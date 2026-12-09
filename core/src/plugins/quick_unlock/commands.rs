@@ -918,6 +918,37 @@ pub async fn quick_unlock_with_biometric<R: Runtime>(
     .await
 }
 
+/// Pre-render build probe for the Settings "Use Touch ID" button.
+///
+/// This answers a narrower question than the capability descriptor: not "does
+/// this client ship the biometric path" but "can THIS build store the
+/// biometry-gated Keychain item at all". Settings asks it on mount so an
+/// unsigned macOS build never offers a button whose enrolment would only fail
+/// with `errSecMissingEntitlement`; the post-failure hide in the component
+/// remains as the second line. It takes no host and no app handle because it
+/// reads no vault, and it is read-only apart from a one-byte throwaway probe
+/// item that [`super::apple::biometric_available`] deletes on success. Off Apple
+/// targets it is `false`, the same shape as the biometric command branch.
+pub fn quick_unlock_biometric_available_from_host() -> bool {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        super::apple::biometric_available()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    {
+        false
+    }
+}
+
+/// IPC wrapper. Delegates; the command name and payload the frontend sends are
+/// unchanged because this IS the registered command. No state and no app
+/// handle: the probe never touches a vault.
+#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
+#[tauri::command]
+pub async fn quick_unlock_biometric_available() -> bool {
+    quick_unlock_biometric_available_from_host()
+}
+
 /// Report quick-unlock status for the active vault.
 pub async fn quick_unlock_status_from_host(
     vault_id: Option<String>,

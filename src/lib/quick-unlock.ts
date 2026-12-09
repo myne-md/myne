@@ -54,6 +54,21 @@ export function quickUnlockStatus(vaultId?: string): Promise<QuickUnlockStatus> 
 }
 
 /**
+ * Pre-render build probe: can THIS build store the biometric keychain item?
+ *
+ * This is not a capability answer (the `biometricQuickUnlock` descriptor says
+ * whether the client ships the path) and not a user gesture (no prompt is
+ * shown). On macOS it performs the same biometry-gated Keychain write the
+ * provider would, under a throwaway account it deletes again, so Settings can
+ * hide "Use Touch ID" before the user clicks on a build that cannot store it
+ * (`errSecMissingEntitlement` on an unsigned nightly). Off Apple targets the
+ * backend answers `false` without touching the Keychain.
+ */
+export function quickUnlockBiometricAvailable(): Promise<boolean> {
+  return invoke<boolean>("plugin:quick-unlock|quick_unlock_biometric_available");
+}
+
+/**
  * Configure PIN quick-unlock for the active (unlocked) vault. Rejects with a
  * `QuickUnlockError` — `PinTooShort` / `PinNotDigits` (form-level),
  * `NotUnlocked`, `Backend`, etc.

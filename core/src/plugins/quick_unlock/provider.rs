@@ -95,6 +95,21 @@ pub(crate) fn store_error_from_osstatus(code: i32) -> ProviderError {
     }
 }
 
+/// Decide whether THIS build can offer the biometric provider at all, from the
+/// result of a store probe (see `apple::biometric_available`).
+///
+/// Only [`ProviderError::HardwareUnavailable`] is a build-level refusal: the
+/// unsigned-build `errSecMissingEntitlement` reaches the store path as exactly
+/// that, and no user action can fix it. Everything else must keep the feature
+/// visible. `errSecAuthFailed` usually means no fingerprint is enrolled, which
+/// the user can fix in System Settings, and a transient or locked-keychain
+/// failure must not hide a feature that works once the state is fixed. `Ok(())`
+/// is the ordinary healthy answer.
+#[allow(dead_code)] // production caller is the Apple-gated `apple::biometric_available`
+pub(crate) fn biometric_probe_verdict(result: Result<(), ProviderError>) -> bool {
+    !matches!(result, Err(ProviderError::HardwareUnavailable))
+}
+
 /// The pluggable source of a quick-unlock `wrap_key`. One implementation per
 /// method (PIN, macOS biometric, future Windows Hello).
 pub trait QuickUnlockProvider {
@@ -237,6 +252,23 @@ mod tests {
             ProviderError::BiometricAuthFailed
         );
         assert_eq!(store_error_from_osstatus(-1), ProviderError::Backend);
+    }
+
+    #[test]
+    fn biometric_probe_verdict_hides_only_a_build_level_refusal() {
+        // `Ok` is the healthy answer: the probe stored and deleted its item.
+        assert!(biometric_probe_verdict(Ok(())));
+        // `errSecMissingEntitlement` -> `HardwareUnavailable` is the only
+        // answer no user action can change on this build.
+        assert!(!biometric_probe_verdict(Err(
+            ProviderError::HardwareUnavailable
+        )));
+        // No enrolled fingerprint is a user-fixable state: keep the button.
+        assert!(biometric_probe_verdict(Err(
+            ProviderError::BiometricAuthFailed
+        )));
+        // A transient / locked-keychain failure must not hide the feature.
+        assert!(biometric_probe_verdict(Err(ProviderError::Backend)));
     }
 
     #[test]
