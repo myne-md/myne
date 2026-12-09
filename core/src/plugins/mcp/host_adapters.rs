@@ -239,7 +239,12 @@ impl McpNoteSource for VaultNoteSource<'_> {
         .map_err(|_| McpToolError::VaultUnavailable)
     }
 
-    async fn calendar(&self, from: &str, to: &str) -> Result<Vec<CalendarRow>, McpToolError> {
+    async fn calendar(
+        &self,
+        from: &str,
+        to: &str,
+        zone: Option<&str>,
+    ) -> Result<Vec<CalendarRow>, McpToolError> {
         self.ensure_unlocked().await?;
         // **A day that does not exist is named before the range is judged.** The
         // calendar's own reader is the authority here, not a second date check in
@@ -262,6 +267,8 @@ impl McpNoteSource for VaultNoteSource<'_> {
             from.to_string(),
             to.to_string(),
             true,
+            zone.map(str::to_string),
+            None,
         )
         .await
         {
@@ -280,6 +287,9 @@ impl McpNoteSource for VaultNoteSource<'_> {
             Err(
                 crate::plugins::vault_indices::error::VaultIndicesError::CalendarWindowUnreadable,
             ) => Err(McpToolError::CalendarWindowUnreadable),
+            Err(
+                crate::plugins::vault_indices::error::VaultIndicesError::CalendarZoneUnreadable,
+            ) => Err(McpToolError::CalendarZoneUnreadable),
             // Everything else is "this device cannot answer right now": a locked
             // vault, an unreadable meta, an index that is not there. Spelled out
             // rather than left to a wildcard, so a variant added to the calendar's
@@ -657,6 +667,11 @@ impl super::intent::McpNoteWriter for VaultNoteWriter<'_> {
             Some(&folder_scalar),
             body,
         );
+        crate::plugins::vault_indices::calendar::validate_event_note(&plaintext).map_err(
+            |refusal| McpToolError::EventWriteRefused {
+                reason: refusal.label().to_string(),
+            },
+        )?;
         crate::plugins::notes::commands::note_create_from_host(
             self.host, self.state, self.hooks, plaintext, self.io,
         )
@@ -755,6 +770,14 @@ impl super::intent::McpNoteWriter for VaultNoteWriter<'_> {
         expected_base_hash_hex: &str,
     ) -> Result<(), McpToolError> {
         use crate::plugins::notes::error::NoteUpdateError;
+        // The door's writer contract, checked BEFORE the restore point is spent:
+        // a malformed event is refused by name rather than stored and discovered by
+        // a later read. The user's own editor is deliberately not gated here.
+        crate::plugins::vault_indices::calendar::validate_event_note(plaintext).map_err(
+            |refusal| McpToolError::EventWriteRefused {
+                reason: refusal.label().to_string(),
+            },
+        )?;
         match crate::plugins::notes::commands::note_update_from_host(
             self.host,
             self.state,

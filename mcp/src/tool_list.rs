@@ -545,6 +545,12 @@ pub fn catalog() -> Vec<Value> {
                         "maximum": 500,
                         "description": "Maximum number of rows to return. A larger value is \
                             clamped to 500 rather than refused."
+                    },
+                    "zone": {
+                        "type": ["string", "null"],
+                        "description": "Optional IANA zone the window is read in, such as \
+                            Europe/Berlin. Omit it to read in UTC. A name Myne cannot \
+                            resolve is refused as calendar_zone_unreadable."
                     }
                 },
                 "required": ["from", "to"],

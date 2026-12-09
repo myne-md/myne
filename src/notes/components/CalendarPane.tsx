@@ -105,7 +105,13 @@ import {
   visibleRows,
 } from "../calendar/visibility";
 import { CALENDAR_COLOUR_SETTING_PREFIX } from "../calendar/colour";
-import { setCalendarSetting } from "../../lib/prefs";
+import {
+  calendarEventContextFromSettings,
+  resolveCalendarZone,
+  resolveDefaultCalendar,
+  resolveDefaultZone,
+  setCalendarSetting,
+} from "../../lib/prefs";
 import { calendarColour } from "../calendar/colour";
 import {
   isProjected,
@@ -169,6 +175,8 @@ export function CalendarPane({
   const today = useLocalToday(zone);
   const { prefs } = usePrefs();
   const settings = prefs.calendar_settings ?? {};
+  const windowZone = zone ?? (deviceZone() || "UTC");
+  const legacyZone = resolveDefaultZone(settings);
 
   const [anchor, setAnchor] = useState<CivilDate>(
     () => initialAnchor ?? parseCivilDate(today) ?? todayCivilDate(),
@@ -232,7 +240,7 @@ export function CalendarPane({
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    void vaultIndicesCalendarRange(window.start, window.end, false)
+    void vaultIndicesCalendarRange(window.start, window.end, false, windowZone, legacyZone)
       .then((answer) => {
         if (cancelled) return;
         // Shape-coerced at the boundary: a caller that mocks the seam (the story
@@ -253,7 +261,7 @@ export function CalendarPane({
     return () => {
       cancelled = true;
     };
-  }, [window.start, window.end, nonce, reload]);
+  }, [window.start, window.end, nonce, reload, windowZone, legacyZone]);
 
   /**
    * A due-bearing task drawn as a row.
@@ -304,6 +312,9 @@ export function CalendarPane({
   ];
   const rows: DisplayRow[] = visibleRows(settings, allRows);
   const calendars = knownCalendars(settings, allRows, CALENDAR_COLOUR_SETTING_PREFIX);
+  const defaultCalendar = resolveDefaultCalendar(settings);
+  const defaultZone = resolveCalendarZone(settings, defaultCalendar);
+  const eventContext = calendarEventContextFromSettings(settings, prefs.timezone ?? null);
   const unreadable = range?.unreadable ?? [];
 
   /**
@@ -440,7 +451,7 @@ export function CalendarPane({
       onDrawn: (from, to) => {
         setCreating(null);
         setComposing({
-          ...emptyEventForm(date, calendars[0] ?? null),
+          ...emptyEventForm(date, defaultCalendar, defaultZone),
           startTime: clockOf(from),
           endDate: date,
           endTime: clockOf(to),
@@ -520,7 +531,7 @@ export function CalendarPane({
    */
   const openNewEvent = (date: string, minute: number | null = null) => {
     setComposing({
-      ...emptyEventForm(date, calendars[0] ?? null),
+      ...emptyEventForm(date, defaultCalendar, defaultZone),
       startTime:
         minute === null ? NEW_EVENT_HOUR : clockOf(Math.min(minute, DAY_MINUTES - 1)),
     });
@@ -1167,7 +1178,7 @@ export function CalendarPane({
         {/* Which calendars this view draws (owner, 2026-11-10). A multi-select rather
             than a bespoke menu: it is the primitive that already answers "many things,
             each on or off", with search for a vault with a dozen calendars. Unticking
-            writes `hidden.<name>` into the same prefs map the colours use, so the
+            writes `calendars.<name>.hidden` into the same prefs map the colours use, so the
             choice survives a restart and a second device merges its own. */}
         {calendars.length > 0 && (
           <SearchableSelect
@@ -1180,11 +1191,14 @@ export function CalendarPane({
               const shown = new Set(next);
               for (const name of calendars) {
                 if (shown.has(name) !== isCalendarVisible(settings, name)) {
-                  const entry = hiddenSettingFor(name, !shown.has(name));
                   // Reported, not thrown away: the box re-ticks itself from the
                   // stored value, so a refusal nothing announces looks like a
                   // control that never worked.
-                  void setCalendarSetting(entry.key, entry.value).catch(() => {
+                  void Promise.all(
+                    hiddenSettingFor(name, !shown.has(name)).map((entry) =>
+                      setCalendarSetting(entry.key, entry.value),
+                    ),
+                  ).catch(() => {
                     toast({
                       message: t("calendar.calendarsToggleFailed"),
                       variant: "error",
@@ -1203,7 +1217,7 @@ export function CalendarPane({
           // announced as "Title" - the name of the field inside the form it opens.
           label={t("calendar.form.newEvent")}
           iconSize={14}
-          onClick={() => setComposing(emptyEventForm(formatCivilDate(anchor)))}
+          onClick={() => setComposing(emptyEventForm(formatCivilDate(anchor), defaultCalendar, defaultZone))}
         />
         {/* `.ics` exchange. In the pane header rather than the palette because it
             is a control for the view you are already in, and it is the only path
@@ -1217,7 +1231,7 @@ export function CalendarPane({
           label={t("calendar.import")}
           iconSize={14}
           onClick={() => {
-            void importIcsIntoVault().then((outcome) => {
+            void importIcsIntoVault({ context: eventContext }).then((outcome) => {
               if (outcome.kind === "cancelled") return;
               if (outcome.kind === "refused") {
                 toast({
@@ -1252,7 +1266,7 @@ export function CalendarPane({
           iconSize={14}
           onClick={() => {
             // The export owns its read: the series, not a window of occurrences.
-            void exportIcsFile(formatCivilDate(anchor));
+            void exportIcsFile(formatCivilDate(anchor), windowZone, legacyZone);
           }}
         />
         {occurrence === null && writeRefusal}
@@ -1283,7 +1297,7 @@ export function CalendarPane({
             // byte-identical, which is the whole point of the alternative.
             const seed = oneOffSeed(occurrence.row);
             if (seed === null) return;
-            void createEvent(seed).then(() => {
+            void createEvent(seed, eventContext).then(() => {
               setOccurrence(null);
               setReload((n) => n + 1);
             });
@@ -1309,6 +1323,7 @@ export function CalendarPane({
         <CalendarEventForm
           initial={composing}
           calendars={calendars}
+          eventContext={eventContext}
           onClose={() => {
             setComposing(null);
             setReload((n) => n + 1);
@@ -1321,6 +1336,7 @@ export function CalendarPane({
           mode="edit"
           initial={formFromRow(editing)}
           calendars={calendars}
+          eventContext={eventContext}
           onOpenNote={() => {
             const noteId = editing.noteId;
             setEditing(null);
@@ -1328,7 +1344,7 @@ export function CalendarPane({
           }}
           onClose={() => setEditing(null)}
           onSubmit={async (values) => {
-            const plan = planEventForm(values);
+            const plan = planEventForm(values, undefined, { allowMissingTimezone: true });
             if (!plan.ok) return;
             setFailure(null);
             try {
@@ -1337,6 +1353,7 @@ export function CalendarPane({
                 rendered: { start: editing.start, end: editing.end, allDay: editing.allDay },
                 next: editFromPlan(plan.input),
                 io,
+                eventContext,
               });
               // `note_update` does not touch the index this pane reads.
               await reindexNote(editing.noteId);

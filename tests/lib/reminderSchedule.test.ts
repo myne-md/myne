@@ -12,8 +12,10 @@ import {
   REMINDER_HORIZON_CHOICES,
   REMINDER_HORIZON_DAYS,
   reminderId,
+  parseLocalInstant,
   resolveHorizonDays,
   runReminderPass,
+  targetEventReminders,
   targetReminders,
   type PendingReminder,
   type ReminderNotifier,
@@ -562,5 +564,46 @@ describe("the horizon choices (myne#508)", () => {
     // question is answered.
     expect(resolveHorizonDays(null)).toBe(REMINDER_HORIZON_DAYS);
     expect(resolveHorizonDays(1)).toBe(1);
+  });
+});
+
+
+describe("an event reminder follows the absolute start", () => {
+  it("counts back from startUtc, not from the wall-clock string", () => {
+    const startUtc = Date.UTC(2026, 6, 30, 13, 0);
+    const set = targetEventReminders(
+      [
+        {
+          noteId: "event",
+          start: "2026-07-30 09:00",
+          startUtc,
+          allDay: false,
+          occurrenceDate: "2026-07-30",
+          remind: "30m",
+        },
+      ],
+      NOW,
+    );
+    expect(set).toHaveLength(1);
+    expect(parseLocalInstant(set[0]!.at).getTime()).toBe(startUtc - 30 * 60_000);
+  });
+
+  it("keeps an all-day reminder on the display-zone day anchor", () => {
+    const set = targetEventReminders(
+      [
+        {
+          noteId: "day",
+          start: "2026-07-30",
+          startUtc: null,
+          allDay: true,
+          occurrenceDate: "2026-07-30",
+          remind: "1h",
+        },
+      ],
+      NOW,
+      7,
+      "09:00",
+    );
+    expect(set[0]!.at).toBe("2026-07-30T08:00");
   });
 });

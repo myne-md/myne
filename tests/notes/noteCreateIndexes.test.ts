@@ -42,6 +42,13 @@ vi.mock("../../src/lib/prefs", () => ({
 const { createEvent } = await import("../../src/notes/createEvent");
 const { parseEventInstant } = await import("../../src/dialect/event");
 
+const context = {
+  defaultCalendar: "Personal",
+  calendarZone: () => "UTC",
+  deviceZone: null,
+  displayZone: null,
+};
+
 describe("noteCreate registers the note in the index", () => {
   beforeEach(() => {
     applied.length = 0;
@@ -53,7 +60,7 @@ describe("noteCreate registers the note in the index", () => {
     expect(start).not.toBeNull();
     if (start === null) return;
 
-    await createEvent({ title: "Standup", start });
+    await createEvent({ title: "Standup", start }, context);
     // The apply is fire-and-forget, so let its microtasks land.
     await Promise.resolve();
     await Promise.resolve();
@@ -80,7 +87,7 @@ describe("noteCreate registers the note in the index", () => {
   it("files the event at the vault root, not in a folder nobody asked for", async () => {
     const start = parseEventInstant("2026-11-05 09:00");
     if (start === null) throw new Error("fixture");
-    await createEvent({ title: "Standup", start });
+    await createEvent({ title: "Standup", start }, context);
     expect(created[0]).not.toMatch(/folder:/);
   });
 });

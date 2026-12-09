@@ -9,8 +9,55 @@
 //   Disk-then-native ordering is load-bearing for UI / disk
 //   consistency per MYND-160 grill Q5.2.
 
+import type { EventContext } from "@myne/dialect/event";
+import {
+  CALENDAR_DEFAULT_NAME,
+  CALENDAR_DEFAULT_ZONE,
+  CALENDAR_MODEL_VERSION,
+  CALENDAR_MODEL_VERSION_KEY,
+  CALENDAR_REGISTRY_PREFIX,
+  calendarMeta,
+  calendarRegistry,
+  foldCalendarName,
+  knownCalendars,
+  resolveCalendarZone,
+  resolveDefaultCalendar,
+  resolveDefaultZone,
+  type CalendarMeta,
+} from "@myne/dialect/calendarSettings";
+import { deviceZone } from "@myne/time-zones";
 import { invoke } from "../platform/core";
 import { bumpPrefsNonce } from "./prefsNonce";
+
+export {
+  CALENDAR_DEFAULT_NAME,
+  CALENDAR_DEFAULT_ZONE,
+  CALENDAR_MODEL_VERSION,
+  CALENDAR_MODEL_VERSION_KEY,
+  CALENDAR_REGISTRY_PREFIX,
+  calendarMeta,
+  calendarRegistry,
+  foldCalendarName,
+  knownCalendars,
+  resolveCalendarZone,
+  resolveDefaultCalendar,
+  resolveDefaultZone,
+  type CalendarMeta,
+};
+
+/** The planner context a mobile create path needs, from the settings it already
+ *  holds. A read failure still leaves Personal and UTC usable. */
+export function calendarEventContextFromSettings(
+  settings: Readonly<Record<string, string>>,
+  displayZone: string | null = null,
+): EventContext {
+  return {
+    defaultCalendar: resolveDefaultCalendar(settings),
+    calendarZone: (name) => resolveCalendarZone(settings, name),
+    deviceZone: deviceZone() || null,
+    displayZone,
+  };
+}
 
 /**
  * Editor three-pane layout — sidebar widths (px) + collapsed flags (MYND-137).

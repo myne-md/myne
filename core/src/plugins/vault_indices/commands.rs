@@ -447,14 +447,19 @@ pub async fn vault_indices_calendar_range_from_host(
     window_start: String,
     window_end: String,
     bounded: bool,
+    zone: Option<String>,
+    legacy_zone: Option<String>,
 ) -> Result<CalendarRange, VaultIndicesError> {
     if runtime.slot_kind_active().await != SlotKind::Unlocked {
         return Err(VaultIndicesError::SlotNotUnlocked);
     }
+    let window_zone = calendar_zone_or(zone.as_deref(), &jiff::tz::TimeZone::UTC)?;
+    let legacy_zone = calendar_zone_or(legacy_zone.as_deref(), &window_zone)?;
     let start = crate::plugins::vault_indices::calendar::EventInstant::parse(&window_start)
         .ok_or(VaultIndicesError::CalendarWindowUnreadable)?;
     let end = crate::plugins::vault_indices::calendar::EventInstant::parse(&window_end)
-        .ok_or(VaultIndicesError::CalendarWindowUnreadable)?;
+        .ok_or(VaultIndicesError::CalendarWindowUnreadable)?
+        .at_end_of_day();
     let bound = crate::plugins::vault_indices::calendar::bound_for_window(start, end, bounded)
         .map_err(|refusal| match refusal {
             crate::plugins::vault_indices::calendar::WindowRefusal::Unreadable => {
@@ -465,8 +470,30 @@ pub async fn vault_indices_calendar_range_from_host(
             }
         })?;
     Ok(crate::plugins::vault_indices::calendar::range(
-        indices, start, end, bound,
+        indices,
+        start,
+        end,
+        bound,
+        &window_zone,
+        &legacy_zone,
     ))
+}
+
+/// A caller's zone name, or the fallback when it named none.
+///
+/// The PRESENCE of a name is the distinction that matters: absent means "use the
+/// default", while a present name this runtime cannot resolve is a refusal. One
+/// helper so the window and the legacy zone cannot apply two different rules.
+fn calendar_zone_or(
+    name: Option<&str>,
+    fallback: &jiff::tz::TimeZone,
+) -> Result<jiff::tz::TimeZone, VaultIndicesError> {
+    match name {
+        None => Ok(fallback.clone()),
+        Some(name) => {
+            jiff::tz::TimeZone::get(name).map_err(|_| VaultIndicesError::CalendarZoneUnreadable)
+        }
+    }
 }
 
 /// IPC wrapper.
@@ -478,6 +505,8 @@ pub async fn vault_indices_calendar_range(
     window_start: String,
     window_end: String,
     bounded: bool,
+    zone: Option<String>,
+    legacy_zone: Option<String>,
 ) -> Result<CalendarRange, VaultIndicesError> {
     vault_indices_calendar_range_from_host(
         runtime.inner(),
@@ -485,6 +514,8 @@ pub async fn vault_indices_calendar_range(
         window_start,
         window_end,
         bounded,
+        zone,
+        legacy_zone,
     )
     .await
 }
@@ -499,19 +530,28 @@ pub async fn vault_indices_calendar_series_from_host(
     indices: &VaultIndicesState,
     window_start: String,
     window_end: String,
+    zone: Option<String>,
+    legacy_zone: Option<String>,
 ) -> Result<CalendarRange, VaultIndicesError> {
     if runtime.slot_kind_active().await != SlotKind::Unlocked {
         return Err(VaultIndicesError::SlotNotUnlocked);
     }
+    let window_zone = calendar_zone_or(zone.as_deref(), &jiff::tz::TimeZone::UTC)?;
+    let legacy_zone = calendar_zone_or(legacy_zone.as_deref(), &window_zone)?;
     let start = crate::plugins::vault_indices::calendar::EventInstant::parse(&window_start)
         .ok_or(VaultIndicesError::CalendarWindowUnreadable)?;
     let end = crate::plugins::vault_indices::calendar::EventInstant::parse(&window_end)
-        .ok_or(VaultIndicesError::CalendarWindowUnreadable)?;
+        .ok_or(VaultIndicesError::CalendarWindowUnreadable)?
+        .at_end_of_day();
     if end < start {
         return Err(VaultIndicesError::CalendarWindowUnreadable);
     }
     Ok(crate::plugins::vault_indices::calendar::series(
-        indices, start, end,
+        indices,
+        start,
+        end,
+        &window_zone,
+        &legacy_zone,
     ))
 }
 
@@ -523,12 +563,16 @@ pub async fn vault_indices_calendar_series(
     indices: State<'_, VaultIndicesState>,
     window_start: String,
     window_end: String,
+    zone: Option<String>,
+    legacy_zone: Option<String>,
 ) -> Result<CalendarRange, VaultIndicesError> {
     vault_indices_calendar_series_from_host(
         runtime.inner(),
         indices.inner(),
         window_start,
         window_end,
+        zone,
+        legacy_zone,
     )
     .await
 }
