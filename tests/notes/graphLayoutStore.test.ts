@@ -6,10 +6,13 @@ import {
   __resetGraphLayoutForTest,
   getGraphPosition,
   hasGraphLayout,
+  hasSettledGraphLayout,
   hydrateGraphLayout,
   seedPositions,
   serializeGraphLayout,
   setGraphPositions,
+  setGraphWarmPositions,
+  settledLayoutCovers,
 } from "../../src/notes/graphLayoutStore";
 
 afterEach(() => __resetGraphLayoutForTest());
@@ -41,6 +44,52 @@ describe("graphLayoutStore", () => {
     hydrateGraphLayout(payload);
     expect(getGraphPosition("n1")).toEqual({ x: 12.5, y: -8 });
     expect(getGraphPosition("n2")).toEqual({ x: 100, y: 42 });
+    // What came off disk is a FINISHED layout (the blob only ever holds one), so
+    // a mount over this node set is a restore and runs nothing.
+    expect(settledLayoutCovers(["n1", "n2"])).toBe(true);
+  });
+
+  it("a streamed frame seeds the next run but never counts as restored", () => {
+    // The two tiers, which is the whole reason they are separate: a canvas torn
+    // down MID-SETTLE must hand the next mount the arrangement on screen, and
+    // that mount must still run the simulation it owes.
+    setGraphPositions([{ id: "a", x: 1, y: 2 }]);
+    setGraphWarmPositions([
+      { id: "a", x: 9, y: 9 },
+      { id: "b", x: 3, y: 4 },
+    ]);
+    // Warm start: the arrangement the user was looking at, not the settled one.
+    expect(getGraphPosition("a")).toEqual({ x: 9, y: 9 });
+    expect(seedPositions(["a", "b"])).toEqual({
+      a: { x: 9, y: 9 },
+      b: { x: 3, y: 4 },
+    });
+    // Restored: nothing, because `a`'s position is now a frame in flight too.
+    expect(settledLayoutCovers(["a"])).toBe(false);
+    expect(settledLayoutCovers(["a", "b"])).toBe(false);
+    // A settle re-marks them, and that is what a mount may skip on.
+    setGraphPositions([
+      { id: "a", x: 9, y: 9 },
+      { id: "b", x: 3, y: 4 },
+    ]);
+    expect(settledLayoutCovers(["a", "b"])).toBe(true);
+  });
+
+  it("serialize writes the settled snapshot, never a frame in flight", () => {
+    setGraphPositions([{ id: "a", x: 1, y: 2 }]);
+    setGraphWarmPositions([{ id: "a", x: 9, y: 9 }]);
+    // The blob is read back as a finished layout, so a lock mid-settle writes the
+    // arrangement the user last left settled rather than a frozen frame.
+    expect(JSON.parse(serializeGraphLayout())).toEqual({
+      v: 1,
+      pos: [["a", 1, 2]],
+    });
+
+    __resetGraphLayoutForTest();
+    setGraphWarmPositions([{ id: "b", x: 5, y: 6 }]);
+    expect(hasGraphLayout()).toBe(true); // it IS an arrangement to warm-start from
+    expect(hasSettledGraphLayout()).toBe(false); // and nothing to write
+    expect(JSON.parse(serializeGraphLayout()).pos).toEqual([]);
   });
 
   it("hydrate CLEARS first (cross-vault safety)", () => {

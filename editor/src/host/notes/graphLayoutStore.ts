@@ -10,16 +10,37 @@
 //
 // Keyed by note id (UUID), so a note keeps its place across every graph view
 // (whole / tag / local) of the same vault. Cleared on vault lock / switch via
-// `clearGraphLayout()` — the Tier 3 disk-persist layer will hydrate this same
-// map on unlock and flush it on lock, so this module is the single in-memory
-// home for graph positions.
+// `clearGraphLayout()` — the Tier 3 disk-persist layer hydrates this store on
+// unlock and flushes it on lock, so this module is the single in-memory home for
+// graph positions. TWO TIERS live here and the split is load-bearing: the LIVE
+// arrangement a rebuild warm-starts from, and the last SETTLED snapshot, which
+// alone may be called "restored" or written to disk (see `settled`).
 
 export interface GraphPosition {
   x: number;
   y: number;
 }
 
+/** The LIVE arrangement: every node's most recent position, whether a cooled
+ *  run produced it or a frame still in flight did. This is what the canvas draws
+ *  and what the next run warm-starts from. */
 const positions = new Map<string, GraphPosition>();
+
+/**
+ * The last SETTLED arrangement: one entry per node a cooled run (or the
+ * `vault.graph` blob) produced. Only this map decides "restored" and only this
+ * map is serialized, because a canvas torn down MID-SETTLE leaves every node in
+ * `positions` while the layout still owes them a settle. Reading that as a
+ * finished layout reported `data-layout-settled` for a half-cooled arrangement,
+ * skipped the simulation that owed it a settle, and flushed it to disk as the
+ * saved one.
+ */
+const settled = new Map<string, GraphPosition>();
+
+/** Ids a streamed frame has moved since their last settle. A third structure
+ *  because the snapshot above deliberately OUTLIVES a warm write, so "is this
+ *  node's drawn position a settled one" is not readable off either map alone. */
+const inFlight = new Set<string>();
 
 /**
  * The virtual box the layout is computed in — a CONSTANT, deliberately not any
@@ -107,16 +128,56 @@ export function seedPositions(
   return seed;
 }
 
-/** Persist laid-out positions after a layout run completes (bulk upsert). */
+/** Record a SETTLED layout (bulk upsert): the run has cooled, so these are the
+ *  positions the session will come back to and the ones a flush writes. */
 export function setGraphPositions(
   laid: ReadonlyArray<{ id: string; x: number; y: number }>,
 ): void {
-  for (const n of laid) positions.set(n.id, { x: n.x, y: n.y });
+  for (const n of laid) {
+    const p = { x: n.x, y: n.y };
+    positions.set(n.id, p);
+    settled.set(n.id, p);
+    inFlight.delete(n.id);
+  }
+}
+
+/**
+ * Record a frame from a run that has NOT settled. The live arrangement moves, so
+ * the next mount warm-starts from what the user was looking at; the settled
+ * snapshot survives untouched, since it is still the arrangement to restore, and
+ * the id is marked `inFlight` to say the drawn position is not a settled one.
+ */
+export function setGraphWarmPositions(
+  laid: ReadonlyArray<{ id: string; x: number; y: number }>,
+): void {
+  for (const n of laid) {
+    positions.set(n.id, { x: n.x, y: n.y });
+    inFlight.add(n.id);
+  }
 }
 
 /** Whether any positions are currently held (a layout has run this session). */
 export function hasGraphLayout(): boolean {
   return positions.size > 0;
+}
+
+/** Whether a settled layout is held at all — the guard a disk flush needs, so a
+ *  teardown that only ever saw streamed frames writes nothing. */
+export function hasSettledGraphLayout(): boolean {
+  return settled.size > 0;
+}
+
+/**
+ * Whether the arrangement on screen IS a settled one for every one of `ids` —
+ * the canvas's "restored" test, and the one question a warm start must never
+ * answer. A node still in flight disqualifies the whole set: its settled
+ * position is on record but it is not the one drawn.
+ */
+export function settledLayoutCovers(ids: Iterable<string>): boolean {
+  for (const id of ids) {
+    if (!settled.has(id) || inFlight.has(id)) return false;
+  }
+  return settled.size > 0;
 }
 
 /**
@@ -126,16 +187,22 @@ export function hasGraphLayout(): boolean {
  */
 export function clearGraphLayout(): void {
   positions.clear();
+  settled.clear();
+  inFlight.clear();
 }
 
 /**
- * Serialize the current positions to the opaque payload string persisted in the
+ * Serialize the settled positions to the opaque payload string persisted in the
  * encrypted `vault.graph` blob (Tier 3). Compact `[id, x, y]` triples under a
  * schema version so a future format can be recognized and dropped.
+ *
+ * The SETTLED map, not `positions`: the blob is read back as a finished layout,
+ * so a lock while the simulation is still moving writes the arrangement the user
+ * last left settled rather than a frozen frame.
  */
 export function serializeGraphLayout(): string {
   const pos: Array<[string, number, number]> = [];
-  for (const [id, p] of positions) pos.push([id, p.x, p.y]);
+  for (const [id, p] of settled) pos.push([id, p.x, p.y]);
   return JSON.stringify({ v: 1, pos });
 }
 
@@ -147,6 +214,8 @@ export function serializeGraphLayout(): string {
  */
 export function hydrateGraphLayout(payload: string | null): void {
   positions.clear();
+  settled.clear();
+  inFlight.clear();
   if (payload === null) return;
   try {
     const parsed = JSON.parse(payload) as { v?: number; pos?: unknown };
@@ -161,7 +230,11 @@ export function hydrateGraphLayout(payload: string | null): void {
         Number.isFinite(entry[1]) &&
         Number.isFinite(entry[2])
       ) {
-        positions.set(entry[0], { x: entry[1], y: entry[2] });
+        const p = { x: entry[1], y: entry[2] };
+        positions.set(entry[0], p);
+        // The blob only ever holds a settled snapshot (see `serializeGraphLayout`),
+        // so everything read from it is restored rather than in progress.
+        settled.set(entry[0], p);
       }
     }
   } catch {
@@ -172,4 +245,6 @@ export function hydrateGraphLayout(payload: string | null): void {
 /** Test-only reset of the module singleton. */
 export function __resetGraphLayoutForTest(): void {
   positions.clear();
+  settled.clear();
+  inFlight.clear();
 }

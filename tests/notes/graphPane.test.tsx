@@ -109,7 +109,7 @@ vi.mock("../../src/notes/indexNonce", () => ({
 }));
 
 vi.mock("../../src/notes/graphLayoutPersist", () => ({
-  loadGraphLayoutFromDisk: async () => {},
+  ensureGraphLayoutHydrated: async () => true,
   scheduleGraphLayoutFlush: () => {},
 }));
 
