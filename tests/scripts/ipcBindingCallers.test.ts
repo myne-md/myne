@@ -540,6 +540,12 @@ function healthyFiles(): Record<string, string> {
     // The home chat bar's one-shot hand-off: user text in a module global.
     "src/notes/ai/composerSeed.ts": `export function clearComposerSeed(): void {}\n`,
     "mobile/src/lib/chatHistory.ts": `export function clearChatHistoryPersistForLock(): void {}\n`,
+    // The picker row caches live in the mobile vault-indices module. Lock and
+    // delete reach their forget through the lifecycle reset below.
+    "mobile/src/lib/vault-indices.ts": `export function forgetVaultIndicesPickerRows(): void {}\n`,
+    "mobile/src/lib/vault-indices-lifecycle.ts": `export function resetVaultIndicesLifecycle(): void {
+  forgetVaultIndicesPickerRows();
+}\n`,
     "editor/src/decorations/spell.ts": `export function resetSessionIgnored(): void {}\n`,
     "editor/src/host/lib/datetimeFormat.ts": `export function resetDateTimeDisplayForLock(): void {}\n`,
     "src/components/sync/personIdentityState.ts": `export function resetPersonIdentityState(): void {}\n`,
@@ -564,6 +570,7 @@ function healthyFiles(): Record<string, string> {
     "mobile/src/lib/vault-delete.ts": `export async function deleteVault(vaultId?: string): Promise<void> {
   resetDateTimeDisplayForLock();
   clearAwareness();
+  resetVaultIndicesLifecycle();
   await invoke("plugin:vault-unlock|vault_delete");
 }
 `,
@@ -626,6 +633,7 @@ export async function lockVault(): Promise<void> {
   resetMermaidZoom();
   resetDateTimeDisplayForLock();
   clearAwareness();
+  resetVaultIndicesLifecycle();
 }
 `,
     "mobile/src/app/flows/EditorFlow.tsx": `const flushAll = () => {
@@ -843,6 +851,18 @@ describe("check-frontend-lock-teardown: the cross product", () => {
     files[file] = files[file].replace("  clearAwareness();\n", "");
     expect(run(files)).toEqual([
       expect.stringContaining(`${path} does not call clearAwareness()`),
+    ]);
+  });
+
+  it.each([
+    ["mobile/src/lib/vault-unlock.ts", "mobile/src/lib/vault-unlock.ts::lockVault"],
+    ["mobile/src/lib/vault-delete.ts", "mobile/src/lib/vault-delete.ts::deleteVault"],
+  ])("names resetVaultIndicesLifecycle removed from %s", (file, path) => {
+    const files = healthyFiles();
+    expect(files[file].split("resetVaultIndicesLifecycle();")).toHaveLength(2);
+    files[file] = files[file].replace("  resetVaultIndicesLifecycle();\n", "");
+    expect(run(files)).toEqual([
+      expect.stringContaining(`${path} does not call resetVaultIndicesLifecycle()`),
     ]);
   });
 
