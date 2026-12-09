@@ -35,7 +35,12 @@
 // here can lose data: the worst case is a slower next unlock.
 
 import type { DeltaItem, IndexDeltaTracker } from "./index-delta";
-import { forgetVaultIndicesNotes, hydrateVaultIndicesBlob, persistVaultIndicesBlob } from "./vault-indices";
+import {
+  forgetVaultIndicesNotes,
+  forgetVaultIndicesPickerRows,
+  hydrateVaultIndicesBlob,
+  persistVaultIndicesBlob,
+} from "./vault-indices";
 
 /** Once-per-unlock-session hydration. `null` means the command itself failed
  *  (slot / IO), which the caller must treat as a full rebuild. Cleared by
@@ -173,8 +178,9 @@ export function resetVaultIndicesLifecycle(): void {
   dirty = false;
   hydration = null;
   warned = false;
-  // A locked vault must not keep its note titles in RAM.
+  // A locked vault must not keep its note titles or picker rows in RAM.
   forgetVaultIndicesNotes();
+  forgetVaultIndicesPickerRows();
   // The leveller is the mounted owner's, not the session's: a lock does not
   // unmount `EditorFlow`, so clearing it here would leave the next seam
   // unlevelled. It is cleared on unmount instead.

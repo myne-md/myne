@@ -109,12 +109,55 @@ export interface IndexRecord {
   template: boolean;
 }
 
+/** The index's mutation generation. Every command that changes what an index
+ *  read would answer advances it, so a cached answer (the summaries, and the two
+ *  whole-vault picker dumps) can be reused only within one index state. */
+let indexGeneration = 0;
+
+/** Advance after the host ACCEPTED a mutation. A failed write leaves the index
+ *  as it was, so the cached reads are still valid in that case. */
+function advanceIndexGeneration(): void {
+  indexGeneration += 1;
+}
+
+/** A memoized whole-vault picker read and the generation it describes. */
+interface PickerRowsMemo<T> {
+  generation: number;
+  promise: Promise<T[]>;
+}
+
+interface PickerRowsCache<T> {
+  memo: PickerRowsMemo<T> | null;
+}
+
+const headingRowsCache: PickerRowsCache<VaultHeadingRow> = { memo: null };
+const blockAnchorRowsCache: PickerRowsCache<VaultBlockAnchor> = { memo: null };
+
+/** Reuse a picker read only while the index generation is unchanged. A rejected
+ *  read is dropped rather than cached: `EditorFlow` re-issues it against the
+ *  SAME generation after a refusal, and caching the refusal would turn its
+ *  retry budget into four reads of one rejected promise. */
+function cachedPickerRows<T>(
+  cache: PickerRowsCache<T>,
+  command: string,
+): Promise<T[]> {
+  const memo = cache.memo;
+  if (memo !== null && memo.generation === indexGeneration) return memo.promise;
+  const generation = indexGeneration;
+  const promise = invoke<T[] | null | undefined>(command).then((rows) =>
+    Array.isArray(rows) ? rows : [],
+  );
+  const entry: PickerRowsMemo<T> = { generation, promise };
+  cache.memo = entry;
+  promise.catch(() => {
+    if (cache.memo === entry) cache.memo = null;
+  });
+  return promise;
+}
+
 /** Replace-semantics upsert of a note's index contribution. */
-export function vaultIndicesApply(r: IndexRecord): Promise<void> {
-  // Bumped before the write, so a summaries read that was cached before this
-  // mutation cannot be reused after it.
-  notesRevision += 1;
-  return invoke("plugin:vault-indices|vault_indices_apply", {
+export async function vaultIndicesApply(r: IndexRecord): Promise<void> {
+  await invoke("plugin:vault-indices|vault_indices_apply", {
     noteId: r.noteId,
     title: r.title,
     folder: r.folder,
@@ -145,6 +188,7 @@ export function vaultIndicesApply(r: IndexRecord): Promise<void> {
     // Plus the raw marker, for the template grant's own predicate.
     template: r.template,
   });
+  advanceIndexGeneration();
 }
 
 /** Records per `vault_indices_apply_batch` call: 200 keeps a 10k-note rebuild at
@@ -165,7 +209,6 @@ export const VAULT_INDICES_APPLY_BATCH_CHUNK = 200;
 export async function vaultIndicesApplyBatch(records: readonly IndexRecord[]): Promise<void> {
   for (let i = 0; i < records.length; i += VAULT_INDICES_APPLY_BATCH_CHUNK) {
     const chunk = records.slice(i, i + VAULT_INDICES_APPLY_BATCH_CHUNK);
-    notesRevision += 1;
     await invoke("plugin:vault-indices|vault_indices_apply_batch", {
       items: chunk.map((r) => ({
         noteId: r.noteId,
@@ -184,6 +227,7 @@ export async function vaultIndicesApplyBatch(records: readonly IndexRecord[]): P
         template: r.template,
       })),
     });
+    advanceIndexGeneration();
   }
 }
 
@@ -192,7 +236,10 @@ export async function vaultIndicesApplyBatch(records: readonly IndexRecord[]): P
  *  resident note-set, which is where trashed/template exclusion lives for every
  *  surface (`joinVaultHeadings`). */
 export function vaultIndicesHeadings(): Promise<VaultHeadingRow[]> {
-  return invoke<VaultHeadingRow[]>("plugin:vault-indices|vault_indices_headings");
+  return cachedPickerRows(
+    headingRowsCache,
+    "plugin:vault-indices|vault_indices_headings",
+  );
 }
 
 /** Every imported `^block-id` anchor across the vault (MYND-382): the one query
@@ -209,7 +256,10 @@ export function vaultIndicesHeadings(): Promise<VaultHeadingRow[]> {
  *  resident note-set instead. This docstring said the opposite for one review
  *  round (myne-md/myne#452). */
 export function vaultIndicesBlockAnchors(): Promise<VaultBlockAnchor[]> {
-  return invoke<VaultBlockAnchor[]>("plugin:vault-indices|vault_indices_block_anchors");
+  return cachedPickerRows(
+    blockAnchorRowsCache,
+    "plugin:vault-indices|vault_indices_block_anchors",
+  );
 }
 
 /** Every note carrying a frontmatter property named `key`, as
@@ -233,9 +283,9 @@ export function vaultIndicesPropertyKeys(): Promise<string[]> {
 }
 
 /** Drop a hard-deleted note from the index. */
-export function vaultIndicesRemove(noteId: string): Promise<void> {
-  notesRevision += 1;
-  return invoke("plugin:vault-indices|vault_indices_remove", { noteId });
+export async function vaultIndicesRemove(noteId: string): Promise<void> {
+  await invoke("plugin:vault-indices|vault_indices_remove", { noteId });
+  advanceIndexGeneration();
 }
 
 /** Persist the live in-RAM index to the encrypted `vault.indices` (`MYI1`)
@@ -258,8 +308,12 @@ export function persistVaultIndicesBlob(): Promise<void> {
  *
  *  The caller must seed the delta tracker from this result before letting the
  *  sweep run; `lib/vault-indices-lifecycle.ts` carries that contract. */
-export function hydrateVaultIndicesBlob(): Promise<string[]> {
-  return invoke<string[]>("plugin:vault-indices|vault_indices_hydrate");
+export async function hydrateVaultIndicesBlob(): Promise<string[]> {
+  const stale = await invoke<string[]>("plugin:vault-indices|vault_indices_hydrate");
+  // Hydration populates the in-RAM store from the persisted blob, so any picker
+  // rows cached before it answered describe an index that no longer exists.
+  advanceIndexGeneration();
+  return stale;
 }
 
 /** Whole-vault edge dump: `[noteId, edges][]`. */
@@ -300,26 +354,24 @@ export interface VaultNoteSummary {
 }
 
 /** Mobile has no index-changed nonce, so the summaries memo carries its own
- *  revision: every mutation this client performs bumps it, and a cached promise
- *  is reused only while its revision matches. */
-let notesRevision = 0;
-
+ *  generation: every mutation this client performs advances it, and a cached
+ *  promise is reused only while its generation matches. */
 let notesMemo: {
-  revision: number;
+  generation: number;
   promise: Promise<VaultNoteSummary[]>;
 } | null = null;
 
 /** Metadata for every indexed note, sorted by note id. */
 export async function vaultIndicesNotes(): Promise<VaultNoteSummary[]> {
-  if (notesMemo !== null && notesMemo.revision === notesRevision) return notesMemo.promise;
-  const revision = notesRevision;
+  if (notesMemo !== null && notesMemo.generation === indexGeneration) return notesMemo.promise;
+  const generation = indexGeneration;
   // A locked vault, a window without the grant and a host that never registered
   // the command all answer nothing rather than throwing, and every reader of
   // this memo iterates the result.
   const promise = invoke<VaultNoteSummary[] | null | undefined>(
     "plugin:vault-indices|vault_indices_notes",
   ).then((rows) => (Array.isArray(rows) ? rows : []));
-  notesMemo = { revision, promise };
+  notesMemo = { generation, promise };
   promise.catch(() => {
     if (notesMemo?.promise === promise) notesMemo = null;
   });
@@ -330,4 +382,12 @@ export async function vaultIndicesNotes(): Promise<VaultNoteSummary[]> {
  *  no note titles in RAM. */
 export function forgetVaultIndicesNotes(): void {
   notesMemo = null;
+}
+
+/** Drop both cached whole-vault picker dumps. The lock teardown calls this
+ *  beside {@link forgetVaultIndicesNotes}: headings and block previews are note
+ *  content, and a locked vault must not keep them in RAM. */
+export function forgetVaultIndicesPickerRows(): void {
+  headingRowsCache.memo = null;
+  blockAnchorRowsCache.memo = null;
 }
