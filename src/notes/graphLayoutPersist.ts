@@ -7,13 +7,16 @@
 // platform seam (`src/platform/core`), because `src/platform/` is substituted at
 // build time for the browser target. The phone binds the same module through
 // `mobile/src/lib/graph-layout-persist.ts` and its own seam.
+//
+// The factory's `graphLayoutRead` / `graphLayoutWrite` are deliberately not
+// re-exported here either: its own hydration and flush are their only callers,
+// and the two bindings stay the same shape rather than one carrying names that
+// nothing imports.
 
 import { invoke } from "../platform/core";
 import { createGraphLayoutPersistence } from "@myne/editor/host/notes/graphLayoutPersistence";
 
 export const {
-  graphLayoutRead,
-  graphLayoutWrite,
   ensureGraphLayoutHydrated,
   scheduleGraphLayoutFlush,
   flushGraphLayoutNow,
