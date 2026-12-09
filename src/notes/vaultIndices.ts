@@ -672,6 +672,12 @@ export async function hydrateVaultIndicesOnUnlock(
   for (const id of stale) {
     await reindexNote(id);
   }
+  // myne#207: persist a full rebuild right away, so "rebuild once" does not
+  // depend on a graceful shutdown. Best-effort: a rejected persist must not
+  // cost the nonce bump below.
+  if (stale.length === allIds.length && allIds.length > 0) {
+    await vaultIndicesPersist().catch(() => undefined);
+  }
   // SYNC-5 chokepoint bump — this IS a bulk mutation of the index slice, and it
   // was the one mutation path that never announced itself (myne#277).
   //
