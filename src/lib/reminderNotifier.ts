@@ -22,11 +22,11 @@
 // no capability entry, no `@tauri-apps/*` import and therefore no platform-seam
 // member. The OS tier will need all of that; this one needs none of it.
 //
-// ── Content-free by construction ──────────────────────────────────────────
+// ── What the payload carries ──────────────────────────────────────────────
 //
-// `ReminderPayload` carries `{id, at}` and nothing else, so there is no task
-// text here to leak even by accident. The delivered message says a reminder is
-// due and offers a way to go look; it never quotes the task.
+// `ReminderPayload` carries `{id, at, label}`. The label is the task or event
+// name the owner asked for, already bounded and already empty when this device
+// turned `reminder_show_text` off; this tier only delivers it.
 
 import {
   parseLocalInstant,
@@ -50,8 +50,7 @@ export const DELIVERY_GRACE_MS = 60_000;
 
 export type InAppNotifierDeps = {
   /**
-   * Surface a due reminder to the user. Called with the registration only, so a
-   * caller cannot accidentally widen this into a content-carrying channel.
+   * Surface a due reminder to the user, with the label the core decided on.
    */
   deliver: (payload: ReminderPayload) => void;
   /** Injected so tests need no fake timers to assert the schedule arithmetic. */
@@ -81,7 +80,10 @@ export type InAppNotifier = ReminderNotifier & {
  */
 export function createInAppNotifier(deps: InAppNotifierDeps): InAppNotifier {
   const { deliver, clock = () => new Date() } = deps;
-  const pending = new Map<string, { at: string; timer: ReturnType<typeof setTimeout> }>();
+  const pending = new Map<
+    string,
+    { at: string; label: string; timer: ReturnType<typeof setTimeout> }
+  >();
 
   const drop = (id: string): void => {
     const held = pending.get(id);
@@ -103,7 +105,7 @@ export function createInAppNotifier(deps: InAppNotifierDeps): InAppNotifier {
       // `targetReminders` — a diff that depended on Map insertion order would
       // report churn that is not there.
       return [...pending.entries()]
-        .map(([id, held]) => ({ id, at: held.at }))
+        .map(([id, held]) => ({ id, at: held.at, label: held.label }))
         .sort((a, b) => (a.id === b.id ? 0 : a.id < b.id ? -1 : 1));
     },
 
@@ -119,7 +121,11 @@ export function createInAppNotifier(deps: InAppNotifierDeps): InAppNotifier {
         fire(payload);
         return;
       }
-      pending.set(payload.id, { at: payload.at, timer: setTimeout(() => fire(payload), delay) });
+      pending.set(payload.id, {
+        at: payload.at,
+        label: payload.label,
+        timer: setTimeout(() => fire(payload), delay),
+      });
     },
 
     cancel: async (id: string): Promise<void> => {

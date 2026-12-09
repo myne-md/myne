@@ -521,6 +521,7 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
       // reading it as off would silently disable reminders on every vault.
       reminders_enabled: true,
       reminder_horizon_days: null,
+      reminder_show_text: true,
       show_note_timestamps: true,
       attachment_compression_enabled: true,
       // MYND-441 / myne-md/myne#880: device-local, defaults ON so an absent key
@@ -641,6 +642,8 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
     let remindersEnabled = (config.prefs?.reminders_enabled as boolean | undefined) ?? true;
     let reminderHorizonDays =
       (config.prefs?.reminder_horizon_days as number | null | undefined) ?? null;
+    let reminderShowText =
+      (config.prefs?.reminder_show_text as boolean | undefined) ?? true;
     let exactAlarm: string = config.exactAlarm ?? "not-applicable";
     let savedViews: SavedView[] = config.savedViews ? [...config.savedViews] : [];
     let viewOrder: string[] = savedViews.map((v) => v.id);
@@ -993,6 +996,7 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         favorites,
         reminders_enabled: remindersEnabled,
         reminder_horizon_days: reminderHorizonDays,
+        reminder_show_text: reminderShowText,
         device_names: { ...deviceNames },
         editor_toolbar_order: toolbarOrder,
         editor_toolbar_hidden: toolbarHidden,
@@ -1227,6 +1231,13 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         const w = window as unknown as { __remindersEnabledWrites?: boolean[] };
         (w.__remindersEnabledWrites ??= []).push(enabled);
         remindersEnabled = enabled;
+        return null;
+      },
+      "plugin:prefs|set_reminder_show_text": (args) => {
+        const enabled = Boolean(args.enabled);
+        const w = window as unknown as { __reminderShowTextWrites?: boolean[] };
+        (w.__reminderShowTextWrites ??= []).push(enabled);
+        reminderShowText = enabled;
         return null;
       },
       "plugin:prefs|set_reminder_horizon_days": (args) => {

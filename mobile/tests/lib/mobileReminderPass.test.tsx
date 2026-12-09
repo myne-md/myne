@@ -101,6 +101,7 @@ vi.mock("../../src/lib/use-prefs", () => ({
     prefs: {
       reminders_enabled: true,
       reminder_horizon_days: 7,
+      reminder_show_text: true,
       calendar_settings: { day_reminder_anchor: "08:00" },
     },
   }),
@@ -152,6 +153,10 @@ describe("useMobileReminderPass", () => {
     // The all-day anchor travels, or an all-day event's lead would count back from the
     // module default instead of the hour the user chose.
     expect(options.dayAnchor).toBe("08:00");
+    // The switch is threaded into the same pass, and the event source carries its
+    // title so the core can decide whether to put it in the label.
+    expect((options as { showText?: boolean }).showText).toBe(true);
+    expect((options.events[0] as { title?: string | null }).title).toBe("Standup");
   });
 
   it("asks for the notification permission once, and never on the pass that opens the app", async () => {

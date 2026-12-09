@@ -13,11 +13,13 @@
 //
 // ── What may never appear in this file ──────────────────────────────────────
 //
-// * **Task text, a note identifier, or anything derived from either.** A
-//   registration is written into the platform's own persistence and can surface
-//   on a locked screen (`threat-model.md` §7). The body is the fixed
-//   `contentFreeBody` and `userInfo` is EMPTY — the tap path (task 7) reads the
-//   request's own identifier, so there is nothing to put there.
+// * **A note identifier, or anything derived from one.** A registration is
+//   written into the platform's own persistence and can surface on a locked
+//   screen (`threat-model.md` §7). The body is the fixed `contentFreeBody` and
+//   `userInfo` is EMPTY, and the tap path (task 7) reads the request's own
+//   identifier, so there is nothing to put there. The title is the label the
+//   scheduling core sent: the task or event name by default, bounded to 120
+//   characters, and empty when `reminder_show_text` is off.
 // * **A push service, a push token, or background refresh.** No
 //   `registerForRemoteNotifications`, no `BGTaskScheduler`, no background mode
 //   in `Info.ios.plist`. `UNCalendarNotificationTrigger` runs no code of ours:
@@ -70,6 +72,17 @@ import UserNotifications
 class ScheduleArgs: Decodable {
   let id: String
   let at: String
+  /// The notification text, or empty for none. Absent in an older payload.
+  let label: String
+
+  private enum CodingKeys: String, CodingKey { case id, at, label }
+
+  required init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    id = try container.decode(String.self, forKey: .id)
+    at = try container.decode(String.self, forKey: .at)
+    label = try container.decodeIfPresent(String.self, forKey: .label) ?? ""
+  }
 }
 
 /// `cancel` argument — the opaque registration identifier, nothing else.
@@ -160,6 +173,9 @@ class RemindersPlugin: Plugin, UNUserNotificationCenterDelegate {
 
     let content = UNMutableNotificationContent()
     content.body = RemindersPlugin.contentFreeBody
+    if !args.label.isEmpty {
+      content.title = args.label
+    }
     content.categoryIdentifier = RemindersPlugin.ownershipTag
     // Group under one thread so twenty reminders do not become twenty separate
     // stacks — and so the grouping key is a constant rather than anything
@@ -225,7 +241,9 @@ class RemindersPlugin: Plugin, UNUserNotificationCenterDelegate {
           // a cancel-and-reschedule on every single pass, forever.
           let at = RemindersPlugin.instant(from: trigger.dateComponents)
         else { continue }
-        pending.append(["id": request.identifier, "at": at])
+        pending.append([
+          "id": request.identifier, "at": at, "label": request.content.title,
+        ])
       }
       invoke.resolve(["pending": pending])
     }

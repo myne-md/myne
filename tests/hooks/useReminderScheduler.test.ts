@@ -46,7 +46,9 @@ function notifier(held?: Map<string, string>) {
   const impl: ReminderNotifier = {
     listPending: async () => {
       calls.listed++;
-      return held === undefined ? [] : [...held].map(([id, at]) => ({ id, at }));
+      return held === undefined
+        ? []
+        : [...held].map(([id, at]) => ({ id, at, label: "" }));
     },
     schedule: async (p) => {
       held?.set(p.id, p.at);
@@ -110,7 +112,7 @@ describe("the tick is computed, not a coarse interval", () => {
     // `delta` is 0, so the sleep is the FLOOR rather than the ceiling. That is
     // the behaviour to want: the pass wakes a second later and fires it.
     const due = new Date(2026, 6, 28, 10, 0, 0);
-    const ms = msUntilNextPass([task({ remind: "2026-07-28 10:00" })], due);
+    const ms = msUntilNextPass([task({ remind: "2026-07-28 10:00" })], due, true);
     expect(ms).toBe(MIN_SLEEP_MS);
   });
 
@@ -120,26 +122,26 @@ describe("the tick is computed, not a coarse interval", () => {
     // no next instant and the sleep is the ceiling. Both are kept, because a
     // change that admitted overdue reminders would pass the first alone.
     const after = new Date(2026, 6, 28, 10, 1, 0);
-    const ms = msUntilNextPass([task({ remind: "2026-07-28 10:00" })], after);
+    const ms = msUntilNextPass([task({ remind: "2026-07-28 10:00" })], after, true);
     expect(ms).toBe(MAX_SLEEP_MS);
   });
 
   it("sleeps to a reminder inside the ceiling", () => {
     const at = new Date(2026, 6, 28, 10, 0, 30);
-    const ms = msUntilNextPass([task({ remind: "2026-07-28 10:01" })], at);
+    const ms = msUntilNextPass([task({ remind: "2026-07-28 10:01" })], at, true);
     expect(ms).toBe(30_000);
   });
 
   it("is bounded above, however far away the next reminder is", () => {
     // The list changes underneath us — an edit can add a sooner reminder — so
     // a multi-day sleep would miss it entirely.
-    const ms = msUntilNextPass([task({ remind: "2026-08-03 09:00" })], NOW);
+    const ms = msUntilNextPass([task({ remind: "2026-08-03 09:00" })], NOW, true);
     expect(ms).toBe(MAX_SLEEP_MS);
   });
 
   it("is bounded below, so a due-now reminder cannot spin the pass", () => {
     const at = new Date(2026, 6, 28, 10, 0, 59, 900);
-    const ms = msUntilNextPass([task({ remind: "2026-07-28 10:01" })], at);
+    const ms = msUntilNextPass([task({ remind: "2026-07-28 10:01" })], at, true);
     expect(ms).toBe(MIN_SLEEP_MS);
   });
 
@@ -156,12 +158,12 @@ describe("the tick is computed, not a coarse interval", () => {
       task({ noteId: "aaa", remind: "2026-07-28 10:30" }),
     ];
     // `zzz` is due in 30 s, `aaa` in half an hour. Sorted by id, `aaa` is first.
-    expect(msUntilNextPass(tasks, new Date(2026, 6, 28, 9, 59, 30))).toBe(30_000);
+    expect(msUntilNextPass(tasks, new Date(2026, 6, 28, 9, 59, 30), true)).toBe(30_000);
     expect(soon).toBeInstanceOf(Date);
   });
 
   it("falls back to the ceiling when nothing is pending", () => {
-    expect(msUntilNextPass([], NOW)).toBe(MAX_SLEEP_MS);
+    expect(msUntilNextPass([], NOW, true)).toBe(MAX_SLEEP_MS);
   });
 
   it("is far finer than the backup scheduler's five-minute tick", () => {
@@ -178,6 +180,7 @@ describe("the catch-up pass", () => {
       enabled: true,
       tasks: [task({ remind: "2026-07-30 09:00" })],
       notifier: impl,
+      showText: false,
       horizonDays: null,
       events: [],
       dayAnchor: "09:00",
@@ -197,6 +200,7 @@ describe("the catch-up pass", () => {
       enabled: false,
       tasks: [task({ remind: "2026-07-30 09:00" })],
       notifier: impl,
+      showText: false,
       horizonDays: null,
       events: [],
       dayAnchor: "09:00",
@@ -216,6 +220,7 @@ describe("the catch-up pass", () => {
       enabled: true,
       tasks: [task({ remind: "2026-07-30 09:00" })],
       notifier: null,
+      showText: false,
       horizonDays: null,
       events: [],
       dayAnchor: "09:00",
@@ -239,6 +244,7 @@ describe("the catch-up pass", () => {
       enabled: true,
       tasks: [task({ remind: "2026-07-30 09:00" })],
       notifier: impl,
+      showText: false,
       horizonDays: null,
       events: [],
       dayAnchor: "09:00",
@@ -273,6 +279,7 @@ describe("it never throws", () => {
       enabled: true,
       tasks: [task({ remind: "2026-07-30 09:00" })],
       notifier: impl,
+      showText: false,
       horizonDays: null,
       events: [],
       dayAnchor: "09:00",
@@ -299,6 +306,7 @@ describe("it never throws", () => {
         // The horizon is REQUIRED since myne-md/myne#508: it used to be a
         // defaulted parameter, which is the shape that excuses every call site
         // from the check in advance, and making it required is what named these.
+        showText: false,
         horizonDays: 7,
         events: [],
         dayAnchor: "09:00",
@@ -346,6 +354,7 @@ describe("the default clock is stable across renders (myne#318)", () => {
       // The horizon is REQUIRED since myne-md/myne#508: it used to be a
       // defaulted parameter, which is the shape that excuses every call site
       // from the check in advance, and making it required is what named these.
+      showText: false,
       horizonDays: 7,
       events: [],
       dayAnchor: "09:00",
@@ -371,6 +380,7 @@ describe("the default clock is stable across renders (myne#318)", () => {
       // The horizon is REQUIRED since myne-md/myne#508: it used to be a
       // defaulted parameter, which is the shape that excuses every call site
       // from the check in advance, and making it required is what named these.
+      showText: false,
       horizonDays: 7,
       events: [],
       dayAnchor: "09:00",
@@ -405,6 +415,7 @@ describe("the horizon reaches the pass (myne#508)", () => {
       tasks: [task({ remind: "2026-07-30 09:00" })],
       notifier: impl,
       horizonDays,
+      showText: false,
       // No event notes in this fixture: the horizon's effect on TASK reminders is
       // what this case measures, and the event source has its own suite.
       events: [],
@@ -439,6 +450,7 @@ describe("the horizon reaches the pass (myne#508)", () => {
       enabled: true,
       tasks,
       notifier: impl,
+      showText: false,
       horizonDays: days,
       events: [],
       dayAnchor: "09:00",

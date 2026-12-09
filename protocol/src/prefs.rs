@@ -354,9 +354,21 @@ pub struct PrefsView {
     /// (`threat-model.md` §7), so a shorter horizon exposes less. Optional and
     /// omitted when unset, exactly like `auto_lock_seconds`, so a vault that
     /// never touched it stays byte-identical to a pre-MYND-618 `vault.prefs`.
-    /// Canonical key `reminder_horizon_days` — sorts after `paired_extensions`
-    /// (`p` < `r`), before `reminders_enabled`.
+    /// Canonical key `reminder_horizon_days`, sorting after `paired_extensions`
+    /// (`p` < `r`), before `reminder_show_text`.
     pub reminder_horizon_days: Option<u32>,
+
+    /// Whether reminder notifications carry the task or event name (device-local,
+    /// default `true`). The text leaves the AEAD envelope and sits in OS-owned
+    /// plaintext, and can surface on a lock screen (`threat-model.md` §7).
+    /// **Device-local** for the same reason as `reminders_enabled`, and inverted
+    /// default polarity like `show_note_timestamps`, so the serde-derive path
+    /// needs `default = "default_true"`. The encoder emits it only when `false`,
+    /// keeping an untouched vault byte-identical. Canonical key
+    /// `reminder_show_text`, sorting after `reminder_horizon_days` (`h` < `s`)
+    /// and before `reminders_enabled` (`_` 0x5F < `s` 0x73).
+    #[serde(default = "default_true")]
+    pub reminder_show_text: bool,
 
     /// Whether the note-task marker is shown in the sidebar row and the tab
     /// (MYND-613). `true` (default) shows it. **Shared, not device-local**:
@@ -1599,6 +1611,7 @@ impl Default for PrefsView {
             ribbon_items: None,
             ribbon_visible: true,
             reminder_horizon_days: None,
+            reminder_show_text: true,
             show_task_marker: true,
             folder_icons: Default::default(),
             folder_notes_enabled: false,
@@ -2136,15 +2149,24 @@ fn canonical_json_encode(prefs: &PrefsView) -> Vec<u8> {
         out.push(b',');
     }
 
-    // reminder_horizon_days (canonical key 'reminder_h' — after
-    // paired_extensions ['p' < 'r'], before reminders_enabled ['_' 0x5F <
-    // 's' 0x73], MYND-618). Omitted entirely when None so a vault that never
+    // reminder_horizon_days (canonical key 'reminder_h', after
+    // paired_extensions ['p' < 'r'], before reminder_show_text ['reminder_h' <
+    // 'reminder_s'], MYND-618). Omitted entirely when None so a vault that never
     // set a horizon is byte-identical to a pre-MYND-618 vault.prefs (preserves
     // existing KAT vectors).
     if let Some(days) = prefs.reminder_horizon_days {
         out.extend_from_slice(b"\"reminder_horizon_days\":");
         push_json_uint(&mut out, days);
         out.push(b',');
+    }
+
+    // reminder_show_text (canonical key 'reminder_s', after
+    // reminder_horizon_days ['reminder_h' < 'reminder_s'], before
+    // reminders_enabled ['_' 0x5F < 's' 0x73]). Omit-when-default with the
+    // inverted polarity: only the non-default `false` is written, so an
+    // untouched vault stays byte-identical.
+    if !prefs.reminder_show_text {
+        out.extend_from_slice(b"\"reminder_show_text\":false,");
     }
 
     // reminders_enabled (canonical key 'reminders_e' — after
@@ -2810,6 +2832,11 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
     let reminder_horizon_days =
         parse_optional_uint64_field(rest, &mut cursor, b"\"reminder_horizon_days\":")?
             .map(|v| u32::try_from(v).unwrap_or(u32::MAX));
+    // reminder_show_text (key 'reminder_s', after reminder_horizon_days and
+    // before reminders_enabled). Absent means the default `true`, mirroring the
+    // encoder's omit-when-default rule.
+    let reminder_show_text =
+        parse_optional_bool_field(rest, &mut cursor, b"\"reminder_show_text\":")?.unwrap_or(true);
     // Absent means the default `true`, mirroring the encoder's
     // omit-when-default rule, so a pre-MYND-618 blob parses unchanged.
     let reminders_enabled =
@@ -2980,6 +3007,7 @@ fn canonical_json_decode(plaintext: &[u8]) -> Result<PrefsView, PrefsBlobError> 
         paired_extensions,
         periodic_notes,
         reminder_horizon_days,
+        reminder_show_text,
         reminders_enabled,
         ribbon_items,
         ribbon_visible,

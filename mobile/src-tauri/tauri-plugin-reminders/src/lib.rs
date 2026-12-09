@@ -27,14 +27,14 @@
 //!
 //! ## What crosses the boundary — and what deliberately does not
 //!
-//! A registration is `{ id, at }` and **nothing else**. Everything placed here
-//! is written into the platform's own persistence (and, on Android, into a
+//! A registration is `{ id, at, label }` and **nothing else**. Everything placed
+//! here is written into the platform's own persistence (and, on Android, into a
 //! pending intent), which is plaintext storage outside the AEAD envelope
-//! (`threat-model.md` §7). So no note identifier, no task text and no title
-//! crosses this seam: the **body is content-free and is owned by the native
-//! side**, which is the strongest available reading of that posture — task text
-//! cannot reach the OS store through this plugin at all, and any future opt-in
-//! that changes that has to be an explicit, reviewable change *here*.
+//! (`threat-model.md` §7). So no note identifier crosses this seam. `label` is
+//! the task or event name the user chose to show, bounded by the shared
+//! scheduling core and empty when `reminder_show_text` is off; the **body is
+//! content-free and is owned by the native side**, and the label is used only as
+//! the title.
 //!
 //! `at` is a **local wall-clock** instant, `YYYY-MM-DDTHH:MM`, passed through
 //! verbatim: no UTC offset and no IANA zone identifier is ever stored, matching
@@ -71,15 +71,19 @@ const PLUGIN_IDENTIFIER: &str = "md.myne.reminders";
 
 /// One reminder as it is handed to the operating system.
 ///
-/// Deliberately two fields. See the module comment: everything here lands in
-/// OS-owned plaintext, so `id` is opaque to this crate and `at` is a local
-/// wall-clock instant with no zone attached.
+/// Three fields, and no more. See the module comment: everything here lands in
+/// OS-owned plaintext, so `id` is opaque to this crate, `at` is a local
+/// wall-clock instant with no zone attached, and `label` is the task or event
+/// name the scheduling core already bounded and already emptied when
+/// `reminder_show_text` is off.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ReminderPayload {
     /// Opaque registration identifier. This crate never parses or interprets it.
     pub id: String,
     /// Local wall-clock instant, `YYYY-MM-DDTHH:MM`.
     pub at: String,
+    /// The notification title, or `""` for the native side's fixed one.
+    pub label: String,
 }
 
 /// One reminder as the operating system reports it back.
@@ -87,10 +91,15 @@ pub struct ReminderPayload {
 /// Structurally identical to [`ReminderPayload`] on purpose: the reconciliation
 /// diff compares the registered set against the target set field-for-field, so a
 /// divergence between the two shapes would show up as permanent spurious churn.
+/// Both native halves carry the label (`listPending` in `RemindersPlugin.kt` and
+/// `RemindersPlugin.swift` echo the stored title), so it is required here rather
+/// than defaulted: a native side that stopped returning it is a wire change this
+/// crate should refuse rather than silently read as "no text".
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PendingReminder {
     pub id: String,
     pub at: String,
+    pub label: String,
 }
 
 /// `cancel` bridge argument.
@@ -480,10 +489,12 @@ mod tests {
         let payload = ReminderPayload {
             id: "r-1".into(),
             at: "2026-08-01T09:00".into(),
+            label: "Pay the invoice".into(),
         };
         let pending = PendingReminder {
             id: "r-1".into(),
             at: "2026-08-01T09:00".into(),
+            label: "Pay the invoice".into(),
         };
         assert_eq!(
             serde_json::to_string(&payload).unwrap(),
@@ -492,18 +503,19 @@ mod tests {
     }
 
     // Everything in a registration lands in OS-owned plaintext, so the wire form
-    // is a privacy property: exactly two keys, no title, no body, no note id.
-    // Pinned as the whole serialization rather than as a key-set check, so an
-    // added field fails here instead of passing a laxer assertion.
+    // is a privacy property: exactly three keys, no note id, no recurring rule
+    // and no body. Pinned as the whole serialization rather than as a key-set
+    // check, so an added field fails here instead of passing a laxer assertion.
     #[test]
-    fn a_registration_carries_nothing_but_id_and_instant() {
+    fn a_registration_carries_nothing_but_id_instant_and_label() {
         let payload = ReminderPayload {
             id: "r-1".into(),
             at: "2026-08-01T09:00".into(),
+            label: "Pay the invoice".into(),
         };
         assert_eq!(
             serde_json::to_string(&payload).unwrap(),
-            r#"{"id":"r-1","at":"2026-08-01T09:00"}"#,
+            r#"{"id":"r-1","at":"2026-08-01T09:00","label":"Pay the invoice"}"#,
         );
     }
 

@@ -11,6 +11,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
+import { fireEvent } from "@testing-library/react";
 import {
   REMINDER_IN_APP_ONLY_SENTENCE,
   REMINDER_LINUX_LIMITATION_SENTENCE,
@@ -32,7 +33,8 @@ import {
   ReminderSettings,
 } from "../../src/components/settings/ReminderSettings";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => {}) }));
+const invoke = vi.fn(async (..._args: unknown[]) => undefined as unknown);
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
 function render(node: React.ReactNode): { host: HTMLElement; cleanup: () => void } {
   const host = document.createElement("div");
@@ -59,7 +61,7 @@ describe("the disclosure is load-bearing copy", () => {
     // must NOT appear: disclosing a leak that does not exist is its own kind of
     // dishonesty, and it would also imply closed-app delivery that is not there.
     const { host, cleanup } = render(
-      <ReminderSettings enabled onEnabledChange={() => {}} />,
+      <ReminderSettings enabled showText onEnabledChange={() => {}} onShowTextChange={() => {}} />,
     );
     expect(q(host, "settings.reminders.in-app-only")?.textContent).toBe(
       REMINDER_IN_APP_ONLY_SENTENCE,
@@ -84,20 +86,63 @@ describe("the disclosure is load-bearing copy", () => {
     expect(REMINDER_OS_DISCLOSURE_SENTENCE.toLowerCase()).not.toContain("preview");
   });
 
-  it("says what leaves the vault, and that the text does not", () => {
+  it("says what leaves the vault, including the notification text", () => {
     expect(REMINDER_OS_DISCLOSURE_SENTENCE).toContain("outside the encrypted vault");
-    expect(REMINDER_OS_DISCLOSURE_SENTENCE).toContain("not your task text");
+    expect(REMINDER_OS_DISCLOSURE_SENTENCE).toContain(
+      "reminder times and the notification text",
+    );
   });
 
-  it("does not render the task-text opt-in, which has no preference behind it", () => {
-    // `vault.prefs` never gained a `reminder_show_text` field, so the toggle
-    // could not persist. A switch that forgets is worse than an absent one; the
-    // reviewed wording is kept for the tier that will carry it.
+  it("turns the notification text off through the preference, keeping the reminder", async () => {
+    const onShowTextChange = vi.fn();
     const { host, cleanup } = render(
-      <ReminderSettings enabled onEnabledChange={() => {}} />,
+      <ReminderSettings
+        enabled
+        showText
+        onEnabledChange={() => {}}
+        onShowTextChange={onShowTextChange}
+      />,
+    );
+    const toggle = q(host, "settings.reminders-text-toggle");
+    expect(toggle).not.toBeNull();
+    invoke.mockClear();
+    await act(async () => {
+      fireEvent.click(toggle as HTMLElement);
+    });
+    expect(invoke).toHaveBeenCalledWith("plugin:prefs|set_reminder_show_text", {
+      enabled: false,
+    });
+    expect(onShowTextChange).toHaveBeenCalledWith(false);
+    cleanup();
+  });
+
+  it("renders the text disclosure as load-bearing copy, by full literal", () => {
+    // The E2E-pin convention: exact equality, never a substring, so a reworded
+    // privacy statement fails here and in the end-to-end literal checks.
+    const { host, cleanup } = render(
+      <ReminderSettings
+        enabled
+        showText
+        onEnabledChange={() => {}}
+        onShowTextChange={() => {}}
+      />,
+    );
+    expect(q(host, "settings.reminders.text-helper")?.textContent).toBe(
+      REMINDER_SHOW_TEXT_SENTENCE,
+    );
+    cleanup();
+  });
+
+  it("hides the text switch while reminders are off", () => {
+    const { host, cleanup } = render(
+      <ReminderSettings
+        enabled={false}
+        showText
+        onEnabledChange={() => {}}
+        onShowTextChange={() => {}}
+      />,
     );
     expect(q(host, "settings.reminders-text-toggle")).toBeNull();
-    expect(q(host, "settings.reminders.text-disclosure")).toBeNull();
     cleanup();
   });
 
@@ -116,7 +161,7 @@ describe("the switch", () => {
   it("keeps the limitation visible when reminders are off", () => {
     // It explains what the switch does, so it stays either way.
     const { host, cleanup } = render(
-      <ReminderSettings enabled={false} onEnabledChange={() => {}} />,
+      <ReminderSettings enabled={false} showText onEnabledChange={() => {}} onShowTextChange={() => {}} />,
     );
     expect(q(host, "settings.reminders.in-app-only")).not.toBeNull();
     cleanup();
@@ -124,7 +169,7 @@ describe("the switch", () => {
 
   it("creates no new settings panel — it is a block, not a rail entry", () => {
     const { host, cleanup } = render(
-      <ReminderSettings enabled onEnabledChange={() => {}} />,
+      <ReminderSettings enabled showText onEnabledChange={() => {}} onShowTextChange={() => {}} />,
     );
     expect(host.querySelectorAll("[role='tablist']")).toHaveLength(0);
     cleanup();
@@ -151,7 +196,7 @@ describe("the horizon line (task 13)", () => {
     // control that moves it. Its tier gate and its rendering are covered in
     // `reminderHorizonPicker.test.tsx`; what this pins is that the switch row
     // did not keep a second copy.
-    const { host, cleanup } = render(<ReminderSettings enabled onEnabledChange={() => {}} />);
+    const { host, cleanup } = render(<ReminderSettings enabled showText onEnabledChange={() => {}} onShowTextChange={() => {}} />);
     expect(q(host, "settings.reminders.horizon")).toBeNull();
     cleanup();
   });

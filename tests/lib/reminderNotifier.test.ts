@@ -35,7 +35,7 @@ describe("createInAppNotifier", () => {
     const deliver = vi.fn<(p: ReminderPayload) => void>();
     const n = createInAppNotifier({ deliver, clock });
 
-    void n.schedule({ id: "a", at: at(10, 5) });
+    void n.schedule({ id: "a", at: at(10, 5), label: "" });
     expect(deliver).not.toHaveBeenCalled();
 
     clockNow = new Date(2026, 6, 28, 10, 5);
@@ -46,7 +46,7 @@ describe("createInAppNotifier", () => {
 
   it("drops a pending registration once delivered", async () => {
     const n = createInAppNotifier({ deliver: () => {}, clock });
-    void n.schedule({ id: "a", at: at(10, 5) });
+    void n.schedule({ id: "a", at: at(10, 5), label: "" });
     expect(await n.listPending()).toHaveLength(1);
 
     clockNow = new Date(2026, 6, 28, 10, 5);
@@ -61,9 +61,9 @@ describe("createInAppNotifier", () => {
     const deliver = vi.fn<(p: ReminderPayload) => void>();
     const n = createInAppNotifier({ deliver, clock });
 
-    void n.schedule({ id: "a", at: at(10, 5) });
-    void n.schedule({ id: "a", at: at(10, 9) });
-    expect(await n.listPending()).toEqual([{ id: "a", at: at(10, 9) }]);
+    void n.schedule({ id: "a", at: at(10, 5), label: "" });
+    void n.schedule({ id: "a", at: at(10, 9), label: "" });
+    expect(await n.listPending()).toEqual([{ id: "a", at: at(10, 9), label: "" }]);
 
     clockNow = new Date(2026, 6, 28, 10, 5);
     vi.advanceTimersByTime(5 * 60_000);
@@ -77,7 +77,7 @@ describe("createInAppNotifier", () => {
   it("cancels without delivering", () => {
     const deliver = vi.fn();
     const n = createInAppNotifier({ deliver, clock });
-    void n.schedule({ id: "a", at: at(10, 5) });
+    void n.schedule({ id: "a", at: at(10, 5), label: "" });
     void n.cancel("a");
 
     clockNow = new Date(2026, 6, 28, 10, 5);
@@ -92,9 +92,9 @@ describe("createInAppNotifier", () => {
 
   it("lists pending sorted by id, so a diff sees no phantom churn", async () => {
     const n = createInAppNotifier({ deliver: () => {}, clock });
-    void n.schedule({ id: "c", at: at(11) });
-    void n.schedule({ id: "a", at: at(12) });
-    void n.schedule({ id: "b", at: at(13) });
+    void n.schedule({ id: "c", at: at(11), label: "" });
+    void n.schedule({ id: "a", at: at(12), label: "" });
+    void n.schedule({ id: "b", at: at(13), label: "" });
 
     expect((await n.listPending()).map((r) => r.id)).toEqual(["a", "b", "c"]);
   });
@@ -104,7 +104,7 @@ describe("createInAppNotifier", () => {
     // target computation and the schedule call.
     const deliver = vi.fn();
     const n = createInAppNotifier({ deliver, clock });
-    void n.schedule({ id: "a", at: at(9, 59) });
+    void n.schedule({ id: "a", at: at(9, 59), label: "" });
     expect(deliver).toHaveBeenCalledTimes(1);
   });
 
@@ -114,7 +114,7 @@ describe("createInAppNotifier", () => {
     // as the reminder being wrong."
     const deliver = vi.fn();
     const n = createInAppNotifier({ deliver, clock });
-    void n.schedule({ id: "a", at: at(8, 0) }); // two hours ago
+    void n.schedule({ id: "a", at: at(8, 0), label: "" }); // two hours ago
     expect(deliver).not.toHaveBeenCalled();
   });
 
@@ -123,7 +123,7 @@ describe("createInAppNotifier", () => {
     const n = createInAppNotifier({ deliver, clock });
     const lateBy = DELIVERY_GRACE_MS - 1_000;
     clockNow = new Date(NOW.getTime() + lateBy);
-    void n.schedule({ id: "a", at: at(10, 0) });
+    void n.schedule({ id: "a", at: at(10, 0), label: "" });
     expect(deliver).toHaveBeenCalledTimes(1);
   });
 
@@ -132,8 +132,8 @@ describe("createInAppNotifier", () => {
     // workspace is unmounted, and a surviving timer would fire into a locked app.
     const deliver = vi.fn();
     const n = createInAppNotifier({ deliver, clock });
-    void n.schedule({ id: "a", at: at(10, 5) });
-    void n.schedule({ id: "b", at: at(10, 6) });
+    void n.schedule({ id: "a", at: at(10, 5), label: "" });
+    void n.schedule({ id: "b", at: at(10, 6), label: "" });
 
     n.dispose();
     expect(await n.listPending()).toHaveLength(0);
@@ -143,12 +143,11 @@ describe("createInAppNotifier", () => {
     expect(deliver).not.toHaveBeenCalled();
   });
 
-  it("hands the delivery callback the registration and nothing else", () => {
-    // The payload is `{id, at}` by design, so there is no task text here to leak
-    // even by accident.
+  it("hands the delivery callback the label the core decided on", () => {
     const deliver = vi.fn<(p: ReminderPayload) => void>();
     const n = createInAppNotifier({ deliver, clock });
-    void n.schedule({ id: "a", at: at(9, 59) });
-    expect(Object.keys(deliver.mock.calls[0]![0]!).sort()).toEqual(["at", "id"]);
+    void n.schedule({ id: "a", at: at(9, 59), label: "Buy milk" });
+    expect(deliver.mock.calls[0]![0]!.label).toBe("Buy milk");
+    expect(Object.keys(deliver.mock.calls[0]![0]!).sort()).toEqual(["at", "id", "label"]);
   });
 });

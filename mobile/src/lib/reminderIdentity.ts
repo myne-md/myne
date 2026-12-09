@@ -117,11 +117,12 @@ export function opaqueNotifier(inner: MobileReminderNotifier): MobileReminderNot
         // previous run of the app.
         id: locatorFor(entry.id) ?? entry.id,
         at: entry.at,
+        label: entry.label,
       }));
     },
 
     async schedule(payload: ReminderPayload): Promise<void> {
-      await inner.schedule({ id: opaqueFor(payload.id), at: payload.at });
+      await inner.schedule({ id: opaqueFor(payload.id), at: payload.at, label: payload.label });
     },
 
     async cancel(id: string): Promise<void> {
