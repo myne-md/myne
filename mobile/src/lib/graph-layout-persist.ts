@@ -7,11 +7,12 @@
 // A rebuildable cache: every failure (locked slot, absent blob, decode-fail)
 // degrades to "empty store → recompute the layout", never an error to the
 // user (§9.19.4). Near-verbatim port of the desktop
-// `src/notes/graphLayoutPersist.ts`, plus `ensureGraphLayoutHydrated` —
+// `src/notes/graphLayoutPersist.ts`, including `ensureGraphLayoutHydrated` —
 // mobile's graph is a TAB that remounts on every visit (not desktop's modal),
 // so the disk read latches once per unlock session: a per-mount re-read would
 // both spend an IPC round-trip per tab switch and clobber in-memory positions
-// newer than disk inside the 800 ms debounce window.
+// newer than disk inside the 800 ms debounce window. Desktop uses the same
+// latch now, so neither client re-reads on a remount.
 
 import { invoke } from "../platform/core";
 import {

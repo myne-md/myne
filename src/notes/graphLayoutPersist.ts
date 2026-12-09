@@ -26,18 +26,37 @@ export async function graphLayoutWrite(payload: string): Promise<void> {
   await invoke("plugin:graph-layout|graph_layout_write", { payload });
 }
 
+/** The in-flight (or completed) once-per-unlock-session hydration, cleared by
+ *  {@link resetGraphLayoutOnLock}. A PROMISE rather than a boolean, and that is
+ *  load-bearing: a boolean latch has to be set before the `await`, so a second
+ *  caller arriving while the read is still in flight sees "already hydrated"
+ *  and returns against an empty store. React StrictMode's double-invoked mount
+ *  effect is exactly that second caller, so the graph could mount, decide it
+ *  had no persisted layout, and recompute one over the top of the layout that
+ *  was still being read. Sharing the promise makes every concurrent caller
+ *  await the same work. */
+let hydration: Promise<void> | null = null;
+
 /**
- * Read the persisted layout (if any) and hydrate the in-memory store. ALWAYS
- * clears the store first (via {@link hydrateGraphLayout}), so a vault switch
- * (lock A → unlock B) can never seed B's graph with A's positions. Best-effort:
- * a locked slot / absent blob / decode-fail all resolve to "empty store".
+ * Read the persisted layout (if any) and hydrate the in-memory store ONCE per
+ * unlock session; subsequent calls (a graph-pane remount, the home board's
+ * preview) are store-served no-ops, and concurrent ones share the first call's
+ * work. {@link hydrateGraphLayout} ALWAYS clears the store first, so a vault
+ * switch (lock A → unlock B) can never seed B's graph with A's positions.
+ * Returns whether the store holds any positions afterwards — the mount's
+ * full/partial/cold classification input. Best-effort: a locked slot / absent
+ * blob / decode-fail resolves to "empty store → recompute".
  */
-export async function loadGraphLayoutFromDisk(): Promise<void> {
-  try {
-    hydrateGraphLayout(await graphLayoutRead());
-  } catch {
-    hydrateGraphLayout(null); // clear on failure too
-  }
+export async function ensureGraphLayoutHydrated(): Promise<boolean> {
+  hydration ??= (async () => {
+    try {
+      hydrateGraphLayout(await graphLayoutRead());
+    } catch {
+      hydrateGraphLayout(null); // clear on failure too
+    }
+  })();
+  await hydration;
+  return hasGraphLayout();
 }
 
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -80,10 +99,11 @@ export async function flushGraphLayoutNow(): Promise<void> {
 }
 
 /**
- * Reset on vault lock: cancel any pending flush and drop the in-memory layout.
- * Ensures vault A's positions never linger into vault B, and a flush scheduled
- * just before lock can never write A's positions to B's `vault.graph`. Wired
- * into `lockVault()` — the frontend lock choke point.
+ * Reset on vault lock: cancel any pending flush, drop the in-memory layout, and
+ * re-arm the session hydration latch. Ensures vault A's positions never linger
+ * into vault B, and a flush scheduled just before lock can never write A's
+ * positions to B's `vault.graph`. Wired into `lockVault()` — the frontend lock
+ * choke point.
  */
 export function resetGraphLayoutOnLock(): void {
   if (flushTimer !== null) {
@@ -91,4 +111,14 @@ export function resetGraphLayoutOnLock(): void {
     flushTimer = null;
   }
   clearGraphLayout();
+  hydration = null;
+}
+
+/** Test-only reset of the module latch/timer. */
+export function __resetGraphLayoutPersistForTest(): void {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  hydration = null;
 }

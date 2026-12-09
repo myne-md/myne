@@ -24,6 +24,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { GraphModel } from "../../src/notes/graphModel";
+import {
+  __resetGraphLayoutForTest,
+  getGraphPosition,
+} from "../../src/notes/graphLayoutStore";
 
 const MODEL: GraphModel = {
   nodes: [
@@ -77,6 +81,7 @@ function stubWorker(): Worker {
 }
 
 beforeEach(() => {
+  __resetGraphLayoutForTest();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
     () => stub2dContext() as never,
   );
@@ -92,6 +97,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  __resetGraphLayoutForTest();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -164,16 +170,17 @@ describe("GraphCanvas mounts (myne-md/myne#727)", () => {
 
   it("does not frame the camera again when only TAG nodes were added", async () => {
     // Task 18's contract: a hub arriving rebuilds the model (same notes, one
-    // more node) and must NOT frame the camera again, because `fittedKeyRef` is
-    // keyed on the NOTE set. The fixture therefore starts NOTES-ONLY and ADDS
-    // the hub (`tag:work`), which is the state the defect needs; the earlier
-    // version started with the hub and removed it, the opposite direction.
+    // more node) and must NOT frame the camera again, because the camera now
+    // frames only this instance's FIRST model. The fixture therefore starts
+    // NOTES-ONLY and ADDS the hub (`tag:work`), which is the state the defect
+    // needs; the earlier version started with the hub and removed it, the
+    // opposite direction.
     //
     // The fitted transform itself is NOT the observable here: jsdom's canvas has
     // no CSS box, so `fitTransform` clamps to its floor and `data-view-k` is the
     // same number whether or not the fit re-ran, which is exactly how the old
-    // version passed while the defect was live. `data-fit-count`, bumped only
-    // when the note key changes, is the fixture that can hold it.
+    // version passed while the defect was live. `data-fit-count`, bumped only on
+    // the first model of an instance, is the fixture that can hold it.
     const { default: GraphCanvas } = await import(
       "@myne/editor/host/notes/GraphCanvas"
     );
@@ -181,7 +188,7 @@ describe("GraphCanvas mounts (myne-md/myne#727)", () => {
       nodes: MODEL.nodes.slice(0, 2),
       edges: MODEL.edges.slice(0, 1),
     };
-    const { rerender } = render(
+    const { rerender, unmount } = render(
       <GraphCanvas
         model={NOTES_ONLY}
         makeWorker={stubWorker}
@@ -209,24 +216,91 @@ describe("GraphCanvas mounts (myne-md/myne#727)", () => {
     await new Promise((r) => setTimeout(r, 40));
     expect(canvas?.dataset["fitCount"]).toBe("1");
 
-    // Non-vacuity: a changed NOTE set DOES refit, so the assertion above is not
-    // passing merely because the count never moves at all.
+    // A NOTE arriving in the SAME canvas instance is also a growth of one
+    // picture (an import/generation), not a new one, so it must not refit
+    // either. This is the half that used to be deliberately the opposite.
+    const LARGER: GraphModel = {
+      nodes: [...MODEL.nodes, { id: "n-c", title: "Charlie" }],
+      edges: [
+        ...MODEL.edges,
+        { source: "n-a", target: "n-c", weight: 1 },
+        { source: "n-c", target: "n-b", weight: 1 },
+      ],
+    };
     rerender(
       <GraphCanvas
-        model={{
-          nodes: [...MODEL.nodes, { id: "n-c", title: "Charlie" }],
-          edges: [
-            ...MODEL.edges,
-            { source: "n-a", target: "n-c", weight: 1 },
-            { source: "n-c", target: "n-b", weight: 1 },
-          ],
-        }}
+        model={LARGER}
         makeWorker={stubWorker}
         onPositionsChanged={() => {}}
         onNodeClick={() => {}}
       />,
     );
     await waitFor(() => expect(canvas?.dataset["canvasModelNonce"]).toBe("3"));
-    await waitFor(() => expect(canvas?.dataset["fitCount"]).toBe("2"));
+    await new Promise((r) => setTimeout(r, 40));
+    expect(canvas?.dataset["fitCount"]).toBe("1");
+
+    // Non-vacuity: a FRESH canvas instance with the larger model DOES frame
+    // once, so the count can still move — it is just scoped to the instance.
+    unmount();
+    render(
+      <GraphCanvas
+        model={LARGER}
+        makeWorker={stubWorker}
+        onPositionsChanged={() => {}}
+        onNodeClick={() => {}}
+      />,
+    );
+    const fresh = document.querySelector<HTMLCanvasElement>(
+      '[data-testid="editor.graph-canvas"]',
+    );
+    await waitFor(() => expect(fresh?.dataset["canvasModelNonce"]).toBe("1"));
+    await waitFor(() => expect(fresh?.dataset["fitCount"]).toBe("1"));
+  });
+
+  it("puts a streamed frame's positions in the shared store before any settle", async () => {
+    // A model rebuild mid-settle tears the canvas down. If only `onSettled`
+    // wrote the store, the next run would warm-start from the stale settled
+    // snapshot and lose the arrangement the user was looking at. The stub
+    // sends `ids` then one `frame` and never a `settled`, so the store can only
+    // hold those positions via the frame path.
+    const { default: GraphCanvas } = await import(
+      "@myne/editor/host/notes/GraphCanvas"
+    );
+    const makeStreamingWorker = () => {
+      const worker = {
+        onmessage: null as ((event: MessageEvent) => void) | null,
+        postMessage: (cmd: { kind?: string }) => {
+          if (cmd.kind !== "start") return;
+          queueMicrotask(() => {
+            worker.onmessage?.({
+              data: { kind: "ids", ids: ["n-a", "n-b", "tag:work"] },
+            } as MessageEvent);
+            worker.onmessage?.({
+              data: {
+                kind: "frame",
+                flat: new Float32Array([12, 34, 56, 78, 90, 12]),
+                alpha: 1,
+              },
+            } as MessageEvent);
+          });
+        },
+        terminate: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      };
+      return worker as unknown as Worker;
+    };
+    render(
+      <GraphCanvas
+        model={MODEL}
+        makeWorker={makeStreamingWorker}
+        onPositionsChanged={() => {}}
+        onNodeClick={() => {}}
+      />,
+    );
+    await waitFor(() =>
+      expect(getGraphPosition("n-a")).toEqual({ x: 12, y: 34 }),
+    );
+    expect(getGraphPosition("tag:work")).toEqual({ x: 90, y: 12 });
   });
 });
