@@ -154,6 +154,131 @@ async function expectPickerEventually(
   await expect(page.getByTestId(testid)).toHaveCount(count);
 }
 
+/** How long a deterministic index wait may take.
+ *
+ *  This is a DEADLINE, not a sleep: the wait below resolves on the event itself
+ *  and this only bounds how long the test is willing to wait for that event
+ *  before calling it a failure. A larger window here does not weaken anything,
+ *  because a run that never sees the event still fails with the message the
+ *  wait was given. */
+const INDEX_PICKUP_TIMEOUT_MS = 20_000;
+
+/** Drop the recorded applies, so the wait below measures the edit alone.
+ *
+ *  `__indexFeed.indicesApplies` is the ledger `save-delta.flow.ts` reads: one
+ *  entry per applied note, and the boot sweep put every resident note in it. A
+ *  wait for "this note was applied" cannot tell a boot apply from the one the
+ *  edit should cause, so the account is cleared before the edit and the next
+ *  entry is the edit's. Boot has finished by the time any caller clears it: each
+ *  one has already asserted picker rows, and those rows are read after the
+ *  applies behind them. */
+function resetIndexApplies(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    const w = window as unknown as { __indexFeed?: { indicesApplies: string[] } };
+    if (w.__indexFeed !== undefined) w.__indexFeed.indicesApplies.length = 0;
+  });
+}
+
+/**
+ * Wait for an edit to reach the INDEX, rather than sleeping a fixed window and
+ * hoping it got there.
+ *
+ * Why this exists: both call sites used `page.waitForTimeout(1500)` between
+ * leaving the note and re-reading the picker. That number is a guess about how
+ * long the write flush plus the two debounced passes take (400 ms to the sweep,
+ * 400 ms more to the picker read, plus the apply loop), and a guessing window is
+ * exactly what a loaded machine invalidates. The flow lane failed on this:
+ * three headings expected, two rows seen, while the same commit passed on a
+ * rerun. Nothing was wrong with the app. The sleep simply expired before the
+ * apply landed.
+ *
+ * The wait is possible because the mock already records both steps: the sweep
+ * that follows a flushed write reaches `__indexFeed.indicesApplies`, and the rows
+ * it carried land in `__appliedIndexRows`, which is the store the picker dumps
+ * answer from under `vaultPickersFromApplies`. An apply naming the note is proof
+ * the write flushed, because the sweep diffs against `bodies`; when a heading is
+ * named, the applied record must carry that heading too.
+ *
+ * The assertion stays strict. A run where the index never picks the edit up
+ * fails here, naming what it waited for, instead of at a 20-second reopen loop
+ * that would then have reported the same thing less clearly.
+ */
+async function waitForIndexPickup(page: Page, noteId: string, heading?: string): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          ({ noteId, heading }) => {
+            const w = window as unknown as {
+              __indexFeed?: { indicesApplies: string[] };
+              __appliedIndexRows?: Record<string, { headings?: Array<{ text?: string }> }>;
+            };
+            if (!(w.__indexFeed?.indicesApplies ?? []).includes(noteId)) return false;
+            if (heading === undefined) return true;
+            const rows = w.__appliedIndexRows?.[noteId]?.headings ?? [];
+            return rows.some((r) => r.text === heading);
+          },
+          { noteId, heading },
+        ),
+      {
+        message:
+          heading === undefined
+            ? `the index sweep never applied ${noteId} after the edit`
+            : `the index sweep never applied the heading "${heading}" for ${noteId}`,
+        timeout: INDEX_PICKUP_TIMEOUT_MS,
+      },
+    )
+    .toBe(true);
+}
+
+/** The interval the app waits before it asks a refused picker for its rows again
+ *  (`PICKER_FETCH_RETRY_MS` in `EditorFlow`). A read counter that has not moved
+ *  for longer than this cannot have a retry pending behind it. */
+const PICKER_RETRY_SETTLE_MS = 2_000;
+
+/**
+ * Wait until the picker's read retries are SPENT.
+ *
+ * The exhausted-budget case used to spend `waitForTimeout(8000)` here, to let
+ * boot burn its refusals. That window is the same defect as the flush sleep: it
+ * is calibrated against the retry cadence (four reads 1500 ms apart, per index
+ * value) with no slack, so under load the last retry is still in flight when the
+ * window ends and the case asserts "stranded" over a picker that is merely
+ * between attempts. Waiting is bounded by that cadence, not guessed: the retry
+ * timers are wall-clock, so one quiet interval longer than the retry interval
+ * means nothing is queued.
+ *
+ * The counter is the mock's own per-command refusal count, which is the only
+ * place a read is observable from a spec: a served read leaves no trace, a
+ * refused one increments this.
+ */
+async function waitForPickerReadsToSettle(page: Page): Promise<void> {
+  const refusedReads = (): Promise<number> =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __pickerFailures?: { headings?: number } }).__pickerFailures
+          ?.headings ?? 0,
+    );
+  const deadline = Date.now() + INDEX_PICKUP_TIMEOUT_MS;
+  let seen = await refusedReads();
+  let quietSince = Date.now();
+  for (;;) {
+    const now = await refusedReads();
+    if (now !== seen) {
+      seen = now;
+      quietSince = Date.now();
+    } else if (seen > 0 && Date.now() - quietSince >= PICKER_RETRY_SETTLE_MS) {
+      return;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `the picker's reads never settled: ${seen} refused, still moving after ${INDEX_PICKUP_TIMEOUT_MS} ms`,
+      );
+    }
+    await page.waitForTimeout(250);
+  }
+}
+
 test.describe("the vault-wide wikilink pickers have rows on mobile", () => {
   test("`[[##` lists the vault's headings", async ({ page }) => {
     await bootToAuthoringNote(page);
@@ -236,7 +361,7 @@ test.describe("a refused picker read is retried, and exhausting the budget is no
     // refusal cases above already pass, which is what the first version of this
     // case did.
     await bootToAuthoringNote(page, { pickerFailures: REFUSALS_PAST_EXHAUSTION });
-    await page.waitForTimeout(8000);
+    await waitForPickerReadsToSettle(page);
 
     // The stranded state, ASSERTED rather than assumed. If a change makes boot
     // issue more reads than this budget covers, this fails here and names the
@@ -248,10 +373,15 @@ test.describe("a refused picker read is retried, and exhausting the budget is no
 
     await page.locator(".cm-content").getByText("bir satir").click();
     await page.keyboard.press("End");
+    await resetIndexApplies(page);
     await page.keyboard.type("\n\nbir degisiklik\n");
     await page.getByTestId("editor.back").click();
     await expect(page.getByTestId("workspace.app-header")).toBeVisible();
-    await page.waitForTimeout(1500);
+    // The same fixed sleep as the case below, with the same load race: what this
+    // case needs is the sweep's lockstep bump, which only happens once the apply
+    // lands. The edit adds a paragraph rather than a heading, so the wait is for
+    // the apply itself and the count stays two.
+    await waitForIndexPickup(page, AUTHOR_ID);
 
     await page.locator(`[data-testid="notes.row"][data-note-id="${AUTHOR_ID}"]`).click();
     await expect(page.getByTestId("editor.top-bar")).toBeVisible();
@@ -285,10 +415,14 @@ test.describe("the picker sets follow the index rather than the boot sweep", () 
     // saved, so typing alone changes nothing the index can see.
     await page.locator(".cm-content").getByText("bir satir").click();
     await page.keyboard.press("End");
+    await resetIndexApplies(page);
     await page.keyboard.type("\n\n## Yepyeni baslik\n");
     await page.getByTestId("editor.back").click();
     await expect(page.getByTestId("workspace.app-header")).toBeVisible();
-    await page.waitForTimeout(1500);
+    // Wait for the index to carry the new heading instead of sleeping a fixed
+    // window. Under load the flush and the sweep outrun that window, and the
+    // picker below then reads a set the edit never reached.
+    await waitForIndexPickup(page, AUTHOR_ID, "Yepyeni baslik");
 
     // Back into the note, and ask the picker again.
     await page.locator(`[data-testid="notes.row"][data-note-id="${AUTHOR_ID}"]`).click();
