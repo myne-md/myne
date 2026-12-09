@@ -174,6 +174,31 @@ describe("runCalendarMigration", () => {
     expect(h.bodies.a).toContain("calendar: Personal");
   });
 
+  it("leaves a user-set default calendar and Personal zone alone on later runs", async () => {
+    const h = harness(
+      {
+        default_calendar: "Work",
+        default_timezone: "Asia/Tokyo",
+        "calendars.Personal.timezone": "America/New_York",
+      },
+      {
+        a: note([
+          "kind: event",
+          "start: 2026-11-05 09:00",
+          "timezone: Asia/Tokyo",
+          "calendar: Work",
+        ]),
+      },
+    );
+    await runCalendarMigration(h.deps);
+    h.order.length = 0;
+    await runCalendarMigration(h.deps);
+    expect(h.order).toEqual(["setting:calendar_model_version"]);
+    expect(h.settings.default_calendar).toBe("Work");
+    expect(h.settings.default_timezone).toBe("Asia/Tokyo");
+    expect(h.settings["calendars.Personal.timezone"]).toBe("America/New_York");
+  });
+
   it("resumes from the first note still missing a field after an interruption", async () => {
     const h = harness(
       {},

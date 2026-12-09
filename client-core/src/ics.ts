@@ -718,7 +718,10 @@ export function exportEvents(events: readonly IcsEvent[]): string {
   ];
   for (const event of events) {
     const start = toIcsValue(event.start, event.allDay);
-    const tzid = event.allDay ? null : event.timezone;
+    const tzid =
+      event.allDay || event.timezone === null || !isSupportedZone(event.timezone)
+        ? null
+        : event.timezone;
     lines.push("BEGIN:VEVENT");
     lines.push(`UID:${escapeText(event.uid)}`);
     lines.push(`SUMMARY:${escapeText(event.title)}`);

@@ -124,6 +124,14 @@ describe("planEventForm", () => {
     });
   });
 
+  it("leaves a missing zone on a timed edit for the writer to resolve", () => {
+    const plan = planEventForm({ ...values({ startTime: "09:00" }), timezone: null }, undefined, {
+      allowMissingTimezone: true,
+    });
+    expect(plan.ok).toBe(true);
+    expect(plan.ok && plan.input.timezone).toBeUndefined();
+  });
+
   it("carries no zone on an all-day event even when one is left in the form", () => {
     const plan = planEventForm(values({ startTime: null, timezone: "Europe/Berlin" }));
     expect(plan.ok).toBe(true);

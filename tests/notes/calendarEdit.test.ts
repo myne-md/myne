@@ -142,6 +142,27 @@ describe("the event's time zone", () => {
     expect(host.body()).toContain("start: 2026-11-05");
   });
 
+  it("resolves a legacy zone from the device before the display zone", async () => {
+    const legacy = NOTE.split("\n")
+      .filter((line) => !line.startsWith("timezone:"))
+      .join("\n");
+    const host = io(legacy);
+    await applyEventEdit({
+      noteId: "n1",
+      rendered: span,
+      next,
+      io: host,
+      eventContext: {
+        defaultCalendar: "Personal",
+        calendarZone: () => null,
+        deviceZone: "Europe/Berlin",
+        displayZone: "America/New_York",
+      },
+    });
+    expect(host.body()).toContain("timezone: Europe/Berlin");
+    expect(host.body()).not.toContain("timezone: America/New_York");
+  });
+
   it("writes the caller's calendar zone onto a legacy timed note with none", async () => {
     const legacy = NOTE.split("\n")
       .filter((line) => !line.startsWith("timezone:"))

@@ -232,7 +232,7 @@ function instantOf(date: string, time: string | null): EventInstant | null {
 export function planEventForm(
   values: EventFormValues,
   horizonDays: number = REMINDER_HORIZON_DAYS,
-  options: { readonly requireCalendar?: boolean } = {},
+  options: { readonly requireCalendar?: boolean; readonly allowMissingTimezone?: boolean } = {},
 ): EventFormPlan {
   const title = values.title.trim();
   if (title === "") return { ok: false, refusal: { field: "title", reason: "title-required" } };
@@ -247,9 +247,10 @@ export function planEventForm(
   if (start.time !== null && values.timezoneUntouched !== true) {
     const timezone = values.timezone?.trim() ?? "";
     if (timezone === "") {
-      return { ok: false, refusal: { field: "timezone", reason: "timezone-missing" } };
-    }
-    if (!isValidTimeZone(timezone)) {
+      if (options.allowMissingTimezone !== true) {
+        return { ok: false, refusal: { field: "timezone", reason: "timezone-missing" } };
+      }
+    } else if (!isValidTimeZone(timezone)) {
       return { ok: false, refusal: { field: "timezone", reason: "timezone-unreadable" } };
     }
   }
@@ -283,9 +284,16 @@ export function planEventForm(
       start,
       end,
       calendar: values.calendar,
-      // An all-day event has no zone; an untouched legacy value stays absent so the
-      // edit writer leaves the stored line alone.
-      timezone: start.time === null ? null : (values.timezoneUntouched === true ? undefined : values.timezone),
+      // An all-day event has no zone; an untouched or missing legacy value stays
+      // absent so the edit writer leaves or resolves the stored line.
+      timezone:
+        start.time === null
+          ? null
+          : values.timezoneUntouched === true ||
+              (options.allowMissingTimezone === true &&
+                (values.timezone === null || values.timezone.trim() === ""))
+            ? undefined
+            : values.timezone,
       repeat:
         values.repeatUntouched === true
           ? undefined
@@ -440,6 +448,7 @@ export function CalendarEventForm({
   const submit = useCallback(async (): Promise<boolean> => {
     const current = planEventForm(values, REMINDER_HORIZON_DAYS, {
       requireCalendar: mode === "create",
+      allowMissingTimezone: mode !== "create",
     });
     if (!current.ok) {
       setRefusal(current.refusal);

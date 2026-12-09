@@ -274,6 +274,26 @@ describe("the event's time zone", () => {
     cleanup();
   });
 
+  it("saves a timed legacy event whose stored zone is missing", async () => {
+    const onSubmit = vi.fn();
+    const { host, cleanup } = await render(
+      <CalendarEventForm
+        initial={formFromRow({
+          title: "Standup",
+          start: "2026-11-05 09:00",
+          timezone: null,
+        })}
+        mode="edit"
+        eventContext={context}
+        onSubmit={onSubmit}
+        onClose={() => undefined}
+      />,
+    );
+    await press(at(host, "calendar.form.save"));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    cleanup();
+  });
+
   it("does not render a preview for a stored zone the runtime cannot resolve", async () => {
     const { host, cleanup } = await render(
       <CalendarEventForm

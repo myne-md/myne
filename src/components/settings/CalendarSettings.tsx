@@ -36,6 +36,7 @@ import {
   setCalendarSetting,
   type CalendarMeta,
 } from "../../lib/prefs";
+import { hiddenSettingFor } from "../../notes/calendar/visibility";
 import { zoneChoices } from "../../lib/timeZones";
 
 /** Every half-hour of the day, `00:00` first. */
@@ -186,7 +187,11 @@ function CalendarRow({
         checked={!entry.hidden}
         ariaLabel={t("settings.calendar.visibilityOf", { name: entry.name })}
         testId={`settings.calendar.hidden-${entry.name}`}
-        onChange={(shown) => onWrite(registryKey(entry.name, "hidden"), shown ? null : "1")}
+        onChange={(shown) => {
+          for (const write of hiddenSettingFor(entry.name, !shown)) {
+            onWrite(write.key, write.value);
+          }
+        }}
       />
       <IconButton
         icon="chevron-up"
