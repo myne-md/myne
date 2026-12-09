@@ -42,6 +42,7 @@ fn canonical_json_encodes_true_to_expected_bytes() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -135,6 +136,7 @@ fn canonical_json_encodes_false_to_expected_bytes() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -630,6 +632,7 @@ fn canonical_json_decodes_true() {
             deliberate_attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
+            reminder_show_text: true,
             ribbon_items: None,
             ribbon_visible: true,
             reminder_horizon_days: None,
@@ -725,6 +728,7 @@ fn canonical_json_decodes_false() {
             deliberate_attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
+            reminder_show_text: true,
             ribbon_items: None,
             ribbon_visible: true,
             reminder_horizon_days: None,
@@ -2682,6 +2686,7 @@ fn encode_emits_theme_after_all_other_fields() {
         deliberate_attachment_folders: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -3257,6 +3262,36 @@ fn show_note_timestamps_absent_decodes_to_true() {
     assert!(decoded.show_note_timestamps);
 }
 
+// ---- reminder_show_text (MYND-618) --------------------------------
+
+#[test]
+fn encode_emits_reminder_show_text_false_in_canonical_order() {
+    let prefs = PrefsView {
+        reminder_horizon_days: Some(7),
+        reminder_show_text: false,
+        reminders_enabled: false,
+        ..PrefsView::default()
+    };
+    let encoded = canonical_json_encode(&prefs);
+    assert_eq!(
+        encoded.as_slice(),
+        br#"{"reminder_horizon_days":7,"reminder_show_text":false,"reminders_enabled":false,"screen_capture_protection":true}"#
+    );
+}
+
+#[test]
+fn reminder_show_text_round_trips_and_an_absent_key_reads_as_on() {
+    let original = PrefsView {
+        reminder_show_text: false,
+        ..PrefsView::default()
+    };
+    let decoded = canonical_json_decode(&canonical_json_encode(&original)).expect("decode");
+    assert!(!decoded.reminder_show_text);
+
+    let absent = canonical_json_decode(br#"{"screen_capture_protection":true}"#).expect("decode");
+    assert!(absent.reminder_show_text);
+}
+
 // ---- deliberate_folders canonical array (MYND-144) -----------------
 
 #[test]
@@ -3288,6 +3323,7 @@ fn encode_emits_sorted_keys_with_nonempty_folders() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -3387,6 +3423,7 @@ fn encode_sorts_and_dedupes_folder_elements() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -3489,6 +3526,7 @@ fn encode_escapes_quote_in_folder_name() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -3586,6 +3624,7 @@ fn encode_nfc_normalizes_folder_elements() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -3741,6 +3780,7 @@ fn full_blob_round_trip_with_deliberate_folders() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -3862,6 +3902,7 @@ fn encode_emits_favorites_and_item_order_in_canonical_key_position() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -3970,6 +4011,7 @@ fn encode_preserves_order_does_not_sort_or_dedupe() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -4148,6 +4190,7 @@ fn full_blob_round_trip_with_all_fields() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -4269,6 +4312,7 @@ fn encode_places_hidden_bar_items_between_folder_icons_and_item_colors() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -4627,6 +4671,7 @@ fn encode_emits_auto_lock_seconds_first_in_canonical_order() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -4724,6 +4769,7 @@ fn encode_emits_all_three_fields_in_canonical_order() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -4823,6 +4869,7 @@ fn encode_auto_lock_seconds_zero_has_no_leading_zeros() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -4987,6 +5034,7 @@ fn full_blob_round_trip_with_auto_lock_seconds() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -5128,6 +5176,7 @@ fn encode_emits_editor_layout_in_canonical_key_position() {
         deliberate_attachment_folders: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -5460,6 +5509,7 @@ fn round_trip_toggled_off() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -5560,6 +5610,7 @@ fn round_trip_via_getrandom_convenience() {
         color_groups: Vec::new(),
         show_note_timestamps: true,
         reminders_enabled: true,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         reminder_horizon_days: None,
@@ -5999,6 +6050,7 @@ fn emit_prefs_vectors_for_paste() {
             deliberate_attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
+            reminder_show_text: true,
             ribbon_items: None,
             ribbon_visible: true,
             reminder_horizon_days: None,
@@ -6093,6 +6145,7 @@ fn emit_prefs_vectors_for_paste() {
             deliberate_attachment_folders: Vec::new(),
             show_note_timestamps: true,
             reminders_enabled: true,
+            reminder_show_text: true,
             ribbon_items: None,
             ribbon_visible: true,
             reminder_horizon_days: None,
@@ -6180,6 +6233,7 @@ fn emit_prefs_vectors_for_paste() {
         transcription_enabled: false,
         show_note_timestamps: false,
         reminders_enabled: false,
+        reminder_show_text: true,
         ribbon_items: None,
         ribbon_visible: true,
         show_task_marker: false,

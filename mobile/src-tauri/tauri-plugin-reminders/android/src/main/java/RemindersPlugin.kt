@@ -82,6 +82,8 @@ import app.tauri.plugin.Plugin
 class ScheduleArgs {
     lateinit var id: String
     lateinit var at: String
+    /** The notification text, or empty for none. */
+    var label: String = ""
 }
 
 /** `cancel` argument — the opaque registration identifier, nothing else. */
@@ -165,7 +167,7 @@ class RemindersPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("reminder id is empty")
             return
         }
-        when (ReminderAlarms.schedule(activity, args.id, args.at)) {
+        when (ReminderAlarms.schedule(activity, args.id, args.at, args.label)) {
             ReminderAlarms.Result.OK -> invoke.resolve()
             // Refused rather than coerced. A parse that "recovered" from a
             // malformed instant would register a reminder at an hour nobody
@@ -197,8 +199,8 @@ class RemindersPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun listPending(invoke: Invoke) {
         val pending = JSArray()
-        for ((id, at) in ReminderStore(activity).entries()) {
-            pending.put(JSObject().put("id", id).put("at", at))
+        for ((id, entry) in ReminderStore(activity).entries()) {
+            pending.put(JSObject().put("id", id).put("at", entry.at).put("label", entry.label))
         }
         invoke.resolve(JSObject().put("pending", pending))
     }

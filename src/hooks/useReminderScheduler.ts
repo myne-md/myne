@@ -52,6 +52,7 @@ export const MIN_SLEEP_MS = 1_000;
 export function msUntilNextPass(
   tasks: readonly VaultTask[],
   now: Date,
+  showText: boolean,
   horizonDays?: number,
   events: readonly EventReminderSource[] = [],
   dayAnchor?: string,
@@ -63,7 +64,7 @@ export function msUntilNextPass(
   // mobile twin needed an explicit comparator for the same reason
   // (`mobile/src/lib/reminderPass.ts`). Every existing test here passes a single
   // task, so the difference was unobservable.
-  const next = targetRemindersFor({ tasks, events, dayAnchor }, now, horizonDays).reduce<
+  const next = targetRemindersFor({ tasks, events, dayAnchor, showText }, now, horizonDays).reduce<
     PendingReminder | undefined
   >(
     (soonest, r) => (soonest === undefined || r.at < soonest.at ? r : soonest),
@@ -108,6 +109,8 @@ export type ReminderSchedulerOptions = {
    * deleted around.
    */
   horizonDays: number | null;
+  /** The device-local `reminder_show_text` pref; `false` empties every label. */
+  showText: boolean;
   /** Injected in tests; production reads the wall clock here and nowhere else. */
   clock?: () => Date;
   /** Observability hook. A failure is reported, never thrown. */
@@ -123,7 +126,7 @@ export type ReminderSchedulerOptions = {
  * nothing.
  */
 export function useReminderScheduler(options: ReminderSchedulerOptions): void {
-  const { enabled, tasks, events, dayAnchor, notifier, horizonDays, clock: clockOption, onPass } = options;
+  const { enabled, tasks, events, dayAnchor, notifier, horizonDays, showText, clock: clockOption, onPass } = options;
   // Resolved to a number rather than left as `number | undefined` leaning on a
   // default parameter two modules away: both call sites below then read the
   // same value, and the dep array compares a primitive that changes only when
@@ -139,6 +142,8 @@ export function useReminderScheduler(options: ReminderSchedulerOptions): void {
   eventsRef.current = events;
   const anchorRef = useRef(dayAnchor);
   anchorRef.current = dayAnchor;
+  const showTextRef = useRef(showText);
+  showTextRef.current = showText;
   const onPassRef = useRef(onPass);
   onPassRef.current = onPass;
   // myne#318 — the default clock USED to be a destructuring default,
@@ -180,6 +185,7 @@ export function useReminderScheduler(options: ReminderSchedulerOptions): void {
           tasks: tasksRef.current,
           events: eventsRef.current,
           dayAnchor: anchorRef.current,
+          showText: showTextRef.current,
         };
         result = await runReminderPassFor(sources, notifier, clock, horizon);
       } catch {
@@ -200,7 +206,14 @@ export function useReminderScheduler(options: ReminderSchedulerOptions): void {
       // rises, and saying so here is better than a test that cannot fail.
       timer = setTimeout(
         () => void pass(),
-        msUntilNextPass(tasksRef.current, clock(), horizon, eventsRef.current, anchorRef.current),
+        msUntilNextPass(
+          tasksRef.current,
+          clock(),
+          showTextRef.current,
+          horizon,
+          eventsRef.current,
+          anchorRef.current,
+        ),
       );
     };
 
@@ -221,5 +234,5 @@ export function useReminderScheduler(options: ReminderSchedulerOptions): void {
     // are cancelled by the pass recomputing its target set. Leaving the change
     // to the next tick would let a horizon the user just cut to one day keep a
     // month of instants registered for up to `MAX_SLEEP_MS`.
-  }, [enabled, notifier, tasks, horizon, clock]);
+  }, [enabled, notifier, tasks, horizon, showText, clock]);
 }

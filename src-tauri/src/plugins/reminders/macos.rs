@@ -59,9 +59,15 @@ fn await_answer<T>(receiver: mpsc::Receiver<T>) -> Result<T, ReminderError> {
 }
 
 /// Register one reminder at one wall-clock instant.
-pub fn schedule(id: &str, clock: WallClock) -> Result<(), ReminderError> {
+pub fn schedule(id: &str, clock: WallClock, label: &str) -> Result<(), ReminderError> {
     let identifier = NSString::from_str(id);
-    let title = NSString::from_str(NOTIFICATION_TITLE);
+    // The task or event name when the core supplied one, the fixed title otherwise.
+    // The body never varies.
+    let title = if label.is_empty() {
+        NSString::from_str(NOTIFICATION_TITLE)
+    } else {
+        NSString::from_str(label)
+    };
     let body = NSString::from_str(NOTIFICATION_BODY);
 
     let content = UNMutableNotificationContent::new();
@@ -124,13 +130,18 @@ pub fn list_pending() -> Result<Vec<PendingReminder>, ReminderError> {
             let array = unsafe { requests.as_ref() };
             let mut out = Vec::with_capacity(array.len());
             for request in array.iter() {
+                // `at` is NOT echoed: the instant comes back as calendar components, so a
+                // value here would be invented. `diffReminders` reads the empty string as
+                // "not echoed"; the tier stays off until the echo or a different diff lands.
+                let title = request.content().title().to_string();
                 out.push(PendingReminder {
                     id: request.identifier().to_string(),
-                    // The instant is deliberately not read back: the platform holds
-                    // it as calendar components in the user's own calendar, and the
-                    // diff compares ids. Echoing a value this side did not verify
-                    // would be a claim about when the reminder fires.
                     at: String::new(),
+                    label: if title == NOTIFICATION_TITLE {
+                        String::new()
+                    } else {
+                        title
+                    },
                 });
             }
             let _ = sender.send(Ok(out));
