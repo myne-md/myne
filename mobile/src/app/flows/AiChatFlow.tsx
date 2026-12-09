@@ -287,6 +287,7 @@ export function AiChatFlow({
   grant,
   titleOf,
   bodyOf,
+  onNeedBodies,
   onNotesWritten,
   mentionTargets,
   onOpenNote,
@@ -296,6 +297,10 @@ export function AiChatFlow({
   titleOf: (noteId: string) => string | null;
   /** Read a note's current body, for the review's diff. */
   bodyOf: (noteId: string) => string | null;
+  /** Ask the screen to read the notes a proposal names. They may not have been
+   *  decrypted yet on a metadata-first boot, and the review's diff needs the
+   *  current body rather than a "could not read" shrug. */
+  onNeedBodies?: (noteIds: readonly string[]) => void;
   onNotesWritten?: (noteIds: string[]) => void;
   /** Strings that name a note, longest first, from the shared matcher. Passed
    *  in rather than derived here, so the flow keeps no second copy of the note
@@ -306,6 +311,15 @@ export function AiChatFlow({
 }) {
   const { t } = useTranslation();
   const agent = useAgent();
+  // The review's diff is against the CURRENT body, and a metadata-first boot
+  // has not read most notes. Fetch the ones this proposal names as soon as it
+  // lands, so opening the review does not answer "could not read" for a note
+  // that was merely not decrypted yet.
+  useEffect(() => {
+    if (onNeedBodies === undefined || agent.proposal === null) return;
+    const ids = [...new Set(agent.proposal.edits.map((edit) => edit.noteId))];
+    if (ids.length > 0) onNeedBodies(ids);
+  }, [agent.proposal, onNeedBodies]);
   // **A model's answer is markdown, and this client now renders it as such**
   // (owner report, 2026-12-07: the transcript printed `**Health Routines**`
   // and backticks literally, so the rich half of every answer read as noise).

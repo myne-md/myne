@@ -40,6 +40,25 @@ export interface CandidateEdge {
   edge: WikilinkEdge;
 }
 
+/** The note's display markers — the camelCase mirror of Rust
+ *  `NoteDisplayFlags`. Sent with every apply so the persisted index can paint
+ *  the list's trash/archive/template/event/updated state without a body read;
+ *  before this, mobile omitted the block and its records carried no markers at
+ *  all. */
+export interface NoteDisplayFlags {
+  trashed: string | null;
+  deleted: string | null;
+  archived: string | null;
+  folderIndex: boolean;
+  conflict: boolean;
+  conflictOf: string | null;
+  hasSource: boolean;
+  kind: NoteKind;
+  done: string | null;
+  /** `updated:` in Unix milliseconds. */
+  updated: number | null;
+}
+
 /** The full apply payload for one note. */
 export interface IndexRecord {
   noteId: string;
@@ -48,6 +67,9 @@ export interface IndexRecord {
   titleKey: string | null;
   wikilinks: WikilinkEdge[];
   tags: TagEntry[];
+  /** The display markers, from the same frontmatter read that produced `live`
+   *  and `grantable`. */
+  flags: NoteDisplayFlags;
   /** §3.6.4 typed frontmatter properties (MYND-271). Feeds the by-key property
    *  accessor the saved-view query engine reads for groupBy / sort / columns /
    *  the `property` filter leaf. Previously always `[]` — a saved view could
@@ -111,6 +133,10 @@ export function vaultIndicesApply(r: IndexRecord): Promise<void> {
     // moment that default changed.
     blockAnchors: r.blockAnchors,
     headings: r.headings,
+    // The marker block, exactly as desktop sends it: without this the persisted
+    // record reads as "no markers", and a trashed or archived note paints in
+    // the live list on the next metadata-first unlock.
+    flags: r.flags,
     // myne-md/myne#848: the working-set verdict, so a run's scope on the phone
     // is the list the phone shows.
     live: r.live,
@@ -152,6 +178,7 @@ export async function vaultIndicesApplyBatch(records: readonly IndexRecord[]): P
         blockAnchors: r.blockAnchors,
         tasks: r.tasks,
         headings: r.headings,
+        flags: r.flags,
         live: r.live,
         grantable: r.grantable,
         template: r.template,

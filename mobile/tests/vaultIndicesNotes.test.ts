@@ -55,6 +55,18 @@ function record(noteId: string): IndexRecord {
     titleKey: null,
     wikilinks: [],
     tags: [],
+    flags: {
+      trashed: null,
+      deleted: null,
+      archived: null,
+      folderIndex: false,
+      conflict: false,
+      conflictOf: null,
+      hasSource: false,
+      kind: null,
+      done: null,
+      updated: null,
+    },
     properties: [],
     tasks: [],
     blockAnchors: [],
@@ -95,6 +107,16 @@ describe("vaultIndicesNotes", () => {
     await vaultIndicesApply(record("n1"));
     await vaultIndicesNotes();
     expect(notesCalls()).toHaveLength(2);
+  });
+
+  it("sends the display markers with an apply, so a summary is not all-live", async () => {
+    const r = record("n1");
+    r.flags = { ...r.flags, trashed: "2026-12-02T09:30:00Z", kind: "event", updated: 1_766_000_000_000 };
+    await vaultIndicesApply(r);
+    const call = seam.invoke.mock.calls.find((c) => c[0] === "plugin:vault-indices|vault_indices_apply");
+    expect(call?.[1]).toMatchObject({
+      flags: { trashed: "2026-12-02T09:30:00Z", kind: "event", updated: 1_766_000_000_000 },
+    });
   });
 
   it("re-invokes after a batch chunk or a remove bumps the revision", async () => {
