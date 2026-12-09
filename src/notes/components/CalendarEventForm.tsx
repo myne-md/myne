@@ -37,18 +37,27 @@ import {
   type Weekday,
 } from "@myne/dialect/recurrence";
 import {
+  isValidTimeZone,
   parseEventInstant,
   parseReminderLead,
+  type EventContext,
   type EventInstant,
 } from "@myne/dialect/event";
 import { Button } from "../../components/primitives/Button";
 import { IconButton } from "../../components/primitives/IconButton";
 import { Input } from "../../components/primitives/Input";
 import { ModalShell } from "../../components/primitives/ModalShell";
+import { SearchableSelect } from "../../components/primitives/SearchableSelect";
 import { Segmented } from "../../components/primitives/Segmented";
 import { Select } from "../../components/primitives/Select";
 import { CountField, DateField, TimeField } from "../calendar/fields";
 import { REMINDER_HORIZON_DAYS } from "../../lib/reminderSchedule";
+import {
+  deviceZone as currentDeviceZone,
+  instantOfWallClock,
+  wallClockInZone,
+  zoneChoices,
+} from "../../lib/timeZones";
 import { createEvent, type NewEventInput } from "../createEvent";
 
 /**
@@ -81,22 +90,29 @@ export type EventFormValues = {
   readonly endDate: string | null;
   readonly endTime: string | null;
   readonly calendar: string | null;
+  /** The event's own IANA zone. `null` on an all-day event. */
+  readonly timezone: string | null;
   readonly repeat: RecurrenceRule | null;
   readonly remind: ReminderChoice | null;
   /** The note carries a `repeat:`/`remind:` this control cannot represent (a
    *  hand-written `1w`). The writer must leave that line ALONE: `null` deletes it. */
   readonly repeatUntouched?: boolean;
   readonly remindUntouched?: boolean;
+  /** The stored zone is not one this runtime can resolve, so the writer leaves the
+   *  line untouched rather than deleting a value the control never showed. */
+  readonly timezoneUntouched?: boolean;
 };
 
 /** Which field failed, and why. `field` is what the surface focuses. */
 export type EventFormRefusal = {
-  readonly field: "title" | "start" | "end" | "calendar" | "remind";
+  readonly field: "title" | "start" | "end" | "calendar" | "timezone" | "remind";
   readonly reason:
     | "title-required"
     | "start-unreadable"
     | "end-before-start"
     | "calendar-required"
+    | "timezone-missing"
+    | "timezone-unreadable"
     | "lead-beyond-horizon";
   /** Present for `lead-beyond-horizon`, so the message can state the limit. */
   readonly horizonDays?: number;
@@ -109,7 +125,11 @@ export type EventFormPlan =
 /** An empty form for `date`, which is what a click on a cell opens. The calendar
  *  is seeded from the vault's own list, because a NEW event must carry one
  *  (owner, 2026-11-11). */
-export function emptyEventForm(date: string, calendar: string | null = null): EventFormValues {
+export function emptyEventForm(
+  date: string,
+  calendar: string | null = null,
+  timezone: string | null = null,
+): EventFormValues {
   return {
     title: "",
     startDate: date,
@@ -117,6 +137,7 @@ export function emptyEventForm(date: string, calendar: string | null = null): Ev
     endDate: null,
     endTime: null,
     calendar,
+    timezone,
     repeat: null,
     remind: null,
   };
@@ -128,12 +149,14 @@ export function formFromEvent(
     readonly start: EventInstant;
     readonly end: EventInstant | null;
     readonly calendar: string | null;
+    readonly timezone: string | null;
     readonly repeatRaw: string | null;
     readonly remind: ReminderChoice | null;
   },
   title: string,
 ): EventFormValues {
   const repeat = event.repeatRaw === null ? null : parseRepeat(event.repeatRaw);
+  const timezone = event.start.time === null ? null : (event.timezone ?? null);
   return {
     title,
     startDate: formatCivilDate(event.start.date),
@@ -141,6 +164,8 @@ export function formFromEvent(
     endDate: event.end === null ? null : formatCivilDate(event.end.date),
     endTime: event.end === null ? null : event.end.time,
     calendar: event.calendar,
+    timezone: timezone !== null && isValidTimeZone(timezone) ? timezone : null,
+    ...(timezone !== null && !isValidTimeZone(timezone) ? { timezoneUntouched: true } : {}),
     repeat,
     // Rebuilt rather than passed through: the reader's lead carries a
     // `beyondHorizon` computed against ITS horizon, and a form value must not
@@ -162,6 +187,7 @@ export function formFromRow(row: {
   readonly start: string;
   readonly end?: string | null;
   readonly calendar?: string | null;
+  readonly timezone?: string | null;
   readonly repeat?: string | null;
   readonly remind?: string | null;
 }): EventFormValues {
@@ -170,6 +196,7 @@ export function formFromRow(row: {
   // `== null`: a row from an older host carries `undefined` here.
   const repeat = row.repeat == null ? null : parseRepeat(row.repeat);
   const remind = row.remind == null ? null : parseReminderLead(row.remind);
+  const timezone = start === null || start.time === null ? null : (row.timezone ?? null);
   return {
     title: row.title ?? "",
     startDate: start === null ? row.start.slice(0, 10) : formatCivilDate(start.date),
@@ -177,6 +204,8 @@ export function formFromRow(row: {
     endDate: end === null ? null : formatCivilDate(end.date),
     endTime: end === null ? null : end.time,
     calendar: row.calendar ?? null,
+    timezone: timezone !== null && isValidTimeZone(timezone) ? timezone : null,
+    ...(timezone !== null && !isValidTimeZone(timezone) ? { timezoneUntouched: true } : {}),
     repeat,
     remind,
     repeatUntouched: row.repeat != null && repeat === null,
@@ -215,6 +244,16 @@ export function planEventForm(
   const start = instantOf(values.startDate, values.startTime);
   if (start === null) return { ok: false, refusal: { field: "start", reason: "start-unreadable" } };
 
+  if (start.time !== null && values.timezoneUntouched !== true) {
+    const timezone = values.timezone?.trim() ?? "";
+    if (timezone === "") {
+      return { ok: false, refusal: { field: "timezone", reason: "timezone-missing" } };
+    }
+    if (!isValidTimeZone(timezone)) {
+      return { ok: false, refusal: { field: "timezone", reason: "timezone-unreadable" } };
+    }
+  }
+
   let end: EventInstant | null = null;
   if (values.endDate !== null) {
     // The end's time follows the start's: an all-day event ends at the end of its
@@ -244,6 +283,9 @@ export function planEventForm(
       start,
       end,
       calendar: values.calendar,
+      // An all-day event has no zone; an untouched legacy value stays absent so the
+      // edit writer leaves the stored line alone.
+      timezone: start.time === null ? null : (values.timezoneUntouched === true ? undefined : values.timezone),
       repeat:
         values.repeatUntouched === true
           ? undefined
@@ -279,6 +321,72 @@ function plusHour(time: string): string {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
+/** Every zone this runtime can resolve, plus a stored one not in the enumeration. */
+function timezoneOptions(current: string | null): ReadonlyArray<{ value: string; label: string }> {
+  const options = zoneChoices().map((choice) => ({
+    value: choice.value,
+    label: `${choice.value} · ${choice.label}`,
+  }));
+  if (current !== null && current !== "" && isValidTimeZone(current) && !options.some((o) => o.value === current)) {
+    options.unshift({ value: current, label: current });
+  }
+  return options;
+}
+
+/** The zone a calendar seeds: its registry zone, then the display zone, then device. */
+function zoneForCalendar(calendar: string | null, eventContext: EventContext | undefined): string | null {
+  const name = calendar?.trim() ?? "";
+  const fromCalendar = name === "" ? null : (eventContext?.calendarZone(name) ?? null);
+  if (fromCalendar !== null && isValidTimeZone(fromCalendar)) return fromCalendar;
+  if (eventContext?.displayZone !== null && eventContext?.displayZone !== undefined && isValidTimeZone(eventContext.displayZone)) {
+    return eventContext.displayZone;
+  }
+  const own = currentDeviceZone();
+  return isValidTimeZone(own) ? own : null;
+}
+
+type DualPreview = {
+  readonly eventTime: string;
+  readonly eventZone: string;
+  readonly displayTime: string;
+  readonly displayZone: string;
+  readonly deviceTime: string;
+  readonly deviceZone: string;
+};
+
+/** The same instant in the event's own, display and device zones. */
+function dualPreview(values: EventFormValues, eventContext: EventContext | undefined): DualPreview | null {
+  const eventZone = values.timezone?.trim() ?? "";
+  if (values.startTime === null || eventZone === "" || !isValidTimeZone(eventZone)) return null;
+  const instant = instantOfWallClock(values.startDate, values.startTime, eventZone);
+  if (instant === null) return null;
+  const fallbackDevice = currentDeviceZone();
+  const displayZone =
+    eventContext?.displayZone !== null &&
+    eventContext?.displayZone !== undefined &&
+    isValidTimeZone(eventContext.displayZone)
+      ? eventContext.displayZone
+      : fallbackDevice;
+  const deviceZone =
+    eventContext?.deviceZone !== null &&
+    eventContext?.deviceZone !== undefined &&
+    isValidTimeZone(eventContext.deviceZone)
+      ? eventContext.deviceZone
+      : fallbackDevice;
+  if (!isValidTimeZone(displayZone) || !isValidTimeZone(deviceZone)) return null;
+  const displayTime = wallClockInZone(displayZone, instant.getTime());
+  const deviceTime = wallClockInZone(deviceZone, instant.getTime());
+  if (displayTime === null || deviceTime === null) return null;
+  return {
+    eventTime: values.startTime.slice(0, 5),
+    eventZone,
+    displayTime,
+    displayZone,
+    deviceTime,
+    deviceZone,
+  };
+}
+
 /**
  * The event form.
  *
@@ -289,6 +397,7 @@ function plusHour(time: string): string {
 export function CalendarEventForm({
   initial,
   calendars = [],
+  eventContext,
   mode = "create",
   onSubmit,
   onOpenNote,
@@ -311,6 +420,8 @@ export function CalendarEventForm({
    *  event already carries. The form offers these rather than a free-text box, so a
    *  typo cannot invent a seventh calendar nobody assigned a colour to. */
   readonly calendars?: readonly string[];
+  /** The vault's registry-derived planner context for the CREATE path. */
+  readonly eventContext?: EventContext;
   /** Opens the markdown note the event is. Edit mode only: a create has none. */
   readonly onOpenNote?: () => void;
   readonly onClose: () => void;
@@ -337,7 +448,7 @@ export function CalendarEventForm({
     setBusy(true);
     try {
       if (onSubmit !== undefined) await onSubmit(values);
-      else await createEvent(current.input);
+      else await createEvent(current.input, eventContext);
       onClose();
       return true;
     } finally {
@@ -379,18 +490,22 @@ export function CalendarEventForm({
   const setAllDay = useCallback(
     (next: string) => {
       if (next === "all-day") {
-        patch({ startTime: null, endTime: null });
+        patch({ startTime: null, endTime: null, timezone: null, timezoneUntouched: false });
         return;
       }
       const startTime = values.startTime ?? "09:00";
       patch({
         startTime,
+        timezone: values.timezone ?? zoneForCalendar(values.calendar, eventContext),
+        timezoneUntouched: false,
         ...(values.endDate === null ? {} : { endTime: values.endTime ?? plusHour(startTime) }),
       });
     },
-    [patch, values.startTime, values.endDate, values.endTime],
+    [patch, values.startTime, values.endDate, values.endTime, values.timezone, values.calendar, eventContext],
   );
 
+  const zones = timezoneOptions(values.timezone);
+  const preview = allDay ? null : dualPreview(values, eventContext);
   const repeatKind = values.repeat === null ? "never" : values.repeat.kind;
   const ordinal = values.repeat?.kind === "ordinal" ? values.repeat : null;
   const repeatOptions = [
@@ -552,9 +667,14 @@ export function CalendarEventForm({
                   : []),
                 ...calendars.map((name) => ({ value: CALENDAR_PREFIX + name, label: name })),
               ]}
-              onChange={(chosen) =>
-                patch({ calendar: chosen === NO_CALENDAR ? null : chosen.slice(CALENDAR_PREFIX.length) })
-              }
+              onChange={(chosen) => {
+                const calendar = chosen === NO_CALENDAR ? null : chosen.slice(CALENDAR_PREFIX.length);
+                patch({
+                  calendar,
+                  timezone: allDay ? null : zoneForCalendar(calendar, eventContext),
+                  timezoneUntouched: false,
+                });
+              }}
               testId="calendar.form.calendar"
               style={{ minWidth: "12.5em" }}
             />
@@ -565,6 +685,42 @@ export function CalendarEventForm({
             </p>
           )}
         </div>
+
+        {!allDay && (
+          <>
+            <span className="myne-event-form__label">{t("calendar.form.timezoneLabel")}</span>
+            <div className="myne-event-form__controls">
+              <SearchableSelect
+                aria-label={t("calendar.form.timezoneLabel")}
+                options={zones}
+                selected={values.timezone === null ? [] : [values.timezone]}
+                onChange={(next) => {
+                  patch({ timezone: next[0] ?? null, timezoneUntouched: false });
+                }}
+                searchPlaceholder={t("settings.dateTime.zoneSearchPlaceholder")}
+                testId="calendar.form.timezone"
+              />
+              {refusal?.field === "timezone" && (
+                <p role="alert" className="myne-event-form__alert" data-testid="calendar.form.timezoneAlert">
+                  {t(
+                    refusal.reason === "timezone-unreadable"
+                      ? "calendar.form.timezoneUnreadable"
+                      : "calendar.form.timezoneRequired",
+                  )}
+                </p>
+              )}
+            </div>
+            {preview !== null && (
+              <div
+                className="myne-event-form__controls"
+                data-testid="calendar.form.timezonePreview"
+                style={{ color: "var(--fg-2)", fontSize: "var(--text-sm)" }}
+              >
+                {t("calendar.form.dualPreview", preview)}
+              </div>
+            )}
+          </>
+        )}
 
         <span className="myne-event-form__label myne-event-form__group">
           {t("calendar.form.repeat")}

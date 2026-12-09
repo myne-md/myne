@@ -107,6 +107,7 @@ function rowsToIcsEvents(rows: readonly CalendarRow[]): IcsEvent[] {
       description: null,
       remind: row.remind,
       calendar: row.calendar,
+      timezone: row.timezone ?? null,
     }));
 }
 
@@ -127,11 +128,18 @@ function icsFilename(day: string): string {
  */
 export async function exportIcsFile(
   day: string,
+  zone?: string,
+  legacyZone?: string,
 ): Promise<"saved" | "cancelled" | "failed"> {
   let rows: readonly CalendarRow[];
   try {
     rows = (
-      await vaultIndicesCalendarSeries(ICS_EXPORT_WINDOW.start, ICS_EXPORT_WINDOW.end)
+      await vaultIndicesCalendarSeries(
+        ICS_EXPORT_WINDOW.start,
+        ICS_EXPORT_WINDOW.end,
+        zone,
+        legacyZone,
+      )
     ).rows;
   } catch {
     // Was a promise with no catch at all, so a refused read did nothing visible.

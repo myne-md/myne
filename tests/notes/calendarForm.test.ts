@@ -18,13 +18,32 @@ import {
   type EventFormValues,
 } from "../../src/notes/components/CalendarEventForm";
 import { buildEventNoteBytes } from "../../src/notes/createEvent";
-import { parseReminderLead, readEventFromFmBody } from "../../src/dialect/event";
+import {
+  parseReminderLead,
+  readEventFromFmBody,
+  type EventContext,
+} from "../../src/dialect/event";
 import { buildInitialPlaintext } from "../../src/dialect/surgery";
 
 const decoder = new TextDecoder();
 
+const context: EventContext = {
+  defaultCalendar: "Personal",
+  calendarZone: () => "UTC",
+  deviceZone: null,
+  displayZone: null,
+};
+
 function values(over: Partial<EventFormValues> = {}): EventFormValues {
-  return { ...emptyEventForm("2026-11-05"), title: "Dentist", ...over };
+  const merged: EventFormValues = {
+    ...emptyEventForm("2026-11-05", "Personal"),
+    title: "Dentist",
+    ...over,
+  };
+  return {
+    ...merged,
+    timezone: merged.startTime === null ? null : (merged.timezone ?? "UTC"),
+  };
 }
 
 /** The frontmatter body of a plaintext note, which is the slice readers take. */
@@ -38,7 +57,7 @@ function fmBody(plaintext: string): string {
 function roundTrip(form: EventFormValues): EventFormValues {
   const plan = planEventForm(form);
   if (!plan.ok) throw new Error(`refused: ${plan.refusal.reason}`);
-  let bytes = buildEventNoteBytes(plan.input);
+  let bytes = buildEventNoteBytes(plan.input, context);
   // An event created through the pane also carries its folder; the form does not,
   // so the plaintext is built the same way `createEvent` builds it.
   const note = buildInitialPlaintext(null);
@@ -89,6 +108,28 @@ describe("planEventForm", () => {
     expect(planEventForm(values({ remind: { raw: "7d", minutes: 7 * 1440 } }), 7).ok).toBe(true);
   });
 
+  it("requires a resolvable zone on a timed event", () => {
+    const missing = planEventForm({ ...values({ startTime: "09:00" }), timezone: null });
+    expect(missing).toEqual({
+      ok: false,
+      refusal: { field: "timezone", reason: "timezone-missing" },
+    });
+    const unreadable = planEventForm({
+      ...values({ startTime: "09:00" }),
+      timezone: "Mars/Olympus",
+    });
+    expect(unreadable).toEqual({
+      ok: false,
+      refusal: { field: "timezone", reason: "timezone-unreadable" },
+    });
+  });
+
+  it("carries no zone on an all-day event even when one is left in the form", () => {
+    const plan = planEventForm(values({ startTime: null, timezone: "Europe/Berlin" }));
+    expect(plan.ok).toBe(true);
+    expect(plan.ok && plan.input.timezone).toBeNull();
+  });
+
   it("emits the rule through the shared formatter, never a typed string", () => {
     const plan = planEventForm(values({ repeat: { kind: "interval", unit: "week", count: 2 } }));
     if (!plan.ok) throw new Error("refused");
@@ -135,7 +176,7 @@ describe("the form and the note are the same record", () => {
     const form = values({ startDate: "2026-11-05" });
     const plan = planEventForm(form);
     if (!plan.ok) throw new Error("refused");
-    const plaintext = decoder.decode(buildEventNoteBytes(plan.input));
+    const plaintext = decoder.decode(buildEventNoteBytes(plan.input, context));
     // No wall clock is written at all: the file simply has no hour to disagree with.
     expect(plaintext).toContain("start: 2026-11-05\n");
     expect(roundTrip(form).startTime).toBeNull();

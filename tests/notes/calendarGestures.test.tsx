@@ -35,6 +35,7 @@ const standup = {
 };
 
 const rangeAnswer = { get rows() { return rangeRows; }, unreadable: [] as unknown[] };
+const rangeCalls = vi.hoisted(() => ({ current: [] as unknown[][] }));
 
 const written: string[] = [];
 
@@ -42,11 +43,17 @@ vi.mock("../../src/notes/vaultIndices", async () => {
   const actual = await vi.importActual<typeof import("../../src/notes/vaultIndices")>(
     "../../src/notes/vaultIndices",
   );
-  return { ...actual, vaultIndicesCalendarRange: async () => rangeAnswer };
+  return {
+    ...actual,
+    vaultIndicesCalendarRange: async (...args: unknown[]) => {
+      rangeCalls.current.push(args);
+      return rangeAnswer;
+    },
+  };
 });
 vi.mock("../../src/notes/readNote", () => ({
   noteRead: async () =>
-    "---\nkind: event\nstart: 2026-11-05 09:00\nend: 2026-11-05 09:30\n---\n\nStandup\n",
+    "---\nkind: event\nstart: 2026-11-05 09:00\nend: 2026-11-05 09:30\ntimezone: Europe/Berlin\n---\n\nStandup\n",
   isLiveNote: () => false,
 }));
 vi.mock("../../src/notes/createNote", () => ({
@@ -76,6 +83,11 @@ vi.mock("../../src/notes/taskIndex", async (importActual) => {
 import { CalendarPane } from "../../src/notes/components/CalendarPane";
 import { WorkspaceProvider } from "../../src/notes/workspaceContext";
 import { calendarItem, emptyWorkspace } from "../../src/notes/workspaceState";
+import {
+  DEFAULT_DISPLAY,
+  __resetDateTimeDisplayForTest,
+  setDateTimeDisplay,
+} from "@myne/editor/host/lib/datetimeFormat";
 
 async function renderPane(
   view: "day" | "week" = "day",
@@ -142,6 +154,7 @@ function pointer(target: EventTarget, type: string, minutes: number, clientX = 0
 beforeEach(() => {
   taskFixture.rows = [];
   calendarSettings.current = {};
+  rangeCalls.current = [];
   written.length = 0;
   rangeRows = [];
 });
@@ -355,5 +368,19 @@ describe("calendar colour and visibility", () => {
     // And the axis itself still renders: hiding a calendar must not empty the view.
     expect(host.querySelector('[data-hour="9"]')).not.toBeNull();
     cleanup();
+  });
+});
+
+
+describe("the range read's zones", () => {
+  it("asks in the display zone with the shared legacy default", async () => {
+    calendarSettings.current = { default_timezone: "Europe/Berlin" };
+    setDateTimeDisplay({ ...DEFAULT_DISPLAY, timeZone: "America/New_York" });
+    const { cleanup } = await renderPane("day");
+    const call = rangeCalls.current.at(-1) ?? [];
+    expect(call[3]).toBe("America/New_York");
+    expect(call[4]).toBe("Europe/Berlin");
+    cleanup();
+    __resetDateTimeDisplayForTest();
   });
 });

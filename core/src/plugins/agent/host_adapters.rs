@@ -77,13 +77,20 @@ pub struct HostCalendar<'a> {
 
 #[async_trait::async_trait]
 impl CalendarReader for HostCalendar<'_> {
-    async fn range(&self, from: &str, to: &str) -> Result<Vec<CalendarRow>, CalendarRefusal> {
+    async fn range(
+        &self,
+        from: &str,
+        to: &str,
+        zone: Option<&str>,
+    ) -> Result<Vec<CalendarRow>, CalendarRefusal> {
         match crate::plugins::vault_indices::commands::vault_indices_calendar_range_from_host(
             self.runtime,
             self.indices,
             from.to_string(),
             to.to_string(),
             true,
+            zone.map(str::to_string),
+            None,
         )
         .await
         {
@@ -96,6 +103,9 @@ impl CalendarReader for HostCalendar<'_> {
             Err(
                 crate::plugins::vault_indices::error::VaultIndicesError::CalendarWindowUnreadable,
             ) => Err(CalendarRefusal::WindowUnreadable),
+            Err(
+                crate::plugins::vault_indices::error::VaultIndicesError::CalendarZoneUnreadable,
+            ) => Err(CalendarRefusal::ZoneUnreadable),
             // Everything else is "this device cannot answer right now": a locked
             // vault, an unreadable meta, an index that is not there. The model is
             // told that rather than the run being ended.
@@ -251,6 +261,8 @@ impl<R: Runtime> BatchWriter for WriteAdapter<'_, R> {
             folder_scalar.as_deref(),
             &note.body,
         );
+        crate::plugins::vault_indices::calendar::validate_event_note(&plaintext)
+            .map_err(|reason| AgentError::EventWriteRefused { reason })?;
         note_create_from_host(&self.host, self.state, &self.hooks, plaintext, &StdVaultIo)
             .await
             .map_err(|err| {
@@ -264,6 +276,13 @@ impl<R: Runtime> BatchWriter for WriteAdapter<'_, R> {
     }
 
     async fn write_batch(&self, notes: Vec<BatchWrite>) -> Result<(), AgentError> {
+        // The event writer's contract applies to a batch too: an edit that turns a
+        // note into an unreadable event is refused before any note is written, and
+        // the model is told which field to fix. The user's editor is not gated.
+        for write in &notes {
+            crate::plugins::vault_indices::calendar::validate_event_note(&write.text)
+                .map_err(|reason| AgentError::EventWriteRefused { reason })?;
+        }
         // The REAL live-session registry, not a throwaway: this is the write path
         // that authors an agent's edits (a batch, not the guarded `note_update`), so
         // a note a live session owns must be written THROUGH that session rather

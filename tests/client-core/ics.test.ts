@@ -73,7 +73,7 @@ describe("importing one event", () => {
     expect(result.events[0]!.start).toBe("2026-11-05 15:00");
   });
 
-  it("converts a TZID value through that zone, and says the zone was not preserved", () => {
+  it("keeps a TZID wall clock and carries that zone with the event", () => {
     const result = importEvents(
       oneEvent([
         "UID:u",
@@ -84,10 +84,10 @@ describe("importing one event", () => {
       { zone: "UTC" },
     );
     if (result.kind !== "ok") throw new Error("refused");
-    // 09:00 in New York (UTC-5 in November) is 14:00 UTC.
-    expect(result.events[0]!.start).toBe("2026-11-05 14:00");
-    // The loss is stated rather than silent: the note has no place for a zone.
-    expect(result.warnings).toContain("zone-not-preserved");
+    // The note stores the wall clock the file wrote AND the zone it belongs to.
+    expect(result.events[0]!.start).toBe("2026-11-05 09:00");
+    expect(result.events[0]!.timezone).toBe("America/New_York");
+    expect(result.warnings).not.toContain("zone-not-preserved");
   });
 
   it("reads an all-day event as a bare date", () => {
@@ -214,6 +214,7 @@ describe("exporting", () => {
       description: null,
       remind: null,
       calendar: "Work",
+      timezone: null,
       skip: [],
     },
     {
@@ -226,6 +227,7 @@ describe("exporting", () => {
       description: null,
       remind: null,
       calendar: null,
+      timezone: null,
       skip: [],
     },
   ];
@@ -249,6 +251,7 @@ describe("exporting", () => {
       description: null,
       remind: null,
       calendar: null,
+      timezone: null,
       skip: [],
     };
   }
@@ -319,6 +322,7 @@ describe("exporting", () => {
         description: null,
         remind: "10m",
         calendar: null,
+        timezone: null,
         skip: ["2026-11-10", "2026-11-17"],
       },
     ];

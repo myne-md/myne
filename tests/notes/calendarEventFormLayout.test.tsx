@@ -27,6 +27,7 @@ import {
   formFromRow,
   type EventFormValues,
 } from "../../src/notes/components/CalendarEventForm";
+import type { EventContext } from "@myne/dialect/event";
 
 async function render(node: React.ReactNode): Promise<{ host: HTMLElement; cleanup: () => void }> {
   const host = document.createElement("div");
@@ -54,8 +55,17 @@ async function press(target: HTMLElement | null): Promise<void> {
   });
 }
 
+async function type(input: HTMLInputElement | null, value: string): Promise<void> {
+  await act(async () => {
+    if (input === null) return;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 const TIMED: EventFormValues = {
-  ...emptyEventForm("2026-11-05"),
+  ...emptyEventForm("2026-11-05", null, "UTC"),
   title: "Standup",
   startTime: "09:00",
 };
@@ -156,6 +166,7 @@ describe("a repeat rule the picker cannot build", () => {
         initial={formFromRow({
           title: "Standup",
           start: "2026-11-05 09:00",
+          timezone: "UTC",
           repeat: "first monday of every month",
         })}
         onClose={() => undefined}
@@ -171,7 +182,7 @@ describe("a repeat rule the picker cannot build", () => {
     const onSubmit = vi.fn();
     const { host, cleanup } = await render(
       <CalendarEventForm
-        initial={formFromRow({ title: "Standup", start: "2026-11-05 09:00", repeat: "every other blue moon" })}
+        initial={formFromRow({ title: "Standup", start: "2026-11-05 09:00", timezone: "UTC", repeat: "every other blue moon" })}
         mode="edit"
         onSubmit={onSubmit}
         onClose={() => undefined}
@@ -188,7 +199,7 @@ describe("a repeat rule the picker cannot build", () => {
     const onSubmit = vi.fn();
     const { host, cleanup } = await render(
       <CalendarEventForm
-        initial={formFromRow({ title: "Standup", start: "2026-11-05 09:00", repeat: "every other blue moon" })}
+        initial={formFromRow({ title: "Standup", start: "2026-11-05 09:00", timezone: "UTC", repeat: "every other blue moon" })}
         mode="edit"
         onSubmit={onSubmit}
         onClose={() => undefined}
@@ -206,6 +217,77 @@ describe("a repeat rule the picker cannot build", () => {
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ repeatUntouched: false, repeat: { kind: "interval", unit: "week", count: 1 } }),
     );
+    cleanup();
+  });
+});
+
+
+describe("the event's time zone", () => {
+  const context: EventContext = {
+    defaultCalendar: "Personal",
+    calendarZone: () => "Europe/Berlin",
+    deviceZone: "Europe/Berlin",
+    displayZone: "America/New_York",
+  };
+
+  it("filters the IANA list and shows the same instant in both clocks", async () => {
+    const { host, cleanup } = await render(
+      <CalendarEventForm
+        initial={{ ...TIMED, timezone: "UTC" }}
+        eventContext={context}
+        onClose={() => undefined}
+      />,
+    );
+    await press(at(host, "calendar.form.timezone"));
+    await type(
+      document.querySelector<HTMLInputElement>('[data-testid="calendar.form.timezone-search"]'),
+      "Berlin",
+    );
+    const berlin = [...document.querySelectorAll<HTMLElement>('[data-testid="calendar.form.timezone-option"]')]
+      .find((option) => option.getAttribute("data-value") === "Europe/Berlin");
+    expect(berlin).not.toBeUndefined();
+    await press(berlin ?? null);
+
+    expect(at(host, "calendar.form.timezone")?.textContent).toContain("Europe/Berlin");
+    const preview = at(host, "calendar.form.timezonePreview")?.textContent ?? "";
+    expect(preview).toContain("09:00 Europe/Berlin");
+    expect(preview).toContain("03:00 America/New_York");
+    expect(preview).toContain("09:00 Europe/Berlin");
+    cleanup();
+  });
+
+  it("hides and clears the zone when the event becomes all-day", async () => {
+    const { host, cleanup } = await render(
+      <CalendarEventForm
+        initial={{ ...TIMED, timezone: "Europe/Berlin" }}
+        eventContext={context}
+        onClose={() => undefined}
+      />,
+    );
+    expect(at(host, "calendar.form.timezone")).not.toBeNull();
+    expect(at(host, "calendar.form.timezonePreview")).not.toBeNull();
+
+    await press(at(host, "calendar.form.allDayToggle-all-day"));
+
+    expect(at(host, "calendar.form.timezone")).toBeNull();
+    expect(at(host, "calendar.form.timezonePreview")).toBeNull();
+    cleanup();
+  });
+
+  it("does not render a preview for a stored zone the runtime cannot resolve", async () => {
+    const { host, cleanup } = await render(
+      <CalendarEventForm
+        initial={formFromRow({
+          title: "Standup",
+          start: "2026-11-05 09:00",
+          timezone: "Mars/Olympus",
+        })}
+        eventContext={context}
+        onClose={() => undefined}
+      />,
+    );
+    expect(at(host, "calendar.form.timezonePreview")).toBeNull();
+    expect(at(host, "calendar.form.timezone")).not.toBeNull();
     cleanup();
   });
 });

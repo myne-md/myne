@@ -30,6 +30,8 @@ import { REMINDER_MAX_PENDING, hasPendingReminders, runBoundedReminderPass } fro
 import { createReminderNotifier, createReminderPermissionApi, remindersReachTheOs } from "./reminders";
 import { vaultIndicesCalendarRange } from "./calendar";
 import { usePrefs } from "./use-prefs";
+import { resolveDefaultZone } from "./prefs";
+import { deviceZone } from "@myne/time-zones";
 import { TASK_WRITE_EVENT, useVaultTasks } from "./tasks";
 
 /** How long the app may sit open before the schedule is rebuilt once more. */
@@ -70,12 +72,20 @@ function windowFor(now: Date, horizonDays: number): { start: string; end: string
 }
 
 /** The reminders the calendar contributes, in the shape the pass consumes. */
-function eventSourcesFrom(rows: readonly CalendarRow[]): { noteId: string; start: string; allDay: boolean; occurrenceDate: string | null; remind: string | null }[] {
+function eventSourcesFrom(rows: readonly CalendarRow[]): {
+  noteId: string;
+  start: string;
+  startUtc: number | null;
+  allDay: boolean;
+  occurrenceDate: string | null;
+  remind: string | null;
+}[] {
   return rows
     .filter((row) => row.remind !== null && row.remind !== "")
     .map((row) => ({
       noteId: row.noteId,
       start: row.start,
+      startUtc: row.startUtc ?? null,
       allDay: row.allDay,
       occurrenceDate: row.occurrenceDate ?? row.start.slice(0, 10),
       remind: row.remind,
@@ -93,6 +103,8 @@ export function useMobileReminderPass(): { scheduled: number; cancelled: number;
   const { prefs } = usePrefs();
   const enabled = prefs.reminders_enabled;
   const horizonDays = prefs.reminder_horizon_days ?? 7;
+  const windowZone = prefs.timezone ?? (deviceZone() || "UTC");
+  const legacyZone = resolveDefaultZone(prefs.calendar_settings ?? {});
   const { tasks } = useVaultTasks();
   const [result, setResult] = useState<{ scheduled: number; cancelled: number; failed: number } | null>(null);
 
@@ -114,7 +126,7 @@ export function useMobileReminderPass(): { scheduled: number; cancelled: number;
       const { start, end } = windowFor(now, horizonDays);
       let rows: readonly CalendarRow[] = [];
       try {
-        const answer = await vaultIndicesCalendarRange(start, end, true);
+        const answer = await vaultIndicesCalendarRange(start, end, true, windowZone, legacyZone);
         // An answer that carries no `rows` array is a host that did not answer the
         // question, and it is NOT an empty window: an empty list is what cancels
         // every registered event reminder, which is the failure the catch below
@@ -206,7 +218,7 @@ export function useMobileReminderPass(): { scheduled: number; cancelled: number;
       window.removeEventListener(TASK_WRITE_EVENT, onTaskWrite);
       clearInterval(tick);
     };
-  }, [enabled, horizonDays, prefs.calendar_settings?.day_reminder_anchor]);
+  }, [enabled, horizonDays, prefs.calendar_settings?.day_reminder_anchor, windowZone, legacyZone]);
 
   return result;
 }

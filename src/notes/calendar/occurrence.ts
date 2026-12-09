@@ -105,6 +105,10 @@ export function oneOffSeed(row: CalendarRow): NewEventInput | null {
     title: row.title ?? "",
     start,
     end,
+    // A one-off inherits the series' own absolute meaning: its calendar and the
+    // zone its wall clock is read in. A legacy row with neither falls to the
+    // planner's context.
+    timezone: row.timezone ?? null,
     calendar: row.calendar,
     repeat: null,
     remind: null,

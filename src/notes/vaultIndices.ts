@@ -296,6 +296,17 @@ export interface CalendarRow {
   /** The occurrence's start, in the emitted wall-clock form (`YYYY-MM-DD HH:MM`). */
   readonly start: string;
   readonly end: string | null;
+  /**
+   * The event's own IANA zone, or `null` on an all-day row and on a legacy timed
+   * row whose instant was resolved through the query's legacy zone.
+   */
+  readonly timezone?: string | null;
+  /**
+   * The absolute start/end instants in epoch milliseconds, or `null` on an
+   * all-day row: a date has no instant of its own.
+   */
+  readonly startUtc?: number | null;
+  readonly endUtc?: number | null;
   readonly allDay: boolean;
   /** Set on a projected occurrence: the series note id. A write targets it. */
   readonly occurrenceOf: string | null;
@@ -340,7 +351,8 @@ export type CalendarUnreadableReason =
   | "end-unreadable"
   | "end-before-start"
   | "end-time-without-start-time"
-  | "calendar-unreadable";
+  | "calendar-unreadable"
+  | "timezone-unreadable";
 
 export interface CalendarUnreadableEvent {
   readonly noteId: string;
@@ -351,6 +363,8 @@ export interface CalendarUnreadableEvent {
 export interface CalendarRange {
   readonly rows: readonly CalendarRow[];
   readonly unreadable: readonly CalendarUnreadableEvent[];
+  /** The zone the query window was read in; absent from an older host. */
+  readonly windowZone?: string;
 }
 
 /**
@@ -372,10 +386,18 @@ export async function vaultIndicesCalendarRange(
   windowStart: string,
   windowEnd: string,
   bounded: boolean,
+  zone?: string,
+  legacyZone?: string,
 ): Promise<CalendarRange> {
   return await invoke<CalendarRange>(
     "plugin:vault-indices|vault_indices_calendar_range",
-    { windowStart, windowEnd, bounded },
+    {
+      windowStart,
+      windowEnd,
+      bounded,
+      ...(zone === undefined ? {} : { zone }),
+      ...(legacyZone === undefined ? {} : { legacyZone }),
+    },
   );
 }
 
@@ -390,10 +412,17 @@ export async function vaultIndicesCalendarRange(
 export async function vaultIndicesCalendarSeries(
   windowStart: string,
   windowEnd: string,
+  zone?: string,
+  legacyZone?: string,
 ): Promise<CalendarRange> {
   return await invoke<CalendarRange>(
     "plugin:vault-indices|vault_indices_calendar_series",
-    { windowStart, windowEnd },
+    {
+      windowStart,
+      windowEnd,
+      ...(zone === undefined ? {} : { zone }),
+      ...(legacyZone === undefined ? {} : { legacyZone }),
+    },
   );
 }
 

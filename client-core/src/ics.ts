@@ -41,6 +41,14 @@ export type IcsEvent = {
   readonly remind: string | null;
   readonly calendar: string | null;
   /**
+   * The `TZID` the file gave the start, when this runtime can resolve it.
+   *
+   * A timed event is an absolute instant in a named zone (§3.10.2), so an import
+   * that kept the wall clock but discarded the zone would move the event wherever
+   * this device happens to be.
+   */
+  readonly timezone: string | null;
+  /**
    * The dates this series does not occur on, as `YYYY-MM-DD`.
    *
    * `EXDATE` is the file's own spelling of a cancellation and Myne stores the same
@@ -202,7 +210,7 @@ function wallClockIn(utcMs: number, zone: string): string {
 /** A `DTSTART` / `DTEND` value, typed rather than repaired. */
 type IcsInstant =
   | { readonly kind: "date"; readonly date: string }
-  | { readonly kind: "instant"; readonly wall: string }
+  | { readonly kind: "instant"; readonly wall: string; readonly timezone: string | null }
   | { readonly kind: "error"; readonly reason: IcsRefusal };
 
 const DATE_RE = /^(\d{4})(\d{2})(\d{2})$/;
@@ -249,7 +257,22 @@ function readInstant(prop: Property, deviceZone: string): IcsInstant {
   if (zone === null && !isUtc) {
     // A floating value already IS a wall clock, which is what the note stores, so
     // there is nothing to convert and nothing lost.
-    return { kind: "instant", wall: `${date} ${pad(hh)}:${pad(mm)}` };
+    return {
+      kind: "instant",
+      wall: `${date} ${pad(hh)}:${pad(mm)}`,
+      timezone: null,
+    };
+  }
+  if (zone !== null) {
+    // A named zone is the event's own clock: keep the wall digits the file wrote
+    // and carry the zone with them. Converting to this device's clock here was the
+    // loss the old `zone-not-preserved` warning described.
+    if (!isSupportedZone(zone)) return { kind: "error", reason: "unknown-zone" };
+    return {
+      kind: "instant",
+      wall: `${date} ${pad(hh)}:${pad(mm)}`,
+      timezone: zone,
+    };
   }
 
   let sourceZone: string;
@@ -265,7 +288,7 @@ function readInstant(prop: Property, deviceZone: string): IcsInstant {
   // (a DST boundary otherwise lands an hour out).
   let utcMs = localWallMs - zoneOffsetMs(localWallMs, sourceZone);
   utcMs = localWallMs - zoneOffsetMs(utcMs, sourceZone);
-  return { kind: "instant", wall: wallClockIn(utcMs, deviceZone) };
+  return { kind: "instant", wall: wallClockIn(utcMs, deviceZone), timezone: null };
 }
 
 function pad(n: number): string {
@@ -479,7 +502,9 @@ function buildEvent(
   if (startProp === undefined) return "missing-start";
   const start = readInstant(startProp, zone);
   if (start.kind === "error") return start.reason;
-  if (startProp.params.has("TZID") || startProp.value.trim().endsWith("Z")) {
+  if (startProp.value.trim().endsWith("Z")) {
+    // A `Z` stamp carries no IANA name, so the conversion to this device's clock
+    // still loses the writer's zone. A `TZID` travels with the event now.
     warnings.add("zone-not-preserved");
   }
 
@@ -542,6 +567,7 @@ function buildEvent(
     calendar: properties.has("CATEGORIES")
       ? (unescapeText(properties.get("CATEGORIES")?.value ?? "").split(",")[0] ?? "").trim()
       : null,
+    timezone: start.kind === "instant" ? start.timezone : null,
   };
 }
 

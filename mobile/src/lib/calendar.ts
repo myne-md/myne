@@ -20,10 +20,14 @@ export function vaultIndicesCalendarRange(
   windowStart: string,
   windowEnd: string,
   bounded: boolean,
+  zone?: string,
+  legacyZone?: string,
 ): Promise<CalendarRange> {
   return invoke<CalendarRange>("plugin:vault-indices|vault_indices_calendar_range", {
     windowStart,
     windowEnd,
     bounded,
+    ...(zone === undefined ? {} : { zone }),
+    ...(legacyZone === undefined ? {} : { legacyZone }),
   });
 }

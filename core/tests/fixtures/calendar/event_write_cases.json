@@ -1,0 +1,88 @@
+{
+  "cases": [
+    {
+      "name": "ordinary note is not an event",
+      "body": "---\ntitle: Shopping\n---\n\nmilk\n",
+      "ok": true,
+      "refusal": null
+    },
+    {
+      "name": "quoted kind is not the event value",
+      "body": "---\nkind: \"event\"\n---\n\nnot an event\n",
+      "ok": true,
+      "refusal": null
+    },
+    {
+      "name": "timed event with a zone and a calendar",
+      "body": "---\nkind: event\nstart: 2026-11-05 09:00\nend: 2026-11-05 10:00\ntimezone: Europe/Berlin\ncalendar: Work\n---\n\nstandup\n",
+      "ok": true,
+      "refusal": null
+    },
+    {
+      "name": "timed event without a zone is the legacy shape and cannot be written",
+      "body": "---\nkind: event\nstart: 2026-11-05 09:00\ncalendar: Work\n---\n\nstandup\n",
+      "ok": false,
+      "refusal": "timezone-missing"
+    },
+    {
+      "name": "timed event with an unresolvable zone",
+      "body": "---\nkind: event\nstart: 2026-11-05 09:00\ntimezone: Mars/Olympus\ncalendar: Work\n---\n\nstandup\n",
+      "ok": false,
+      "refusal": "timezone-unreadable"
+    },
+    {
+      "name": "event without a calendar",
+      "body": "---\nkind: event\nstart: 2026-11-05\ntimezone: Europe/Berlin\n---\n\nholiday\n",
+      "ok": false,
+      "refusal": "calendar-missing"
+    },
+    {
+      "name": "event with an illegal calendar segment",
+      "body": "---\nkind: event\nstart: 2026-11-05\ntimezone: Europe/Berlin\ncalendar: Work.\n---\n\nholiday\n",
+      "ok": false,
+      "refusal": "calendar-unreadable"
+    },
+    {
+      "name": "event without a start",
+      "body": "---\nkind: event\ntimezone: Europe/Berlin\ncalendar: Work\n---\n\nnowhere\n",
+      "ok": false,
+      "refusal": "start-missing"
+    },
+    {
+      "name": "event with a start that does not type",
+      "body": "---\nkind: event\nstart: next tuesday\ntimezone: Europe/Berlin\ncalendar: Work\n---\n\nnowhere\n",
+      "ok": false,
+      "refusal": "start-unreadable"
+    },
+    {
+      "name": "event with an end that does not type",
+      "body": "---\nkind: event\nstart: 2026-11-05 09:00\nend: later\ntimezone: Europe/Berlin\ncalendar: Work\n---\n\nnowhere\n",
+      "ok": false,
+      "refusal": "end-unreadable"
+    },
+    {
+      "name": "event that ends before it starts",
+      "body": "---\nkind: event\nstart: 2026-11-05 10:00\nend: 2026-11-05 09:00\ntimezone: Europe/Berlin\ncalendar: Work\n---\n\nbackwards\n",
+      "ok": false,
+      "refusal": "end-before-start"
+    },
+    {
+      "name": "all-day event needs no zone",
+      "body": "---\nkind: event\nstart: 2026-11-05\ncalendar: Personal\n---\n\nholiday\n",
+      "ok": true,
+      "refusal": null
+    },
+    {
+      "name": "all-day event ignores a stray zone",
+      "body": "---\nkind: event\nstart: 2026-11-05\ntimezone: Mars/Olympus\ncalendar: Personal\n---\n\nholiday\n",
+      "ok": true,
+      "refusal": null
+    },
+    {
+      "name": "all-day start with a timed end",
+      "body": "---\nkind: event\nstart: 2026-11-05\nend: 2026-11-05 17:00\ncalendar: Personal\n---\n\nholiday\n",
+      "ok": false,
+      "refusal": "end-time-without-start-time"
+    }
+  ]
+}

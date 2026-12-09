@@ -278,7 +278,12 @@ impl McpNoteSource for Source {
         Ok(self.file_texts.get(attachment_id).cloned())
     }
 
-    async fn calendar(&self, from: &str, to: &str) -> Result<Vec<CalendarRow>, McpToolError> {
+    async fn calendar(
+        &self,
+        from: &str,
+        to: &str,
+        _zone: Option<&str>,
+    ) -> Result<Vec<CalendarRow>, McpToolError> {
         self.calendar_calls
             .lock()
             .expect("calendar lock")
@@ -1188,7 +1193,12 @@ fn a_connection_with_no_grant_is_refused_before_the_vault_is_read() {
         async fn file_text(&self, _attachment_id: &str) -> Result<Option<String>, McpToolError> {
             panic!("a connection with no grant must not read a file");
         }
-        async fn calendar(&self, _from: &str, _to: &str) -> Result<Vec<CalendarRow>, McpToolError> {
+        async fn calendar(
+            &self,
+            _from: &str,
+            _to: &str,
+            _zone: Option<&str>,
+        ) -> Result<Vec<CalendarRow>, McpToolError> {
             panic!("a connection with no grant must not read the calendar");
         }
         async fn views(&self) -> Result<Vec<ViewRow>, McpToolError> {
@@ -1280,7 +1290,12 @@ fn malformed_arguments_are_refused_before_the_vault_is_read() {
         async fn file_text(&self, _attachment_id: &str) -> Result<Option<String>, McpToolError> {
             panic!("a connection with no grant must not read a file");
         }
-        async fn calendar(&self, _from: &str, _to: &str) -> Result<Vec<CalendarRow>, McpToolError> {
+        async fn calendar(
+            &self,
+            _from: &str,
+            _to: &str,
+            _zone: Option<&str>,
+        ) -> Result<Vec<CalendarRow>, McpToolError> {
             panic!("a connection with no grant must not read the calendar");
         }
         async fn views(&self) -> Result<Vec<ViewRow>, McpToolError> {
@@ -1965,6 +1980,9 @@ fn calendar_row(note_id: &str, folder: Option<&str>, start: &str) -> CalendarRow
         calendar: None,
         start: start.to_string(),
         end: None,
+        timezone: None,
+        start_utc: None,
+        end_utc: None,
         all_day: true,
         occurrence_of: None,
         occurrence_date: None,
@@ -2434,6 +2452,7 @@ fn the_calendar_is_capped_and_a_daily_series_still_arrives_in_one_call() {
             from: "2026-01-01".into(),
             to: "2026-12-31".into(),
             limit: Some(366),
+            zone: None,
         },
         &source,
     ))
