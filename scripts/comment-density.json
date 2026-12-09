@@ -295,7 +295,7 @@
     "protocol/src/prefs_mcp.rs": 313,
     "protocol/src/prefs_mcp_connections_tests.rs": 144,
     "protocol/src/prefs_mcp_write_request_tests.rs": 47,
-    "protocol/src/prefs_tests.rs": 1355,
+    "protocol/src/prefs_tests.rs": 1357,
     "protocol/src/quick_unlock_blob.rs": 147,
     "protocol/src/saved_view.rs": 535,
     "protocol/src/scram.rs": 94,
