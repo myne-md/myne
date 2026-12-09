@@ -149,6 +149,7 @@ fn main() {
                 "quick_unlock_with_biometric",
                 "quick_unlock_status",
                 "quick_unlock_disable",
+                "quick_unlock_biometric_available",
             ]),
         )
         .plugin(

@@ -22,17 +22,22 @@
 // exact defect. A test that only looked for the testid would pass on a build
 // that kept the label as static text. Both are checked.
 //
-// # Three gates, and the reason all three are exercised
+// # Four gates, and the reason all four are exercised
 //
 // The affordance renders on `has("biometricQuickUnlock") && isMacPlatform() &&
-// !biometricUnavailable`. Those are three genuinely different questions — does
-// this CLIENT ship the path (web does not), does this OS have a provider, and
-// did an enrolment attempt already prove it unusable on this machine — and any
+// biometricProbed && !biometricUnavailable`. Those are four genuinely
+// different questions — does this CLIENT ship the path (web does not), does
+// this OS have a provider, did the build probe answer at all, and did the probe
+// (or an enrolment attempt) already prove it unusable on this machine — and any
 // one of them alone is not the rule. Testing them one at a time is what
 // distinguishes "the affordance is correctly hidden" from "the affordance is
 // hidden because one gate happens to be closed on the runner".
 //
-// The third gate is the one a hand-walk on a Mac cannot reach at all: it opens
+// The build probe is the pre-render gate: an unsigned macOS nightly refuses the
+// biometry-gated Keychain write with `errSecMissingEntitlement`, so the button
+// must be absent before the user clicks, not only after the enrolment fails.
+//
+// The last gate is the one a hand-walk on a Mac cannot reach at all: it opens
 // only after a real enrolment has failed, which on a signed developer build it
 // does not.
 
@@ -45,6 +50,10 @@ let platform = "MacIntel";
 let hasBiometricCapability = true;
 /** What the backend says when asked to enrol a biometric. */
 let enrolmentError: { kind: string } | null = null;
+/** Whether this simulated build can store the biometry-gated keychain item. */
+let biometricBuildAvailable = true;
+/** Whether the pre-render probe's IPC rejects (non-Tauri dev/test context). */
+let biometricProbeRejects = false;
 
 vi.mock("../../src/platform/capabilities", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/platform/capabilities")>();
@@ -69,6 +78,10 @@ vi.mock("../../src/lib/quick-unlock", async (importOriginal) => {
   return {
     ...actual,
     quickUnlockStatus: async () => ({ configured: false, method: null, available: true }),
+    quickUnlockBiometricAvailable: vi.fn(async () => {
+      if (biometricProbeRejects) throw new Error("probe IPC unavailable");
+      return biometricBuildAvailable;
+    }),
     quickUnlockSetupPin: vi.fn(async () => {}),
     quickUnlockSetupBiometric: vi.fn(async () => {
       if (enrolmentError) throw enrolmentError;
@@ -135,18 +148,56 @@ beforeEach(() => {
   platform = "MacIntel";
   hasBiometricCapability = true;
   enrolmentError = null;
+  biometricBuildAvailable = true;
+  biometricProbeRejects = false;
 });
 
 afterEach(cleanup);
 
 describe("the Touch ID affordance is absent wherever it cannot work", () => {
-  it("renders it on a mac build that ships the path", async () => {
+  it("renders it on a mac build that ships the path and can store the item", async () => {
     // Non-vacuity first. Without this, every absence below could be the
-    // component failing to render anything at all.
+    // component failing to render anything at all. Wait for the build probe to
+    // answer, because the button is gated on that answer.
+    await openSetup();
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("settings.quick-unlock-setup-biometric"),
+        "the positive case does not render, so the absences below prove nothing",
+      ).not.toBeNull(),
+    );
+  });
+
+  it("omits it on a mac when the build probe says the item cannot be stored", async () => {
+    // The unsigned-nightly case the probe exists for: `errSecMissingEntitlement`
+    // makes the biometry-gated write impossible, so the button is never offered.
+    biometricBuildAvailable = false;
+    await openSetup();
+    await waitFor(() =>
+      expectNoBiometricAffordance(
+        "this build cannot store the biometry-gated keychain item",
+      ),
+    );
+    // The PIN path is unaffected: it stores no OS secret.
+    expect(
+      await screen.findByTestId("settings.quick-unlock-pin-input"),
+      "the PIN input must survive the biometric probe's false answer",
+    ).toBeTruthy();
+    expect(
+      await screen.findByTestId("settings.quick-unlock-setup-pin"),
+      "the Set PIN button must survive the biometric probe's false answer",
+    ).toBeTruthy();
+  });
+
+  it("keeps it visible when the probe IPC rejects, which is not an unsigned-build verdict", async () => {
+    // A dev/test context has no Tauri IPC. That is a failure to ask the
+    // question, not an answer of "no": the existing setup error must still be
+    // free to report the real problem.
+    biometricProbeRejects = true;
     await openSetup();
     expect(
       await screen.findByTestId("settings.quick-unlock-setup-biometric"),
-      "the positive case does not render, so the absences below prove nothing",
+      "an IPC failure must not be read as this build being unsigned",
     ).toBeTruthy();
   });
 
