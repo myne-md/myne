@@ -14,6 +14,7 @@
 // item-colour decoration already share (`GROUP_COLOR_PALETTE`), so the calendar has
 // no private palette to drift from the design system.
 
+import { calendarMeta } from "@myne/dialect/calendarSettings";
 import { GROUP_COLOR_PALETTE, colorGroupVar } from "../graphColorGroups";
 
 /**
@@ -36,8 +37,10 @@ function calendarColourToken(
     // The default calendar (an event with no `calendar:` field).
     return GROUP_COLOR_PALETTE[0]!.key;
   }
-  const stored = settings[`${CALENDAR_COLOUR_SETTING_PREFIX}${calendarName}`];
-  if (stored !== undefined && isPaletteToken(stored)) return stored;
+  // The registry wins over the legacy `colours.<name>` line; `calendarMeta` folds
+  // both into one answer, and a name that exists only in the old map still reads.
+  const stored = calendarMeta(settings, calendarName)?.colour;
+  if (stored !== undefined && stored !== null && isPaletteToken(stored)) return stored;
   return derivedToken(calendarName);
 }
 

@@ -24,9 +24,12 @@ import {
   isValidTimeZone,
   parseOverrides,
   parseSkipDates,
+  planEvent,
   readEventFromFmBody,
   setOverride,
+  type EventContext,
 } from "../../src/dialect/event";
+import writeFixture from "../../core/tests/fixtures/calendar/event_write_cases.json";
 
 function fm(...lines: string[]): string {
   return lines.join("\n");
@@ -412,6 +415,7 @@ describe("eventNoteBytes: one builder for both clients", () => {
         title: "Dentist",
         start: { date: { year: 2026, month: 11, day: 5 }, time: "09:00" },
         timezone: "Mars/Olympus",
+        calendar: "Personal",
       }),
     ).toThrow(/unresolvable event timezone/);
   });
@@ -422,6 +426,7 @@ describe("eventNoteBytes: one builder for both clients", () => {
         title: "Dentist",
         start: { date: { year: 2026, month: 11, day: 5 }, time: null },
         timezone: "Europe/Berlin",
+        calendar: "Personal",
       }),
     ).toThrow(/all-day event cannot carry a timezone/);
   });
@@ -431,11 +436,130 @@ describe("eventNoteBytes: one builder for both clients", () => {
       eventNoteBytes({
         title: "Dentist",
         start: { date: { year: 2026, month: 11, day: 6 }, time: null },
+        timezone: "",
+        calendar: "Personal",
       }),
     );
     expect(text).toContain("kind: event");
-    for (const absent of ["timezone:", "end:", "calendar:", "repeat:", "remind:", "uid:"]) {
+    expect(text).toContain("calendar: Personal");
+    for (const absent of ["timezone:", "end:", "repeat:", "remind:", "uid:"]) {
       expect(text).not.toContain(absent);
+    }
+  });
+});
+
+
+// ── the planner ─────────────────────────────────────────────────────────────
+//
+// Every create path goes through this function, and the committed host fixture is
+// the lockstep gate: the Rust validator and this planner must accept and refuse the
+// same cases with the same label.
+
+const context: EventContext = {
+  defaultCalendar: "Personal",
+  calendarZone: () => "Europe/Berlin",
+  deviceZone: "America/New_York",
+  displayZone: null,
+};
+
+function timed(start = "2026-11-05 09:00") {
+  const instant = parseEventInstant(start);
+  if (instant === null) throw new Error(`bad fixture instant ${start}`);
+  return instant;
+}
+
+describe("planEvent", () => {
+  it("accepts a timed event, resolves an empty calendar and names its zone", () => {
+    const plan = planEvent({ title: " Standup ", start: timed() }, context);
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.note).toMatchObject({
+      title: "Standup",
+      timezone: "Europe/Berlin",
+      calendar: "Personal",
+    });
+  });
+
+  it("keeps a caller's explicit zone and calendar", () => {
+    const plan = planEvent(
+      {
+        title: "Call",
+        start: timed(),
+        timezone: "America/New_York",
+        calendar: "Work",
+      },
+      context,
+    );
+    expect(plan.ok).toBe(true);
+    expect(plan.ok && plan.note.timezone).toBe("America/New_York");
+    expect(plan.ok && plan.note.calendar).toBe("Work");
+  });
+
+  it("never gives an all-day event a zone, even when the input carries one", () => {
+    const plan = planEvent(
+      { title: "Holiday", start: timed("2026-11-05"), timezone: "Mars/Olympus" },
+      context,
+    );
+    expect(plan.ok).toBe(true);
+    expect(plan.ok && plan.note.timezone).toBe("");
+  });
+
+  it("refuses the labels the host refuses", () => {
+    const noZones = { ...context, calendarZone: () => null, deviceZone: null, displayZone: null };
+    const cases: [Parameters<typeof planEvent>[0], EventContext, string][] = [
+      [{ title: "", start: timed() }, context, "title-missing"],
+      [{ title: "x", start: "next tuesday" }, context, "start-unreadable"],
+      [{ title: "x", start: null }, context, "start-missing"],
+      [{ title: "x", start: timed(), timezone: "Mars/Olympus" }, context, "timezone-unreadable"],
+      [{ title: "x", start: timed() }, noZones, "timezone-missing"],
+      [{ title: "x", start: timed("2026-11-05"), calendar: "" }, { ...context, defaultCalendar: "" }, "calendar-missing"],
+      [{ title: "x", start: timed("2026-11-05"), calendar: "Work/Home" }, context, "calendar-unreadable"],
+      [{ title: "x", start: timed(), end: "soon" }, context, "end-unreadable"],
+      [{ title: "x", start: timed("2026-11-05 10:00"), end: "2026-11-05 09:00" }, context, "end-before-start"],
+      [{ title: "x", start: timed("2026-11-05"), end: "2026-11-06 09:00" }, context, "end-time-without-start-time"],
+    ];
+    for (const [input, ctx, label] of cases) {
+      const plan = planEvent(input, ctx);
+      expect(plan.ok, label).toBe(false);
+      if (!plan.ok) expect(plan.refusal.label).toBe(label);
+    }
+  });
+
+  it("answers exactly the shared host write fixture", () => {
+    function rawField(body: string, key: string, unquote = true): string | null {
+      for (const line of body.split("\n")) {
+        if (!line.startsWith(`${key}:`)) continue;
+        let value = line.slice(key.length + 1).trim();
+        if (unquote && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+        return value;
+      }
+      return null;
+    }
+    const fixtureContext: EventContext = {
+      defaultCalendar: "",
+      calendarZone: () => null,
+      deviceZone: null,
+      displayZone: null,
+    };
+    expect(writeFixture.cases.length).toBeGreaterThan(10);
+    for (const writeCase of writeFixture.cases) {
+      // The host fixture also covers notes that are not events at all; the planner
+      // is only ever called for an event, and the host validator's `Ok` there is the
+      // statement those cases pin.
+      if (rawField(writeCase.body, "kind", false) !== "event") {
+        expect(writeCase.ok, writeCase.name).toBe(true);
+        continue;
+      }
+      const input = {
+        title: "Fixture",
+        start: rawField(writeCase.body, "start"),
+        end: rawField(writeCase.body, "end"),
+        timezone: rawField(writeCase.body, "timezone"),
+        calendar: rawField(writeCase.body, "calendar"),
+      };
+      const plan = planEvent(input, fixtureContext);
+      expect(plan.ok, writeCase.name).toBe(writeCase.ok);
+      if (!plan.ok) expect(plan.refusal.label, writeCase.name).toBe(writeCase.refusal);
     }
   });
 });

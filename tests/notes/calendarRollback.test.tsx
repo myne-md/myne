@@ -34,6 +34,7 @@ const defaultRows = [
       calendar: "Work",
       start: "2026-11-05 09:00",
       end: "2026-11-05 09:30",
+      timezone: "Europe/Berlin",
       allDay: false,
       occurrenceOf: null,
       occurrenceDate: null,
@@ -57,7 +58,7 @@ vi.mock("../../src/notes/vaultIndices", async () => {
 });
 vi.mock("../../src/notes/readNote", () => ({
   noteRead: async () =>
-    "---\nkind: event\nstart: 2026-11-05 09:00\nend: 2026-11-05 09:30\n---\n\nStandup\n",
+    "---\nkind: event\nstart: 2026-11-05 09:00\nend: 2026-11-05 09:30\ntimezone: Europe/Berlin\n---\n\nStandup\n",
   isLiveNote: () => false,
 }));
 vi.mock("../../src/notes/createNote", () => ({

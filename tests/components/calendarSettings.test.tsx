@@ -1,0 +1,174 @@
+// @vitest-environment jsdom
+//
+// The calendar registry settings panel (myne-md/myne#187).
+//
+// Every write must be one `calendar_settings` entry under the registry key, so this
+// drives the real helpers and asserts the setter calls rather than a second copy of
+// the parsing rules.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { GROUP_COLOR_PALETTE } from "../../src/notes/graphColorGroups";
+
+const state = vi.hoisted(() => ({ settings: {} as Record<string, string> }));
+const setCalendarSetting = vi.hoisted(() => vi.fn());
+
+vi.mock("../../src/hooks/usePrefs", () => ({
+  usePrefs: () => ({
+    prefs: { calendar_settings: state.settings },
+    loaded: true,
+  }),
+}));
+vi.mock("../../src/lib/prefs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/prefs")>()),
+  setCalendarSetting: (...args: unknown[]) => setCalendarSetting(...args),
+}));
+
+import { CalendarSettings } from "../../src/components/settings/CalendarSettings";
+
+function option(testId: string, value: string): HTMLElement {
+  const found = document.querySelector<HTMLElement>(
+    `[data-testid="${testId}-option"][data-value="${value}"]`,
+  );
+  if (found === null) throw new Error(`missing option ${testId}=${value}`);
+  return found;
+}
+
+beforeEach(() => {
+  state.settings = {
+    "calendars.Work.colour": "group-1",
+    "calendars.Work.order": "1",
+    "calendars.Work.timezone": "Europe/Berlin",
+    "calendars.Side.colour": "group-2",
+    "calendars.Side.order": "2",
+    default_timezone: "Europe/Berlin",
+  };
+  setCalendarSetting.mockReset().mockResolvedValue(undefined);
+});
+
+afterEach(cleanup);
+
+describe("the calendar registry", () => {
+  it("creates a new calendar with its colour, zone and the order after the last", async () => {
+    render(<CalendarSettings />);
+    fireEvent.click(screen.getByTestId("settings.calendar.add-open"));
+    fireEvent.change(screen.getByTestId("settings.calendar.new-name"), {
+      target: { value: "Work.2026" },
+    });
+    fireEvent.click(screen.getByTestId("settings.calendar.add"));
+    await waitFor(() =>
+      expect(setCalendarSetting).toHaveBeenCalledWith(
+        "calendars.Work.2026.colour",
+        GROUP_COLOR_PALETTE[0]!.key,
+      ),
+    );
+    expect(setCalendarSetting).toHaveBeenCalledWith(
+      "calendars.Work.2026.timezone",
+      "Europe/Berlin",
+    );
+    expect(setCalendarSetting).toHaveBeenCalledWith("calendars.Work.2026.order", "3");
+    expect(setCalendarSetting).not.toHaveBeenCalledWith(
+      "calendars.Work.2026.hidden",
+      expect.anything(),
+    );
+  });
+
+  it("refuses a name that is not one legal calendar segment", async () => {
+    render(<CalendarSettings />);
+    fireEvent.click(screen.getByTestId("settings.calendar.add-open"));
+    fireEvent.change(screen.getByTestId("settings.calendar.new-name"), {
+      target: { value: "Work/Home" },
+    });
+    fireEvent.click(screen.getByTestId("settings.calendar.add"));
+    await waitFor(() => expect(screen.getByText(/no slash/i)).toBeTruthy());
+    expect(setCalendarSetting).not.toHaveBeenCalled();
+  });
+
+  it("writes colour, hidden, order and zone to the registry keys", async () => {
+    render(<CalendarSettings />);
+
+    fireEvent.click(
+      document.querySelector<HTMLElement>(
+        '[data-calendar="Work"] [data-testid="settings.calendar.swatch-open"]',
+      )!,
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          '[data-testid="settings.calendar.swatch"][data-color-key="group-olive"]',
+        ),
+      ).not.toBeNull(),
+    );
+    fireEvent.click(
+      document.querySelector<HTMLElement>(
+        '[data-testid="settings.calendar.swatch"][data-color-key="group-olive"]',
+      )!,
+    );
+    await waitFor(() =>
+      expect(setCalendarSetting).toHaveBeenCalledWith("calendars.Work.colour", "group-olive"),
+    );
+
+    fireEvent.click(screen.getByTestId("settings.calendar.hidden-Work"));
+    await waitFor(() =>
+      expect(setCalendarSetting).toHaveBeenCalledWith("calendars.Work.hidden", "1"),
+    );
+
+    fireEvent.click(screen.getByTestId("settings.calendar.down-Work"));
+    await waitFor(() =>
+      expect(setCalendarSetting).toHaveBeenCalledWith("calendars.Side.order", "1"),
+    );
+    expect(setCalendarSetting).toHaveBeenCalledWith("calendars.Work.order", "2");
+
+    fireEvent.click(screen.getByTestId("settings.calendar.zone-Work"));
+    fireEvent.click(option("settings.calendar.zone-Work", "Asia/Tokyo"));
+    await waitFor(() =>
+      expect(setCalendarSetting).toHaveBeenCalledWith("calendars.Work.timezone", "Asia/Tokyo"),
+    );
+  });
+
+  it("shows a calendar hidden only by the legacy key", async () => {
+    state.settings = {
+      "hidden.Work": "1",
+      "calendars.Work.order": "1",
+      default_timezone: "Europe/Berlin",
+    };
+    render(<CalendarSettings />);
+    fireEvent.click(screen.getByTestId("settings.calendar.hidden-Work"));
+    await waitFor(() => {
+      expect(setCalendarSetting).toHaveBeenCalledWith("calendars.Work.hidden", null);
+      expect(setCalendarSetting).toHaveBeenCalledWith("hidden.Work", null);
+    });
+  });
+
+  it("clears both the registry and the legacy colour when removing one", async () => {
+    state.settings = {
+      "colours.Work": "group-1",
+      "calendars.Work.order": "1",
+      default_timezone: "Europe/Berlin",
+    };
+    render(<CalendarSettings />);
+    fireEvent.click(screen.getByTestId("settings.calendar.swatch-remove"));
+    await waitFor(() => {
+      expect(setCalendarSetting).toHaveBeenCalledWith("calendars.Work.colour", null);
+      expect(setCalendarSetting).toHaveBeenCalledWith("colours.Work", null);
+    });
+  });
+
+  it("writes the default calendar and default zone", async () => {
+    render(<CalendarSettings />);
+
+    fireEvent.click(screen.getByTestId("settings.calendar.default-select"));
+    fireEvent.click(option("settings.calendar.default-select", "Work"));
+    await waitFor(() =>
+      expect(setCalendarSetting).toHaveBeenCalledWith("default_calendar", "Work"),
+    );
+
+    fireEvent.click(screen.getByTestId("settings.calendar.default-zone-select"));
+    fireEvent.click(
+      option("settings.calendar.default-zone-select", "Asia/Tokyo"),
+    );
+    await waitFor(() =>
+      expect(setCalendarSetting).toHaveBeenCalledWith("default_timezone", "Asia/Tokyo"),
+    );
+  });
+});

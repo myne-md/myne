@@ -10,21 +10,39 @@
 // on disk would make every save produce a spurious diff.
 
 import { describe, expect, it } from "vitest";
-import { buildEventNoteBytes } from "../../src/notes/createEvent";
-import { parseEventInstant, readEventFromFmBody } from "../../src/dialect/event";
+import { buildEventNoteBytes, EventPlanRefused } from "../../src/notes/createEvent";
+import {
+  parseEventInstant,
+  readEventFromFmBody,
+  type EventContext,
+} from "../../src/dialect/event";
 import { parseCivilDate } from "../../src/dialect/civilDate";
 
 const decoder = new TextDecoder();
 
-function bytesFor(start: string, extra: Record<string, unknown> = {}): string {
+const context: EventContext = {
+  defaultCalendar: "Personal",
+  calendarZone: () => "UTC",
+  deviceZone: null,
+  displayZone: null,
+};
+
+function bytesFor(
+  start: string,
+  extra: Record<string, unknown> = {},
+  ctx: EventContext = context,
+): string {
   const instant = parseEventInstant(start);
   if (instant === null) throw new Error(`bad fixture instant ${start}`);
   return decoder.decode(
-    buildEventNoteBytes({
-      title: "Dentist",
-      start: instant,
-      ...(extra as { end?: ReturnType<typeof parseEventInstant> }),
-    }),
+    buildEventNoteBytes(
+      {
+        title: "Dentist",
+        start: instant,
+        ...(extra as { end?: ReturnType<typeof parseEventInstant> }),
+      },
+      ctx,
+    ),
   );
 }
 
@@ -36,13 +54,15 @@ function fmBody(plaintext: string): string {
 }
 
 describe("buildEventNoteBytes", () => {
-  it("writes kind: event, the title and the start", () => {
+  it("writes kind: event, the title, the start, a zone and a calendar", () => {
     const plaintext = bytesFor("2026-11-05 09:00");
     const read = readEventFromFmBody(fmBody(plaintext));
     expect(read.state).toBe("ok");
     if (read.state !== "ok") throw new Error("unreachable");
     expect(read.event.start.time).toBe("09:00");
     expect(read.event.allDay).toBe(false);
+    expect(read.event.timezone).toBe("UTC");
+    expect(read.event.calendar).toBe("Personal");
     expect(plaintext).toContain("title:");
     expect(plaintext).toContain("kind: event");
   });
@@ -56,11 +76,14 @@ describe("buildEventNoteBytes", () => {
 
   it("carries a time zone through the create helper", () => {
     const plaintext = decoder.decode(
-      buildEventNoteBytes({
-        title: "Dentist",
-        start: parseEventInstant("2026-11-05 09:00")!,
-        timezone: "Europe/Berlin",
-      }),
+      buildEventNoteBytes(
+        {
+          title: "Dentist",
+          start: parseEventInstant("2026-11-05 09:00")!,
+          timezone: "Europe/Berlin",
+        },
+        context,
+      ),
     );
     expect(plaintext).toContain("timezone: Europe/Berlin");
     const read = readEventFromFmBody(fmBody(plaintext));
@@ -70,14 +93,17 @@ describe("buildEventNoteBytes", () => {
 
   it("carries an end, a calendar, a rule and a relative lead", () => {
     const plaintext = decoder.decode(
-      buildEventNoteBytes({
-        title: "Standup",
-        start: parseEventInstant("2026-11-05 09:15")!,
-        end: parseEventInstant("2026-11-05 09:30")!,
-        calendar: "Work",
-        repeat: "every tuesday and thursday",
-        remind: "30m",
-      }),
+      buildEventNoteBytes(
+        {
+          title: "Standup",
+          start: parseEventInstant("2026-11-05 09:15")!,
+          end: parseEventInstant("2026-11-05 09:30")!,
+          calendar: "Work",
+          repeat: "every tuesday and thursday",
+          remind: "30m",
+        },
+        context,
+      ),
     );
     const read = readEventFromFmBody(fmBody(plaintext), { reminderHorizonDays: 7 });
     if (read.state !== "ok") throw new Error("expected ok");
@@ -95,11 +121,43 @@ describe("buildEventNoteBytes", () => {
     expect(plaintext).not.toContain("2026-11-05T09:00");
   });
 
-  it("omits the fields a caller did not supply instead of writing empty ones", () => {
+  it("omits an all-day event's zone and every other absent optional field", () => {
     const body = fmBody(bytesFor("2026-11-05"));
-    expect(body).not.toContain("calendar:");
+    expect(body).not.toContain("timezone:");
+    expect(body).not.toContain("end:");
     expect(body).not.toContain("repeat:");
     expect(body).not.toContain("remind:");
+    expect(body).toContain("calendar: Personal");
     expect(parseCivilDate("2026-11-05")).not.toBeNull();
+  });
+
+  it("refuses a timed create with no zone and no fallback", () => {
+    const nowhere = {
+      ...context,
+      calendarZone: () => null,
+      deviceZone: null,
+      displayZone: null,
+    };
+    expect(() => bytesFor("2026-11-05 09:00", {}, nowhere)).toThrow(EventPlanRefused);
+    try {
+      bytesFor("2026-11-05 09:00", {}, nowhere);
+    } catch (error) {
+      expect((error as EventPlanRefused).refusal.label).toBe("timezone-missing");
+    }
+  });
+
+  it("refuses an event with no calendar when the context has no default", () => {
+    const noDefault = { ...context, defaultCalendar: "" };
+    try {
+      bytesFor("2026-11-05", {}, noDefault);
+      throw new Error("expected a refusal");
+    } catch (error) {
+      expect((error as EventPlanRefused).refusal.label).toBe("calendar-missing");
+    }
+  });
+
+  it("ignores a stray zone on an all-day event", () => {
+    const body = fmBody(bytesFor("2026-11-05", { timezone: "Mars/Olympus" }));
+    expect(body).not.toContain("timezone:");
   });
 });

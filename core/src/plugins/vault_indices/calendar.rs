@@ -22,14 +22,17 @@
 //!
 //! # What this module deliberately is not
 //!
-//! No free-slot engine, no working-hours policy, no buffer, no timezone
-//! arithmetic. Overlap is a FACT and is returned as one `conflicts` flag per row;
-//! a policy stated as a fact is the most visible way a calendar can lie. Times are
-//! wall clock (`§3.10.2`), and the civil-date arithmetic is the integer Hinnant
-//! pair the daily-note matcher already carries, so no date crate enters the tree.
+//! No free-slot engine, no working-hours policy, no buffer. Overlap is a FACT and
+//! is returned as one `conflicts` flag per row; a policy stated as a fact is the
+//! most visible way a calendar can lie. A timed event stores a WALL CLOCK plus a
+//! named zone (`§3.10.2`), so the civil-date arithmetic is still the integer
+//! Hinnant pair the daily-note matcher carries, and `jiff` is the one engine that
+//! turns that pair into an absolute instant. The two readers (TS and Rust) are
+//! pinned by committed fixtures, including the write refusals below.
 
 use super::state::{NoteRecord, VaultIndicesState};
 use crate::plugins::notes::daily_match::{civil_from_days, days_from_civil};
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 /// The widest window one call may ask for. The user's own pane is unbounded; this
@@ -83,6 +86,54 @@ impl EventInstant {
     /// Whole days from `earlier` to this instant, used to measure a query window.
     pub fn span_days(self, earlier: Self) -> i64 {
         self.days - earlier.days
+    }
+
+    /// The absolute instant this wall clock names in `zone`, in epoch milliseconds.
+    ///
+    /// `None` for an all-day point: a date has no instant until a window zone gives
+    /// it one, and writing one here would make the row claim a zone it does not have.
+    ///
+    /// **Ambiguity and gaps use jiff's `Compatible` strategy**, stated once here
+    /// because recurrence, range and conflicts all call this same method: a spring
+    /// forward gap moves the clock after the gap, and a fall back fold takes the
+    /// first repetition. A second policy in any caller would let the same note
+    /// appear at two instants.
+    pub fn utc_millis(self, zone: &TimeZone) -> Option<i64> {
+        let minutes = self.minutes?;
+        self.wall_millis(zone, minutes)
+    }
+
+    /// The date's own midnight in `zone`, used for all-day comparison only.
+    fn midnight_utc_millis(self, zone: &TimeZone) -> Option<i64> {
+        self.wall_millis(zone, 0)
+    }
+
+    fn wall_millis(self, zone: &TimeZone, minutes: u32) -> Option<i64> {
+        let (year, month, day) = civil_from_days(self.days);
+        let date = jiff::civil::date(
+            i16::try_from(year).ok()?,
+            i8::try_from(month).ok()?,
+            i8::try_from(day).ok()?,
+        );
+        let hour = i8::try_from(minutes / 60).ok()?;
+        let minute = i8::try_from(minutes % 60).ok()?;
+        // `to_zoned_datetime` is the `Compatible` conversion: see `utc_millis`.
+        date.at(hour, minute, 0, 0)
+            .to_zoned_datetime(zone.clone())
+            .ok()
+            .map(|zoned| zoned.timestamp().as_millisecond())
+    }
+
+    /// A date-only query bound at the end of its day.
+    ///
+    /// The calendar command applies this to a date-only `to`, so the last day's
+    /// 09:00 event is inside a window whose end the caller spelled as `YYYY-MM-DD`.
+    /// A timed value is already exact and is returned unchanged.
+    pub fn at_end_of_day(mut self) -> Self {
+        if self.minutes.is_none() {
+            self.minutes = Some(23 * 60 + 59);
+        }
+        self
     }
 
     /// Parse an event instant. Refuses rather than repairs, exactly as the dialect
@@ -502,6 +553,10 @@ pub enum UnreadableReason {
     EndBeforeStart,
     EndTimeWithoutStartTime,
     CalendarUnreadable,
+    /// A timed event names a zone this runtime cannot resolve. Its absence is the
+    /// legacy shape and stays readable; a present value that does not resolve is
+    /// unreadable, because guessing a zone would silently move the event.
+    TimezoneUnreadable,
 }
 
 /// A note that claims to be an event and does not parse. Surfaced, never dropped.
@@ -525,6 +580,18 @@ pub struct CalendarRow {
     /// The emitted form of this occurrence's start (`§3.10.2`).
     pub start: String,
     pub end: Option<String>,
+    /// The event's own IANA zone, verbatim from the note. `None` on an all-day row
+    /// and on a legacy timed row, whose instant was resolved through the query's
+    /// legacy zone.
+    #[serde(default)]
+    pub timezone: Option<String>,
+    /// The absolute start/end instants in epoch milliseconds. `None` on an all-day
+    /// row: a date has no instant of its own, and its comparison interval is read
+    /// in the WINDOW zone rather than written here.
+    #[serde(default)]
+    pub start_utc: Option<i64>,
+    #[serde(default)]
+    pub end_utc: Option<i64>,
     pub all_day: bool,
     /// Set on a projected occurrence: the note id of the series it belongs to.
     pub occurrence_of: Option<String>,
@@ -564,6 +631,10 @@ pub struct CalendarRow {
 pub struct CalendarRange {
     pub rows: Vec<CalendarRow>,
     pub unreadable: Vec<UnreadableEvent>,
+    /// The zone the query window was read in. All-day rows are compared in it, and
+    /// a caller that renders a date needs it to know which day the window meant.
+    #[serde(default)]
+    pub window_zone: String,
 }
 
 /// A caller's own bound, applied to rows.
@@ -622,6 +693,12 @@ pub fn bound_for_window(
 struct ParsedEvent {
     start: EventInstant,
     end: Option<EventInstant>,
+    /// The timed event's zone, already resolved. `None` on an all-day event and on
+    /// a legacy timed event, which is read through the caller's legacy zone.
+    zone: Option<TimeZone>,
+    /// The zone's spelling as the note wrote it, for the row. `None` exactly when
+    /// `zone` is `None`.
+    timezone: Option<String>,
     calendar: Option<String>,
     repeat_raw: Option<String>,
     rule: Option<RecurrenceRule>,
@@ -711,6 +788,21 @@ fn read_event(record: &NoteRecord) -> Option<Result<ParsedEvent, UnreadableReaso
             return Some(Err(UnreadableReason::EndBeforeStart));
         }
     }
+    // A timed event's zone is part of its typing, so an unresolvable one is the
+    // event's own refusal. An all-day event ignores a stray `timezone:` entirely:
+    // a date does not shift between zones, and a legacy note with a leftover field
+    // must keep rendering.
+    let (timezone, zone) = if start.minutes.is_some() {
+        match property(record, "timezone") {
+            None => (None, None),
+            Some(name) => match TimeZone::get(name) {
+                Ok(zone) => (Some(name.to_string()), Some(zone)),
+                Err(_) => return Some(Err(UnreadableReason::TimezoneUnreadable)),
+            },
+        }
+    } else {
+        (None, None)
+    };
     let calendar = match property(record, "calendar") {
         None => None,
         Some(name) => {
@@ -737,6 +829,8 @@ fn read_event(record: &NoteRecord) -> Option<Result<ParsedEvent, UnreadableReaso
     Some(Ok(ParsedEvent {
         start,
         end,
+        zone,
+        timezone,
         calendar,
         repeat_raw,
         rule,
@@ -767,6 +861,123 @@ pub(crate) fn is_legal_calendar_name(name: &str) -> bool {
         && !name.chars().any(|c| c.is_control())
 }
 
+/// Why a host writer refused an event-shaped note before storing it.
+///
+/// The labels are the wire vocabulary `@myne/dialect` uses and the fixture
+/// (`tests/fixtures/calendar/event_write_cases.json`) pins, so a refusal reads the
+/// same from the agent, the MCP door and the editor's future planner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EventWriteRefusal {
+    TimezoneMissing,
+    TimezoneUnreadable,
+    CalendarMissing,
+    CalendarUnreadable,
+    StartMissing,
+    StartUnreadable,
+    EndUnreadable,
+    EndBeforeStart,
+    EndTimeWithoutStartTime,
+}
+
+impl EventWriteRefusal {
+    /// Stable kebab-case label, safe to log and to put on a wire.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TimezoneMissing => "timezone-missing",
+            Self::TimezoneUnreadable => "timezone-unreadable",
+            Self::CalendarMissing => "calendar-missing",
+            Self::CalendarUnreadable => "calendar-unreadable",
+            Self::StartMissing => "start-missing",
+            Self::StartUnreadable => "start-unreadable",
+            Self::EndUnreadable => "end-unreadable",
+            Self::EndBeforeStart => "end-before-start",
+            Self::EndTimeWithoutStartTime => "end-time-without-start-time",
+        }
+    }
+}
+
+/// The value-strict `kind: event` check the index reader already applies, on the
+/// plaintext a host writer is about to store.
+fn is_event_body(plaintext: &str) -> bool {
+    use crate::plugins::notes::title_extract::extract_title_slices;
+    let Some(fm) = extract_title_slices(plaintext.as_bytes()).frontmatter_bytes else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(fm);
+    for line in text.lines() {
+        let Some(after_key) = line.trim_start().strip_prefix("kind") else {
+            continue;
+        };
+        let Some(value) = after_key.trim_start().strip_prefix(':') else {
+            continue;
+        };
+        // The first `kind:` line wins, and a quoted value is a different value,
+        // exactly as `dialect readKindFromFmBody` and `drawing_text::is_drawing`
+        // read it. The trailing comment rule is the same one too.
+        let value = value
+            .find(" #")
+            .map(|at| &value[..at])
+            .or_else(|| value.find("\t#").map(|at| &value[..at]))
+            .unwrap_or(value);
+        return value.trim() == EVENT_KIND;
+    }
+    false
+}
+
+/// Refuse a note the host is about to CREATE or OVERWRITE when its `kind: event`
+/// claim cannot be read as an event (`§3.10.4`).
+///
+/// A note that is not an event is always `Ok`: this validator is the host half of
+/// the writer contract, not a general frontmatter linter. A timed event needs a
+/// resolvable `timezone`; an all-day event has no zone, so a missing one is fine and
+/// a stray one is ignored. Every event needs a legal `calendar`, and `start`/`end`
+/// must type and be ordered. The user's editor is deliberately NOT gated by this:
+/// a legacy note must stay editable, and repair is a later flow.
+pub fn validate_event_note(plaintext: &str) -> Result<(), EventWriteRefusal> {
+    use crate::plugins::notes::frontmatter_patch::read_string_field;
+
+    if !is_event_body(plaintext) {
+        return Ok(());
+    }
+    let Some(start_raw) = read_string_field(plaintext.as_bytes(), "start") else {
+        return Err(EventWriteRefusal::StartMissing);
+    };
+    let Some(start) = EventInstant::parse(&start_raw) else {
+        return Err(EventWriteRefusal::StartUnreadable);
+    };
+    let end = match read_string_field(plaintext.as_bytes(), "end") {
+        None => None,
+        Some(raw) => match EventInstant::parse(&raw) {
+            None => return Err(EventWriteRefusal::EndUnreadable),
+            Some(end) => Some(end),
+        },
+    };
+    if let Some(end) = end {
+        if start.minutes.is_none() && end.minutes.is_some() {
+            return Err(EventWriteRefusal::EndTimeWithoutStartTime);
+        }
+        if end.scale() < start.scale() {
+            return Err(EventWriteRefusal::EndBeforeStart);
+        }
+    }
+    if start.minutes.is_some() {
+        let Some(timezone) = read_string_field(plaintext.as_bytes(), "timezone") else {
+            return Err(EventWriteRefusal::TimezoneMissing);
+        };
+        if TimeZone::get(&timezone).is_err() {
+            return Err(EventWriteRefusal::TimezoneUnreadable);
+        }
+    }
+    let Some(calendar) = read_string_field(plaintext.as_bytes(), "calendar") else {
+        return Err(EventWriteRefusal::CalendarMissing);
+    };
+    if !is_legal_calendar_name(&calendar) {
+        return Err(EventWriteRefusal::CalendarUnreadable);
+    }
+    Ok(())
+}
+
 /// How long one occurrence occupies, in minutes. A timed point with no `end` lasts
 /// a minute (long enough to overlap something at the same instant, short enough not
 /// to swallow the hour after it); an all-day point with no `end` occupies its whole
@@ -784,22 +995,91 @@ fn duration_minutes(start: EventInstant, end: Option<EventInstant>) -> i64 {
     }
 }
 
+/// The zone's spelling for the answer, with UTC as the fallback for a fixed zone.
+fn zone_name(zone: &TimeZone) -> String {
+    zone.iana_name().unwrap_or("UTC").to_string()
+}
+
+struct OccurrenceBounds {
+    start: EventInstant,
+    end: Option<EventInstant>,
+    start_utc: Option<i64>,
+    end_utc: Option<i64>,
+    compare_start: Option<i64>,
+    compare_end: Option<i64>,
+}
+
+/// The row's wall clock and absolute bounds, built from the occurrence's minute
+/// scale so a retimed occurrence moves both ends.
+fn occurrence_bounds(
+    event: &ParsedEvent,
+    occurs_at: i64,
+    all_day: bool,
+    event_zone: &TimeZone,
+    window_zone: &TimeZone,
+) -> OccurrenceBounds {
+    let duration = duration_minutes(event.start, event.end);
+    let start = instant_from_scale(occurs_at, !all_day);
+    let end = event
+        .end
+        .map(|_| instant_from_scale(occurs_at + duration, !all_day));
+    let (start_utc, end_utc, compare_start, compare_end) = if all_day {
+        let start = start.midnight_utc_millis(window_zone);
+        let end = match end {
+            Some(end) => end.midnight_utc_millis(window_zone),
+            None => start.map(|start| start + 1_440 * 60_000),
+        };
+        (None, None, start, end)
+    } else {
+        let start = start.utc_millis(event_zone);
+        let end = end.and_then(|end| end.utc_millis(event_zone));
+        let compared_end = match (event.end, end) {
+            (Some(_), Some(end)) => Some(end),
+            _ => start.map(|start| start + duration * 60_000),
+        };
+        (start, end, start, compared_end)
+    };
+    OccurrenceBounds {
+        start,
+        end,
+        start_utc,
+        end_utc,
+        compare_start,
+        compare_end,
+    }
+}
+
 /// The rows whose interval intersects the window.
 ///
-/// `window_start` / `window_end` are event instants in the same wall-clock scale.
-/// `window_end` is inclusive for an occurrence's START, and an event that began
-/// before the window and is still running inside it is returned: a partially
-/// visible event is visible.
+/// `window_start` / `window_end` are wall clocks in `window_zone`. A timed event is
+/// converted from its own zone (or `legacy_zone` when the note predates the field)
+/// to an absolute instant; an all-day event has no instant of its own, so its DATE
+/// is compared in the window zone and never written into the row. `window_end` is
+/// inclusive for an occurrence's START, and an event that began before the window
+/// and is still running inside it is returned: a partially visible event is visible.
 pub fn range(
     indices: &VaultIndicesState,
     window_start: EventInstant,
     window_end: EventInstant,
     bound: Bound,
+    window_zone: &TimeZone,
+    legacy_zone: &TimeZone,
 ) -> CalendarRange {
-    let mut answer = CalendarRange::default();
-    let window_minutes_start = window_start.scale();
-    let window_minutes_end = window_end.scale();
-    let last_day = window_end.days;
+    let mut answer = CalendarRange {
+        window_zone: zone_name(window_zone),
+        ..CalendarRange::default()
+    };
+    let window_start_utc = window_start
+        .wall_millis(window_zone, window_start.minutes.unwrap_or(0))
+        .unwrap_or(i64::MIN);
+    let window_end_utc = window_end
+        .wall_millis(window_zone, window_end.minutes.unwrap_or(0))
+        .unwrap_or(i64::MAX);
+    // A far-east zone can place its next civil day inside a window that closes
+    // today in the window zone, so the occurrence walk reaches one day further and
+    // lets the absolute comparison decide. All-day rows are compared in the window
+    // zone and fall out on their own.
+    let last_day = window_end.days.saturating_add(1);
 
     let snapshot = indices.snapshot();
     for (note_id, record) in snapshot.iter() {
@@ -825,7 +1105,8 @@ pub fn range(
             }
         };
 
-        let duration = duration_minutes(event.start, event.end);
+        let all_day = event.start.minutes.is_none();
+        let event_zone = event.zone.as_ref().unwrap_or(legacy_zone);
         let dates: Vec<i64> = match &event.rule {
             None => vec![event.start.days],
             Some(rule) => occurrences_from(event.start.days, rule, last_day),
@@ -846,31 +1127,30 @@ pub fn range(
                 Some((_, minutes)) => date * 1440 + i64::from(*minutes),
                 None => event.start.scale() + shift,
             };
-            let occurs_end = occurs_at + duration;
+            let bounds = occurrence_bounds(&event, occurs_at, all_day, event_zone, window_zone);
+            let (Some(compare_start), Some(compare_end)) =
+                (bounds.compare_start, bounds.compare_end)
+            else {
+                continue;
+            };
             // Intersection, half-open at the end: an event that ends exactly when
             // the window opens is not in it.
-            if occurs_end <= window_minutes_start || occurs_at > window_minutes_end {
+            if compare_end <= window_start_utc || compare_start > window_end_utc {
                 continue;
             }
-            // Built from the minute scale rather than from the series' own fields,
-            // because a retimed occurrence moves BOTH ends: a 09:00-09:30 meeting
-            // overridden to 14:00 is 14:00-14:30, not 14:00-09:30. Deriving both
-            // from `occurs_at`/`occurs_end` is also what keeps a duration that
-            // crosses midnight on one day from being reported on two.
-            let start_instant = instant_from_scale(occurs_at, event.start.minutes.is_some());
-            let end_instant = event
-                .end
-                .map(|_| instant_from_scale(occurs_end, event.start.minutes.is_some()));
             answer.rows.push(CalendarRow {
                 note_id: note_id.clone(),
                 title: record.title.clone(),
                 folder: record.folder.clone(),
                 calendar: event.calendar.clone(),
-                start: start_instant.to_canonical(),
-                end: end_instant.map(EventInstant::to_canonical),
-                all_day: event.start.minutes.is_none(),
+                start: bounds.start.to_canonical(),
+                end: bounds.end.map(EventInstant::to_canonical),
+                timezone: event.timezone.clone(),
+                start_utc: bounds.start_utc,
+                end_utc: bounds.end_utc,
+                all_day,
                 occurrence_of: (event.rule.is_some()).then(|| note_id.clone()),
-                occurrence_date: (event.rule.is_some()).then(|| start_instant.to_canonical_date()),
+                occurrence_date: (event.rule.is_some()).then(|| bounds.start.to_canonical_date()),
                 conflicts: false,
                 repeat: event.repeat_raw.clone(),
                 remind: event.remind.clone(),
@@ -893,12 +1173,12 @@ pub fn range(
         // Truncate BEFORE the conflict pass. It is quadratic on purpose (a second
         // implementation of "overlap" would save nothing a person can measure), so it
         // runs only on the rows somebody will actually see. The export path used to
-        // hand it a 110-year window of expanded series, which was tens of thousands
-        // of rows and about a billion comparisons on the command's thread; it reads
+        // hand it a 110-year window of expanded series, which was tens of thousands of
+        // rows and about a billion comparisons on the command's thread; it reads
         // [`series`] now, which expands nothing and marks no overlaps.
         answer.rows.truncate(max);
     }
-    mark_conflicts(&mut answer.rows);
+    mark_conflicts(&mut answer.rows, window_zone);
     sort_unreadable(&mut answer.unreadable);
 
     answer
@@ -920,10 +1200,19 @@ pub fn series(
     indices: &VaultIndicesState,
     window_start: EventInstant,
     window_end: EventInstant,
+    window_zone: &TimeZone,
+    legacy_zone: &TimeZone,
 ) -> CalendarRange {
-    let mut answer = CalendarRange::default();
-    let window_minutes_start = window_start.scale();
-    let window_minutes_end = window_end.scale();
+    let mut answer = CalendarRange {
+        window_zone: zone_name(window_zone),
+        ..CalendarRange::default()
+    };
+    let window_start_utc = window_start
+        .wall_millis(window_zone, window_start.minutes.unwrap_or(0))
+        .unwrap_or(i64::MIN);
+    let window_end_utc = window_end
+        .wall_millis(window_zone, window_end.minutes.unwrap_or(0))
+        .unwrap_or(i64::MAX);
 
     let snapshot = indices.snapshot();
     for (note_id, record) in snapshot.iter() {
@@ -945,30 +1234,38 @@ pub fn series(
             }
         };
 
-        let duration = duration_minutes(event.start, event.end);
-        let occurs_at = event.start.scale();
-        let occurs_end = occurs_at + duration;
+        let all_day = event.start.minutes.is_none();
+        let event_zone = event.zone.as_ref().unwrap_or(legacy_zone);
+        let bounds = occurrence_bounds(
+            &event,
+            event.start.scale(),
+            all_day,
+            event_zone,
+            window_zone,
+        );
         let reaches_window = if event.rule.is_some() {
-            event.start.days <= window_end.days
+            event.start.days <= window_end.days.saturating_add(1)
         } else {
-            occurs_end > window_minutes_start && occurs_at <= window_minutes_end
+            match (bounds.compare_start, bounds.compare_end) {
+                (Some(start), Some(end)) => end > window_start_utc && start <= window_end_utc,
+                _ => false,
+            }
         };
         if !reaches_window {
             continue;
         }
 
-        let start_instant = instant_from_scale(occurs_at, event.start.minutes.is_some());
-        let end_instant = event
-            .end
-            .map(|_| instant_from_scale(occurs_end, event.start.minutes.is_some()));
         answer.rows.push(CalendarRow {
             note_id: note_id.clone(),
             title: record.title.clone(),
             folder: record.folder.clone(),
             calendar: event.calendar.clone(),
-            start: start_instant.to_canonical(),
-            end: end_instant.map(EventInstant::to_canonical),
-            all_day: event.start.minutes.is_none(),
+            start: bounds.start.to_canonical(),
+            end: bounds.end.map(EventInstant::to_canonical),
+            timezone: event.timezone.clone(),
+            start_utc: bounds.start_utc,
+            end_utc: bounds.end_utc,
+            all_day,
             // Never projected: this row IS the note, which is the whole point.
             occurrence_of: None,
             occurrence_date: None,
@@ -993,15 +1290,19 @@ pub fn series(
     answer
 }
 
-/// Stable, so the pane, the tool and the file agree on order: by start, then
-/// title, then note id. Without it a BTreeMap iteration order decides what "the
-/// first row" means, which is a difference nobody can see and everybody debugs.
+/// Stable, so the pane, the tool and the file agree on order: by absolute start
+/// when both rows have one, then wall clock, then title, then note id. The first
+/// key is what makes a Berlin 09:00 and a New York 09:00 sort by when they actually
+/// happen; the wall clock stays the tie-breaker for all-day rows and equal instants.
 fn sort_rows(rows: &mut [CalendarRow]) {
     rows.sort_by(|a, b| {
-        a.start
-            .cmp(&b.start)
-            .then_with(|| a.title.cmp(&b.title))
-            .then_with(|| a.note_id.cmp(&b.note_id))
+        match (a.start_utc, b.start_utc) {
+            (Some(a), Some(b)) => a.cmp(&b),
+            _ => std::cmp::Ordering::Equal,
+        }
+        .then_with(|| a.start.cmp(&b.start))
+        .then_with(|| a.title.cmp(&b.title))
+        .then_with(|| a.note_id.cmp(&b.note_id))
     });
 }
 
@@ -1024,19 +1325,31 @@ impl EventInstant {
 /// person can look at), and an interval tree would be a second implementation of
 /// "overlap" for a saving nobody can measure. [`series`] does not call it: a file
 /// carries no conflict field, so the export pays for none of this.
-fn mark_conflicts(rows: &mut [CalendarRow]) {
+fn mark_conflicts(rows: &mut [CalendarRow], window_zone: &TimeZone) {
     let spans: Vec<(i64, i64)> = rows
         .iter()
         .map(|row| {
-            let start = EventInstant::parse(&row.start)
-                .map(EventInstant::scale)
-                .unwrap_or(0);
-            let end = row
-                .end
-                .as_deref()
-                .and_then(EventInstant::parse)
-                .map(EventInstant::scale)
-                .unwrap_or(start + 1);
+            // A timed row already carries its absolute interval. An all-day row
+            // does not, so its date is read in the WINDOW zone for this comparison
+            // and never stored on the row.
+            let start = row.start_utc.or_else(|| {
+                let instant = EventInstant::parse(&row.start)?;
+                if row.all_day {
+                    instant.midnight_utc_millis(window_zone)
+                } else {
+                    instant.utc_millis(window_zone)
+                }
+            });
+            let start = start.unwrap_or(0);
+            let end = row.end_utc.or_else(|| {
+                let instant = EventInstant::parse(row.end.as_deref()?)?;
+                if row.all_day {
+                    instant.midnight_utc_millis(window_zone)
+                } else {
+                    instant.utc_millis(window_zone)
+                }
+            });
+            let end = end.unwrap_or(start + if row.all_day { 1_440 * 60_000 } else { 60_000 });
             (start, end)
         })
         .collect();
@@ -1063,6 +1376,10 @@ mod tests {
 
     fn instant(text: &str) -> EventInstant {
         EventInstant::parse(text).expect("fixture instant")
+    }
+
+    fn zone(name: &str) -> TimeZone {
+        TimeZone::get(name).expect("fixture zone")
     }
 
     #[test]
@@ -1254,6 +1571,8 @@ mod tests {
             instant("2026-11-04"),
             instant("2026-11-10 23:59"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         let uids: Vec<Option<String>> = answer.rows.iter().map(|r| r.uid.clone()).collect();
         assert_eq!(
@@ -1277,6 +1596,8 @@ mod tests {
             instant("2026-11-04"),
             instant("2026-11-10 23:59"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         assert_eq!(render(&answer), vec!["event in@2026-11-05 10:00"]);
     }
@@ -1296,6 +1617,8 @@ mod tests {
             instant("2026-11-04"),
             instant("2026-11-05 23:59"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         assert_eq!(render(&answer), vec!["event trip@2026-11-01"]);
         assert!(answer.rows[0].all_day);
@@ -1324,6 +1647,8 @@ mod tests {
             instant("2026-11-05"),
             instant("2026-11-05 23:59"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         let with_lead = answer
             .rows
@@ -1359,6 +1684,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         let starts: Vec<&str> = answer.rows.iter().map(|r| r.start.as_str()).collect();
         assert_eq!(
@@ -1389,6 +1716,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         let starts: Vec<&str> = answer.rows.iter().map(|r| r.start.as_str()).collect();
         let ends: Vec<&str> = answer
@@ -1435,6 +1764,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         assert!(!answer.rows.is_empty());
         for row in &answer.rows {
@@ -1458,6 +1789,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         let starts: Vec<&str> = answer.rows.iter().map(|r| r.start.as_str()).collect();
         assert_eq!(
@@ -1491,6 +1824,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         let starts: Vec<&str> = answer.rows.iter().map(|r| r.start.as_str()).collect();
         assert_eq!(
@@ -1550,6 +1885,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         assert_eq!(
             answer.rows.len(),
@@ -1585,6 +1922,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         assert!(
             answer.rows.is_empty(),
@@ -1622,6 +1961,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         let starts: Vec<&str> = answer.rows.iter().map(|r| r.start.as_str()).collect();
         assert_eq!(
@@ -1648,6 +1989,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         let starts: Vec<&str> = answer.rows.iter().map(|r| r.start.as_str()).collect();
         assert_eq!(
@@ -1692,6 +2035,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         assert_eq!(answer.rows.len(), 1);
         assert!(answer.rows[0].repeat_unrecognized);
@@ -1721,6 +2066,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         assert!(answer.rows.is_empty());
         let reasons: Vec<(String, UnreadableReason)> = answer
@@ -1760,6 +2107,8 @@ mod tests {
             instant("2026-11-05"),
             instant("2026-11-05 23:59"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         let flags: Vec<bool> = answer.rows.iter().map(|r| r.conflicts).collect();
         assert_eq!(flags, vec![true, true, false]);
@@ -1789,8 +2138,370 @@ mod tests {
             instant("2026-11-05"),
             instant("2026-11-05 23:59"),
             Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         assert!(answer.rows.iter().all(|r| !r.conflicts));
+    }
+
+    #[test]
+    fn one_wall_clock_resolves_through_each_zone_it_names() {
+        // The same 09:00 on the same date is five different instants. The expected
+        // epoch millis are hard-coded (computed once from the IANA rules) so this is
+        // a pin rather than a second implementation of jiff.
+        let state = state_with(&[
+            (
+                "utc",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-05 09:00"),
+                    ("timezone", "UTC"),
+                    ("calendar", "Work"),
+                ],
+            ),
+            (
+                "berlin",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-05 09:00"),
+                    ("timezone", "Europe/Berlin"),
+                    ("calendar", "Work"),
+                ],
+            ),
+            (
+                "new-york",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-05 09:00"),
+                    ("timezone", "America/New_York"),
+                    ("calendar", "Work"),
+                ],
+            ),
+            (
+                "kathmandu",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-05 09:00"),
+                    ("timezone", "Asia/Kathmandu"),
+                    ("calendar", "Work"),
+                ],
+            ),
+            (
+                "lord-howe",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-05 09:00"),
+                    ("timezone", "Australia/Lord_Howe"),
+                    ("calendar", "Work"),
+                ],
+            ),
+        ]);
+        let answer = range(
+            &state,
+            instant("2026-11-01"),
+            instant("2026-11-30 23:59"),
+            Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
+        );
+        let starts: Vec<(&str, Option<i64>)> = answer
+            .rows
+            .iter()
+            .map(|row| (row.note_id.as_str(), row.start_utc))
+            .collect();
+        assert_eq!(
+            starts,
+            vec![
+                ("lord-howe", Some(1_793_829_600_000)),
+                ("kathmandu", Some(1_793_848_500_000)),
+                ("berlin", Some(1_793_865_600_000)),
+                ("utc", Some(1_793_869_200_000)),
+                ("new-york", Some(1_793_887_200_000)),
+            ]
+        );
+        for row in &answer.rows {
+            assert_eq!(row.start, "2026-11-05 09:00", "the wall clock is unchanged");
+            assert!(row.timezone.is_some(), "a timed row names its zone");
+        }
+    }
+
+    #[test]
+    fn a_weekly_berlin_series_keeps_0900_wall_clock_across_spring_forward() {
+        let state = state_with(&[(
+            "spring",
+            &[
+                ("kind", "event"),
+                ("start", "2026-03-22 09:00"),
+                ("end", "2026-03-22 10:00"),
+                ("timezone", "Europe/Berlin"),
+                ("calendar", "Work"),
+                ("repeat", "every week"),
+            ],
+        )]);
+        let answer = range(
+            &state,
+            instant("2026-03-20"),
+            instant("2026-04-05 23:59"),
+            Bound::unbounded(),
+            &zone("Europe/Berlin"),
+            &zone("Europe/Berlin"),
+        );
+        let starts: Vec<(&str, Option<i64>)> = answer
+            .rows
+            .iter()
+            .map(|row| (row.start.as_str(), row.start_utc))
+            .collect();
+        assert_eq!(
+            starts,
+            vec![
+                ("2026-03-22 09:00", Some(1_774_166_400_000)),
+                ("2026-03-29 09:00", Some(1_774_767_600_000)),
+                ("2026-04-05 09:00", Some(1_775_372_400_000)),
+            ],
+            "09:00 stays 09:00 and the UTC instant moves by one hour"
+        );
+    }
+
+    #[test]
+    fn a_weekly_berlin_series_keeps_0900_wall_clock_across_fall_back() {
+        let state = state_with(&[(
+            "fall",
+            &[
+                ("kind", "event"),
+                ("start", "2026-10-18 09:00"),
+                ("timezone", "Europe/Berlin"),
+                ("calendar", "Work"),
+                ("repeat", "every week"),
+            ],
+        )]);
+        let answer = range(
+            &state,
+            instant("2026-10-17"),
+            instant("2026-11-01 23:59"),
+            Bound::unbounded(),
+            &zone("Europe/Berlin"),
+            &zone("Europe/Berlin"),
+        );
+        let starts: Vec<(&str, Option<i64>)> = answer
+            .rows
+            .iter()
+            .map(|row| (row.start.as_str(), row.start_utc))
+            .collect();
+        assert_eq!(
+            starts,
+            vec![
+                ("2026-10-18 09:00", Some(1_792_306_800_000)),
+                ("2026-10-25 09:00", Some(1_792_915_200_000)),
+                ("2026-11-01 09:00", Some(1_793_520_000_000)),
+            ],
+            "09:00 stays 09:00 and the UTC instant moves by one hour"
+        );
+    }
+
+    #[test]
+    fn the_compatible_strategy_moves_a_gap_forward_and_takes_the_first_fold() {
+        // 2026-03-29 02:30 does not exist in Berlin: Compatible lands after the gap
+        // at 03:30 CEST (01:30 UTC). 2026-10-25 02:30 happens twice: the first
+        // repetition is CEST (00:30 UTC). One policy, stated here once.
+        assert_eq!(
+            instant("2026-03-29 02:30").utc_millis(&zone("Europe/Berlin")),
+            Some(1_774_747_800_000)
+        );
+        assert_eq!(
+            instant("2026-10-25 02:30").utc_millis(&zone("Europe/Berlin")),
+            Some(1_792_888_200_000)
+        );
+    }
+
+    #[test]
+    fn a_date_only_window_end_includes_that_days_0900_event() {
+        // The command opens a date-only `to` to 23:59 before it calls this reader,
+        // which is the half that makes the last day visible.
+        let state = state_with(&[(
+            "last",
+            &[
+                ("kind", "event"),
+                ("start", "2026-11-30 09:00"),
+                ("timezone", "Europe/Berlin"),
+                ("calendar", "Work"),
+            ],
+        )]);
+        let answer = range(
+            &state,
+            instant("2026-11-01"),
+            instant("2026-11-30").at_end_of_day(),
+            Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
+        );
+        assert_eq!(render(&answer), vec!["event last@2026-11-30 09:00"]);
+        assert_eq!(answer.window_zone, "UTC");
+    }
+
+    #[test]
+    fn a_legacy_unzoned_row_resolves_through_the_legacy_zone_and_stays_unzoned() {
+        let state = state_with(&[(
+            "legacy",
+            &[
+                ("kind", "event"),
+                ("start", "2026-11-05 09:00"),
+                ("calendar", "Work"),
+            ],
+        )]);
+        let answer = range(
+            &state,
+            instant("2026-11-01"),
+            instant("2026-11-30 23:59"),
+            Bound::unbounded(),
+            &TimeZone::UTC,
+            &zone("Europe/Berlin"),
+        );
+        assert_eq!(answer.rows.len(), 1);
+        let row = &answer.rows[0];
+        assert_eq!(row.timezone, None, "absence stays the legacy shape");
+        assert_eq!(
+            row.start_utc,
+            Some(1_793_865_600_000),
+            "the legacy zone, not UTC, decides the instant"
+        );
+    }
+
+    #[test]
+    fn a_timed_event_with_an_unreadable_zone_is_surfaced_not_guessed() {
+        let state = state_with(&[(
+            "bad-zone",
+            &[
+                ("kind", "event"),
+                ("start", "2026-11-05 09:00"),
+                ("timezone", "Mars/Olympus"),
+                ("calendar", "Work"),
+            ],
+        )]);
+        let answer = range(
+            &state,
+            instant("2026-11-01"),
+            instant("2026-11-30 23:59"),
+            Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
+        );
+        assert!(answer.rows.is_empty());
+        assert_eq!(
+            answer.unreadable,
+            vec![UnreadableEvent {
+                note_id: "bad-zone".to_string(),
+                title: Some("event bad-zone".to_string()),
+                reason: UnreadableReason::TimezoneUnreadable,
+            }]
+        );
+    }
+
+    #[test]
+    fn conflicts_compare_absolute_intervals_not_wall_clocks() {
+        let state = state_with(&[
+            (
+                "berlin-nine",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-05 09:00"),
+                    ("end", "2026-11-05 10:00"),
+                    ("timezone", "Europe/Berlin"),
+                    ("calendar", "Work"),
+                ],
+            ),
+            (
+                "new-york-nine",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-05 09:00"),
+                    ("end", "2026-11-05 10:00"),
+                    ("timezone", "America/New_York"),
+                    ("calendar", "Work"),
+                ],
+            ),
+            (
+                "berlin-four",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-05 16:00"),
+                    ("end", "2026-11-05 17:00"),
+                    ("timezone", "Europe/Berlin"),
+                    ("calendar", "Work"),
+                ],
+            ),
+            (
+                "new-york-ten",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-05 10:00"),
+                    ("end", "2026-11-05 11:00"),
+                    ("timezone", "America/New_York"),
+                    ("calendar", "Work"),
+                ],
+            ),
+        ]);
+        let answer = range(
+            &state,
+            instant("2026-11-05"),
+            instant("2026-11-05 23:59"),
+            Bound::unbounded(),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
+        );
+        let conflict = |note_id: &str| {
+            answer
+                .rows
+                .iter()
+                .find(|row| row.note_id == note_id)
+                .unwrap_or_else(|| panic!("{note_id} is on the answer"))
+                .conflicts
+        };
+        assert!(!conflict("berlin-nine"));
+        assert!(
+            !conflict("new-york-nine"),
+            "the same wall clock in two zones is two different instants"
+        );
+        assert!(conflict("berlin-four"));
+        assert!(
+            conflict("new-york-ten"),
+            "16:00 Berlin and 10:00 New York are the same hour"
+        );
+    }
+
+    #[test]
+    fn the_shared_write_fixture_answers_every_case() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            name: String,
+            body: String,
+            ok: bool,
+            refusal: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Fixture {
+            cases: Vec<Case>,
+        }
+
+        let raw = include_str!("../../../tests/fixtures/calendar/event_write_cases.json");
+        let fixture: Fixture = serde_json::from_str(raw).expect("fixture parses");
+        assert!(
+            fixture.cases.len() >= 10,
+            "the shared write fixture must stay populated"
+        );
+        for case in &fixture.cases {
+            let got = validate_event_note(&case.body);
+            if case.ok {
+                assert!(got.is_ok(), "{} should be accepted, got {got:?}", case.name);
+                assert!(case.refusal.is_none(), "{} names no refusal", case.name);
+            } else {
+                let reason = match got {
+                    Ok(()) => panic!("{} should be refused", case.name),
+                    Err(reason) => reason,
+                };
+                let expected = case.refusal.as_deref().unwrap_or_default();
+                assert_eq!(reason.label(), expected, "{}", case.name);
+            }
+        }
     }
 
     /// The shared verdict fixture: the SAME cases `@myne/dialect` runs through
@@ -1903,6 +2614,8 @@ mod tests {
             instant("2026-11-01"),
             instant("2026-11-30"),
             Bound { max_rows: Some(3) },
+            &TimeZone::UTC,
+            &TimeZone::UTC,
         );
         assert_eq!(
             answer
@@ -1942,7 +2655,13 @@ mod tests {
                 ("uid", "standup@example.com"),
             ],
         )]);
-        let answer = series(&state, instant("1990-01-01"), instant("2100-12-31"));
+        let answer = series(
+            &state,
+            instant("1990-01-01"),
+            instant("2100-12-31"),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
+        );
         assert_eq!(
             answer.rows.len(),
             1,
@@ -1970,7 +2689,13 @@ mod tests {
                 ("repeat", "every 2 weeks"),
             ],
         )]);
-        let answer = series(&state, instant("2026-11-01"), instant("2026-11-30"));
+        let answer = series(
+            &state,
+            instant("2026-11-01"),
+            instant("2026-11-30"),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
+        );
         assert_eq!(answer.rows.len(), 1);
         assert_eq!(answer.rows[0].start, "1974-01-07 09:15");
     }
@@ -1985,7 +2710,13 @@ mod tests {
             ),
             ("after", &[("kind", "event"), ("start", "2026-11-20 10:00")]),
         ]);
-        let answer = series(&state, instant("2026-11-04"), instant("2026-11-10 23:59"));
+        let answer = series(
+            &state,
+            instant("2026-11-04"),
+            instant("2026-11-10 23:59"),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
+        );
         let titles: Vec<&str> = answer
             .rows
             .iter()
@@ -2017,7 +2748,13 @@ mod tests {
                 ],
             ),
         ]);
-        let answer = series(&state, instant("1990-01-01"), instant("2100-12-31"));
+        let answer = series(
+            &state,
+            instant("1990-01-01"),
+            instant("2100-12-31"),
+            &TimeZone::UTC,
+            &TimeZone::UTC,
+        );
         let standup = answer
             .rows
             .iter()
