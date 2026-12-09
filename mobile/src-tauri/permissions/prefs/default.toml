@@ -19,6 +19,7 @@ permissions = [
   "allow-prefs-read",
   "allow-set-reminders-enabled",
   "allow-set-reminder-horizon-days",
+  "allow-set-reminder-show-text",
   "allow-set-transcription-enabled",
   "allow-set-screen-capture-protection",
   "allow-set-ai-enabled",
@@ -566,6 +567,11 @@ commands.allow = ["set_reminders_enabled"]
 identifier = "allow-set-reminder-horizon-days"
 description = "Allow invoking prefs:set_reminder_horizon_days (Slot::Unlocked-gated setter for how many days ahead this device registers reminders with the OS, MYND-618/619; None falls back to the client's built-in horizon). Optional and omitted when unset, so an untouched vault stays byte-identical. DEVICE-LOCAL for the same reason as reminders_enabled. The horizon is a PRIVACY bound before a resource one — pending reminder times leave the AEAD envelope and sit in OS-owned plaintext (threat-model.md §7), so a shorter horizon exposes less. Stored verbatim with no clamp; clamping here would silently disagree with what the settings UI showed."
 commands.allow = ["set_reminder_horizon_days"]
+
+[[permission]]
+identifier = "allow-set-reminder-show-text"
+description = "Allow invoking prefs:set_reminder_show_text (Slot::Unlocked-gated setter for whether reminder notifications carry the task or event name, MYND-618/619). A plain bool defaulting true, omitted from the canonical encoding at its default so an untouched vault stays byte-identical. Classified DEVICE-LOCAL: the text leaves the AEAD envelope for OS-owned plaintext (threat-model.md section 7), so the phone that shows the notification owns the switch. Non-load-bearing: a tampered value can at worst add or remove the text. Main-window-only, same invariant as every other prefs setter."
+commands.allow = ["set_reminder_show_text"]
 
 [[permission]]
 identifier = "allow-set-transcription-enabled"

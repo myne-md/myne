@@ -27,7 +27,7 @@
 // (a much larger and longer-lived exposure), and the Android equivalent behaves
 // differently, which would split one model into two. There is no repeat concept
 // anywhere in this file, in the notifier, or in either native adapter — the
-// payload that crosses the seam is `{ id, at }` and has nowhere to put one.
+// payload that crosses the seam is `{ id, at, label }` and has nowhere to put one.
 
 import {
   eventReminderId,
@@ -98,7 +98,12 @@ export function boundedReminders(
 /** Whether these sources would register anything at all — the question the
  *  permission prompt must answer before it may interrupt anybody. */
 export function hasPendingReminders(
-  sources: { tasks: readonly VaultTask[]; events?: readonly EventReminderSource[]; dayAnchor?: string },
+  sources: {
+    tasks: readonly VaultTask[];
+    events?: readonly EventReminderSource[];
+    dayAnchor?: string;
+    showText: boolean;
+  },
   clock: ReminderClock,
   horizonDays: number = REMINDER_HORIZON_DAYS,
 ): boolean {
@@ -117,6 +122,8 @@ export type BoundedReminderPassOptions = {
   events?: readonly EventReminderSource[];
   /** The wall-clock hour an all-day event's lead counts back from. */
   dayAnchor?: string;
+  /** The device-local `reminder_show_text` pref; `false` empties every label. */
+  showText: boolean;
   notifier: ReminderNotifier;
   clock: ReminderClock;
   horizonDays?: number;
@@ -145,6 +152,7 @@ export async function runBoundedReminderPass(
     tasks,
     events = [],
     dayAnchor,
+    showText,
     notifier,
     clock,
     horizonDays = REMINDER_HORIZON_DAYS,
@@ -156,7 +164,7 @@ export async function runBoundedReminderPass(
   // the events) would let the events exceed the platform ceiling, which is the one
   // thing the bound exists to prevent: the strictest platform drops what it cannot
   // hold, silently.
-  const sources = { tasks, events, dayAnchor };
+  const sources = { tasks, events, dayAnchor, showText };
   const kept = new Set(
     boundedReminders(targetRemindersFor(sources, clock(), horizonDays), max).map((r) => r.id),
   );
@@ -165,6 +173,7 @@ export async function runBoundedReminderPass(
       tasks: tasks.filter((task) => kept.has(reminderId(task))),
       events: events.filter((event) => kept.has(eventReminderId(event))),
       dayAnchor,
+      showText,
     },
     notifier,
     clock,

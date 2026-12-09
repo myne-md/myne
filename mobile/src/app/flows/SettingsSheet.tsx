@@ -87,6 +87,7 @@ import {
   setCustomTheme,
   type PrefsView,
   setReminderHorizonDays,
+  setReminderShowText,
   setRemindersEnabled,
   setDateFormat,
   setTimeFormat,
@@ -3165,11 +3166,15 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
             <ReminderSwitchBlock
               enabled={eff.reminders_enabled}
               horizonDays={eff.reminder_horizon_days}
+              showText={eff.reminder_show_text}
               onEnabledChange={(next) =>
                 writeDraftPref("reminders_enabled", next, () => setRemindersEnabled(next))
               }
               onHorizonChange={(next) =>
                 writeDraftPref("reminder_horizon_days", next, () => setReminderHorizonDays(next))
+              }
+              onShowTextChange={(next) =>
+                writeDraftPref("reminder_show_text", next, () => setReminderShowText(next))
               }
             />
             {/* Gated on the same predicate as the horizon line (myne#508).

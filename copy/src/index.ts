@@ -704,3 +704,13 @@ export const CONNECTED_EXTENSIONS_EMPTY = "No connected extensions.";
 
 /** The per-row Revoke action label. */
 export const CONNECTED_EXTENSIONS_REVOKE_LABEL = "Revoke";
+
+/* ---- Reminder notification text (MYND-618) --------------------------------
+ * On by default, so a reminder puts the task or event name into the platform's
+ * notification, outside the encrypted vault. Load-bearing privacy copy: both
+ * clients render it verbatim, E2E pins it, and it is never translated. */
+
+/** Disclosure under the text switch; the switch removes the text, not the
+ *  reminder. */
+export const REMINDER_SHOW_TEXT_SENTENCE =
+  "The task or event name is shown in the notification, where anyone who can see its screen can read it. Turning this off keeps reminders but drops the text.";

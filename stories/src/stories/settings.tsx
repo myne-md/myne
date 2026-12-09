@@ -1422,12 +1422,17 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     surface: "ReminderSettings",
     state: "default",
     description:
-      "The reminder settings: a two-row block. This row is the per-device switch and its honesty sentence; the horizon row beside it states how far ahead reminders are registered and where that horizon currently reaches.",
-    tags: ["settings", "reminders", "notifications", "switch", "horizon", "device-local"],
+      "The reminder settings: the per-device switch and its honesty sentence, and once that is on, the notification-text switch that leaves the reminders in place and drops the task or event name. The horizon row renders beside this block in Settings and states how far ahead reminders are registered.",
+    tags: ["settings", "reminders", "notifications", "switch", "text", "horizon", "device-local"],
     fixture: PREFS_FIXTURE,
     render: () => (
       <Frame>
-        <ReminderSettings enabled onEnabledChange={action("onEnabledChange")} />
+        <ReminderSettings
+          enabled
+          showText
+          onEnabledChange={action("onEnabledChange")}
+          onShowTextChange={action("onShowTextChange")}
+        />
       </Frame>
     ),
   },

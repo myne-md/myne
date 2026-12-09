@@ -15,6 +15,8 @@ import {
   parseLocalInstant,
   resolveHorizonDays,
   runReminderPass,
+  clampReminderLabel,
+  REMINDER_LABEL_MAX_CHARS,
   targetEventReminders,
   targetReminders,
   type PendingReminder,
@@ -50,20 +52,20 @@ function notifier(pending: PendingReminder[] = []) {
 
 describe("the target set", () => {
   it("includes an upcoming reminder", () => {
-    const set = targetReminders([task({ remind: "2026-07-30 09:00" })], NOW);
-    expect(set).toEqual([{ id: "myne.reminder.n1.0", at: "2026-07-30T09:00" }]);
+    const set = targetReminders([task({ remind: "2026-07-30 09:00" })], NOW, true);
+    expect(set).toEqual([{ id: "myne.reminder.n1.0", at: "2026-07-30T09:00", label: "x" }]);
   });
 
   it("drops completed tasks", () => {
     // The work is done; a reminder would be noise.
-    expect(targetReminders([task({ remind: "2026-07-30 09:00", completed: true })], NOW)).toEqual(
+    expect(targetReminders([task({ remind: "2026-07-30 09:00", completed: true })], NOW, true)).toEqual(
       [],
     );
   });
 
   it("drops a task with no reminder — a due date is not a request to be nudged", () => {
     // Treating `due` as a reminder would notify a user who never asked.
-    expect(targetReminders([task({ due: "2026-07-30" })], NOW)).toEqual([]);
+    expect(targetReminders([task({ due: "2026-07-30" })], NOW, true)).toEqual([]);
   });
 
   it("drops a task whose reminder arrived as a wire `null`, without throwing", () => {
@@ -75,22 +77,22 @@ describe("the target set", () => {
     // unhandled rejection, which is why the mixed case is asserted too: the
     // throw would take the valid registration down with it.
     const wireNull = task({ remind: null } as unknown as Partial<VaultTask>);
-    expect(targetReminders([wireNull], NOW)).toEqual([]);
+    expect(targetReminders([wireNull], NOW, true)).toEqual([]);
     expect(
-      targetReminders([wireNull, task({ noteId: "n2", remind: "2026-07-30 09:00" })], NOW),
-    ).toEqual([{ id: "myne.reminder.n2.0", at: "2026-07-30T09:00" }]);
+      targetReminders([wireNull, task({ noteId: "n2", remind: "2026-07-30 09:00" })], NOW, true),
+    ).toEqual([{ id: "myne.reminder.n2.0", at: "2026-07-30T09:00", label: "x" }]);
   });
 
   it("drops an instant already past", () => {
     // Firing late reads as the reminder being wrong, which is worse than
     // not firing at all.
-    expect(targetReminders([task({ remind: "2026-07-28 09:00" })], NOW)).toEqual([]);
+    expect(targetReminders([task({ remind: "2026-07-28 09:00" })], NOW, true)).toEqual([]);
   });
 
   it("drops an instant beyond the horizon — a privacy bound, not a resource one", () => {
     // Pending times sit in OS-owned plaintext, so the fewer registered the
     // better (threat-model.md §7).
-    const far = targetReminders([task({ remind: "2026-09-01 09:00" })], NOW);
+    const far = targetReminders([task({ remind: "2026-09-01 09:00" })], NOW, true);
     expect(far).toEqual([]);
   });
 
@@ -104,8 +106,8 @@ describe("the target set", () => {
     // two different claims about one bound, and at N=1 the gap was a whole day
     // of instants the user was told were not registered.
     expect(horizonEndDate(NOW, 7)).toBe("2026-08-03");
-    expect(targetReminders([task({ remind: "2026-08-03 23:00" })], NOW, 7)).toHaveLength(1);
-    expect(targetReminders([task({ remind: "2026-08-04 09:00" })], NOW, 7)).toEqual([]);
+    expect(targetReminders([task({ remind: "2026-08-03 23:00" })], NOW, true, 7)).toHaveLength(1);
+    expect(targetReminders([task({ remind: "2026-08-04 09:00" })], NOW, true, 7)).toEqual([]);
     expect(REMINDER_HORIZON_DAYS).toBe(7);
   });
 
@@ -118,15 +120,15 @@ describe("the target set", () => {
     // recorded property, not something the OS tier discovers.
     const lastMinute = new Date(2026, 6, 28, 23, 59);
     const tomorrow = [task({ remind: "2026-07-29 09:00" })];
-    expect(targetReminders(tomorrow, lastMinute, 1)).toEqual([]);
+    expect(targetReminders(tomorrow, lastMinute, true, 1)).toEqual([]);
 
     // One minute later it is a new day, and tomorrow's reminder is today's.
     const justAfter = new Date(2026, 6, 29, 0, 0);
-    expect(targetReminders(tomorrow, justAfter, 1)).toHaveLength(1);
+    expect(targetReminders(tomorrow, justAfter, true, 1)).toHaveLength(1);
 
     // The wider horizons have no such minute: 3 days from 23:59 still reaches
     // into the days after it.
-    expect(targetReminders(tomorrow, lastMinute, 3)).toHaveLength(1);
+    expect(targetReminders(tomorrow, lastMinute, true, 3)).toHaveLength(1);
   });
 
   it("registers a midnight reminder at horizon 1, which the two bounds used to drop between them", () => {
@@ -139,40 +141,40 @@ describe("the target set", () => {
 
     // The previous day: correctly out of range, and it is `to` that excludes it.
     const dayBefore = new Date(2026, 6, 28, 23, 59);
-    expect(targetReminders(midnight, dayBefore, 1)).toEqual([]);
+    expect(targetReminders(midnight, dayBefore, true, 1)).toEqual([]);
 
     // The first pass of the new day, where `from` is the instant itself. This is
     // the assertion that fails under `at <= from`.
     const atMidnight = new Date(2026, 6, 29, 0, 0);
-    expect(targetReminders(midnight, atMidnight, 1)).toHaveLength(1);
+    expect(targetReminders(midnight, atMidnight, true, 1)).toHaveLength(1);
 
     // One minute later it is past, and past instants are still skipped. Stated
     // so the fix cannot be read as admitting overdue reminders: it widens the
     // lower bound by exactly one minute, the one the instant is due in.
     const laterThatDay = new Date(2026, 6, 29, 0, 1);
-    expect(targetReminders(midnight, laterThatDay, 1)).toEqual([]);
+    expect(targetReminders(midnight, laterThatDay, true, 1)).toEqual([]);
   });
 
   it("skips an instant strictly in the past and admits one due this minute", () => {
     // The other half of moving the bound from `<=` to `<`, so the change cannot
     // be read as admitting overdue reminders. `from` is minute-resolution.
     const now = new Date(2026, 6, 29, 9, 0);
-    expect(targetReminders([task({ remind: "2026-07-29 09:00" })], now, 1)).toHaveLength(1);
-    expect(targetReminders([task({ remind: "2026-07-29 08:59" })], now, 1)).toEqual([]);
+    expect(targetReminders([task({ remind: "2026-07-29 09:00" })], now, true, 1)).toHaveLength(1);
+    expect(targetReminders([task({ remind: "2026-07-29 08:59" })], now, true, 1)).toEqual([]);
   });
 
   it("covers today and only today at the shortest horizon", () => {
     // The choice the issue was actually asking for, and the one where a rolling
     // 24-hour cutoff was most obviously wrong: "registered through today" has
     // to mean today.
-    expect(targetReminders([task({ remind: "2026-07-28 23:00" })], NOW, 1)).toHaveLength(1);
-    expect(targetReminders([task({ remind: "2026-07-29 09:00" })], NOW, 1)).toEqual([]);
+    expect(targetReminders([task({ remind: "2026-07-28 23:00" })], NOW, true, 1)).toHaveLength(1);
+    expect(targetReminders([task({ remind: "2026-07-29 09:00" })], NOW, true, 1)).toEqual([]);
   });
 
   it("defaults a date-only reminder to 09:00, not midnight", () => {
     // Midnight would fire while the user is asleep, and a notification nobody
     // sees is the same as no notification.
-    const set = targetReminders([task({ remind: "2026-07-30" })], NOW);
+    const set = targetReminders([task({ remind: "2026-07-30" })], NOW, true);
     expect(set[0]!.at).toBe("2026-07-30T09:00");
   });
 
@@ -192,28 +194,106 @@ describe("the target set", () => {
       task({ noteId: "z", remind: "2026-07-30 09:00" }),
       task({ noteId: "a", remind: "2026-07-30 09:00" }),
     ];
-    expect(targetReminders(tasks, NOW).map((r) => r.id)).toEqual(
-      targetReminders([...tasks].reverse(), NOW).map((r) => r.id),
+    expect(targetReminders(tasks, NOW, true).map((r) => r.id)).toEqual(
+      targetReminders([...tasks].reverse(), NOW, true).map((r) => r.id),
     );
+  });
+});
+
+describe("the label", () => {
+  it("is a line task's display text, not its raw markdown", () => {
+    const set = targetReminders(
+      [
+        task({
+          remind: "2026-07-30 09:00",
+          rawLine: "- [ ] call [[Mother|mum]] about the [form](https://example.com)",
+        }),
+      ],
+      NOW,
+      true,
+    );
+    expect(set[0]!.label).toBe("call mum about the form");
+  });
+
+  it("is a note task's title, which has no line to display", () => {
+    const set = targetReminders(
+      [task({ remind: "2026-07-30 09:00", lineIndex: null, noteTitle: "Weekly review", rawLine: "" })],
+      NOW,
+      true,
+    );
+    expect(set[0]!.label).toBe("Weekly review");
+  });
+
+  it("is an event's title, which the source always carries", () => {
+    const set = targetEventReminders(
+      [
+        {
+          noteId: "e1",
+          start: "2026-07-30 11:00",
+          allDay: false,
+          occurrenceDate: null,
+          remind: "30m",
+          title: "Dentist",
+        },
+      ],
+      NOW,
+      true,
+    );
+    expect(set[0]!.label).toBe("Dentist");
+  });
+
+  it("collapses whitespace and clamps to the bound", () => {
+    expect(clampReminderLabel("  a \n\t b   c  ")).toBe("a b c");
+    const long = "x".repeat(REMINDER_LABEL_MAX_CHARS + 30);
+    expect(clampReminderLabel(long)).toHaveLength(REMINDER_LABEL_MAX_CHARS);
+    // No ellipsis rides along: the bound is a cut, not a new character.
+    expect(clampReminderLabel(long).endsWith("…")).toBe(false);
+  });
+
+  it("is empty when showText is off, and the reminder still registers", () => {
+    const set = targetReminders(
+      [task({ remind: "2026-07-30 09:00", rawLine: "- [ ] call mother" })],
+      NOW,
+      false,
+    );
+    expect(set).toEqual([{ id: "myne.reminder.n1.0", at: "2026-07-30T09:00", label: "" }]);
+    const events = targetEventReminders(
+      [
+        {
+          noteId: "e1",
+          start: "2026-07-30 11:00",
+          allDay: false,
+          occurrenceDate: null,
+          remind: "30m",
+          title: "Dentist",
+        },
+      ],
+      NOW,
+      false,
+    );
+    expect(events).toEqual([
+      { id: "myne.reminder.event.e1.2026-07-30", at: "2026-07-30T10:30", label: "" },
+    ]);
   });
 });
 
 describe("the diff", () => {
   const at = "2026-07-30T09:00";
+  const now = (label: string): PendingReminder => ({ id: "a", at, label });
 
   it("schedules what is missing", () => {
-    expect(diffReminders([], [{ id: "a", at }])).toEqual({
-      schedule: [{ id: "a", at }],
+    expect(diffReminders([], [now("Buy milk")])).toEqual({
+      schedule: [now("Buy milk")],
       cancel: [],
     });
   });
 
   it("cancels what is no longer wanted", () => {
-    expect(diffReminders([{ id: "a", at }], [])).toEqual({ schedule: [], cancel: ["a"] });
+    expect(diffReminders([now("Buy milk")], [])).toEqual({ schedule: [], cancel: ["a"] });
   });
 
   it("does nothing for an unchanged reminder", () => {
-    expect(diffReminders([{ id: "a", at }], [{ id: "a", at }])).toEqual({
+    expect(diffReminders([now("Buy milk")], [now("Buy milk")])).toEqual({
       schedule: [],
       cancel: [],
     });
@@ -222,9 +302,46 @@ describe("the diff", () => {
   it("a MOVED reminder appears in both halves", () => {
     // No OS surface here offers an atomic move; pretending otherwise would
     // leave the old time registered and fire twice.
-    const moved = diffReminders([{ id: "a", at }], [{ id: "a", at: "2026-07-31T09:00" }]);
+    const moved = diffReminders([now("Buy milk")], [{ id: "a", at: "2026-07-31T09:00", label: "Buy milk" }]);
     expect(moved.cancel).toEqual(["a"]);
-    expect(moved.schedule).toEqual([{ id: "a", at: "2026-07-31T09:00" }]);
+    expect(moved.schedule).toEqual([{ id: "a", at: "2026-07-31T09:00", label: "Buy milk" }]);
+  });
+
+  it("re-registers a RENAMED reminder at the same instant", () => {
+    // The OS keeps showing the old name unless the registration is replaced.
+    const renamed = diffReminders([now("Buy milk")], [now("Buy oat milk")]);
+    expect(renamed.cancel).toEqual(["a"]);
+    expect(renamed.schedule).toEqual([now("Buy oat milk")]);
+  });
+
+  // The desktop host cannot read its own trigger back: `UNUserNotificationCenter`
+  // holds the instant as calendar components, so `macos.rs` reports `at: ""`
+  // rather than a value it did not verify. Field-for-field, that reads as
+  // changed on every pass, so the whole registration set is cancelled and
+  // re-added forever. An empty echo means "not echoed", never "moved".
+  it("tolerates a held reminder that did not echo its instant", () => {
+    expect(diffReminders([{ id: "a", at: "", label: "Buy milk" }], [now("Buy milk")])).toEqual({
+      schedule: [],
+      cancel: [],
+    });
+  });
+
+  it("still moves a reminder whose echoed instant disagrees", () => {
+    // Mobile echoes the instant, and there a different value is a real move.
+    const moved = diffReminders(
+      [{ id: "a", at: "2026-07-30T08:00", label: "Buy milk" }],
+      [now("Buy milk")],
+    );
+    expect(moved.cancel).toEqual(["a"]);
+    expect(moved.schedule).toEqual([now("Buy milk")]);
+  });
+
+  it("still re-registers a rename even when no instant came back", () => {
+    // The tolerance is for an ABSENT answer, not for a stale one: the label is
+    // compared unconditionally, so the old name cannot survive on the device.
+    const renamed = diffReminders([{ id: "a", at: "", label: "Buy milk" }], [now("Buy oat milk")]);
+    expect(renamed.cancel).toEqual(["a"]);
+    expect(renamed.schedule).toEqual([now("Buy oat milk")]);
   });
 });
 
@@ -235,6 +352,7 @@ describe("the pass", () => {
       [task({ remind: "2026-07-30 09:00" })],
       impl,
       () => NOW,
+      true,
     );
     expect(calls.scheduled).toEqual(["myne.reminder.n1.0@2026-07-30T09:00"]);
     expect(result).toEqual({ scheduled: 1, cancelled: 0, failed: 0 });
@@ -246,7 +364,7 @@ describe("the pass", () => {
     const pending: PendingReminder[] = [];
     const impl: ReminderNotifier = {
       listPending: async () => pending,
-      schedule: async (p) => void pending.push({ id: p.id, at: p.at }),
+      schedule: async (p) => void pending.push({ id: p.id, at: p.at, label: p.label }),
       cancel: async (id) => {
         const i = pending.findIndex((r) => r.id === id);
         if (i >= 0) pending.splice(i, 1);
@@ -254,8 +372,8 @@ describe("the pass", () => {
     };
     const tasks = [task({ remind: "2026-07-30 09:00" })];
 
-    const first = await runReminderPass(tasks, impl, () => NOW);
-    const second = await runReminderPass(tasks, impl, () => NOW);
+    const first = await runReminderPass(tasks, impl, () => NOW, true);
+    const second = await runReminderPass(tasks, impl, () => NOW, true);
     expect(first.scheduled).toBe(1);
     expect(second).toEqual({ scheduled: 0, cancelled: 0, failed: 0 });
   });
@@ -265,11 +383,11 @@ describe("the pass", () => {
     // a duplicate notification is the failure a user actually notices.
     const order: string[] = [];
     const impl: ReminderNotifier = {
-      listPending: async () => [{ id: "myne.reminder.n1.0", at: "2026-07-29T09:00" }],
+      listPending: async () => [{ id: "myne.reminder.n1.0", at: "2026-07-29T09:00", label: "" }],
       schedule: async () => void order.push("schedule"),
       cancel: async () => void order.push("cancel"),
     };
-    await runReminderPass([task({ remind: "2026-07-30 09:00" })], impl, () => NOW);
+    await runReminderPass([task({ remind: "2026-07-30 09:00" })], impl, () => NOW, true);
     expect(order).toEqual(["cancel", "schedule"]);
   });
 
@@ -277,30 +395,30 @@ describe("the pass", () => {
     // A rebuilt or missing index cannot leave platform state behind: the target
     // set is recomputed from scratch, so anything not in it is cancelled
     // whatever put it there.
-    const { impl, calls } = notifier([{ id: "myne.reminder.gone.3", at: "2026-07-30T09:00" }]);
-    await runReminderPass([], impl, () => NOW);
+    const { impl, calls } = notifier([{ id: "myne.reminder.gone.3", at: "2026-07-30T09:00", label: "" }]);
+    await runReminderPass([], impl, () => NOW, true);
     expect(calls.cancelled).toEqual(["myne.reminder.gone.3"]);
   });
 
   it("drops a completed task out of the registered set", async () => {
-    const { impl, calls } = notifier([{ id: "myne.reminder.n1.0", at: "2026-07-30T09:00" }]);
-    await runReminderPass([task({ remind: "2026-07-30 09:00", completed: true })], impl, () => NOW);
+    const { impl, calls } = notifier([{ id: "myne.reminder.n1.0", at: "2026-07-30T09:00", label: "" }]);
+    await runReminderPass([task({ remind: "2026-07-30 09:00", completed: true })], impl, () => NOW, true);
     expect(calls.cancelled).toEqual(["myne.reminder.n1.0"]);
     expect(calls.scheduled).toEqual([]);
   });
 
   it("moves a changed reminder within the set", async () => {
-    const { impl, calls } = notifier([{ id: "myne.reminder.n1.0", at: "2026-07-29T09:00" }]);
-    await runReminderPass([task({ remind: "2026-07-31 14:30" })], impl, () => NOW);
+    const { impl, calls } = notifier([{ id: "myne.reminder.n1.0", at: "2026-07-29T09:00", label: "" }]);
+    await runReminderPass([task({ remind: "2026-07-31 14:30" })], impl, () => NOW, true);
     expect(calls.cancelled).toEqual(["myne.reminder.n1.0"]);
     expect(calls.scheduled).toEqual(["myne.reminder.n1.0@2026-07-31T14:30"]);
   });
 
-  it("the payload carries no task text — content-free by default", async () => {
+  it("carries the label, and nothing else beyond the id and instant", async () => {
     // The registration sits in OS-owned plaintext and can surface on a locked
-    // screen. Putting the task's words there would hand content to a
-    // shoulder-surfer for a convenience nobody asked for.
-    const payloads: unknown[] = [];
+    // screen. The owner asked for the task name anyway; the bound and the
+    // `reminder_show_text` switch are what keep it in check.
+    const payloads: Array<{ id: string; at: string; label: string }> = [];
     const impl: ReminderNotifier = {
       listPending: async () => [],
       schedule: async (p) => void payloads.push(p),
@@ -310,9 +428,27 @@ describe("the pass", () => {
       [task({ remind: "2026-07-30 09:00", rawLine: "- [ ] call the oncologist" })],
       impl,
       () => NOW,
+      true,
     );
+    expect(payloads[0]!.label).toBe("call the oncologist");
+    expect(Object.keys(payloads[0]!).sort()).toEqual(["at", "id", "label"]);
+  });
+
+  it("empties the label when showText is off", async () => {
+    const payloads: Array<{ id: string; at: string; label: string }> = [];
+    const impl: ReminderNotifier = {
+      listPending: async () => [],
+      schedule: async (p) => void payloads.push(p),
+      cancel: async () => {},
+    };
+    await runReminderPass(
+      [task({ remind: "2026-07-30 09:00", rawLine: "- [ ] call the oncologist" })],
+      impl,
+      () => NOW,
+      false,
+    );
+    expect(payloads[0]!.label).toBe("");
     expect(JSON.stringify(payloads)).not.toContain("oncologist");
-    expect(Object.keys(payloads[0] as object).sort()).toEqual(["at", "id"]);
   });
 });
 
@@ -328,7 +464,7 @@ describe("it never throws", () => {
       schedule: async () => {},
       cancel: async () => {},
     };
-    const result = await runReminderPass([task({ remind: "2026-07-30 09:00" })], impl, () => NOW);
+    const result = await runReminderPass([task({ remind: "2026-07-30 09:00" })], impl, () => NOW, true);
     expect(result.scheduled).toBe(1);
   });
 
@@ -340,19 +476,19 @@ describe("it never throws", () => {
       },
       cancel: async () => {},
     };
-    const result = await runReminderPass([task({ remind: "2026-07-30 09:00" })], impl, () => NOW);
+    const result = await runReminderPass([task({ remind: "2026-07-30 09:00" })], impl, () => NOW, true);
     expect(result).toEqual({ scheduled: 0, cancelled: 0, failed: 1 });
   });
 
   it("survives a notifier that cannot cancel", async () => {
     const impl: ReminderNotifier = {
-      listPending: async () => [{ id: "a", at: "2026-07-30T09:00" }],
+      listPending: async () => [{ id: "a", at: "2026-07-30T09:00", label: "" }],
       schedule: async () => {},
       cancel: async () => {
         throw new Error("nope");
       },
     };
-    await expect(runReminderPass([], impl, () => NOW)).resolves.toMatchObject({ failed: 1 });
+    await expect(runReminderPass([], impl, () => NOW, true)).resolves.toMatchObject({ failed: 1 });
   });
 
   it("one failure does not abandon the rest of the pass", async () => {
@@ -372,6 +508,7 @@ describe("it never throws", () => {
       ],
       impl,
       () => NOW,
+      true,
     );
     expect(result).toEqual({ scheduled: 1, cancelled: 0, failed: 1 });
   });
@@ -489,8 +626,8 @@ describe("horizon date parity across clients", () => {
     // reaching them unclamped names YESTERDAY, so the cutoff falls before
     // `from` and the pass withdraws every reminder the notifier holds.
     expect(horizonEndDate(NOW, 0)).toBe(horizonEndDate(NOW, 1));
-    expect(targetReminders([task({ remind: "2026-07-28 23:00" })], NOW, 0)).toHaveLength(1);
-    expect(targetReminders([task({ remind: "2026-07-28 23:00" })], NOW, -5)).toHaveLength(1);
+    expect(targetReminders([task({ remind: "2026-07-28 23:00" })], NOW, true, 0)).toHaveLength(1);
+    expect(targetReminders([task({ remind: "2026-07-28 23:00" })], NOW, true, -5)).toHaveLength(1);
     // And the ceiling, from the other side: a value past the default cannot
     // widen the window threat-model.md 7 accepts.
     expect(horizonEndDate(NOW, 999)).toBe(horizonEndDate(NOW, REMINDER_HORIZON_DAYS));
@@ -520,7 +657,7 @@ describe("horizon date parity across clients", () => {
     // function exists to survive.
     expect(resolveHorizonDays(Number.NaN)).toBe(REMINDER_HORIZON_DAYS);
     expect(resolveHorizonDays(Number.POSITIVE_INFINITY)).toBe(REMINDER_HORIZON_DAYS);
-    expect(targetReminders([task({ remind: "2026-09-01 09:00" })], NOW, Number.NaN)).toEqual([]);
+    expect(targetReminders([task({ remind: "2026-09-01 09:00" })], NOW, true, Number.NaN)).toEqual([]);
   });
 });
 
@@ -580,9 +717,11 @@ describe("an event reminder follows the absolute start", () => {
           allDay: false,
           occurrenceDate: "2026-07-30",
           remind: "30m",
+          title: null,
         },
       ],
       NOW,
+      true,
     );
     expect(set).toHaveLength(1);
     expect(parseLocalInstant(set[0]!.at).getTime()).toBe(startUtc - 30 * 60_000);
@@ -598,9 +737,11 @@ describe("an event reminder follows the absolute start", () => {
           allDay: true,
           occurrenceDate: "2026-07-30",
           remind: "1h",
+          title: null,
         },
       ],
       NOW,
+      true,
       7,
       "09:00",
     );

@@ -21,11 +21,11 @@
 // count gets it from the pass, and a caller that wants the reason reads
 // `lastRefusal()`.
 //
-// ── The payload is `{ id, at }` and there is nothing else to send ─────────
+// ── The payload is `{ id, at, label }` ────────────────────────────────────
 //
-// The title and the body of the notification are constants owned by the Rust side.
-// Nothing in this file can put task text into the platform's store, because there is
-// no field to put it in.
+// The title and body are still owned by the Rust side. The label is the task or
+// event name the owner asked for, bounded by the scheduling core and empty when
+// `reminder_show_text` is off.
 
 // Through the seam, not around it: `src/platform/` is the only tree allowed to
 // import `@tauri-apps/*` (`scripts/check-platform-seam.mjs`).
@@ -103,9 +103,11 @@ export function createOsNotifier(): OsNotifier {
 
     async schedule(payload: ReminderPayload): Promise<void> {
       try {
-        // The two-field payload, sent as the host's own field name so the shape is
-        // the same on both sides of the boundary.
-        await invoke<void>("reminders_schedule", { reminder: { id: payload.id, at: payload.at } });
+        // The payload, sent as the host's own field name so the shape is the
+        // same on both sides of the boundary.
+        await invoke<void>("reminders_schedule", {
+          reminder: { id: payload.id, at: payload.at, label: payload.label },
+        });
       } catch (error) {
         fail(error);
       }
