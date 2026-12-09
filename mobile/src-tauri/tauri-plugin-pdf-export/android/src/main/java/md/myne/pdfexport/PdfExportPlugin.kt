@@ -29,8 +29,12 @@
 //
 // The adapter is not the `PrintManager` dialog: we own the lifecycle, so no
 // system print UI appears, which is what keeps the flow identical to iOS (a file
-// is produced, then the app presents it). `android.print.*` is API 19+;
-// `WebView.createPrintDocumentAdapter` is API 21+; minSdk here is 24.
+// is produced, then the app presents it). The callbacks' constructors are
+// package-private, so their concrete subclasses live in `android.print`
+// (`PrintCallbacks.kt`); that is why this can still drive the Chromium print
+// adapter without `PrintManager`'s UI and without `PrintedPdfDocument`'s viewport
+// raster. `android.print.*` is API 19+; `WebView.createPrintDocumentAdapter` is
+// API 21+; minSdk here is 24.
 //
 // THREADING. Every WebView call is UI-thread-only (`createPrintDocumentAdapter`
 // is annotated @UiThread and checks it), so `render` hops to the UI thread and
@@ -100,10 +104,11 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.print.LayoutResultCallbackBridge
 import android.print.PageRange
 import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
-import android.print.PrintDocumentInfo
+import android.print.WriteResultCallbackBridge
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.tauri.annotation.Command
@@ -363,8 +368,8 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
                 null,
                 attributes,
                 cancelSignal,
-                object : PrintDocumentAdapter.LayoutResultCallback() {
-                    override fun onLayoutFinished(info: PrintDocumentInfo?, changed: Boolean) {
+                LayoutResultCallbackBridge(
+                    onFinished = { _, _ ->
                         // `AwPrintDocumentAdapter.onLayout` only builds the
                         // PrintDocumentInfo; the page count is not known until the
                         // write, so it is read from the write result instead.
@@ -372,16 +377,15 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
                             arrayOf(PageRange.ALL_PAGES),
                             pfd,
                             cancelSignal,
-                            object : PrintDocumentAdapter.WriteResultCallback() {
-                                override fun onWriteFinished(pages: Array<out PageRange>?) {
+                            WriteResultCallbackBridge(
+                                onFinished = { pages ->
                                     // The adapter answers ALL_PAGES with
                                     // `PageRange(0, pageCount - 1)`, and the range's
                                     // end is inclusive.
                                     val count = pages?.sumOf { it.end - it.start + 1 } ?: 0
                                     mainHandler.post { finish(adapter, count) }
-                                }
-
-                                override fun onWriteFailed(error: CharSequence?) {
+                                },
+                                onFailed = { error ->
                                     val reason = error?.toString()
                                     mainHandler.post {
                                         settle(
@@ -390,29 +394,26 @@ class PdfExportPlugin(private val activity: Activity) : Plugin(activity) {
                                             error = if (reason.isNullOrEmpty()) "write-failed" else reason,
                                         )
                                     }
-                                }
-
-                                override fun onWriteCancelled() {
+                                },
+                                onCancelled = {
                                     mainHandler.post {
                                         settle(rendered = false, pages = 0, error = "write-cancelled")
                                     }
-                                }
-                            },
+                                },
+                            ),
                         )
-                    }
-
-                    override fun onLayoutFailed(error: CharSequence?) {
+                    },
+                    onFailed = { _ ->
                         mainHandler.post {
                             settle(rendered = false, pages = 0, error = "layout-failed")
                         }
-                    }
-
-                    override fun onLayoutCancelled() {
+                    },
+                    onCancelled = {
                         mainHandler.post {
                             settle(rendered = false, pages = 0, error = "layout-cancelled")
                         }
-                    }
-                },
+                    },
+                ),
                 null,
             )
         }
