@@ -963,13 +963,21 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
    *  is the graceful-exit flush chain, never a per-edit write. Returns false
    *  when the apply failed, which tells the caller to skip the persist: an old
    *  record under a new nonce is the one shape the staleness check cannot
-   *  see. */
+   *  see.
+   *
+   *  A successful apply also advances the picker readers. The tracker now holds
+   *  this note, so the sweep that follows sees an empty delta and never reaches
+   *  its own picker bump: without this, leaving a note after typing a heading
+   *  applied the heading to the index while both pickers kept the set they
+   *  read at boot. The bump is after the IPC write resolves, so the read it
+   *  schedules asks a store that already holds these bytes. */
   const applyOpenNoteToIndex = async (id: string, body: string): Promise<boolean> => {
     const item = indexCorpusItem(id, body);
     try {
       await vaultIndicesApply(extractRecord(item.id, item.title, item.folder, item.body));
       indicesDelta.markApplied(item);
       noteVaultIndicesChanged();
+      setPickerFetch((p) => ({ index: p.index + 1, attempt: 0 }));
       return true;
     } catch {
       return false;

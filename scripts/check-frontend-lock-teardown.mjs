@@ -170,6 +170,9 @@ const SKIP_ERASED =
 const SKIP_NO_SPELL_LAYER =
   "mobile compiles `editor/src` and therefore does hold this store, but it runs no spell layer: there is no `spell_enabled` surface and no dictionary plugin under `mobile/src`, so nothing on this client ever puts a word in the set. If a mobile spell surface lands, this skip is what should fail first.";
 
+const SKIP_MOBILE_ONLY =
+  "the store is MOBILE-only (it lives under `mobile/src/lib/`, which the desktop client does not compile), so there is nothing on the desktop paths to clear. Verified by searching the desktop tree for the symbol rather than assumed from the path.";
+
 const SKIP_CREATE =
   "the create-vault callback has no prior editor session to clear: the old vault, when present, is left through the normal switch path before creation, and this callback only publishes the newly created vault.";
 
@@ -582,6 +585,36 @@ export const TEARDOWN_CALLS = [
       "mobile-delete": SKIP_ERASED,
       "mobile-background":
         "backgrounding is not a vault-LEAVING event: the vault stays unlocked and the same session resumes, and the background flush exists precisely to WRITE staged state rather than drop it (`flushChatHistoryNow` in `flushAll`). Clearing here would lose turns the flush was built to save.",
+    },
+  },
+  {
+    call: "forgetVaultIndicesPickerRows",
+    declaredIn: "mobile/src/lib/vault-indices.ts",
+    // Both leaving paths that run the vault-indices lifecycle reach this through
+    // its one reset; the create/join handoffs deliberately do not run that
+    // teardown, and backgrounding is not a leaving event.
+    via: {
+      "mobile-lock": {
+        fn: "resetVaultIndicesLifecycle",
+        file: "mobile/src/lib/vault-indices-lifecycle.ts",
+      },
+      "mobile-delete": {
+        fn: "resetVaultIndicesLifecycle",
+        file: "mobile/src/lib/vault-indices-lifecycle.ts",
+      },
+    },
+    holds:
+      "both whole-vault picker reads: heading text from every note, and block-anchor previews copied out of note bodies",
+    appliesTo: ["mobile-lock", "mobile-delete"],
+    skips: {
+      "desktop-lock": SKIP_MOBILE_ONLY,
+      "desktop-switch": SKIP_MOBILE_ONLY,
+      "desktop-delete": SKIP_MOBILE_ONLY,
+      "desktop-create": SKIP_MOBILE_ONLY,
+      "mobile-create": SKIP_MOBILE_HANDOFF,
+      "mobile-join": SKIP_MOBILE_HANDOFF,
+      "mobile-background":
+        "backgrounding is not a vault-LEAVING event: the vault stays unlocked and the same session resumes, and the picker rows still describe the index that session is reading. Clearing here would only force a re-read on resume.",
     },
   },
   {
