@@ -8,9 +8,9 @@
 // fit zoom. The shared canvas batches its draw calls and culls off-screen.
 //
 // Everything left here is genuinely per-client: the worker constructor (its URL
-// has to be statically analysable by THIS bundler) and the `vault.graph` flush,
-// which on mobile carries a once-per-unlock hydration latch desktop has no
-// equivalent for.
+// has to be statically analysable by THIS bundler), the `vault.graph` flush,
+// and the hydration gate before the canvas mounts. Both clients share the
+// once-per-unlock hydration latch; mobile also flushes on the tab's unmount.
 //
 // The OVERLAY is NOT per-client any more (myne-md/myne#727): tag nodes and the
 // colour rules come from `buildGraphOverlay`, the same function the desktop pane
@@ -77,13 +77,36 @@ export function WikiGraph({
       model.edges.map((e) => `${e.source}${e.target}`).join(""),
     [model],
   );
-  const stableModel = useRef(model);
-  const stableKey = useRef(contentKey);
-  if (stableKey.current !== contentKey) {
-    stableKey.current = contentKey;
-    stableModel.current = model;
-  }
-  const builtModel = stableModel.current;
+  // Adopt the FIRST model immediately, then trailing-debounce a later content
+  // change behind ~900 ms of quiet. Bulk generation writes a note every few
+  // hundred milliseconds; adopting every write tears the canvas down and
+  // re-runs the layout for each note. One update after the burst is a single
+  // warm-started settle. The latest prop model and key stay in refs so the
+  // timer always adopts the NEWEST one rather than the one that scheduled it.
+  const [builtModel, setBuiltModel] = useState(model);
+  const latestModelRef = useRef(model);
+  latestModelRef.current = model;
+  const latestKeyRef = useRef(contentKey);
+  latestKeyRef.current = contentKey;
+  const adoptedKeyRef = useRef(contentKey);
+  const adoptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (adoptedKeyRef.current === contentKey) return;
+    if (adoptTimerRef.current !== null) clearTimeout(adoptTimerRef.current);
+    adoptTimerRef.current = setTimeout(() => {
+      adoptTimerRef.current = null;
+      const nextKey = latestKeyRef.current;
+      if (nextKey === adoptedKeyRef.current) return;
+      adoptedKeyRef.current = nextKey;
+      setBuiltModel(latestModelRef.current);
+    }, 900);
+    return () => {
+      if (adoptTimerRef.current !== null) {
+        clearTimeout(adoptTimerRef.current);
+        adoptTimerRef.current = null;
+      }
+    };
+  }, [contentKey]);
   // The overlay: tag nodes and the colour rules, from the SAME builder the
   // desktop pane calls. `wholeVault` is true here because this client's graph
   // tab has no filters, so it always shows the whole vault.
@@ -126,14 +149,16 @@ export function WikiGraph({
 
   const paneAttrs = {
     "data-testid": "editor.graph-pane",
-    "data-node-count": model.nodes.length,
+    // The ADOPTED model, i.e. what this render actually hands the canvas, not
+    // the prop that may still be waiting out the adoption debounce.
+    "data-node-count": canvasModel.nodes.length,
     // Whether the persisted `vault.graph` held anything for this vault. The
     // per-run observability (`data-layout-settled`, the force-relayout
     // counters, the camera) lives on the canvas itself, where the runs happen.
     "data-layout-hydrated": hasGraphLayout() ? "true" : "false",
   } as const;
 
-  if (model.nodes.length === 0) {
+  if (canvasModel.nodes.length === 0) {
     return (
       <div {...paneAttrs} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "0 44px", textAlign: "center", gap: 10 }}>
         <div style={{ fontSize: 16, fontWeight: 600, color: "var(--fg-1)" }}>{t("wikiGraph.emptyTitle")}</div>
@@ -163,7 +188,7 @@ export function WikiGraph({
           // The canvas is a picture, so it is named rather than left as a blank
           // region for a screen reader to walk into (myne-md/myne#727). This
           // client has no list view yet; the name at least says what is here.
-          ariaLabel={t("wikiGraph.canvasLabel", { count: model.nodes.length })}
+          ariaLabel={t("wikiGraph.canvasLabel", { count: canvasModel.nodes.length })}
         />
       )}
     </div>
