@@ -322,12 +322,12 @@ function plusHour(time: string): string {
 }
 
 /** Every zone this runtime can resolve, plus a stored one not in the enumeration. */
-function timezoneOptions(current: string | null): ReadonlyArray<{ value: string; label: string }> {
+function timezoneOptions(current: string | null | undefined): ReadonlyArray<{ value: string; label: string }> {
   const options = zoneChoices().map((choice) => ({
     value: choice.value,
     label: `${choice.value} · ${choice.label}`,
   }));
-  if (current !== null && current !== "" && isValidTimeZone(current) && !options.some((o) => o.value === current)) {
+  if (current != null && current !== "" && isValidTimeZone(current) && !options.some((o) => o.value === current)) {
     options.unshift({ value: current, label: current });
   }
   return options;
@@ -693,7 +693,7 @@ export function CalendarEventForm({
               <SearchableSelect
                 aria-label={t("calendar.form.timezoneLabel")}
                 options={zones}
-                selected={values.timezone === null ? [] : [values.timezone]}
+                selected={values.timezone == null ? [] : [values.timezone]}
                 onChange={(next) => {
                   patch({ timezone: next[0] ?? null, timezoneUntouched: false });
                 }}

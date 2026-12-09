@@ -1000,6 +1000,55 @@ fn zone_name(zone: &TimeZone) -> String {
     zone.iana_name().unwrap_or("UTC").to_string()
 }
 
+struct OccurrenceBounds {
+    start: EventInstant,
+    end: Option<EventInstant>,
+    start_utc: Option<i64>,
+    end_utc: Option<i64>,
+    compare_start: Option<i64>,
+    compare_end: Option<i64>,
+}
+
+/// The row's wall clock and absolute bounds, built from the occurrence's minute
+/// scale so a retimed occurrence moves both ends.
+fn occurrence_bounds(
+    event: &ParsedEvent,
+    occurs_at: i64,
+    all_day: bool,
+    event_zone: &TimeZone,
+    window_zone: &TimeZone,
+) -> OccurrenceBounds {
+    let duration = duration_minutes(event.start, event.end);
+    let start = instant_from_scale(occurs_at, !all_day);
+    let end = event
+        .end
+        .map(|_| instant_from_scale(occurs_at + duration, !all_day));
+    let (start_utc, end_utc, compare_start, compare_end) = if all_day {
+        let start = start.midnight_utc_millis(window_zone);
+        let end = match end {
+            Some(end) => end.midnight_utc_millis(window_zone),
+            None => start.map(|start| start + 1_440 * 60_000),
+        };
+        (None, None, start, end)
+    } else {
+        let start = start.utc_millis(event_zone);
+        let end = end.and_then(|end| end.utc_millis(event_zone));
+        let compared_end = match (event.end, end) {
+            (Some(_), Some(end)) => Some(end),
+            _ => start.map(|start| start + duration * 60_000),
+        };
+        (start, end, start, compared_end)
+    };
+    OccurrenceBounds {
+        start,
+        end,
+        start_utc,
+        end_utc,
+        compare_start,
+        compare_end,
+    }
+}
+
 /// The rows whose interval intersects the window.
 ///
 /// `window_start` / `window_end` are wall clocks in `window_zone`. A timed event is
@@ -1058,7 +1107,6 @@ pub fn range(
 
         let all_day = event.start.minutes.is_none();
         let event_zone = event.zone.as_ref().unwrap_or(legacy_zone);
-        let duration = duration_minutes(event.start, event.end);
         let dates: Vec<i64> = match &event.rule {
             None => vec![event.start.days],
             Some(rule) => occurrences_from(event.start.days, rule, last_day),
@@ -1079,31 +1127,10 @@ pub fn range(
                 Some((_, minutes)) => date * 1440 + i64::from(*minutes),
                 None => event.start.scale() + shift,
             };
-            let occurs_end = occurs_at + duration;
-            // Built from the minute scale rather than from the series' own fields,
-            // because a retimed occurrence moves BOTH ends: a 09:00-09:30 meeting
-            // overridden to 14:00 is 14:00-14:30, not 14:00-09:30. Deriving both
-            // from `occurs_at`/`occurs_end` is also what keeps a duration that
-            // crosses midnight on one day from being reported on two.
-            let start_instant = instant_from_scale(occurs_at, !all_day);
-            let end_instant = event.end.map(|_| instant_from_scale(occurs_end, !all_day));
-            let (start_utc, end_utc, compare_start, compare_end) = if all_day {
-                let start = start_instant.midnight_utc_millis(window_zone);
-                let end = match end_instant {
-                    Some(end) => end.midnight_utc_millis(window_zone),
-                    None => start.map(|start| start + 1_440 * 60_000),
-                };
-                (None, None, start, end)
-            } else {
-                let start = start_instant.utc_millis(event_zone);
-                let end = end_instant.and_then(|end| end.utc_millis(event_zone));
-                let compared_end = match (event.end, end) {
-                    (Some(_), Some(end)) => Some(end),
-                    _ => start.map(|start| start + duration * 60_000),
-                };
-                (start, end, start, compared_end)
-            };
-            let (Some(compare_start), Some(compare_end)) = (compare_start, compare_end) else {
+            let bounds = occurrence_bounds(&event, occurs_at, all_day, event_zone, window_zone);
+            let (Some(compare_start), Some(compare_end)) =
+                (bounds.compare_start, bounds.compare_end)
+            else {
                 continue;
             };
             // Intersection, half-open at the end: an event that ends exactly when
@@ -1116,14 +1143,14 @@ pub fn range(
                 title: record.title.clone(),
                 folder: record.folder.clone(),
                 calendar: event.calendar.clone(),
-                start: start_instant.to_canonical(),
-                end: end_instant.map(EventInstant::to_canonical),
+                start: bounds.start.to_canonical(),
+                end: bounds.end.map(EventInstant::to_canonical),
                 timezone: event.timezone.clone(),
-                start_utc,
-                end_utc,
+                start_utc: bounds.start_utc,
+                end_utc: bounds.end_utc,
                 all_day,
                 occurrence_of: (event.rule.is_some()).then(|| note_id.clone()),
-                occurrence_date: (event.rule.is_some()).then(|| start_instant.to_canonical_date()),
+                occurrence_date: (event.rule.is_some()).then(|| bounds.start.to_canonical_date()),
                 conflicts: false,
                 repeat: event.repeat_raw.clone(),
                 remind: event.remind.clone(),
@@ -1209,31 +1236,17 @@ pub fn series(
 
         let all_day = event.start.minutes.is_none();
         let event_zone = event.zone.as_ref().unwrap_or(legacy_zone);
-        let duration = duration_minutes(event.start, event.end);
-        let occurs_at = event.start.scale();
-        let occurs_end = occurs_at + duration;
-        let start_instant = instant_from_scale(occurs_at, !all_day);
-        let end_instant = event.end.map(|_| instant_from_scale(occurs_end, !all_day));
-        let (start_utc, end_utc, compare_start, compare_end) = if all_day {
-            let start = start_instant.midnight_utc_millis(window_zone);
-            let end = match end_instant {
-                Some(end) => end.midnight_utc_millis(window_zone),
-                None => start.map(|start| start + 1_440 * 60_000),
-            };
-            (None, None, start, end)
-        } else {
-            let start = start_instant.utc_millis(event_zone);
-            let end = end_instant.and_then(|end| end.utc_millis(event_zone));
-            let compared_end = match (event.end, end) {
-                (Some(_), Some(end)) => Some(end),
-                _ => start.map(|start| start + duration * 60_000),
-            };
-            (start, end, start, compared_end)
-        };
+        let bounds = occurrence_bounds(
+            &event,
+            event.start.scale(),
+            all_day,
+            event_zone,
+            window_zone,
+        );
         let reaches_window = if event.rule.is_some() {
             event.start.days <= window_end.days.saturating_add(1)
         } else {
-            match (compare_start, compare_end) {
+            match (bounds.compare_start, bounds.compare_end) {
                 (Some(start), Some(end)) => end > window_start_utc && start <= window_end_utc,
                 _ => false,
             }
@@ -1247,11 +1260,11 @@ pub fn series(
             title: record.title.clone(),
             folder: record.folder.clone(),
             calendar: event.calendar.clone(),
-            start: start_instant.to_canonical(),
-            end: end_instant.map(EventInstant::to_canonical),
+            start: bounds.start.to_canonical(),
+            end: bounds.end.map(EventInstant::to_canonical),
             timezone: event.timezone.clone(),
-            start_utc,
-            end_utc,
+            start_utc: bounds.start_utc,
+            end_utc: bounds.end_utc,
             all_day,
             // Never projected: this row IS the note, which is the whole point.
             occurrence_of: None,

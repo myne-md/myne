@@ -31,7 +31,7 @@ use super::scope::ExclusionSource;
 use super::tools::{
     calendar_range, list_scope, list_scope_files, read_attachment, read_note,
     render_file_scope_entry, render_scope_entry, search_scope, search_scope_files, search_vault,
-    CalendarReader, NoteReader, ScopeSearcher,
+    CalendarRangeParams, CalendarReader, NoteReader, ScopeSearcher,
 };
 use crate::plugins::vault_indices::state::NoteRecord;
 use serde::Serialize;
@@ -1610,16 +1610,16 @@ impl<'a, 'd> Turn<'a, 'd> {
             zone.as_deref().unwrap_or("")
         ));
         self.productive |= fresh;
-        let (prose, payload) = calendar_range(
-            self.runs,
-            self.run_id,
-            &from,
-            &to,
-            zone.as_deref(),
-            self.deps.calendar,
-            self.deps.records,
-            self.deps.exclusions,
-        )
+        let (prose, payload) = calendar_range(CalendarRangeParams {
+            runs: self.runs,
+            run_id: self.run_id,
+            from: &from,
+            to: &to,
+            zone: zone.as_deref(),
+            reader: self.deps.calendar,
+            records: self.deps.records,
+            exclusions: self.deps.exclusions,
+        })
         .await?;
         tracing::debug!(
             target: "myne_core::agent",

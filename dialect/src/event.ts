@@ -169,8 +169,8 @@ const MINUTES_PER_UNIT: Readonly<Record<string, number>> = { m: 1, h: 60, d: 144
  *
  * `UTC` is accepted. `floating` is not: the model has no zone-less timed event.
  */
-export function isValidTimeZone(value: string): boolean {
-  if (value === "" || value !== value.trim()) return false;
+export function isValidTimeZone(value: string | null | undefined): boolean {
+  if (value == null || value === "" || value !== value.trim()) return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: value }).format(0);
     return true;

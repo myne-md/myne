@@ -668,16 +668,16 @@ mod tests {
                 row("a", "Standup", "2026-11-05 09:00"),
                 row("b", "Dentist", "2026-11-06 14:30"),
             ]));
-            let (prose, payload) = calendar_range(
-                &scoped(&["a", "b"]),
-                "r",
-                "2026-11-01",
-                "2026-11-30",
-                None,
-                Some(&reader),
-                &records(&[("a", "Standup"), ("b", "Dentist")]),
-                &no_exclusions(),
-            )
+            let (prose, payload) = calendar_range(CalendarRangeParams {
+                runs: &scoped(&["a", "b"]),
+                run_id: "r",
+                from: "2026-11-01",
+                to: "2026-11-30",
+                zone: None,
+                reader: Some(&reader),
+                records: &records(&[("a", "Standup"), ("b", "Dentist")]),
+                exclusions: &no_exclusions(),
+            })
             .await
             .unwrap();
             assert!(prose.contains("2026-11-01"), "{prose}");
@@ -701,16 +701,16 @@ mod tests {
             ]));
             let mut recs = records(&[("a", "Standup"), ("b", "Dentist")]);
             recs.get_mut("b").unwrap().folder = Some("Private".to_string());
-            let (prose, payload) = calendar_range(
-                &scoped(&["a", "b"]),
-                "r",
-                "2026-11-01",
-                "2026-11-30",
-                None,
-                Some(&reader),
-                &recs,
-                &StubExclusions(vec!["Private".to_string()]),
-            )
+            let (prose, payload) = calendar_range(CalendarRangeParams {
+                runs: &scoped(&["a", "b"]),
+                run_id: "r",
+                from: "2026-11-01",
+                to: "2026-11-30",
+                zone: None,
+                reader: Some(&reader),
+                records: &recs,
+                exclusions: &StubExclusions(vec!["Private".to_string()]),
+            })
             .await
             .unwrap();
             assert!(prose.contains("1 entr"), "{prose}");
@@ -731,16 +731,16 @@ mod tests {
                 row("a", "Standup", "2026-11-05 09:00"),
                 row("b", "Boarding pass", "2026-11-06 14:30"),
             ]));
-            let (prose, payload) = calendar_range(
-                &scoped(&["a"]),
-                "r",
-                "2026-11-01",
-                "2026-11-30",
-                None,
-                Some(&reader),
-                &records(&[("a", "Standup"), ("b", "Boarding pass")]),
-                &no_exclusions(),
-            )
+            let (prose, payload) = calendar_range(CalendarRangeParams {
+                runs: &scoped(&["a"]),
+                run_id: "r",
+                from: "2026-11-01",
+                to: "2026-11-30",
+                zone: None,
+                reader: Some(&reader),
+                records: &records(&[("a", "Standup"), ("b", "Boarding pass")]),
+                exclusions: &no_exclusions(),
+            })
             .await
             .unwrap();
             let body = payload.unwrap_or_default();
@@ -756,16 +756,16 @@ mod tests {
             // The message has to carry the number: "too wide" alone tells a model to
             // guess, and a model that guesses twice has spent the run.
             let reader = StubCalendar(Err(CalendarRefusal::WindowTooWide { max_days: 366 }));
-            let (prose, payload) = calendar_range(
-                &scoped(&[]),
-                "r",
-                "2020-01-01",
-                "2026-12-31",
-                None,
-                Some(&reader),
-                &records(&[]),
-                &no_exclusions(),
-            )
+            let (prose, payload) = calendar_range(CalendarRangeParams {
+                runs: &scoped(&[]),
+                run_id: "r",
+                from: "2020-01-01",
+                to: "2026-12-31",
+                zone: None,
+                reader: Some(&reader),
+                records: &records(&[]),
+                exclusions: &no_exclusions(),
+            })
             .await
             .unwrap();
             assert!(prose.contains("366"), "{prose}");
@@ -776,16 +776,16 @@ mod tests {
     #[test]
     fn calendar_range_says_unavailable_instead_of_ending_the_run() {
         block(async {
-            let (prose, payload) = calendar_range(
-                &scoped(&["a", "b"]),
-                "r",
-                "2026-11-01",
-                "2026-11-30",
-                None,
-                None,
-                &records(&[]),
-                &no_exclusions(),
-            )
+            let (prose, payload) = calendar_range(CalendarRangeParams {
+                runs: &scoped(&["a", "b"]),
+                run_id: "r",
+                from: "2026-11-01",
+                to: "2026-11-30",
+                zone: None,
+                reader: None,
+                records: &records(&[]),
+                exclusions: &no_exclusions(),
+            })
             .await
             .unwrap();
             assert!(prose.contains("not available"), "{prose}");
@@ -1567,6 +1567,18 @@ impl CalendarReader for NoCalendar {
     }
 }
 
+/// Everything one `calendar_range` call reads.
+pub struct CalendarRangeParams<'a> {
+    pub runs: &'a AgentRunState,
+    pub run_id: &'a str,
+    pub from: &'a str,
+    pub to: &'a str,
+    pub zone: Option<&'a str>,
+    pub reader: Option<&'a dyn CalendarReader>,
+    pub records: &'a BTreeMap<String, NoteRecord>,
+    pub exclusions: &'a dyn ExclusionSource,
+}
+
 /// Tool 5: what is on the calendar between two dates.
 ///
 /// Returns `(prose, payload)` in the split `tool_result` expects: the sentence
@@ -1583,15 +1595,18 @@ impl CalendarReader for NoCalendar {
 /// * **A refusal states the bound.** "Too wide" without the number tells a model to
 ///   guess, and a model that guesses twice has spent the run.
 pub async fn calendar_range(
-    runs: &AgentRunState,
-    run_id: &str,
-    from: &str,
-    to: &str,
-    zone: Option<&str>,
-    reader: Option<&dyn CalendarReader>,
-    records: &BTreeMap<String, NoteRecord>,
-    exclusions: &dyn ExclusionSource,
+    params: CalendarRangeParams<'_>,
 ) -> Result<(String, Option<String>), AgentError> {
+    let CalendarRangeParams {
+        runs,
+        run_id,
+        from,
+        to,
+        zone,
+        reader,
+        records,
+        exclusions,
+    } = params;
     let Some(reader) = reader else {
         return Ok(calendar_unavailable());
     };
