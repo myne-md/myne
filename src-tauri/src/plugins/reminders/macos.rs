@@ -130,13 +130,19 @@ pub fn list_pending() -> Result<Vec<PendingReminder>, ReminderError> {
             let array = unsafe { requests.as_ref() };
             let mut out = Vec::with_capacity(array.len());
             for request in array.iter() {
+                // `at` is not read back (the platform holds calendar components);
+                // `label` is, because `diffReminders` compares it and an unseen
+                // label means cancel-and-re-add every pass. `schedule` substitutes
+                // `NOTIFICATION_TITLE` for an empty one, so that maps back to `""`.
+                let title = request.content().title().to_string();
                 out.push(PendingReminder {
                     id: request.identifier().to_string(),
-                    // The instant is deliberately not read back: the platform holds
-                    // it as calendar components in the user's own calendar, and the
-                    // diff compares ids. Echoing a value this side did not verify
-                    // would be a claim about when the reminder fires.
                     at: String::new(),
+                    label: if title == NOTIFICATION_TITLE {
+                        String::new()
+                    } else {
+                        title
+                    },
                 });
             }
             let _ = sender.send(Ok(out));

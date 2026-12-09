@@ -34,10 +34,16 @@ const read = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.ur
 
 /** A notifier that behaves like a platform: it remembers, and replaces by id. */
 function fakePlatform() {
-  const held = new Map<string, string>();
+  // The label is stored and echoed, not dropped. A real store keeps all three
+  // fields (`ReminderStore.kt`, `UNNotificationRequest.content.title`), and
+  // `diffReminders` compares `(at, label)`: a fake that echoed only `id` and `at`
+  // would make every label-bearing registration read as changed forever, so the
+  // idempotence this file exists to prove could never hold here. Same reason the
+  // store is keyed by id alone — the platform replaces rather than appends.
+  const held = new Map<string, { at: string; label: string }>();
   const notifier: MobileReminderNotifier = {
-    listPending: async () => [...held].map(([id, at]) => ({ id, at })),
-    schedule: async ({ id, at }) => void held.set(id, at),
+    listPending: async () => [...held].map(([id, { at, label }]) => ({ id, at, label })),
+    schedule: async ({ id, at, label }) => void held.set(id, { at, label }),
     cancel: async (id) => void held.delete(id),
     cancelAll: async () => held.clear(),
   };
@@ -103,7 +109,7 @@ describe("what reaches the platform is opaque", () => {
 describe("the translating notifier", () => {
   it("hands the platform the opaque id and never the locator", async () => {
     const { held, notifier } = fakePlatform();
-    await opaqueNotifier(notifier).schedule({ id: LOCATOR, at: "2026-08-02T09:00" });
+    await opaqueNotifier(notifier).schedule({ id: LOCATOR, at: "2026-08-02T09:00", label: "" });
 
     expect(held.size).toBe(1);
     const [id] = [...held.keys()];
@@ -114,15 +120,17 @@ describe("the translating notifier", () => {
   it("reports back in locator space, so the pass never learns about the swap", async () => {
     const { notifier } = fakePlatform();
     const wrapped = opaqueNotifier(notifier);
-    await wrapped.schedule({ id: LOCATOR, at: "2026-08-02T09:00" });
+    await wrapped.schedule({ id: LOCATOR, at: "2026-08-02T09:00", label: "Pay the invoice" });
 
-    expect(await wrapped.listPending()).toEqual([{ id: LOCATOR, at: "2026-08-02T09:00" }]);
+    expect(await wrapped.listPending()).toEqual([
+      { id: LOCATOR, at: "2026-08-02T09:00", label: "Pay the invoice" },
+    ]);
   });
 
   it("withdraws by locator", async () => {
     const { held, notifier } = fakePlatform();
     const wrapped = opaqueNotifier(notifier);
-    await wrapped.schedule({ id: LOCATOR, at: "2026-08-02T09:00" });
+    await wrapped.schedule({ id: LOCATOR, at: "2026-08-02T09:00", label: "" });
     await wrapped.cancel(LOCATOR);
 
     expect(held.size).toBe(0);
@@ -133,11 +141,11 @@ describe("the translating notifier", () => {
   // sit in the platform store forever.
   it("passes an unattributable identifier through unchanged, so it can be cleared", async () => {
     const { held, notifier } = fakePlatform();
-    held.set("deadbeefdeadbeefdeadbeefdeadbeef", "2026-08-02T09:00");
+    held.set("deadbeefdeadbeefdeadbeefdeadbeef", { at: "2026-08-02T09:00", label: "" });
     const wrapped = opaqueNotifier(notifier);
 
     expect(await wrapped.listPending()).toEqual([
-      { id: "deadbeefdeadbeefdeadbeefdeadbeef", at: "2026-08-02T09:00" },
+      { id: "deadbeefdeadbeefdeadbeefdeadbeef", at: "2026-08-02T09:00", label: "" },
     ]);
     await wrapped.cancel("deadbeefdeadbeefdeadbeefdeadbeef");
     expect(held.size).toBe(0);
@@ -146,7 +154,7 @@ describe("the translating notifier", () => {
   it("forgets everything on cancel-all", async () => {
     const { held, notifier } = fakePlatform();
     const wrapped = opaqueNotifier(notifier);
-    await wrapped.schedule({ id: LOCATOR, at: "2026-08-02T09:00" });
+    await wrapped.schedule({ id: LOCATOR, at: "2026-08-02T09:00", label: "" });
     const opaque = [...held.keys()][0]!;
 
     await wrapped.cancelAll();

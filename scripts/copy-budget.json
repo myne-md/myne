@@ -216,7 +216,7 @@
     "src/components/settings/PlainFileSettings.tsx": 369,
     "src/components/settings/PrivacyPanel.tsx": 1458,
     "src/components/settings/QuickUnlockSettings.tsx": 1148,
-    "src/components/settings/ReminderSettings.tsx": 274,
+    "src/components/settings/ReminderSettings.tsx": 322,
     "src/components/settings/RibbonCustomizeSettings.tsx": 394,
     "src/components/settings/SeedMemoryWizard.tsx": 892,
     "src/components/settings/SpellSettings.tsx": 328,
