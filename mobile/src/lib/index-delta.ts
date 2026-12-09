@@ -57,6 +57,10 @@ export interface IndexDeltaTracker {
   /** New + modified items, and the ids that left the corpus. Pure — call
    *  `markApplied` / `markRemoved` to record what the backend accepted. */
   diff<T extends DeltaItem>(items: readonly T[]): IndexDelta<T>;
+  /** Seed an id the corpus does not carry yet (its body is not loaded). `diff`
+   *  must not report it as removed while it stays unloaded; the first corpus
+   *  that carries the id takes it over. */
+  seedKnown(ids: readonly string[]): void;
   /** Record that the index now holds this exact item. */
   markApplied(item: DeltaItem): void;
   /** Record that the index no longer holds this id. */
@@ -72,6 +76,11 @@ export interface IndexDeltaTracker {
 
 export function createIndexDeltaTracker(): IndexDeltaTracker {
   const applied = new Map<string, Signature>();
+  // Hydration knows these ids exist on disk, but not their signatures, because
+  // their bodies were deliberately not read. Protecting them from `removed` is
+  // what lets a metadata-first boot use a sparse body corpus: the sweep must
+  // not treat "body not loaded" as "note deleted".
+  const unloaded = new Set<string>();
 
   return {
     diff<T extends DeltaItem>(items: readonly T[]): IndexDelta<T> {
@@ -80,8 +89,12 @@ export function createIndexDeltaTracker(): IndexDeltaTracker {
 
       for (const item of items) {
         present.add(item.id);
+        // A loaded body takes over from its unloaded seed: it now has a real
+        // signature, so it is diffed like any other item and re-applied once.
+        const wasUnloaded = unloaded.delete(item.id);
         const prev = applied.get(item.id);
         if (
+          wasUnloaded ||
           prev === undefined ||
           prev.title !== item.title ||
           prev.folder !== item.folder ||
@@ -99,16 +112,27 @@ export function createIndexDeltaTracker(): IndexDeltaTracker {
       return { changed, removed };
     },
 
+    seedKnown(ids: readonly string[]): void {
+      for (const id of ids) {
+        // An already-applied id already has a signature; seeding it again as
+        // unloaded would make the next real edit look like a first load.
+        if (!applied.has(id)) unloaded.add(id);
+      }
+    },
+
     markApplied(item: DeltaItem): void {
       applied.set(item.id, { title: item.title, folder: item.folder, body: item.body });
+      unloaded.delete(item.id);
     },
 
     markRemoved(id: string): void {
       applied.delete(id);
+      unloaded.delete(id);
     },
 
     reset(): void {
       applied.clear();
+      unloaded.clear();
     },
 
     isEmpty(): boolean {

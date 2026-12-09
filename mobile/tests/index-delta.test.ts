@@ -111,6 +111,38 @@ describe("createIndexDeltaTracker", () => {
     expect(tracker.diff([note("a", "alpha")]).changed.map((i) => i.id)).toEqual(["a"]);
   });
 
+  it("keeps a hydrated-but-unloaded id silent until a body carries it", () => {
+    // The metadata-first boot hydrates the index and deliberately reads bodies
+    // only for the stale set. These ids are known on disk but have no signature,
+    // so a sparse sweep corpus must not report them as deleted.
+    const tracker = createIndexDeltaTracker();
+    tracker.seedKnown(["a", "b"]);
+
+    const empty = tracker.diff([]);
+    expect(empty.changed).toEqual([]);
+    expect(empty.removed).toEqual([]);
+
+    // A loaded body takes the id over and is applied once.
+    const one = tracker.diff([note("a", "alpha")]);
+    expect(one.changed.map((i) => i.id)).toEqual(["a"]);
+    expect(one.removed).toEqual([]);
+
+    // Accepting the loaded id must not make the still-unloaded sibling removable.
+    accept(tracker, one);
+    const after = tracker.diff([]);
+    expect(after.removed).not.toContain("b");
+  });
+
+  it("forgets an unloaded id on an explicit removal or reset", () => {
+    const tracker = createIndexDeltaTracker();
+    tracker.seedKnown(["a", "b"]);
+    tracker.markRemoved("a");
+    expect(tracker.diff([]).removed).toEqual([]);
+
+    tracker.reset();
+    expect(tracker.diff([note("b", "beta")]).changed.map((i) => i.id)).toEqual(["b"]);
+  });
+
   it("carries the caller's own item fields through the diff untouched", () => {
     const tracker = createIndexDeltaTracker();
     const enriched = { ...note("a", "alpha"), folderIndex: false as const };

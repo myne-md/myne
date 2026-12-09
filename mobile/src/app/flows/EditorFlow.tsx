@@ -97,13 +97,14 @@ import { backfillDeliberateFolders } from "../../lib/folderBackfill";
 import { bumpPrefsNonce, withPrefsBatch } from "../../lib/prefsNonce";
 import { usePullToOpen } from "../../lib/pull-to-palette";
 import { searchNotes } from "../../lib/search-notes";
-import { buildTagIndex } from "../../lib/tags";
+import { buildTagIndex, buildTagIndexFromSummaries } from "../../lib/tags";
 import { tagIndexToGraphTags } from "@myne/graph-overlay";
 import { publishEditorTagTree } from "../../lib/editor-tag-bridge";
 import { maybeSeedTestData } from "../../lib/seed";
 import { countWords } from "../../lib/word-count";
 import {
   readNoteFlags,
+  noteFlagsFromSummary,
   isArchivedNote,
   isListedTemplate,
   isLiveNote,
@@ -165,7 +166,7 @@ import { TemplatesSheet } from "./TemplatesSheet";
 import { unmarkTemplate, createTemplate } from "../../lib/templates";
 import { displayTitle, deriveTitleSnippet } from "../../lib/note-title";
 import { searchIndexReplace, searchIndexApply, searchIndexRemove, type SearchDoc } from "../../lib/search";
-import { vaultIndicesApply, vaultIndicesApplyBatch, vaultIndicesRemove, vaultIndicesAllEdges, vaultIndicesHeadings, vaultIndicesBlockAnchors, vaultIndicesPropertyValues, vaultIndicesPropertyKeys, type WikilinkEdge, type VaultHeadingRow, type VaultBlockAnchor } from "../../lib/vault-indices";
+import { vaultIndicesApply, vaultIndicesApplyBatch, vaultIndicesRemove, vaultIndicesAllEdges, vaultIndicesHeadings, vaultIndicesBlockAnchors, vaultIndicesPropertyValues, vaultIndicesPropertyKeys, vaultIndicesNotes, forgetVaultIndicesNotes, type WikilinkEdge, type VaultHeadingRow, type VaultBlockAnchor, type VaultNoteSummary } from "../../lib/vault-indices";
 import { joinVaultHeadings } from "@myne/editor/host/notes/vaultHeadings";
 import { joinVaultBlockAnchors } from "@myne/editor/host/notes/blockAnchors";
 import type { VaultHeading } from "@myne/editor/wikilink/vault-headings";
@@ -363,16 +364,36 @@ function entryFrom(id: string, text: string): NoteEntry {
   return { id, title: title || i18n.t("common.untitlednote"), snippet };
 }
 
+/** Apply a per-row edit to the note list, keeping the previous array when no
+ *  row actually changed. Two call sites (a body read's snippets, a summary
+ *  read's titles) need the same "did anything move?" answer, and the list is
+ *  the one state every keystroke re-renders. */
+function mapNotesChanged(
+  prev: NoteEntry[],
+  edit: (entry: NoteEntry) => NoteEntry,
+): NoteEntry[] {
+  let changed = false;
+  const rows = prev.map((entry) => {
+    const next = edit(entry);
+    if (next !== entry) changed = true;
+    return next;
+  });
+  return changed ? rows : prev;
+}
+
 /** Next unused "Drawing N" title among existing drawing notes, so an inline
  *  `![[Drawing N]]` embed reference is unambiguous (#213). Mobile has no
- *  ref-rewriting rename, so the created name is the one that sticks. */
+ *  ref-rewriting rename, so the created name is the one that sticks.
+ *
+ *  Takes the drawing set rather than the bodies: a metadata-first boot knows a
+ *  drawing from its `kind:` summary without decrypting it. */
 function nextMobileDrawingTitle(
   notes: readonly NoteEntry[],
-  bodies: ReadonlyMap<string, string>,
+  drawingIds: ReadonlySet<string>,
 ): string {
   let max = 0;
   for (const n of notes) {
-    if (!isDrawingBody(bodies.get(n.id) ?? "")) continue;
+    if (!drawingIds.has(n.id)) continue;
     const m = /^Drawing (\d+)$/.exec((n.title ?? "").trim());
     if (m !== null) max = Math.max(max, Number(m[1]));
   }
@@ -589,6 +610,94 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // Raw note bodies (id → text), kept so the Graph tab can compute the wikilink
   // graph without a second read - the list load already decrypts every note.
   const [bodies, setBodies] = useState<Map<string, string>>(new Map());
+  // The metadata-first list. `null` means the persisted index was absent or
+  // empty, so the boot path is the original full body read. A non-null map is
+  // the warm path: list rows, tags, folders and flags come from here, and a
+  // body exists only for the notes a surface has actually asked for.
+  const [summaries, setSummaries] = useState<Map<string, VaultNoteSummary> | null>(null);
+  // Set once every note id in `notes` has been ASKED for a body and the answer
+  // has settled. Not "every id loaded": a note that cannot be decrypted stays
+  // missing, and retrying it forever would leave the search gate (and the
+  // palette's indexing row) waiting on a vault that will never answer. The
+  // seed corpus below still filters to the ids that DID load, so an unreadable
+  // note is omitted rather than indexed as empty.
+  const [bodyCorpusSettled, setBodyCorpusSettled] = useState(false);
+  // Mirrors `bodies` for async callers (the palette, the sweep, a saved view)
+  // that must read the newest loaded set rather than the render they closed
+  // over. It is also advanced synchronously inside `ensureBodies`, so two
+  // surfaces asking for the same missing note share one read.
+  const bodiesRef = useRef(bodies);
+  bodiesRef.current = bodies;
+  const summariesRef = useRef(summaries);
+  summariesRef.current = summaries;
+  // The list's own ids, for the full reload: a note that vanished from disk
+  // (a reconcile drop, a delete on another device) has no loaded body to diff,
+  // so `refreshAll` removes its index record explicitly instead of relying on
+  // the sparse corpus to report it.
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+
+  /** Load bodies for the requested notes, reading only the ids this session has
+   *  not already decrypted. Returns whatever is in the cache afterwards, so a
+   *  per-note read failure simply leaves that id out (the same fail direction
+   *  the old `noteReadBatch` call sites used). */
+  const ensureBodies = useCallback(async (ids: readonly string[]): Promise<Map<string, string>> => {
+    const wanted = [...new Set(ids)];
+    const missing = wanted.filter((id) => !bodiesRef.current.has(id));
+    if (missing.length > 0 && HAS_TAURI) {
+      try {
+        const loaded = await noteReadBatch(missing);
+        if (loaded.size > 0) {
+          const next = new Map(bodiesRef.current);
+          for (const [id, text] of loaded) next.set(id, text);
+          bodiesRef.current = next;
+          setBodies(next);
+          // The search-result snippet is body-derived and the metadata list
+          // carries none, so a row a surface just read gets its snippet now
+          // rather than showing an empty second line in the palette.
+          setNotes((prev) =>
+            mapNotesChanged(prev, (entry) => {
+              const text = loaded.get(entry.id);
+              if (text === undefined) return entry;
+              const fresh = entryFrom(entry.id, text);
+              return fresh.snippet === entry.snippet
+                ? entry
+                : { ...entry, snippet: fresh.snippet };
+            }),
+          );
+        }
+      } catch {
+        // A chunk-level failure leaves every id in it absent. The callers
+        // degrade to what they already have, and the sweep retries the index.
+      }
+    }
+    const out = new Map<string, string>();
+    for (const id of wanted) {
+      const body = bodiesRef.current.get(id);
+      if (body !== undefined) out.set(id, body);
+    }
+    return out;
+  }, []);
+
+  /** Load every note the list knows about. Search and the MYS1 seed both need a
+   *  complete corpus; this is the one place that promises it. */
+  const ensureAllBodies = useCallback(async (): Promise<void> => {
+    const ids = notes.map((n) => n.id);
+    await ensureBodies(ids);
+    // Settled even when an id could not be read: the answer for this pass is
+    // final, and the seed below refuses to wait for a body that will never land.
+    setBodyCorpusSettled(true);
+  }, [ensureBodies, notes]);
+
+  /** The AI review's on-demand read: a proposal names notes the metadata-first
+   *  boot has not decrypted, and its diff is against the current body. */
+  const ensureAiBodies = useCallback(
+    (ids: readonly string[]) => {
+      void ensureBodies(ids);
+    },
+    [ensureBodies],
+  );
+
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
 
@@ -1320,19 +1429,39 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // live-set gate for the main list + the trash/archive views.
   const noteFlags = useMemo(() => {
     const m = new Map<string, NoteFlags>();
-    for (const n of notes) m.set(n.id, readNoteFlags(bodies.get(n.id) ?? ""));
+    for (const n of notes) {
+      const summary = summaries?.get(n.id);
+      m.set(
+        n.id,
+        summary !== undefined
+          ? noteFlagsFromSummary(summary)
+          : // A note new since the last hydrate has no summary yet. If the
+            // stale read brought its body, parse it; otherwise a plain live
+            // note keeps it visible until the sweep lands its record.
+            readNoteFlags(bodies.get(n.id) ?? ""),
+      );
+    }
     return m;
-  }, [notes, bodies]);
+  }, [notes, bodies, summaries]);
   // Last-edited (`updated:`) timestamp per note → the note-list row subtitle
   // (desktop-parity meta; replaces the body snippet). Null when unset/invalid.
   const updatedById = useMemo(() => {
     const m = new Map<string, Date | null>();
     for (const n of notes) {
+      const summary = summaries?.get(n.id);
+      if (summary !== undefined) {
+        m.set(n.id, summary.updated === null ? null : new Date(summary.updated));
+        continue;
+      }
       const iso = readUpdatedFromFmBody(frontmatterBody(bodies.get(n.id) ?? ""));
       m.set(n.id, iso ? new Date(iso) : null);
     }
     return m;
-  }, [notes, bodies]);
+  }, [notes, bodies, summaries]);
+  // Title per note id, for surfaces that hold an id and nothing else (the AI
+  // review list). The metadata-first list already carries every title, so this
+  // is a map rather than a body-derived lookup.
+  const titleById = useMemo(() => new Map(notes.map((n) => [n.id, n.title])), [notes]);
   // An EVENT belongs to the calendar, not the notes list (myne-md/myne#1037).
   // Deliberately NOT in `isLiveNote`: the host's calendar read skips a record whose
   // `live` flag is false. `resolverNotes` is untouched, so it still resolves.
@@ -1366,10 +1495,10 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         .map((n) => ({
           noteUuid: n.id,
           title: n.title || null,
-          folder: readNoteFolder(bodies.get(n.id) ?? ""),
+          folder: summaries?.get(n.id)?.folder ?? readNoteFolder(bodies.get(n.id) ?? ""),
           folderIndex: false,
         })),
-    [notes, noteFlags, bodies],
+    [notes, noteFlags, bodies, summaries],
   );
   // The note names a chat answer may turn into a link (myne-md/myne#867).
   // Built from `resolverNotes` rather than from `liveNotes`, and that is the
@@ -1398,23 +1527,35 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     () =>
       notes
         .filter((n) => isListedTemplate(noteFlags.get(n.id) ?? {}))
-        .map((n) => ({ id: n.id, title: deriveTitleSnippet(bodies.get(n.id) ?? "").title })),
-    [notes, noteFlags, bodies],
+        .map((n) => ({
+          id: n.id,
+          // A summary already carries the indexed title, which is the same
+          // value the body-derived reader would produce for the row.
+          title: summaries !== null ? n.title : deriveTitleSnippet(bodies.get(n.id) ?? "").title,
+        })),
+    [notes, noteFlags, bodies, summaries],
   );
 
   // Folder path per live note (from `folder:` frontmatter) - the drill-down tree.
   const folderOf = useMemo(() => {
     const m = new Map<string, string | null>();
-    for (const n of liveNotes) m.set(n.id, readNoteFolder(bodies.get(n.id) ?? ""));
+    for (const n of liveNotes) {
+      m.set(n.id, summaries?.get(n.id)?.folder ?? readNoteFolder(bodies.get(n.id) ?? ""));
+    }
     return m;
-  }, [liveNotes, bodies]);
+  }, [liveNotes, bodies, summaries]);
 
   // The DELETE path: `folderOf` hides events, so their folder would read as empty.
   const folderOfAll = useMemo(() => {
     const m = new Map<string, string | null>();
-    for (const n of resolverNotes) m.set(n.noteUuid, readNoteFolder(bodies.get(n.noteUuid) ?? ""));
+    for (const n of resolverNotes) {
+      m.set(
+        n.noteUuid,
+        summaries?.get(n.noteUuid)?.folder ?? readNoteFolder(bodies.get(n.noteUuid) ?? ""),
+      );
+    }
     return m;
-  }, [resolverNotes, bodies]);
+  }, [resolverNotes, bodies, summaries]);
 
   // The interleave cache (MYND-596): note id → `updatedAt`, the recency key the
   // shared `orderContainerChildren` reads for unlisted notes. A superset (all
@@ -1500,9 +1641,11 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // folder row, and a folder drill can gather its subtree. id → folder.
   const archiveNoteFolderOf = useMemo(() => {
     const m = new Map<string, string | null>(folderArchivedOf);
-    for (const n of archivedNotes) m.set(n.id, readNoteFolder(bodies.get(n.id) ?? ""));
+    for (const n of archivedNotes) {
+      m.set(n.id, summaries?.get(n.id)?.folder ?? readNoteFolder(bodies.get(n.id) ?? ""));
+    }
     return m;
-  }, [folderArchivedOf, archivedNotes, bodies]);
+  }, [folderArchivedOf, archivedNotes, bodies, summaries]);
   // Leaving the Archive view resets the folder drill + any armed delete confirm,
   // so re-entering Archive always starts at its root.
   useEffect(() => {
@@ -1516,11 +1659,26 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // shared MODEL directly (the shared canvas takes it as-is); the in-editor
   // "Linked from" list reads the projection. One build, both consumers.
   const { graph: noteGraph, model: graphModel } = useMemo(
-    () => buildNoteGraphAndModel(resolverNotes, backendEdges ?? clientEdges(resolverNotes, bodies)),
-    [backendEdges, resolverNotes, bodies],
+    () =>
+      buildNoteGraphAndModel(
+        resolverNotes,
+        // Metadata mode must never re-parse every body just to draw a graph, and
+        // it has none to parse. A null edge dump is a failed read: render an
+        // empty graph and let the existing sweep retry it.
+        backendEdges ?? (summaries === null ? clientEdges(resolverNotes, bodies) : []),
+      ),
+    [backendEdges, resolverNotes, bodies, summaries],
   );
   // The `#tag` index over the LIVE notes - drives the notes-list tag filter.
-  const tagIndex = useMemo(() => buildTagIndex(liveNotes, bodies), [liveNotes, bodies]);
+  const tagIndex = useMemo(() => {
+    if (summaries === null) return buildTagIndex(liveNotes, bodies);
+    const tagsByNote = new Map<string, readonly { folded: string; display: string }[]>();
+    for (const n of liveNotes) {
+      const tags = summaries.get(n.id)?.tags;
+      if (tags !== undefined) tagsByNote.set(n.id, tags);
+    }
+    return buildTagIndexFromSummaries(liveNotes, tagsByNote);
+  }, [liveNotes, bodies, summaries]);
   // The graph's tag inputs (myne-md/myne#727): the same index the tag browser
   // uses, turned into the two shapes the SHARED overlay builder takes. Computed
   // here rather than in the graph tab because this is where the index lives, and
@@ -1599,7 +1757,12 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         // the folded form (the desktop `byTag` folds internally), so fold here.
         hasTag: async (tag) => tagIndex.byTag.get(foldSegment(tag)) ?? [],
         inFolder: async (path) => notesInSubtree(workingFolderOf, path),
-        search: async (query) => searchNotes(query, workingNotes, bodies).map((h) => h.id),
+        search: async (query) => {
+          // A saved view reaches full text, so it may not run over the sparse
+          // metadata-first cache: load the vault first, then scan the result.
+          await ensureAllBodies();
+          return searchNotes(query, workingNotes, bodiesRef.current).map((h) => h.id);
+        },
         propertyValues: (key) => vaultIndicesPropertyValues(key),
       },
       rowFor: (id) => ({
@@ -1618,7 +1781,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     tagIndex,
     folderOf,
     workingFolderOf,
-    bodies,
+    ensureAllBodies,
     updatedById,
   ]);
 
@@ -1781,6 +1944,40 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // takes it, so a rejected or cancelled item comes back on the next pass.
   const searchDelta = useIndexDeltaTracker();
   const indicesDelta = useIndexDeltaTracker();
+  // The palette's "index is still building" gate. It resolves only after the
+  // MYS1 seed (or a later successful delta) has actually landed, not merely
+  // after the bodies are in memory: a query issued in between would read an
+  // empty backend index and look like "no matches".
+  const searchReadyRef = useRef(false);
+  /** False when the last seed attempt failed: the palette then scans the loaded
+   *  bodies itself instead of trusting an empty backend index. */
+  const searchSeededRef = useRef(false);
+  const searchReadyWaitersRef = useRef<Array<() => void>>([]);
+  const markSearchReady = useCallback((seeded: boolean) => {
+    searchSeededRef.current = seeded;
+    searchReadyRef.current = true;
+    const waiters = searchReadyWaitersRef.current;
+    searchReadyWaitersRef.current = [];
+    for (const resolve of waiters) resolve();
+  }, []);
+  /** The palette's mount-time promise: load every body, then wait for the
+   *  backend index seed that the gated effect above will run. Resolves `true`
+   *  when the backend index may be trusted, `false` when the palette must scan
+   *  the loaded bodies itself. */
+  const ensureSearchReady = useCallback(async (): Promise<boolean> => {
+    await ensureAllBodies();
+    if (!HAS_TAURI) {
+      markSearchReady(false);
+      return false;
+    }
+    if (!searchReadyRef.current) {
+      await new Promise<void>((resolve) => {
+        if (searchReadyRef.current) resolve();
+        else searchReadyWaitersRef.current.push(resolve);
+      });
+    }
+    return searchSeededRef.current;
+  }, [ensureAllBodies, markSearchReady]);
   // Both indices belong to the OPEN vault. Every routine exit unmounts this
   // component (lock and switch both route through the unlock stage), but the
   // vault id is a prop, so a swap without a remount is expressible - and a
@@ -1789,6 +1986,12 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   useEffect(() => {
     searchDelta.reset();
     indicesDelta.reset();
+    searchReadyRef.current = false;
+    searchSeededRef.current = false;
+    // A palette from the previous vault must not wait on the new vault's seed.
+    const waiters = searchReadyWaitersRef.current;
+    searchReadyWaitersRef.current = [];
+    for (const resolve of waiters) resolve();
     // myne-md/myne#452: the two picker sets are vault-scoped for the same reason
     // the trackers are. `EMPTY_ROWS` and never `null`, or the memos below hand
     // `<CMEditor>` an absent prop and the compartment keeps vault A's rows.
@@ -1808,6 +2011,13 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     // into vault B's tracker.
     indicesHydrationGen.current += 1;
     seamCreatedRef.current = [];
+    // The metadata-first surfaces are per vault too: a summary map from vault A
+    // would paint its titles, tags and flags over vault B's list.
+    setSummaries(null);
+    setBodies(new Map());
+    bodiesRef.current = new Map();
+    setBodyCorpusSettled(false);
+    setBackendEdges(null);
     resetVaultIndicesLifecycle();
   }, [vaultId, searchDelta, indicesDelta]);
 
@@ -1890,20 +2100,32 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // pass after that sends only what moved.
   useEffect(() => {
     if (!HAS_TAURI) return;
+    // A metadata-first boot has only the stale bodies (or none at all). Seeding
+    // MYS1 from that partial corpus would make every unloaded note unfindable,
+    // so the whole effect waits until `ensureAllBodies` has settled the read.
+    if (!bodyCorpusSettled) return;
     let cancelled = false;
     const t = window.setTimeout(() => {
       const tracker = searchDelta;
-      const corpus = liveNotes.map((n) => ({
-        id: n.id,
-        title: n.title,
-        folder: null,
-        body: bodies.get(n.id) ?? "",
-      }));
+      // `bodiesComplete` should already guarantee this, but every corpus built
+      // from bodies filters to loaded ids: substituting "" would re-index an
+      // unread note as empty.
+      const corpus = liveNotes
+        .filter((n) => bodies.has(n.id))
+        .map((n) => ({
+          id: n.id,
+          title: n.title,
+          folder: null,
+          body: bodies.get(n.id)!,
+        }));
       const { changed, removed } = tracker.diff(corpus);
       // Seeding with a corpus reports every note as changed, so this covers the
       // seed too - and an EMPTY vault correctly seeds nothing rather than
       // re-sending an empty replace on every pass.
-      if (changed.length === 0 && removed.length === 0) return;
+      if (changed.length === 0 && removed.length === 0) {
+        markSearchReady(true);
+        return;
+      }
       const seeding = tracker.isEmpty();
       // The wire shape is 3 fields; `folder` only exists to be diffed on.
       const asDocs = (items: typeof corpus): SearchDoc[] =>
@@ -1920,8 +2142,12 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
           if (cancelled) return;
           changed.forEach((d) => tracker.markApplied(d));
           removed.forEach((id) => tracker.markRemoved(id));
+          markSearchReady(true);
         } catch {
-          // Nothing marked → the next pass retries this exact delta.
+          // Nothing marked → the next pass retries this exact delta. The gate
+          // still settles: a failed seed must degrade to the palette's client
+          // scan, never to an indexing row that never goes away.
+          markSearchReady(false);
         }
       })();
     }, 400);
@@ -1929,7 +2155,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [liveNotes, bodies, searchDelta]);
+  }, [liveNotes, bodies, searchDelta, bodyCorpusSettled, markSearchReady]);
 
   // Feed the backend vault-indices (MYI1) - extract each CHANGED note's
   // links/tags TS-side, apply, then read the Turkish-correctly-folded edge dump
@@ -1987,12 +2213,16 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
    *  copy. A brand-new note is not in `resolverNotes` yet; the flush applied
    *  its record by id, so leaving it out here is harmless. */
   const indexCorpus = useCallback((): DeltaItem[] => {
-    const corpus = resolverNotes.map((n) => ({
-      id: n.noteUuid,
-      title: n.title ?? "",
-      folder: n.folder,
-      body: bodies.get(n.noteUuid) ?? "",
-    }));
+    // Loaded bodies only. Substituting "" for an unread note would overwrite a
+    // perfectly good persisted record with an empty one on the next apply.
+    const corpus = resolverNotes
+      .filter((n) => bodies.has(n.noteUuid))
+      .map((n) => ({
+        id: n.noteUuid,
+        title: n.title ?? "",
+        folder: n.folder,
+        body: bodies.get(n.noteUuid)!,
+      }));
     if (editing?.id != null) {
       const live = indexCorpusItem(editing.id, editorText);
       const at = corpus.findIndex((item) => item.id === editing.id);
@@ -2031,12 +2261,22 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     let cancelled = false;
     const t = window.setTimeout(() => {
       const tracker = indicesDelta;
-      const corpus = resolverNotes.map((n) => ({
-        id: n.noteUuid,
-        title: n.title ?? "",
-        folder: n.folder,
-        body: bodies.get(n.noteUuid) ?? "",
-      }));
+      // A metadata-first boot leaves most bodies unread. Only the loaded ones
+      // may enter the corpus; an absent body is NOT an empty body.
+      const corpus = resolverNotes
+        .filter((n) => bodies.has(n.noteUuid))
+        .map((n) => ({
+          id: n.noteUuid,
+          title: n.title ?? "",
+          folder: n.folder,
+          body: bodies.get(n.noteUuid)!,
+        }));
+      if (editing?.id != null) {
+        const live = indexCorpusItem(editing.id, editorTextRef.current);
+        const at = corpus.findIndex((item) => item.id === editing.id);
+        if (at >= 0) corpus[at] = live;
+        else corpus.push(live);
+      }
       for (const minted of seamCreatedRef.current) {
         if (!corpus.some((item) => item.id === minted.id)) corpus.push(minted);
       }
@@ -2050,6 +2290,30 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         let moved = false;
         try {
           moved = await applyPendingIndices(corpus, () => cancelled);
+          if (moved && summariesRef.current !== null) {
+            // The applied records are now newer than the summaries the list is
+            // painted from (a trimmed tag, a moved folder, a changed title).
+            // Re-read them here so the metadata-first surfaces catch up with the
+            // sweep instead of waiting for the next unlock.
+            forgetVaultIndicesNotes();
+            try {
+              const rows = await vaultIndicesNotes();
+              if (!cancelled) {
+                const map = new Map(rows.map((row) => [row.noteId, row]));
+                setSummaries(map);
+                setNotes((prev) =>
+                  mapNotesChanged(prev, (entry) => {
+                    const summary = map.get(entry.id);
+                    if (summary === undefined) return entry;
+                    const title = summary.title || i18n.t("common.untitlednote");
+                    return title === entry.title ? entry : { ...entry, title };
+                  }),
+                );
+              }
+            } catch {
+              // Keep the previous summaries; the next sweep/refresh retries.
+            }
+          }
           if (cancelled) return;
           setBackendEdges(await vaultIndicesAllEdges());
         } catch {
@@ -2082,7 +2346,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [resolverNotes, bodies, indicesDelta, indicesHydration]);
+  }, [resolverNotes, bodies, indicesDelta, indicesHydration, editing?.id, indexCorpusItem]);
 
   // myne-md/myne#452: read the two whole-vault picker sets back.
   //
@@ -2192,6 +2456,49 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     return { entries: [...map.entries()].map(([id, text]) => entryFrom(id, text)), texts: map };
   }, [devStore]);
 
+  /** Replace the summaries and refresh the titles the list already holds.
+   *  Entries with no summary (a note new since the last hydrate) are left
+   *  alone: their body or placeholder is the newer answer until the sweep
+   *  applies the record. */
+  const installSummaries = useCallback((rows: readonly VaultNoteSummary[]) => {
+    const map = new Map(rows.map((row) => [row.noteId, row]));
+    setSummaries(map);
+    setNotes((prev) => {
+      let changed = false;
+      const next = prev.map((entry) => {
+        const summary = map.get(entry.id);
+        if (summary === undefined) return entry;
+        const title = summary.title || i18n.t("common.untitlednote");
+        if (title === entry.title) return entry;
+        changed = true;
+        return { ...entry, title };
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
+  /** The warm-boot metadata read. `null` means "cold": no persisted index, a
+   *  hydrate failure, or an index with no rows for a non-empty vault. In every
+   *  one of those cases the caller falls back to the original full body read. */
+  const loadMeta = useCallback(async () => {
+    if (!HAS_TAURI) return null;
+    const ids = await noteList();
+    const stale = await hydrateVaultIndicesOnce();
+    if (stale === null) return null;
+    const rows = await vaultIndicesNotes();
+    // Hydration can legitimately answer zero stale ids for an unchanged vault.
+    // Zero ROWS for a non-empty vault means the index never populated, so it
+    // must not be used to paint an empty list.
+    if (ids.length > 0 && rows.length === 0) return null;
+    let edges: [string, WikilinkEdge[]][] | null = null;
+    try {
+      edges = await vaultIndicesAllEdges();
+    } catch {
+      // Graph shows empty for this pass; the existing sweep retries the read.
+    }
+    return { ids, stale, summaries: new Map(rows.map((row) => [row.noteId, row])), edges };
+  }, []);
+
   // Surgical vs whole-vault, the desktop split (`sidebarState.tsx` refreshOne /
   // refreshAll). `refreshAll` re-reads and re-decrypts EVERY note; it belongs to
   // the paths that genuinely cannot know what moved - the first load after
@@ -2206,7 +2513,11 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   /** Splice one note's text into the list + bodies. `text` must be the body as
    *  written to disk: every caller either just wrote it or just read it. */
   const applyOne = useCallback((id: string, text: string) => {
-    setBodies((prev) => new Map(prev).set(id, text));
+    setBodies((prev) => {
+      const next = new Map(prev).set(id, text);
+      bodiesRef.current = next;
+      return next;
+    });
     setNotes((prev) => {
       const entry = entryFrom(id, text);
       const at = prev.findIndex((n) => n.id === id);
@@ -2230,10 +2541,27 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       if (!prev.has(id)) return prev;
       const next = new Map(prev);
       next.delete(id);
+      bodiesRef.current = next;
+      return next;
+    });
+    setSummaries((prev) => {
+      if (prev === null || !prev.has(id)) return prev;
+      const next = new Map(prev);
+      next.delete(id);
       return next;
     });
     setNotes((prev) => (prev.some((n) => n.id === id) ? prev.filter((n) => n.id !== id) : prev));
-  }, []);
+    // The sparse tracker protects an unloaded id from `removed`, so a delete of
+    // a note whose body was never read would otherwise leave its record in the
+    // RAM index (tags, graph, pickers) until the next full reload. The delete
+    // path owns that removal.
+    indicesDelta.markRemoved(id);
+    if (HAS_TAURI) {
+      void vaultIndicesRemove(id)
+        .then(() => noteVaultIndicesChanged())
+        .catch((err) => warnVaultIndicesFailure(err));
+    }
+  }, [indicesDelta]);
 
   /** Splice MANY notes' text into the list + bodies in ONE commit, so the sync
    *  delta path renders once rather than once per note and the index effects see
@@ -2243,7 +2571,20 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     setBodies((prev) => {
       const next = new Map(prev);
       for (const item of items) next.set(item.id, item.text);
+      bodiesRef.current = next;
       return next;
+    });
+    // A pulled note's body is newer than its summary record. Drop the stale
+    // summary so the flags fall back to this body until the sweep re-applies
+    // the record and the summary refresh below lands.
+    setSummaries((prev) => {
+      if (prev === null) return prev;
+      let changed = false;
+      const next = new Map(prev);
+      for (const item of items) {
+        if (next.delete(item.id)) changed = true;
+      }
+      return changed ? next : prev;
     });
     setNotes((prev) => {
       const updated = new Map(items.map((item) => [item.id, entryFrom(item.id, item.text)]));
@@ -2323,10 +2664,46 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   const refreshAll = useCallback(async (): Promise<ReadonlyMap<string, string> | null> => {
     setLoading(true);
     setListError(null);
+    const summaryMode = summariesRef.current !== null;
     try {
       const { entries, texts } = await loadEntries();
+      // The full read is authoritative about which notes exist. A record for an
+      // id that is gone stays in the RAM index forever otherwise: a note with
+      // no loaded body is protected from the sweep's `removed` (that protection
+      // is what makes a sparse corpus safe), so this is the one path that can
+      // still say "this note is gone".
+      const present = new Set(entries.map((entry) => entry.id));
+      for (const previous of notesRef.current) {
+        if (present.has(previous.id)) continue;
+        try {
+          await vaultIndicesRemove(previous.id);
+          indicesDelta.markRemoved(previous.id);
+        } catch {
+          // Best effort; the next full refresh retries.
+        }
+      }
       setNotes(entries);
       setBodies(texts);
+      bodiesRef.current = texts;
+      // The full read has now asked for every id, so the MYS1 seed may run over
+      // whatever actually loaded. `ensureAllBodies` would be a no-op here.
+      setBodyCorpusSettled(true);
+      if (summaryMode) {
+        // Summaries and the edge dump are not refreshed by reading bodies; the
+        // index is re-read here so tags, folders and flags catch up with the
+        // full read the caller asked for.
+        try {
+          forgetVaultIndicesNotes();
+          installSummaries(await vaultIndicesNotes());
+        } catch {
+          // Keep the previous summaries; the sweep retries the index read.
+        }
+        try {
+          setBackendEdges(await vaultIndicesAllEdges());
+        } catch {
+          // Graph falls back to empty in summary mode; the sweep retries.
+        }
+      }
       return texts;
     } catch (raw) {
       const e = raw as NoteListError;
@@ -2340,7 +2717,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     } finally {
       setLoading(false);
     }
-  }, [loadEntries]);
+  }, [loadEntries, installSummaries]);
 
   /** Land a sync pull's notes without re-reading the vault.
    *
@@ -2371,20 +2748,33 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
 
   // #213: the resolver note-set fed to the shared editor so `![[Drawing]]` embeds
   // (and wikilink chips generally) resolve - mobile did not wire this before, so
-  // links rendered unresolved. `isDrawing` + `folder` come from the already-loaded
-  // bodies, so no extra reads.
+  // links rendered unresolved. `isDrawing` and `folder` come from the index
+  // summary when it is present, so a metadata-first boot does not have to read a
+  // note to know that its embed is a drawing.
+  const drawingIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const n of notes) {
+      const summary = summaries?.get(n.id);
+      const drawing =
+        summary !== undefined
+          ? summary.kind === "drawing"
+          : isDrawingBody(bodies.get(n.id) ?? "");
+      if (drawing) ids.add(n.id);
+    }
+    return ids;
+  }, [notes, bodies, summaries]);
   const resolverNoteSet = useMemo<ResolverNote[]>(
     () =>
       notes.map((n) => {
-        const body = bodies.get(n.id) ?? "";
+        const summary = summaries?.get(n.id);
         return {
           noteUuid: n.id,
           title: n.title,
-          folder: readNoteFolder(body) || null,
-          isDrawing: isDrawingBody(body),
+          folder: (summary?.folder ?? readNoteFolder(bodies.get(n.id) ?? "")) || null,
+          isDrawing: drawingIds.has(n.id),
         };
       }),
-    [notes, bodies],
+    [notes, bodies, summaries, drawingIds],
   );
 
   // #213: the inline-drawing-embed IO seam. Mobile is an OPEN-FULL-SCREEN host -
@@ -2393,15 +2783,21 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // inline rename (no ref-rewriting rename on mobile). `saveScene`/`renameDrawing`
   // are deliberately omitted; the shared widget hides the inline canvas + makes the
   // title static accordingly. Live deps read through a ref so the seam stays stable.
-  const drawingLiveRef = useRef({ editorText, notes, bodies, openRelated, applyOne });
-  drawingLiveRef.current = { editorText, notes, bodies, openRelated, applyOne };
+  const drawingLiveRef = useRef({ editorText, notes, drawingIds, openRelated, applyOne });
+  drawingLiveRef.current = { editorText, notes, drawingIds, openRelated, applyOne };
   const drawingIo = useMemo<DrawingEmbedIo>(
     () => ({
-      readScene: async (id) => extractSceneJson(await noteRead(id)),
+      // Through the body cache: a drawing opened twice is one read, and a
+      // metadata-first boot has no drawing body in hand until this asks.
+      readScene: async (id) => {
+        const text = (await ensureBodies([id])).get(id);
+        if (text === undefined) throw new Error("drawing scene unreadable");
+        return extractSceneJson(text);
+      },
       createSibling: async () => {
         const live = drawingLiveRef.current;
         const folder = readNoteFolder(live.editorText) || null;
-        const title = nextMobileDrawingTitle(live.notes, live.bodies);
+        const title = nextMobileDrawingTitle(live.notes, live.drawingIds);
         const body = new TextDecoder().decode(buildDrawingNoteBytes(title, folder));
         // `folder` is already in hand here and was dropped, while desktop's
         // `createDrawing.ts` twin WAS wired, so the two clients disagreed about
@@ -2415,7 +2811,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       },
       openNote: (id) => void drawingLiveRef.current.openRelated(id),
     }),
-    [],
+    [ensureBodies],
   );
 
   // #179: the whole-note drawing's Excalidraw API - its mobile-menu items (Theme /
@@ -2450,48 +2846,96 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     applyStoredTheme();
     void (async () => {
       if (HAS_TAURI) await maybeSeedTestData();
-      const loaded = await refreshAll();
-      // myne-md/myne#613: register the folders this vault's notes already prove,
-      // once per unlocked session. A vault created before at-fill has no
-      // registrations at all, so its oldest folders are the ones that still
-      // vanish when emptied.
-      //
-      // HERE and not in `refreshAll`, deliberately: this effect runs on mount,
-      // which is the unlock, while `refreshAll`'s other callers include the
-      // `sync://changed` listener. Backfilling on a pull would re-add a folder a
-      // peer had deleted, from notes whose deletions have not arrived yet.
-      //
-      // `prefsRead()` rather than the `usePrefs` cache: that cache still holds
-      // its defaults while its own read is in flight, and an empty
-      // `deliberate_folders` read as truth would make this write on every single
-      // unlock forever.
-      if (HAS_TAURI && loaded !== null) {
-        void prefsRead()
-          .then((p) => backfillDeliberateFolders(loaded.values(), p.deliberate_folders))
-          .catch(ignorePrefsWriteFailure);
+      let meta: Awaited<ReturnType<typeof loadMeta>> = null;
+      try {
+        meta = await loadMeta();
+      } catch {
+        // A note_list failure is the cold path's load error to report, not a
+        // reason to leave the boot gate pending.
+        meta = null;
       }
-      // MYI1 fast path. HERE rather than in an effect of its own for two
-      // reasons: it must run AFTER `refreshAll` (the corpus below is the boot
-      // read, which is what the persisted records describe) and BEFORE the
-      // sweep's first pass; and `booted` already guarantees one invocation, so
-      // React 19's double-invoked effect cannot issue a second hydrate that
-      // bulk-replaces records an in-between apply had already fixed.
-      //
-      // A load failure resolves the gate with an empty tracker rather than
-      // staying pending: the sweep must still re-seed from whatever the sync
-      // listener later reads.
-      if (HAS_TAURI && loaded !== null) {
-        const corpus: DeltaItem[] = [];
-        for (const [id, body] of loaded) {
-          if (!isResolverCandidate(readNoteFlags(body))) continue;
-          corpus.push(indexCorpusItem(id, body));
+      if (meta === null) {
+        // COLD: no persisted index (or none that can answer this vault). This is
+        // the original full read, including its tracker seed and full sweep.
+        const loaded = await refreshAll();
+        // myne-md/myne#613: register the folders this vault's notes already prove,
+        // once per unlocked session. A vault created before at-fill has no
+        // registrations at all, so its oldest folders are the ones that still
+        // vanish when emptied.
+        //
+        // HERE and not in `refreshAll`, deliberately: this effect runs on mount,
+        // which is the unlock, while `refreshAll`'s other callers include the
+        // `sync://changed` listener. Backfilling on a pull would re-add a folder a
+        // peer had deleted, from notes whose deletions have not arrived yet.
+        //
+        // `prefsRead()` rather than the `usePrefs` cache: that cache still holds
+        // its defaults while its own read is in flight, and an empty
+        // `deliberate_folders` read as truth would make this write on every single
+        // unlock forever.
+        if (HAS_TAURI && loaded !== null) {
+          void prefsRead()
+            .then((p) => backfillDeliberateFolders(loaded.values(), p.deliberate_folders))
+            .catch(ignorePrefsWriteFailure);
         }
-        await hydrateIndicesFromBlob(corpus);
-      } else {
-        setIndicesHydration("ready");
+        // MYI1 fast path. HERE rather than in an effect of its own for two
+        // reasons: it must run AFTER `refreshAll` (the corpus below is the boot
+        // read, which is what the persisted records describe) and BEFORE the
+        // sweep's first pass; and `booted` already guarantees one invocation, so
+        // React 19's double-invoked effect cannot issue a second hydrate that
+        // bulk-replaces records an in-between apply had already fixed.
+        //
+        // A load failure resolves the gate with an empty tracker rather than
+        // staying pending: the sweep must still re-seed from whatever the sync
+        // listener later reads.
+        if (HAS_TAURI && loaded !== null) {
+          const corpus: DeltaItem[] = [];
+          for (const [id, body] of loaded) {
+            if (!isResolverCandidate(readNoteFlags(body))) continue;
+            corpus.push(indexCorpusItem(id, body));
+          }
+          await hydrateIndicesFromBlob(corpus);
+        } else {
+          setIndicesHydration("ready");
+        }
+        return;
       }
+
+      // WARM: the persisted index carries every row, so the list paints from
+      // summaries. Only a small stale set is read before paint; a larger one is
+      // left for the sweep (and the bodies search/open load later).
+      const staleBodies =
+        meta.stale.length > 0 && meta.stale.length <= 32
+          ? await ensureBodies(meta.stale)
+          : new Map<string, string>();
+      const entries: NoteEntry[] = meta.ids.map((id) => {
+        const summary = meta.summaries.get(id);
+        if (summary !== undefined) {
+          return { id, title: summary.title || i18n.t("common.untitlednote"), snippet: "" };
+        }
+        // New since the persisted blob: show the body we just read for it, or a
+        // placeholder row until the sweep applies the record.
+        const body = staleBodies.get(id);
+        return body !== undefined
+          ? entryFrom(id, body)
+          : { id, title: i18n.t("common.untitlednote"), snippet: "" };
+      });
+      setSummaries(meta.summaries);
+      setNotes(entries);
+      setBackendEdges(meta.edges);
+      // Every on-disk id is known before any body is loaded, so a sparse sweep
+      // corpus must not let the tracker report an unread note as removed.
+      indicesDelta.seedKnown(meta.ids);
+      const corpus: DeltaItem[] = [];
+      for (const [id, body] of staleBodies) corpus.push(indexCorpusItem(id, body));
+      seedIndexTrackerFromHydration(indicesDelta, corpus, meta.stale);
+      setIndicesHydration("ready");
+      setLoading(false);
+      // A large stale set was deliberately left out of the paint. Read it after
+      // the list is up; the sweep's corpus grows with the bodies and applies
+      // them, so a first sync does not wait for the user to open each note.
+      if (meta.stale.length > 32) void ensureBodies(meta.stale);
     })();
-  }, [refreshAll, hydrateIndicesFromBlob, indexCorpusItem]);
+  }, [refreshAll, hydrateIndicesFromBlob, indexCorpusItem, loadMeta, ensureBodies, indicesDelta]);
 
   // SYNC-37: the foreground sync loop (and manual `sync_now`) emit `sync://changed`
   // after a pull writes incoming notes to disk - reload the list + bodies so notes
@@ -2791,6 +3235,9 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         return;
       }
       loadedTextRef.current = { id, text };
+      // Cache what the open just read, so a later search/snippet does not
+      // decrypt the same note again. The body is authoritative for this row.
+      applyOne(id, text);
       // The session opens from the same text (or already holds it, since
       // `noteRead` reads a live note from its session), so this is the base the
       // first merge's splices are measured against.
@@ -2800,7 +3247,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       setLastNoteId(id);
       setView("editor");
     },
-    [devStore],
+    [devStore, applyOne],
   );
 
   async function saveNote() {
@@ -2848,9 +3295,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     if (id == null) return;
     try {
       await purgeNote(id);
-      // Dropping the row is enough: the index effects notice the id left the
-      // corpus and issue the backend removals themselves, so every path that
-      // loses a note is covered rather than just this one.
+      // `dropOne` owns the index removal: a note whose body was never loaded is
+      // protected from the sweep's `removed`, so the delete path must say it.
       dropOne(id);
     } catch {
       /* best-effort; the row stays in Trash on failure */
@@ -4391,8 +4837,9 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             // The review lists note ids; these resolve them into what a person
             // reads. Passed in rather than looked up inside the flow, so the
             // flow keeps no second copy of the note table.
-            titleOf={(id) => deriveTitleSnippet(bodies.get(id) ?? "").title}
+            titleOf={(id) => titleById.get(id) || null}
             bodyOf={(id) => bodies.get(id) ?? null}
+            onNeedBodies={ensureAiBodies}
             // A note named in an answer opens on press, the desktop's rule.
             // The flow resolves nothing itself: the names arrive already
             // projected, and the press is the screen's own `openNote`, so a
@@ -4681,6 +5128,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             commands={paletteCommands}
             notes={liveNotes}
             bodies={bodies}
+            ensureSearchReady={ensureSearchReady}
             onOpenNote={(id) => void openFromList(id)}
             onClose={() => setPaletteOpen(false)}
           />
