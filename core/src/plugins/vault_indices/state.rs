@@ -1351,6 +1351,23 @@ mod tests {
     }
 
     #[test]
+    fn note_summaries_carry_display_markers() {
+        let state = VaultIndicesState::default();
+        let mut a = rec("Alpha", None);
+        a.trashed = Some("2026-12-02T09:30:00Z".into());
+        a.kind = Some("event".into());
+        a.done = Some("2026-12-02T10:00:00Z".into());
+        a.updated = Some(1_766_000_000_000);
+        state.apply("a", a);
+
+        let rows = state.note_summaries();
+        assert_eq!(rows[0].trashed.as_deref(), Some("2026-12-02T09:30:00Z"));
+        assert_eq!(rows[0].kind.as_deref(), Some("event"));
+        assert_eq!(rows[0].done.as_deref(), Some("2026-12-02T10:00:00Z"));
+        assert_eq!(rows[0].updated, Some(1_766_000_000_000));
+    }
+
+    #[test]
     fn note_summaries_answer_empty_before_any_apply() {
         let state = VaultIndicesState::default();
         assert!(state.note_summaries().is_empty());

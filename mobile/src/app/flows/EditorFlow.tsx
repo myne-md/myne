@@ -364,16 +364,36 @@ function entryFrom(id: string, text: string): NoteEntry {
   return { id, title: title || i18n.t("common.untitlednote"), snippet };
 }
 
+/** Apply a per-row edit to the note list, keeping the previous array when no
+ *  row actually changed. Two call sites (a body read's snippets, a summary
+ *  read's titles) need the same "did anything move?" answer, and the list is
+ *  the one state every keystroke re-renders. */
+function mapNotesChanged(
+  prev: NoteEntry[],
+  edit: (entry: NoteEntry) => NoteEntry,
+): NoteEntry[] {
+  let changed = false;
+  const rows = prev.map((entry) => {
+    const next = edit(entry);
+    if (next !== entry) changed = true;
+    return next;
+  });
+  return changed ? rows : prev;
+}
+
 /** Next unused "Drawing N" title among existing drawing notes, so an inline
  *  `![[Drawing N]]` embed reference is unambiguous (#213). Mobile has no
- *  ref-rewriting rename, so the created name is the one that sticks. */
+ *  ref-rewriting rename, so the created name is the one that sticks.
+ *
+ *  Takes the drawing set rather than the bodies: a metadata-first boot knows a
+ *  drawing from its `kind:` summary without decrypting it. */
 function nextMobileDrawingTitle(
   notes: readonly NoteEntry[],
-  bodies: ReadonlyMap<string, string>,
+  drawingIds: ReadonlySet<string>,
 ): string {
   let max = 0;
   for (const n of notes) {
-    if (!isDrawingBody(bodies.get(n.id) ?? "")) continue;
+    if (!drawingIds.has(n.id)) continue;
     const m = /^Drawing (\d+)$/.exec((n.title ?? "").trim());
     if (m !== null) max = Math.max(max, Number(m[1]));
   }
@@ -635,18 +655,16 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
           // The search-result snippet is body-derived and the metadata list
           // carries none, so a row a surface just read gets its snippet now
           // rather than showing an empty second line in the palette.
-          setNotes((prev) => {
-            let changed = false;
-            const rows = prev.map((entry) => {
+          setNotes((prev) =>
+            mapNotesChanged(prev, (entry) => {
               const text = loaded.get(entry.id);
               if (text === undefined) return entry;
               const fresh = entryFrom(entry.id, text);
-              if (fresh.snippet === entry.snippet) return entry;
-              changed = true;
-              return { ...entry, snippet: fresh.snippet };
-            });
-            return changed ? rows : prev;
-          });
+              return fresh.snippet === entry.snippet
+                ? entry
+                : { ...entry, snippet: fresh.snippet };
+            }),
+          );
         }
       } catch {
         // A chunk-level failure leaves every id in it absent. The callers
@@ -670,6 +688,15 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     // final, and the seed below refuses to wait for a body that will never land.
     setBodyCorpusSettled(true);
   }, [ensureBodies, notes]);
+
+  /** The AI review's on-demand read: a proposal names notes the metadata-first
+   *  boot has not decrypted, and its diff is against the current body. */
+  const ensureAiBodies = useCallback(
+    (ids: readonly string[]) => {
+      void ensureBodies(ids);
+    },
+    [ensureBodies],
+  );
 
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
@@ -1431,6 +1458,10 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     }
     return m;
   }, [notes, bodies, summaries]);
+  // Title per note id, for surfaces that hold an id and nothing else (the AI
+  // review list). The metadata-first list already carries every title, so this
+  // is a map rather than a body-derived lookup.
+  const titleById = useMemo(() => new Map(notes.map((n) => [n.id, n.title])), [notes]);
   // An EVENT belongs to the calendar, not the notes list (myne-md/myne#1037).
   // Deliberately NOT in `isLiveNote`: the host's calendar read skips a record whose
   // `live` flag is false. `resolverNotes` is untouched, so it still resolves.
@@ -2270,18 +2301,14 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
               if (!cancelled) {
                 const map = new Map(rows.map((row) => [row.noteId, row]));
                 setSummaries(map);
-                setNotes((prev) => {
-                  let changedRows = false;
-                  const next = prev.map((entry) => {
+                setNotes((prev) =>
+                  mapNotesChanged(prev, (entry) => {
                     const summary = map.get(entry.id);
                     if (summary === undefined) return entry;
                     const title = summary.title || i18n.t("common.untitlednote");
-                    if (title === entry.title) return entry;
-                    changedRows = true;
-                    return { ...entry, title };
-                  });
-                  return changedRows ? next : prev;
-                });
+                    return title === entry.title ? entry : { ...entry, title };
+                  }),
+                );
               }
             } catch {
               // Keep the previous summaries; the next sweep/refresh retries.
@@ -2721,20 +2748,33 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
 
   // #213: the resolver note-set fed to the shared editor so `![[Drawing]]` embeds
   // (and wikilink chips generally) resolve - mobile did not wire this before, so
-  // links rendered unresolved. `isDrawing` + `folder` come from the already-loaded
-  // bodies, so no extra reads.
+  // links rendered unresolved. `isDrawing` and `folder` come from the index
+  // summary when it is present, so a metadata-first boot does not have to read a
+  // note to know that its embed is a drawing.
+  const drawingIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const n of notes) {
+      const summary = summaries?.get(n.id);
+      const drawing =
+        summary !== undefined
+          ? summary.kind === "drawing"
+          : isDrawingBody(bodies.get(n.id) ?? "");
+      if (drawing) ids.add(n.id);
+    }
+    return ids;
+  }, [notes, bodies, summaries]);
   const resolverNoteSet = useMemo<ResolverNote[]>(
     () =>
       notes.map((n) => {
-        const body = bodies.get(n.id) ?? "";
+        const summary = summaries?.get(n.id);
         return {
           noteUuid: n.id,
           title: n.title,
-          folder: readNoteFolder(body) || null,
-          isDrawing: isDrawingBody(body),
+          folder: (summary?.folder ?? readNoteFolder(bodies.get(n.id) ?? "")) || null,
+          isDrawing: drawingIds.has(n.id),
         };
       }),
-    [notes, bodies],
+    [notes, bodies, summaries, drawingIds],
   );
 
   // #213: the inline-drawing-embed IO seam. Mobile is an OPEN-FULL-SCREEN host -
@@ -2743,15 +2783,21 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // inline rename (no ref-rewriting rename on mobile). `saveScene`/`renameDrawing`
   // are deliberately omitted; the shared widget hides the inline canvas + makes the
   // title static accordingly. Live deps read through a ref so the seam stays stable.
-  const drawingLiveRef = useRef({ editorText, notes, bodies, openRelated, applyOne });
-  drawingLiveRef.current = { editorText, notes, bodies, openRelated, applyOne };
+  const drawingLiveRef = useRef({ editorText, notes, drawingIds, openRelated, applyOne });
+  drawingLiveRef.current = { editorText, notes, drawingIds, openRelated, applyOne };
   const drawingIo = useMemo<DrawingEmbedIo>(
     () => ({
-      readScene: async (id) => extractSceneJson(await noteRead(id)),
+      // Through the body cache: a drawing opened twice is one read, and a
+      // metadata-first boot has no drawing body in hand until this asks.
+      readScene: async (id) => {
+        const text = (await ensureBodies([id])).get(id);
+        if (text === undefined) throw new Error("drawing scene unreadable");
+        return extractSceneJson(text);
+      },
       createSibling: async () => {
         const live = drawingLiveRef.current;
         const folder = readNoteFolder(live.editorText) || null;
-        const title = nextMobileDrawingTitle(live.notes, live.bodies);
+        const title = nextMobileDrawingTitle(live.notes, live.drawingIds);
         const body = new TextDecoder().decode(buildDrawingNoteBytes(title, folder));
         // `folder` is already in hand here and was dropped, while desktop's
         // `createDrawing.ts` twin WAS wired, so the two clients disagreed about
@@ -2765,7 +2811,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       },
       openNote: (id) => void drawingLiveRef.current.openRelated(id),
     }),
-    [],
+    [ensureBodies],
   );
 
   // #179: the whole-note drawing's Excalidraw API - its mobile-menu items (Theme /
@@ -4791,8 +4837,9 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             // The review lists note ids; these resolve them into what a person
             // reads. Passed in rather than looked up inside the flow, so the
             // flow keeps no second copy of the note table.
-            titleOf={(id) => deriveTitleSnippet(bodies.get(id) ?? "").title}
+            titleOf={(id) => titleById.get(id) || null}
             bodyOf={(id) => bodies.get(id) ?? null}
+            onNeedBodies={ensureAiBodies}
             // A note named in an answer opens on press, the desktop's rule.
             // The flow resolves nothing itself: the names arrive already
             // projected, and the press is the screen's own `openNote`, so a

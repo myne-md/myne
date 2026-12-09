@@ -32,7 +32,7 @@
 //! ------  ----  ---------------------  ----------------------------------
 //! 0       4     magic                  ASCII "MYI1"
 //! 4       1     protocol_version       0x01
-//! 5       1     index_format_version   0x02 = the current inner-plaintext
+//! 5       1     index_format_version   0x03 = the current inner-plaintext
 //!                                       schema (0x01 = pre-MYND-612, now
 //!                                       rejected); bumping it lets a client
 //!                                       fall to rebuild on an unknown form
@@ -71,24 +71,27 @@ pub const VAULT_INDICES_BLOB_PROTOCOL_VERSION: u8 = 0x01;
 /// invented one.
 pub const VAULT_INDICES_BLOB_FORMAT_V1: u8 = 0x01;
 
+/// `index_format_version` byte at offset 5 — the previous inner-plaintext
+/// schema (per-note line-task records, MYND-612). No longer written; rejected
+/// since `0x03` became current, so a blob that predates the display markers
+/// rebuilds instead of reading as an index where every note is live.
+pub const VAULT_INDICES_BLOB_FORMAT_V2: u8 = 0x02;
+
 /// `index_format_version` byte at offset 5 — the current inner-plaintext
 /// schema. Distinct from `protocol_version`: the structured-index schema may
 /// grow fields within v0.1 (a new property type, a new edge field, a
 /// different serialization), and a client that does not understand a newer
 /// form falls to rebuild (§ 9.8.4) rather than mis-parsing.
 ///
-/// Bumped to `0x02` by MYND-612, which added per-note line-task records to the
-/// payload. The bump is **deliberate rather than incidental**: the nearest
-/// precedent leaned on postcard being non-self-describing, so a payload with a
-/// new trailing field simply failed to decode against the old struct. That is
-/// an implementation property of the serializer, not a guarantee of the format
-/// — if it ever stopped holding, an old blob would parse *successfully and
-/// wrongly*, which is a silently incorrect index. A version byte checked
-/// before decryption cannot fail that way.
-pub const VAULT_INDICES_BLOB_FORMAT_V2: u8 = 0x02;
+/// Bumped to `0x03` because the mobile index writer started shipping the
+/// display marker block (`NoteDisplayFlags`): `0x02` blobs written on a phone
+/// carry no trashed/archived/kind/updated values, and a metadata-first list
+/// reading them would paint every note live. The index is a rebuildable cache,
+/// so the older form is rejected and rebuilt once instead of migrated.
+pub const VAULT_INDICES_BLOB_FORMAT_V3: u8 = 0x03;
 
 /// The `index_format_version` this build writes and accepts.
-pub const VAULT_INDICES_BLOB_FORMAT_CURRENT: u8 = VAULT_INDICES_BLOB_FORMAT_V2;
+pub const VAULT_INDICES_BLOB_FORMAT_CURRENT: u8 = VAULT_INDICES_BLOB_FORMAT_V3;
 
 /// Length of the 16-byte `account_number_hash` bound into
 /// `AAD_vault_indices_blob` (spec § 9.8.3 + § 9.3 offset 6).
@@ -248,7 +251,7 @@ mod tests {
         let blob = encode_vault_indices_blob_raw(&key, &h, pt, &nonce()).unwrap();
         assert_eq!(&blob[0..4], b"MYI1");
         assert_eq!(blob[4], 0x01);
-        assert_eq!(blob[5], 0x02, "index_format_version is written as 0x02");
+        assert_eq!(blob[5], 0x03, "index_format_version is written as 0x03");
         let out = decode_vault_indices_blob(&key, &h, &blob).unwrap();
         assert_eq!(out.as_slice(), pt.as_slice());
     }
@@ -299,7 +302,7 @@ mod tests {
         let key = fixed_key();
         let h = account_hash();
         let mut blob = encode_vault_indices_blob_raw(&key, &h, b"x", &nonce()).unwrap();
-        blob[5] = 0x03; // a future schema this build does not understand
+        blob[5] = 0x04; // a future schema this build does not understand
         assert_eq!(
             decode_vault_indices_blob(&key, &h, &blob),
             Err(VaultIndicesBlobError::FormatUnsupported),
@@ -509,11 +512,11 @@ mod tests {
         let mut pf_version = blob_small.clone();
         pf_version[4] = 0x02;
         let mut pf_index_format = blob_small.clone();
-        // MYND-612 bumped the current index format to 0x02, so the
-        // forward-hook case moves to 0x03. The hook is RELOCATED, not burned:
-        // it still pins "a client rejects a version it does not know", which is
-        // the only thing it ever existed to prove.
-        pf_index_format[5] = 0x03;
+        // The current index format is 0x03, so the forward-hook case moves to
+        // 0x04. The hook is RELOCATED, not burned: it still pins "a client
+        // rejects a version it does not know", which is the only thing it ever
+        // existed to prove.
+        pf_index_format[5] = 0x04;
         let pf_header_short: alloc::vec::Vec<u8> = VAULT_INDICES_BLOB_MAGIC.to_vec(); // 4 < 34
         let mut pf_truncated = blob_small.clone();
         pf_truncated.truncate(pf_truncated.len() - 1);
@@ -531,7 +534,7 @@ mod tests {
         dump.push_str("  \"schema\": \"vault-indices\",\n");
         dump.push_str("  \"protocol_version\": \"v0.1\",\n");
         dump.push_str("  \"spec_section\": \"protocol.md §9.8 + §3.4 + §5.2 + §6.4\",\n");
-        dump.push_str("  \"description\": \"Pins protocol::encode_vault_indices_blob_raw + protocol::decode_vault_indices_blob byte mapping for the MYI1 vault.indices encrypted structured-metadata codec (MYND-271; design MYND-31). The header's index_format_version is 0x02 as of MYND-612, which added per-note line-task records to the inner plaintext; 0x01 blobs are rejected rather than migrated, since the index is a rebuildable cache. The inner plaintext is OPAQUE (client-serialized structured index: wikilink graph + tag index + title map + typed property records + per-note imported block-anchor records (MYND-382) + per-note line-task records (MYND-612) + per-note heading records (myne#216)) — no canonical-JSON discipline, unlike vault-prefs; the structural twin of vault.search/vault.workspace. vault_indices_key = derive_subkey(root_key, SubkeyRole::VaultIndicesKey) (role 'vault-indices-key'); account_number_hash binds via aad_vault_indices_blob (role 'vault-indices-blob' — a DISTINCT load-bearing string, and DISTINCT from search-index-key/-blob: one magic + one KEK per blob family, MYI1 != MYS1). 12 cases: 3 encrypt (empty / small descriptor / 1-KB) + 1 decrypt_ok + 2 decrypt_aead_fail (tag-tamper + cross-vault, both non-distinguishing per §6.4, real-key fixtures) + 6 parse_fail (one per distinguishable pre-decryption structural reject incl. the load-bearing format_unsupported forward hook). Cases generated by `cargo test -p protocol --lib emit_vault_indices_vectors_for_paste -- --ignored` (in protocol/src/vault_indices_blob.rs).\",\n");
+        dump.push_str("  \"description\": \"Pins protocol::encode_vault_indices_blob_raw + protocol::decode_vault_indices_blob byte mapping for the MYI1 vault.indices encrypted structured-metadata codec (MYND-271; design MYND-31). The header's index_format_version is 0x03 as of the mobile display-marker block (0x02 added per-note line-task records); older blobs are rejected rather than migrated, since the index is a rebuildable cache. The inner plaintext is OPAQUE (client-serialized structured index: wikilink graph + tag index + title map + typed property records + per-note imported block-anchor records (MYND-382) + per-note line-task records (MYND-612) + per-note heading records (myne#216)) — no canonical-JSON discipline, unlike vault-prefs; the structural twin of vault.search/vault.workspace. vault_indices_key = derive_subkey(root_key, SubkeyRole::VaultIndicesKey) (role 'vault-indices-key'); account_number_hash binds via aad_vault_indices_blob (role 'vault-indices-blob' — a DISTINCT load-bearing string, and DISTINCT from search-index-key/-blob: one magic + one KEK per blob family, MYI1 != MYS1). 12 cases: 3 encrypt (empty / small descriptor / 1-KB) + 1 decrypt_ok + 2 decrypt_aead_fail (tag-tamper + cross-vault, both non-distinguishing per §6.4, real-key fixtures) + 6 parse_fail (one per distinguishable pre-decryption structural reject incl. the load-bearing format_unsupported forward hook). Cases generated by `cargo test -p protocol --lib emit_vault_indices_vectors_for_paste -- --ignored` (in protocol/src/vault_indices_blob.rs).\",\n");
         dump.push_str("  \"cases\": [\n");
 
         // ---- encrypt closure ----------------------------------------
@@ -754,7 +757,7 @@ mod tests {
         emit_parse_fail(
             &mut dump,
             "parse-fail-format-unsupported",
-            "index_format_version byte (offset 5) set to 0x03 — a future structured-index serialization a v0.1 client does not understand. The decoder rejects cleanly so the caller falls to rebuild from the .myn files (§9.8.4). This is the forward-migration hook and is load-bearing. It pinned 0x02 until MYND-612 made 0x02 the CURRENT format (per-note line-task records); the hook relocated to 0x03 rather than being burned, since what it proves — a client rejects a version it does not know — is unchanged.",
+            "index_format_version byte (offset 5) set to 0x04 — a future structured-index serialization a v0.1 client does not understand. The decoder rejects cleanly so the caller falls to rebuild from the .myn files (§9.8.4). This is the forward-migration hook and is load-bearing. It pinned 0x03 until the mobile display-marker block made 0x03 the CURRENT format; the hook relocated to 0x04 rather than being burned, since what it proves — a client rejects a version it does not know — is unchanged.",
             &pf_index_format,
             "format_unsupported",
             true,
