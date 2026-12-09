@@ -30,9 +30,13 @@ import type { ReminderNotifier, VaultTask } from "@myne/reminder-schedule";
 function task(id: string, remind: string): VaultTask {
   return {
     noteId: id,
+    noteTitle: null,
+    noteFolder: null,
     lineIndex: 0,
     text: `task ${id}`,
+    rawLine: `- [ ] task ${id}`,
     completed: false,
+    oversized: false,
     remind,
   } as unknown as VaultTask;
 }
@@ -54,6 +58,7 @@ describe("the mobile notifier is the seam the bounded pass drives", () => {
       tasks: [task("a", "2026-11-22T09:00"), task("b", "2026-11-22T10:00")],
       notifier,
       clock,
+      showText: true,
     });
 
     expect(result.scheduled).toBe(2);
@@ -61,7 +66,9 @@ describe("the mobile notifier is the seam the bounded pass drives", () => {
     const calls = invoke.mock.calls as unknown as [string, unknown][];
     const scheduled = calls.filter(([command]) => command === "plugin:reminders|schedule");
     expect(scheduled).toHaveLength(2);
-    expect(scheduled[0][1]).toEqual({ reminder: { id: expect.any(String), at: "2026-11-22T09:00" } });
+    expect(scheduled[0][1]).toEqual({
+      reminder: { id: expect.any(String), at: "2026-11-22T09:00", label: "task a" },
+    });
   });
 
   it("the platform ceiling is applied before anything is registered", async () => {
@@ -78,12 +85,15 @@ describe("the mobile notifier is the seam the bounded pass drives", () => {
       ],
       notifier,
       clock,
+      showText: true,
       max: 1,
     });
 
     const calls = invoke.mock.calls as unknown as [string, unknown][];
     const scheduled = calls.filter(([command]) => command === "plugin:reminders|schedule");
     expect(scheduled).toHaveLength(1);
-    expect(scheduled[0][1]).toEqual({ reminder: { id: expect.any(String), at: "2026-11-22T09:00" } });
+    expect(scheduled[0][1]).toEqual({
+      reminder: { id: expect.any(String), at: "2026-11-22T09:00", label: "task a" },
+    });
   });
 });

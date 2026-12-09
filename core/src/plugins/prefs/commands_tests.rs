@@ -1548,6 +1548,7 @@ fn prefs_read_returns_default_when_vault_prefs_tampered() {
                 editor_slash_hidden: Vec::new(),
                 show_note_timestamps: true,
                 reminders_enabled: true,
+                reminder_show_text: true,
                 reminder_horizon_days: None,
                 show_task_marker: true,
                 folder_icons: Default::default(),

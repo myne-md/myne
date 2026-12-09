@@ -57,12 +57,12 @@ internal object ReminderAlarms {
      * reconciliation pass — or the next restore — corrects. The reverse order
      * could leave an alarm nothing knows how to cancel.
      */
-    fun schedule(context: Context, id: String, at: String): Result {
+    fun schedule(context: Context, id: String, at: String, label: String): Result {
         val triggerAt = localEpochMillis(at) ?: return Result.INVALID_INSTANT
         val manager = alarmManager(context) ?: return Result.NO_ALARM_SERVICE
 
-        ReminderStore(context).put(id, at)
-        return if (arm(context, manager, id, triggerAt)) {
+        ReminderStore(context).put(id, at, label)
+        return if (arm(context, manager, id, triggerAt, label)) {
             Result.OK
         } else {
             ReminderStore(context).remove(id)
@@ -74,7 +74,7 @@ internal object ReminderAlarms {
     fun cancel(context: Context, id: String) {
         // `FLAG_NO_CREATE` returns null when no such alarm exists, so this does
         // not mint a PendingIntent purely in order to destroy it.
-        val pending = alarmIntent(context, id, PendingIntent.FLAG_NO_CREATE)
+        val pending = alarmIntent(context, id, "", PendingIntent.FLAG_NO_CREATE)
         if (pending != null) {
             alarmManager(context)?.cancel(pending)
             pending.cancel()
@@ -109,13 +109,13 @@ internal object ReminderAlarms {
         val store = ReminderStore(context)
         val manager = alarmManager(context) ?: return
         val now = System.currentTimeMillis()
-        for ((id, at) in store.entries()) {
-            val triggerAt = localEpochMillis(at)
+        for ((id, entry) in store.entries()) {
+            val triggerAt = localEpochMillis(entry.at)
             if (triggerAt == null || triggerAt <= now) {
                 store.remove(id)
                 continue
             }
-            arm(context, manager, id, triggerAt)
+            arm(context, manager, id, triggerAt, entry.label)
         }
     }
 
@@ -131,8 +131,9 @@ internal object ReminderAlarms {
         manager: AlarmManager,
         id: String,
         triggerAt: Long,
+        label: String,
     ): Boolean {
-        val pending = alarmIntent(context, id, PendingIntent.FLAG_UPDATE_CURRENT) ?: return false
+        val pending = alarmIntent(context, id, label, PendingIntent.FLAG_UPDATE_CURRENT) ?: return false
         return try {
             if (canScheduleExact(manager)) {
                 manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
@@ -166,11 +167,12 @@ internal object ReminderAlarms {
      * cancelling either would cancel both. It is also what makes a re-register
      * replace rather than duplicate.
      */
-    private fun alarmIntent(context: Context, id: String, flag: Int): PendingIntent? {
+    private fun alarmIntent(context: Context, id: String, label: String, flag: Int): PendingIntent? {
         val intent = Intent(context, ReminderReceiver::class.java)
             .setAction(ReminderReceiver.ACTION_FIRE)
             .setData(Uri.parse("myne-reminder://" + Uri.encode(id)))
             .putExtra(ReminderReceiver.EXTRA_ID, id)
+            .putExtra(ReminderReceiver.EXTRA_LABEL, label)
         return PendingIntent.getBroadcast(
             context,
             0,

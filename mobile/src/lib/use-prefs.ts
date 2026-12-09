@@ -38,6 +38,9 @@ export const DEFAULT_PREFS: PrefsView = {
   // vault, which is the worst available reading of a missing value.
   reminders_enabled: true,
   reminder_horizon_days: null,
+  // On by default, matching the Rust default. An absent key must read as on:
+  // the owner decided the text is shown unless this device turns it off.
+  reminder_show_text: true,
   show_note_timestamps: true,
   attachment_compression_enabled: true,
   attachment_ocr_enabled: true,

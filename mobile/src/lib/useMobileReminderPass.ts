@@ -18,9 +18,9 @@
 // Running it twice is a no-op, and running it after a deletion withdraws what was
 // registered, which is why there is no `cancel` call anywhere in this file.
 //
-// What crosses into the OS stays `{ id, at }` and a fixed, content-free body: the
-// notification body is owned by the native side, so no note text reaches the platform
-// store (`threat-model.md` §7).
+// What crosses into the OS is `{ id, at, label }`: the label is the task or event
+// name by default and empty when this device turned `reminder_show_text` off. The
+// notification body stays owned by the native side (`threat-model.md` §7).
 
 import { useEffect, useRef, useState } from "react";
 import type { CalendarRow } from "@myne/vault-indices";
@@ -70,7 +70,7 @@ function windowFor(now: Date, horizonDays: number): { start: string; end: string
 }
 
 /** The reminders the calendar contributes, in the shape the pass consumes. */
-function eventSourcesFrom(rows: readonly CalendarRow[]): { noteId: string; start: string; allDay: boolean; occurrenceDate: string | null; remind: string | null }[] {
+function eventSourcesFrom(rows: readonly CalendarRow[]): { noteId: string; start: string; allDay: boolean; occurrenceDate: string | null; remind: string | null; title: string | null }[] {
   return rows
     .filter((row) => row.remind !== null && row.remind !== "")
     .map((row) => ({
@@ -79,6 +79,7 @@ function eventSourcesFrom(rows: readonly CalendarRow[]): { noteId: string; start
       allDay: row.allDay,
       occurrenceDate: row.occurrenceDate ?? row.start.slice(0, 10),
       remind: row.remind,
+      title: row.title ?? null,
     }));
 }
 
@@ -93,6 +94,7 @@ export function useMobileReminderPass(): { scheduled: number; cancelled: number;
   const { prefs } = usePrefs();
   const enabled = prefs.reminders_enabled;
   const horizonDays = prefs.reminder_horizon_days ?? 7;
+  const showText = prefs.reminder_show_text;
   const { tasks } = useVaultTasks();
   const [result, setResult] = useState<{ scheduled: number; cancelled: number; failed: number } | null>(null);
 
@@ -145,7 +147,7 @@ export function useMobileReminderPass(): { scheduled: number; cancelled: number;
         let worthAsking = false;
         try {
           worthAsking = hasPendingReminders(
-            { tasks: tasksRef.current, events: eventSources, dayAnchor },
+            { tasks: tasksRef.current, events: eventSources, dayAnchor, showText },
             () => new Date(),
             horizonDays,
           );
@@ -179,6 +181,7 @@ export function useMobileReminderPass(): { scheduled: number; cancelled: number;
         notifier,
         clock: () => new Date(),
         horizonDays,
+        showText,
         max: REMINDER_MAX_PENDING,
       });
       if (!cancelled) setResult(outcome);
@@ -206,7 +209,7 @@ export function useMobileReminderPass(): { scheduled: number; cancelled: number;
       window.removeEventListener(TASK_WRITE_EVENT, onTaskWrite);
       clearInterval(tick);
     };
-  }, [enabled, horizonDays, prefs.calendar_settings?.day_reminder_anchor]);
+  }, [enabled, horizonDays, showText, prefs.calendar_settings?.day_reminder_anchor]);
 
   return result;
 }

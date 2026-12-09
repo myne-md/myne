@@ -27,14 +27,14 @@
 //!
 //! ## What crosses the boundary — and what deliberately does not
 //!
-//! A registration is `{ id, at }` and **nothing else**. Everything placed here
-//! is written into the platform's own persistence (and, on Android, into a
+//! A registration is `{ id, at, label }` and **nothing else**. Everything placed
+//! here is written into the platform's own persistence (and, on Android, into a
 //! pending intent), which is plaintext storage outside the AEAD envelope
-//! (`threat-model.md` §7). So no note identifier, no task text and no title
-//! crosses this seam: the **body is content-free and is owned by the native
-//! side**, which is the strongest available reading of that posture — task text
-//! cannot reach the OS store through this plugin at all, and any future opt-in
-//! that changes that has to be an explicit, reviewable change *here*.
+//! (`threat-model.md` §7). So no note identifier crosses this seam. `label` is
+//! the task or event name the user chose to show, bounded by the shared
+//! scheduling core and empty when `reminder_show_text` is off; the **body is
+//! content-free and is owned by the native side**, and the label is used only as
+//! the title.
 //!
 //! `at` is a **local wall-clock** instant, `YYYY-MM-DDTHH:MM`, passed through
 //! verbatim: no UTC offset and no IANA zone identifier is ever stored, matching

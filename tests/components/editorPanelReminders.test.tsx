@@ -26,6 +26,7 @@ vi.mock("../../src/hooks/usePrefs", () => ({
     prefs: {
       reminders_enabled: remindersEnabled,
       reminder_horizon_days: null,
+      reminder_show_text: true,
       developer_mode: false,
       // The preview column reads these two (myne-md/myne#885 task 7), and a
       // fixture that omits them is a fixture the real `PrefsView` never

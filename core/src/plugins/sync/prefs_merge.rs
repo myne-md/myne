@@ -750,6 +750,7 @@ pub fn merge_prefs(local: &PrefsView, remote: &PrefsView) -> PrefsView {
         // local value wins outright rather than merging.
         reminders_enabled: local.reminders_enabled,
         reminder_horizon_days: local.reminder_horizon_days,
+        reminder_show_text: local.reminder_show_text,
         // Device-local (myne#279): the right display zone is a property of where
         // THIS device is, and an IANA zone is a coarse geolocation datum that
         // `dialect/src/taskFields.ts` deliberately keeps out of note bytes.

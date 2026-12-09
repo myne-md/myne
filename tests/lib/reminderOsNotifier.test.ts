@@ -23,6 +23,7 @@ function task(id: string, remind: string): VaultTask {
     noteId: id,
     lineIndex: 0,
     text: `task ${id}`,
+    rawLine: `- [ ] task ${id}`,
     completed: false,
     remind,
   } as unknown as VaultTask;
@@ -34,17 +35,28 @@ beforeEach(() => {
 });
 
 describe("the OS notifier is the same seam, with the platform behind it", () => {
-  it("registers a two-field payload and nothing more", async () => {
+  it("registers the id, the instant and the label, and nothing more", async () => {
     const notifier = createOsNotifier();
-    await notifier.schedule({ id: "myne.reminder.abc.0", at: "2026-11-22T09:00" });
+    await notifier.schedule({
+      id: "myne.reminder.abc.0",
+      at: "2026-11-22T09:00",
+      label: "Buy milk",
+    });
 
     expect(invoke).toHaveBeenCalledWith("reminders_schedule", {
-      reminder: { id: "myne.reminder.abc.0", at: "2026-11-22T09:00" },
+      reminder: { id: "myne.reminder.abc.0", at: "2026-11-22T09:00", label: "Buy milk" },
     });
     const [, args] = invoke.mock.calls[0] as [string, { reminder: Record<string, unknown> }];
-    // The threat-model posture as an assertion: a third field would be a third
+    // The threat-model posture as an assertion: a fourth field would be a fourth
     // thing written into the platform's plaintext store.
-    expect(Object.keys(args.reminder).sort()).toEqual(["at", "id"]);
+    expect(Object.keys(args.reminder).sort()).toEqual(["at", "id", "label"]);
+  });
+
+  it("passes the empty label through when this device turned the text off", async () => {
+    const notifier = createOsNotifier();
+    await notifier.schedule({ id: "a", at: "2026-11-22T09:00", label: "" });
+    const [, args] = invoke.mock.calls[0] as [string, { reminder: Record<string, unknown> }];
+    expect(args.reminder.label).toBe("");
   });
 
   it("lists and cancels through the plugin's own command names", async () => {
@@ -70,7 +82,7 @@ describe("the OS notifier is the same seam, with the platform behind it", () => 
     });
     const notifier = createOsNotifier();
 
-    const result = await runReminderPass([task("a", "2026-11-22T09:00")], notifier, clock);
+    const result = await runReminderPass([task("a", "2026-11-22T09:00")], notifier, clock, true);
 
     expect(result.failed).toBeGreaterThan(0);
     expect(notifier.lastRefusal()).toBeInstanceOf(ReminderRefusal);
@@ -85,7 +97,7 @@ describe("the OS notifier is the same seam, with the platform behind it", () => 
     });
     const notifier = createOsNotifier();
 
-    await expect(notifier.schedule({ id: "x", at: "2026-11-22T09:00" })).rejects.toBeInstanceOf(
+    await expect(notifier.schedule({ id: "x", at: "2026-11-22T09:00", label: "" })).rejects.toBeInstanceOf(
       ReminderRefusal,
     );
     expect(notifier.lastRefusal()?.kind).toBe("refused");

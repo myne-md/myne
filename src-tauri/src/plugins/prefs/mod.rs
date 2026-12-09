@@ -169,6 +169,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::ai_provider_has_key,
             commands::set_reminders_enabled,
             commands::set_reminder_horizon_days,
+            commands::set_reminder_show_text,
             commands::set_editor_line_spacing,
             commands::set_date_format,
             commands::set_time_format,

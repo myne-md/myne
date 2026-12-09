@@ -16,12 +16,12 @@
 // device. `tests/reminders.test.ts` keeps a runtime check beside it, because a
 // type says nothing about what the object actually carries.
 //
-// **What crosses into the operating system** is `{ id, at }` and nothing else.
-// Everything placed there is written into the platform's own persistence — and,
-// on Android, into a pending intent — which is plaintext outside the AEAD
-// envelope (`threat-model.md` §7). The notification body is fixed and
-// content-free and is owned by the native side, so no task text can reach the OS
-// store through this path at all.
+// **What crosses into the operating system** is `{ id, at, label }`. The label is
+// the task or event name the scheduling core already bounded and already emptied
+// when `reminder_show_text` is off. Everything placed there is written into the
+// platform's own persistence (and, on Android, into a pending intent), which is
+// plaintext outside the AEAD envelope (`threat-model.md` §7). The notification
+// body itself is still fixed and owned by the native side.
 
 import { invoke } from "../platform/core";
 import type {
@@ -72,13 +72,20 @@ function assertRegisterable(payload: ReminderPayload): void {
   if (!INSTANT_RE.test(payload.at)) {
     throw new InvalidReminder(`reminder instant is not local YYYY-MM-DDTHH:MM: ${payload.at}`);
   }
+  if (typeof payload.label !== "string") {
+    throw new InvalidReminder("reminder label is not a string");
+  }
 }
 
 /** True when a value has the `{ id, at }` shape the plugin promised to return. */
 function isPendingReminder(value: unknown): value is PendingReminder {
   if (typeof value !== "object" || value === null) return false;
   const row = value as Record<string, unknown>;
-  return typeof row.id === "string" && typeof row.at === "string";
+  return (
+    typeof row.id === "string" &&
+    typeof row.at === "string" &&
+    typeof row.label === "string"
+  );
 }
 
 /**
@@ -111,7 +118,7 @@ export function createRawReminderNotifier(): MobileReminderNotifier {
       // against the target set, and one bad entry would otherwise produce a
       // cancel for an id the OS does not hold, every pass, forever.
       return Array.isArray(rows)
-        ? rows.filter(isPendingReminder).map(({ id, at }) => ({ id, at }))
+        ? rows.filter(isPendingReminder).map(({ id, at, label }) => ({ id, at, label }))
         : [];
     },
 
@@ -119,7 +126,7 @@ export function createRawReminderNotifier(): MobileReminderNotifier {
       assertRegisterable(payload);
       if (!HAS_TAURI) return;
       await invoke("plugin:reminders|schedule", {
-        reminder: { id: payload.id, at: payload.at },
+        reminder: { id: payload.id, at: payload.at, label: payload.label },
       });
     },
 
