@@ -32,6 +32,8 @@ import {
   seedInitialPosition,
   seedPositions,
   setGraphPositions,
+  setGraphWarmPositions,
+  settledLayoutCovers,
   type GraphPosition,
 } from "./graphLayoutStore";
 import {
@@ -626,13 +628,16 @@ export default function GraphCanvas({
           n.y = p.y;
         }
       }
-      // Keep the shared store on every streamed frame, not only on settle. A
-      // model rebuild (tag nodes arriving, a bulk import) tears this canvas
-      // down mid-settle; the store must already hold the arrangement the user
-      // is looking at, or the next run warm-starts from the stale settled
-      // snapshot and the graph jumps. In-memory only: the disk flush stays
-      // settle-only/debounced via `onPositionsChanged` below.
-      setGraphPositions(positions);
+      // Keep the shared store's LIVE arrangement on every streamed frame, not
+      // only on settle. A model rebuild (tag nodes arriving, a bulk import)
+      // tears this canvas down mid-settle; the next run must warm-start from the
+      // arrangement the user is looking at, or it jumps back to the stale
+      // settled snapshot. This is the WARM tier, deliberately not the settled
+      // one: a half-cooled frame is not a restored layout, and treating it as
+      // one both skipped the simulation on the next mount and could flush a
+      // half-settled arrangement to `vault.graph`. In-memory only; the disk
+      // flush stays settle-only/debounced via `onPositionsChanged` below.
+      setGraphWarmPositions(positions);
     };
 
     // The node the pointer is currently holding, if any. Set on the first
@@ -686,7 +691,7 @@ export default function GraphCanvas({
       onSettled: (positions) => {
         if (layoutCancelled) return;
         applyPositions(positions);
-        setGraphPositions(positions); // persist for warm-start next open
+        setGraphPositions(positions); // settled: what a mount may call restored and a flush may write
         cbRef.current.onPositionsChanged?.(); // debounced flush to the encrypted vault.graph
         if (fit && shouldFit) {
           fitToContent();
@@ -720,7 +725,14 @@ export default function GraphCanvas({
     // everything a little and a write followed, on every single open. The
     // mobile renderer had the better rule; it is now the shared one
     // (myne-md/myne#200).
-    const fullyRestored = nodeIds.length > 0 && Object.keys(seed).length === nodeIds.length;
+    //
+    // "Restored" is asked of the SETTLED snapshot, never of `seed`. The two are
+    // different on purpose: `seed` also carries frames from a run that was torn
+    // down before it cooled, which is exactly what a mount mid-settle sees (a
+    // tag node arriving, a bulk import). Asking `seed` reported a finished
+    // layout for a half-settled arrangement, skipped the simulation that owed
+    // it a settle, and could flush it to disk as the saved one.
+    const fullyRestored = nodeIds.length > 0 && settledLayoutCovers(nodeIds);
     if (fullyRestored) {
       setLayoutSettled(true);
     } else {
@@ -1585,8 +1597,9 @@ export default function GraphCanvas({
           }
           // Same reason as `applyPositions`: a force re-layout must not lose
           // its live arrangement if a model rebuild tears the canvas down
-          // before it settles. The disk flush stays in `onSettled`.
-          setGraphPositions(positions);
+          // before it settles. Warm, not settled, for the same reason too. The
+          // disk flush stays in `onSettled`.
+          setGraphWarmPositions(positions);
           scheduleRef.current?.();
         },
         onSettled: (positions) => {

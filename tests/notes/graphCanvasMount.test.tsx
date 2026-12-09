@@ -80,6 +80,59 @@ function stubWorker(): Worker {
   } as unknown as Worker;
 }
 
+/** What a mount asked a run to start from — the request's warm-start seed. */
+interface LayoutStart {
+  seed?: Record<string, { x: number; y: number }>;
+}
+
+/** The three ids every scripted run answers with, and the one flat buffer it
+ *  streams: `n-a` at (12, 34), `n-b` at (56, 78), `tag:work` at (90, 12). */
+const SCRIPT_IDS = ["n-a", "n-b", "tag:work"];
+const scriptFlat = () => new Float32Array([12, 34, 56, 78, 90, 12]);
+const FRAME_SEED: Record<string, { x: number; y: number }> = {
+  "n-a": { x: 12, y: 34 },
+  "n-b": { x: 56, y: 78 },
+  "tag:work": { x: 90, y: 12 },
+};
+
+/**
+ * A scripted layout worker: it records every `start` it is sent, then answers
+ * with the id list and one flat buffer, either as a `frame` that goes quiet
+ * (`"frame"`, a run still in flight) or as a `settled` (`"settled"`, a run that
+ * cooled). `starts.length` is therefore the number of layouts this mount RAN,
+ * which is the observable the restore contract is about.
+ */
+function scriptedWorker(starts: LayoutStart[], outcome: "frame" | "settled") {
+  return () => {
+    const worker = {
+      onmessage: null as ((event: MessageEvent) => void) | null,
+      postMessage: (cmd: { kind?: string; request?: LayoutStart }) => {
+        if (cmd.kind !== "start") return;
+        starts.push({ seed: cmd.request?.seed });
+        queueMicrotask(() => {
+          worker.onmessage?.({
+            data: { kind: "ids", ids: SCRIPT_IDS },
+          } as MessageEvent);
+          worker.onmessage?.({
+            data: { kind: outcome, flat: scriptFlat(), alpha: 1 },
+          } as MessageEvent);
+        });
+      },
+      terminate: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    return worker as unknown as Worker;
+  };
+}
+
+/** The canvas a mount produced, with the attributes the contracts are read off. */
+function canvasOf(): HTMLCanvasElement | null {
+  return document.querySelector<HTMLCanvasElement>(
+    '[data-testid="editor.graph-canvas"]',
+  );
+}
+
 beforeEach(() => {
   __resetGraphLayoutForTest();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
@@ -266,34 +319,10 @@ describe("GraphCanvas mounts (myne-md/myne#727)", () => {
     const { default: GraphCanvas } = await import(
       "@myne/editor/host/notes/GraphCanvas"
     );
-    const makeStreamingWorker = () => {
-      const worker = {
-        onmessage: null as ((event: MessageEvent) => void) | null,
-        postMessage: (cmd: { kind?: string }) => {
-          if (cmd.kind !== "start") return;
-          queueMicrotask(() => {
-            worker.onmessage?.({
-              data: { kind: "ids", ids: ["n-a", "n-b", "tag:work"] },
-            } as MessageEvent);
-            worker.onmessage?.({
-              data: {
-                kind: "frame",
-                flat: new Float32Array([12, 34, 56, 78, 90, 12]),
-                alpha: 1,
-              },
-            } as MessageEvent);
-          });
-        },
-        terminate: () => {},
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      };
-      return worker as unknown as Worker;
-    };
     render(
       <GraphCanvas
         model={MODEL}
-        makeWorker={makeStreamingWorker}
+        makeWorker={scriptedWorker([], "frame")}
         onPositionsChanged={() => {}}
         onNodeClick={() => {}}
       />,
@@ -302,5 +331,84 @@ describe("GraphCanvas mounts (myne-md/myne#727)", () => {
       expect(getGraphPosition("n-a")).toEqual({ x: 12, y: 34 }),
     );
     expect(getGraphPosition("tag:work")).toEqual({ x: 90, y: 12 });
+  });
+
+  it("RUNS the layout on a remount mid-settle, and does not call it settled", async () => {
+    // The review finding. A canvas torn down before its run cooled leaves an
+    // arrangement in the store for every node — from STREAMED FRAMES. The next
+    // mount over the same node set used to read that as a finished layout: it
+    // reported `data-layout-settled="true"`, ran no simulation, and could flush
+    // the half-cooled arrangement to `vault.graph` as the saved one.
+    //
+    // The warm start must survive (the user is looking at those positions), so
+    // the assertions are both halves at once: the run DID start, and it started
+    // from the frames on screen rather than from a fresh deterministic scatter.
+    const { default: GraphCanvas } = await import(
+      "@myne/editor/host/notes/GraphCanvas"
+    );
+    const first = render(
+      <GraphCanvas
+        model={MODEL}
+        makeWorker={scriptedWorker([], "frame")}
+        onPositionsChanged={() => {}}
+        onNodeClick={() => {}}
+      />,
+    );
+    await waitFor(() =>
+      expect(getGraphPosition("n-a")).toEqual({ x: 12, y: 34 }),
+    );
+    first.unmount(); // the teardown a tag node arriving / a bulk import causes
+
+    const starts: LayoutStart[] = [];
+    render(
+      <GraphCanvas
+        model={MODEL}
+        makeWorker={scriptedWorker(starts, "frame")}
+        onPositionsChanged={() => {}}
+        onNodeClick={() => {}}
+      />,
+    );
+    await waitFor(() => expect(starts).toHaveLength(1));
+    expect(starts[0]?.seed).toEqual(FRAME_SEED);
+    // The second run is still in flight, so this mount owes a settle and says so.
+    expect(canvasOf()?.dataset["layoutSettled"]).toBe("false");
+  });
+
+  it("SKIPS the layout on a settled restore and reports it settled", async () => {
+    // The other half of the same contract, and the one that must not regress
+    // while fixing the first: once a run has actually cooled, the arrangement is
+    // restored and nothing runs at all — which is what stops `vault.graph` being
+    // rewritten on every open (myne-md/myne#200).
+    const { default: GraphCanvas } = await import(
+      "@myne/editor/host/notes/GraphCanvas"
+    );
+    const first = render(
+      <GraphCanvas
+        model={MODEL}
+        makeWorker={scriptedWorker([], "settled")}
+        onPositionsChanged={() => {}}
+        onNodeClick={() => {}}
+      />,
+    );
+    await waitFor(() =>
+      expect(canvasOf()?.dataset["layoutSettled"]).toBe("true"),
+    );
+    first.unmount();
+
+    const starts: LayoutStart[] = [];
+    render(
+      <GraphCanvas
+        model={MODEL}
+        makeWorker={scriptedWorker(starts, "settled")}
+        onPositionsChanged={() => {}}
+        onNodeClick={() => {}}
+      />,
+    );
+    await waitFor(() =>
+      expect(canvasOf()?.dataset["layoutSettled"]).toBe("true"),
+    );
+    // Give a run that should not have started a chance to start.
+    await new Promise((r) => setTimeout(r, 40));
+    expect(starts).toHaveLength(0);
   });
 });
