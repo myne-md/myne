@@ -129,19 +129,22 @@ export type PendingReminder = {
    * editing a task's wording does not orphan its registration.
    */
   readonly id: string;
-  /** Local wall-clock instant, `YYYY-MM-DDTHH:MM`. */
+  /** Local wall-clock instant, or `""` when the host did not echo one (see `unchanged`). */
   readonly at: string;
   /** The notification text, or `""` for none. Bounded by {@link REMINDER_LABEL_MAX_CHARS}. */
   readonly label: string;
 };
 
+// An empty `pending.at` means the host did not echo the instant, so it is not compared;
+// the label always is, so the tolerance is for an ABSENT answer and never a stale one.
+function unchanged(pending: PendingReminder, target: PendingReminder): boolean {
+  return pending.label === target.label && (pending.at === "" || pending.at === target.at);
+}
+
 /**
- * What the OS is asked to show.
- *
- * The label carries the task or event name by default. It is vault content in
- * OS-owned plaintext (`threat-model.md` §7), so it is bounded by
- * {@link REMINDER_LABEL_MAX_CHARS} and the device-local `reminder_show_text`
- * pref empties it while keeping the reminder.
+ * What the OS is asked to show. The label is vault content in OS-owned plaintext
+ * (`threat-model.md` §7), so it never outruns {@link REMINDER_LABEL_MAX_CHARS} and the
+ * `reminder_show_text` pref empties it.
  */
 export type ReminderPayload = {
   readonly id: string;
@@ -496,13 +499,19 @@ export function diffReminders(
   current: readonly PendingReminder[],
   target: readonly PendingReminder[],
 ): ReminderDiff {
-  const changed = (a: PendingReminder | undefined, b: PendingReminder): boolean =>
-    a === undefined || a.at !== b.at || a.label !== b.label;
   const currentById = new Map(current.map((r) => [r.id, r]));
   const targetById = new Map(target.map((r) => [r.id, r]));
 
-  const schedule = target.filter((r) => changed(currentById.get(r.id), r));
-  const cancel = current.filter((r) => changed(targetById.get(r.id), r)).map((r) => r.id);
+  const schedule = target.filter((r) => {
+    const held = currentById.get(r.id);
+    return held === undefined || !unchanged(held, r);
+  });
+  const cancel = current
+    .filter((r) => {
+      const wanted = targetById.get(r.id);
+      return wanted === undefined || !unchanged(r, wanted);
+    })
+    .map((r) => r.id);
   return { schedule, cancel };
 }
 
