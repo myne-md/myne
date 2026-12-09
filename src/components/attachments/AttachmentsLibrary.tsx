@@ -1189,7 +1189,18 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
       {(openFolder !== "" || folderDraft !== null) && (
         <div
           data-testid="attachments.breadcrumb"
-          style={{ display: "flex", alignItems: "center", gap: "var(--space-1)", flexWrap: "wrap", padding: "0 0 var(--space-2)" }}
+          // Inset like the rows below: this bar is a SIBLING of the scroller, so it
+          // inherited none of its padding and touched the pane's edges (owner, 2026-12-09).
+          // Longhands, because this repo has watched a mixed shorthand be dropped whole.
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "var(--space-1)",
+            flexWrap: "wrap",
+            paddingTop: "var(--space-3)",
+            paddingInline: "var(--space-4)",
+            paddingBottom: "var(--space-2)",
+          }}
         >
           {/* The crumb's parts are raw buttons for the same reason: a breadcrumb is
               inline text, and `<Button>`'s geometry (height, padding, border) is a
@@ -1326,7 +1337,7 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
                 put a folder card and a file tile in the same row, which reads as two
                 kinds of the same thing. */}
             {childFolders.length > 0 && (
-              <div style={GRID_STYLE_GAPLESS}>
+              <div style={GRID_STYLE}>
                 {childFolders.map((node) => (
                   <LibraryFolderCard
                     key={node.path}
@@ -1341,7 +1352,9 @@ export function AttachmentsLibrary(_props: AttachmentsLibraryProps) {
               </div>
             )}
             {childFolders.length > 0 && visible.length > 0 && <div style={SECTION_RULE_STYLE} />}
-            <div style={GRID_STYLE}>
+            {/* The rule, not the grid's own padding, spaces the files when a folder block
+                precedes them. */}
+            <div style={childFolders.length > 0 ? GRID_STYLE_GAPLESS : GRID_STYLE}>
             {visible.map((entry) => (
               /* The key changes on THIS tile's own cold→warm transition, so the
                  <img> is recreated against the resolved URL rather than left
@@ -2203,7 +2216,8 @@ function ThumbnailWithPreview({
 
 // ---- grid tile ------------------------------------------------------------
 
-/** The grid without its top padding: the section rule owns the space above it. */
+/** The grid without its top padding: the section rule spaces the block above it, so
+ *  this belongs to the FILES grid when folders precede it, never to the folders. */
 const GRID_STYLE_GAPLESS: CSSProperties = { ...GRID_STYLE, paddingTop: 0 };
 
 /** The rule between the folder block and the files. Heavier than a row hairline,

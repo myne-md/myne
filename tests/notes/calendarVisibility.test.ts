@@ -32,6 +32,7 @@ function row(calendar: string | null, date = "2026-11-05") {
     calendar,
     start: `${date} 09:00`,
     end: null,
+    timezone: "UTC",
     allDay: false,
     occurrenceOf: null,
     occurrenceDate: null,
@@ -56,6 +57,11 @@ describe("the calendars a vault knows", () => {
     const settings = { [`${CALENDAR_HIDDEN_SETTING_PREFIX}Old`]: "1" };
     expect(knownCalendars(settings, [], CALENDAR_COLOUR_SETTING_PREFIX)).toEqual(["Old"]);
   });
+
+  it("lists a registry-only calendar before it has any event", () => {
+    const settings = { "calendars.Travel.timezone": "Europe/Berlin" };
+    expect(knownCalendars(settings, [], CALENDAR_COLOUR_SETTING_PREFIX)).toEqual(["Travel"]);
+  });
 });
 
 describe("hiding a calendar", () => {
@@ -71,17 +77,38 @@ describe("hiding a calendar", () => {
     expect(isCalendarVisible(settings, "Side")).toBe(true);
   });
 
-  it("is written as one prefs entry, and shown is the absence of it", () => {
-    expect(hiddenSettingFor("Work", true)).toEqual({ key: "hidden.Work", value: "1" });
+  it("is written as registry entries, and shown clears both spellings", () => {
+    expect(hiddenSettingFor("Work", true)).toEqual([
+      { key: "calendars.Work.hidden", value: "1" },
+    ]);
     // `null` deletes the entry rather than storing "0": a visible calendar is the
     // default, and a second spelling of the default is a second state to merge.
-    expect(hiddenSettingFor("Work", false)).toEqual({ key: "hidden.Work", value: null });
+    expect(hiddenSettingFor("Work", false)).toEqual([
+      { key: "calendars.Work.hidden", value: null },
+      { key: "hidden.Work", value: null },
+    ]);
+  });
+
+  it("reads a registry hidden flag and still reads the legacy one", () => {
+    expect(isCalendarVisible({ "calendars.Work.hidden": "1" }, "work")).toBe(false);
+    expect(isCalendarVisible({ "hidden.Work": "1" }, "work")).toBe(false);
+  });
+
+  it("can show a calendar that was hidden only by the legacy key", () => {
+    const settings: Record<string, string> = { "hidden.Work": "1" };
+    expect(isCalendarVisible(settings, "Work")).toBe(false);
+    for (const entry of hiddenSettingFor("Work", false)) {
+      if (entry.value === null) delete settings[entry.key];
+      else settings[entry.key] = entry.value;
+    }
+    expect(settings["hidden.Work"]).toBeUndefined();
+    expect(isCalendarVisible(settings, "Work")).toBe(true);
   });
 });
 
 describe("the event form's calendar row", () => {
   it("emits the chosen calendar", () => {
-    const plan = planEventForm({ ...emptyEventForm("2026-11-05", "Work"), startTime: "09:00", title: "Standup" });
+    const plan = planEventForm({ ...emptyEventForm("2026-11-05", "Work", "UTC"), startTime: "09:00", title: "Standup" });
     expect(plan.ok).toBe(true);
     expect(plan.ok && plan.input.calendar).toBe("Work");
   });
@@ -91,7 +118,7 @@ describe("the event form's calendar row", () => {
     // calendar is what colours the event and what the view filter switches off, so
     // an event without one is a row nothing can find or hide.
     const plan = planEventForm(
-      { ...emptyEventForm("2026-11-05", null), startTime: "09:00", title: "Standup" },
+      { ...emptyEventForm("2026-11-05", null, "UTC"), startTime: "09:00", title: "Standup" },
       undefined,
       { requireCalendar: true },
     );
@@ -106,7 +133,7 @@ describe("the event form's calendar row", () => {
     // The rule is about CREATING. A note hand-written elsewhere carries no
     // calendar, and refusing to save it back would make it uneditable rather than
     // fixing its colour.
-    const plan = planEventForm({ ...emptyEventForm("2026-11-05", null), startTime: "09:00", title: "Coffee" });
+    const plan = planEventForm({ ...emptyEventForm("2026-11-05", null, "UTC"), startTime: "09:00", title: "Coffee" });
     expect(plan.ok).toBe(true);
     expect(plan.ok && plan.input.calendar).toBeNull();
   });

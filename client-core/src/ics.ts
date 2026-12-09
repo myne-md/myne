@@ -7,9 +7,8 @@
 //
 // It belongs in `@myne/client-core` by the entry criterion that package states: all
 // clients answer this question identically and the module touches no host. Import
-// needs the DEVICE ZONE, and that arrives as a parameter rather than as a global
-// read, which is what keeps this module testable and keeps the zone choice at the
-// call site where the user's setting lives.
+// still takes the device zone at the call site, though a TZID or Z value keeps the
+// zone it named.
 //
 // **The security boundary is the byte cap and the strict refusal.** An `.ics` file
 // is untrusted input from a stranger's calendar server: the parser never
@@ -19,12 +18,9 @@
 // event rather than inventing one, and an importer that guessed would defeat that
 // downstream.
 //
-// The zone question is the one unavoidable loss. A stored instant in a Myne note is
-// a WALL CLOCK with no offset (§3.8.3), so a `TZID` value is converted to the
-// importing device's wall clock at import time and the zone is NOT preserved. That
-// loss is reported (`zone-not-preserved`) rather than hidden: a user who imports a
-// travel series and then flies somewhere gets times that no longer track the origin
-// zone, and only a stated warning can tell them.
+// A stored event is a WALL CLOCK plus a named zone (§3.10.2). A `TZID` value keeps
+// both; a `Z` value keeps its UTC wall clock and arrives as `timezone: "UTC"`, so an
+// import does not move the event onto the device's clock.
 
 /** One event as the codec moves it in and out. */
 export type IcsEvent = {
@@ -40,6 +36,14 @@ export type IcsEvent = {
   /** A relative lead: `30m`, `2h`, `1d`. */
   readonly remind: string | null;
   readonly calendar: string | null;
+  /**
+   * The `TZID` the file gave the start, when this runtime can resolve it.
+   *
+   * A timed event is an absolute instant in a named zone (§3.10.2), so an import
+   * that kept the wall clock but discarded the zone would move the event wherever
+   * this device happens to be.
+   */
+  readonly timezone: string | null;
   /**
    * The dates this series does not occur on, as `YYYY-MM-DD`.
    *
@@ -78,7 +82,7 @@ export type IcsRefusal =
 
 /** What an import wants to tell the user without refusing the file. */
 export type IcsWarning =
-  /** A `TZID` or `Z` value was converted to the device's wall clock; the zone is gone. */
+  /** A legacy import converted a zoned value to the device clock; current imports preserve it. */
   | "zone-not-preserved"
   /** An event with no `UID`: one was derived, so a re-import cannot match it. */
   | "uid-derived"
@@ -202,7 +206,7 @@ function wallClockIn(utcMs: number, zone: string): string {
 /** A `DTSTART` / `DTEND` value, typed rather than repaired. */
 type IcsInstant =
   | { readonly kind: "date"; readonly date: string }
-  | { readonly kind: "instant"; readonly wall: string }
+  | { readonly kind: "instant"; readonly wall: string; readonly timezone: string | null }
   | { readonly kind: "error"; readonly reason: IcsRefusal };
 
 const DATE_RE = /^(\d{4})(\d{2})(\d{2})$/;
@@ -249,7 +253,22 @@ function readInstant(prop: Property, deviceZone: string): IcsInstant {
   if (zone === null && !isUtc) {
     // A floating value already IS a wall clock, which is what the note stores, so
     // there is nothing to convert and nothing lost.
-    return { kind: "instant", wall: `${date} ${pad(hh)}:${pad(mm)}` };
+    return {
+      kind: "instant",
+      wall: `${date} ${pad(hh)}:${pad(mm)}`,
+      timezone: null,
+    };
+  }
+  if (zone !== null) {
+    // A named zone is the event's own clock: keep the wall digits the file wrote
+    // and carry the zone with them. Converting to this device's clock here was the
+    // loss the old `zone-not-preserved` warning described.
+    if (!isSupportedZone(zone)) return { kind: "error", reason: "unknown-zone" };
+    return {
+      kind: "instant",
+      wall: `${date} ${pad(hh)}:${pad(mm)}`,
+      timezone: zone,
+    };
   }
 
   let sourceZone: string;
@@ -265,7 +284,10 @@ function readInstant(prop: Property, deviceZone: string): IcsInstant {
   // (a DST boundary otherwise lands an hour out).
   let utcMs = localWallMs - zoneOffsetMs(localWallMs, sourceZone);
   utcMs = localWallMs - zoneOffsetMs(utcMs, sourceZone);
-  return { kind: "instant", wall: wallClockIn(utcMs, deviceZone) };
+  // A `Z` value is an absolute instant, so keep its UTC wall clock and carry the
+  // zone. Converting to the device clock and stamping the target calendar on it
+  // moved the event whenever the two zones differed.
+  return { kind: "instant", wall: wallClockIn(utcMs, "UTC"), timezone: "UTC" };
 }
 
 function pad(n: number): string {
@@ -479,10 +501,6 @@ function buildEvent(
   if (startProp === undefined) return "missing-start";
   const start = readInstant(startProp, zone);
   if (start.kind === "error") return start.reason;
-  if (startProp.params.has("TZID") || startProp.value.trim().endsWith("Z")) {
-    warnings.add("zone-not-preserved");
-  }
-
   const allDay = start.kind === "date";
   let end: string | null = null;
   const endProp = properties.get("DTEND");
@@ -542,6 +560,7 @@ function buildEvent(
     calendar: properties.has("CATEGORIES")
       ? (unescapeText(properties.get("CATEGORIES")?.value ?? "").split(",")[0] ?? "").trim()
       : null,
+    timezone: start.kind === "instant" ? start.timezone : null,
   };
 }
 
@@ -699,17 +718,28 @@ export function exportEvents(events: readonly IcsEvent[]): string {
   ];
   for (const event of events) {
     const start = toIcsValue(event.start, event.allDay);
+    const tzid = event.allDay ? null : event.timezone;
     lines.push("BEGIN:VEVENT");
     lines.push(`UID:${escapeText(event.uid)}`);
     lines.push(`SUMMARY:${escapeText(event.title)}`);
     lines.push(
-      start.isDate ? `DTSTART;VALUE=DATE:${start.value}` : `DTSTART:${start.value}`,
+      start.isDate
+        ? `DTSTART;VALUE=DATE:${start.value}`
+        : tzid !== null && tzid !== ""
+          ? `DTSTART;TZID=${tzid}:${start.value}`
+          : `DTSTART:${start.value}`,
     );
     if (event.end !== null) {
       const end = toIcsValue(event.end, event.allDay);
       // Exclusive, so that the import gets back the last day the event covers.
       const value = event.allDay ? nextDay(event.end).replace(/-/g, "") : end.value;
-      lines.push(end.isDate ? `DTEND;VALUE=DATE:${value}` : `DTEND:${value}`);
+      lines.push(
+        end.isDate
+          ? `DTEND;VALUE=DATE:${value}`
+          : tzid !== null && tzid !== ""
+            ? `DTEND;TZID=${tzid}:${value}`
+            : `DTEND:${value}`,
+      );
     }
     if (event.repeat !== null) {
       const rule = ruleToIcs(event.repeat, event.start);

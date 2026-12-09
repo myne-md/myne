@@ -620,7 +620,12 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
     #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
     impl CalendarReader for StubCalendar {
-        async fn range(&self, _from: &str, _to: &str) -> Result<Vec<CalendarRow>, CalendarRefusal> {
+        async fn range(
+            &self,
+            _from: &str,
+            _to: &str,
+            _zone: Option<&str>,
+        ) -> Result<Vec<CalendarRow>, CalendarRefusal> {
             self.0.clone()
         }
     }
@@ -633,6 +638,9 @@ mod tests {
             calendar: Some("work".to_string()),
             start: start.to_string(),
             end: None,
+            timezone: Some("UTC".to_string()),
+            start_utc: None,
+            end_utc: None,
             all_day: false,
             occurrence_of: None,
             occurrence_date: None,
@@ -660,15 +668,16 @@ mod tests {
                 row("a", "Standup", "2026-11-05 09:00"),
                 row("b", "Dentist", "2026-11-06 14:30"),
             ]));
-            let (prose, payload) = calendar_range(
-                &scoped(&["a", "b"]),
-                "r",
-                "2026-11-01",
-                "2026-11-30",
-                Some(&reader),
-                &records(&[("a", "Standup"), ("b", "Dentist")]),
-                &no_exclusions(),
-            )
+            let (prose, payload) = calendar_range(CalendarRangeParams {
+                runs: &scoped(&["a", "b"]),
+                run_id: "r",
+                from: "2026-11-01",
+                to: "2026-11-30",
+                zone: None,
+                reader: Some(&reader),
+                records: &records(&[("a", "Standup"), ("b", "Dentist")]),
+                exclusions: &no_exclusions(),
+            })
             .await
             .unwrap();
             assert!(prose.contains("2026-11-01"), "{prose}");
@@ -692,15 +701,16 @@ mod tests {
             ]));
             let mut recs = records(&[("a", "Standup"), ("b", "Dentist")]);
             recs.get_mut("b").unwrap().folder = Some("Private".to_string());
-            let (prose, payload) = calendar_range(
-                &scoped(&["a", "b"]),
-                "r",
-                "2026-11-01",
-                "2026-11-30",
-                Some(&reader),
-                &recs,
-                &StubExclusions(vec!["Private".to_string()]),
-            )
+            let (prose, payload) = calendar_range(CalendarRangeParams {
+                runs: &scoped(&["a", "b"]),
+                run_id: "r",
+                from: "2026-11-01",
+                to: "2026-11-30",
+                zone: None,
+                reader: Some(&reader),
+                records: &recs,
+                exclusions: &StubExclusions(vec!["Private".to_string()]),
+            })
             .await
             .unwrap();
             assert!(prose.contains("1 entr"), "{prose}");
@@ -721,15 +731,16 @@ mod tests {
                 row("a", "Standup", "2026-11-05 09:00"),
                 row("b", "Boarding pass", "2026-11-06 14:30"),
             ]));
-            let (prose, payload) = calendar_range(
-                &scoped(&["a"]),
-                "r",
-                "2026-11-01",
-                "2026-11-30",
-                Some(&reader),
-                &records(&[("a", "Standup"), ("b", "Boarding pass")]),
-                &no_exclusions(),
-            )
+            let (prose, payload) = calendar_range(CalendarRangeParams {
+                runs: &scoped(&["a"]),
+                run_id: "r",
+                from: "2026-11-01",
+                to: "2026-11-30",
+                zone: None,
+                reader: Some(&reader),
+                records: &records(&[("a", "Standup"), ("b", "Boarding pass")]),
+                exclusions: &no_exclusions(),
+            })
             .await
             .unwrap();
             let body = payload.unwrap_or_default();
@@ -745,15 +756,16 @@ mod tests {
             // The message has to carry the number: "too wide" alone tells a model to
             // guess, and a model that guesses twice has spent the run.
             let reader = StubCalendar(Err(CalendarRefusal::WindowTooWide { max_days: 366 }));
-            let (prose, payload) = calendar_range(
-                &scoped(&[]),
-                "r",
-                "2020-01-01",
-                "2026-12-31",
-                Some(&reader),
-                &records(&[]),
-                &no_exclusions(),
-            )
+            let (prose, payload) = calendar_range(CalendarRangeParams {
+                runs: &scoped(&[]),
+                run_id: "r",
+                from: "2020-01-01",
+                to: "2026-12-31",
+                zone: None,
+                reader: Some(&reader),
+                records: &records(&[]),
+                exclusions: &no_exclusions(),
+            })
             .await
             .unwrap();
             assert!(prose.contains("366"), "{prose}");
@@ -764,15 +776,16 @@ mod tests {
     #[test]
     fn calendar_range_says_unavailable_instead_of_ending_the_run() {
         block(async {
-            let (prose, payload) = calendar_range(
-                &scoped(&["a", "b"]),
-                "r",
-                "2026-11-01",
-                "2026-11-30",
-                None,
-                &records(&[]),
-                &no_exclusions(),
-            )
+            let (prose, payload) = calendar_range(CalendarRangeParams {
+                runs: &scoped(&["a", "b"]),
+                run_id: "r",
+                from: "2026-11-01",
+                to: "2026-11-30",
+                zone: None,
+                reader: None,
+                records: &records(&[]),
+                exclusions: &no_exclusions(),
+            })
             .await
             .unwrap();
             assert!(prose.contains("not available"), "{prose}");
@@ -1508,6 +1521,8 @@ pub enum CalendarRefusal {
     WindowTooWide { max_days: i64 },
     /// No calendar is readable on this client (locked vault, no index).
     Unavailable,
+    /// The caller named a zone this runtime cannot resolve.
+    ZoneUnreadable,
 }
 
 /// The seam a `calendar_range` call reads through.
@@ -1521,10 +1536,14 @@ pub enum CalendarRefusal {
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 pub trait CalendarReader: Send + Sync {
     /// The rows in `from..to`, bounded the way a model's read must be.
+    ///
+    /// `zone` is the window's display zone. `None` asks the host for UTC, which is
+    /// the same default every other caller gets when it names none.
     async fn range(
         &self,
         from: &str,
         to: &str,
+        zone: Option<&str>,
     ) -> Result<Vec<crate::plugins::vault_indices::calendar::CalendarRow>, CalendarRefusal>;
 }
 
@@ -1538,9 +1557,26 @@ pub struct NoCalendar;
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 impl CalendarReader for NoCalendar {
-    async fn range(&self, _from: &str, _to: &str) -> Result<Vec<CalendarRow>, CalendarRefusal> {
+    async fn range(
+        &self,
+        _from: &str,
+        _to: &str,
+        _zone: Option<&str>,
+    ) -> Result<Vec<CalendarRow>, CalendarRefusal> {
         Err(CalendarRefusal::Unavailable)
     }
+}
+
+/// Everything one `calendar_range` call reads.
+pub struct CalendarRangeParams<'a> {
+    pub runs: &'a AgentRunState,
+    pub run_id: &'a str,
+    pub from: &'a str,
+    pub to: &'a str,
+    pub zone: Option<&'a str>,
+    pub reader: Option<&'a dyn CalendarReader>,
+    pub records: &'a BTreeMap<String, NoteRecord>,
+    pub exclusions: &'a dyn ExclusionSource,
 }
 
 /// Tool 5: what is on the calendar between two dates.
@@ -1559,18 +1595,22 @@ impl CalendarReader for NoCalendar {
 /// * **A refusal states the bound.** "Too wide" without the number tells a model to
 ///   guess, and a model that guesses twice has spent the run.
 pub async fn calendar_range(
-    runs: &AgentRunState,
-    run_id: &str,
-    from: &str,
-    to: &str,
-    reader: Option<&dyn CalendarReader>,
-    records: &BTreeMap<String, NoteRecord>,
-    exclusions: &dyn ExclusionSource,
+    params: CalendarRangeParams<'_>,
 ) -> Result<(String, Option<String>), AgentError> {
+    let CalendarRangeParams {
+        runs,
+        run_id,
+        from,
+        to,
+        zone,
+        reader,
+        records,
+        exclusions,
+    } = params;
     let Some(reader) = reader else {
         return Ok(calendar_unavailable());
     };
-    let rows = match reader.range(from, to).await {
+    let rows = match reader.range(from, to, zone).await {
         Ok(rows) => rows,
         Err(CalendarRefusal::WindowUnreadable) => {
             return Ok((
@@ -1593,6 +1633,17 @@ pub async fn calendar_range(
             ));
         }
         Err(CalendarRefusal::Unavailable) => return Ok(calendar_unavailable()),
+        Err(CalendarRefusal::ZoneUnreadable) => {
+            return Ok((
+                format!(
+                    "calendar_range could not read the zone I asked for. \
+                     `{zone}` is not a zone this device knows; call again without a \
+                     zone or with an IANA name such as Europe/Berlin.\n",
+                    zone = zone.unwrap_or("(none)"),
+                ),
+                None,
+            ));
+        }
     };
 
     // The SCOPE comes first, and it is resolved before anything is filtered:
@@ -1614,9 +1665,10 @@ pub async fn calendar_range(
     let dropped = out_of_scope + (rows.len() - out_of_scope - kept.len());
 
     let mut prose = format!(
-        "calendar_range found {} entr(y/ies) between {from} and {to}, in start order. \
-         A row that overlaps another says `conflict`.\n",
-        kept.len()
+        "calendar_range found {} entr(y/ies) between {from} and {to}{}, in start \
+         order. A row that overlaps another says `conflict`.\n",
+        kept.len(),
+        zone.map(|zone| format!(" in {zone}")).unwrap_or_default(),
     );
     if dropped > 0 {
         prose.push_str(&format!(

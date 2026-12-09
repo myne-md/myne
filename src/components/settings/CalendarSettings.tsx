@@ -1,40 +1,24 @@
-// Settings > Editor > Calendar: the calendar's settings (myne-md/myne#1037).
+// Settings > Editor > Calendar: the calendar registry (myne-md/myne#1037, #187).
 //
-// The day anchor and the calendar colour map ride ONE flat prefs map,
-// `calendar_settings`, keyed by setting: `day_reminder_anchor` (the wall-clock hour
-// an all-day event's relative reminder counts back from) and `colours.<calendar
-// name>` (the design-token name that calendar draws in). The map is written one
-// entry at a time because the entry IS the sync field clock (protocol.md
-// §9.5.2): a colour changed on one device and an anchor changed on another, in the
-// same round, both survive.
+// A calendar is still not a table: its identity is the `calendar:` value on an
+// event, and `calendar_settings` only carries the user's metadata about that name.
+// This panel is the one place those entries are written, through
+// `setCalendarSetting`, so each field keeps its own sync clock.
 //
-// **The anchor is chosen, never typed.** The control offers the 48 half-hours the
-// day has, which is the same discipline the recurrence builder follows: a value a
-// user cannot misspell never needs a validation message.
-//
-// **A colour is a token name, never a literal.** The pickers offer the categorical
-// `--group-*` tokens through {@link GROUP_COLOR_PALETTE}, the list the colour-group
-// editor and the default tag grouping already share, so a custom theme repaints the
-// calendar with the rest of the app and a pasted `#rrggbb` cannot outlive the
-// theme it was chosen in. A name the sheet does not carry renders in the default
-// colour rather than blocking a write, which is what lets a theme drop a token
-// safely.
-//
-// **The palette is behind the swatch, not printed in the row** (hand test
-// 2026-12-01): eight dots per calendar made the list look like the picker was the
-// page, and the always-open "add" form put a name field and a second copy of the
-// same eight dots under a list that was supposed to be read. One row is now a name,
-// its colour, and the two things you can do to it; the palette opens over the row
-// that asked for it.
+// The legacy `colours.<name>` / `hidden.<name>` entries still read through the
+// registry helpers; new writes always land on `calendars.<name>.*`. Rename and
+// delete are deliberately absent from this PR.
 
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isLegalSegment } from "@myne/dialect/folderPath";
 import { AnchoredPanel } from "../primitives/AnchoredPanel";
 import { Button } from "../primitives/Button";
 import { ColorSwatchPicker } from "../primitives/ColorSwatchPicker";
 import { IconButton } from "../primitives/IconButton";
 import { Input } from "../primitives/Input";
 import { Select } from "../primitives/Select";
+import { Switch } from "../primitives/Switch";
 import { ControlBlock } from "./ControlBlock";
 import { SettingRow } from "./SettingRow";
 import { usePrefs } from "../../hooks/usePrefs";
@@ -42,9 +26,18 @@ import { colorGroupVar, GROUP_COLOR_PALETTE } from "../../notes/graphColorGroups
 import {
   CALENDAR_ANCHOR_SETTING,
   CALENDAR_COLOUR_PREFIX,
+  CALENDAR_REGISTRY_PREFIX,
+  calendarMeta,
+  calendarRegistry,
+  knownCalendars,
   resolveCalendarDayAnchor,
+  resolveDefaultCalendar,
+  resolveDefaultZone,
   setCalendarSetting,
+  type CalendarMeta,
 } from "../../lib/prefs";
+import { hiddenSettingFor } from "../../notes/calendar/visibility";
+import { zoneChoices } from "../../lib/timeZones";
 
 /** Every half-hour of the day, `00:00` first. */
 const ANCHOR_CHOICES: ReadonlyArray<string> = Array.from({ length: 48 }, (_, i) => {
@@ -53,36 +46,39 @@ const ANCHOR_CHOICES: ReadonlyArray<string> = Array.from({ length: 48 }, (_, i) 
   return `${hours}:${minutes}`;
 });
 
+function zoneOptions(current: string | null): ReadonlyArray<{ value: string; label: string }> {
+  const options = zoneChoices().map((choice) => ({
+    value: choice.value,
+    label: `${choice.value} · ${choice.label}`,
+  }));
+  if (current !== null && current !== "" && !options.some((entry) => entry.value === current)) {
+    options.unshift({ value: current, label: current });
+  }
+  return options;
+}
+
+function registryKey(name: string, suffix: string): string {
+  return `${CALENDAR_REGISTRY_PREFIX}${name}.${suffix}`;
+}
+
 /** One calendar's colour, and the palette behind it. */
-function ColourRow({
+function ColourSwatch({
   name,
   colour,
   onPick,
-  onRemove,
+  onClear,
 }: {
   name: string;
-  colour: string;
+  colour: string | null;
   onPick: (key: string) => void;
-  onRemove: () => void;
+  onClear: () => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLSpanElement | null>(null);
+  const token = colour ?? GROUP_COLOR_PALETTE[0]!.key;
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-      <span
-        style={{
-          flex: "1 1 auto",
-          minWidth: 0,
-          fontSize: "var(--text-sm)",
-          color: "var(--fg-1)",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
-      >
-        {name}
-      </span>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--space-1)" }}>
       <span ref={anchorRef} style={{ display: "inline-flex" }}>
         <Button
           variant="secondary"
@@ -99,18 +95,20 @@ function ColourRow({
               width: "var(--space-3)",
               height: "var(--space-3)",
               borderRadius: "var(--radius-pill)",
-              background: colorGroupVar(colour),
+              background: colorGroupVar(token),
             }}
           />
         </Button>
       </span>
-      <IconButton
-        icon="circle-x"
-        label={t("settings.calendar.removeColour", { name })}
-        tooltip
-        testId="settings.calendar.swatch-remove"
-        onClick={onRemove}
-      />
+      {colour !== null && (
+        <IconButton
+          icon="circle-x"
+          label={t("settings.calendar.removeColour", { name })}
+          tooltip
+          testId="settings.calendar.swatch-remove"
+          onClick={onClear}
+        />
+      )}
       <AnchoredPanel
         open={open}
         onClose={() => setOpen(false)}
@@ -121,7 +119,7 @@ function ColourRow({
       >
         <ColorSwatchPicker
           palette={GROUP_COLOR_PALETTE}
-          value={colour}
+          value={token}
           testId="settings.calendar.swatch"
           onChange={(key) => {
             onPick(key);
@@ -129,20 +127,112 @@ function ColourRow({
           }}
         />
       </AnchoredPanel>
+    </span>
+  );
+}
+
+function CalendarRow({
+  entry,
+  first,
+  last,
+  defaultZone,
+  onWrite,
+  onMove,
+}: {
+  entry: CalendarMeta;
+  first: boolean;
+  last: boolean;
+  defaultZone: string;
+  onWrite: (setting: string, value: string | null) => void;
+  onMove: (name: string, direction: -1 | 1) => void;
+}) {
+  const { t } = useTranslation();
+  const zone = entry.timezone ?? defaultZone;
+  return (
+    <div
+      data-testid="settings.calendar.row"
+      data-calendar={entry.name}
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: "var(--space-2)",
+        padding: "var(--space-2) 0",
+        borderTop: "1px solid var(--line-1)",
+      }}
+    >
+      <span
+        style={{
+          flex: "1 1 9em",
+          minWidth: 0,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          color: "var(--fg-1)",
+          fontSize: "var(--text-sm)",
+        }}
+      >
+        {entry.name}
+      </span>
+      <ColourSwatch
+        name={entry.name}
+        colour={entry.colour}
+        onPick={(colour) => onWrite(registryKey(entry.name, "colour"), colour)}
+        onClear={() => {
+          onWrite(registryKey(entry.name, "colour"), null);
+          onWrite(`${CALENDAR_COLOUR_PREFIX}${entry.name}`, null);
+        }}
+      />
+      <Switch
+        checked={!entry.hidden}
+        ariaLabel={t("settings.calendar.visibilityOf", { name: entry.name })}
+        testId={`settings.calendar.hidden-${entry.name}`}
+        onChange={(shown) => {
+          for (const write of hiddenSettingFor(entry.name, !shown)) {
+            onWrite(write.key, write.value);
+          }
+        }}
+      />
+      <IconButton
+        icon="chevron-up"
+        label={t("settings.calendar.moveUp", { name: entry.name })}
+        tooltip
+        disabled={first}
+        testId={`settings.calendar.up-${entry.name}`}
+        onClick={() => onMove(entry.name, -1)}
+      />
+      <IconButton
+        icon="chevron-down"
+        label={t("settings.calendar.moveDown", { name: entry.name })}
+        tooltip
+        disabled={last}
+        testId={`settings.calendar.down-${entry.name}`}
+        onClick={() => onMove(entry.name, 1)}
+      />
+      <Select
+        aria-label={t("settings.calendar.zoneOf", { name: entry.name })}
+        value={zone}
+        options={zoneOptions(zone)}
+        onChange={(next) => onWrite(registryKey(entry.name, "timezone"), next)}
+        testId={`settings.calendar.zone-${entry.name}`}
+        style={{ minWidth: "14em" }}
+      />
     </div>
   );
 }
 
-/** The way to add a calendar, beside the list's own name. */
-function AddColour({
+function AddCalendar({
+  defaultZone,
   onAdd,
 }: {
-  onAdd: (name: string, colour: string) => Promise<void>;
+  defaultZone: string;
+  onAdd: (name: string, colour: string, zone: string) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [colour, setColour] = useState<string>(GROUP_COLOR_PALETTE[0]!.key);
+  const [zone, setZone] = useState(defaultZone);
   const anchorRef = useRef<HTMLSpanElement | null>(null);
 
   return (
@@ -150,7 +240,7 @@ function AddColour({
       <span ref={anchorRef} style={{ display: "inline-flex" }}>
         <IconButton
           icon="plus"
-          label={t("settings.calendar.addColour")}
+          label={t("settings.calendar.addCalendar")}
           tooltip
           bordered
           expanded={open}
@@ -162,7 +252,7 @@ function AddColour({
         open={open}
         onClose={() => setOpen(false)}
         anchorRef={anchorRef}
-        minWidth={260}
+        minWidth={280}
         align="start"
         testId="settings.calendar.add-menu"
       >
@@ -180,18 +270,26 @@ function AddColour({
             testId="settings.calendar.new-swatch"
             onChange={setColour}
           />
+          <Select
+            aria-label={t("settings.calendar.newZoneLabel")}
+            value={zone}
+            options={zoneOptions(zone)}
+            onChange={setZone}
+            testId="settings.calendar.new-zone"
+          />
           <Button
             variant="primary"
             disabled={name.trim() === ""}
             data-testid="settings.calendar.add"
             onClick={() => {
-              void onAdd(name, colour).then(() => {
+              void onAdd(name, colour, zone).then((added) => {
+                if (!added) return;
                 setName("");
                 setOpen(false);
               });
             }}
           >
-            {t("settings.calendar.addColour")}
+            {t("settings.calendar.addCalendar")}
           </Button>
         </div>
       </AnchoredPanel>
@@ -206,15 +304,15 @@ export function CalendarSettings() {
 
   const settings = prefs.calendar_settings ?? {};
   const anchor = resolveCalendarDayAnchor(settings);
-  const colours = Object.entries(settings)
-    .filter(([key]) => key.startsWith(CALENDAR_COLOUR_PREFIX))
-    .map(([key, value]) => ({
-      name: key.slice(CALENDAR_COLOUR_PREFIX.length),
-      colour: value,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const entries = calendarRegistry(settings);
+  const defaultCalendar = resolveDefaultCalendar(settings);
+  const defaultZone = resolveDefaultZone(settings);
+  const calendarOptions = knownCalendars(settings).map((name) => ({ value: name, label: name }));
+  if (!calendarOptions.some((entry) => entry.value === defaultCalendar)) {
+    calendarOptions.unshift({ value: defaultCalendar, label: defaultCalendar });
+  }
 
-  async function write(setting: string, value: string | null) {
+  async function write(setting: string, value: string | null): Promise<void> {
     setError(null);
     try {
       await setCalendarSetting(setting, value);
@@ -223,10 +321,32 @@ export function CalendarSettings() {
     }
   }
 
-  async function addColour(name: string, colour: string) {
+  async function addCalendar(name: string, colour: string, zone: string): Promise<boolean> {
     const trimmed = name.trim();
-    if (trimmed === "") return;
-    await write(`${CALENDAR_COLOUR_PREFIX}${trimmed}`, colour);
+    if (trimmed === "" || !isLegalSegment(trimmed)) {
+      setError(t("settings.calendar.invalidName"));
+      return false;
+    }
+    if (calendarMeta(settings, trimmed) !== null) {
+      setError(t("settings.calendar.alreadyExists"));
+      return false;
+    }
+    const order = entries.reduce((last, entry) => Math.max(last, entry.order ?? 0), 0) + 1;
+    await write(registryKey(trimmed, "colour"), colour);
+    await write(registryKey(trimmed, "timezone"), zone);
+    await write(registryKey(trimmed, "order"), String(order));
+    return true;
+  }
+
+  async function move(name: string, direction: -1 | 1): Promise<void> {
+    const names = entries.map((entry) => entry.name);
+    const index = names.indexOf(name);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= names.length) return;
+    [names[index], names[target]] = [names[target]!, names[index]!];
+    for (let i = 0; i < names.length; i += 1) {
+      await write(registryKey(names[i]!, "order"), String(i + 1));
+    }
   }
 
   return (
@@ -240,7 +360,7 @@ export function CalendarSettings() {
         control={(helperId) => (
           <Select
             aria-label={t("settings.calendar.anchorLabel")}
-            aria-describedby={helperId}
+            ariaDescribedBy={helperId}
             value={anchor}
             options={ANCHOR_CHOICES.map((value) => ({ value, label: value }))}
             onChange={(value) => void write(CALENDAR_ANCHOR_SETTING, value)}
@@ -249,28 +369,66 @@ export function CalendarSettings() {
       />
 
       <ControlBlock
-        label={t("settings.calendar.coloursLabel")}
-        action={<AddColour onAdd={addColour} />}
+        label={t("settings.calendar.registryLabel")}
+        action={<AddCalendar defaultZone={defaultZone} onAdd={addCalendar} />}
         helper={
-          loaded && colours.length === 0
-            ? t("settings.calendar.coloursEmpty")
-            : t("settings.calendar.coloursHelper")
+          loaded && entries.length === 0
+            ? t("settings.calendar.registryEmpty")
+            : t("settings.calendar.registryHelper")
         }
-        testId="settings.calendar.colours"
-        anchorId="calendar.colours"
+        testId="settings.calendar.list"
+        anchorId="calendar.registry"
         control={
-          <div style={{ display: "grid", gap: "var(--space-1)" }}>
-            {colours.map(({ name, colour }) => (
-              <ColourRow
-                key={name}
-                name={name}
-                colour={colour}
-                onPick={(key) => void write(`${CALENDAR_COLOUR_PREFIX}${name}`, key)}
-                onRemove={() => void write(`${CALENDAR_COLOUR_PREFIX}${name}`, null)}
+          <div data-testid="settings.calendar.rows">
+            {entries.map((entry, index) => (
+              <CalendarRow
+                key={entry.name}
+                entry={entry}
+                first={index === 0}
+                last={index === entries.length - 1}
+                defaultZone={defaultZone}
+                onWrite={(setting, value) => void write(setting, value)}
+                onMove={(name, direction) => void move(name, direction)}
               />
             ))}
           </div>
         }
+      />
+
+      <SettingRow
+        label={t("settings.calendar.defaultCalendarLabel")}
+        helper={t("settings.calendar.defaultCalendarHelper")}
+        testId="settings.calendar.default"
+        anchorId="calendar.default_calendar"
+        control={(helperId) => (
+          <Select
+            aria-label={t("settings.calendar.defaultCalendarLabel")}
+            ariaDescribedBy={helperId}
+            value={defaultCalendar}
+            options={calendarOptions}
+            onChange={(name) => void write("default_calendar", name)}
+            testId="settings.calendar.default-select"
+            style={{ minWidth: "14em" }}
+          />
+        )}
+      />
+
+      <SettingRow
+        label={t("settings.calendar.defaultZoneLabel")}
+        helper={t("settings.calendar.defaultZoneHelper")}
+        testId="settings.calendar.default-zone"
+        anchorId="calendar.default_timezone"
+        control={(helperId) => (
+          <Select
+            aria-label={t("settings.calendar.defaultZoneLabel")}
+            ariaDescribedBy={helperId}
+            value={defaultZone}
+            options={zoneOptions(defaultZone)}
+            onChange={(zone) => void write("default_timezone", zone)}
+            testId="settings.calendar.default-zone-select"
+            style={{ minWidth: "14em" }}
+          />
+        )}
       />
     </>
   );

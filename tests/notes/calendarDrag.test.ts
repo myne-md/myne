@@ -32,9 +32,15 @@ import {
   type EventWriteIo,
 } from "../../src/notes/calendar/dragWrite";
 import { buildEventNoteBytes } from "../../src/notes/createEvent";
-import { parseEventInstant } from "../../src/dialect/event";
+import { parseEventInstant, type EventContext } from "../../src/dialect/event";
 
 const decoder = new TextDecoder();
+const context: EventContext = {
+  defaultCalendar: "Personal",
+  calendarZone: () => "UTC",
+  deviceZone: null,
+  displayZone: null,
+};
 const encoder = new TextEncoder();
 
 function note(over: Partial<{ title: string; start: string; end: string | null }> = {}): string {
@@ -42,7 +48,7 @@ function note(over: Partial<{ title: string; start: string; end: string | null }
   const end = over.end === undefined || over.end === null ? null : parseEventInstant(over.end);
   if (start === null) throw new Error("bad fixture start");
   return decoder.decode(
-    buildEventNoteBytes({ title: over.title ?? "Standup", start, end }),
+    buildEventNoteBytes({ title: over.title ?? "Standup", start, end }, context),
   );
 }
 

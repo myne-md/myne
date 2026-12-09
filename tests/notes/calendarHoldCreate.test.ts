@@ -170,6 +170,26 @@ describe("holding on empty hour space", () => {
     expect(seen.drawn).toEqual([]);
   });
 
+  it("cancels the platform's own long press while the press is its own", () => {
+    // The engine starts its own text interaction on a hold and hangs a caret with
+    // selection handles over the draft being drawn (owner, 2026-12-09: "basılı tutup
+    // event oluştururken hala caret select atıyor"); `user-select: none` cannot stop
+    // it, so the two events it acts on are cancelled for the length of the press.
+    const seen = empty();
+    press(540, seen);
+    const select = new Event("selectstart", { bubbles: true, cancelable: true });
+    document.dispatchEvent(select);
+    expect(select.defaultPrevented).toBe(true);
+    const menu = new Event("contextmenu", { bubbles: true, cancelable: true });
+    document.dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(true);
+    pointer("pointerup", 540);
+    // ...and hands the document back the moment the press is over.
+    const after = new Event("contextmenu", { bubbles: true, cancelable: true });
+    document.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
+
   it("stops listening once the gesture has resolved", () => {
     const seen = empty();
     press(540, seen);

@@ -262,6 +262,7 @@ import { useDateTimeDisplaySync } from "../hooks/useDateTimeDisplaySync";
 import { useReminderScheduler } from "../hooks/useReminderScheduler";
 import { useLiveCalendarEvents } from "../hooks/useLiveCalendarEvents";
 import { resolveCalendarDayAnchor } from "../lib/prefs";
+import { runCalendarMigration } from "../lib/calendarMigration";
 import { createInAppNotifier } from "../lib/reminderNotifier";
 import { createOsNotifier } from "../lib/reminderOsNotifier";
 import { reminderTier } from "../lib/reminderPlatform";
@@ -860,6 +861,12 @@ function EditorChrome({
   const closeAiOnboarding = useCallback(() => {
     writeAiOnboardingSeen();
     setAiOnboardingOpen(false);
+  }, []);
+  // The calendar model migration runs once after unlock, in the background: the
+  // marker makes a completed vault a no-op and a resumed run finds the notes still
+  // missing a field. A failure must never block the editor, so it is caught here.
+  useEffect(() => {
+    void runCalendarMigration().catch(() => undefined);
   }, []);
   // Task-chip ink is a device-local display choice (myne-md/myne#656 item 4).
   // Published as a CSS variable at the document root so BOTH the panel rows and

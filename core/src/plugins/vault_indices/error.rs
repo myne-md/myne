@@ -44,6 +44,12 @@ pub enum VaultIndicesError {
     /// again. DENY-list clean (two integers, no content).
     #[error("calendar window is wider than {max_days} days")]
     CalendarWindowTooWide { max_days: i64 },
+    /// A caller PRESENTED a `zone:` or `legacy_zone:` name this runtime cannot
+    /// resolve. An absent name is a default, but a present unreadable one is a
+    /// refusal: guessing would silently move every timed event. DENY-list clean:
+    /// the offending name is never echoed back.
+    #[error("calendar time zone is not readable")]
+    CalendarZoneUnreadable,
     /// An IO / encode failure while writing the `vault.indices` blob (Task 8).
     /// DENY-list clean (no path, no `io::Error::Display`). Best-effort: the
     /// in-RAM index is unaffected; the next unlock rebuilds the missing delta.

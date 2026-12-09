@@ -5487,6 +5487,83 @@ fn an_unapproved_connection_stamps_nothing() {
     });
 }
 
+// The registry keys the calendar model writes (myne-md/myne#187). The legacy
+// hidden/colour entries stay readable, but the migration and the settings surface
+// write `calendars.<name>.*`, the two defaults and the model marker.
+#[test]
+fn set_calendar_registry_keys_persist_and_validate() {
+    rt().block_on(async {
+        let (tmp, state) = make_temp_vault_with_unlocked_state(0x3d).await;
+        let hooks = noop_hooks();
+        let io = crate::vault_io::StdVaultIo;
+        let host = crate::host::NoopHost;
+
+        for (setting, value) in [
+            ("default_calendar", "Work"),
+            ("default_timezone", "Europe/Berlin"),
+            ("calendars.Work.timezone", "Europe/Berlin"),
+            ("calendars.Work.hidden", "1"),
+            ("calendars.Work.order", "2"),
+            ("calendars.Work.colour", "group-2"),
+            ("calendars.Work.default_reminders", "30m"),
+            ("calendar_model_version", "1"),
+        ] {
+            set_calendar_setting_with_dir(
+                tmp.path(),
+                &state,
+                &hooks,
+                String::from(setting),
+                Some(String::from(value)),
+                &io,
+                &host,
+            )
+            .await
+            .unwrap_or_else(|_| panic!("{setting} must be stored"));
+        }
+
+        let stored = prefs_read_with_dir(tmp.path(), &state, &io)
+            .await
+            .expect("read prefs");
+        assert_eq!(
+            stored
+                .calendar_settings
+                .get("calendars.Work.timezone")
+                .map(String::as_str),
+            Some("Europe/Berlin")
+        );
+        assert_eq!(
+            stored
+                .calendar_settings
+                .get("calendar_model_version")
+                .map(String::as_str),
+            Some("1")
+        );
+
+        for (setting, value) in [
+            ("calendars.Work.timezone", "Mars/Olympus"),
+            ("calendars.Work.order", "second"),
+            ("calendars.Work.hidden", "0"),
+            ("default_timezone", "Mars/Olympus"),
+            ("calendar_model_version", "2"),
+        ] {
+            let refused = set_calendar_setting_with_dir(
+                tmp.path(),
+                &state,
+                &hooks,
+                String::from(setting),
+                Some(String::from(value)),
+                &io,
+                &host,
+            )
+            .await;
+            assert!(
+                matches!(refused, Err(PrefsWriteError::InvalidValue)),
+                "{setting}={value} must be refused"
+            );
+        }
+    });
+}
+
 // The calendar's visibility entry (owner, 2026-11-11). The pane's "which
 // calendars this view draws" control writes `hidden.<name>`, and the setter
 // refused every such key while the client threw the refusal away: unticking a

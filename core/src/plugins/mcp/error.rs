@@ -107,6 +107,21 @@ pub enum McpToolError {
     /// `vault_unavailable` and read as a locked vault (myne-md/myne#1231).
     #[serde(rename = "calendar_window_unreadable")]
     CalendarWindowUnreadable,
+    /// A calendar query named a zone this device cannot resolve.
+    ///
+    /// Separate from [`Self::CalendarWindowUnreadable`] because the next action is
+    /// different: the window is fine and the ZONE name is the thing to change. The
+    /// name is never echoed back, since it is caller-supplied text.
+    #[serde(rename = "calendar_zone_unreadable")]
+    CalendarZoneUnreadable,
+    /// A note a write verb was about to create or overwrite claims `kind: event`
+    /// but does not satisfy the event writer's rules.
+    ///
+    /// The `reason` is the stable kebab-case label from
+    /// [`EventWriteRefusal::label`](crate::plugins::vault_indices::calendar::EventWriteRefusal::label),
+    /// so an external caller can branch on it the same way the agent does.
+    #[serde(rename = "event_write_refused")]
+    EventWriteRefused { reason: String },
     /// The saved view a field write named is not approved on this device, or it
     /// is approved at a different version than the one stored. Both read the same
     /// way, because nothing approved THIS definition.
@@ -273,6 +288,8 @@ impl McpToolError {
             McpToolError::CalendarWindowTooWide { .. } => "calendar_window_too_wide",
             McpToolError::InvalidDate { .. } => "invalid_date",
             McpToolError::CalendarWindowUnreadable => "calendar_window_unreadable",
+            McpToolError::CalendarZoneUnreadable => "calendar_zone_unreadable",
+            McpToolError::EventWriteRefused { .. } => "event_write_refused",
             McpToolError::ViewNotApproved { .. } => "view_not_approved",
             McpToolError::FieldNotWritable { .. } => "field_not_writable",
             McpToolError::FieldReserved { .. } => "field_reserved",
@@ -396,6 +413,53 @@ impl McpToolError {
                 "That date range is backwards, so the start has to be on or before the end, \
                  and nothing about Myne is wrong because both dates are real days."
             }
+            McpToolError::CalendarZoneUnreadable => {
+                "That time zone is not one Myne can read, so nothing was answered: send an \
+                 IANA zone name such as Europe/Berlin, or leave `zone` out to read in UTC."
+            }
+            McpToolError::EventWriteRefused { reason } => match reason.as_str() {
+                "timezone-missing" => {
+                    "That note is a timed event and carries no `timezone`, so Myne refused the \
+                     write: add an IANA `timezone` such as Europe/Berlin, or make `start` a bare \
+                     date for an all-day event."
+                }
+                "timezone-unreadable" => {
+                    "That note's `timezone` is not a zone Myne can read, so the write was \
+                     refused: send an IANA name such as Europe/Berlin."
+                }
+                "calendar-missing" => {
+                    "That event carries no `calendar`, so Myne refused the write: name the \
+                     calendar it belongs to."
+                }
+                "calendar-unreadable" => {
+                    "That event's `calendar` is not a name Myne can store, so the write was \
+                     refused: send one folder-like segment with no slash or trailing dot."
+                }
+                "start-missing" => {
+                    "That note claims `kind: event` but carries no `start`, so Myne refused the \
+                     write: add `start` as YYYY-MM-DD or YYYY-MM-DD HH:MM."
+                }
+                "start-unreadable" => {
+                    "That event's `start` is not a date and time Myne can read, so the write was \
+                     refused: use YYYY-MM-DD or YYYY-MM-DD HH:MM, with no zone or offset."
+                }
+                "end-unreadable" => {
+                    "That event's `end` is not a date and time Myne can read, so the write was \
+                     refused: use YYYY-MM-DD or YYYY-MM-DD HH:MM, with no zone or offset."
+                }
+                "end-before-start" => {
+                    "That event ends before it starts, so Myne refused the write: send an `end` \
+                     on or after `start`."
+                }
+                "end-time-without-start-time" => {
+                    "That event's `start` is all-day but its `end` carries a time, so Myne \
+                     refused the write: make both all-day dates, or give `start` a time too."
+                }
+                _ => {
+                    "That event note does not satisfy Myne's event fields, so the write was \
+                     refused: check `start`, `end`, `timezone` and `calendar`."
+                }
+            },
             McpToolError::OutOfScopeFolder { .. } => {
                 "That folder is one the user left out of this connection's approval: ask the user \
                  to stop leaving it out, under Settings, AI, in the Myne app."
