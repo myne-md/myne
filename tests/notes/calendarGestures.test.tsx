@@ -287,8 +287,7 @@ describe("dragging an event's body", () => {
     cleanup();
   });
 
-  it("keeps the point that was grabbed under the pointer", async () => {
-    rangeRows = [standup];
+  it("keeps the point that was grabbed under the pointer", async () => {    rangeRows = [standup];
     const { host, cleanup } = await renderPane();
     // Pressed 15 minutes INTO the block and dragged to 10:15: the start lands on
     // 10:00, not on 10:15 - grabbing a block near its bottom must not slide it.
@@ -298,6 +297,23 @@ describe("dragging an event's body", () => {
 
     await vi.waitFor(() => expect(written).toHaveLength(1));
     expect(written[0]).toContain("start: 2026-11-05 10:00");
+    cleanup();
+  });
+
+  it("holds the platform's own long press off for the length of the drag", async () => {
+    // A press that pauses on a block is a hold as far as the engine is concerned, so
+    // the same caret the axis used to grow over the draft can appear over a drag. The
+    // move and the resize gestures take it away with the same shared hold-off.
+    rangeRows = [standup];
+    const { host, cleanup } = await renderPane();
+    pointer(host.querySelector('[data-testid="calendar.block"]')!, "pointerdown", 540);
+    const held = new Event("contextmenu", { bubbles: true, cancelable: true });
+    document.dispatchEvent(held);
+    expect(held.defaultPrevented).toBe(true);
+    pointer(window, "pointerup", 540);
+    const after = new Event("contextmenu", { bubbles: true, cancelable: true });
+    document.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
     cleanup();
   });
 

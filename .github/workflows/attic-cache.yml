@@ -1,0 +1,53 @@
+name: attic-cache
+
+# Push the Nix package for the develop tip to cache.myne.md, so
+# `nix build github:myne-md/myne/develop#default` downloads instead of
+# compiling for ~40 minutes.
+#
+# Why a separate workflow: nightly-build's `nix` job only runs
+# `nix flake check` and `nix develop` (a 20-minute budget, no package build),
+# and a cache entry is only useful for the exact revision that was built. This
+# job builds the tip of the branch it runs on and pushes the resulting store
+# path plus its closure; Attic skips everything already on cache.nixos.org, so
+# only the package and its own outputs are uploaded.
+#
+# The repository is public, so Actions minutes are free; the cost is runner
+# time, not money. Keep the schedule after nightly-build so the tip has settled.
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: attic-cache-${{ github.ref }}
+  # A running build should finish: cancelling it wastes the compile, and the
+  # next run starts from scratch anyway.
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@d698718aa798980d17dd749f03beae0b51183399 # v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Install the Attic client
+        run: nix profile install nixpkgs#attic-client
+      - name: Log in to cache.myne.md
+        env:
+          ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}
+        run: attic login myne https://cache.myne.md "$ATTIC_TOKEN"
+      - name: Build the package and push it
+        run: |
+          out=$(nix build .#default --print-out-paths --no-link)
+          echo "built: $out"
+          attic push myne "$out"

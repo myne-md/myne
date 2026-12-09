@@ -607,6 +607,10 @@ export function CalendarSurface({
   const beginCreate = (event: React.PointerEvent<HTMLDivElement>, date: string) => {
     if (event.button !== 0 || event.target !== event.currentTarget) return;
     if ((event.target as HTMLElement).dataset.hour === undefined) return;
+    // A hold's default is the platform's own text interaction: a caret and selection
+    // handles over the axis instead of a draft (owner, 2026-12-09). The desktop
+    // gestures cancel it the same way.
+    event.preventDefault();
     // Without this the finger that paged the week left the create form behind it.
     const swiped = () => belongsToSwipe(swipeFiredAt.current, Date.now());
     beginHoldCreateGesture(event, {

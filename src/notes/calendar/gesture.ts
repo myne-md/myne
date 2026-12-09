@@ -69,6 +69,23 @@ function hostWindow(press: GesturePress): Window | null {
 }
 
 /**
+ * Hold the platform's own long press off for the length of a gesture, and hand back the
+ * function that lets go. The engine reads a hold as text interaction and draws a caret
+ * over whatever the client is drawing; `user-select: none` cannot stop it, because the
+ * meaning is decided before a stylesheet is read. The listeners ride the document, since
+ * the selection can be raised on an element beside the pressed one.
+ */
+function holdOffPlatformPress(host: Window): () => void {
+  const swallow = (event: Event) => event.preventDefault();
+  host.document.addEventListener("selectstart", swallow);
+  host.document.addEventListener("contextmenu", swallow);
+  return () => {
+    host.document.removeEventListener("selectstart", swallow);
+    host.document.removeEventListener("contextmenu", swallow);
+  };
+}
+
+/**
  * Drag a block's body: the whole span moves by the pointer, so the day and the time
  * both follow it and the duration survives.
  *
@@ -84,6 +101,7 @@ export function beginMoveGesture(press: GesturePress, handlers: MoveGestureHandl
   const grabOffset = grabAt - handlers.drawnStartMin;
   const { rendered, date } = handlers;
   let preview: EventSpan | null = null;
+  const releasePlatformPress = holdOffPlatformPress(host);
 
   const onPointerMove = (next: PointerEvent) => {
     const under = columnUnder(next.clientX, origin) ?? { column: origin, date };
@@ -108,6 +126,7 @@ export function beginMoveGesture(press: GesturePress, handlers: MoveGestureHandl
   const onPointerUp = () => {
     host.removeEventListener("pointermove", onPointerMove);
     host.removeEventListener("pointerup", onPointerUp);
+    releasePlatformPress();
     if (preview === null) {
       handlers.onTap?.();
       return;
@@ -148,6 +167,7 @@ export function beginCreateGesture(press: GesturePress, handlers: CreateGestureH
   let from = anchor;
   let to = anchor + SNAP_MINUTES;
   let dragged = false;
+  const releasePlatformPress = holdOffPlatformPress(host);
 
   const onPointerMove = (next: PointerEvent) => {
     const minute = minuteAt(next.clientY, origin);
@@ -161,6 +181,7 @@ export function beginCreateGesture(press: GesturePress, handlers: CreateGestureH
   const onPointerUp = () => {
     host.removeEventListener("pointermove", onPointerMove);
     host.removeEventListener("pointerup", onPointerUp);
+    releasePlatformPress();
     if (!dragged) {
       handlers.onTap(anchor);
       return;
@@ -243,11 +264,19 @@ export function beginHoldCreateGesture(
     if (event.cancelable) event.preventDefault();
   };
 
+  /**
+   * **The platform's own long press is not this gesture**, and it is the caret the
+   * owner saw over the draft: the shared hold-off is what takes it away (owner,
+   * 2026-12-09: "basılı tutup event oluştururken hala caret select atıyor").
+   */
+  const releasePlatformPress = holdOffPlatformPress(host);
+
   const stopListening = () => {
     host.removeEventListener("pointermove", onPointerMove);
     host.removeEventListener("pointerup", onPointerUp);
     host.removeEventListener("pointercancel", onPointerCancel);
     host.document.removeEventListener("touchmove", onTouchMove);
+    releasePlatformPress();
     if (timer !== null) {
       host.clearTimeout(timer);
       timer = null;
@@ -324,6 +353,7 @@ export function beginResizeGesture(press: GesturePress, handlers: ResizeGestureH
   if (column === null || host === null) return;
   const { rendered, date, edge } = handlers;
   let preview: EventSpan | null = null;
+  const releasePlatformPress = holdOffPlatformPress(host);
 
   const onPointerMove = (next: PointerEvent) => {
     const minute = minuteAt(next.clientY, column);
@@ -339,6 +369,7 @@ export function beginResizeGesture(press: GesturePress, handlers: ResizeGestureH
   const onPointerUp = () => {
     host.removeEventListener("pointermove", onPointerMove);
     host.removeEventListener("pointerup", onPointerUp);
+    releasePlatformPress();
     if (preview !== null) handlers.onCommit(preview);
   };
 

@@ -15,36 +15,70 @@ export function CommandPalette({
   commands,
   notes,
   bodies,
+  ensureSearchReady,
   onOpenNote,
   onClose,
 }: {
   commands: PaletteCommand[];
   notes: NoteEntry[];
   bodies: Map<string, string>;
+  ensureSearchReady: () => Promise<boolean>;
   onOpenNote: (id: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const [q, setQ] = useState("");
+  // A metadata-first boot reaches the palette before it has read every body.
+  // Until the MYS1 corpus is seeded, an empty result list means "not ready",
+  // never "no matches".
+  const [ready, setReady] = useState(false);
+  // False when the backend index could not be seeded: the palette scans the
+  // loaded bodies itself rather than trusting an empty MYS1 answer.
+  const [backendSearch, setBackendSearch] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void ensureSearchReady()
+      .then((seeded) => {
+        if (cancelled) return;
+        setBackendSearch(seeded);
+        setReady(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setBackendSearch(false);
+        setReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ensureSearchReady]);
   const query = q.trim();
   const needle = query.toLowerCase();
   const cmdMatches = query ? commands.filter((c) => c.label.toLowerCase().includes(needle)) : commands;
   const snippetOf = useMemo(() => new Map(notes.map((n) => [n.id, n.snippet])), [notes]);
   const [noteResults, setNoteResults] = useState<NoteEntry[]>([]);
   useEffect(() => {
-    if (query === "") {
+    if (!ready || query === "") {
       setNoteResults([]);
       return;
     }
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      if (!HAS_TAURI) {
+      if (!HAS_TAURI || !backendSearch) {
         setNoteResults(searchNotes(q, notes, bodies));
         return;
       }
       void noteSearch(query)
         .then((hits) => {
           if (cancelled) return;
+          // An empty backend answer over a loaded corpus is ambiguous: it may
+          // be a genuine miss or an index that never seeded. The client scan
+          // answers the same question, so it is safe to ask it when the backend
+          // found nothing.
+          if (hits.length === 0 && bodies.size > 0) {
+            setNoteResults(searchNotes(q, notes, bodies));
+            return;
+          }
           setNoteResults(hits.map((h) => ({ id: h.note_id, title: h.title || t("common.untitlednote"), snippet: snippetOf.get(h.note_id) ?? "" })));
         })
         .catch(() => {
@@ -55,7 +89,7 @@ export function CommandPalette({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [q, query, notes, bodies, snippetOf]);
+  }, [q, query, notes, bodies, snippetOf, ready, backendSearch]);
 
   const sectionLabel: CSSProperties = { fontSize: 10, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--fg-3)", padding: "12px 16px 4px" };
   const rowStyle: CSSProperties = { display: "flex", alignItems: "center", gap: 11, width: "100%", border: "none", background: "transparent", padding: "10px 16px", cursor: "pointer", textAlign: "start", fontFamily: "var(--font-sans)" };
@@ -158,6 +192,11 @@ export function CommandPalette({
               ))}
             </>
           )}
+          {!ready && (
+            <div data-testid="palette.indexing" style={{ ...rowStyle, cursor: "default", color: "var(--fg-3)" }}>
+              <span style={{ flex: 1, minWidth: 0, fontSize: "var(--text-md)" }}>{t("sync.buildingIndex.label")}</span>
+            </div>
+          )}
           {noteResults.length > 0 && (
             <>
               <div style={sectionLabel}>{t("commandPalette.sectionNotes")}</div>
@@ -174,7 +213,7 @@ export function CommandPalette({
               ))}
             </>
           )}
-          {query !== "" && cmdMatches.length === 0 && noteResults.length === 0 && (
+          {ready && query !== "" && cmdMatches.length === 0 && noteResults.length === 0 && (
             <div style={{ padding: "24px 16px", textAlign: "center", fontSize: 14, color: "var(--fg-3)" }}>{t("editor.commandPalette.noMatches")}</div>
           )}
           <div style={{ height: "calc(8px + env(safe-area-inset-bottom, 0px))" }} />
