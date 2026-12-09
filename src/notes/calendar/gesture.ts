@@ -243,11 +243,21 @@ export function beginHoldCreateGesture(
     if (event.cancelable) event.preventDefault();
   };
 
+  /**
+   * **The platform's own long press is not this gesture.** `user-select: none` cannot
+   * stop it, because the engine decides what a hold means before it consults a
+   * stylesheet, so the two events it acts on are cancelled for the press (owner,
+   * 2026-12-09: the caret and its selection handles were drawing over the draft).
+   */
+  const swallow = (event: Event) => event.preventDefault();
+
   const stopListening = () => {
     host.removeEventListener("pointermove", onPointerMove);
     host.removeEventListener("pointerup", onPointerUp);
     host.removeEventListener("pointercancel", onPointerCancel);
     host.document.removeEventListener("touchmove", onTouchMove);
+    host.document.removeEventListener("selectstart", swallow);
+    host.document.removeEventListener("contextmenu", swallow);
     if (timer !== null) {
       host.clearTimeout(timer);
       timer = null;
@@ -315,6 +325,8 @@ export function beginHoldCreateGesture(
   // Non-passive from the start: a listener added later cannot be made passive, and
   // this one only acts once a draft exists.
   host.document.addEventListener("touchmove", onTouchMove, { passive: false });
+  host.document.addEventListener("selectstart", swallow);
+  host.document.addEventListener("contextmenu", swallow);
 }
 
 /** Drag one end of a block: that instant moves, the other one stays. */

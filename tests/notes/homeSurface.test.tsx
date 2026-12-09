@@ -341,6 +341,47 @@ describe("in-place editing", () => {
     expect(written[1]?.id).toBe(first.id);
   });
 
+  it("draws the grid rules only while a card is being arranged", () => {
+    // The rules are a scaffold for the edit, not decoration for the page: they drew
+    // under every card of a board nobody was moving (owner, 2026-12-09).
+    prefsState.current = { ...EMPTY_PREFS, home_cards: [DEFAULT_HOME_CARDS[0], DEFAULT_HOME_CARDS[1]] };
+    const first = DEFAULT_HOME_CARDS[0]!;
+    // jsdom computes no layout and the guide geometry is MEASURED, so without a stub
+    // rect there would be no grid to assert about in either state.
+    const measured = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 800, bottom: 400, width: 800, height: 400, x: 0, y: 0 }) as DOMRect;
+    try {
+      render(<HomeSurface />);
+      expect(screen.queryByTestId("home.grid-guides")).toBeNull();
+
+      const handle = screen.getByTestId(`home.card.handle.${first.id}`);
+      Object.assign(handle, {
+        setPointerCapture: vi.fn(),
+        releasePointerCapture: vi.fn(),
+        hasPointerCapture: () => true,
+      });
+      fireEvent.pointerDown(handle, { pointerId: 1, clientX: 20, clientY: 20 });
+      expect(screen.queryByTestId("home.grid-guides")).not.toBeNull();
+      fireEvent.pointerUp(handle, { pointerId: 1, clientX: 20, clientY: 20 });
+      expect(screen.queryByTestId("home.grid-guides")).toBeNull();
+
+      // The corner is the other way a card moves, so it raises the grid too.
+      const corner = screen.getByTestId(`home.card.resize.${first.id}`);
+      Object.assign(corner, {
+        setPointerCapture: vi.fn(),
+        releasePointerCapture: vi.fn(),
+        hasPointerCapture: () => true,
+      });
+      fireEvent.pointerDown(corner, { pointerId: 1, clientX: 400, clientY: 144 });
+      expect(screen.queryByTestId("home.grid-guides")).not.toBeNull();
+      fireEvent.pointerUp(corner, { pointerId: 1, clientX: 400, clientY: 144 });
+      expect(screen.queryByTestId("home.grid-guides")).toBeNull();
+    } finally {
+      Element.prototype.getBoundingClientRect = measured;
+    }
+  });
+
   it("builds the next edit on an arrangement that arrived mid-write", async () => {
     // Another device's list lands while a write is in flight. It is drawn, so the
     // next save has to carry it; building on our own optimistic list would drop
