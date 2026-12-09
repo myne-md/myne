@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { patchTrashedField, patchArchivedField } from "../src/dialect/surgery";
 import {
   readNoteFlags,
+  noteFlagsFromSummary,
   isLiveNote,
   frontmatterBody,
   bodyAfterFrontmatter,
@@ -63,5 +64,40 @@ describe("frontmatter split + title", () => {
   it("frontmatterTitle reads the managed title, null when absent", () => {
     expect(frontmatterTitle(text)).toBe("Hi");
     expect(frontmatterTitle("# No frontmatter")).toBeNull();
+  });
+});
+
+describe("noteFlagsFromSummary()", () => {
+  it("maps every managed marker without a body", () => {
+    expect(
+      noteFlagsFromSummary({
+        trashed: "2026-07-04T12:00:00.000Z",
+        archived: null,
+        deleted: null,
+        template: true,
+        conflict: true,
+        kind: "event",
+      }),
+    ).toEqual({
+      trashed: "2026-07-04T12:00:00.000Z",
+      archived: null,
+      deleted: null,
+      template: true,
+      conflict: true,
+      kind: "event",
+    });
+  });
+
+  it("produces the live verdict the body reader would", () => {
+    const summaryFlags = noteFlagsFromSummary({
+      trashed: null,
+      archived: null,
+      deleted: null,
+      template: false,
+      conflict: false,
+      kind: null,
+    });
+    expect(summaryFlags).toEqual(readNoteFlags("# Plain\n\nbody"));
+    expect(isLiveNote(summaryFlags)).toBe(true);
   });
 });

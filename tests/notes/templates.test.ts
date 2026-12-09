@@ -76,6 +76,7 @@ function summary(noteId: string): VaultNoteSummary {
     kind: null,
     done: null,
     updated: null,
+    tags: [],
   };
 }
 

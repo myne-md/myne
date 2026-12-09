@@ -248,6 +248,7 @@ fn main() {
                     "vault_indices_property_keys",
                     "vault_indices_persist",
                     "vault_indices_hydrate",
+                    "vault_indices_notes",
                     "vault_indices_tasks",
                     // myne-md/myne#452: the `[[##` and `[[^^` whole-vault picker
                     // dumps. Both pickers already mount on mobile, so their
