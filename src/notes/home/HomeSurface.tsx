@@ -683,6 +683,9 @@ export function HomeSurface() {
   // ── The keyboard gets the same operations ───────────────────────────────
   // An arrow MOVES the card; Shift+left/right resizes width, up/down height.
   const [announcement, setAnnouncement] = useState("");
+  // A key that arranges is arranging too: held until the grip loses focus.
+  const [keyboardArranging, setKeyboardArranging] = useState(false);
+  const onHandleBlur = useCallback(() => setKeyboardArranging(false), []);
   const onHandleKey = useCallback(
     (card: HomeCard, index: number) => (event: React.KeyboardEvent<HTMLElement>) => {
       const label = t(homeCardSpec(card.kind)?.labelKey ?? "notes.home.cards.unknown");
@@ -693,6 +696,7 @@ export function HomeSurface() {
           const span = Math.max(minSpanOf(card.kind), Math.min(4, card.span + delta));
           if (span === card.span) return;
           patch((current) => resizeCard(current, card.id, span));
+          setKeyboardArranging(true);
           setAnnouncement(t("notes.home.a11y.resized", { name: label, width: span }));
           return;
         }
@@ -700,6 +704,7 @@ export function HomeSurface() {
         const toId = cards[to]?.id;
         if (to === index || toId === undefined) return;
         patch((current) => moveTo(current, card.id, toId));
+        setKeyboardArranging(true);
         setAnnouncement(t("notes.home.a11y.moved", { name: label, position: to + 1 }));
         return;
       }
@@ -709,6 +714,7 @@ export function HomeSurface() {
         const rows = Math.max(minRowsOf(card.kind), Math.min(HOME_MAX_ROWS, rowsOf(card) + delta));
         if (rows === rowsOf(card)) return;
         patch((current) => resizeCardRows(current, card.id, rows));
+        setKeyboardArranging(true);
         setAnnouncement(t("notes.home.a11y.resizedHeight", { name: label, rows }));
         return;
       }
@@ -815,6 +821,9 @@ export function HomeSurface() {
 
   const display = dateTimeDisplay(); // the reader's own `date_format`
   const today = formatCivilDate(todayIn(display), display);
+  // Every state in which a card can land somewhere else: a held grip, a dragged
+  // corner, and a key that just moved or resized a card.
+  const arranging = dragging !== null || resize !== null || keyboardArranging;
 
   return (
     <HomeLayoutContext.Provider value={layout}>
@@ -828,8 +837,10 @@ export function HomeSurface() {
       >
         {/* Full pane width, so the GRID can be drawn past the usable columns. */}
         <div ref={boardRef} style={{ position: "relative" }}>
-          {/* The grid across the whole pane, fading at both edges. */}
-          {guides !== null && (
+          {/* The grid across the whole pane, fading at both edges. Only while the board
+              is being ARRANGED: as a resting scaffold it drew rules under every card of
+              a page nobody was moving (owner, 2026-12-09). */}
+          {guides !== null && arranging && (
             <div
               aria-hidden="true"
               data-testid="home.grid-guides"
@@ -912,6 +923,7 @@ export function HomeSurface() {
                   }}
                   onHandleDown={onHandleDown(card, index)}
                   onHandleKey={onHandleKey(card, index)}
+                  onHandleBlur={onHandleBlur}
                   onPointerMove={onPointerMove}
                   onPointerUp={onPointerUp}
                   onCornerDown={onCornerDown(card)}
@@ -1005,6 +1017,7 @@ function CardFrame({
   refCallback,
   onHandleDown,
   onHandleKey,
+  onHandleBlur,
   onPointerMove,
   onPointerUp,
   onCornerDown,
@@ -1022,6 +1035,7 @@ function CardFrame({
   refCallback: (el: HTMLDivElement | null) => void;
   onHandleDown: (event: ReactPointerEvent<HTMLElement>) => void;
   onHandleKey: (event: React.KeyboardEvent<HTMLElement>) => void;
+  onHandleBlur: () => void;
   onPointerMove: (event: ReactPointerEvent<HTMLElement>) => void;
   onPointerUp: (event: ReactPointerEvent<HTMLElement>) => void;
   onCornerDown: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -1047,6 +1061,7 @@ function CardFrame({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onKeyDown={onHandleKey}
+      onBlur={onHandleBlur}
       aria-label={t("notes.home.a11y.moveHandle", { name })}
       data-testid={`home.card.handle.${card.id}`}
     >
