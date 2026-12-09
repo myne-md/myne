@@ -815,6 +815,9 @@ export function HomeSurface() {
 
   const display = dateTimeDisplay(); // the reader's own `date_format`
   const today = formatCivilDate(todayIn(display), display);
+  // The only two states in which a card can land somewhere else, so the only two
+  // the grid has anything to say about.
+  const arranging = dragging !== null || resize !== null;
 
   return (
     <HomeLayoutContext.Provider value={layout}>
@@ -828,8 +831,10 @@ export function HomeSurface() {
       >
         {/* Full pane width, so the GRID can be drawn past the usable columns. */}
         <div ref={boardRef} style={{ position: "relative" }}>
-          {/* The grid across the whole pane, fading at both edges. */}
-          {guides !== null && (
+          {/* The grid across the whole pane, fading at both edges. Only while the board
+              is being ARRANGED: as a resting scaffold it drew rules under every card of
+              a page nobody was moving (owner, 2026-12-09). */}
+          {guides !== null && arranging && (
             <div
               aria-hidden="true"
               data-testid="home.grid-guides"
