@@ -26,6 +26,13 @@ theme-validator = { path = "../theme-validator" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+# The ONE time-zone engine for calendar events (`plugins::vault_indices::calendar`).
+# `tzdb-bundle-always` rather than the platform database: Windows ships no
+# zoneinfo tree and a browser Worker has no filesystem to read one from, so a
+# bundled tzdb is what makes "09:00 Europe/Berlin" resolve to the same instant on
+# every client. The cost is binary size, accepted in the calendar PR plan; a
+# reader without a zone still treats the legacy unzoned shape as readable.
+jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 zeroize = { version = "1.8", features = ["alloc", "derive"] }
 # Constant-time equality for the ONE MAC compare this crate performs itself:
 # the SCRAM server-signature check in `plugins::sync::enroll`, which is the

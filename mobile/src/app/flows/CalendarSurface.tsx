@@ -65,6 +65,7 @@ import { overrideOccurrence } from "@myne/calendar-override";
 import { noteRead, noteUpdate } from "../../lib/notes";
 import { axisDeviceClocks, deviceZone } from "@myne/time-zones";
 import { usePrefs } from "../../lib/use-prefs";
+import { calendarEventContextFromSettings, resolveDefaultZone } from "../../lib/prefs";
 import { isRtl } from "../../lib/util";
 import { isRegularSizeClass, useSizeClass } from "../../formfactor/SizeClassContext";
 
@@ -485,6 +486,15 @@ export function CalendarSurface({
    *  answer `knownCalendars` gives the desktop form and the colour resolver, so a
    *  name the phone offers is a name the other clients draw. */
   const calendars = knownCalendars(calendarSettings, rows ?? [], CALENDAR_COLOUR_SETTING_PREFIX);
+  const eventContext = calendarEventContextFromSettings(
+    calendarSettings,
+    prefs.timezone ?? null,
+  );
+  const windowZone =
+    prefs.timezone !== null && prefs.timezone !== undefined && isSupportedTimeZone(prefs.timezone)
+      ? prefs.timezone
+      : deviceZone() || "UTC";
+  const legacyZone = resolveDefaultZone(calendarSettings);
 
   // The pref resolves after the first render: move the anchor once, and only while it
   // is still the day it started on.
@@ -502,13 +512,13 @@ export function CalendarSurface({
     // Three pages rather than one: see `windowForStrip`.
     const window = windowForStrip(view, anchor);
     setFailed(false);
-    void vaultIndicesCalendarRange(window.start, window.end, false)
+    void vaultIndicesCalendarRange(window.start, window.end, false, windowZone, legacyZone)
       .then((answer) => setRows(answer.rows))
       .catch(() => {
         setRows([]);
         setFailed(true);
       });
-  }, [view, anchor]);
+  }, [view, anchor, windowZone, legacyZone]);
   useEffect(load, [load]);
 
   /**
@@ -1364,6 +1374,7 @@ export function CalendarSurface({
           startTime={composing.startTime}
           endTime={composing.endTime}
           calendars={calendars}
+          eventContext={eventContext}
           onClose={() => setComposing(null)}
           onCreated={() => {
             const day = composing.date;
@@ -1379,6 +1390,7 @@ export function CalendarSurface({
           date={editing.start.slice(0, 10)}
           edit={editing}
           calendars={calendars}
+          eventContext={eventContext}
           onClose={() => setEditing(null)}
           onCreated={() => {
             setEditing(null);

@@ -132,8 +132,14 @@ pub trait McpNoteSource: Send + Sync {
     /// which the caller must be able to tell apart from an empty file.
     async fn file_text(&self, attachment_id: &str) -> Result<Option<String>, McpToolError>;
     /// The calendar between two days, bounded by the same rule the pane and the
-    /// phone use. Unfiltered: the caller clamps it to the scope.
-    async fn calendar(&self, from: &str, to: &str) -> Result<Vec<CalendarRow>, McpToolError>;
+    /// phone use. Unfiltered: the caller clamps it to the scope. `zone` is the
+    /// window zone; `None` asks the host for UTC.
+    async fn calendar(
+        &self,
+        from: &str,
+        to: &str,
+        zone: Option<&str>,
+    ) -> Result<Vec<CalendarRow>, McpToolError>;
     /// The vault's saved views, as stored.
     async fn views(&self) -> Result<Vec<ViewRow>, McpToolError>;
     /// The facts about ONE note read from the note itself, for the window in which
@@ -357,6 +363,10 @@ pub struct CalendarReadRequest {
     /// from becoming a response the helper's frame refuses (myne-md/myne#83).
     #[serde(default)]
     pub limit: Option<usize>,
+    /// The IANA zone the window is read in. Absent means UTC. A present name this
+    /// host cannot resolve is refused rather than silently defaulted.
+    #[serde(default)]
+    pub zone: Option<String>,
 }
 
 /// `note_search`'s arguments.
@@ -872,7 +882,9 @@ pub async fn calendar_read(
         }
     }
     let limit = clamped_limit(request.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
-    let rows = source.calendar(&request.from, &request.to).await?;
+    let rows = source
+        .calendar(&request.from, &request.to, request.zone.as_deref())
+        .await?;
     let records = source.records().await?;
     let rows: Vec<CalendarRow> = rows
         .into_iter()

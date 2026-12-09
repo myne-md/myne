@@ -110,13 +110,34 @@ function wallClockIn(zone: string, epochMs: number): string | null {
  * the second corrects it. One pass is the classic bug that leaves every label an
  * hour out for the half of the year nobody tested.
  */
-function epochOfWallClock(day: string, hour: number, zone: string): number {
+function epochOfWallClock(day: string, hour: number, zone: string, minute = 0): number {
   const [year, month, date] = day.split("-").map(Number);
   if (year === undefined || month === undefined || date === undefined) return Number.NaN;
-  const guess = Date.UTC(year, month - 1, date, hour, 0);
+  const guess = Date.UTC(year, month - 1, date, hour, minute);
   const firstOffset = zoneOffsetMinutes(zone, guess) * 60_000;
   const first = guess - firstOffset;
   return guess - zoneOffsetMinutes(zone, first) * 60_000;
+}
+
+/**
+ * The instant a `YYYY-MM-DD` and `HH:MM` name in `zone`.
+ *
+ * The event form's dual preview uses this once for the event's own zone and then
+ * reads the result back in the display and device zones. An invalid date, time or
+ * zone answers `null` so the preview can fall back rather than render `NaN`.
+ */
+export function instantOfWallClock(day: string, time: string, zone: string): Date | null {
+  const match = /^(\d{2}):(\d{2})/.exec(time);
+  const hour = Number(match?.[1] ?? "NaN");
+  const minute = Number(match?.[2] ?? "NaN");
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null;
+  const ms = epochOfWallClock(day, hour, zone, minute);
+  return Number.isFinite(ms) ? new Date(ms) : null;
+}
+
+/** The wall clock `epochMs` reads in `zone`, as `HH:MM`, or `null` when it cannot. */
+export function wallClockInZone(zone: string, epochMs: number): string | null {
+  return wallClockIn(zone, epochMs);
 }
 
 /**

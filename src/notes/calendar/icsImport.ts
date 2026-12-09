@@ -28,7 +28,8 @@
 // convergence.
 
 import { ICS_EXPORT_WINDOW, readIcsFile } from "../../lib/calendarIcs";
-import { parseEventInstant } from "@myne/dialect/event";
+import { parseEventInstant, type EventContext } from "@myne/dialect/event";
+import { calendarEventContext, calendarEventContextFromSettings } from "../../lib/prefs";
 import { createEvent } from "../createEvent";
 import { vaultIndicesCalendarRange } from "../vaultIndices";
 
@@ -52,11 +53,23 @@ export type IcsImportOutcome =
  * than a property of an event: `kind` is the identity, and an imported event filed
  * elsewhere is still an event.
  */
-export async function importIcsIntoVault(): Promise<IcsImportOutcome> {
+export async function importIcsIntoVault(options: {
+  readonly context?: EventContext;
+  readonly settings?: Readonly<Record<string, string>>;
+} = {}): Promise<IcsImportOutcome> {
   const picked = await readIcsFile();
   if (picked === null) return { kind: "cancelled" };
   const { name, result } = picked;
   if (result.kind !== "ok") return { kind: "refused", reason: result.kind };
+
+  const context =
+    options.context ??
+    (options.settings === undefined
+      ? await calendarEventContext()
+      : calendarEventContextFromSettings(options.settings));
+  const targetCalendar = context.defaultCalendar;
+  const windowZone = context.displayZone ?? context.deviceZone ?? "UTC";
+  const legacyZone = context.calendarZone(targetCalendar) ?? windowZone;
 
   // The uids this vault already holds, from the one read that answers "what is on
   // my calendar". A locked vault or a failed read returns nothing, and an import
@@ -68,6 +81,8 @@ export async function importIcsIntoVault(): Promise<IcsImportOutcome> {
       ICS_EXPORT_WINDOW.start,
       ICS_EXPORT_WINDOW.end,
       false,
+      windowZone,
+      legacyZone,
     );
     for (const row of existing.rows) {
       // The exporter writes `uid ?? noteId` (a hand-authored event has no `uid:`),
@@ -97,19 +112,27 @@ export async function importIcsIntoVault(): Promise<IcsImportOutcome> {
       continue;
     }
     const end = event.end === null ? null : parseEventInstant(event.end);
-    await createEvent({
-      title: event.title,
-      start,
-      end,
-      calendar: event.calendar,
-      repeat: event.repeat,
-      remind: event.remind,
-      uid: event.uid,
-      // `EXDATE` in, `skip:` out: the file's spelling of a cancellation is the note's
-      // spelling of the same fact, so a round trip keeps it.
-      skip: event.skip,
-      folder: null,
-    });
+    await createEvent(
+      {
+        title: event.title,
+        start,
+        end,
+        // A `TZID` the codec resolved is the event's own zone; without one the
+        // target calendar's zone is the import boundary, then the context default.
+        timezone:
+          event.timezone ??
+          (start.time === null ? null : context.calendarZone(targetCalendar)),
+        calendar: event.calendar ?? targetCalendar,
+        repeat: event.repeat,
+        remind: event.remind,
+        uid: event.uid,
+        // `EXDATE` in, `skip:` out: the file's spelling of a cancellation is the note's
+        // spelling of the same fact, so a round trip keeps it.
+        skip: event.skip,
+        folder: null,
+      },
+      context,
+    );
     created += 1;
   }
   return {

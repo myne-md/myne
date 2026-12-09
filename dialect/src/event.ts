@@ -169,8 +169,8 @@ const MINUTES_PER_UNIT: Readonly<Record<string, number>> = { m: 1, h: 60, d: 144
  *
  * `UTC` is accepted. `floating` is not: the model has no zone-less timed event.
  */
-export function isValidTimeZone(value: string): boolean {
-  if (value === "" || value !== value.trim()) return false;
+export function isValidTimeZone(value: string | null | undefined): boolean {
+  if (value == null || value === "" || value !== value.trim()) return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: value }).format(0);
     return true;
@@ -431,9 +431,177 @@ export type EventNoteInput = {
   readonly remind?: string | null;
 };
 
-export type NewEventNote = EventNoteInput & {
+/** What every create path hands the planner. */
+export type EventInput = {
+  readonly title: string;
+  /** A parsed instant, or the stored text a caller just read. */
+  readonly start: EventInstant | string | null;
+  readonly timezone?: string | null;
+  readonly end?: EventInstant | string | null;
+  readonly calendar?: string | null;
+  readonly repeat?: string | null;
+  readonly remind?: string | null;
   readonly uid?: string | null;
 };
+
+/** The post-plan shape a writer stores: a timed event has a zone, an all-day
+ *  event carries the empty string as the absent value. */
+export type NewEventNote = {
+  readonly title: string;
+  readonly start: EventInstant;
+  readonly timezone: string;
+  readonly end?: EventInstant | null;
+  readonly calendar: string;
+  readonly repeat?: string | null;
+  readonly remind?: string | null;
+  readonly uid?: string | null;
+};
+
+export type EventRefusalField =
+  | "title"
+  | "start"
+  | "end"
+  | "timezone"
+  | "calendar"
+  | "repeat"
+  | "remind";
+
+/**
+ * Why the planner refused, in the same kebab-case vocabulary as
+ * `EventWriteRefusal::label()` in `core/src/plugins/vault_indices/calendar.rs`.
+ * The shared write fixture holds the two implementations together.
+ */
+export type EventRefusalReason =
+  | "title-missing"
+  | "timezone-missing"
+  | "timezone-unreadable"
+  | "calendar-missing"
+  | "calendar-unreadable"
+  | "start-missing"
+  | "start-unreadable"
+  | "end-unreadable"
+  | "end-before-start"
+  | "end-time-without-start-time"
+  | "repeat-unrecognized"
+  | "remind-unrecognized";
+
+export type EventRefusal = {
+  readonly field: EventRefusalField;
+  readonly reason: EventRefusalReason;
+  readonly label: string;
+};
+
+export type EventPlan =
+  | { readonly ok: true; readonly note: NewEventNote }
+  | { readonly ok: false; readonly refusal: EventRefusal };
+
+export type EventContext = {
+  readonly defaultCalendar: string;
+  readonly calendarZone: (name: string) => string | null;
+  readonly deviceZone: string | null;
+  readonly displayZone: string | null;
+};
+
+type InstantResult =
+  | { readonly kind: "ok"; readonly instant: EventInstant }
+  | { readonly kind: "missing" }
+  | { readonly kind: "unreadable" };
+
+function inputInstant(value: EventInstant | string | null | undefined): InstantResult {
+  if (value === null || value === undefined) return { kind: "missing" };
+  if (typeof value !== "string") return { kind: "ok", instant: value };
+  if (value.trim() === "") return { kind: "missing" };
+  const parsed = parseEventInstant(value);
+  return parsed === null ? { kind: "unreadable" } : { kind: "ok", instant: parsed };
+}
+
+function refusal(field: EventRefusalField, reason: EventRefusalReason): EventPlan {
+  return { ok: false, refusal: { field, reason, label: reason } };
+}
+
+function firstValidZone(candidates: readonly (string | null | undefined)[]): string | null {
+  for (const candidate of candidates) {
+    const zone = candidate?.trim();
+    if (zone !== undefined && zone !== "" && isValidTimeZone(zone)) return zone;
+  }
+  return null;
+}
+
+/**
+ * Turn an author's input into the one record every writer stores.
+ *
+ * The calendar resolves an empty value to the context default, and a timed event
+ * gets its zone from the input, then the calendar's own zone, then the device or
+ * display zone the context names. An all-day event never carries a zone. A missing
+ * zone, an unreadable zone, an illegal calendar and an inverted interval are named
+ * refusals rather than writes a reader would surface as unreadable.
+ */
+export function planEvent(input: EventInput, ctx: EventContext): EventPlan {
+  const title = input.title.trim();
+  if (title === "") return refusal("title", "title-missing");
+
+  const start = inputInstant(input.start);
+  if (start.kind === "missing") return refusal("start", "start-missing");
+  if (start.kind === "unreadable") return refusal("start", "start-unreadable");
+
+  const end = inputInstant(input.end);
+  if (end.kind === "unreadable") return refusal("end", "end-unreadable");
+  const endInstant = end.kind === "ok" ? end.instant : null;
+  if (endInstant !== null) {
+    if (start.instant.time === null && endInstant.time !== null) {
+      return refusal("end", "end-time-without-start-time");
+    }
+    if (compareInstants(endInstant, start.instant) < 0) {
+      return refusal("end", "end-before-start");
+    }
+  }
+
+  const named = (input.calendar ?? "").trim();
+  const calendar = named === "" ? ctx.defaultCalendar.trim() : named;
+  if (calendar === "") return refusal("calendar", "calendar-missing");
+  if (!isLegalSegment(calendar)) return refusal("calendar", "calendar-unreadable");
+
+  let timezone = "";
+  if (start.instant.time !== null) {
+    const requested = (input.timezone ?? "").trim();
+    if (requested !== "") {
+      if (!isValidTimeZone(requested)) return refusal("timezone", "timezone-unreadable");
+      timezone = requested;
+    } else {
+      const resolved = firstValidZone([
+        ctx.calendarZone(calendar),
+        ctx.deviceZone,
+        ctx.displayZone,
+      ]);
+      if (resolved === null) return refusal("timezone", "timezone-missing");
+      timezone = resolved;
+    }
+  }
+
+  const repeat = (input.repeat ?? "").trim() === "" ? null : input.repeat!.trim();
+  if (repeat !== null && !parseRecurrenceRule(repeat).ok) {
+    return refusal("repeat", "repeat-unrecognized");
+  }
+  const remind = (input.remind ?? "").trim() === "" ? null : input.remind!.trim();
+  if (remind !== null && parseReminderLead(remind) === null) {
+    return refusal("remind", "remind-unrecognized");
+  }
+  const uid = (input.uid ?? "").trim() === "" ? null : input.uid!.trim();
+
+  return {
+    ok: true,
+    note: {
+      title,
+      start: start.instant,
+      timezone,
+      end: endInstant,
+      calendar,
+      repeat,
+      remind,
+      uid,
+    },
+  };
+}
 
 /**
  * The plaintext a brand-new event is created with.

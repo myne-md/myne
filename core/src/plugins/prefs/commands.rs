@@ -4111,19 +4111,58 @@ async fn write_periodic_note_setting(
     Ok(())
 }
 
-/// The settings the calendar map carries (myne-md/myne#1037). Unlike
-/// [`PERIOD_SETTINGS`] two of them are namespaced by an entity: a colour and a
-/// visibility flag each belong to a `calendar:` name, so the keys are
-/// `colours.<name>` and `hidden.<name>`.
+/// The settings the calendar map carries (myne-md/myne#1037, myne-md/myne#187).
+/// Unlike [`PERIOD_SETTINGS`] some are namespaced by an entity: the registry
+/// keys are `calendars.<name>.<suffix>`, and the legacy `colours.<name>` /
+/// `hidden.<name>` entries are still accepted so an older client keeps working.
 const CALENDAR_ANCHOR_SETTING: &str = "day_reminder_anchor";
+const CALENDAR_DEFAULT_CALENDAR: &str = "default_calendar";
+const CALENDAR_DEFAULT_ZONE: &str = "default_timezone";
+const CALENDAR_MODEL_VERSION: &str = "calendar_model_version";
+const CALENDAR_REGISTRY_PREFIX: &str = "calendars.";
+const CALENDAR_COLOUR_SUFFIX: &str = "colour";
+const CALENDAR_HIDDEN_SUFFIX: &str = "hidden";
+const CALENDAR_ORDER_SUFFIX: &str = "order";
+const CALENDAR_TIMEZONE_SUFFIX: &str = "timezone";
+const CALENDAR_REMINDERS_SUFFIX: &str = "default_reminders";
 const CALENDAR_COLOUR_PREFIX: &str = "colours.";
-/// The namespace a switched-off calendar's entry lives under
-/// (`src/notes/calendar/visibility.ts`): `1` means hidden, and a SHOWN calendar
-/// is the absence of the entry rather than a `0`, because a second spelling of
-/// the default is a second state to merge across devices.
+/// The namespace a switched-off calendar's entry lived under. New writes use
+/// `calendars.<name>.hidden`; this stays readable for older vaults.
 const CALENDAR_HIDDEN_PREFIX: &str = "hidden.";
-/// The one value a [`CALENDAR_HIDDEN_PREFIX`] entry may carry.
+/// The one value a hidden entry may carry.
 const CALENDAR_HIDDEN_VALUE: &str = "1";
+
+/// `calendars.<name>.<suffix>`, with the name allowed to contain dots. Parsing
+/// from the LAST dot is what keeps `Work.2026.colour` one calendar called
+/// `Work.2026` rather than a suffix called `2026.colour`.
+fn calendar_registry_entry(setting: &str) -> Option<(&str, &str)> {
+    let rest = setting.strip_prefix(CALENDAR_REGISTRY_PREFIX)?;
+    let dot = rest.rfind('.')?;
+    if dot == 0 {
+        return None;
+    }
+    Some((&rest[..dot], &rest[dot + 1..]))
+}
+
+fn is_calendar_order(value: &str) -> bool {
+    !value.is_empty() && value.parse::<i64>().is_ok()
+}
+
+fn is_reminder_lead(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() < 2 || bytes.len() > 5 {
+        return false;
+    }
+    let unit = bytes[bytes.len() - 1].to_ascii_lowercase();
+    if !matches!(unit, b'm' | b'h' | b'd') {
+        return false;
+    }
+    let count = &value[..value.len() - 1];
+    !count.is_empty()
+        && count.len() <= 4
+        && count.bytes().all(|b| b.is_ascii_digit())
+        && count != "0"
+}
 
 /// Slot::Unlocked-gated setter for one `calendar_settings` entry
 /// (myne-md/myne#1037). `Some(value)` sets it, `None` removes the key, which the
@@ -4251,7 +4290,18 @@ pub(crate) async fn set_calendar_setting_with_dir(
     let is_anchor = setting == CALENDAR_ANCHOR_SETTING;
     let colour_name = setting.strip_prefix(CALENDAR_COLOUR_PREFIX);
     let hidden_name = setting.strip_prefix(CALENDAR_HIDDEN_PREFIX);
-    if !is_anchor && colour_name.is_none() && hidden_name.is_none() {
+    let registry = calendar_registry_entry(&setting);
+    let is_default_calendar = setting == CALENDAR_DEFAULT_CALENDAR;
+    let is_default_zone = setting == CALENDAR_DEFAULT_ZONE;
+    let is_model_version = setting == CALENDAR_MODEL_VERSION;
+    if !is_anchor
+        && colour_name.is_none()
+        && hidden_name.is_none()
+        && registry.is_none()
+        && !is_default_calendar
+        && !is_default_zone
+        && !is_model_version
+    {
         return Err(PrefsWriteError::InvalidValue);
     }
     if is_anchor {
@@ -4281,6 +4331,35 @@ pub(crate) async fn set_calendar_setting_with_dir(
             }
         }
     }
+    if let Some((name, suffix)) = registry {
+        if !is_legal_calendar_name(name) {
+            return Err(PrefsWriteError::InvalidValue);
+        }
+        if let Some(v) = value.as_deref() {
+            let valid = match suffix {
+                CALENDAR_COLOUR_SUFFIX => is_token_name(v),
+                CALENDAR_HIDDEN_SUFFIX => v == CALENDAR_HIDDEN_VALUE,
+                CALENDAR_ORDER_SUFFIX => is_calendar_order(v),
+                CALENDAR_TIMEZONE_SUFFIX => jiff::tz::TimeZone::get(v).is_ok(),
+                CALENDAR_REMINDERS_SUFFIX => is_reminder_lead(v),
+                _ => false,
+            };
+            if !valid {
+                return Err(PrefsWriteError::InvalidValue);
+            }
+        }
+    }
+    if let Some(v) = value.as_deref() {
+        if is_default_calendar && !is_legal_calendar_name(v) {
+            return Err(PrefsWriteError::InvalidValue);
+        }
+        if is_default_zone && jiff::tz::TimeZone::get(v).is_err() {
+            return Err(PrefsWriteError::InvalidValue);
+        }
+        if is_model_version && v != "1" {
+            return Err(PrefsWriteError::InvalidValue);
+        }
+    }
 
     let cleared = value.is_none();
     // The logged entry is the setting's own kind, never the calendar name: a
@@ -4288,10 +4367,18 @@ pub(crate) async fn set_calendar_setting_with_dir(
     // the only part of this key a person typed.
     let logged_kind = if is_anchor {
         "anchor"
-    } else if colour_name.is_some() {
+    } else if colour_name.is_some()
+        || registry.is_some_and(|(_, suffix)| suffix == CALENDAR_COLOUR_SUFFIX)
+    {
         "colour"
-    } else {
+    } else if hidden_name.is_some()
+        || registry.is_some_and(|(_, suffix)| suffix == CALENDAR_HIDDEN_SUFFIX)
+    {
         "hidden"
+    } else if registry.is_some() {
+        "calendar"
+    } else {
+        "default"
     };
 
     update_prefs_with_dir(

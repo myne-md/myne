@@ -278,7 +278,12 @@ impl McpNoteSource for Source {
         Ok(self.file_texts.get(attachment_id).cloned())
     }
 
-    async fn calendar(&self, from: &str, to: &str) -> Result<Vec<CalendarRow>, McpToolError> {
+    async fn calendar(
+        &self,
+        from: &str,
+        to: &str,
+        _zone: Option<&str>,
+    ) -> Result<Vec<CalendarRow>, McpToolError> {
         self.calendar_calls
             .lock()
             .expect("calendar lock")
@@ -1152,50 +1157,56 @@ fn inputs<'a>(
     }
 }
 
+/// A source that panics on every question, so the test proves the refusal came
+/// before the vault was read.
+struct UnreachableSource;
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+impl McpNoteSource for UnreachableSource {
+    async fn records(&self) -> Result<BTreeMap<String, NoteRecord>, McpToolError> {
+        panic!("the door must refuse before reading the index");
+    }
+    async fn read_body(&self, _note_id: &str) -> Result<String, McpToolError> {
+        panic!("the door must refuse before reading a note");
+    }
+    async fn search_exact(
+        &self,
+        _query: &str,
+        _limit: usize,
+    ) -> Result<Vec<SearchHit>, McpToolError> {
+        panic!("the door must refuse before searching");
+    }
+    async fn search_folded(
+        &self,
+        _query: &str,
+        _limit: usize,
+    ) -> Result<Vec<SearchHit>, McpToolError> {
+        panic!("the door must refuse before searching");
+    }
+    async fn files(&self) -> Result<Vec<FileRow>, McpToolError> {
+        panic!("the door must refuse before reading the attachments catalog");
+    }
+    async fn file_text(&self, _attachment_id: &str) -> Result<Option<String>, McpToolError> {
+        panic!("the door must refuse before reading a file");
+    }
+    async fn calendar(
+        &self,
+        _from: &str,
+        _to: &str,
+        _zone: Option<&str>,
+    ) -> Result<Vec<CalendarRow>, McpToolError> {
+        panic!("the door must refuse before reading the calendar");
+    }
+    async fn views(&self) -> Result<Vec<ViewRow>, McpToolError> {
+        panic!("the door must refuse before reading views");
+    }
+}
+
 #[test]
 fn a_connection_with_no_grant_is_refused_before_the_vault_is_read() {
     // The source below panics on every question, so an empty `records` answer
     // cannot hide the ordering: `no_grant` has to come from the grants map alone.
-    struct Unreachable;
-    #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
-    #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
-    impl McpNoteSource for Unreachable {
-        async fn records(&self) -> Result<BTreeMap<String, NoteRecord>, McpToolError> {
-            panic!("a connection with no grant must not read the index");
-        }
-        async fn read_body(&self, _note_id: &str) -> Result<String, McpToolError> {
-            panic!("a connection with no grant must not read a note");
-        }
-        async fn search_exact(
-            &self,
-            _query: &str,
-            _limit: usize,
-        ) -> Result<Vec<SearchHit>, McpToolError> {
-            panic!("a connection with no grant must not search");
-        }
-
-        async fn search_folded(
-            &self,
-            _query: &str,
-            _limit: usize,
-        ) -> Result<Vec<SearchHit>, McpToolError> {
-            panic!("a connection with no grant must not search");
-        }
-
-        async fn files(&self) -> Result<Vec<FileRow>, McpToolError> {
-            panic!("a connection with no grant must not read the attachments catalog");
-        }
-        async fn file_text(&self, _attachment_id: &str) -> Result<Option<String>, McpToolError> {
-            panic!("a connection with no grant must not read a file");
-        }
-        async fn calendar(&self, _from: &str, _to: &str) -> Result<Vec<CalendarRow>, McpToolError> {
-            panic!("a connection with no grant must not read the calendar");
-        }
-        async fn views(&self) -> Result<Vec<ViewRow>, McpToolError> {
-            panic!("a connection with no grant must not read the views");
-        }
-    }
-
     let map = grants(&[("claude-desktop", &["Projects"])]);
     let arguments = json!({ "query": "alpha" });
     // `unnamed-client` is what the shim sends for a client configured by hand
@@ -1204,7 +1215,7 @@ fn a_connection_with_no_grant_is_refused_before_the_vault_is_read() {
         assert_eq!(
             block_on(call_tool(
                 inputs(&map, name, "note_search", &arguments),
-                &Unreachable
+                &UnreachableSource
             )),
             McpCallOutcome::Refused(McpToolError::NoGrant),
             "{name} was not refused"
@@ -1248,46 +1259,6 @@ fn an_unimplemented_verb_is_version_skew_rather_than_a_scope_refusal() {
 
 #[test]
 fn malformed_arguments_are_refused_before_the_vault_is_read() {
-    struct Unreachable;
-    #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
-    #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
-    impl McpNoteSource for Unreachable {
-        async fn records(&self) -> Result<BTreeMap<String, NoteRecord>, McpToolError> {
-            panic!("malformed arguments must not read the index");
-        }
-        async fn read_body(&self, _note_id: &str) -> Result<String, McpToolError> {
-            panic!("malformed arguments must not read a note");
-        }
-        async fn search_exact(
-            &self,
-            _query: &str,
-            _limit: usize,
-        ) -> Result<Vec<SearchHit>, McpToolError> {
-            panic!("malformed arguments must not search");
-        }
-
-        async fn search_folded(
-            &self,
-            _query: &str,
-            _limit: usize,
-        ) -> Result<Vec<SearchHit>, McpToolError> {
-            panic!("malformed arguments must not search");
-        }
-
-        async fn files(&self) -> Result<Vec<FileRow>, McpToolError> {
-            panic!("a connection with no grant must not read the attachments catalog");
-        }
-        async fn file_text(&self, _attachment_id: &str) -> Result<Option<String>, McpToolError> {
-            panic!("a connection with no grant must not read a file");
-        }
-        async fn calendar(&self, _from: &str, _to: &str) -> Result<Vec<CalendarRow>, McpToolError> {
-            panic!("a connection with no grant must not read the calendar");
-        }
-        async fn views(&self) -> Result<Vec<ViewRow>, McpToolError> {
-            panic!("a connection with no grant must not read the views");
-        }
-    }
-
     let map = grants(&[("claude-desktop", &["Projects"])]);
     // Each of these is a caller bug, not a scope decision: an unknown field (the
     // requests are `deny_unknown_fields`, so a payload cannot smuggle a folder
@@ -1305,7 +1276,7 @@ fn malformed_arguments_are_refused_before_the_vault_is_read() {
         assert_eq!(
             block_on(call_tool(
                 inputs(&map, "claude-desktop", tool, &arguments),
-                &Unreachable
+                &UnreachableSource
             )),
             McpCallOutcome::Malformed,
             "{tool} accepted {arguments}"
@@ -1965,6 +1936,9 @@ fn calendar_row(note_id: &str, folder: Option<&str>, start: &str) -> CalendarRow
         calendar: None,
         start: start.to_string(),
         end: None,
+        timezone: None,
+        start_utc: None,
+        end_utc: None,
         all_day: true,
         occurrence_of: None,
         occurrence_date: None,
@@ -2434,6 +2408,7 @@ fn the_calendar_is_capped_and_a_daily_series_still_arrives_in_one_call() {
             from: "2026-01-01".into(),
             to: "2026-12-31".into(),
             limit: Some(366),
+            zone: None,
         },
         &source,
     ))

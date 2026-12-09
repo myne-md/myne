@@ -210,6 +210,12 @@ export type EventReminderSource = {
   readonly noteId: string;
   /** The occurrence's start in the emitted form (`§3.10.2`). */
   readonly start: string;
+  /**
+   * The absolute start instant in epoch milliseconds, or `null` on an all-day row
+   * and on a row from an older host. A timed reminder counts back from THIS, so it
+   * does not depend on which device reads the wall-clock string.
+   */
+  readonly startUtc?: number | null;
   readonly allDay: boolean;
   /** `YYYY-MM-DD` of this occurrence, so each appearance has its own identity. */
   readonly occurrenceDate?: string | null;
@@ -273,10 +279,23 @@ export function targetEventReminders(
     if (lead === null || lead === "") continue;
     const parsed = parseReminderLead(lead);
     if (parsed === null) continue;
-    const base = event.allDay
-      ? `${event.occurrenceDate ?? event.start.slice(0, 10)}T${dayAnchor.slice(0, 5)}`
-      : instantOf(event.start);
-    const at = minusMinutes(base, parsed.minutes);
+    let at: string;
+    if (
+      !event.allDay &&
+      event.startUtc !== undefined &&
+      event.startUtc !== null &&
+      Number.isFinite(event.startUtc)
+    ) {
+      // The host already resolved the event's own zone, including the legacy shape.
+      // Convert the absolute instant to this device's wall clock for the OS payload;
+      // inventing a zone here would be a second answer to the same question.
+      at = localStamp(new Date(event.startUtc - parsed.minutes * 60_000));
+    } else {
+      const base = event.allDay
+        ? `${event.occurrenceDate ?? event.start.slice(0, 10)}T${dayAnchor.slice(0, 5)}`
+        : instantOf(event.start);
+      at = minusMinutes(base, parsed.minutes);
+    }
     if (!withinWindow(at, from, to)) continue;
     out.push({ id: eventReminderId(event), at });
   }

@@ -200,6 +200,14 @@ pub enum AgentError {
     /// is one cause rather than a per-note report.
     #[error("writing the approved changes failed")]
     WriteFailed,
+    /// A write the agent proposed would have stored a `kind: event` note that the
+    /// event writer cannot read back (`§3.10.4`). The reason is the same stable
+    /// kebab-case label the calendar reader uses, so the refusal names the one
+    /// field to change rather than "the write failed".
+    #[error("the event note was refused: {}", reason.label())]
+    EventWriteRefused {
+        reason: crate::plugins::vault_indices::calendar::EventWriteRefusal,
+    },
     /// Reading a note at apply time failed.
     #[error("reading a note failed")]
     ReadFailed,
@@ -287,6 +295,7 @@ impl AgentError {
             Self::RootGrant => "root_grant",
             Self::RestorePointFailed => "restore_point_failed",
             Self::WriteFailed => "write_failed",
+            Self::EventWriteRefused { .. } => "event_write_refused",
             Self::ReadFailed => "read_failed",
             Self::EditFormatUnsupported => "edit_format_unsupported",
             Self::IndividualApprovalNotSingle => "individual_approval_not_single",
