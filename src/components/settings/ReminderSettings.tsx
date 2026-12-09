@@ -32,15 +32,19 @@ import { HELPER_STYLE } from "./panel-styles";
 import {
   REMINDER_IN_APP_ONLY_SENTENCE,
   REMINDER_OS_DISCLOSURE_SENTENCE,
+  REMINDER_SHOW_TEXT_SENTENCE,
 } from "../../lib/load-bearing-copy";
-import { setRemindersEnabled } from "../../lib/prefs";
+import { setReminderShowText, setRemindersEnabled } from "../../lib/prefs";
 import { showsInAppOnlyLimitation } from "../../lib/reminderPlatform";
 import { REMINDER_HORIZON_CHOICES, resolveHorizonDays } from "../../lib/reminderSchedule";
 import { shiftDay, todayLocal } from "../../notes/taskFilters";
 
 export type ReminderSettingsProps = {
   enabled: boolean;
+  /** The device-local `reminder_show_text` pref, default on. */
+  showText: boolean;
   onEnabledChange: (next: boolean) => void;
+  onShowTextChange: (next: boolean) => void;
 };
 
 /**
@@ -61,10 +65,13 @@ export function horizonThrough(horizonDays: number | null, today: string): strin
 
 export function ReminderSettings({
   enabled,
+  showText,
   onEnabledChange,
+  onShowTextChange,
 }: ReminderSettingsProps): ReactElement {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
+  const [textError, setTextError] = useState<string | null>(null);
   const inAppOnly = useMemo(() => showsInAppOnlyLimitation(), []);
 
   const toggleEnabled = useCallback(
@@ -80,37 +87,66 @@ export function ReminderSettings({
     [onEnabledChange, t],
   );
 
+  const toggleShowText = useCallback(
+    async (next: boolean) => {
+      setTextError(null);
+      try {
+        await setReminderShowText(next);
+        onShowTextChange(next);
+      } catch {
+        setTextError(t("settings.reminders.saveError"));
+      }
+    },
+    [onShowTextChange, t],
+  );
+
   return (
-    <SettingRow
-      testId="settings.reminders"
-      label={t("settings.reminders.label")}
-      // Load-bearing: rendered verbatim, never translated.
-      //
-      // Which sentence the user sees follows what this build can actually do.
-      // While reminders are in-app only, NOTHING leaves the encrypted vault —
-      // there is no OS registration to store times in — so the disclosure of
-      // that cost would be describing a leak that does not exist. The
-      // limitation is stated instead, and the disclosure returns on the change
-      // that makes it true.
-      helper={
-        inAppOnly ? REMINDER_IN_APP_ONLY_SENTENCE : REMINDER_OS_DISCLOSURE_SENTENCE
-      }
-      helperTestId={
-        inAppOnly
-          ? "settings.reminders.in-app-only"
-          : "settings.reminders.disclosure"
-      }
-      error={error}
-      control={(helperId) => (
-        <Switch
-          checked={enabled}
-          onChange={(next) => void toggleEnabled(next)}
-          ariaLabel={t("settings.reminders.aria")}
-          ariaDescribedBy={helperId}
-          testId="settings.reminders-toggle"
+    <>
+      <SettingRow
+        testId="settings.reminders"
+        label={t("settings.reminders.label")}
+        // Load-bearing: rendered verbatim, never translated.
+        //
+        // Which sentence the user sees follows what this build can actually do.
+        // While reminders are in-app only, NOTHING leaves the encrypted vault
+        // (there is no OS registration to store times in), so the disclosure of
+        // that cost would be describing a leak that does not exist. The
+        // limitation is stated instead, and the disclosure returns on the change
+        // that makes it true.
+        helper={inAppOnly ? REMINDER_IN_APP_ONLY_SENTENCE : REMINDER_OS_DISCLOSURE_SENTENCE}
+        helperTestId={
+          inAppOnly ? "settings.reminders.in-app-only" : "settings.reminders.disclosure"
+        }
+        error={error}
+        control={(helperId) => (
+          <Switch
+            checked={enabled}
+            onChange={(next) => void toggleEnabled(next)}
+            ariaLabel={t("settings.reminders.aria")}
+            ariaDescribedBy={helperId}
+            testId="settings.reminders-toggle"
+          />
+        )}
+      />
+      {enabled && (
+        <SettingRow
+          testId="settings.reminders-text"
+          label={t("settings.reminders.showTextLabel")}
+          helper={REMINDER_SHOW_TEXT_SENTENCE}
+          helperTestId="settings.reminders.text-helper"
+          error={textError}
+          control={(helperId) => (
+            <Switch
+              checked={showText}
+              onChange={(next) => void toggleShowText(next)}
+              ariaLabel={t("settings.reminders.showTextAria")}
+              ariaDescribedBy={helperId}
+              testId="settings.reminders-text-toggle"
+            />
+          )}
         />
       )}
-    />
+    </>
   );
 }
 

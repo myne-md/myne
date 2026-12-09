@@ -1209,11 +1209,9 @@ function EditorChrome({
   // is too, and `reminderLifecycle`'s cancel-everything-on-lock is satisfied by
   // this unmount rather than by a second signal kept in step with the first.
   //
-  // The toast is deliberately **content-free** even though it never leaves the
-  // app. `ReminderPayload` carries `{id, at}` and nothing else; resolving the id
-  // back to its task here to quote the text would make that contract look soft,
-  // while a reminder can still surface over a shared screen. It says a reminder
-  // is due - the task surfaces say which.
+  // The toast carries the label when there is one, because the owner asked for
+  // the text in the notification, and the device-local `reminder_show_text`
+  // switch is what removes it. An empty label still says a reminder is due.
   const reminderTasks = useLiveVaultTasks();
   // Event notes are the pass's second source (myne-md/myne#1037): read through the
   // calendar's own range query, over the horizon rather than a month.
@@ -1230,7 +1228,11 @@ function EditorChrome({
   const reminderNotifier = useMemo(() => {
     if (osTier) return createOsNotifier();
     return createInAppNotifier({
-      deliver: () => setToast({ message: i18n.t("tasks.reminder.due"), variant: "info" }),
+      deliver: (payload) =>
+        setToast({
+          message: payload.label === "" ? i18n.t("tasks.reminder.due") : payload.label,
+          variant: "info",
+        }),
     });
   }, [osTier, setToast]);
   useEffect(
@@ -1249,6 +1251,7 @@ function EditorChrome({
     dayAnchor: calendarDayAnchor,
     notifier: reminderNotifier,
     horizonDays: barPrefs.reminder_horizon_days,
+    showText: barPrefs.reminder_show_text,
   });
   // `barMenu` holds the open menu's anchor coords. There is ONE menu now: the
   // bar-wide visibility checklist, which opens from a right-click anywhere on the

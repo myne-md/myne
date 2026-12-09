@@ -1436,6 +1436,21 @@ bool_pref_setter! {
     },
 }
 
+bool_pref_setter! {
+/// Slot::Unlocked-gated setter for whether reminder notifications carry the
+/// task or event name (MYND-618). Device-local and default on: the text leaves
+/// the AEAD envelope for OS-owned plaintext (`threat-model.md` §7), so this
+/// switch removes it while keeping the reminder. Only the non-default `false`
+/// is persisted. Non-load-bearing, so no protective-envelope clamp.
+    set_reminder_show_text_from_host => set_reminder_show_text => set_reminder_show_text_with_dir,
+    enabled,
+    reminder_show_text,
+    value { enabled },
+    log {
+        tracing::info!(event = "prefs_written", field = "reminder_show_text", value = enabled);
+    },
+}
+
 /// Slot::Unlocked-gated setter for how many days ahead this device registers
 /// reminders with the OS (MYND-618); `None` falls back to the client's built-in
 /// horizon. Device-local for the same reason as `reminders_enabled`. The horizon

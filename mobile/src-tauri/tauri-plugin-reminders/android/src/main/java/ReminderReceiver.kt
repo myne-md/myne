@@ -12,9 +12,10 @@
 // against the OS scheduling rejected for backups: a backup must RUN WORK, a
 // reminder registers an inert payload.
 //
-// The notification body is the fixed, content-free constant below. There is no
-// code path here that reads a task, a note, or the vault — this receiver is
-// handed an identifier and nothing else.
+// The notification body is the fixed constant below. The title is the label the
+// scheduling core put in the intent, which is the task or event name by default
+// and empty when this device turned `reminder_show_text` off. There is no code
+// path here that reads a task, a note, or the vault.
 //
 // It is declared `android:exported="false"`: only the alarm this app registered
 // can trigger it, so another app cannot make Myne draw a notification.
@@ -31,6 +32,7 @@ import androidx.core.app.NotificationManagerCompat
 internal class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
+        val label = intent.getStringExtra(EXTRA_LABEL) ?: ""
 
         // The registration has now been consumed by the platform. Dropping it
         // here keeps `listPending` honest: a fired reminder reported as still
@@ -44,7 +46,7 @@ internal class ReminderReceiver : BroadcastReceiver() {
         // from both places.
         ReminderChannel.ensure(context)
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             // The app's own launcher icon, rather than a bespoke asset: a second
             // icon here would be one more thing to keep in step with the brand
             // set, for no user-visible gain.
@@ -55,7 +57,8 @@ internal class ReminderReceiver : BroadcastReceiver() {
             // Tapping opens the app. Task 7 owns where it lands after unlock;
             // until then the launcher intent is the honest minimum.
             .setContentIntent(launchIntent(context, id))
-            .build()
+        if (label.isNotEmpty()) builder.setContentTitle(label)
+        val notification = builder.build()
 
         // `notify` throws `SecurityException` when the runtime notification
         // permission is absent (Android 13+). A reminder that cannot be posted is
@@ -88,6 +91,9 @@ internal class ReminderReceiver : BroadcastReceiver() {
     internal companion object {
         /** Intent extra carrying the opaque registration identifier. */
         const val EXTRA_ID = "md.myne.reminders.id"
+
+        /** Intent extra carrying the notification text, empty for none. */
+        const val EXTRA_LABEL = "md.myne.reminders.label"
 
         /** Action of the alarm intent — part of `PendingIntent` identity. */
         const val ACTION_FIRE = "md.myne.reminders.FIRE"

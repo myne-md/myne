@@ -14,14 +14,12 @@
 //!
 //! ## What crosses the boundary
 //!
-//! `{ id, at }` and nothing else. Everything placed here is written into the
-//! platform's own persistence, which is plaintext storage outside the AEAD
-//! envelope (`threat-model.md` §7), so **no note identifier, no task text and no
-//! title crosses this seam**. The notification's title and body are constants
-//! owned by the native side (`NOTIFICATION_TITLE` / `NOTIFICATION_BODY`), which is
-//! the strongest available reading of that posture: task text cannot reach the OS
-//! store through this plugin at all, and an opt-in that changes that has to be an
-//! explicit, reviewable change in this file.
+//! `{ id, at, label }`. `label` is the task or event name the user chose to
+//! show, bounded by the scheduling core and empty when `reminder_show_text` is
+//! off. Everything placed here is written into the platform's own persistence,
+//! which is plaintext storage outside the AEAD envelope (`threat-model.md` §7),
+//! so it carries **no note identifier**. The notification body stays a constant
+//! and the label is used only as the title.
 //!
 //! `at` is a LOCAL WALL-CLOCK instant, `YYYY-MM-DDTHH:MM`, passed through
 //! verbatim into the platform's calendar components: no UTC offset and no IANA
@@ -58,15 +56,24 @@ pub struct ReminderPayload {
     pub id: String,
     /// Local wall-clock instant, `YYYY-MM-DDTHH:MM`.
     pub at: String,
+    /// The notification text, or `""` for none. Defaulted so an older WebView
+    /// that omits the field still registers.
+    #[serde(default)]
+    pub label: String,
 }
 
 /// What the OS reports as still registered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingReminder {
     pub id: String,
-    /// Echoed back when the platform gives it, otherwise the instant this side
-    /// registered. The diff only reads `id`, so an absent echo costs nothing.
+    /// Empty: the instant is not read back (the platform holds calendar components), and
+    /// `diffReminders` treats that as "not echoed" rather than as a move. The OS tier
+    /// still needs the echo, or a reconciliation that skips `at`, before it can enable.
     pub at: String,
+    /// The title the platform holds, `""` for the fixed [`NOTIFICATION_TITLE`], and
+    /// compared because every platform echoes it. Defaulted so an older host parses.
+    #[serde(default)]
+    pub label: String,
 }
 
 /// Why a registration did not happen.
@@ -79,21 +86,17 @@ pub struct PendingReminder {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ReminderError {
     /// This platform has no implementation. The desktop client ships on macOS,
-    /// Windows and Linux, and only the first has an arm today.
-    ///
-    /// Constructed only on the platforms without an arm, and it stays in the enum
-    /// there: the variant is part of the CLOSED wire set the WebView switches on, so
-    /// a build that cannot produce it must still be able to receive it.
+    /// Windows and Linux, and only the first has an arm today. The variant is part
+    /// of the CLOSED wire set the WebView switches on, so a build that cannot
+    /// produce it must still be able to receive it.
     #[allow(dead_code)]
     Unsupported { platform: String },
     /// The instant is not `YYYY-MM-DDTHH:MM`. Refused rather than coerced: a
     /// silently corrected instant fires at a moment the user did not choose.
     InvalidInstant { at: String },
     /// The platform refused the request, with its own words stripped to a code.
-    ///
-    /// Constructed by the macOS arm alone today, and it stays in the enum on the
-    /// other targets for the same reason `Unsupported` does: the variant is part of
-    /// the CLOSED wire set the WebView switches on.
+    /// Constructed by the macOS arm alone today, kept on every target for the reason
+    /// `Unsupported` gives.
     #[allow(dead_code)]
     Refused { reason: String },
     /// The platform did not answer in time. Distinct from `Refused` because the
@@ -105,7 +108,7 @@ pub enum ReminderError {
     TimedOut,
 }
 
-/// The notification's title, owned here rather than sent from the WebView.
+/// The notification's title when the registration carries no label.
 ///
 /// Read by the macOS arm, which is the only arm that draws a notification today.
 #[allow(dead_code)]
@@ -175,7 +178,7 @@ pub fn schedule(payload: ReminderPayload) -> Result<(), ReminderError> {
     let clock = WallClock::parse(&payload.at).ok_or_else(|| ReminderError::InvalidInstant {
         at: payload.at.clone(),
     })?;
-    platform_schedule(&payload.id, clock)
+    platform_schedule(&payload.id, clock, &payload.label)
 }
 
 /// Withdraw one registration.
@@ -189,8 +192,8 @@ pub fn list_pending() -> Result<Vec<PendingReminder>, ReminderError> {
 }
 
 #[cfg(target_os = "macos")]
-fn platform_schedule(id: &str, clock: WallClock) -> Result<(), ReminderError> {
-    macos::schedule(id, clock)
+fn platform_schedule(id: &str, clock: WallClock, label: &str) -> Result<(), ReminderError> {
+    macos::schedule(id, clock, label)
 }
 
 #[cfg(target_os = "macos")]
@@ -204,7 +207,7 @@ fn platform_list_pending() -> Result<Vec<PendingReminder>, ReminderError> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn platform_schedule(_id: &str, _clock: WallClock) -> Result<(), ReminderError> {
+fn platform_schedule(_id: &str, _clock: WallClock, _label: &str) -> Result<(), ReminderError> {
     Err(unsupported())
 }
 
@@ -265,7 +268,8 @@ mod tests {
         assert_eq!(
             schedule(ReminderPayload {
                 id: "r".into(),
-                at: "tomorrow".into()
+                at: "tomorrow".into(),
+                label: String::new(),
             }),
             Err(ReminderError::InvalidInstant {
                 at: "tomorrow".into()
@@ -282,23 +286,27 @@ mod tests {
     }
 
     #[test]
-    fn a_registration_carries_nothing_but_an_id_and_an_instant() {
-        // The threat-model posture made a shape: the payload has two fields, and a
-        // third would be a third thing written into the platform's plaintext store.
+    fn a_registration_carries_an_id_an_instant_and_a_label() {
+        // The label is the only content-bearing field, and it is bounded by the
+        // scheduling core before it reaches this side.
         let payload = ReminderPayload {
             id: "myne.reminder.abc.0".into(),
             at: "2026-11-22T09:00".into(),
+            label: "Buy milk".into(),
         };
         let value = serde_json::to_value(&payload).expect("serializes");
         let object = value.as_object().expect("an object");
-        // A map's key order is the serializer's, so the assertion is a SET: two
-        // fields, these two, and nothing else.
+        // A map's key order is the serializer's, so the assertion is a SET: three
+        // fields, these three, and nothing else.
         let mut keys: Vec<&String> = object.keys().collect();
         keys.sort();
-        assert_eq!(keys, vec!["at", "id"], "a registration grew a field");
-        // And the words on screen are ours, not the caller's: both constants are
-        // fixed literals with no interpolation, which is what makes "task text
-        // cannot reach the OS store through this seam" true by construction.
+        assert_eq!(
+            keys,
+            vec!["at", "id", "label"],
+            "a registration grew a field"
+        );
+        // The body stays a fixed literal with no interpolation; the label is used
+        // only as the title, and only when it is non-empty.
         assert_eq!(NOTIFICATION_TITLE, "Myne");
         assert_eq!(NOTIFICATION_BODY, "A reminder is due.");
         assert!(

@@ -297,7 +297,7 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #3",
-        "lines": 94,
+        "lines": 95,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized at 93/72/49 by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
@@ -402,21 +402,21 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #18",
-        "lines": 85,
+        "lines": 86,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #19",
-        "lines": 85,
+        "lines": 86,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #20",
-        "lines": 83,
+        "lines": 84,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
@@ -444,28 +444,28 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #24",
-        "lines": 82,
+        "lines": 83,
         "copies": 3,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #25",
-        "lines": 81,
+        "lines": 82,
         "copies": 3,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #26",
-        "lines": 78,
+        "lines": 79,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #27",
-        "lines": 79,
+        "lines": 80,
         "copies": 5,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
@@ -479,7 +479,7 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #29",
-        "lines": 97,
+        "lines": 98,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
@@ -493,14 +493,14 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #31",
-        "lines": 32,
+        "lines": 33,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent."
       },
       {
         "id": "protocol/src/prefs_tests.rs #32",
-        "lines": 33,
+        "lines": 34,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
@@ -521,14 +521,14 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #35",
-        "lines": 38,
+        "lines": 39,
         "copies": 4,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
       },
       {
         "id": "protocol/src/prefs_tests.rs #36",
-        "lines": 35,
+        "lines": 36,
         "copies": 3,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent."
@@ -745,7 +745,7 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #37",
-        "lines": 36,
+        "lines": 37,
         "copies": 7,
         "verdict": "justified",
         "reason": "A normalised-skeleton false positive across seven PrefsView fixture literals: the matcher ignores field names, so it sees the same shape repeated once per test that needs a populated view. The fixtures deliberately spell out every member (no `..Default::default()`) so a new prefs member fails to compile until each test's expectation is decided, which is the compile-time drift lock the sync classification relies on. Consolidating them into one builder would restore the silent default the lock exists to prevent (myne-md/myne#1074)."
@@ -854,6 +854,21 @@
         "copies": 2,
         "verdict": "justified",
         "reason": "Two series tests share the fixture, `range` call and expected-dates shape, but one proves a skipped date is absent and the other one row per occurrence. The rule and the expected date list are the subject, so a shared body would hide both."
+
+      },
+      {
+        "id": "mobile/src/lib/prefs.ts + src/lib/prefs.ts #18",
+        "lines": 22,
+        "copies": 3,
+        "verdict": "justified",
+        "reason": "A normalised-skeleton false positive over the one-line setters at the bottom of both `prefs.ts` trees: `export async function setX(v) { await writePref(\"plugin:prefs|set_x\", { v }); }`. The shared implementation is already extracted (`writePref`), and the ONLY thing that differs between two of these wrappers is the IPC command string and the parameter name, both of which the skeleton replaces with a placeholder. So the detector reads a run of setters as one body repeated. Consolidating them behind a table or a variadic helper would hide which command each setter invokes, which is the one fact a reader of the IPC surface needs, and `scripts/check-ipc-binding-callers.mjs` resolves callers by the explicit function. The group existed before this branch under a different number; adding `setReminderShowText` in the middle of the run renumbered it, and the numbering is by normalised body, so this is the same run of wrappers the roster already tolerated at `#17`. It moves no `verdict` other than itself."
+      },
+      {
+        "id": "mobile/src/lib/prefs.ts",
+        "lines": 11,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "The same false positive inside one file: a run of consecutive `export async function setX(...) { await writePref(...); }` setters, matched against each other because the command string, the parameter name and the argument name are all placeholders after normalisation. The two sites are unrelated settings whose only shared trait is being a one-line write through the shared `writePref`, so there is nothing to extract: `writePref` is the extraction. It surfaced in this branch rather than on the base commit, and the only edit to the region is the added `setReminderShowText` setter, which is a longer run of the same shape: measured against `origin/develop`'s copies of these two files, this group is absent and the 22-line twin above is present."
       }
     ],
     "baseline": [

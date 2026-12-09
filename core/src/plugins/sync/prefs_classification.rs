@@ -404,6 +404,7 @@ pub const CLASSIFICATION: &[(&str, PrefClass)] = &[
         PrefClass::Shared(SharedDiscipline::PerKeyMapMerge),
     ),
     ("reminder_horizon_days", PrefClass::DeviceLocal),
+    ("reminder_show_text", PrefClass::DeviceLocal),
     ("reminders_enabled", PrefClass::DeviceLocal),
     // myne-md/myne#699. **DeviceLocal**, like every sibling layout pref
     // (`bar_items_order`, `right_panel_tab_order`, the editor_toolbar /
@@ -612,6 +613,7 @@ mod tests {
             show_note_timestamps: _,
             reminders_enabled: _,
             reminder_horizon_days: _,
+            reminder_show_text: _,
             ribbon_items: _,
             ribbon_visible: _,
             show_task_marker: _,
@@ -695,6 +697,7 @@ mod tests {
             "periodic_notes",
             "calendar_settings",
             "reminder_horizon_days",
+            "reminder_show_text",
             "reminders_enabled",
             "ribbon_items",
             "ribbon_visible",

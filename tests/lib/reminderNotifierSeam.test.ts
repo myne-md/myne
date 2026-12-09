@@ -26,9 +26,13 @@ function at(iso: string) {
 function task(id: string, remind: string): VaultTask {
   return {
     noteId: id,
+    noteTitle: null,
+    noteFolder: null,
     lineIndex: 0,
     text: `task ${id}`,
+    rawLine: `- [ ] task ${id}`,
     completed: false,
+    oversized: false,
     remind,
   } as unknown as VaultTask;
 }
@@ -49,6 +53,7 @@ describe("the reminder notifier is the seam the scheduler drives", () => {
       [task("a", "2026-11-22T09:00"), task("b", "2026-11-22T10:00")],
       notifier,
       at("2026-11-22T08:00"),
+      true,
     );
 
     expect(result.scheduled).toBe(2);
@@ -75,6 +80,7 @@ describe("the reminder notifier is the seam the scheduler drives", () => {
       [task("a", "2026-11-22T09:00"), task("b", "2026-11-22T10:00")],
       notifier,
       at("2026-11-22T08:00"),
+      true,
     );
     const before = (await notifier.listPending()).map((row) => row.id);
 
@@ -82,7 +88,7 @@ describe("the reminder notifier is the seam the scheduler drives", () => {
     // rather than dropping it from its own bookkeeping: the OS tier is the one
     // that cannot be told twice, and this is the same call shape it will get.
     const cancel = vi.spyOn(notifier, "cancel");
-    await runReminderPass([task("a", "2026-11-22T09:00")], notifier, at("2026-11-22T08:00"));
+    await runReminderPass([task("a", "2026-11-22T09:00")], notifier, at("2026-11-22T08:00"), true);
 
     const after = (await notifier.listPending()).map((row) => row.id);
     expect(after.length).toBeLessThan(before.length);

@@ -29,8 +29,12 @@
  *
  *  Three things it deliberately does NOT say: it does not claim Myne controls
  *  what a lock screen previews (the platform's own preview settings are the
- *  user's); it does not soften "leaves the vault"; it does not alarm — it
- *  states the fact and stops.
+ *  user's); it does not soften "leaves the vault"; it does not alarm. It states
+ *  the fact and stops.
+ *
+ *  The text half is the default posture. `reminder_show_text` removes it while
+ *  keeping the reminder, so the sentence describes what a user who never turned
+ *  it off is exposed to.
  *
  *  NOT RENDERED YET: it describes a cost the `pre-registered` tier imposes, and
  *  no platform ships that tier. The OS adapter exists as of myne-md/myne#1076 but
@@ -40,18 +44,14 @@
  *  exist. `ReminderSettings` gates it on the tier, so it appears with the change
  *  that makes it true. */
 export const REMINDER_OS_DISCLOSURE_SENTENCE =
-  "To remind you while Myne is closed, your device stores the reminder times — not your task text — outside the encrypted vault.";
+  "To remind you while Myne is closed, your device stores the reminder times and the notification text outside the encrypted vault.";
 
-/** Opt-in for putting real task text in the notification body. Default OFF
- *  (MYND-618). Its own sentence because turning it on changes what leaves the
- *  vault, and the user reads it at the moment they decide.
- *
- *  NOT RENDERED YET: no `reminder_show_text` field in `vault.prefs`, so a
- *  toggle whose state cannot persist is worse than an absent one. Held (not
- *  deleted) because the wording is reviewed and belongs to the OS tier's
- *  surface. */
-export const REMINDER_SHOW_TEXT_SENTENCE =
-  "Turning this on puts your task's text in the notification, where your device — and anyone who can see its screen — can read it.";
+/** Disclosure under the notification-text switch (MYND-618). Default ON, and
+ *  the `reminder_show_text` field now exists, so both reminder tiers render it
+ *  verbatim: turning the switch off empties the label while keeping the
+ *  reminder. Single-sourced in `@myne/copy` so the two clients cannot paraphrase
+ *  a privacy disclosure. */
+export { REMINDER_SHOW_TEXT_SENTENCE } from "@myne/copy";
 
 /** What the user is told while reminders are in-app only — every platform in
  *  this build. The adapter now exists, and this sentence is unchanged on purpose:

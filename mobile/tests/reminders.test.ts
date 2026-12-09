@@ -41,10 +41,14 @@ beforeEach(() => {
 });
 
 describe("reminder notifier — the WebView↔plugin contract", () => {
-  it("schedule → plugin:reminders|schedule { reminder: { id, at } }", async () => {
-    await createRawReminderNotifier().schedule({ id: "r-1", at: "2026-08-01T09:00" });
+  it("schedule → plugin:reminders|schedule { reminder: { id, at, label } }", async () => {
+    await createRawReminderNotifier().schedule({
+      id: "r-1",
+      at: "2026-08-01T09:00",
+      label: "Buy milk",
+    });
     expect(invoke).toHaveBeenCalledWith("plugin:reminders|schedule", {
-      reminder: { id: "r-1", at: "2026-08-01T09:00" },
+      reminder: { id: "r-1", at: "2026-08-01T09:00", label: "Buy milk" },
     });
   });
 
@@ -58,11 +62,11 @@ describe("reminder notifier — the WebView↔plugin contract", () => {
     expect(invoke).toHaveBeenCalledWith("plugin:reminders|cancel_all");
   });
 
-  it("listPending → plugin:reminders|list_pending, mapped to { id, at }", async () => {
-    invoke.mockResolvedValueOnce([{ id: "r-1", at: "2026-08-01T09:00" }]);
+  it("listPending → plugin:reminders|list_pending, mapped to { id, at, label }", async () => {
+    invoke.mockResolvedValueOnce([{ id: "r-1", at: "2026-08-01T09:00", label: "Buy milk" }]);
     const pending = await createReminderNotifier().listPending();
     expect(invoke).toHaveBeenCalledWith("plugin:reminders|list_pending");
-    expect(pending).toEqual([{ id: "r-1", at: "2026-08-01T09:00" }]);
+    expect(pending).toEqual([{ id: "r-1", at: "2026-08-01T09:00", label: "Buy milk" }]);
   });
 });
 
@@ -71,21 +75,30 @@ describe("what actually crosses into OS-owned plaintext", () => {
   // a locked screen (threat-model.md §7), so the argument shape is a privacy
   // property. Asserted as the whole key set — a laxer check would pass a future
   // `title`/`body`/`noteId` field straight through.
-  it("a registration carries nothing but an opaque id and a local instant", async () => {
-    await createRawReminderNotifier().schedule({ id: "r-1", at: "2026-08-01T09:00" });
+  it("a registration carries an opaque id, a local instant and the label", async () => {
+    await createRawReminderNotifier().schedule({
+      id: "r-1",
+      at: "2026-08-01T09:00",
+      label: "Buy milk",
+    });
     const [, args] = invoke.mock.calls[0] as unknown as [
       string,
       { reminder: Record<string, unknown> },
     ];
     expect(Object.keys(args)).toEqual(["reminder"]);
-    expect(Object.keys(args.reminder).sort()).toEqual(["at", "id"]);
+    expect(Object.keys(args.reminder).sort()).toEqual(["at", "id", "label"]);
   });
 
   // Extra properties on the caller's payload must not ride along: the caller is
   // the reconciliation core, and a future field added there for its own use
   // would otherwise silently become OS-visible metadata.
   it("an unexpected field on the payload is not forwarded", async () => {
-    const payload = { id: "r-1", at: "2026-08-01T09:00", noteId: "secret-note" };
+    const payload = {
+      id: "r-1",
+      at: "2026-08-01T09:00",
+      label: "Buy milk",
+      noteId: "secret-note",
+    };
     await createRawReminderNotifier().schedule(payload);
     const [, args] = invoke.mock.calls[0] as unknown as [
       string,
@@ -111,7 +124,9 @@ describe("instants are local wall-clock, and nothing else is accepted", () => {
 
   for (const at of rejected) {
     it(`refuses ${JSON.stringify(at)} and never reaches the platform`, async () => {
-      await expect(createRawReminderNotifier().schedule({ id: "r-1", at })).rejects.toBeInstanceOf(
+      await expect(
+        createRawReminderNotifier().schedule({ id: "r-1", at, label: "" }),
+      ).rejects.toBeInstanceOf(
         InvalidReminder,
       );
       expect(invoke).not.toHaveBeenCalled();
@@ -119,13 +134,24 @@ describe("instants are local wall-clock, and nothing else is accepted", () => {
   }
 
   it("accepts a bare local YYYY-MM-DDTHH:MM", async () => {
-    await createRawReminderNotifier().schedule({ id: "r-1", at: "2026-12-31T23:59" });
+    await createRawReminderNotifier().schedule({ id: "r-1", at: "2026-12-31T23:59", label: "" });
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a non-string label, like a malformed instant", async () => {
+    await expect(
+      createRawReminderNotifier().schedule({
+        id: "r-1",
+        at: "2026-08-01T09:00",
+        label: 7 as unknown as string,
+      }),
+    ).rejects.toBeInstanceOf(InvalidReminder);
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it("refuses an empty id — an unaddressable registration can never be cancelled", async () => {
     await expect(
-      createRawReminderNotifier().schedule({ id: "", at: "2026-08-01T09:00" }),
+      createRawReminderNotifier().schedule({ id: "", at: "2026-08-01T09:00", label: "" }),
     ).rejects.toBeInstanceOf(InvalidReminder);
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -134,16 +160,17 @@ describe("instants are local wall-clock, and nothing else is accepted", () => {
 describe("what the platform reports back is not trusted blindly", () => {
   // One malformed row would otherwise produce a cancel for an id the OS does not
   // hold — on every pass, forever, because the target set never matches it.
-  it("drops rows that are not { id, at }", async () => {
+  it("drops rows that are not { id, at, label }", async () => {
     invoke.mockResolvedValueOnce([
-      { id: "r-1", at: "2026-08-01T09:00" },
-      { id: 7, at: "2026-08-01T09:00" },
+      { id: "r-1", at: "2026-08-01T09:00", label: "Buy milk" },
+      { id: 7, at: "2026-08-01T09:00", label: "" },
       { id: "r-3" },
+      { id: "r-5", at: "2026-08-01T09:00" },
       null,
       "r-4",
     ]);
     expect(await createReminderNotifier().listPending()).toEqual([
-      { id: "r-1", at: "2026-08-01T09:00" },
+      { id: "r-1", at: "2026-08-01T09:00", label: "Buy milk" },
     ]);
   });
 
@@ -161,7 +188,7 @@ describe("without a Tauri host", () => {
     hasTauri = false;
     const notifier = createReminderNotifier();
     expect(await notifier.listPending()).toEqual([]);
-    await notifier.schedule({ id: "r-1", at: "2026-08-01T09:00" });
+    await notifier.schedule({ id: "r-1", at: "2026-08-01T09:00", label: "" });
     await notifier.cancel("r-1");
     await notifier.cancelAll();
     expect(invoke).not.toHaveBeenCalled();
@@ -170,7 +197,7 @@ describe("without a Tauri host", () => {
   it("still refuses a malformed instant — validation is not host-gated", async () => {
     hasTauri = false;
     await expect(
-      createRawReminderNotifier().schedule({ id: "r-1", at: "2026-08-01T09:00:00Z" }),
+      createRawReminderNotifier().schedule({ id: "r-1", at: "2026-08-01T09:00:00Z", label: "" }),
     ).rejects.toBeInstanceOf(InvalidReminder);
   });
 });
@@ -208,7 +235,7 @@ describe("the seam agrees with the desktop and with the backend", () => {
     const permission = createReminderPermissionApi();
     invoke.mockResolvedValueOnce([]);
     await notifier.listPending();
-    await notifier.schedule({ id: "r-1", at: "2026-08-01T09:00" });
+    await notifier.schedule({ id: "r-1", at: "2026-08-01T09:00", label: "" });
     await notifier.cancel("r-1");
     await notifier.cancelAll();
     await permission.status();
@@ -430,6 +457,17 @@ describe("iOS adapter — the constraints that cannot be compiled here", () => {
     expect((literal as RegExpExecArray)[1]).not.toContain("\\(");
   });
 
+  it("uses the label as the title, and only when it is non-empty", () => {
+    const source = swiftCode();
+    const assignments = [...source.matchAll(/content\.title\s*=\s*(.+)/g)].map((m) =>
+      m[1].trim(),
+    );
+    expect(assignments).toEqual(["args.label"]);
+    expect(source).toContain("if !args.label.isEmpty {");
+    // A missing label decodes to "", which is what keeps an older payload valid.
+    expect(source).toContain('decodeIfPresent(String.self, forKey: .label) ?? ""');
+  });
+
   it("carries an empty userInfo — the tap path reads the request identifier", () => {
     const source = swiftCode();
     const assignments = [...source.matchAll(/content\.userInfo\s*=\s*(.+)/g)].map((m) =>
@@ -537,11 +575,11 @@ describe("Android adapter — the constraints that cannot be compiled here", () 
     expect(source).toContain("GregorianCalendar(TimeZone.getDefault(), Locale.ROOT)");
   });
 
-  it("posts only the content-free body, with no interpolation", () => {
+  it("keeps the fixed body and uses the label as the title when it is non-empty", () => {
     const source = kotlinCode("ReminderReceiver.kt");
     const texts = [...source.matchAll(/\.setContentText\((.+)\)/g)].map((m) => m[1].trim());
     expect(texts).toEqual(["CONTENT_FREE_BODY"]);
-    expect(source).not.toContain("setContentTitle");
+    expect(source).toContain("if (label.isNotEmpty()) builder.setContentTitle(label)");
 
     const literal = /const val CONTENT_FREE_BODY = ("(?:[^"\\]|\\.)*")/.exec(source);
     expect(literal, "CONTENT_FREE_BODY literal not found").not.toBeNull();
@@ -567,10 +605,14 @@ describe("Android adapter — the constraints that cannot be compiled here", () 
   // Android has no alarm-enumeration API, so `listPending` is answered from a
   // record Myne writes. Its schema is the same two fields that cross the seam —
   // it sits outside the encrypted vault, so a third field would be a new leak.
-  it("records exactly { id → at } and nothing else", () => {
+  it("records exactly the instant and the label, and reads a bare instant as no text", () => {
     const source = kotlinCode("ReminderStore.kt");
-    const writes = [...source.matchAll(/putString\(([^)]*)\)/g)].map((m) => m[1].trim());
-    expect(writes).toEqual(["id, at"]);
+    const keys = [...source.matchAll(/\.put\("([a-z]+)"/g)].map((m) => m[1]);
+    expect(keys).toEqual(["at", "label"]);
+    // A record written by the previous version is a bare instant. Dropping it
+    // would leave the alarm registered with nothing able to cancel it.
+    expect(source).toContain('if (!raw.trimStart().startsWith("{")) return Entry(raw, "")');
+    expect(source).toContain('optString("label", "")');
   });
 
   // Android drops every alarm on reboot — and the reconciliation pass cannot
@@ -758,33 +800,39 @@ describe("the per-device switch and the horizon line", () => {
     expect(horizonDate(null, today)).toBe(horizonDate(REMINDER_HORIZON_DAYS, today));
   });
 
-  // The two fields are the desktop feature's. Mobile registers and consumes
-  // them; introducing a third would be a spec change nobody asked for.
+  // The three fields are the desktop feature's. Mobile registers and consumes
+  // them; introducing a fourth would be a spec change nobody asked for.
   it("introduces no preference field of its own", () => {
-    // The component is prefs-agnostic — it takes `enabled` / `horizonDays` as
-    // props and names no stored field at all, so it cannot invent one.
+    // The component is prefs-agnostic: it takes `enabled` / `horizonDays` /
+    // `showText` as props and names no stored field at all, so it cannot invent
+    // one.
     expect(component()).not.toMatch(/reminder[a-z]*_[a-z_]+/);
 
-    // The settings sheet reads exactly the two fields the desktop feature
-    // defined, and writes them through exactly the two shared setters.
+    // The settings sheet reads exactly the three fields the desktop feature
+    // defined, and writes them through exactly the three shared setters.
     const sheet = read("../src/app/flows/SettingsSheet.tsx");
     const fields = new Set(
       [...sheet.matchAll(/eff\.(reminder[a-z_]*)/g)].map((m) => m[1]),
     );
-    expect([...fields].sort()).toEqual(["reminder_horizon_days", "reminders_enabled"]);
+    expect([...fields].sort()).toEqual([
+      "reminder_horizon_days",
+      "reminder_show_text",
+      "reminders_enabled",
+    ]);
 
     const prefs = read("../src/lib/prefs.ts");
     expect(prefs).toContain("plugin:prefs|set_reminders_enabled");
     expect(prefs).toContain("plugin:prefs|set_reminder_horizon_days");
-    // No third setter crept in beside them.
+    expect(prefs).toContain("plugin:prefs|set_reminder_show_text");
+    // No fourth setter crept in beside them.
     const setters = [...prefs.matchAll(/plugin:prefs\|set_reminder[a-z_]*/g)].map((m) => m[0]);
-    expect(new Set(setters).size).toBe(2);
+    expect(new Set(setters).size).toBe(3);
   });
 
   // The gotcha this repo has been bitten by: a prefs command needs the build.rs
   // list, the permission file AND the invoke_handler. Missing any one of them
   // fails CLOSED at runtime, and nothing at build time says so.
-  it("registers both prefs commands at all three backend sites", () => {
+  it("registers all three prefs commands at all three backend sites", () => {
     const sites = [
       "../src-tauri/build.rs",
       "../src-tauri/permissions/prefs/default.toml",
@@ -792,7 +840,11 @@ describe("the per-device switch and the horizon line", () => {
     ];
     for (const site of sites) {
       const source = read(site);
-      for (const command of ["set_reminders_enabled", "set_reminder_horizon_days"]) {
+      for (const command of [
+        "set_reminders_enabled",
+        "set_reminder_horizon_days",
+        "set_reminder_show_text",
+      ]) {
         expect(source, `${site} must register ${command}`).toContain(command);
       }
     }
@@ -801,6 +853,7 @@ describe("the per-device switch and the horizon line", () => {
     const toml = read("../src-tauri/permissions/prefs/default.toml");
     expect(toml).toContain('"allow-set-reminders-enabled"');
     expect(toml).toContain('"allow-set-reminder-horizon-days"');
+    expect(toml).toContain('"allow-set-reminder-show-text"');
   });
 
   // An absent key must read as ON. Reading it as off would silently disable
@@ -809,6 +862,22 @@ describe("the per-device switch and the horizon line", () => {
     const { DEFAULT_PREFS } = await import("../src/lib/use-prefs");
     expect(DEFAULT_PREFS.reminders_enabled).toBe(true);
     expect(DEFAULT_PREFS.reminder_horizon_days).toBeNull();
+    expect(DEFAULT_PREFS.reminder_show_text).toBe(true);
+  });
+
+  it("renders the shared text disclosure, not a catalog string", () => {
+    // No mobile test renders ReminderSwitchBlock (the behavioural lane is the
+    // Playwright flow), so this pins the mechanism: the component renders the
+    // load-bearing constant and does not reach for a translated helper key.
+    expect(component()).toContain("{REMINDER_SHOW_TEXT_SENTENCE}");
+    expect(component()).not.toContain("showTextHelper");
+  });
+
+  it("re-exports the shared text disclosure verbatim", async () => {
+    const { REMINDER_SHOW_TEXT_SENTENCE } = await import("../src/lib/load-bearing-copy");
+    expect(REMINDER_SHOW_TEXT_SENTENCE).toBe(
+      "The task or event name is shown in the notification, where anyone who can see its screen can read it. Turning this off keeps reminders but drops the text.",
+    );
   });
 
   it("hides the horizon line when reminders are off — there is no horizon to state", () => {
@@ -827,6 +896,7 @@ describe("the production factory is opaque by construction (MYND-619 task 4)", (
     await createReminderNotifier().schedule({
       id: "myne.reminder.note-abc-123.7",
       at: "2026-08-01T09:00",
+      label: "Buy milk",
     });
     const sent = JSON.stringify(invoke.mock.calls);
     expect(sent).not.toContain("note-abc-123");

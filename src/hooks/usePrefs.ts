@@ -56,6 +56,7 @@ import {
   // desktop binding reads as dead; delete the desktop wire and the guard stays
   // green. There is no name collision here to justify the alias.
   setReminderHorizonDays,
+  setReminderShowText,
   setRightPanelActiveTab as persistRightPanelActiveTab,
   setRightPanelHiddenTabs as persistRightPanelHiddenTabs,
   setRightPanelTabOrder as persistRightPanelTabOrder,
@@ -79,6 +80,7 @@ export const DEFAULT_PREFS: PrefsView = {
   show_note_timestamps: true,
   reminders_enabled: true,
   reminder_horizon_days: null,
+  reminder_show_text: true,
   show_task_marker: true,
   transcription_enabled: true,
   deliberate_folders: [],
@@ -260,6 +262,11 @@ interface UsePrefsResult {
    * for it, the same reason the ~40 setters around it do.
    */
   setReminderHorizon: (days: number) => Promise<void>;
+  /**
+   * Set whether reminder notifications carry the task or event name.
+   * Device-local, default on. Turning it off keeps the reminders.
+   */
+  setReminderShowText: (enabled: boolean) => Promise<void>;
   /**
    * Persist the full hidden-bottom-bar-items set (bottom-bar customization).
    * Optimistic: the cache updates immediately so the BottomBar reflects the
@@ -725,6 +732,12 @@ export function usePrefs(onError?: (message: string) => void): UsePrefsResult {
     [writeOptimisticPref],
   );
 
+  const setReminderShowTextPref = useCallback(
+    (enabled: boolean) =>
+      writeOptimisticPref({ reminder_show_text: enabled }, () => setReminderShowText(enabled)),
+    [writeOptimisticPref],
+  );
+
   const setHiddenBarItems = useCallback(
     async (items: string[]) => {
       // Optimistic via functional update (no captured-previous staleness) —
@@ -931,6 +944,7 @@ export function usePrefs(onError?: (message: string) => void): UsePrefsResult {
     setDeveloperMode: setDeveloperModePref,
     setAutoLock,
     setReminderHorizon,
+    setReminderShowText: setReminderShowTextPref,
     setHiddenBarItems,
     setBarItemsOrder,
     setRightPanelActiveTab,
