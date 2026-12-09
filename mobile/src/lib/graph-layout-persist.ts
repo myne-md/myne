@@ -12,13 +12,18 @@
 // phone mounts the graph as a TAB that remounts on every visit, which is why the
 // tab's unmount cleanup calls `flushGraphLayoutNow` — the latch and the flush it
 // drives are the shared ones, so that difference lives in `WikiGraph`, not here.
+//
+// `graphLayoutRead` / `graphLayoutWrite` are NOT re-exported: they are the
+// factory's internals, reached only by its own hydration and flush, and a
+// re-exported name nothing calls is the dead binding `check-ipc-binding-callers`
+// exists to catch. `__resetGraphLayoutPersistForTest` stays because the spec
+// drives it, and it is recorded in that guard's roster as the test-only reset it
+// is.
 
 import { invoke } from "../platform/core";
 import { createGraphLayoutPersistence } from "@myne/editor/host/notes/graphLayoutPersistence";
 
 export const {
-  graphLayoutRead,
-  graphLayoutWrite,
   ensureGraphLayoutHydrated,
   scheduleGraphLayoutFlush,
   flushGraphLayoutNow,
