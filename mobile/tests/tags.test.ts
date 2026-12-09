@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseTags, buildTagIndex } from "../src/lib/tags";
+import { parseTags, buildTagIndex, buildTagIndexFromSummaries } from "../src/lib/tags";
 
 describe("parseTags()", () => {
   it("extracts inline and nested tags", () => {
@@ -115,5 +115,50 @@ describe("buildTagIndex()", () => {
     );
     expect(idx.tags).toEqual([{ tag: "Work", count: 2 }]);
     expect(idx.byTag.get("work")).toEqual(["1", "2"]);
+  });
+});
+
+describe("buildTagIndexFromSummaries()", () => {
+  const notes = [{ id: "1" }, { id: "2" }, { id: "3" }];
+
+  it("builds the same shape from folded summary tags without parsing bodies", () => {
+    const idx = buildTagIndexFromSummaries(
+      notes,
+      new Map([
+        [
+          "1",
+          [
+            { folded: "work", display: "Work" },
+            { folded: "urgent", display: "urgent" },
+          ],
+        ],
+        [
+          "2",
+          [
+            { folded: "work", display: "work" },
+            { folded: "work", display: "WORK" },
+          ],
+        ],
+      ]),
+    );
+    expect(idx.tags).toEqual([
+      { tag: "Work", count: 2 },
+      { tag: "urgent", count: 1 },
+    ]);
+    expect(idx.byTag.get("work")).toEqual(["1", "2"]);
+    expect(idx.noteTags.get("1")).toEqual(["Work", "urgent"]);
+    expect(idx.noteTags.get("2")).toEqual(["Work"]);
+    expect(idx.noteTags.has("3")).toBe(false);
+  });
+
+  it("keeps the first display casing in note order, as the body index does", () => {
+    const idx = buildTagIndexFromSummaries(
+      [{ id: "1" }, { id: "2" }],
+      new Map([
+        ["1", [{ folded: "big", display: "Big" }]],
+        ["2", [{ folded: "big", display: "BIG" }]],
+      ]),
+    );
+    expect(idx.tags).toEqual([{ tag: "Big", count: 2 }]);
   });
 });

@@ -139,6 +139,7 @@ function asSummary(r: TitleRecord): VaultNoteSummary {
     kind: r.kind,
     done: r.done,
     updated: r.updatedAt === null ? null : r.updatedAt.getTime(),
+    tags: [],
   };
 }
 
