@@ -1494,6 +1494,7 @@ export const NOTES_STORIES: StoryDescriptor[] = [
                 endDate: "2026-11-05",
                 endTime: "10:30",
                 calendar: "Work",
+                timezone: null,
                 repeat: { kind: "interval", unit: "week", count: 2 },
                 remind: { raw: "30m", minutes: 30 },
               }}
