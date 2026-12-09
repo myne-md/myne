@@ -30,7 +30,7 @@ import {
 } from "../graphViewFilter";
 import { DEFAULT_GRAPH_SETTINGS } from "../graphSettings";
 import { getIndexNonce, useIndexNonce } from "../indexNonce";
-import { loadGraphLayoutFromDisk } from "../graphLayoutPersist";
+import { ensureGraphLayoutHydrated } from "../graphLayoutPersist";
 import { clearGraphLayout } from "../graphLayoutStore";
 import { useResolverNotes } from "../resolverNotes";
 import { liveIdSet } from "../resolveWikilink";
@@ -229,15 +229,17 @@ export function GraphPane() {
       return loadWholeVaultGraph(notes); // "all" — whole vault, no cap
     };
     const run = async () => {
-      // Hydrate persisted positions ONCE per mount so the layout warm-starts
-      // from the last session's arrangement (Tier 3) instead of a fresh random
-      // scatter; clears the store first (cross-vault safety). The disk read and
-      // the model build are INDEPENDENT IPCs (the build never reads the store),
-      // so overlap them — both still resolve before `setModel`, so GraphCanvas
-      // sees the restored positions on mount. Filter changes reuse the store.
+      // Hydrate persisted positions ONCE per unlock session so the layout
+      // warm-starts from the last session's arrangement (Tier 3) instead of a
+      // fresh random scatter; the latch clears the store first (cross-vault
+      // safety) and makes every later mount store-served rather than a second
+      // disk read. The hydration and the model build are INDEPENDENT IPCs (the
+      // build never reads the store), so overlap them — both still resolve
+      // before `setModel`, so GraphCanvas sees the restored positions on mount.
+      // Filter changes reuse the store.
       const hydrate = hydratedRef.current
         ? Promise.resolve()
-        : loadGraphLayoutFromDisk().then(() => {
+        : ensureGraphLayoutHydrated().then(() => {
             hydratedRef.current = true;
             if (!cancelled) setLayoutHydrated(true);
           });

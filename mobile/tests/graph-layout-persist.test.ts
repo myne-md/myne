@@ -19,6 +19,7 @@ import {
   getGraphPosition,
   hasGraphLayout,
   setGraphPositions,
+  setGraphWarmPositions,
 } from "@myne/editor/host/notes/graphLayoutStore";
 
 beforeEach(() => {
@@ -99,6 +100,22 @@ describe("flush", () => {
     setGraphPositions([{ id: "vaultA", x: 1, y: 2 }]);
     resetGraphLayoutOnLock(); // lock drops positions + pending flush
     await flushGraphLayoutNow(); // the unmount cascade after lock
+    expect(
+      invokeMock.mock.calls.filter(
+        (c) => c[0] === "plugin:graph-layout|graph_layout_write",
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("writes NOTHING when only in-progress frames ever arrived", async () => {
+    // Same contract as the desktop spec's twin, from the phone's call site: the
+    // tab unmounts mid-settle on navigation, and that flush must not write a
+    // half-cooled arrangement to `vault.graph` — nor blank a good blob.
+    invokeMock.mockResolvedValue(undefined);
+    setGraphWarmPositions([{ id: "a", x: 1, y: 2 }]);
+    scheduleGraphLayoutFlush();
+    await vi.advanceTimersByTimeAsync(900);
+    await flushGraphLayoutNow();
     expect(
       invokeMock.mock.calls.filter(
         (c) => c[0] === "plugin:graph-layout|graph_layout_write",
