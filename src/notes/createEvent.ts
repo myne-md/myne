@@ -13,10 +13,18 @@
 // and the emitted form is the one `@myne/dialect` reads (`formatEventInstant`, a
 // single space between date and time).
 
-import { appendSkipDate, eventNoteBytes, type EventNoteInput } from "@myne/dialect/event";
+import {
+  appendSkipDate,
+  eventNoteBytes,
+  planEvent,
+  type EventContext,
+  type EventNoteInput,
+  type EventRefusal,
+} from "@myne/dialect/event";
 import { parseCivilDate } from "@myne/dialect/civilDate";
 import { normalizeFolderPath } from "../dialect/folderPath";
 import { patchFrontmatterField } from "../dialect/surgery";
+import { calendarEventContext } from "../lib/prefs";
 import { noteCreate } from "./createNote";
 
 const decoder = new TextDecoder();
@@ -43,15 +51,29 @@ export type NewEventInput = EventNoteInput & {
   readonly folder?: string | null;
 };
 
+/** A create-path refusal, carrying the planner's own vocabulary. */
+export class EventPlanRefused extends Error {
+  constructor(readonly refusal: EventRefusal) {
+    super(`event refused (${refusal.label})`);
+    this.name = "EventPlanRefused";
+  }
+}
+
 /**
  * The plaintext a brand-new event is created with. Exported so a test can assert
  * the bytes without an IPC round trip: the shape IS the contract here.
+ *
+ * The planner runs first, so this builder never emits a timed event without a zone
+ * or an event without a calendar. `skip:` is patched after, through the dialect's
+ * own speller.
  */
-export function buildEventNoteBytes(input: NewEventInput): Uint8Array {
+export function buildEventNoteBytes(input: NewEventInput, context: EventContext): Uint8Array {
+  const plan = planEvent(input, context);
+  if (!plan.ok) throw new EventPlanRefused(plan.refusal);
   // The bytes come from the dialect now: this function and the phone's copy had
   // drifted (no `uid` on the phone, and a different field order), so the claim that
   // the two clients produce one note was false in one of them.
-  let bytes = eventNoteBytes(input);
+  let bytes = eventNoteBytes(plan.note);
   if (input.skip !== undefined && input.skip.length > 0) {
     // Sorted and de-duplicated by the dialect's own speller, so the bytes are a
     // function of the set rather than of the file's order.
@@ -77,11 +99,15 @@ export function buildEventNoteBytes(input: NewEventInput): Uint8Array {
  * filed the same note in two different places. `kind` is an event's identity,
  * so nothing needs a folder of its own: a caller that wants one names it.
  */
-export async function createEvent(input: NewEventInput): Promise<string> {
+export async function createEvent(
+  input: NewEventInput,
+  context?: EventContext,
+): Promise<string> {
   const folder = normalizeFolderPath(
     input.folder === undefined ? null : input.folder,
   );
-  let bytes = buildEventNoteBytes(input);
+  const ctx = context ?? (await calendarEventContext());
+  let bytes = buildEventNoteBytes(input, ctx);
   // `folder:` through the same seam, never by string concatenation: the create
   // path and the move path must produce the same bytes for the same note.
   if (folder !== null) bytes = patchFrontmatterField(bytes, "folder", folder);

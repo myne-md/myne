@@ -56,7 +56,11 @@ export type EventWriteRefusal =
   /** The note has no readable `start` at all (deleted, rewritten, or never an event). */
   | "start-missing"
   /** A sync pull-apply raced the write; nothing was overwritten. */
-  | "base-mismatch";
+  | "base-mismatch"
+  /** The edit is timed and the note has no zone to read that clock in. */
+  | "timezone-missing"
+  /** The edit names a zone this runtime cannot resolve. */
+  | "timezone-unreadable";
 
 /** A refusal, distinct from an IPC error so the caller can explain it. */
 export class EventWriteRefused extends Error {
@@ -240,17 +244,25 @@ export async function openEventSource(args: {
 /** Read the note and refuse unless it still says what the row was drawn from.
  *  Both writers in this directory owe the same three steps (flush, read, verify),
  *  and a second copy of the anchor check is a second place it can be dropped. */
-export async function openEventWrite(args: {
+export async function openEventWriteWithEvent(args: {
   readonly noteId: string;
   readonly rendered: EventSpan;
   readonly io: EventWriteIo;
-}): Promise<string> {
+}): Promise<{ source: string; event: EventReadOk["event"] }> {
   const { noteId, rendered, io } = args;
   const { source, event } = await openEventSource({ noteId, io });
   if (formatEventInstant(event.start) !== rendered.start) {
     throw new EventWriteRefused("value-changed", noteId);
   }
-  return source;
+  return { source, event };
+}
+
+async function openEventWrite(args: {
+  readonly noteId: string;
+  readonly rendered: EventSpan;
+  readonly io: EventWriteIo;
+}): Promise<string> {
+  return (await openEventWriteWithEvent(args)).source;
 }
 
 /** Write `body` over `source`, refusing when disk moved past it: the pre-image's

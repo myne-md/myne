@@ -1600,6 +1600,10 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
                 window_start: String,
                 window_end: String,
                 bounded: bool,
+                #[serde(default)]
+                zone: Option<String>,
+                #[serde(default)]
+                legacy_zone: Option<String>,
             }
             let a: Args = match serde_json::from_value(args) {
                 Ok(a) => a,
@@ -1616,6 +1620,8 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
                 a.window_start,
                 a.window_end,
                 a.bounded,
+                a.zone,
+                a.legacy_zone,
             )
             .await
             {
@@ -1630,6 +1636,10 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
             struct Args {
                 window_start: String,
                 window_end: String,
+                #[serde(default)]
+                zone: Option<String>,
+                #[serde(default)]
+                legacy_zone: Option<String>,
             }
             let a: Args = match serde_json::from_value(args) {
                 Ok(a) => a,
@@ -1645,6 +1655,8 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
                 crate::session::indices(),
                 a.window_start,
                 a.window_end,
+                a.zone,
+                a.legacy_zone,
             )
             .await
             {

@@ -23,13 +23,6 @@
         "reason": "A normalised-skeleton false positive, and the three anchors show it: they land at 2041, 2063 and 2365, which is a record builder, its wrapper and the opening of a test, so the match spans function boundaries rather than describing one body. What the skeleton sees is the order of a few `let`s, a call and a `collect` in short test-support functions that are a fixture, the fixture's caller and a test. Merging any two of them would be wrong: one builds data, one names the shape a test needs, and the third asserts. Recorded so the ratchet keeps its baseline without licensing a copy that exists."
       },
       {
-        "id": "core/src/plugins/mcp/tools_test.rs",
-        "lines": 42,
-        "copies": 2,
-        "verdict": "justified",
-        "reason": "Two TEST BODIES in one file, matched on skeleton: build a `Source` fixture, call one verb, assert on the answer. The normaliser drops the fixture's data and the assertion's expectation, which are the whole of each test: one proves a hit whose note vanished is dropped from a search, the other proves an unknown note id is a different refusal from an out-of-scope one. Factoring the shared shape into a helper would hide which verb each test drives, which is the one thing a reader of a tool-surface test needs to see (myne-md/myne#1077)."
-      },
-      {
         "id": "protocol/src/agent_memory_catalog_blob.rs + protocol/src/agent_personality_blob.rs",
         "lines": 41,
         "copies": 2,
@@ -807,18 +800,18 @@
         "reason": "Two panels, one store, and the store path is shared: client-core/memory-roster holds the roster read and the personality draft for both clients, extracted because a fix to 'an unreadable entry is named, not dropped' otherwise had to be made twice. The mobile file's own header declares the rest of the recut (its settings primitives are file-local to SettingsSheet, so the section owns its style consts) and the touch conventions differ where the data does not: destructive confirms stack with Cancel on the bottom edge, per-row delete is an inline two-tap arm, and the list is a sheet's content rather than a dialog's. What this window measures is the two components' state plumbing and row markup. Judged permanent as a twin; it stops matching the day the phone grows the desktop's primitives."
       },
       {
-        "id": "client-core/src/capabilities.ts + editor/src/attachments/icons.ts + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + mobile/src/lib/nav-ribbon.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts + src/platform/history.ts + src/screens/vault-creation/reducer.ts",
+        "id": "client-core/src/capabilities.ts + dialect/src/event.ts + editor/src/attachments/icons.ts + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + mobile/src/lib/nav-ribbon.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts + src/platform/history.ts + src/screens/vault-creation/reducer.ts",
         "lines": 42,
-        "copies": 15,
+        "copies": 16,
         "verdict": "justified",
-        "reason": "A normalised-skeleton false positive that keeps its baseline rather than licensing a copy: what the group matches is the SHAPE of a docblock plus a string table, which a capability list, an icon table, a provider list and a plugin's command roster all spell because it is the plainest way to write one. The members belong to different seams and none may import another (the cross-client vocabulary is compiled into each client, not shared), so consolidating the skeleton would mean inventing a helper that hides each list behind an import. Membership drifts by a file whenever one of those tables gains an entry; these two entries track today's sets. The attachment menu glyphs (owner report, 2026-12-07) added one more member to the same family: the menu needed icons of its own, and the table they went into is the attachments family already in this group, not a new one."
+        "reason": "A normalised-skeleton false positive that keeps its baseline rather than licensing a copy: what the group matches is the SHAPE of a docblock plus a string table, which a capability list, an icon table, a provider list and a plugin's command roster all spell because it is the plainest way to write one. The members belong to different seams and none may import another (the cross-client vocabulary is compiled into each client, not shared), so consolidating the skeleton would mean inventing a helper that hides each list behind an import. Membership drifts by a file whenever one of those tables gains an entry; these two entries track today's sets. The attachment menu glyphs (owner report, 2026-12-07) added one more member to the same family: the menu needed icons of its own, and the table they went into is the attachments family already in this group, not a new one. The zoned-event change's refusal and reason unions are the same shape, so `dialect/src/event.ts` joins this family rather than opening a fourth entry."
       },
       {
-        "id": "client-core/src/capabilities.ts + core/src/plugins/agent/edit.rs + editor/src/attachments/icons.ts + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/IdentityFlow.tsx + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + mobile/src/lib/nav-ribbon.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts",
+        "id": "client-core/src/capabilities.ts + core/src/plugins/agent/edit.rs + dialect/src/event.ts + editor/src/attachments/icons.ts + editor/src/slash/icons.ts + editor/src/toolbar/icons.ts + mobile/src/app/flows/IdentityFlow.tsx + mobile/src/app/flows/SettingsSheet.tsx + mobile/src/components/Icon.tsx + mobile/src/lib/memory.ts + mobile/src/lib/nav-ribbon.ts + src/components/SettingsModal.tsx + src/components/settings/settingsTopics.ts + src/lib/agent-protocol.ts + src/lib/engine-error.ts + src/lib/memory.ts",
         "lines": 42,
-        "copies": 15,
+        "copies": 16,
         "verdict": "justified",
-        "reason": "A normalised-skeleton false positive that keeps its baseline rather than licensing a copy: what the group matches is the SHAPE of a docblock plus a string table, which a capability list, an icon table, a provider list and a plugin's command roster all spell because it is the plainest way to write one. The members belong to different seams and none may import another (the cross-client vocabulary is compiled into each client, not shared), so consolidating the skeleton would mean inventing a helper that hides each list behind an import. Membership drifts by a file whenever one of those tables gains an entry; these two entries track today's sets. The attachment menu glyphs (owner report, 2026-12-07) added one more member to the same family: the menu needed icons of its own, and the table they went into is the attachments family already in this group, not a new one."
+        "reason": "A normalised-skeleton false positive that keeps its baseline rather than licensing a copy: what the group matches is the SHAPE of a docblock plus a string table, which a capability list, an icon table, a provider list and a plugin's command roster all spell because it is the plainest way to write one. The members belong to different seams and none may import another (the cross-client vocabulary is compiled into each client, not shared), so consolidating the skeleton would mean inventing a helper that hides each list behind an import. Membership drifts by a file whenever one of those tables gains an entry; these two entries track today's sets. The attachment menu glyphs (owner report, 2026-12-07) added one more member to the same family: the menu needed icons of its own, and the table they went into is the attachments family already in this group, not a new one. The zoned-event change's refusal and reason unions are the same shape, so `dialect/src/event.ts` joins this family rather than opening a fourth entry."
       },
       {
         "id": "protocol/src/aead_tests.rs #9",
@@ -836,10 +829,31 @@
       },
       {
         "id": "core/src/plugins/mcp/anchor_test.rs + core/src/plugins/mcp/intent_test.rs #3",
-        "lines": 40,
+        "lines": 45,
         "copies": 2,
         "verdict": "justified",
-        "reason": "Two test modules each need a `Source` fixture, and each implements the one trait half it drives: anchor_test adds `search_exact`, intent_test adds `derived_note`. The shared 40 lines are the record/body map and `Source::new`; a common test-support base would couple two suites that deliberately exercise different halves of the same trait, and the fixture is test data rather than runtime code."
+        "reason": "Two test modules each need a `Source` fixture, and each implements the one trait half it drives: anchor_test adds `search_exact`, intent_test adds `derived_note`. The shared 40 lines are the record/body map and `Source::new`; a common test-support base would couple two suites that deliberately exercise different halves of the same trait, and the fixture is test data rather than runtime code. The exact/folded split adds the same empty pair to both fixtures; keeping it per suite is the same decision."
+      },
+      {
+        "id": "core/src/plugins/vault_indices/calendar.rs #1",
+        "lines": 30,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Two fixture blocks inside one conflict test, not two bodies: the normaliser sees four adjacent `(id, &[(\"kind\", ...), ...])` arrays and drops every string, so the zones, clocks and ids that decide the assertion disappear from the match. A builder would hide which four wall clocks are being compared."
+      },
+      {
+        "id": "core/src/plugins/vault_indices/calendar.rs #2",
+        "lines": 32,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "The two DST cases share the `range` call, the row projection and the assertion shape; the window dates, epoch milliseconds and expected wall clocks are the whole test. They stay separate because one proves a spring-forward gap and the other a fall-back fold."
+      },
+      {
+        "id": "core/src/plugins/vault_indices/calendar.rs #3",
+        "lines": 30,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Two series tests share the fixture, `range` call and expected-dates shape, but one proves a skipped date is absent and the other one row per occurrence. The rule and the expected date list are the subject, so a shared body would hide both."
       }
     ],
     "baseline": [
@@ -1132,6 +1146,12 @@
         "sites": 4,
         "verdict": "consolidate",
         "reason": "The same small local name on surfaces that share nothing else. One owner is a refactor rather than a rename that saves a line, so this is recorded as owed work."
+      },
+      {
+        "name": "move",
+        "sites": 3,
+        "verdict": "justified",
+        "reason": "Three reorder verbs over three different stores: the mobile format bar reorders a local list, CalendarSettings rewrites every calendar's `order` pref by name, and ToolbarCustomizeSettings persists the toolbar order for an id. Only the adjacent swap is shared; one helper would have to take the list, the address form and the write callback, which hides the part a reader needs to see."
       }
     ],
     "baseline": [

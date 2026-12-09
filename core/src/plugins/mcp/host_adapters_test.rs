@@ -89,7 +89,7 @@ fn a_reversed_calendar_window_names_the_window_rather_than_the_vault() {
     let source = source(&host, &state, &indices, &search);
 
     let error = rt
-        .block_on(source.calendar("2026-12-31", "2026-01-01"))
+        .block_on(source.calendar("2026-12-31", "2026-01-01", None))
         .expect_err("a window whose end precedes its start cannot be answered");
 
     assert_eq!(
@@ -130,7 +130,7 @@ fn an_impossible_calendar_day_names_the_field_that_is_not_a_day() {
         ("not-a-date", "2026-12-31", "from"),
     ] {
         let error = rt
-            .block_on(source.calendar(from, to))
+            .block_on(source.calendar(from, to, None))
             .expect_err("an impossible day cannot be answered");
         assert_eq!(
             error,
@@ -162,7 +162,7 @@ fn the_reversed_range_reason_no_longer_mentions_an_unreal_day() {
     let source = source(&host, &state, &indices, &search);
 
     let error = rt
-        .block_on(source.calendar("2026-12-31", "2026-01-01"))
+        .block_on(source.calendar("2026-12-31", "2026-01-01", None))
         .expect_err("a reversed window cannot be answered");
     assert_eq!(error, McpToolError::CalendarWindowUnreadable);
     let sentence = error.message();
@@ -187,7 +187,7 @@ fn a_window_wider_than_the_bound_still_names_the_bound() {
     let source = source(&host, &state, &indices, &search);
 
     let error = rt
-        .block_on(source.calendar("2020-01-01", "2026-01-01"))
+        .block_on(source.calendar("2020-01-01", "2026-01-01", None))
         .expect_err("six years is wider than this surface reads in one call");
 
     match error {

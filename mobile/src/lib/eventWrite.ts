@@ -12,9 +12,15 @@
 // above the seam: the surgery, the instant formatter, the field vocabulary, so a
 // note created on a phone is byte-identical to one created on a laptop.
 
-import { eventNoteBytes, type EventNoteInput } from "../dialect/event";
+import {
+  eventNoteBytes,
+  planEvent,
+  type EventContext,
+  type EventNoteInput,
+} from "../dialect/event";
 import { patchFrontmatterField } from "@myne/dialect/surgery";
 import { normalizeFolderPath } from "../dialect/folderPath";
+import { calendarEventContextFromSettings } from "./prefs";
 import { noteCreate } from "./notes";
 
 const encoder = new TextEncoder();
@@ -32,32 +38,31 @@ export type NewMobileEvent = EventNoteInput & {
  * `note_create` mocked, which is the pair of steps a caller actually performs. An
  * exported builder with one test importer is an export nothing ships.
  */
-function buildEventNote(input: NewMobileEvent): string {
+function buildEventNote(input: NewMobileEvent, context: EventContext): string {
+  const plan = planEvent(input, context);
+  if (!plan.ok) throw new Error(`event refused (${plan.refusal.label})`);
   // The dialect's builder, not a copy of it: a second emitter is how the phone came to
   // write no `uid` and to order `repeat` before `calendar` while the desktop did the
   // reverse, which made the "byte-identical" claim in this file's header false.
-  return decoder.decode(
-    eventNoteBytes({
-      title: input.title,
-      start: input.start,
-      timezone: input.timezone,
-      end: input.end,
-      repeat: input.repeat,
-      remind: input.remind,
-      calendar: input.calendar,
-    }),
-  );
+  return decoder.decode(eventNoteBytes(plan.note));
 }
 
-/** Create the note and return its id. */
-export async function createEventNote(input: NewMobileEvent): Promise<string> {
+/** Create the note and return its id.
+ *
+ * The caller passes the vault's settings-derived context; an absent one still
+ * plans against Personal and UTC, so the phone has no zone-less timed path.
+ */
+export async function createEventNote(
+  input: NewMobileEvent,
+  context: EventContext = calendarEventContextFromSettings({}),
+): Promise<string> {
   // The vault root, like the desktop (owner, 2026-11-08): a default of
   // `Calendar/` created a folder nobody asked for, and kept it alive through
   // the deliberate-folder registry after the last event in it was deleted.
   const folder = normalizeFolderPath(
     input.folder === undefined ? null : input.folder,
   );
-  let body = buildEventNote(input);
+  let body = buildEventNote(input, context);
   if (folder !== null) {
     body = decoder.decode(
       patchFrontmatterField(encoder.encode(body), "folder", folder),
