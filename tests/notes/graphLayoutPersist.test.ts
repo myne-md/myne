@@ -1,5 +1,7 @@
-// The desktop layout persistence latch: one `vault.graph` read per unlock
-// session, and concurrent callers (React StrictMode's double mount) share it.
+// The DESKTOP binding of the shared layout persistence: the desktop seam it
+// injects, the one `vault.graph` read per unlock session (concurrent callers,
+// i.e. React StrictMode's double mount, share it), and a flush that writes the
+// settled snapshot rather than whatever frame was on screen.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,13 +11,16 @@ vi.mock("../../src/platform/core", () => ({ invoke: invokeMock }));
 import {
   __resetGraphLayoutPersistForTest,
   ensureGraphLayoutHydrated,
+  flushGraphLayoutNow,
   resetGraphLayoutOnLock,
+  scheduleGraphLayoutFlush,
 } from "../../src/notes/graphLayoutPersist";
 import {
   __resetGraphLayoutForTest,
   getGraphPosition,
   hasGraphLayout,
   setGraphPositions,
+  setGraphWarmPositions,
 } from "../../src/notes/graphLayoutStore";
 
 beforeEach(() => {
@@ -56,5 +61,45 @@ describe("ensureGraphLayoutHydrated", () => {
     expect(await ensureGraphLayoutHydrated()).toBe(true);
     expect(invokeMock).toHaveBeenCalledTimes(2);
     expect(getGraphPosition("n2")).toEqual({ x: 1, y: 2 });
+  });
+});
+
+describe("flush", () => {
+  /** Every `graph_layout_write` the module issued, as its parsed payload. */
+  const writes = () =>
+    invokeMock.mock.calls
+      .filter((c) => c[0] === "plugin:graph-layout|graph_layout_write")
+      .map((c) => JSON.parse((c[1] as { payload: string }).payload) as unknown);
+
+  it("writes the settled snapshot, and only once", async () => {
+    vi.useFakeTimers();
+    try {
+      invokeMock.mockResolvedValue(undefined);
+      setGraphPositions([{ id: "a", x: 1, y: 2 }]);
+      scheduleGraphLayoutFlush();
+      scheduleGraphLayoutFlush();
+      scheduleGraphLayoutFlush();
+      await vi.advanceTimersByTimeAsync(900);
+      expect(writes()).toEqual([{ v: 1, pos: [["a", 1, 2]] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("writes NOTHING when only in-progress frames ever arrived", async () => {
+    // The shared module's half of the mid-settle finding: a teardown (or a lock)
+    // that only ever saw streamed frames must not write them to `vault.graph` as
+    // a finished layout, and must not blank a good blob with an empty payload.
+    vi.useFakeTimers();
+    try {
+      invokeMock.mockResolvedValue(undefined);
+      setGraphWarmPositions([{ id: "a", x: 1, y: 2 }]);
+      scheduleGraphLayoutFlush();
+      await vi.advanceTimersByTimeAsync(900);
+      await flushGraphLayoutNow();
+      expect(writes()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
