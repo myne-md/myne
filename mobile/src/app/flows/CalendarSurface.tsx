@@ -32,7 +32,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { parseCivilDate } from "@myne/dialect-civil-date";
+import { formatCivilDate, parseCivilDate } from "@myne/dialect-civil-date";
 import { DEFAULT_DISPLAY, isSupportedTimeZone, todayIn } from "@myne/editor/host/lib/datetimeFormat";
 import { Button, Icon, Sheet, SheetHeader, Spinner, TextField } from "../../components";
 import { vaultIndicesCalendarRange } from "../../lib/calendar";
@@ -63,7 +63,7 @@ import { ActionRow } from "./editor/sheets/ActionRow";
 import { skipOccurrence } from "@myne/calendar-skip";
 import { overrideOccurrence } from "@myne/calendar-override";
 import { noteRead, noteUpdate } from "../../lib/notes";
-import { axisDeviceClocks, deviceZone } from "@myne/time-zones";
+import { axisDeviceClocks, deviceZone, nowMinutesIn } from "@myne/time-zones";
 import { usePrefs } from "../../lib/use-prefs";
 import { calendarEventContextFromSettings, resolveDefaultZone } from "../../lib/prefs";
 import { isRtl } from "../../lib/util";
@@ -495,6 +495,17 @@ export function CalendarSurface({
       ? prefs.timezone
       : deviceZone() || "UTC";
   const legacyZone = resolveDefaultZone(calendarSettings);
+
+  /** Where the "now" line sits: the axis's own clock, once a minute. The phone drew
+   *  none at all until the owner asked for one; the desktop pane's marker, same rule. */
+  const [nowMinute, setNowMinute] = useState<number | null>(() => nowMinutesIn(windowZone));
+  useEffect(() => {
+    const tick = () => setNowMinute(nowMinutesIn(windowZone));
+    tick();
+    const id = setInterval(tick, 60_000);
+    return () => clearInterval(id);
+  }, [windowZone]);
+  const todayKey = formatCivilDate(today);
 
   // The pref resolves after the first render: move the anchor once, and only while it
   // is still the day it started on.
@@ -1002,6 +1013,18 @@ export function CalendarSurface({
               ))}
               {/* Its own layer, because a slot is an hour tall and an event is not. */}
               <div className="myne-calendar__layer">
+                {live && cell.date === todayKey && nowMinute !== null && (
+                  <div
+                    aria-hidden="true"
+                    data-testid={pageTestId(live, "calendar.now")}
+                    className="myne-calendar__now"
+                    style={{ top: `${(nowMinute / DAY_MINUTES) * 100}%` }}
+                  >
+                    <span className="myne-calendar__nowdot" />
+                    <span className="myne-calendar__nowrule" />
+                    <span className="myne-calendar__nowtime">{clockOf(nowMinute)}</span>
+                  </div>
+                )}
                 {layoutDay(cell.rows, cell.date).map((block) => timedBlock(cell.date, live, block))}
                 {creating !== null && creating.date === cell.date && (
                   <div

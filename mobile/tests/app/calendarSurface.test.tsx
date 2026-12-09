@@ -659,6 +659,30 @@ describe("choosing a view", () => {
     expect(await screen.findByTestId("calendar.allday")).toBeTruthy();
     expect(screen.queryByTestId("calendar.block")).toBeNull();
   });
+
+  it("marks the current minute on today's column, as a line", async () => {
+    // The phone drew no marker at all until the owner asked for it ("mobilde
+    // anlık saat gözükmüyor çizgi olarak"), and the axis is read for "where is
+    // now" more than for anything else on it. The clock is pinned in `beforeEach`
+    // and the axis zone is the device's, so the assertion ties the marker's own
+    // printed clock to the position it sits at rather than to a hard-coded hour.
+    render(<CalendarSurface />);
+    await pickView("day");
+    const line = await screen.findByTestId("calendar.now");
+    const [hour, minute] = (line.textContent ?? "").split(":").map(Number);
+    expect(Number.isFinite(hour) && Number.isFinite(minute)).toBe(true);
+    expect(line.style.top).toBe(`${(((hour ?? 0) * 60 + (minute ?? 0)) / 1440) * 100}%`);
+  });
+
+  it("draws the marker once, on the live page only", async () => {
+    // The strip renders three pages at a time; a marker drawn per page would put
+    // "now" on a neighbour's columns as well, so the class is counted directly
+    // rather than through the live testid.
+    const { container } = render(<CalendarSurface />);
+    await pickView("week");
+    await screen.findByTestId("calendar.now");
+    expect(container.querySelectorAll(".myne-calendar__now")).toHaveLength(1);
+  });
 });
 
 describe("creating from the axis", () => {
