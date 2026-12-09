@@ -143,6 +143,31 @@ export interface NoteFlags {
   kind: NoteKind;
 }
 
+/** The subset of a summary that carries the managed flags. Declared
+ *  structurally so this module does not depend on the vault-indices wire type. */
+export interface SummaryFlags {
+  readonly trashed: string | null;
+  readonly archived: string | null;
+  readonly deleted: string | null;
+  readonly template: boolean;
+  readonly conflict: boolean;
+  readonly kind: NoteKind;
+}
+
+/** The flags the body reader would produce, straight from an index summary.
+ *  The metadata-first list has no bodies to parse, but the lifecycle decisions
+ *  are the same fields, so they must map one-to-one. */
+export function noteFlagsFromSummary(summary: SummaryFlags): NoteFlags {
+  return {
+    trashed: summary.trashed,
+    archived: summary.archived,
+    deleted: summary.deleted,
+    template: summary.template,
+    conflict: summary.conflict,
+    kind: summary.kind,
+  };
+}
+
 // #260/#46: the selection predicates are SHARED now. They used to be
 // re-implemented here and as `useMemo`s in `EditorFlow`, and the two clients'
 // answers to "is this note part of the working set" drifted independently —

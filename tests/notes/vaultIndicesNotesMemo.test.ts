@@ -40,6 +40,7 @@ function summary(
     kind: null,
     done: null,
     updated: null,
+    tags: [],
   };
 }
 
