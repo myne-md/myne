@@ -697,7 +697,7 @@ describe("moving an event on the axis", () => {
     answer.rows = [{ ...row(TODAY, "Standup"), start: `${TODAY} 09:00`, end: `${TODAY} 09:30` }];
     const notes = await import("../../src/lib/notes");
     vi.mocked(notes.noteRead).mockResolvedValue(
-      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
+      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\ntimezone: Europe/Berlin\n---\n\n`,
     );
     const { container } = render(<CalendarSurface />);
     await pickView("day");
@@ -718,7 +718,7 @@ describe("moving an event on the axis", () => {
     answer.rows = [{ ...row(TODAY, "Standup"), start: `${TODAY} 09:00`, end: `${TODAY} 09:30` }];
     const notes = await import("../../src/lib/notes");
     vi.mocked(notes.noteRead).mockResolvedValue(
-      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
+      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\ntimezone: Europe/Berlin\n---\n\n`,
     );
     const { container } = render(<CalendarSurface />);
     await pickView("day");
@@ -737,7 +737,7 @@ describe("moving an event on the axis", () => {
     answer.rows = [{ ...row(TODAY, "Standup"), start: `${TODAY} 09:00`, end: `${TODAY} 09:30` }];
     const notes = await import("../../src/lib/notes");
     vi.mocked(notes.noteRead).mockResolvedValue(
-      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
+      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\ntimezone: Europe/Berlin\n---\n\n`,
     );
     const { container } = render(<CalendarSurface />);
     await pickView("day");
@@ -760,7 +760,7 @@ describe("moving an event on the axis", () => {
     answer.rows = [{ ...row(TODAY, "Standup"), start: `${TODAY} 09:00`, end: `${TODAY} 09:30` }];
     const notes = await import("../../src/lib/notes");
     vi.mocked(notes.noteRead).mockResolvedValue(
-      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\n---\n\n`,
+      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\ntimezone: Europe/Berlin\n---\n\n`,
     );
     const { container } = render(<CalendarSurface />);
     await pickView("day");

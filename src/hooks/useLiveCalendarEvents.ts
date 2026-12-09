@@ -25,11 +25,17 @@ import { vaultIndicesCalendarRange, type CalendarRow } from "../notes/vaultIndic
 import { useIndexNonce } from "../notes/indexNonce";
 import { todayLocal } from "../notes/taskFilters";
 import { useDateTimeDisplay } from "../lib/useDateTimeDisplay";
+import { usePrefs } from "./usePrefs";
+import { resolveDefaultZone } from "../lib/prefs";
+import { deviceZone } from "../lib/timeZones";
 
 /** The rows the reminder pass should consider, narrowed to what it needs. */
 export function useLiveCalendarEvents(horizonDays: number | null): readonly EventReminderSource[] {
   const nonce = useIndexNonce();
   const { timeZone } = useDateTimeDisplay();
+  const { prefs } = usePrefs();
+  const windowZone = timeZone ?? (deviceZone() || "UTC");
+  const legacyZone = resolveDefaultZone(prefs.calendar_settings ?? {});
   const horizon = horizonDays ?? REMINDER_HORIZON_DAYS;
   const today = todayLocal(new Date(), timeZone);
   // The horizon's last day is the window's end; both are local civil dates, and the
@@ -39,7 +45,7 @@ export function useLiveCalendarEvents(horizonDays: number | null): readonly Even
 
   useEffect(() => {
     let cancelled = false;
-    void vaultIndicesCalendarRange(today, `${windowEnd} 23:59`, false)
+    void vaultIndicesCalendarRange(today, `${windowEnd} 23:59`, false, windowZone, legacyZone)
       .then((answer) => {
         if (cancelled) return;
         const rows: readonly CalendarRow[] = Array.isArray(answer?.rows) ? answer.rows : [];
@@ -58,7 +64,7 @@ export function useLiveCalendarEvents(horizonDays: number | null): readonly Even
     return () => {
       cancelled = true;
     };
-  }, [today, windowEnd, nonce]);
+  }, [today, windowEnd, nonce, windowZone, legacyZone]);
 
   return events;
 }
@@ -67,6 +73,7 @@ function toSource(row: CalendarRow): EventReminderSource {
   return {
     noteId: row.noteId,
     start: row.start,
+    startUtc: row.startUtc ?? null,
     allDay: row.allDay,
     occurrenceDate: row.occurrenceDate,
     title: row.title ?? null,

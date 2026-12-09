@@ -5,10 +5,26 @@
 // setter; commits   to disk first, then re-applies native screen-capture protection.   Disk-then-native
 // ordering is load-bearing for UI / disk   consistency per MYND-160 grill Q5.2.
 
-import { DEFAULT_DAY_ANCHOR, resolveDayAnchor } from "@myne/dialect/event";
+import { DEFAULT_DAY_ANCHOR, resolveDayAnchor, type EventContext } from "@myne/dialect/event";
+import {
+  CALENDAR_DEFAULT_NAME,
+  CALENDAR_DEFAULT_ZONE,
+  CALENDAR_MODEL_VERSION,
+  CALENDAR_MODEL_VERSION_KEY,
+  CALENDAR_REGISTRY_PREFIX,
+  calendarMeta,
+  calendarRegistry,
+  foldCalendarName,
+  knownCalendars,
+  resolveCalendarZone,
+  resolveDefaultCalendar,
+  resolveDefaultZone,
+  type CalendarMeta,
+} from "@myne/dialect/calendarSettings";
 import { invoke } from "../platform/core";
 import { CALENDAR_COLOUR_SETTING_PREFIX } from "../notes/calendar/colour";
 import { bumpPrefsNonce, getPrefsNonce } from "../notes/prefsNonce";
+import { deviceZone } from "./timeZones";
 
 /**
  * Editor three-pane layout — sidebar widths (px) + collapsed flags (MYND-137).
@@ -513,10 +529,11 @@ export interface PrefsView {
    * The calendar's own settings (myne-md/myne#1037), a flat map the client owns
    * both halves of: `day_reminder_anchor` (an `HH:MM` wall-clock time, the hour
    * an all-day event's relative reminder counts back from),
-   * `colours.<calendar name>` (a design-TOKEN name, never a colour literal, so a
-   * custom theme repaints the calendar with everything else) and
-   * `hidden.<calendar name>` (`1` while the view draws that calendar nowhere; its
-   * ABSENCE is "shown", never a stored `0`).
+   * `calendars.<name>.colour` (a design-TOKEN name, never a colour literal, so a
+   * custom theme repaints the calendar with everything else),
+   * `calendars.<name>.hidden` (`1` while the view draws that calendar nowhere; its
+   * ABSENCE is "shown", never a stored `0`), and the registry/default keys beside
+   * them. Legacy `colours.<name>` / `hidden.<name>` entries still read.
    *
    * Flat and per setting for the same reason as `periodic_notes`: the
    * field clock is `calendar_settings/<key>`, so a colour edit on one device and
@@ -1717,6 +1734,51 @@ export const CALENDAR_ANCHOR_SETTING = "day_reminder_anchor";
 
 /** The prefix a per-calendar colour entry carries in `calendar_settings`. */
 export const CALENDAR_COLOUR_PREFIX = CALENDAR_COLOUR_SETTING_PREFIX;
+
+export {
+  CALENDAR_DEFAULT_NAME,
+  CALENDAR_DEFAULT_ZONE,
+  CALENDAR_MODEL_VERSION,
+  CALENDAR_MODEL_VERSION_KEY,
+  CALENDAR_REGISTRY_PREFIX,
+  calendarMeta,
+  calendarRegistry,
+  foldCalendarName,
+  knownCalendars,
+  resolveCalendarZone,
+  resolveDefaultCalendar,
+  resolveDefaultZone,
+  type CalendarMeta,
+};
+
+/**
+ * The planner context a create path needs, from settings it already holds.
+ *
+ * `displayZone` is the vault's chosen display zone, and `deviceZone` is this
+ * machine's; both are candidates only when the calendar itself names none.
+ */
+export function calendarEventContextFromSettings(
+  settings: Readonly<Record<string, string>>,
+  displayZone: string | null = null,
+): EventContext {
+  return {
+    defaultCalendar: resolveDefaultCalendar(settings),
+    calendarZone: (name) => resolveCalendarZone(settings, name),
+    deviceZone: deviceZone() || null,
+    displayZone,
+  };
+}
+
+/** Read the vault's current settings and build a planner context. A read failure
+ *  leaves the create path usable with the registry defaults. */
+export async function calendarEventContext(): Promise<EventContext> {
+  try {
+    const prefs = await prefsRead();
+    return calendarEventContextFromSettings(prefs.calendar_settings ?? {}, prefs.timezone ?? null);
+  } catch {
+    return calendarEventContextFromSettings({});
+  }
+}
 
 /**
  * Set ONE calendar setting (myne-md/myne#1037):

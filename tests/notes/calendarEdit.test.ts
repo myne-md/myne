@@ -17,6 +17,7 @@ const NOTE = [
   "title: Standup",
   "kind: event",
   "start: 2026-11-05 09:00",
+  "timezone: Europe/Berlin",
   "calendar: work",
   "repeat: 1w",
   "remind: 30",
@@ -46,6 +47,7 @@ const row = {
   start: "2026-11-05 09:00",
   end: null,
   calendar: "work",
+  timezone: "Europe/Berlin",
   repeat: "1w",
   remind: "30",
 };
@@ -94,5 +96,91 @@ describe("an unrepresentable repeat or remind", () => {
     const edit = editFromPlan(plan.input);
     expect(edit.repeat).toBeUndefined();
     expect(edit.remind).toBeUndefined();
+  });
+});
+
+
+describe("the event's time zone", () => {
+  const next: EventEdit = {
+    title: "Standup",
+    start: "2026-11-05 09:00",
+    end: null,
+    calendar: "work",
+  };
+
+  it("leaves the stored zone alone when the form could not represent it", async () => {
+    const host = io(NOTE);
+    await applyEventEdit({
+      noteId: "n1",
+      rendered: span,
+      next: { ...next, title: "Standup renamed" },
+      io: host,
+    });
+    expect(host.body()).toContain("timezone: Europe/Berlin");
+  });
+
+  it("patches a newly chosen zone", async () => {
+    const host = io(NOTE);
+    await applyEventEdit({
+      noteId: "n1",
+      rendered: span,
+      next: { ...next, timezone: "America/New_York" },
+      io: host,
+    });
+    expect(host.body()).toContain("timezone: America/New_York");
+  });
+
+  it("deletes the line when an all-day edit says null", async () => {
+    const host = io(NOTE);
+    await applyEventEdit({
+      noteId: "n1",
+      rendered: span,
+      next: { ...next, start: "2026-11-05", timezone: null },
+      io: host,
+    });
+    expect(host.body()).not.toContain("timezone:");
+    expect(host.body()).toContain("start: 2026-11-05");
+  });
+
+  it("resolves a legacy zone from the device before the display zone", async () => {
+    const legacy = NOTE.split("\n")
+      .filter((line) => !line.startsWith("timezone:"))
+      .join("\n");
+    const host = io(legacy);
+    await applyEventEdit({
+      noteId: "n1",
+      rendered: span,
+      next,
+      io: host,
+      eventContext: {
+        defaultCalendar: "Personal",
+        calendarZone: () => null,
+        deviceZone: "Europe/Berlin",
+        displayZone: "America/New_York",
+      },
+    });
+    expect(host.body()).toContain("timezone: Europe/Berlin");
+    expect(host.body()).not.toContain("timezone: America/New_York");
+  });
+
+  it("writes the caller's calendar zone onto a legacy timed note with none", async () => {
+    const legacy = NOTE.split("\n")
+      .filter((line) => !line.startsWith("timezone:"))
+      .join("\n");
+    const host = io(legacy);
+    await applyEventEdit({
+      noteId: "n1",
+      rendered: span,
+      next,
+      io: host,
+      eventContext: {
+        defaultCalendar: "Personal",
+        calendarZone: () => "Asia/Tokyo",
+        deviceZone: "Europe/Berlin",
+        displayZone: "Europe/Berlin",
+      },
+    });
+    expect(host.body()).toContain("timezone: Asia/Tokyo");
+    expect(host.body()).toContain("start: 2026-11-05 09:00");
   });
 });

@@ -526,6 +526,10 @@ const V = {
     "ported",
     "The calendar's two settings ride the same `calendar_settings` prefs map on every client, and the web client reads prefs through the same seam, so the panel is the same panel. Its colour values are design-token names and its anchor is a 48-choice list, so nothing here needs a host.",
   ],
+  "src/lib/calendarMigration.ts": [
+    "ported",
+    "The one-time calendar registry migration runs on web as written: it walks `note_list`, `note_read` and `note_update` and writes the two calendar prefs, and every one of those commands is dispatched in `web/wasm/src/capability.rs`.",
+  ],
   "src/lib/calendarIcs.ts": [
     "adapted",
     "It SHIPS: the pane imports it statically and the export arm runs on web through `platform/download.ts` `deliverFile`. What the web client cannot do is the IMPORT half, and that is a capability rather than a substitution: `icsImport` is in the web descriptor's absent set, so `has(\"icsImport\")` is false and the import affordance never renders. An earlier verdict here said `excluded` with no absence marker, which the guard's own header records twice as the wrong shape: a module that ships and is unreachable is not an excluded module, and the marker is what makes the claim checkable.",

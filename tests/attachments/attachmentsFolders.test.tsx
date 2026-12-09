@@ -110,6 +110,26 @@ describe("the attachments folder tree", () => {
     expect(screen.queryByTestId("attachments.breadcrumb")).toBeNull();
   });
 
+  it("gives the folder block and the crumb the pane's own inset", async () => {
+    // Both were flush: the folder cards sat against the toolbar's divider because
+    // the gapless grid meant for the block UNDER the rule was applied to the block
+    // above it, and the crumb is a sibling of the scroller so it inherited none of
+    // the pane's padding (owner, 2026-12-09).
+    mockedCatalog.mockResolvedValue(ENTRIES);
+    renderLibrary();
+
+    const card = await screen.findByTestId("attachments.folder.Invoices/");
+    expect(card.parentElement?.style.paddingTop).toBe("var(--space-4)");
+
+    fireEvent.click(
+      within(await screen.findByTestId("attachments.folder.Ders Notları/")).getByRole("button", { name: /Ders Notları/ }),
+    );
+    await waitFor(() => expect(screen.getByText("hafta-1.png")).toBeTruthy());
+    const crumb = screen.getByTestId("attachments.breadcrumb");
+    expect(crumb.style.paddingTop).toBe("var(--space-3)");
+    expect(crumb.style.paddingInline).toBe("var(--space-4)");
+  });
+
   it("shows a case-variant spelling inside the folder it belongs to", async () => {
     mockedCatalog.mockResolvedValue([
       ...ENTRIES,
