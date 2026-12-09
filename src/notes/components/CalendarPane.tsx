@@ -1344,7 +1344,7 @@ export function CalendarPane({
           }}
           onClose={() => setEditing(null)}
           onSubmit={async (values) => {
-            const plan = planEventForm(values);
+            const plan = planEventForm(values, undefined, { allowMissingTimezone: true });
             if (!plan.ok) return;
             setFailure(null);
             try {

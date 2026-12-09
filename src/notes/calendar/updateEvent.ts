@@ -106,8 +106,8 @@ export async function applyEventEdit(args: {
       const calendar = next.calendar !== undefined ? next.calendar : event.calendar;
       effectiveZone =
         eventContext?.calendarZone(calendar ?? "") ??
-        eventContext?.displayZone ??
         eventContext?.deviceZone ??
+        eventContext?.displayZone ??
         null;
     }
     if (effectiveZone === null || effectiveZone.trim() === "") {

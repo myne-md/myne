@@ -239,6 +239,12 @@ describe("exporting", () => {
     expect(back.events).toEqual(sample);
   });
 
+  it("omits an unresolvable TZID rather than writing a file the importer refuses", () => {
+    const text = exportEvents([{ ...sample[0]!, timezone: "Mars/Olympus" }]);
+    expect(text).not.toContain("TZID=");
+    expect(text).toContain("DTSTART:20261105T140000");
+  });
+
   it("writes TZID on a zoned event and leaves a legacy row floating", () => {
     const zoned = { ...sample[0]!, timezone: "Europe/Berlin" };
     const text = exportEvents([zoned]);

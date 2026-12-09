@@ -126,6 +126,20 @@ describe("the calendar registry", () => {
     );
   });
 
+  it("shows a calendar hidden only by the legacy key", async () => {
+    state.settings = {
+      "hidden.Work": "1",
+      "calendars.Work.order": "1",
+      default_timezone: "Europe/Berlin",
+    };
+    render(<CalendarSettings />);
+    fireEvent.click(screen.getByTestId("settings.calendar.hidden-Work"));
+    await waitFor(() => {
+      expect(setCalendarSetting).toHaveBeenCalledWith("calendars.Work.hidden", null);
+      expect(setCalendarSetting).toHaveBeenCalledWith("hidden.Work", null);
+    });
+  });
+
   it("clears both the registry and the legacy colour when removing one", async () => {
     state.settings = {
       "colours.Work": "group-1",

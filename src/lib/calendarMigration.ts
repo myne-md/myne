@@ -126,18 +126,19 @@ export async function runCalendarMigration(
   const zone = resolveCalendarMigrationZone(prefs, deps.deviceZone());
   const defaultCalendar = CALENDAR_DEFAULT_NAME;
 
-  // Before touching a note, make the fallbacks durable so a resumed run uses the
-  // same zone this run started with.
-  await deps.setCalendarSetting("default_timezone", zone);
-  await deps.setCalendarSetting("default_calendar", CALENDAR_DEFAULT_NAME);
-  await deps.setCalendarSetting(`calendars.${CALENDAR_DEFAULT_NAME}.timezone`, zone);
-
-  const settings: Record<string, string> = {
-    ...initialSettings,
-    default_timezone: zone,
-    default_calendar: CALENDAR_DEFAULT_NAME,
-    [`calendars.${CALENDAR_DEFAULT_NAME}.timezone`]: zone,
-  };
+  // Before touching a note, make the fallbacks durable only where the vault has
+  // none, so a user's saved default calendar and Personal zone survive every run.
+  const settings: Record<string, string> = { ...initialSettings };
+  for (const [key, value] of [
+    ["default_timezone", zone],
+    ["default_calendar", CALENDAR_DEFAULT_NAME],
+    [`calendars.${CALENDAR_DEFAULT_NAME}.timezone`, zone],
+  ] as const) {
+    if (settings[key] === undefined) {
+      await deps.setCalendarSetting(key, value);
+      settings[key] = value;
+    }
+  }
   const calendarZone = (name: string) => resolveCalendarZone(settings, name);
 
   const report = {
