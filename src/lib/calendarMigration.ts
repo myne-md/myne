@@ -5,19 +5,18 @@
 // clock is byte-identical afterwards, and it leaves the note alone when its event is
 // unreadable rather than guessing a repair.
 //
-// The marker is the LAST write. A run interrupted before it leaves no marker, and a
-// re-run finds the same notes still missing a field because the decision is made by
-// inspection each time, not by trusting a half-written version.
+// The marker is the LAST write, but no run trusts it: every unlock inspects each
+// note again, because the marker syncs and a second device may not have run yet.
 //
 // Nothing here is a second store: the additions are frontmatter lines on the note,
 // written through the ordinary `noteUpdate` path.
 
 import {
   CALENDAR_DEFAULT_NAME,
+  CALENDAR_DEFAULT_ZONE_KEY,
   CALENDAR_MODEL_VERSION,
   CALENDAR_MODEL_VERSION_KEY,
   resolveCalendarZone,
-  resolveDefaultZone,
 } from "@myne/dialect/calendarSettings";
 import {
   isValidTimeZone,
@@ -27,6 +26,7 @@ import {
 import { locateFrontmatter } from "@myne/dialect/lezer/frontmatter";
 import { patchFrontmatterField } from "@myne/dialect/surgery";
 import { sha256Hex } from "../notes/baseHash";
+import { flushBeforeFrontmatterWrite } from "../notes/flushBeforeFrontmatterWrite";
 import { noteList } from "../notes/listNotes";
 import { noteRead } from "../notes/readNote";
 import { noteUpdate } from "../notes/updateNote";
@@ -50,7 +50,6 @@ export type CalendarMigrationReport = {
 };
 
 type PrefsShape = {
-  readonly timezone?: string | null;
   readonly calendar_settings?: Readonly<Record<string, string>>;
 };
 
@@ -64,6 +63,7 @@ export type CalendarMigrationDeps = {
   readonly deviceZone: () => string;
   readonly batchSize?: number;
   readonly yieldToUi?: () => Promise<void>;
+  readonly flushDirtyPanes?: () => Promise<void>;
 };
 
 /**
@@ -88,12 +88,12 @@ export function planCalendarEventMigration(
     : additions;
 }
 
-/** The zone every new field uses: the shared preference, then the device, then UTC. */
+/** The zone every new field uses: the vault default, then the device, then UTC. */
 export function resolveCalendarMigrationZone(
-  prefs: Pick<PrefsShape, "timezone">,
+  prefs: Pick<PrefsShape, "calendar_settings">,
   ownZone: string,
 ): string {
-  const chosen = prefs.timezone?.trim() ?? "";
+  const chosen = prefs.calendar_settings?.[CALENDAR_DEFAULT_ZONE_KEY]?.trim() ?? "";
   if (isValidTimeZone(chosen)) return chosen;
   return isValidTimeZone(ownZone) ? ownZone : "UTC";
 }
@@ -109,13 +109,13 @@ function defaultDeps(): CalendarMigrationDeps {
     deviceZone,
     batchSize: CALENDAR_MIGRATION_BATCH_SIZE,
     yieldToUi: () => new Promise((resolve) => setTimeout(resolve, 0)),
+    flushDirtyPanes: flushBeforeFrontmatterWrite,
   };
 }
 
 /**
- * Run the migration. Safe to call after every unlock: the marker makes a completed
- * vault a no-op, and an interrupted one resumes from whichever notes still need a
- * field.
+ * Run the migration. Safe to call after every unlock: the per-note decision is
+ * idempotent, so a completed vault writes nothing and an interrupted one resumes.
  */
 export async function runCalendarMigration(
   overrides: Partial<CalendarMigrationDeps> = {},
@@ -123,17 +123,6 @@ export async function runCalendarMigration(
   const deps = { ...defaultDeps(), ...overrides };
   const prefs = await deps.prefsRead();
   const initialSettings = prefs.calendar_settings ?? {};
-  if (initialSettings[CALENDAR_MODEL_VERSION_KEY] === CALENDAR_MODEL_VERSION) {
-    return {
-      status: "already-migrated",
-      zone: resolveDefaultZone(initialSettings),
-      events: 0,
-      updated: 0,
-      unchanged: 0,
-      skippedUnreadable: 0,
-    };
-  }
-
   const zone = resolveCalendarMigrationZone(prefs, deps.deviceZone());
   const defaultCalendar = CALENDAR_DEFAULT_NAME;
 
@@ -172,6 +161,7 @@ export async function runCalendarMigration(
   };
 
   for (const noteId of await deps.noteList()) {
+    await deps.flushDirtyPanes?.();
     let source: string;
     try {
       source = await deps.noteRead(noteId);

@@ -48,7 +48,7 @@ function refusal(result: IcsImport): string {
 }
 
 describe("importing one event", () => {
-  it("reads a timed event with a Z stamp as the device's wall clock", () => {
+  it("reads a timed Z event as its UTC wall clock and zone", () => {
     const got = event([
       "UID:abc-123",
       "SUMMARY:Dentist",
@@ -57,20 +57,20 @@ describe("importing one event", () => {
     ]);
     expect(got.uid).toBe("abc-123");
     expect(got.title).toBe("Dentist");
-    // 14:00Z is 14:00 in UTC, and this fixture's device zone is UTC.
     expect(got.start).toBe("2026-11-05 14:00");
     expect(got.end).toBe("2026-11-05 14:30");
+    expect(got.timezone).toBe("UTC");
     expect(got.allDay).toBe(false);
   });
 
-  it("converts a Z stamp into the device zone rather than storing UTC", () => {
+  it("keeps a Z stamp in UTC rather than moving it onto the device clock", () => {
     const result = importEvents(
       oneEvent(["UID:u", "SUMMARY:Call", "DTSTART:20261105T140000Z"]),
       { zone: "Europe/Berlin" },
     );
     if (result.kind !== "ok") throw new Error("refused");
-    // Berlin is UTC+1 in November, so the wall clock the note carries is 15:00.
-    expect(result.events[0]!.start).toBe("2026-11-05 15:00");
+    expect(result.events[0]!.start).toBe("2026-11-05 14:00");
+    expect(result.events[0]!.timezone).toBe("UTC");
   });
 
   it("keeps a TZID wall clock and carries that zone with the event", () => {
@@ -237,6 +237,16 @@ describe("exporting", () => {
     const back = importEvents(text, { zone: "UTC" });
     if (back.kind !== "ok") throw new Error(`refused: ${back.kind}`);
     expect(back.events).toEqual(sample);
+  });
+
+  it("writes TZID on a zoned event and leaves a legacy row floating", () => {
+    const zoned = { ...sample[0]!, timezone: "Europe/Berlin" };
+    const text = exportEvents([zoned]);
+    expect(text).toContain("DTSTART;TZID=Europe/Berlin:20261105T140000");
+    expect(text).toContain("DTEND;TZID=Europe/Berlin:20261105T143000");
+    expect(text).not.toContain("DTSTART:20261105T140000");
+    const legacy = exportEvents([sample[0]!]);
+    expect(legacy).toContain("DTSTART:20261105T140000");
   });
 
   /** One series, with the rule and the start anchor the clamp question turns on. */

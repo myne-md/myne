@@ -77,22 +77,32 @@ describe("hiding a calendar", () => {
     expect(isCalendarVisible(settings, "Side")).toBe(true);
   });
 
-  it("is written as one registry entry, and shown is the absence of it", () => {
-    expect(hiddenSettingFor("Work", true)).toEqual({
-      key: "calendars.Work.hidden",
-      value: "1",
-    });
+  it("is written as registry entries, and shown clears both spellings", () => {
+    expect(hiddenSettingFor("Work", true)).toEqual([
+      { key: "calendars.Work.hidden", value: "1" },
+    ]);
     // `null` deletes the entry rather than storing "0": a visible calendar is the
     // default, and a second spelling of the default is a second state to merge.
-    expect(hiddenSettingFor("Work", false)).toEqual({
-      key: "calendars.Work.hidden",
-      value: null,
-    });
+    expect(hiddenSettingFor("Work", false)).toEqual([
+      { key: "calendars.Work.hidden", value: null },
+      { key: "hidden.Work", value: null },
+    ]);
   });
 
   it("reads a registry hidden flag and still reads the legacy one", () => {
     expect(isCalendarVisible({ "calendars.Work.hidden": "1" }, "work")).toBe(false);
     expect(isCalendarVisible({ "hidden.Work": "1" }, "work")).toBe(false);
+  });
+
+  it("can show a calendar that was hidden only by the legacy key", () => {
+    const settings: Record<string, string> = { "hidden.Work": "1" };
+    expect(isCalendarVisible(settings, "Work")).toBe(false);
+    for (const entry of hiddenSettingFor("Work", false)) {
+      if (entry.value === null) delete settings[entry.key];
+      else settings[entry.key] = entry.value;
+    }
+    expect(settings["hidden.Work"]).toBeUndefined();
+    expect(isCalendarVisible(settings, "Work")).toBe(true);
   });
 });
 

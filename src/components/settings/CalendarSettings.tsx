@@ -25,6 +25,7 @@ import { usePrefs } from "../../hooks/usePrefs";
 import { colorGroupVar, GROUP_COLOR_PALETTE } from "../../notes/graphColorGroups";
 import {
   CALENDAR_ANCHOR_SETTING,
+  CALENDAR_COLOUR_PREFIX,
   CALENDAR_REGISTRY_PREFIX,
   calendarMeta,
   calendarRegistry,
@@ -176,7 +177,10 @@ function CalendarRow({
         name={entry.name}
         colour={entry.colour}
         onPick={(colour) => onWrite(registryKey(entry.name, "colour"), colour)}
-        onClear={() => onWrite(registryKey(entry.name, "colour"), null)}
+        onClear={() => {
+          onWrite(registryKey(entry.name, "colour"), null);
+          onWrite(`${CALENDAR_COLOUR_PREFIX}${entry.name}`, null);
+        }}
       />
       <Switch
         checked={!entry.hidden}
