@@ -77,10 +77,17 @@ export function visibleRows<T extends { readonly calendar?: string | null }>(
   return rows.filter((row) => isCalendarVisible(settings, row.calendar));
 }
 
-/** The prefs entry that hides or shows one calendar, or `null` to write "shown". */
-export function hiddenSettingFor(name: string, hidden: boolean): { key: string; value: string | null } {
-  return {
-    key: `${CALENDAR_REGISTRY_PREFIX}${name}.hidden`,
-    value: hidden ? CALENDAR_HIDDEN_VALUE : null,
-  };
+/** The prefs entries that hide or show one calendar, or clear it to write "shown". */
+export function hiddenSettingFor(
+  name: string,
+  hidden: boolean,
+): readonly { readonly key: string; readonly value: string | null }[] {
+  const writes = [
+    {
+      key: `${CALENDAR_REGISTRY_PREFIX}${name}.hidden`,
+      value: hidden ? CALENDAR_HIDDEN_VALUE : null,
+    },
+  ];
+  if (!hidden) writes.push({ key: `${CALENDAR_HIDDEN_SETTING_PREFIX}${name}`, value: null });
+  return writes;
 }

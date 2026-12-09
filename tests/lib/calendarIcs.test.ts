@@ -188,6 +188,17 @@ describe("writeIcsFile", () => {
     expect(content).toContain("UID:n2");
   });
 
+  it("writes the event's zone onto DTSTART and DTEND, and leaves a legacy row floating", async () => {
+    await writeIcsFile(
+      [row({ timezone: "Europe/Berlin" }), row({ noteId: "legacy", timezone: null })],
+      "2026-11-07",
+    );
+    const content = (invoked[0]?.args as { content: string }).content;
+    expect(content).toContain("DTSTART;TZID=Europe/Berlin:20261105T090000");
+    expect(content).toContain("DTEND;TZID=Europe/Berlin:20261105T091500");
+    expect(content).toContain("DTSTART:20261105T090000");
+  });
+
   it("does not export a rule the dialect does not recognise", async () => {
     await writeIcsFile(
       [row({ repeat: "every other tuesday", repeatUnrecognized: true })],

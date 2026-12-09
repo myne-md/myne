@@ -28,6 +28,7 @@ import {
   formatEventInstant,
   isValidTimeZone,
   parseEventInstant,
+  type EventContext,
 } from "@myne/dialect/event";
 import { patchFrontmatterField } from "@myne/dialect/surgery";
 import {
@@ -90,16 +91,25 @@ export async function applyEventEdit(args: {
   readonly rendered: EventSpan;
   readonly next: EventEdit;
   readonly io: EventWriteIo;
+  readonly eventContext?: EventContext;
 }): Promise<void> {
-  const { noteId, rendered, next, io } = args;
+  const { noteId, rendered, next, io, eventContext } = args;
   // Same three steps a drag owes, from the same two helpers: flush, read, and
   // refuse unless the note still says the `start` this row was drawn from.
   const { source, event } = await openEventWriteWithEvent({ noteId, rendered, io });
 
   const start = parseEventInstant(next.start);
-  const effectiveZone =
+  let effectiveZone =
     next.timezone !== undefined ? next.timezone : event.timezone;
   if (start !== null && start.time !== null) {
+    if (effectiveZone === null || effectiveZone.trim() === "") {
+      const calendar = next.calendar !== undefined ? next.calendar : event.calendar;
+      effectiveZone =
+        eventContext?.calendarZone(calendar ?? "") ??
+        eventContext?.displayZone ??
+        eventContext?.deviceZone ??
+        null;
+    }
     if (effectiveZone === null || effectiveZone.trim() === "") {
       throw new EventWriteRefused("timezone-missing", noteId);
     }
@@ -112,6 +122,14 @@ export async function applyEventEdit(args: {
   bytes = patchFrontmatterField(bytes, "start", next.start);
   bytes = patchFrontmatterField(bytes, "end", next.end);
   if (next.timezone !== undefined) bytes = patchFrontmatterField(bytes, "timezone", next.timezone);
+  else if (
+    start !== null &&
+    start.time !== null &&
+    (event.timezone === null || event.timezone.trim() === "") &&
+    effectiveZone !== null
+  ) {
+    bytes = patchFrontmatterField(bytes, "timezone", effectiveZone);
+  }
   if (next.calendar !== undefined) bytes = patchFrontmatterField(bytes, "calendar", next.calendar);
   if (next.repeat !== undefined) bytes = patchFrontmatterField(bytes, "repeat", next.repeat);
   if (next.remind !== undefined) bytes = patchFrontmatterField(bytes, "remind", next.remind);

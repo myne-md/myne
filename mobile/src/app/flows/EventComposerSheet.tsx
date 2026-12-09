@@ -289,6 +289,7 @@ export function EventComposerSheet({
             repeat: repeat < 0 ? undefined : (REPEAT_VALUES[repeat] ?? ""),
             remind: remind < 0 ? undefined : (REMIND_VALUES[remind] ?? ""),
           },
+          eventContext,
           io: {
             readNote: noteRead,
             writeNote: (id: string, body: string, base: string) => noteUpdate(id, body, base),

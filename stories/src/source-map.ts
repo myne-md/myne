@@ -50,7 +50,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "Button": { file: "src/components/primitives/Button.tsx", line: 37 },
   "CalendarEventForm": { file: "src/notes/components/CalendarEventForm.tsx", line: 397 },
   "CalendarPane": { file: "src/notes/components/CalendarPane.tsx", line: 158 },
-  "CalendarSettings": { file: "src/components/settings/CalendarSettings.tsx", line: 291 },
+  "CalendarSettings": { file: "src/components/settings/CalendarSettings.tsx", line: 295 },
   "cardBodies": { file: "src/notes/home/cardBodies.tsx", line: 1 },
   "CenteredCard": { file: "src/components/primitives/CenteredCard.tsx", line: 65 },
   "ChatComposer": { file: "src/notes/components/ChatComposer.tsx", line: 371 },

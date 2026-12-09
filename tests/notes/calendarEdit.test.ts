@@ -9,11 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import { editFromPlan, applyEventEdit, type EventEdit } from "../../src/notes/calendar/updateEvent";
-import {
-  EventWriteRefused,
-  type EventSpan,
-  type EventWriteIo,
-} from "../../src/notes/calendar/dragWrite";
+import type { EventSpan, EventWriteIo } from "../../src/notes/calendar/dragWrite";
 import { formFromRow, planEventForm } from "../../src/notes/components/CalendarEventForm";
 
 const NOTE = [
@@ -146,17 +142,24 @@ describe("the event's time zone", () => {
     expect(host.body()).toContain("start: 2026-11-05");
   });
 
-  it("refuses a timed edit on a legacy note with no zone", async () => {
+  it("writes the caller's calendar zone onto a legacy timed note with none", async () => {
     const legacy = NOTE.split("\n")
       .filter((line) => !line.startsWith("timezone:"))
       .join("\n");
     const host = io(legacy);
-    await expect(
-      applyEventEdit({ noteId: "n1", rendered: span, next, io: host }),
-    ).rejects.toMatchObject({ reason: "timezone-missing" });
-    expect(host.body()).toBeNull();
-    await expect(
-      applyEventEdit({ noteId: "n1", rendered: span, next, io: host }),
-    ).rejects.toBeInstanceOf(EventWriteRefused);
+    await applyEventEdit({
+      noteId: "n1",
+      rendered: span,
+      next,
+      io: host,
+      eventContext: {
+        defaultCalendar: "Personal",
+        calendarZone: () => "Asia/Tokyo",
+        deviceZone: "Europe/Berlin",
+        displayZone: "Europe/Berlin",
+      },
+    });
+    expect(host.body()).toContain("timezone: Asia/Tokyo");
+    expect(host.body()).toContain("start: 2026-11-05 09:00");
   });
 });

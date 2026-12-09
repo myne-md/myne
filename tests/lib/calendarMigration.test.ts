@@ -23,7 +23,7 @@ function harness(initial: Record<string, string>, notes: Record<string, string>)
   const order: string[] = [];
   let failOn: string | null = null;
   const deps: CalendarMigrationDeps = {
-    prefsRead: async () => ({ timezone: "", calendar_settings: { ...settings } }),
+    prefsRead: async () => ({ calendar_settings: { ...settings } }),
     setCalendarSetting: async (setting, value) => {
       order.push(`setting:${setting}`);
       if (value === null) delete settings[setting];
@@ -40,6 +40,7 @@ function harness(initial: Record<string, string>, notes: Record<string, string>)
     deviceZone: () => "Europe/Berlin",
     batchSize: 1,
     yieldToUi: async () => undefined,
+    flushDirtyPanes: async () => undefined,
   };
   return { deps, settings, bodies, order, fail: (id: string | null) => { failOn = id; } };
 }
@@ -94,14 +95,34 @@ describe("planCalendarEventMigration", () => {
 });
 
 describe("resolveCalendarMigrationZone", () => {
-  it("uses the shared timezone, then the device, then UTC", () => {
-    expect(resolveCalendarMigrationZone({ timezone: "Asia/Tokyo" }, "Europe/Berlin")).toBe(
-      "Asia/Tokyo",
+  it("uses the vault default, then the device, then UTC", () => {
+    expect(
+      resolveCalendarMigrationZone(
+        { calendar_settings: { default_timezone: "Asia/Tokyo" } },
+        "Europe/Berlin",
+      ),
+    ).toBe("Asia/Tokyo");
+    expect(
+      resolveCalendarMigrationZone(
+        { calendar_settings: { default_timezone: "Mars/Olympus" } },
+        "Europe/Berlin",
+      ),
+    ).toBe("Europe/Berlin");
+    expect(resolveCalendarMigrationZone({ calendar_settings: {} }, "Mars/Olympus")).toBe(
+      "UTC",
     );
-    expect(resolveCalendarMigrationZone({ timezone: "Mars/Olympus" }, "Europe/Berlin")).toBe(
+  });
+
+  it("never uses the display-only timezone preference", () => {
+    const prefs = {
+      timezone: "America/New_York",
+      calendar_settings: { default_timezone: "Asia/Tokyo" },
+    };
+    expect(resolveCalendarMigrationZone(prefs, "Europe/Berlin")).toBe("Asia/Tokyo");
+    const displayOnly = { timezone: "America/New_York", calendar_settings: {} };
+    expect(resolveCalendarMigrationZone(displayOnly, "Europe/Berlin")).toBe(
       "Europe/Berlin",
     );
-    expect(resolveCalendarMigrationZone({ timezone: null }, "Mars/Olympus")).toBe("UTC");
   });
 });
 
@@ -142,15 +163,15 @@ describe("runCalendarMigration", () => {
     expect(h.order.at(-1)).toBe("setting:calendar_model_version");
   });
 
-  it("is a no-op once the marker is present", async () => {
+  it("inspects this device's notes even when a peer wrote the marker", async () => {
     const h = harness(
       { calendar_model_version: "1" },
       { a: note(["kind: event", "start: 2026-11-05 09:00"]) },
     );
     const report = await runCalendarMigration(h.deps);
-    expect(report.status).toBe("already-migrated");
-    expect(h.order).toEqual([]);
-    expect(h.bodies.a).toContain("start: 2026-11-05 09:00");
+    expect(report).toMatchObject({ status: "completed", updated: 1 });
+    expect(h.bodies.a).toContain("timezone: Europe/Berlin");
+    expect(h.bodies.a).toContain("calendar: Personal");
   });
 
   it("resumes from the first note still missing a field after an interruption", async () => {

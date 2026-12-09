@@ -1191,11 +1191,14 @@ export function CalendarPane({
               const shown = new Set(next);
               for (const name of calendars) {
                 if (shown.has(name) !== isCalendarVisible(settings, name)) {
-                  const entry = hiddenSettingFor(name, !shown.has(name));
                   // Reported, not thrown away: the box re-ticks itself from the
                   // stored value, so a refusal nothing announces looks like a
                   // control that never worked.
-                  void setCalendarSetting(entry.key, entry.value).catch(() => {
+                  void Promise.all(
+                    hiddenSettingFor(name, !shown.has(name)).map((entry) =>
+                      setCalendarSetting(entry.key, entry.value),
+                    ),
+                  ).catch(() => {
                     toast({
                       message: t("calendar.calendarsToggleFailed"),
                       variant: "error",
@@ -1350,6 +1353,7 @@ export function CalendarPane({
                 rendered: { start: editing.start, end: editing.end, allDay: editing.allDay },
                 next: editFromPlan(plan.input),
                 io,
+                eventContext,
               });
               // `note_update` does not touch the index this pane reads.
               await reindexNote(editing.noteId);

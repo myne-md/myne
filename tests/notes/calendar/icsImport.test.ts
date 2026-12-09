@@ -27,6 +27,7 @@ vi.mock("../../../src/notes/vaultIndices", () => ({
   vaultIndicesCalendarRange: async () => ({ rows: held.rows, unreadable: [] }),
 }));
 
+import { importEvents } from "@myne/client-core/ics";
 import { importIcsIntoVault } from "../../../src/notes/calendar/icsImport";
 
 function event(uid: string, title: string, extra: Record<string, unknown> = {}) {
@@ -118,6 +119,35 @@ describe("the time zone an event arrives with", () => {
       },
     });
     expect(created[0]).toMatchObject({ timezone: "Asia/Tokyo", calendar: "Work" });
+  });
+
+  it("keeps a Z timestamp's UTC zone instead of stamping the calendar zone on the device clock", async () => {
+    const text = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//Myne//Test//EN",
+      "BEGIN:VEVENT",
+      "UID:utc@example.com",
+      "SUMMARY:Call",
+      "DTSTART:20261105T140000Z",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    // The importing device is New York and the target calendar is Tokyo; neither
+    // may move a file value that already named its own instant.
+    file.result = importEvents(text, { zone: "America/New_York" });
+    await importIcsIntoVault({
+      settings: {
+        default_calendar: "Work",
+        default_timezone: "Asia/Tokyo",
+        "calendars.Work.timezone": "Asia/Tokyo",
+      },
+    });
+    expect(created[0]).toMatchObject({
+      start: { date: { year: 2026, month: 11, day: 5 }, time: "14:00" },
+      timezone: "UTC",
+      calendar: "Work",
+    });
   });
 
   it("leaves an all-day event without a zone", async () => {

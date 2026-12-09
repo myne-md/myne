@@ -126,6 +126,20 @@ describe("the calendar registry", () => {
     );
   });
 
+  it("clears both the registry and the legacy colour when removing one", async () => {
+    state.settings = {
+      "colours.Work": "group-1",
+      "calendars.Work.order": "1",
+      default_timezone: "Europe/Berlin",
+    };
+    render(<CalendarSettings />);
+    fireEvent.click(screen.getByTestId("settings.calendar.swatch-remove"));
+    await waitFor(() => {
+      expect(setCalendarSetting).toHaveBeenCalledWith("calendars.Work.colour", null);
+      expect(setCalendarSetting).toHaveBeenCalledWith("colours.Work", null);
+    });
+  });
+
   it("writes the default calendar and default zone", async () => {
     render(<CalendarSettings />);
 
