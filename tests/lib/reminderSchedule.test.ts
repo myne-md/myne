@@ -313,6 +313,36 @@ describe("the diff", () => {
     expect(renamed.cancel).toEqual(["a"]);
     expect(renamed.schedule).toEqual([now("Buy oat milk")]);
   });
+
+  // The desktop host cannot read its own trigger back: `UNUserNotificationCenter`
+  // holds the instant as calendar components, so `macos.rs` reports `at: ""`
+  // rather than a value it did not verify. Field-for-field, that reads as
+  // changed on every pass, so the whole registration set is cancelled and
+  // re-added forever. An empty echo means "not echoed", never "moved".
+  it("tolerates a held reminder that did not echo its instant", () => {
+    expect(diffReminders([{ id: "a", at: "", label: "Buy milk" }], [now("Buy milk")])).toEqual({
+      schedule: [],
+      cancel: [],
+    });
+  });
+
+  it("still moves a reminder whose echoed instant disagrees", () => {
+    // Mobile echoes the instant, and there a different value is a real move.
+    const moved = diffReminders(
+      [{ id: "a", at: "2026-07-30T08:00", label: "Buy milk" }],
+      [now("Buy milk")],
+    );
+    expect(moved.cancel).toEqual(["a"]);
+    expect(moved.schedule).toEqual([now("Buy milk")]);
+  });
+
+  it("still re-registers a rename even when no instant came back", () => {
+    // The tolerance is for an ABSENT answer, not for a stale one: the label is
+    // compared unconditionally, so the old name cannot survive on the device.
+    const renamed = diffReminders([{ id: "a", at: "", label: "Buy milk" }], [now("Buy oat milk")]);
+    expect(renamed.cancel).toEqual(["a"]);
+    expect(renamed.schedule).toEqual([now("Buy oat milk")]);
+  });
 });
 
 describe("the pass", () => {

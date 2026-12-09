@@ -66,12 +66,12 @@ pub struct ReminderPayload {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingReminder {
     pub id: String,
-    /// Not read back: the platform holds calendar components, not a string.
+    /// Empty: the instant is not read back (the platform holds calendar components), and
+    /// `diffReminders` treats that as "not echoed" rather than as a move. The OS tier
+    /// still needs the echo, or a reconciliation that skips `at`, before it can enable.
     pub at: String,
-    /// The title the platform holds, mapped back to `""` when it is the fixed
-    /// [`NOTIFICATION_TITLE`]. Load-bearing: `diffReminders` compares `(at, label)`,
-    /// so a label this side cannot read back reads as changed on every pass.
-    /// Defaulted so an older host still deserializes.
+    /// The title the platform holds, `""` for the fixed [`NOTIFICATION_TITLE`], and
+    /// compared because every platform echoes it. Defaulted so an older host parses.
     #[serde(default)]
     pub label: String,
 }
