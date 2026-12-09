@@ -8,9 +8,9 @@
 //!
 //! The whole plugin core (state + commands + `MYI1` persist + error) lives in
 //! `myne-core` (`myne_core::plugins::vault_indices`, shared with the desktop
-//! client). Mobile registers the 17 commands its surfaces consume; the desktop
-//! registers the same core plus `vault_indices_notes` and
-//! `vault_indices_calendar_series`, which no mobile reader calls yet. Three
+//! client). Mobile registers the 18 commands its surfaces consume; the desktop
+//! registers the same core plus `vault_indices_calendar_series`, which no mobile
+//! reader calls yet. Three
 //! sites move in lockstep and nothing compares them: this list, `build.rs`'s
 //! `InlinedPlugin` mirror, and `permissions/vault-indices/default.toml` (two
 //! edits, the `[default]` array and a `[[permission]]` block). The count is
@@ -63,6 +63,9 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::vault_indices_property_keys,
             commands::vault_indices_persist,
             commands::vault_indices_hydrate,
+            // The persisted index's per-note summaries, for the metadata-first
+            // note list.
+            commands::vault_indices_notes,
             // MYND-620: the whole-vault line-task dump the mobile task surfaces read.
             // Shared with desktop through `myne-core`; mobile was missing only the
             // three registration sites.

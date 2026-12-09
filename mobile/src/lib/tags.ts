@@ -112,3 +112,43 @@ export function buildTagIndex(
 
   return { tags, byTag, noteTags };
 }
+
+/** One already-folded tag, the shape `vault_indices_notes` returns. Declared
+ *  structurally rather than imported from `vault-indices.ts`: this module is
+ *  the tag derivation, and the wire type must not become its dependency. */
+export interface SummaryTagEntry {
+  readonly folded: string;
+  readonly display: string;
+}
+
+/** Build the same {@link TagIndex} from summaries instead of bodies — the
+ *  metadata-first list already carries each note's folded tags, so booting does
+ *  not have to decrypt a single note to paint the tag tree. */
+export function buildTagIndexFromSummaries(
+  notes: readonly { id: string }[],
+  tagsByNote: ReadonlyMap<string, readonly SummaryTagEntry[]>,
+): TagIndex {
+  const byTag = new Map<string, string[]>();
+  const noteTags = new Map<string, string[]>();
+  const display = new Map<string, string>();
+
+  for (const n of notes) {
+    const seen = new Set<string>();
+    const perNote: string[] = [];
+    for (const t of tagsByNote.get(n.id) ?? []) {
+      const folded = t.folded;
+      if (!display.has(folded)) display.set(folded, t.display);
+      if (seen.has(folded)) continue;
+      seen.add(folded);
+      perNote.push(display.get(folded)!);
+      pushMap(byTag, folded, n.id);
+    }
+    if (perNote.length > 0) noteTags.set(n.id, perNote);
+  }
+
+  const tags = [...byTag.entries()]
+    .map(([folded, ids]) => ({ tag: display.get(folded) as string, count: ids.length }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+
+  return { tags, byTag, noteTags };
+}
