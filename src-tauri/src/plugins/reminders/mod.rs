@@ -66,9 +66,14 @@ pub struct ReminderPayload {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingReminder {
     pub id: String,
-    /// Echoed back when the platform gives it, otherwise the instant this side
-    /// registered. The diff only reads `id`, so an absent echo costs nothing.
+    /// Not read back: the platform holds calendar components, not a string.
     pub at: String,
+    /// The title the platform holds, mapped back to `""` when it is the fixed
+    /// [`NOTIFICATION_TITLE`]. Load-bearing: `diffReminders` compares `(at, label)`,
+    /// so a label this side cannot read back reads as changed on every pass.
+    /// Defaulted so an older host still deserializes.
+    #[serde(default)]
+    pub label: String,
 }
 
 /// Why a registration did not happen.
@@ -81,21 +86,17 @@ pub struct PendingReminder {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ReminderError {
     /// This platform has no implementation. The desktop client ships on macOS,
-    /// Windows and Linux, and only the first has an arm today.
-    ///
-    /// Constructed only on the platforms without an arm, and it stays in the enum
-    /// there: the variant is part of the CLOSED wire set the WebView switches on, so
-    /// a build that cannot produce it must still be able to receive it.
+    /// Windows and Linux, and only the first has an arm today. The variant is part
+    /// of the CLOSED wire set the WebView switches on, so a build that cannot
+    /// produce it must still be able to receive it.
     #[allow(dead_code)]
     Unsupported { platform: String },
     /// The instant is not `YYYY-MM-DDTHH:MM`. Refused rather than coerced: a
     /// silently corrected instant fires at a moment the user did not choose.
     InvalidInstant { at: String },
     /// The platform refused the request, with its own words stripped to a code.
-    ///
-    /// Constructed by the macOS arm alone today, and it stays in the enum on the
-    /// other targets for the same reason `Unsupported` does: the variant is part of
-    /// the CLOSED wire set the WebView switches on.
+    /// Constructed by the macOS arm alone today, kept on every target for the reason
+    /// `Unsupported` gives.
     #[allow(dead_code)]
     Refused { reason: String },
     /// The platform did not answer in time. Distinct from `Refused` because the

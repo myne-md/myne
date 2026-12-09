@@ -186,7 +186,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "ReconcileBanner": { file: "src/components/sync/ReconcileBanner.tsx", line: 17 },
   "RecoveredNotes": { file: "src/components/sync/RecoveredNotes.tsx", line: 194 },
   "RecoverySelectStep": { file: "src/screens/vault-recover/RecoverySelectStep.tsx", line: 256 },
-  "ReminderSettings": { file: "src/components/settings/ReminderSettings.tsx", line: 62 },
+  "ReminderSettings": { file: "src/components/settings/ReminderSettings.tsx", line: 66 },
   "RemoteMergeHint": { file: "src/components/sync/RemoteMergeHint.tsx", line: 29 },
   "RepairResidueBanner": { file: "src/components/RepairResidueBanner.tsx", line: 41 },
   "ResizeHandle": { file: "src/components/primitives/ResizeHandle.tsx", line: 54 },
