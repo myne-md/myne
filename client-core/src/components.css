@@ -1816,15 +1816,6 @@
 .myne-calendar__hours {
   position: relative;
   overflow-y: auto;
-  /* A press AND HOLD on the axis is the clients' own create gesture, never the
-     platform's: the engine would otherwise start a text selection and hang a caret
-     and selection handles over the draft the hold is drawing (owner, 2026-12-09:
-     "basılı tutup event oluştururken hala caret select atıyor"). The gesture also
-     cancels `selectstart`/`contextmenu` for the length of the press, because an
-     engine decides what a hold means before it consults a stylesheet. */
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
 }
 
 .myne-calendar__labels {
