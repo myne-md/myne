@@ -341,6 +341,24 @@ describe("CalendarSurface", () => {
     fireEvent.touchEnd(grid, { touches: [] });
   });
 
+  it("keeps the minute under the fingers, measured from where the hours begin", async () => {
+    // The day strip is pinned inside the scrolling box and does not scale with the
+    // hours, so the ratio is taken about the strip's bottom edge. Measuring from the
+    // box's own top drifts by `pinned * (ratio - 1)`: across 24px to 120px rows
+    // that is more than an hour, which is the invariant the gesture states.
+    const { pinchedScrollTop } = await import("../../src/app/flows/CalendarSurface");
+    const from = { scrollTop: 0, anchorY: 300, pinnedHeight: 40 };
+    // The finger stays 300px from the box's top, so the minute under it is 260px
+    // into the hours; doubling those pixels puts that minute at 560 and the box
+    // has to scroll 260 for it to stay under the finger. Measuring from the box's
+    // top instead answers 300, which is 40px - one strip height of drift.
+    expect(pinchedScrollTop(from, 2)).toBe(260);
+    // Nothing scaled, nothing moves.
+    expect(pinchedScrollTop(from, 1)).toBe(0);
+    // A pinch with no pinned strip above it is the plain ratio it used to be.
+    expect(pinchedScrollTop({ ...from, pinnedHeight: 0 }, 2)).toBe(300);
+  });
+
   it("does not pinch at all in the month view", async () => {
     render(<CalendarSurface />);
     const surface = await screen.findByTestId("calendar.surface");
@@ -658,6 +676,44 @@ describe("choosing a view", () => {
     await pickView("week");
     expect(await screen.findByTestId("calendar.allday")).toBeTruthy();
     expect(screen.queryByTestId("calendar.block")).toBeNull();
+  });
+
+  it("marks the current minute on today's column, as a line", async () => {
+    // The phone drew no marker at all until the owner asked for it ("mobilde
+    // anlık saat gözükmüyor çizgi olarak"), and the axis is read for "where is
+    // now" more than for anything else on it. The clock is pinned in `beforeEach`
+    // and the axis zone is the device's, so the assertion ties the marker's own
+    // printed clock to the position it sits at rather than to a hard-coded hour.
+    render(<CalendarSurface />);
+    await pickView("day");
+    const line = await screen.findByTestId("calendar.now");
+    const [hour, minute] = (line.textContent ?? "").split(":").map(Number);
+    expect(Number.isFinite(hour) && Number.isFinite(minute)).toBe(true);
+    expect(line.style.top).toBe(`${(((hour ?? 0) * 60 + (minute ?? 0)) / 1440) * 100}%`);
+  });
+
+  it("keeps the day strip and the axis in one scrolling box", async () => {
+    // The shared `.myne-calendar__timegrid` owns the vertical scroll on both
+    // clients, so the phone's strip has to pin inside it like the desktop pane's:
+    // left as a sibling it scrolled out of the columns it names.
+    const { container } = render(<CalendarSurface />);
+    await pickView("week");
+    const box = await screen.findByTestId("calendar.timegrid");
+    const heads = box.querySelector(".myne-calendar__heads");
+    expect(heads).not.toBeNull();
+    expect(heads?.querySelector(".myne-calendar__days")).not.toBeNull();
+    expect(box.querySelector('[data-testid="calendar.hours"]')?.parentElement).toBe(box);
+    container.remove();
+  });
+
+  it("draws the marker once, on the live page only", async () => {
+    // The strip renders three pages at a time; a marker drawn per page would put
+    // "now" on a neighbour's columns as well, so the class is counted directly
+    // rather than through the live testid.
+    const { container } = render(<CalendarSurface />);
+    await pickView("week");
+    await screen.findByTestId("calendar.now");
+    expect(container.querySelectorAll(".myne-calendar__now")).toHaveLength(1);
   });
 });
 

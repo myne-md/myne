@@ -718,16 +718,15 @@ export function CalendarEventForm({
                   )}
                 </p>
               )}
+              {/* A line of THIS row, like the refusal above, and not a grid child:
+                  as a sibling of the label it took the sheet's name column, whose
+                  width is its content, and squeezed every control into a sliver. */}
+              {preview !== null && (
+                <p className="myne-event-form__hint" data-testid="calendar.form.timezonePreview">
+                  {t("calendar.form.dualPreview", preview)}
+                </p>
+              )}
             </div>
-            {preview !== null && (
-              <div
-                className="myne-event-form__controls"
-                data-testid="calendar.form.timezonePreview"
-                style={{ color: "var(--fg-2)", fontSize: "var(--text-sm)" }}
-              >
-                {t("calendar.form.dualPreview", preview)}
-              </div>
-            )}
           </>
         )}
 

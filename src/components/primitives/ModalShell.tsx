@@ -34,6 +34,7 @@ import {
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { Icon } from "./Icon";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
@@ -93,6 +94,11 @@ interface ModalShellProps {
    * notices until a screenshot is taken.
    */
   bodyBleed?: boolean;
+  /**
+   * What to focus when the dialog opens. The default is the first focusable, the
+   * header's `×`; a dialog that takes one value wants the caret in that value.
+   */
+  initialFocusRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }
 
@@ -112,6 +118,7 @@ export function ModalShell({
   testId,
   canDismiss,
   bodyBleed = false,
+  initialFocusRef,
   children,
 }: ModalShellProps) {
   useEffect(() => {
@@ -148,7 +155,7 @@ export function ModalShell({
   // siblings would inert the backdrop it sits in.
   const backdropRef = useRef<HTMLDivElement>(null);
   useOverlayInert(backdropRef, open);
-  useFocusTrap(modalRef, { enabled: open });
+  useFocusTrap(modalRef, { enabled: open, initialFocusRef });
 
   if (!open) return null;
 

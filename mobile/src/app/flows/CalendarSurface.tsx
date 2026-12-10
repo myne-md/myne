@@ -32,7 +32,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { parseCivilDate } from "@myne/dialect-civil-date";
+import { formatCivilDate, parseCivilDate } from "@myne/dialect-civil-date";
 import { DEFAULT_DISPLAY, isSupportedTimeZone, todayIn } from "@myne/editor/host/lib/datetimeFormat";
 import { Button, Icon, Sheet, SheetHeader, Spinner, TextField } from "../../components";
 import { vaultIndicesCalendarRange } from "../../lib/calendar";
@@ -63,7 +63,7 @@ import { ActionRow } from "./editor/sheets/ActionRow";
 import { skipOccurrence } from "@myne/calendar-skip";
 import { overrideOccurrence } from "@myne/calendar-override";
 import { noteRead, noteUpdate } from "../../lib/notes";
-import { axisDeviceClocks, deviceZone } from "@myne/time-zones";
+import { axisDeviceClocks, deviceZone, nowMinutesIn } from "@myne/time-zones";
 import { usePrefs } from "../../lib/use-prefs";
 import { calendarEventContextFromSettings, resolveDefaultZone } from "../../lib/prefs";
 import { isRtl } from "../../lib/util";
@@ -272,6 +272,20 @@ export function belongsToSwipe(firedAt: number, now: number): boolean {
   return now - firedAt < SWIPE_TAP_WINDOW_MS;
 }
 
+/**
+ * Where the axis has to scroll to keep the minute under the fingers while the
+ * hour rows scale by `ratio`. The day strip is pinned in the same box and does
+ * not scale, so the ratio is taken about the line the hours begin at; taking it
+ * about the box's top drifts by `pinned * (ratio - 1)` every frame.
+ */
+export function pinchedScrollTop(
+  from: { scrollTop: number; anchorY: number; pinnedHeight: number },
+  ratio: number,
+): number {
+  const { scrollTop, anchorY, pinnedHeight } = from;
+  return pinnedHeight + (scrollTop + anchorY - pinnedHeight) * ratio - anchorY;
+}
+
 const TITLE_MAX_PX = 32;
 const TITLE_MIN_PX = 20;
 
@@ -453,9 +467,24 @@ export function CalendarSurface({
     height: number;
     scrollTop: number;
     anchorY: number;
+    /** The pinned day strip's height, in the same box's scroll content. */
+    pinnedHeight: number;
   } | null>(null);
-  /** The live element for the axis scroll box, read by the pinch. */
+  /** The axis's scrolling box: the timegrid, not the hours row inside it. */
   const hoursRef = useRef<HTMLDivElement>(null);
+  /** Where the axis should sit once the new hour height has been laid out. */
+  const pendingScrollTop = useRef<number | null>(null);
+
+  // A pinch writes its offset AFTER the new hour height is in the DOM: assigning
+  // `scrollTop` in the same turn clamps it against the OLD scroll height, so a
+  // pinch near the bottom of the day landed short.
+  useLayoutEffect(() => {
+    const target = pendingScrollTop.current;
+    if (target === null) return;
+    pendingScrollTop.current = null;
+    const box = hoursRef.current;
+    if (box !== null) box.scrollTop = target;
+  }, [hourHeight]);
   /** When the last swipe moved the period, so the press it also started is not
    *  read as a tap. */
   const swipeFiredAt = useRef(0);
@@ -495,6 +524,17 @@ export function CalendarSurface({
       ? prefs.timezone
       : deviceZone() || "UTC";
   const legacyZone = resolveDefaultZone(calendarSettings);
+
+  /** Where the "now" line sits: the axis's own clock, once a minute. The phone drew
+   *  none at all until the owner asked for one; the desktop pane's marker, same rule. */
+  const [nowMinute, setNowMinute] = useState<number | null>(() => nowMinutesIn(windowZone));
+  useEffect(() => {
+    const tick = () => setNowMinute(nowMinutesIn(windowZone));
+    tick();
+    const id = setInterval(tick, 60_000);
+    return () => clearInterval(id);
+  }, [windowZone]);
+  const todayKey = formatCivilDate(today);
 
   // The pref resolves after the first render: move the anchor once, and only while it
   // is still the day it started on.
@@ -737,6 +777,9 @@ export function CalendarSurface({
         height: hourHeight,
         scrollTop: hours.scrollTop,
         anchorY: midY - rect.top,
+        // The day strip is pinned inside the box, so the hours begin BELOW it in
+        // the scroll content and the scale has to be taken about that line.
+        pinnedHeight: hours.querySelector(".myne-calendar__heads")?.getBoundingClientRect().height ?? 0,
       };
       swipeRef.current = null;
       return;
@@ -768,11 +811,7 @@ export function CalendarSurface({
       const next = clampHourHeight((pinch.height * spread) / Math.max(pinch.spread, 1));
       // The SAME minute stays under the fingers: without this the grid scrolled
       // away from the gesture, which reads as the calendar sliding by itself.
-      const hours = hoursRef.current;
-      if (hours !== null) {
-        const ratio = next / pinch.height;
-        hours.scrollTop = (pinch.scrollTop + pinch.anchorY) * ratio - pinch.anchorY;
-      }
+      pendingScrollTop.current = pinchedScrollTop(pinch, next / pinch.height);
       setHourHeight(next);
       return;
     }
@@ -944,41 +983,48 @@ export function CalendarSurface({
         // follow with no arithmetic on this side.
         style={{ flex: "1 1 auto", minHeight: 0, "--m-calendar-hour": `${hourHeight}px` } as CSSProperties}
         data-testid={pageTestId(live, "calendar.timegrid")}
+        // The scroll box is this one, so the pinch baseline is taken from it too.
+        ref={live ? hoursRef : undefined}
       >
-        {/* The day view has one column and its title names the date, so it draws no
-            day-head strip: a lone "9" there attached to nothing. */}
-        {view !== "day" && (
-          <div className="myne-calendar__days" style={gridStyle}>
-            <span aria-hidden="true" />
-            {cells.map((cell) => (
-              // The abbreviated weekday over its date, as the month strip reads.
-              <div
-                key={cell.date}
-                className="myne-calendar__dayhead"
-                data-testid={pageTestId(live, `calendar.dayhead.${cell.date}`)}
-                style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.2 }}
-              >
-                <span style={{ fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>{weekdayHeader(cell.date, i18n.language)}</span>
-                <span style={{ fontSize: "var(--text-sm)" }}>{cell.date.slice(8, 10).replace(/^0/, "")}</span>
+        {/* Pinned inside the scrolling box, as the desktop pane's are: a header left
+            outside it would scroll out of the columns it names. */}
+        {(view !== "day" || band) && (
+          <div className="myne-calendar__heads">
+            {/* The day view has one column and its title names the date, so it draws
+                no day-head strip: a lone "9" there attached to nothing. */}
+            {view !== "day" && (
+              <div className="myne-calendar__days" style={gridStyle}>
+                <span aria-hidden="true" />
+                {cells.map((cell) => (
+                  // The abbreviated weekday over its date, as the month strip reads.
+                  <div
+                    key={cell.date}
+                    className="myne-calendar__dayhead"
+                    data-testid={pageTestId(live, `calendar.dayhead.${cell.date}`)}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.2 }}
+                  >
+                    <span style={{ fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>{weekdayHeader(cell.date, i18n.language)}</span>
+                    <span style={{ fontSize: "var(--text-sm)" }}>{cell.date.slice(8, 10).replace(/^0/, "")}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        )}
-        {band && (
-          <div className="myne-calendar__allday" style={gridStyle} data-testid={pageTestId(live, "calendar.allday")}>
-            <span className="myne-calendar__hourlabel">{t("calendar.allDay")}</span>
-            {cells.map((cell) => (
-              <div key={cell.date} className="myne-calendar__alldaycell">
-                {cell.rows.filter((row) => rowHour(row) === null).map((row) => chip(row, false))}
+            )}
+            {band && (
+              <div className="myne-calendar__allday" style={gridStyle} data-testid={pageTestId(live, "calendar.allday")}>
+                <span className="myne-calendar__hourlabel">{t("calendar.allDay")}</span>
+                {cells.map((cell) => (
+                  <div key={cell.date} className="myne-calendar__alldaycell">
+                    {cell.rows.filter((row) => rowHour(row) === null).map((row) => chip(row, false))}
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
         )}
         <div
           // `m-calendar-axis` is what the hour height is hung on (mobile.css):
           // one variable moves the slot rows and the labels together.
           className="myne-calendar__hours m-calendar-axis"
-          ref={live ? hoursRef : undefined}
           style={gridStyle}
           data-testid={live ? "calendar.hours" : undefined}
         >
@@ -1002,6 +1048,18 @@ export function CalendarSurface({
               ))}
               {/* Its own layer, because a slot is an hour tall and an event is not. */}
               <div className="myne-calendar__layer">
+                {live && cell.date === todayKey && nowMinute !== null && (
+                  <div
+                    aria-hidden="true"
+                    data-testid={pageTestId(live, "calendar.now")}
+                    className="myne-calendar__now"
+                    style={{ top: `${(nowMinute / DAY_MINUTES) * 100}%` }}
+                  >
+                    <span className="myne-calendar__nowdot" />
+                    <span className="myne-calendar__nowrule" />
+                    <span className="myne-calendar__nowtime">{clockOf(nowMinute)}</span>
+                  </div>
+                )}
                 {layoutDay(cell.rows, cell.date).map((block) => timedBlock(cell.date, live, block))}
                 {creating !== null && creating.date === cell.date && (
                   <div
