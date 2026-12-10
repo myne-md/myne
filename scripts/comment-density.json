@@ -1022,7 +1022,7 @@
     "mobile/src/app/flows/AiScopeSheet.tsx": 74,
     "mobile/src/app/flows/ApprovalWaitFlow.tsx": 136,
     "mobile/src/app/flows/AttachmentsSheet.tsx": 216,
-    "mobile/src/app/flows/CalendarSurface.tsx": 447,
+    "mobile/src/app/flows/CalendarSurface.tsx": 459,
     "mobile/src/app/flows/CreateVaultFlow.tsx": 332,
     "mobile/src/app/flows/EditorFlow.tsx": 2088,
     "mobile/src/app/flows/EventComposerSheet.tsx": 119,

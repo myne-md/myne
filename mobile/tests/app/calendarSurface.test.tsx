@@ -341,6 +341,24 @@ describe("CalendarSurface", () => {
     fireEvent.touchEnd(grid, { touches: [] });
   });
 
+  it("keeps the minute under the fingers, measured from where the hours begin", async () => {
+    // The day strip is pinned inside the scrolling box and does not scale with the
+    // hours, so the ratio is taken about the strip's bottom edge. Measuring from the
+    // box's own top drifts by `pinned * (ratio - 1)`: across 24px to 120px rows
+    // that is more than an hour, which is the invariant the gesture states.
+    const { pinchedScrollTop } = await import("../../src/app/flows/CalendarSurface");
+    const from = { scrollTop: 0, anchorY: 300, pinnedHeight: 40 };
+    // The finger stays 300px from the box's top, so the minute under it is 260px
+    // into the hours; doubling those pixels puts that minute at 560 and the box
+    // has to scroll 260 for it to stay under the finger. Measuring from the box's
+    // top instead answers 300, which is 40px - one strip height of drift.
+    expect(pinchedScrollTop(from, 2)).toBe(260);
+    // Nothing scaled, nothing moves.
+    expect(pinchedScrollTop(from, 1)).toBe(0);
+    // A pinch with no pinned strip above it is the plain ratio it used to be.
+    expect(pinchedScrollTop({ ...from, pinnedHeight: 0 }, 2)).toBe(300);
+  });
+
   it("does not pinch at all in the month view", async () => {
     render(<CalendarSurface />);
     const surface = await screen.findByTestId("calendar.surface");
