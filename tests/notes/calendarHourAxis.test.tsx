@@ -16,7 +16,7 @@
 // The seam is faked at the module boundary, the same shape `calendarRollback`
 // uses: `noteCreate` is where the captured bytes can be read.
 
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -79,6 +79,7 @@ vi.mock("../../src/notes/taskIndex", async (importActual) => {
 import { CalendarPane } from "../../src/notes/components/CalendarPane";
 import { WorkspaceProvider } from "../../src/notes/workspaceContext";
 import { calendarItem, emptyWorkspace } from "../../src/notes/workspaceState";
+import { DEFAULT_DISPLAY, __resetDateTimeDisplayForTest, setDateTimeDisplay } from "../../src/lib/datetimeFormat";
 
 async function renderPane(node: React.ReactNode): Promise<{ host: HTMLElement; cleanup: () => void }> {
   const host = document.createElement("div");
@@ -109,6 +110,16 @@ beforeEach(() => {
   taskFixture.rows = [];
   created.length = 0;
   rangeRows = [timedRow, allDayRow];
+  // Nothing here is about zones, and every fixture is a legacy row (no `timezone`),
+  // so its clocks are read in the vault default. Pinned to UTC in BOTH places: a
+  // machine whose own zone is not UTC would otherwise draw each block at its own
+  // offset from the record (#208). `calendarDisplayZone.test.ts` covers the
+  // conversion itself.
+  setDateTimeDisplay({ ...DEFAULT_DISPLAY, timeZone: "UTC" });
+});
+
+afterEach(() => {
+  __resetDateTimeDisplayForTest();
 });
 
 describe("the hour axis", () => {
