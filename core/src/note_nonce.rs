@@ -66,9 +66,10 @@ pub fn read_myn_content_nonce(header: &[u8]) -> Option<[u8; MYN_CONTENT_NONCE_LE
 /// scanning every `.myn` header in `notes_dir` — the decryption-free staleness
 /// signal diffed against a persisted manifest. Shared by the search index's
 /// `MYS1` persistence and the vault-indices `MYI1` persistence (MYND-271),
-/// which diff the identical `.myn` `content_nonce` signal. An unreadable dir
-/// yields an empty manifest (treated as "no notes" — hydrate then drops
-/// everything from a loaded blob, persist writes an empty snapshot).
+/// which diff the identical `.myn` `content_nonce` signal. `None` means the
+/// directory itself could not be read; `Some(empty)` is a genuinely empty
+/// vault. Callers that cannot tell those apart must not treat a failed scan as
+/// "no notes".
 ///
 /// **This is now the only scan in `myne-core`** (phase3-web-client task 84). The
 /// synchronous twin it used to sit beside moved to the desktop crate
@@ -84,11 +85,9 @@ pub fn read_myn_content_nonce(header: &[u8]) -> Option<[u8; MYN_CONTENT_NONCE_LE
 pub async fn scan_on_disk_manifest_io(
     io: &dyn crate::vault_io::VaultIo,
     notes_dir: &Path,
-) -> NonceManifest {
+) -> Option<NonceManifest> {
     let mut manifest = NonceManifest::new();
-    let Ok(entries) = io.read_dir(notes_dir).await else {
-        return manifest;
-    };
+    let entries = io.read_dir(notes_dir).await.ok()?;
     for id in crate::plugins::notes::commands::note_ids_from_entries(&entries) {
         let id_str = id.as_uuid().to_string();
         let path = notes_dir.join(format!("{id_str}.myn"));
@@ -99,7 +98,7 @@ pub async fn scan_on_disk_manifest_io(
             manifest.insert(id_str, nonce);
         }
     }
-    manifest
+    Some(manifest)
 }
 
 #[cfg(test)]
@@ -197,7 +196,9 @@ mod tests {
                 "a container-backed note must not land at the plain path"
             );
 
-            let manifest = scan_on_disk_manifest_io(&io, &notes).await;
+            let manifest = scan_on_disk_manifest_io(&io, &notes)
+                .await
+                .expect("readable notes directory");
             assert_eq!(
                 manifest.get(id).copied(),
                 Some(nonce(0x5A)),
