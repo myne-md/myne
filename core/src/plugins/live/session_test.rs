@@ -206,11 +206,9 @@ fn a_session_opens_edits_and_flushes_under_the_device_actor() {
 /// The flush is the ONE place a live-owned note's save reaches the live indexes
 /// (myne-md/myne#867). Both call sites (the editor's whole-markdown save and the
 /// sync cycle's post-pull merge) go through `flush_live_session_to_dir`, so this
-/// asserts the shared mechanism rather than either caller. Before the fix a
-/// live-owned note never took the stateless `note_update` path (`SYNC-33`), so
-/// content typed in it was unfindable for the rest of the session and the
-/// lock-time persist then sealed the stale index against a manifest that already
-/// matched.
+/// asserts the shared mechanism rather than either caller: a live-owned note never
+/// took the stateless `note_update` path (`SYNC-33`), so content typed in it was
+/// unfindable for the rest of the session and the lock-time persist sealed it.
 #[test]
 fn a_flush_feeds_the_live_indexes_for_every_caller() {
     use crate::test_support::{IndexCall, RecordingHooks};
@@ -261,6 +259,7 @@ fn a_flush_feeds_the_live_indexes_for_every_caller() {
                 state: &state,
                 hooks: &hooks,
             },
+            false,
             &ik,
             &ikid,
             &note_id,
@@ -300,6 +299,7 @@ fn a_flush_feeds_the_live_indexes_for_every_caller() {
                 state: &state,
                 hooks: &hooks,
             },
+            false,
             &ik,
             &ikid,
             &note_id,
@@ -312,6 +312,102 @@ fn a_flush_feeds_the_live_indexes_for_every_caller() {
             "a no-op flush (nothing dirty) must not re-index"
         );
     });
+}
+
+async fn flush_bump_counts(local_edit: bool) -> (u64, u64) {
+    use crate::hooks::test_hooks::CountingHooks;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    let host = TestHost::new("/base");
+    let (ik, ikid) = ([0x11u8; 32], [0x22u8; 16]);
+    let uuid = *crate::plugins::notes::note_id::NoteId::new_v7()
+        .as_uuid()
+        .as_bytes();
+    let note_id = uuid::Uuid::from_bytes(uuid).to_string();
+    let base = encode_note_blob(
+        "---\ntitle: T\n---\nbody\n",
+        &ik,
+        &ikid,
+        &uuid,
+        &[0xAAu8; 16],
+        &host,
+    )
+    .expect("seal");
+    let tmp = ScopedTempDir::new("live-flush-bump").unwrap();
+    let notes_dir = tmp.path().join("notes");
+    IO.create_dir_all(&notes_dir).await.expect("mkdir");
+    let (state, vault_id) = unlocked_state().await;
+
+    let mut session = LiveSession::open_from_blob(
+        &base,
+        vault_id.clone(),
+        note_id.clone(),
+        uuid,
+        TEST_ACTOR,
+        &ik,
+        &ikid,
+    )
+    .expect("open");
+    session
+        .apply_body_markdown("---\ntitle: T\n---\nbody edited\n", 5_000)
+        .expect("edit");
+    let reg = LiveSessionRegistry::new();
+    assert!(reg.insert(session), "the session is open for the note");
+
+    let bumps = Arc::new(AtomicU64::new(0));
+    let hooks: crate::hooks::Hooks = Arc::new(CountingHooks::new(bumps.clone()));
+    crate::plugins::live::commands::flush_live_session_to_dir(
+        &IO,
+        &notes_dir,
+        &reg,
+        crate::plugins::live::commands::LiveIndexCtx {
+            state: &state,
+            hooks: &hooks,
+        },
+        local_edit,
+        &ik,
+        &ikid,
+        &note_id,
+    )
+    .await
+    .expect("flush");
+    let after_dirty = bumps.load(Ordering::Relaxed);
+    crate::plugins::live::commands::flush_live_session_to_dir(
+        &IO,
+        &notes_dir,
+        &reg,
+        crate::plugins::live::commands::LiveIndexCtx {
+            state: &state,
+            hooks: &hooks,
+        },
+        local_edit,
+        &ik,
+        &ikid,
+        &note_id,
+    )
+    .await
+    .expect("second flush");
+    (after_dirty, bumps.load(Ordering::Relaxed))
+}
+
+/// An editor save must open the coalesced sync push window (myne-md/myne#212).
+#[test]
+fn a_local_live_flush_bumps_the_sync_counter() {
+    let (after_save, after_noop) = block_on(flush_bump_counts(true));
+    assert_eq!(after_save, 1, "an editor save must open the push window");
+    assert_eq!(after_noop, 1, "a flush that wrote nothing must not bump");
+}
+
+/// The post-pull merge writes the server's own content back, so it must not push.
+#[test]
+fn a_pull_merge_flush_does_not_bump_the_sync_counter() {
+    let (after_merge, after_noop) = block_on(flush_bump_counts(false));
+    assert_eq!(
+        after_merge, 0,
+        "a pull-merge flush must not open the push window"
+    );
+    assert_eq!(after_noop, 0, "a nothing-dirty merge flush must not bump");
 }
 
 /// The indexed body is the body that REACHED DISK, not whatever the session holds
@@ -451,6 +547,7 @@ fn a_flush_indexes_the_body_that_reached_disk_not_a_later_session_state() {
                 state: &state,
                 hooks: &hooks,
             },
+            false,
             &ik,
             &ikid,
             &note_id,
@@ -1082,6 +1179,7 @@ fn a_flushed_tombstone_is_removed_from_search_not_upserted() {
                 state: &state,
                 hooks: &hooks,
             },
+            false,
             &ik,
             &ikid,
             &note_id,
@@ -1234,6 +1332,7 @@ fn a_flush_that_outlives_a_lock_does_not_reindex_the_note() {
                 state: &state,
                 hooks: &hooks,
             },
+            false,
             &ik,
             &ikid,
             &note_id,

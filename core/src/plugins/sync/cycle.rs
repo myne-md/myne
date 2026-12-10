@@ -1510,6 +1510,7 @@ async fn finish_cycle(
                         &notes_dir_for_reindex,
                         live_registry,
                         crate::plugins::live::commands::LiveIndexCtx { state, hooks },
+                        false,
                         &live_merge_keys.0,
                         &live_merge_keys.1,
                         &note_id,
