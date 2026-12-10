@@ -186,11 +186,11 @@ describe("turning a display clock back into the record", () => {
     });
   });
 
-  it("refuses when the row has no zone to read the clock in, or one it cannot resolve", () => {
-    expect(toRecordSpan(timed("2026-12-09 18:00"), BERLIN, null)).toEqual({
-      ok: false,
-      reason: "timezone-missing",
-    });
+  it("writes a zone-less row as the display clock, and refuses a zone it cannot resolve", () => {
+    // A legacy row has no zone to read the clock in, so its display clock IS the
+    // record: dragging it still has to land rather than disappear.
+    const legacy = timed("2026-12-09 18:00");
+    expect(toRecordSpan(legacy, BERLIN, null)).toEqual({ ok: true, span: legacy });
     expect(toRecordSpan(timed("2026-12-09 18:00"), BERLIN, "Mars/Olympus")).toEqual({
       ok: false,
       reason: "timezone-unreadable",

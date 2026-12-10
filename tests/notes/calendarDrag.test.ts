@@ -274,6 +274,40 @@ describe("applyEventMove", () => {
     expect(host.writes).toHaveLength(0);
   });
 
+  it("refuses a legacy note that gained a zone between render and drop", async () => {
+    // The note had no zone when the row was drawn, so the drag was computed in the
+    // legacy zone. A sync pull then added Berlin; writing the old legacy clock would
+    // record a different instant from the one the note now means.
+    const host = io(zonedNote("Europe/Berlin"));
+    await expect(
+      applyEventMove({
+        noteId: "n1",
+        rendered: span({ start: "2026-11-05 09:00" }),
+        next: span({ start: "2026-11-05 10:00" }),
+        io: host,
+        renderedZone: "UTC",
+        legacyZone: "UTC",
+      }),
+    ).rejects.toMatchObject({ reason: "value-changed", noteId: "n1" });
+    expect(host.writes).toHaveLength(0);
+  });
+
+  it("treats a missing zone and an empty rendered zone as the same value", async () => {
+    // The pane can carry a missing zone as null while the note resolves it as the
+    // empty legacy fallback. Neither is a zone change, so the identity write lands.
+    const host = io(zonedNote(null));
+    await applyEventMove({
+      noteId: "n1",
+      rendered: span({ start: "2026-11-05 09:00" }),
+      next: span({ start: "2026-11-05 10:00" }),
+      io: host,
+      renderedZone: "",
+      legacyZone: "",
+    });
+    expect(host.writes).toHaveLength(1);
+    expect(host.writes[0]!.body).toContain("start: 2026-11-05 10:00");
+  });
+
   it("refuses a note that is no longer an event", async () => {
     const host = io("# just a note\n");
     await expect(

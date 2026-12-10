@@ -26,6 +26,7 @@ const standup = {
   calendar: "Work",
   start: "2026-11-05 09:00",
   end: "2026-11-05 09:30",
+  timezone: "Europe/Berlin",
   allDay: false,
   occurrenceOf: null,
   occurrenceDate: null,
@@ -157,12 +158,11 @@ beforeEach(() => {
   rangeCalls.current = [];
   written.length = 0;
   rangeRows = [];
-  // The fixtures are legacy rows (no `timezone`), so their clocks are read in the
-  // vault default zone; the display zone is pinned to the same one so a gesture
-  // moves a block with NO conversion (`calendarDisplayZone.test.ts` covers the
-  // conversion, and `calendarDisplayDrag.test.tsx` the round trip through a
-  // differing zone).
-  setDateTimeDisplay({ ...DEFAULT_DISPLAY, timeZone: "UTC" });
+  // The fixtures are zoned rows in Europe/Berlin, so their clocks are read in
+  // that zone; the display zone is pinned to the same one so a gesture moves a
+  // block with NO conversion (`calendarDisplayZone.test.ts` covers the conversion,
+  // and `calendarDisplayDrag.test.tsx` the round trip through a differing zone).
+  setDateTimeDisplay({ ...DEFAULT_DISPLAY, timeZone: "Europe/Berlin" });
 });
 
 afterEach(() => {
