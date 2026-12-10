@@ -120,7 +120,10 @@ pub async fn scan_unsynced(
     sync_state: &SyncState,
 ) -> Vec<String> {
     let mut ids = Vec::new();
-    for (id_str, nonce) in crate::note_nonce::scan_on_disk_manifest_io(io, notes_dir).await {
+    let manifest = crate::note_nonce::scan_on_disk_manifest_io(io, notes_dir)
+        .await
+        .unwrap_or_default();
+    for (id_str, nonce) in manifest {
         let Ok(uuid) = uuid::Uuid::parse_str(&id_str) else {
             continue;
         };

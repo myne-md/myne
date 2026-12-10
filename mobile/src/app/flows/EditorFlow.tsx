@@ -171,7 +171,7 @@ import { joinVaultHeadings } from "@myne/editor/host/notes/vaultHeadings";
 import { joinVaultBlockAnchors } from "@myne/editor/host/notes/blockAnchors";
 import type { VaultHeading } from "@myne/editor/wikilink/vault-headings";
 import type { VaultBlockAnchor as EditorVaultBlockAnchor } from "@myne/editor/wikilink/vault-block-anchors";
-import { extractRecord } from "../../lib/indices-extract";
+import { extractRecord, isOlderThanIndexed } from "../../lib/indices-extract";
 import { createIndexDeltaTracker, type DeltaItem, type IndexDeltaTracker } from "../../lib/index-delta";
 import {
   flushVaultIndicesPersistNow,
@@ -398,19 +398,6 @@ function nextMobileDrawingTitle(
     if (m !== null) max = Math.max(max, Number(m[1]));
   }
   return `Drawing ${max + 1}`;
-}
-
-// A stale re-read must not overwrite a newer indexed record (updated: is a save stamp).
-function isOlderThanIndexed(body: string, indexed: string | undefined): boolean {
-  if (indexed === undefined || indexed === body) return false;
-  const indexedIso = readUpdatedFromFmBody(frontmatterBody(indexed));
-  if (indexedIso === null) return false;
-  const indexedMs = Date.parse(indexedIso);
-  if (Number.isNaN(indexedMs)) return false;
-  const bodyIso = readUpdatedFromFmBody(frontmatterBody(body));
-  if (bodyIso === null) return true;
-  const bodyMs = Date.parse(bodyIso);
-  return !Number.isNaN(bodyMs) && bodyMs < indexedMs;
 }
 
 /** One index-delta tracker per mount, built lazily: this component re-renders per keystroke. */

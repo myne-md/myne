@@ -168,9 +168,18 @@ pub struct HydratePlan {
 /// live index keeps its records and TS rebuilds on top of them.
 pub fn plan_hydrate(
     loaded: Option<(NonceManifest, BTreeMap<String, NoteRecord>)>,
-    on_disk: &NonceManifest,
+    on_disk: Option<&NonceManifest>,
     live_ids: &[String],
 ) -> HydratePlan {
+    let Some(on_disk) = on_disk else {
+        // A failed scan is not an empty vault: keep the live index and claim
+        // nothing stale until a readable scan says what is actually on disk.
+        return HydratePlan {
+            install: None,
+            remove: Vec::new(),
+            stale: Vec::new(),
+        };
+    };
     match loaded {
         Some((manifest, mut records)) => {
             let delta = reconcile_delta(&manifest, on_disk, &records);
@@ -692,7 +701,7 @@ mod tests {
     fn an_unusable_snapshot_leaves_the_live_index_alone_and_stales_everything() {
         let on_disk = manifest_of(&[("a", 1), ("b", 1)]);
         let live = vec!["a".to_string(), "b".to_string()];
-        let plan = plan_hydrate(None, &on_disk, &live);
+        let plan = plan_hydrate(None, Some(&on_disk), &live);
         assert!(
             plan.install.is_none(),
             "an unusable snapshot must not install, or the live index is emptied"
@@ -702,10 +711,35 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_scan_leaves_the_live_index_alone_and_stales_nothing() {
+        let live = vec!["a".to_string(), "gone".to_string()];
+        let plan = plan_hydrate(None, None, &live);
+        assert!(plan.install.is_none());
+        assert!(
+            plan.remove.is_empty(),
+            "a failed scan says nothing about what is gone"
+        );
+        assert!(
+            plan.stale.is_empty(),
+            "a failed scan must not stale the vault"
+        );
+    }
+
+    #[test]
+    fn a_successful_empty_scan_still_drops_every_live_record() {
+        let live = vec!["a".to_string(), "b".to_string()];
+        let on_disk = NonceManifest::new();
+        let plan = plan_hydrate(None, Some(&on_disk), &live);
+        assert!(plan.install.is_none());
+        assert_eq!(plan.remove, live);
+        assert!(plan.stale.is_empty());
+    }
+
+    #[test]
     fn an_unusable_snapshot_drops_a_live_record_whose_note_left_the_disk() {
         let on_disk = manifest_of(&[("a", 1), ("b", 1)]);
         let live = vec!["a".to_string(), "b".to_string(), "gone".to_string()];
-        let plan = plan_hydrate(None, &on_disk, &live);
+        let plan = plan_hydrate(None, Some(&on_disk), &live);
         assert!(plan.install.is_none());
         assert_eq!(plan.remove, vec!["gone".to_string()]);
         assert_eq!(plan.stale, vec!["a".to_string(), "b".to_string()]);
@@ -721,7 +755,7 @@ mod tests {
         let on_disk = manifest_of(&[("a", 2), ("b", 1), ("d", 1)]);
         let live = vec!["a".to_string(), "b".to_string(), "c".to_string()];
 
-        let plan = plan_hydrate(Some(loaded), &on_disk, &live);
+        let plan = plan_hydrate(Some(loaded), Some(&on_disk), &live);
 
         let installed = plan.install.expect("a usable snapshot installs");
         // `c` is gone from disk, so its record must not be installed; `a` and
