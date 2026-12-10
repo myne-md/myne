@@ -88,7 +88,7 @@
     "core/src/plugins/live/frontmatter.rs": 35,
     "core/src/plugins/live/frontmatter_test.rs": 14,
     "core/src/plugins/live/session.rs": 214,
-    "core/src/plugins/live/session_test.rs": 181,
+    "core/src/plugins/live/session_test.rs": 185,
     "core/src/plugins/live/state.rs": 117,
     "core/src/plugins/mcp/anchor.rs": 80,
     "core/src/plugins/mcp/anchor_test.rs": 60,

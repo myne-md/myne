@@ -213,56 +213,21 @@ fn a_session_opens_edits_and_flushes_under_the_device_actor() {
 fn a_flush_feeds_the_live_indexes_for_every_caller() {
     use crate::test_support::{IndexCall, RecordingHooks};
     block_on(async {
-        let host = TestHost::new("/base");
-        let (ik, ikid) = ([0x11u8; 32], [0x22u8; 16]);
-        let uuid = *crate::plugins::notes::note_id::NoteId::new_v7()
-            .as_uuid()
-            .as_bytes();
-        let note_id = uuid::Uuid::from_bytes(uuid).to_string();
-        let base = encode_note_blob(
-            "---\ntitle: T\n---\nbody\n",
-            &ik,
-            &ikid,
-            &uuid,
-            &[0xAAu8; 16],
-            &host,
-        )
-        .expect("seal");
-        let tmp = ScopedTempDir::new("live-index-flush").unwrap();
-        let notes_dir = tmp.path().join("notes");
-        IO.create_dir_all(&notes_dir).await.expect("mkdir");
-        let (state, vault_id) = unlocked_state().await;
-
-        let mut session = LiveSession::open_from_blob(
-            &base,
-            vault_id.clone(),
-            note_id.clone(),
-            uuid,
-            TEST_ACTOR,
-            &ik,
-            &ikid,
-        )
-        .expect("open");
-        session
-            .apply_body_markdown("---\ntitle: T\n---\nbody edited\n", 5_000)
-            .expect("edit");
-        let reg = LiveSessionRegistry::new();
-        assert!(reg.insert(session), "the session is open for the note");
-
+        let fixture = live_flush_fixture("live-index-flush", true).await;
         let rec = RecordingHooks::new();
         let hooks: crate::hooks::Hooks = rec.clone();
         crate::plugins::live::commands::flush_live_session_to_dir(
             &IO,
-            &notes_dir,
-            &reg,
+            &fixture.notes_dir,
+            &fixture.reg,
             crate::plugins::live::commands::LiveIndexCtx {
-                state: &state,
+                state: &fixture.state,
                 hooks: &hooks,
             },
             false,
-            &ik,
-            &ikid,
-            &note_id,
+            &fixture.items_key,
+            &fixture.items_key_id,
+            &fixture.note_id,
         )
         .await
         .expect("flush");
@@ -277,13 +242,13 @@ fn a_flush_feeds_the_live_indexes_for_every_caller() {
             IndexCall::SearchUpsert {
                 note_id: id, body, ..
             } => {
-                assert_eq!(id, &note_id, "the body doc is keyed by the note id");
+                assert_eq!(id, &fixture.note_id, "the body doc is keyed by the note id");
                 assert!(body.contains("body edited"), "the saved body is indexed");
             }
             other => panic!("first call must be search_upsert, got {other:?}"),
         }
         assert!(
-            matches!(&calls[1], IndexCall::IndexAttachments { note_id: id, .. } if id == &note_id),
+            matches!(&calls[1], IndexCall::IndexAttachments { note_id: id, .. } if id == &fixture.note_id),
             "second call must be index_note_attachments for the note, got {:?}",
             calls[1]
         );
@@ -293,16 +258,16 @@ fn a_flush_feeds_the_live_indexes_for_every_caller() {
         // because the index ran unconditionally.
         crate::plugins::live::commands::flush_live_session_to_dir(
             &IO,
-            &notes_dir,
-            &reg,
+            &fixture.notes_dir,
+            &fixture.reg,
             crate::plugins::live::commands::LiveIndexCtx {
-                state: &state,
+                state: &fixture.state,
                 hooks: &hooks,
             },
             false,
-            &ik,
-            &ikid,
-            &note_id,
+            &fixture.items_key,
+            &fixture.items_key_id,
+            &fixture.note_id,
         )
         .await
         .expect("second flush");
@@ -319,72 +284,37 @@ async fn flush_bump_counts(local_edit: bool) -> (u64, u64) {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Arc;
 
-    let host = TestHost::new("/base");
-    let (ik, ikid) = ([0x11u8; 32], [0x22u8; 16]);
-    let uuid = *crate::plugins::notes::note_id::NoteId::new_v7()
-        .as_uuid()
-        .as_bytes();
-    let note_id = uuid::Uuid::from_bytes(uuid).to_string();
-    let base = encode_note_blob(
-        "---\ntitle: T\n---\nbody\n",
-        &ik,
-        &ikid,
-        &uuid,
-        &[0xAAu8; 16],
-        &host,
-    )
-    .expect("seal");
-    let tmp = ScopedTempDir::new("live-flush-bump").unwrap();
-    let notes_dir = tmp.path().join("notes");
-    IO.create_dir_all(&notes_dir).await.expect("mkdir");
-    let (state, vault_id) = unlocked_state().await;
-
-    let mut session = LiveSession::open_from_blob(
-        &base,
-        vault_id.clone(),
-        note_id.clone(),
-        uuid,
-        TEST_ACTOR,
-        &ik,
-        &ikid,
-    )
-    .expect("open");
-    session
-        .apply_body_markdown("---\ntitle: T\n---\nbody edited\n", 5_000)
-        .expect("edit");
-    let reg = LiveSessionRegistry::new();
-    assert!(reg.insert(session), "the session is open for the note");
-
+    let fixture = live_flush_fixture("live-flush-bump", true).await;
     let bumps = Arc::new(AtomicU64::new(0));
     let hooks: crate::hooks::Hooks = Arc::new(CountingHooks::new(bumps.clone()));
     crate::plugins::live::commands::flush_live_session_to_dir(
         &IO,
-        &notes_dir,
-        &reg,
+        &fixture.notes_dir,
+        &fixture.reg,
         crate::plugins::live::commands::LiveIndexCtx {
-            state: &state,
+            state: &fixture.state,
             hooks: &hooks,
         },
         local_edit,
-        &ik,
-        &ikid,
-        &note_id,
+        &fixture.items_key,
+        &fixture.items_key_id,
+        &fixture.note_id,
     )
     .await
     .expect("flush");
     let after_dirty = bumps.load(Ordering::Relaxed);
     crate::plugins::live::commands::flush_live_session_to_dir(
         &IO,
-        &notes_dir,
-        &reg,
+        &fixture.notes_dir,
+        &fixture.reg,
         crate::plugins::live::commands::LiveIndexCtx {
-            state: &state,
+            state: &fixture.state,
             hooks: &hooks,
         },
         local_edit,
-        &ik,
-        &ikid,
-        &note_id,
+        &fixture.items_key,
+        &fixture.items_key_id,
+        &fixture.note_id,
     )
     .await
     .expect("second flush");
@@ -413,57 +343,128 @@ fn a_pull_merge_flush_does_not_bump_the_sync_counter() {
 /// An UNLOCKED vault rooted under a temp host, with one open session for a note.
 /// The command path resolves `<data>/vault/notes` from this host, so a test can
 /// drive the real command entry points instead of hand-calling the flush they
-/// call (the layer-below shape this file's bump tests above still cover).
-async fn command_bump_fixture(
-    label: &str,
-) -> (
-    ScopedTempDir,
-    TestHost,
-    crate::plugins::vault_unlock::state::VaultRuntimeState,
-    LiveSessionRegistry,
-    std::sync::Arc<std::sync::atomic::AtomicU64>,
-    String,
-) {
-    use std::sync::atomic::AtomicU64;
-    use std::sync::Arc;
+/// call. The fixture records one durable-write target because the index flush,
+/// the bump mechanism and the command paths all share it.
+struct LiveFlushFixture {
+    _tmp: ScopedTempDir,
+    host: TestHost,
+    state: crate::plugins::vault_unlock::state::VaultRuntimeState,
+    reg: LiveSessionRegistry,
+    notes_dir: std::path::PathBuf,
+    items_key: [u8; 32],
+    items_key_id: [u8; 16],
+    note_id: String,
+}
 
+async fn live_flush_fixture(label: &str, dirty: bool) -> LiveFlushFixture {
     let tmp = ScopedTempDir::new(label).unwrap();
     let host = TestHost::new(tmp.path());
     let vault_root = tmp.path().join("data").join("vault");
     IO.create_dir_all(&vault_root).await.expect("mkdir vault");
-    IO.create_dir_all(&vault_root.join("notes"))
-        .await
-        .expect("mkdir notes");
+    let notes_dir = vault_root.join("notes");
+    IO.create_dir_all(&notes_dir).await.expect("mkdir notes");
 
-    let (ik, ikid) = ([0x11u8; 32], [0x22u8; 16]);
+    let (items_key, items_key_id) = ([0x11u8; 32], [0x22u8; 16]);
     let uuid = *crate::plugins::notes::note_id::NoteId::new_v7()
         .as_uuid()
         .as_bytes();
     let note_id = uuid::Uuid::from_bytes(uuid).to_string();
     let base = encode_note_blob(
         "---\ntitle: T\n---\nbody\n",
-        &ik,
-        &ikid,
+        &items_key,
+        &items_key_id,
         &uuid,
         &[0xAAu8; 16],
         &host,
     )
     .expect("seal");
     let (state, vault_id) = unlocked_state().await;
-    let session = LiveSession::open_from_blob(
+    let mut session = LiveSession::open_from_blob(
         &base,
         vault_id,
         note_id.clone(),
         uuid,
         TEST_ACTOR,
-        &ik,
-        &ikid,
+        &items_key,
+        &items_key_id,
     )
     .expect("open");
+    if dirty {
+        session
+            .apply_body_markdown("---\ntitle: T\n---\nbody edited\n", 5_000)
+            .expect("edit");
+    }
     let reg = LiveSessionRegistry::new();
     assert!(reg.insert(session), "the session is open for the note");
-    let bumps = Arc::new(AtomicU64::new(0));
-    (tmp, host, state, reg, bumps, note_id)
+    LiveFlushFixture {
+        _tmp: tmp,
+        host,
+        state,
+        reg,
+        notes_dir,
+        items_key,
+        items_key_id,
+        note_id,
+    }
+}
+
+/// The two local command paths under test. Both flush a session with
+/// `local_edit = true`; only the command that reaches the flush differs.
+enum LocalCommand {
+    Patch,
+    Close,
+}
+
+/// Run one local command against the fixture and return its bump count.
+async fn local_command_bumps(label: &str, command: LocalCommand) -> u64 {
+    use crate::hooks::test_hooks::CountingHooks;
+    use crate::plugins::live::commands::{
+        live_session_close_from_host, live_session_patch_frontmatter_from_host,
+    };
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
+
+    let dirty = matches!(command, LocalCommand::Close);
+    let fixture = live_flush_fixture(label, dirty).await;
+    let bumps = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let hooks: crate::hooks::Hooks = Arc::new(CountingHooks::new(bumps.clone()));
+    match command {
+        LocalCommand::Patch => {
+            live_session_patch_frontmatter_from_host(
+                &fixture.host,
+                &fixture.state,
+                &fixture.reg,
+                &hooks,
+                &IO,
+                fixture.note_id,
+                "---\ntitle: T\n---\nbody edited\n".into(),
+                None,
+                None,
+            )
+            .await
+            .expect("patch");
+        }
+        LocalCommand::Close => {
+            assert!(
+                fixture
+                    .reg
+                    .with_note_mut(&fixture.note_id, |s| s.is_dirty())
+                    .expect("open"),
+                "the close must have a local edit to flush"
+            );
+            live_session_close_from_host(
+                &fixture.host,
+                &fixture.state,
+                &fixture.reg,
+                &hooks,
+                &IO,
+                fixture.note_id,
+            )
+            .await
+            .expect("close");
+        }
+    }
+    bumps.load(Ordering::Relaxed)
 }
 
 /// The editor's save command is a LOCAL edit, so it must open exactly one push
@@ -472,71 +473,28 @@ async fn command_bump_fixture(
 /// literal would keep that one green while the editor stopped pushing.
 #[test]
 fn a_local_patch_command_bumps_the_sync_counter_exactly_once() {
-    use crate::hooks::test_hooks::CountingHooks;
-    use std::sync::atomic::Ordering;
-    use std::sync::Arc;
-
-    block_on(async {
-        let (_tmp, host, state, reg, bumps, note_id) =
-            command_bump_fixture("live-command-patch-bump").await;
-        let hooks: crate::hooks::Hooks = Arc::new(CountingHooks::new(bumps.clone()));
-
-        crate::plugins::live::commands::live_session_patch_frontmatter_from_host(
-            &host,
-            &state,
-            &reg,
-            &hooks,
-            &IO,
-            note_id,
-            "---\ntitle: T\n---\nbody edited\n".into(),
-            None,
-            None,
-        )
-        .await
-        .expect("patch");
-
-        assert_eq!(
-            bumps.load(Ordering::Relaxed),
-            1,
-            "one local save command must open exactly one push window"
-        );
-    });
+    let bumps = block_on(local_command_bumps(
+        "live-command-patch-bump",
+        LocalCommand::Patch,
+    ));
+    assert_eq!(
+        bumps, 1,
+        "one local save command must open exactly one push window"
+    );
 }
 
 /// Closing a session whose local edit is still dirty flushes through the same
 /// command path, so it owes the same single push window.
 #[test]
 fn a_local_close_command_bumps_the_sync_counter_exactly_once() {
-    use crate::hooks::test_hooks::CountingHooks;
-    use std::sync::atomic::Ordering;
-    use std::sync::Arc;
-
-    block_on(async {
-        let (_tmp, host, state, reg, bumps, note_id) =
-            command_bump_fixture("live-command-close-bump").await;
-        reg.with_note_mut(&note_id, |s| {
-            s.apply_body_markdown("---\ntitle: T\n---\nbody edited\n", 5_000)
-        })
-        .expect("open")
-        .expect("edit");
-        assert!(
-            reg.with_note_mut(&note_id, |s| s.is_dirty()).expect("open"),
-            "the close must have a local edit to flush"
-        );
-        let hooks: crate::hooks::Hooks = Arc::new(CountingHooks::new(bumps.clone()));
-
-        crate::plugins::live::commands::live_session_close_from_host(
-            &host, &state, &reg, &hooks, &IO, note_id,
-        )
-        .await
-        .expect("close");
-
-        assert_eq!(
-            bumps.load(Ordering::Relaxed),
-            1,
-            "one local close command must open exactly one push window"
-        );
-    });
+    let bumps = block_on(local_command_bumps(
+        "live-command-close-bump",
+        LocalCommand::Close,
+    ));
+    assert_eq!(
+        bumps, 1,
+        "one local close command must open exactly one push window"
+    );
 }
 
 /// The indexed body is the body that REACHED DISK, not whatever the session holds
