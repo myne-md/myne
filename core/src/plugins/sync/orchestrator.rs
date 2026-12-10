@@ -4434,7 +4434,10 @@ pub async fn local_manifest(
     notes_dir: &Path,
 ) -> HashMap<[u8; 16], [u8; 24]> {
     let mut out = HashMap::new();
-    for (id_str, nonce) in crate::note_nonce::scan_on_disk_manifest_io(io, notes_dir).await {
+    let manifest = crate::note_nonce::scan_on_disk_manifest_io(io, notes_dir)
+        .await
+        .unwrap_or_default();
+    for (id_str, nonce) in manifest {
         if let Ok(u) = uuid::Uuid::parse_str(&id_str) {
             out.insert(*u.as_bytes(), nonce);
         }

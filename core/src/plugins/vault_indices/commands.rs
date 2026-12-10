@@ -909,7 +909,11 @@ pub async fn vault_indices_persist_from_host(
         .map_err(|_| VaultIndicesError::PersistIo)?;
 
     let vault_indices_key = shared.derive(meta_version, SubkeyRole::VaultIndicesKey);
-    let on_disk = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir).await;
+    // A failed scan is not "no notes": writing an empty manifest would drop
+    // every record it names from the snapshot on the next unlock.
+    let on_disk = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir)
+        .await
+        .ok_or(VaultIndicesError::PersistIo)?;
     let records = indices.snapshot();
     // The manifest names what is ON DISK, the records name what the index was
     // TOLD about, and those sets differ by exactly the notes nothing re-indexed
@@ -997,6 +1001,8 @@ pub async fn vault_indices_hydrate_from_host(
     let vault_indices_key = shared.derive(meta_version, SubkeyRole::VaultIndicesKey);
 
     // Decryption-free staleness scan of the current notes dir, through the seam.
+    // `None` is a failed scan, not an empty vault: keep the live index and make
+    // no removal or stale claim until the directory can be read.
     let on_disk = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir).await;
 
     // Fast path: decode the persisted snapshot. Absent / AEAD-fail / malformed
@@ -1013,7 +1019,7 @@ pub async fn vault_indices_hydrate_from_host(
     .ok();
 
     let live_ids = indices.note_ids();
-    let plan = plan_hydrate(loaded, &on_disk, &live_ids);
+    let plan = plan_hydrate(loaded, on_disk.as_ref(), &live_ids);
 
     // Drop records whose note is gone: the loaded path's deleted set, and the
     // unusable path's live records the on-disk manifest no longer names. An
@@ -1028,7 +1034,7 @@ pub async fn vault_indices_hydrate_from_host(
     tracing::info!(
         event = "vault_indices_hydrated",
         stale = plan.stale.len(),
-        total = on_disk.len(),
+        total = on_disk.as_ref().map_or(0, |m| m.len()),
     );
     Ok(plan.stale)
 }
