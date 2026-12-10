@@ -1,8 +1,9 @@
 name: stories-image
 
 # One private catalogue image, built from the internal variant. The public
-# design.myne.md deploy keeps using the public variant through its own manual
-# runbook; this workflow exists for the team's private Storybook/stories preview.
+# design.myne.md image is built by `design-image.yml` (`:design`); this workflow
+# exists for the team's private Storybook/stories preview and must never be
+# served from a public origin.
 #
 # GHCR visibility is inherited from the repository on first publish. `myne` is
 # public, so the package must already exist as PRIVATE before this workflow can
