@@ -125,7 +125,7 @@ import { dayLabel, monthLabel, shortDayLabel } from "../calendar/format";
 import { useLiveVaultTasks, type VaultTask } from "../taskIndex";
 import { skipOccurrence } from "../calendar/skipWrite";
 import { overrideOccurrence } from "../calendar/overrideWrite";
-import { axisDeviceClocks, cityOf, deviceZone } from "../../lib/timeZones";
+import { axisDeviceClocks, cityOf, deviceZone, nowMinutesIn } from "../../lib/timeZones";
 import { rowZone, spanOf, toDisplaySpan, toRecordSpan } from "../calendar/displayZone";
 
 /** A row the pane draws: an event's occurrence, or a due-bearing task. */
@@ -844,7 +844,7 @@ export function CalendarPane({
   /**
    * Land the axis where the day usually starts: the first thing on it, else the
    * current hour, else a working morning. Never midnight, and the slot's own
-   * `offsetTop` is the target so the row height stays in the stylesheet.
+   * position is the target so the row height stays in the stylesheet.
    */
   useEffect(() => {
     const el = hoursRef.current;
@@ -856,7 +856,13 @@ export function CalendarPane({
     const showsToday = today >= window.start && today <= window.end;
     const hour = first ?? (showsToday ? Number(now.slice(11, 13)) : FIRST_VISIBLE_HOUR);
     const slot = el.querySelector<HTMLElement>(`[data-hour="${hour}"]`);
-    if (slot !== null) el.scrollTop = slot.offsetTop;
+    if (slot !== null) {
+      // The whole axis scrolls now, so the slot has to clear the pinned headers.
+      const heads = el.querySelector<HTMLElement>(".myne-calendar__heads");
+      const pinned = heads?.getBoundingClientRect().height ?? 0;
+      el.scrollTop =
+        slot.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - pinned;
+    }
     // Only when the surface changes: re-running on every render would fight the
     // reader's own scrolling while the pane ticks its clock.
   }, [view, anchor, window.start]);
@@ -929,29 +935,40 @@ export function CalendarPane({
       gridTemplateColumns: `var(--calendar-gutter) repeat(${cells.length}, minmax(0, 1fr))`,
     };
     const band = cells.some((cell) => cell.rows.some((row) => rowHour(row) === null));
-    const nowMinute = minuteOfDay(now.slice(0, 16).replace("T", " "));
+    // The axis is drawn in ONE zone, so the line is placed from that zone's clock
+    // rather than the device's, which sat an offset away from its own hour.
+    const axisZone = zone !== null && zone !== "" ? zone : deviceZone();
+    const nowMinute =
+      nowMinutesIn(axisZone) ?? minuteOfDay(now.slice(0, 16).replace("T", " "));
     const secondaryClocks = axisDeviceClocks(cells[0]?.date ?? anchor, zone ?? "", deviceZone());
     return (
-      <div className="myne-calendar__timegrid">
-        <div className="myne-calendar__days" style={gridStyle}>
-          <span aria-hidden="true" />
-          {cells.map((cell) => (
-            <div key={cell.date} className="myne-calendar__dayhead">
-              {dayHeader(cell.date)}
-            </div>
-          ))}
-        </div>
-        {band && (
-          <div className="myne-calendar__allday" style={gridStyle}>
-            <span className="myne-calendar__hourlabel">{t("calendar.allDay")}</span>
+      <div className="myne-calendar__timegrid" ref={hoursRef} data-testid="calendar.timegrid">
+        {/* The headers pin to the top of THIS box, which also scrolls the hours.
+            Three sibling grids of `1fr` columns only line up while their boxes are
+            one width, and the hours row's own scrollbar made its box narrower: every
+            column sat left of its header, and scrolling that row sideways slid the
+            grid out from under headers that could not follow. */}
+        <div className="myne-calendar__heads">
+          <div className="myne-calendar__days" style={gridStyle}>
+            <span aria-hidden="true" />
             {cells.map((cell) => (
-              <div key={cell.date} className="myne-calendar__alldaycell">
-                {cell.rows.filter((row) => rowHour(row) === null).map((row) => chip(row, false))}
+              <div key={cell.date} className="myne-calendar__dayhead">
+                {dayHeader(cell.date)}
               </div>
             ))}
           </div>
-        )}
-        <div className="myne-calendar__hours" style={gridStyle} ref={hoursRef} data-testid="calendar.hours">
+          {band && (
+            <div className="myne-calendar__allday" style={gridStyle}>
+              <span className="myne-calendar__hourlabel">{t("calendar.allDay")}</span>
+              {cells.map((cell) => (
+                <div key={cell.date} className="myne-calendar__alldaycell">
+                  {cell.rows.filter((row) => rowHour(row) === null).map((row) => chip(row, false))}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="myne-calendar__hours" style={gridStyle} data-testid="calendar.hours">
           {/* Two clocks per hour, as a two-zone week view is read everywhere else:
               the reader's zone names the axis and the DEVICE's time sits under it,
               so a travelling reader converts by glance instead of by arithmetic.
@@ -1021,7 +1038,7 @@ export function CalendarPane({
                     <span className="myne-calendar__nowdot" />
                     <span className="myne-calendar__nowrule" />
                     <span className="myne-calendar__nowtime">
-                      {formatWallClockTime(now.slice(11, 16), display)}
+                      {formatWallClockTime(clockOf(nowMinute), display)}
                     </span>
                   </div>
                 )}

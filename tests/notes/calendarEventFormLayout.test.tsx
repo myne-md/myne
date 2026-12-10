@@ -138,6 +138,57 @@ describe("reaching the note behind the event", () => {
   });
 });
 
+describe("the sheet's columns", () => {
+  // The sheet is a two-column grid whose first column is sized to its content, so
+  // anything that lands in that column and is longer than a field name makes the
+  // column as wide as itself and squeezes every control into what is left. That
+  // is what shipped when the dual-clock line was a SIBLING of the timezone row
+  // instead of a line inside it: the whole form collapsed to a sliver of clipped
+  // controls on the owner's screen ("the event creation modal on desktop is
+  // broken"). So the shape is asserted, not just the presence of the line.
+  const context: EventContext = {
+    defaultCalendar: "",
+    calendarZone: () => null,
+    deviceZone: "Europe/Istanbul",
+    displayZone: "Europe/Berlin",
+  };
+
+  it("is one name and one control column per row, all the way down", async () => {
+    const { host, cleanup } = await render(
+      <CalendarEventForm initial={TIMED} eventContext={context} onClose={() => undefined} />,
+    );
+    const sheet = host.querySelector(".myne-event-form");
+    expect(sheet).not.toBeNull();
+    // The footer is the last child and spans both columns by rule, so it is not
+    // part of the alternation.
+    const rows = [...(sheet?.children ?? [])].filter(
+      (child) => !child.classList.contains("myne-event-form__footer"),
+    );
+    rows.forEach((child, index) => {
+      const expected = index % 2 === 0 ? "myne-event-form__label" : "myne-event-form__controls";
+      expect(
+        child.classList.contains(expected),
+        `child ${index} of the sheet is not a ${expected}`,
+      ).toBe(true);
+    });
+    expect(rows.length % 2).toBe(0);
+    cleanup();
+  });
+
+  it("keeps the dual-clock line inside the timezone row", async () => {
+    const { host, cleanup } = await render(
+      <CalendarEventForm initial={TIMED} eventContext={context} onClose={() => undefined} />,
+    );
+    const preview = at(host, "calendar.form.timezonePreview");
+    const select = at(host, "calendar.form.timezone");
+    expect(preview).not.toBeNull();
+    expect(select).not.toBeNull();
+    // The same column as the picker it explains, rather than a row of its own.
+    expect(preview?.parentElement).toBe(select?.closest(".myne-event-form__controls"));
+    cleanup();
+  });
+});
+
 describe("the all-day choice", () => {
   it("gives the end a time of its own when the clock comes back", async () => {
     // A day-long span, as a note carries one: no times at either end.

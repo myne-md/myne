@@ -179,6 +179,21 @@ export function wallClockInZone(zone: string, epochMs: number): string | null {
 }
 
 /**
+ * The minute of the day `zone`'s own clock reads at `at`, or `null` when the
+ * runtime cannot resolve the zone. The hour axis is drawn in one zone, so the
+ * "now" line is placed from that zone and not from the device's clock.
+ */
+export function nowMinutesIn(zone: string, at: number = Date.now()): number | null {
+  const hhmm = wallClockInZone(zone, at);
+  const match = hhmm === null ? null : /^(\d{1,2}):(\d{2})/.exec(hhmm);
+  if (match === null) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null;
+  return hour * 60 + minute;
+}
+
+/**
  * `UTC+03:00 · Istanbul` — the offset first, because "how many hours away" is
  * what a reader is looking for; the identifier stays searchable behind it.
  */
