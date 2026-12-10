@@ -126,9 +126,22 @@ import { useLiveVaultTasks, type VaultTask } from "../taskIndex";
 import { skipOccurrence } from "../calendar/skipWrite";
 import { overrideOccurrence } from "../calendar/overrideWrite";
 import { axisDeviceClocks, cityOf, deviceZone, nowMinutesIn } from "../../lib/timeZones";
+import { rowZone, spanOf, toDisplaySpan, toRecordSpan } from "../calendar/displayZone";
 
 /** A row the pane draws: an event's occurrence, or a due-bearing task. */
-type DisplayRow = CalendarRow & { readonly task?: VaultTask };
+type DisplayRow = CalendarRow & {
+  readonly task?: VaultTask;
+  /**
+   * The span the NOTE carries, in the event's own zone: the anchor every write is
+   * checked against, and what the form and the card print as the record.
+   *
+   * Absent on a task row, whose date is a `due:` field on a line and is never
+   * converted anywhere.
+   */
+  readonly stored?: EventSpan;
+  /** The zone `stored` is read in; `null` on an all-day row. */
+  readonly storedZone?: string | null;
+};
 
 /** How many days the agenda covers. A month of "what is coming" is what a person
  *  opens a calendar to answer. */
@@ -153,6 +166,17 @@ const FIRST_VISIBLE_HOUR = 8;
 
 function hourValue(hour: number): string {
   return `${String(hour).padStart(2, "0")}:00`;
+}
+
+/**
+ * The NOTE's own span on a row this pane draws.
+ *
+ * Every write is value-anchored to the bytes the note carries (#208): the row on
+ * screen is a projection, so the anchor, the form's seed and the card's record line
+ * all come from here rather than from the projected clock.
+ */
+function storedSpan(row: DisplayRow): EventSpan {
+  return row.stored ?? spanOf(row);
 }
 
 export function CalendarPane({
@@ -185,12 +209,12 @@ export function CalendarPane({
   const [error, setError] = useState<"locked" | "failed" | null>(null);
   // The gesture in flight: which row, and whether the user is moving or resizing it.
   const [drag, setDrag] = useState<{
-    row: CalendarRow;
+    row: DisplayRow;
     mode: "move" | "resize";
     rendered: EventSpan;
   } | null>(null);
   /** Set when a gesture landed on an occurrence, which has no note to move. */
-  const [occurrence, setOccurrence] = useState<{ refusal: OccurrenceRefusal; row: CalendarRow } | null>(
+  const [occurrence, setOccurrence] = useState<{ refusal: OccurrenceRefusal; row: DisplayRow } | null>(
     null,
   );
   /** The clock typed for a retimed occurrence, seeded from the row on open. */
@@ -207,7 +231,7 @@ export function CalendarPane({
     [ws],
   );
   /** A projected occurrence has no note: name the series instead. */
-  const refuseOccurrence = useCallback((row: CalendarRow) => {
+  const refuseOccurrence = useCallback((row: DisplayRow) => {
     // Built by the module that owns the vocabulary, so the shape cannot drift.
     const refusal = occurrenceRefusal(row);
     if (refusal === null) return;
@@ -215,7 +239,11 @@ export function CalendarPane({
     // gesture surfaces inside a dialog that never attempted that write.
     setFailure(null);
     setOccurrence({ refusal, row });
-    setRetime(row.allDay ? "" : row.start.slice(11, 16));
+    // The field is seeded from the NOTE's clock, because the override it writes is
+    // the series' own wall clock: a display-zone seed would retime the series to a
+    // time the reader saw in a zone the series does not use.
+    const stored = storedSpan(row);
+    setRetime(row.allDay ? "" : stored.start.slice(11, 16));
   }, []);
   const [failure, setFailure] = useState<EventWriteRefusal | null>(null);
   /**
@@ -302,11 +330,22 @@ export function CalendarPane({
   // Harvest once, over the rows as the host returned them: a calendar switched off
   // must not reach the month grid, the axis or the agenda, and it must not count as a
   // conflict either.
+  //
+  // **This is where a row becomes a thing the DISPLAY zone can draw** (#208). The
+  // host answers in the event's own zone, which is the record; the axis below counts
+  // the display zone's hours, so a 19:30 Istanbul event would otherwise sit two
+  // hours below where it happens. The conversion is one call per row rather than one
+  // per view, and the note's own span rides along as `stored` so no write has to
+  // convert back from a display clock it never held. An identity row - the common
+  // case, the event's zone is the display zone - is the same strings it always was.
   const allRows: DisplayRow[] = [
     ...(range?.rows ?? []).map((row) => {
-      const span = optimistic[row.noteId];
-      if (span === undefined) return row as DisplayRow;
-      return { ...row, start: span.start, end: span.end, allDay: span.allDay } as DisplayRow;
+      const storedZone = rowZone(row, legacyZone);
+      const stored = spanOf(row);
+      // The optimistic overlay is in DISPLAY coordinates already: a block lands
+      // where the user dropped it and the reload puts it back on the record.
+      const span = optimistic[row.noteId] ?? toDisplaySpan(stored, storedZone, windowZone, row);
+      return { ...row, ...span, stored, storedZone } as DisplayRow;
     }),
     ...taskRows,
   ];
@@ -360,7 +399,7 @@ export function CalendarPane({
    * and a move on an occurrence has no legal write.
    */
   const retimeRow = useCallback(
-    async (row: CalendarRow) => {
+    async (row: DisplayRow) => {
       setFailure(null);
       try {
         await overrideOccurrence({
@@ -380,9 +419,15 @@ export function CalendarPane({
   );
 
   /** ONE writer for every gesture that changes `start`/`end`, so a refused move
-   *  cannot be shown as landed by the gesture that did not check. */
+   *  cannot be shown as landed by the gesture that did not check.
+   *
+   * `next` arrives in DISPLAY coordinates, because that is the axis the gesture
+   * ran on; `rendered` is the note's own span, because that is what the write is
+   * anchored to. The conversion back to the event's zone happens here and nowhere
+   * else, and a clock the event's zone does not have (a spring-forward gap) writes
+   * nothing at all rather than the nearest clock that exists (#208). */
   const commitSpan = useCallback(
-    async (row: CalendarRow, rendered: EventSpan, next: EventSpan, changed: boolean) => {
+    async (row: DisplayRow, next: EventSpan, changed: boolean) => {
       const clear = () =>
         setOptimistic((current) => {
           const rest = { ...current };
@@ -393,10 +438,25 @@ export function CalendarPane({
         clear();
         return;
       }
+      const rendered = storedSpan(row);
+      const record = toRecordSpan(next, windowZone, row.storedZone ?? null);
+      if (!record.ok) {
+        clear();
+        setFailure(record.reason);
+        setReload((n) => n + 1);
+        return;
+      }
       setFailure(null);
       setOptimistic((current) => ({ ...current, [row.noteId]: next }));
       try {
-        await applyEventMove({ noteId: row.noteId, rendered, next, io });
+        await applyEventMove({
+          noteId: row.noteId,
+          rendered,
+          next: record.span,
+          io,
+          renderedZone: row.storedZone ?? null,
+          legacyZone,
+        });
         // Re-index before reloading, or the fresh read returns the OLD `start`.
         await reindexNote(row.noteId);
         clear();
@@ -408,7 +468,7 @@ export function CalendarPane({
         if (!(err instanceof EventWriteRefused)) throw err;
       }
     },
-    [io],
+    [io, legacyZone, windowZone],
   );
 
   const dropOn = useCallback(
@@ -433,7 +493,7 @@ export function CalendarPane({
 
       const next = gesture.mode === "move" ? planDrag(gesture.rendered, delta) : planResize(gesture.rendered, delta);
       if (next === null) return; // an end before the start is not a shape to write
-      await commitSpan(gesture.row, gesture.rendered, next, true);
+      await commitSpan(gesture.row, next, true);
     },
     [drag, commitSpan],
   );
@@ -480,10 +540,12 @@ export function CalendarPane({
       refuseOccurrence(row);
       return;
     }
-    const rendered: EventSpan = { start: row.start, end: row.end, allDay: row.allDay };
+    const rendered = spanOf(row);
     // The geometry is the shared gesture's (`calendar/gesture.ts`); what is here is
     // what only a pane knows: the optimistic overlay, the one writer, and that the
-    // click which follows a drag must not also open the form.
+    // click which follows a drag must not also open the form. The gesture works in
+    // DISPLAY coordinates, which is the axis it is drawn on (`rendered`); the write
+    // converts back to the note's zone and anchors on the note's own span.
     beginMoveGesture(event, {
       rendered,
       drawnStartMin,
@@ -493,7 +555,7 @@ export function CalendarPane({
         setOptimistic((current) => ({ ...current, [row.noteId]: next }));
       },
       onCommit: (next) => {
-        void commitSpan(row, rendered, next, next.start !== rendered.start || next.end !== rendered.end);
+        void commitSpan(row, next, next.start !== rendered.start || next.end !== rendered.end);
       },
     });
   };
@@ -513,14 +575,14 @@ export function CalendarPane({
       refuseOccurrence(row);
       return;
     }
-    const rendered: EventSpan = { start: row.start, end: row.end, allDay: row.allDay };
+    const rendered = spanOf(row);
     beginResizeGesture(event, {
       rendered,
       date,
       edge,
       onPreview: (next) => setOptimistic((current) => ({ ...current, [row.noteId]: next })),
       onCommit: (next) => {
-        void commitSpan(row, rendered, next, next.start !== rendered.start || next.end !== rendered.end);
+        void commitSpan(row, next, next.start !== rendered.start || next.end !== rendered.end);
       },
     });
   };
@@ -592,7 +654,7 @@ export function CalendarPane({
         setDrag({
           row,
           mode: "move",
-          rendered: { start: row.start, end: row.end, allDay: row.allDay },
+          rendered: spanOf(row),
         });
       }}
       // An event opens its form; a task opens the note it is a line in.
@@ -660,7 +722,7 @@ export function CalendarPane({
             setDrag({
               row,
               mode: "resize",
-              rendered: { start: row.start, end: row.end, allDay: row.allDay },
+              rendered: spanOf(row),
             });
           }}
           onClick={(event) => event.stopPropagation()}
@@ -1298,6 +1360,7 @@ export function CalendarPane({
         <CalendarOccurrenceDialog
           occurrence={occurrence}
           retime={retime}
+          displayZone={windowZone}
           refusal={writeRefusal}
           onRetimeChange={setRetime}
           onClose={() => {
@@ -1311,8 +1374,10 @@ export function CalendarPane({
           }}
           onAddOneOff={() => {
             // A NEW note, not an exception on the series: the series is left
-            // byte-identical, which is the whole point of the alternative.
-            const seed = oneOffSeed(occurrence.row);
+            // byte-identical, which is the whole point of the alternative. The seed
+            // is the NOTE's own clock and zone, not the display projection: a one-off
+            // that inherited the display clock would be a different instant.
+            const seed = oneOffSeed({ ...occurrence.row, ...storedSpan(occurrence.row) });
             if (seed === null) return;
             void createEvent(seed, eventContext).then(() => {
               setOccurrence(null);
@@ -1327,6 +1392,7 @@ export function CalendarPane({
       {viewing !== null && (
         <CalendarEventCard
           row={viewing}
+          displayZone={windowZone}
           onClose={() => setViewing(null)}
           onEdit={() => {
             // One write path: the card hands over to the same form a create uses.
@@ -1351,7 +1417,7 @@ export function CalendarPane({
       {editing !== null && (
         <CalendarEventForm
           mode="edit"
-          initial={formFromRow(editing)}
+          initial={formFromRow({ ...editing, ...storedSpan(editing) })}
           calendars={calendars}
           eventContext={eventContext}
           onOpenNote={() => {
@@ -1367,7 +1433,9 @@ export function CalendarPane({
             try {
               await applyEventEdit({
                 noteId: editing.noteId,
-                rendered: { start: editing.start, end: editing.end, allDay: editing.allDay },
+                // The anchor is what the NOTE says, so the guard can only pass when
+                // nobody else moved the event: a projected clock is not a byte.
+                rendered: storedSpan(editing),
                 next: editFromPlan(plan.input),
                 io,
                 eventContext,
@@ -1427,6 +1495,7 @@ export function CalendarPane({
 function CalendarOccurrenceDialog({
   occurrence,
   retime,
+  displayZone,
   refusal,
   onRetimeChange,
   onClose,
@@ -1435,9 +1504,11 @@ function CalendarOccurrenceDialog({
   onRetime,
   onSkip,
 }: {
-  occurrence: { refusal: OccurrenceRefusal; row: CalendarRow };
+  occurrence: { refusal: OccurrenceRefusal; row: DisplayRow };
   /** The clock the reader typed, `""` until they type one. */
   retime: string;
+  /** The zone the calendar's axis counts, so a differing event zone can be named. */
+  displayZone: string;
   refusal: ReactNode;
   onRetimeChange: (next: string) => void;
   onClose: () => void;
@@ -1447,6 +1518,13 @@ function CalendarOccurrenceDialog({
   onSkip: () => void;
 }) {
   const { t } = useTranslation();
+  // The override this dialog writes is the SERIES' own wall clock, never a display
+  // clock: the host applies it in the series' zone (#208). So the field is seeded
+  // from the note and labelled with that zone whenever it is not the one on the
+  // axis, which is what makes the typed 20:00 unambiguous.
+  const stored = storedSpan(occurrence.row);
+  const eventZone = occurrence.row.storedZone ?? null;
+  const namedZone = eventZone !== null && eventZone !== displayZone ? eventZone : null;
   return (
     <ModalShell
       open
@@ -1482,15 +1560,27 @@ function CalendarOccurrenceDialog({
           <span style={{ fontSize: "var(--text-sm)", color: "var(--fg-2)" }}>
             {t("calendar.occurrence.retimeHint")}
           </span>
-          <TimeField
-            label={t("calendar.occurrence.retime")}
-            value={retime === "" ? null : retime}
-            onChange={(next) => onRetimeChange(next ?? "")}
-            testId="calendar.occurrence.retime-field"
-          />
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", flexWrap: "wrap" }}>
+            <TimeField
+              label={namedZone === null ? t("calendar.occurrence.retime") : `${t("calendar.occurrence.retime")} · ${namedZone}`}
+              value={retime === "" ? null : retime}
+              onChange={(next) => onRetimeChange(next ?? "")}
+              testId="calendar.occurrence.retime-field"
+            />
+            {namedZone !== null && (
+              // An IANA identifier beside a clock, which is data rather than copy:
+              // there is no sentence here to translate.
+              <span
+                data-testid="calendar.occurrence.retime-zone"
+                style={{ fontSize: "var(--text-xs)", color: "var(--fg-3)" }}
+              >
+                {namedZone}
+              </span>
+            )}
+          </div>
           <Button
             variant="ghost"
-            disabled={retime === "" || retime === occurrence.row.start.slice(11, 16)}
+            disabled={retime === "" || retime === stored.start.slice(11, 16)}
             onClick={onRetime}
             data-testid="calendar.occurrence.retime"
           >
@@ -1518,25 +1608,47 @@ function CalendarOccurrenceDialog({
  */
 function CalendarEventCard({
   row,
+  displayZone,
   onClose,
   onEdit,
 }: {
   row: DisplayRow;
+  /** The zone the calendar is drawing: the second clock's zone, when there is one. */
+  displayZone: string;
   onClose: () => void;
   onEdit: () => void;
 }) {
   const { t } = useTranslation();
   const display = useDateTimeDisplay();
-  const day = row.start.slice(0, 10);
-  const startClock = formatWallClockTime(row.start.slice(11), display);
+  // **The record first** (#208). What the note says is the event's own clock in its
+  // own zone, and the card is where a person checks it: printing the stored clock
+  // bare left "19:30" meaning nothing in particular. A clock plus an IANA
+  // identifier is data, not copy, so no locale holds it.
+  const stored = storedSpan(row);
+  const zone = row.storedZone ?? null;
+  const day = stored.start.slice(0, 10);
+  const startClock = formatWallClockTime(stored.start.slice(11), display);
   // A timed point with no end is a point, not an all-day event: the card prints
   // the start alone, as the chip does. `end` is nullable on a CalendarRow, and
   // the old fallback labelled 09:00 as "All day" (PR #59 review).
   const when = row.allDay
     ? day
-    : row.end == null
-      ? `${day} · ${startClock}`
-      : `${day} · ${startClock} – ${formatWallClockTime(row.end.slice(11), display)}`;
+    : (() => {
+        const clock =
+          stored.end === null
+            ? `${day} · ${startClock}`
+            : `${day} · ${startClock} – ${formatWallClockTime(stored.end.slice(11), display)}`;
+        return zone === null ? clock : `${clock} · ${zone}`;
+      })();
+  // The same instant where the reader is looking, on its own line and only when the
+  // two zones DISAGREE: a card that repeated one clock twice would state one fact
+  // twice, and the same clock in two zone ids is not a second fact.
+  const elsewhere =
+    row.allDay || zone === null || zone === displayZone || row.start === stored.start
+      ? null
+      : `${row.start.slice(0, 10)} · ${formatWallClockTime(row.start.slice(11), display)}${
+          row.end == null ? "" : ` – ${formatWallClockTime(row.end.slice(11), display)}`
+        } · ${displayZone}`;
   return (
     <ModalShell
       open
@@ -1553,6 +1665,11 @@ function CalendarEventCard({
         <div style={{ fontSize: "var(--text-sm)", color: "var(--fg-2)" }} data-testid="calendar.view.when">
           {when}
         </div>
+        {elsewhere !== null && (
+          <div style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)" }} data-testid="calendar.view.displayWhen">
+            {elsewhere}
+          </div>
+        )}
         {row.calendar !== null && row.calendar !== undefined && row.calendar !== "" && (
           <div style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)" }} data-testid="calendar.view.calendar">
             {row.calendar}

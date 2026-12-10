@@ -13,7 +13,7 @@
 // with `height: 1440` the arithmetic in the pane is the identity, so a pointer at
 // y=540 IS 09:00 and the assertion is about the mapping rather than about a rect.
 
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -26,6 +26,7 @@ const standup = {
   calendar: "Work",
   start: "2026-11-05 09:00",
   end: "2026-11-05 09:30",
+  timezone: "Europe/Berlin",
   allDay: false,
   occurrenceOf: null,
   occurrenceDate: null,
@@ -157,6 +158,15 @@ beforeEach(() => {
   rangeCalls.current = [];
   written.length = 0;
   rangeRows = [];
+  // The fixtures are zoned rows in Europe/Berlin, so their clocks are read in
+  // that zone; the display zone is pinned to the same one so a gesture moves a
+  // block with NO conversion (`calendarDisplayZone.test.ts` covers the conversion,
+  // and `calendarDisplayDrag.test.tsx` the round trip through a differing zone).
+  setDateTimeDisplay({ ...DEFAULT_DISPLAY, timeZone: "Europe/Berlin" });
+});
+
+afterEach(() => {
+  __resetDateTimeDisplayForTest();
 });
 
 describe("dragging empty hour space", () => {

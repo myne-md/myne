@@ -31,6 +31,7 @@ import { locateFrontmatter } from "@myne/dialect/lezer/frontmatter";
 import { patchFrontmatterField } from "@myne/dialect/surgery";
 import { isBaseMismatchError } from "../../types/note-update-error";
 import { sha256Hex } from "../baseHash";
+import { rowZone } from "./displayZone";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -189,6 +190,12 @@ export function planEdgeResize(
   return next;
 }
 
+/** "No zone" has one spelling: a missing value and the empty string are the same. */
+function normalizedZone(zone: string | null | undefined): string | null {
+  const value = zone?.trim() ?? "";
+  return value === "" ? null : value;
+}
+
 /** A comparable stamp for an instant, so two spans can be ordered. */
 function civilMs(instant: { date: { year: number; month: number; day: number }; time: string | null }): number {
   const base = Date.UTC(instant.date.year, instant.date.month - 1, instant.date.day);
@@ -209,12 +216,20 @@ export async function applyEventMove(args: {
   readonly rendered: EventSpan;
   readonly next: EventSpan;
   readonly io: EventWriteIo;
+  /**
+   * The zone `rendered` was read in; the note's current zone must still match it.
+   * A timezone-only change would otherwise pass the `start` anchor.
+   */
+  readonly renderedZone?: string | null;
+  /** The query's legacy zone, so a note that still has no `timezone:` resolves the
+   *  same way it did when the row was drawn. */
+  readonly legacyZone?: string;
 }): Promise<void> {
-  const { noteId, rendered, next, io } = args;
+  const { noteId, rendered, next, io, renderedZone, legacyZone } = args;
 
   // Flush BEFORE reading: a pane holding unsaved keystrokes has a newer body than
   // disk, and writing over the stale copy would be undone by the flush.
-  const source = await openEventWrite({ noteId, rendered, io });
+  const source = await openEventWrite({ noteId, rendered, io, renderedZone, legacyZone });
 
   if (next.start === rendered.start && next.end === rendered.end) return;
 
@@ -248,11 +263,23 @@ export async function openEventWriteWithEvent(args: {
   readonly noteId: string;
   readonly rendered: EventSpan;
   readonly io: EventWriteIo;
+  /** The zone the drag was computed in; see {@link applyEventMove}. */
+  readonly renderedZone?: string | null;
+  /** The query's legacy zone for a note that has no zone of its own. */
+  readonly legacyZone?: string;
 }): Promise<{ source: string; event: EventReadOk["event"] }> {
-  const { noteId, rendered, io } = args;
+  const { noteId, rendered, io, renderedZone, legacyZone } = args;
   const { source, event } = await openEventSource({ noteId, io });
   if (formatEventInstant(event.start) !== rendered.start) {
     throw new EventWriteRefused("value-changed", noteId);
+  }
+  // A timezone-only edit leaves `start` unchanged, so only the carried zone can
+  // see it. Both sides spell "no zone" the same way before comparing.
+  if (renderedZone !== undefined) {
+    const currentZone = normalizedZone(rowZone(event, legacyZone ?? ""));
+    if (currentZone !== normalizedZone(renderedZone)) {
+      throw new EventWriteRefused("value-changed", noteId);
+    }
   }
   return { source, event };
 }
@@ -261,6 +288,8 @@ async function openEventWrite(args: {
   readonly noteId: string;
   readonly rendered: EventSpan;
   readonly io: EventWriteIo;
+  readonly renderedZone?: string | null;
+  readonly legacyZone?: string;
 }): Promise<string> {
   return (await openEventWriteWithEvent(args)).source;
 }
