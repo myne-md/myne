@@ -2648,6 +2648,110 @@ mod tests {
         });
     }
 
+    /// The post-pull live merge writes the SERVER's content back, so its flush must
+    /// not open the push window (myne-md/myne#212). This drives `finish_cycle` with a
+    /// deferred live pull, which is the production cycle path that owns the
+    /// `local_edit = false` literal; hand-calling the flush would stay green if that
+    /// literal flipped.
+    #[test]
+    fn a_deferred_live_pull_merge_does_not_bump_the_push_counter() {
+        use crate::hooks::test_hooks::CountingHooks;
+        use crate::plugins::live::session::LiveSession;
+        use crate::plugins::live::state::LiveSessionRegistry;
+        use crate::plugins::sync::orchestrator::SyncSummary;
+        use crate::plugins::vault_unlock::state::{fixture_unlocked_with_keys, test_vault_id};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::Arc;
+        use zeroize::Zeroizing;
+
+        block_on(async {
+            let tmp = ScopedTempDir::new("cycle-deferred-live-bump").unwrap();
+            let host = crate::host::test_host::TestHost::new(tmp.path());
+            let vault_root = tmp.path().join("data").join("vault");
+            let notes_dir = vault_root.join("notes");
+            IO.create_dir_all(&notes_dir).await.expect("mkdir notes");
+
+            let (ik, ikid) = ([0x11u8; 32], [0x22u8; 16]);
+            let uuid = *crate::plugins::notes::note_id::NoteId::new_v7()
+                .as_uuid()
+                .as_bytes();
+            let note_id = uuid::Uuid::from_bytes(uuid).to_string();
+            const BASE: &str = "---\ntitle: T\n---\nbase\n";
+            const PEER: &str = "---\ntitle: T\n---\nbase\npeer\n";
+            let base = crate::plugins::notes::crdt::encode_note_blob(
+                BASE,
+                &ik,
+                &ikid,
+                &uuid,
+                &[0xAAu8; 16],
+                &host,
+            )
+            .expect("seal");
+            let peer = crate::plugins::notes::crdt::encode_note_edit(
+                &base, PEER, None, &ik, &ikid, &uuid, &host,
+            )
+            .expect("peer edit");
+
+            let state = VaultRuntimeState::default();
+            state
+                .set_unlocked(
+                    test_vault_id(),
+                    fixture_unlocked_with_keys(0x33, 0x11, 0x22),
+                )
+                .await;
+            let session = LiveSession::open_from_blob(
+                &base,
+                test_vault_id().to_string(),
+                note_id.clone(),
+                uuid,
+                [0x5Au8; 16],
+                &ik,
+                &ikid,
+            )
+            .expect("open");
+            let reg = LiveSessionRegistry::new();
+            assert!(reg.insert(session), "the session is open for the note");
+
+            let bumps = Arc::new(AtomicU64::new(0));
+            let hooks: crate::hooks::Hooks = Arc::new(CountingHooks::new(bumps.clone()));
+            let summary = SyncSummary {
+                deferred_live_pulls: vec![(uuid, peer.blob.clone(), None)],
+                ..Default::default()
+            };
+            let tail = CycleTail {
+                dir_for_bindings: vault_root.clone(),
+                dir_for_prefs: vault_root.clone(),
+                notes_dir_for_reindex: notes_dir.clone(),
+                vault_root_for_stamp: vault_root.clone(),
+                live_merge_keys: (Zeroizing::new(ik), ikid),
+                cycle_vault_id: Some(test_vault_id()),
+                is_owner: false,
+                upload_blocked: None,
+            };
+
+            let outcome =
+                finish_cycle(&host, &IO, &state, &hooks, &reg, tail, Ok(Ok(summary))).await;
+            assert!(matches!(outcome, CycleOutcome::Ran(_)));
+            assert_eq!(
+                bumps.load(Ordering::Relaxed),
+                0,
+                "the post-pull merge must not open the push window"
+            );
+            // A zero-bump assertion alone would pass if the cycle never reached
+            // the flush, so prove the merge actually wrote the peer's revision.
+            let on_disk = IO
+                .read(&notes_dir.join(format!("{note_id}.myn")))
+                .await
+                .expect("read");
+            assert_eq!(
+                crate::plugins::notes::crdt::decode_note_blob(&on_disk, &uuid, &ik, &ikid)
+                    .expect("decode"),
+                PEER,
+                "the deferred pull must flush through the cycle"
+            );
+        });
+    }
+
     /// `myne-md/myne#1000`'s three answers, asserted where they are decided.
     ///
     /// The defect was one boolean: a device that could not SIGN was refused a cycle, and the
