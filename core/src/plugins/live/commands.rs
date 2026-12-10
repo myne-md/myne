@@ -506,6 +506,7 @@ async fn flush_session(
         &notes_dir,
         registry,
         LiveIndexCtx { state, hooks },
+        true,
         &items_key,
         &items_key_id,
         note_id_str,
@@ -526,10 +527,8 @@ pub fn live_session_take_remote_splices_from_host(
 }
 
 /// The live-index context a flush needs after its durable write: the runtime
-/// state (which the attachment hook resolves the vault from) and the hooks seam.
-/// Bundled rather than passed as two more positional arguments so
-/// [`flush_live_session_to_dir`] stays inside clippy's argument budget without an
-/// `allow`; both callers already hold the two values.
+/// state (which the attachment hook resolves the vault from) and the hooks seam,
+/// bundled so each caller passes one value instead of two.
 pub(crate) struct LiveIndexCtx<'a> {
     pub state: &'a VaultRuntimeState,
     pub hooks: &'a Hooks,
@@ -570,11 +569,13 @@ pub fn live_session_read_from_host(
 /// disk (`SYNC-33`), so the index side effects live here rather than at either
 /// caller: a fix on the editor-save path alone left a remote merge followed by a
 /// close with a stale index, which the lock-time persist then sealed.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn flush_live_session_to_dir(
     io: &dyn VaultIo,
     notes_dir: &std::path::Path,
     registry: &LiveSessionRegistry,
     index: LiveIndexCtx<'_>,
+    local_edit: bool,
     items_key: &[u8; 32],
     items_key_id: &[u8; 16],
     note_id_str: &str,
@@ -604,6 +605,11 @@ pub(crate) async fn flush_live_session_to_dir(
         io.write(&path, &blob, WriteOpts::default())
             .await
             .map_err(|io_error_kind| LiveSessionCommandError::Io { io_error_kind })?;
+    }
+    // Only a local save opens the coalesced push window; the pull-merge flush must
+    // not, since `nc05_convergence` adopts its nonce without pushing (myne#212).
+    if local_edit {
+        index.hooks.bump_local_change();
     }
     // Mark the heads durable, then index OUTSIDE the lock: the attachment hook
     // awaits IO, and the registry mutex must never be held across an await.
