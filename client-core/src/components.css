@@ -1762,14 +1762,25 @@
 }
 
 /* ── The hour axis (day and week) ──────────────────────────────────────────
-   Three stacked rows: the day headers, the all-day band when the day has one,
-   and the scrolling hours. Every hour row is the same height, so two days'
-   14:00 sit level and a click lands on the hour it looks like it does. */
+   One scrolling box with the day headers and the all-day band pinned to its
+   top, then the hours. The headers used to be two SIBLING grids beside a third
+   one that owned the vertical scrollbar, and a scroll box's own scrollbar makes
+   it narrower: `1fr` resolved to three different widths, so every column line
+   sat a pixel left of the header above it and scrolling the hours sideways - it
+   had picked up a horizontal scrollbar of its own - slid the day grid out from
+   under headers that could not follow (owner, 2026-12-06: "sağa kaydırdıkça
+   dikey çizgilerin alignment'ı bozuluyor"). One box cannot disagree with itself. */
 .myne-calendar__timegrid {
   flex: 1 1 auto;
   min-height: 0;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  /* The axis, not the page, is what scrolls to 20:00. */
+  overflow-y: auto;
+  /* The columns are `minmax(0, 1fr)`, so they never need to scroll sideways;
+     anything that overflows (a long label in the gutter) is clipped rather than
+     turning into a second scrollbar that shifts the whole grid. */
+  overflow-x: hidden;
   /* The axis gutter's width, and the day headers and the hour rows BOTH read it
      (the column count is the view's, so the rest of the template stays at the
      call site). An intrinsic track would resolve to a different width in each of
@@ -1782,6 +1793,19 @@
      `12:00 AM`. */
   --calendar-gutter: calc(8ch + var(--space-1));
   font-size: var(--text-xs);
+}
+
+/* Pinned inside the scrolling box, so the days stay named while the axis moves
+   under them. Opaque because events scroll behind it, and one step above the
+   `--z-local` the axis's own layers use (`__now`, blocks), so the line for the
+   current minute cannot paint over the header it is scrolling past. */
+.myne-calendar__heads {
+  position: sticky;
+  top: 0;
+  z-index: calc(var(--z-local) + 1);
+  background: var(--bg-1);
+  display: flex;
+  flex-direction: column;
 }
 
 /* The column COUNT is the view's - one day or seven - so it stays at the call
@@ -1815,7 +1839,9 @@
 
 .myne-calendar__hours {
   position: relative;
-  overflow-y: auto;
+  /* Its own scrolling stopped here: the box above owns it, so the headers stay
+     pinned instead of scrolling out of the grid they name. */
+  flex: 0 0 auto;
 }
 
 .myne-calendar__labels {
@@ -2224,7 +2250,12 @@
    date" - which is not a name, it is a value nobody had chosen. */
 .myne-event-form {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  /* The name column is CAPPED as well as sized to its content: a name needs no
+     more than this, and anything longer that lands in the column (a sentence, a
+     translated label, a caption someone adds later) wraps here instead of
+     pushing every control towards the card's edge. Unbounded `max-content` cost
+     the sheet exactly that when the dual-clock line became a grid child. */
+  grid-template-columns: fit-content(10rem) minmax(0, 1fr);
   column-gap: var(--space-3);
   row-gap: var(--space-3);
   align-items: start;
@@ -2281,10 +2312,49 @@
   color: var(--danger);
 }
 
+/* The same position for a line that qualifies the row rather than refusing it -
+   the event's own clock against the reader's. It shares the alert's `100%`
+   basis so it takes the row's second line instead of a column beside the
+   control, and it is set in prose because it is a sentence, not a value. */
+.myne-event-form__hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+
 /* The actions belong to the sheet, not to the last field: one hairline, and the
    pair pinned to the trailing edge. */
 .myne-event-form__footer {
   grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line-1);
+}
+
+
+/* =========================================================================
+   New folder — the sidebar's naming dialog
+   ========================================================================= */
+
+/* One field, its name above it, and the actions on their own line: the same
+   shape the event sheet wears, because it is the same kind of surface (a short
+   form in a card) and the app should not have two of them. */
+.myne-new-folder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.myne-new-folder__label {
+  font-size: var(--text-sm);
+  color: var(--fg-2);
+}
+
+.myne-new-folder__footer {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);

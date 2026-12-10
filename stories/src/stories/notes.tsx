@@ -37,6 +37,7 @@ import { TabStrip } from "@app/notes/components/TabStrip";
 import { TrashPanel } from "@app/notes/components/TrashPanel";
 import { CalendarPane } from "@app/notes/components/CalendarPane";
 import { CalendarEventForm, emptyEventForm } from "@app/notes/components/CalendarEventForm";
+import { NewFolderDialog } from "@app/notes/components/NewFolderDialog";
 import { TreeRails } from "@app/notes/components/TreeRails";
 import { VirtualList } from "@app/notes/components/VirtualList";
 
@@ -1502,6 +1503,67 @@ export const NOTES_STORIES: StoryDescriptor[] = [
               // the event: its note is reachable from the form (2026-11-27).
               mode="edit"
               onOpenNote={action("onOpenNote")}
+              onClose={action("onClose")}
+            />
+          </Box>
+        </WorkspaceProvider>
+      </SidebarStateProvider>
+    ),
+  },
+  {
+    id: "notes/newfolderdialog/root",
+    group: "components",
+    surface: "NewFolderDialog",
+    state: "root",
+    description:
+      "Making a folder at the top level, as a dialog rather than as an editable row inside the tree (owner, 2026-12-08: \"bu folder creation on desktop shouldn't be inline but rather a proper modal\"). One field, its name above it, and the two actions on their own line, which is the shape the event sheet wears because it is the same kind of surface. The caret starts in the field, so the first keystroke of a naming dialog lands where it was meant to.",
+    tags: ["notes", "sidebar", "folder", "dialog", "modal", "create"],
+    render: () => (
+      <Box width={560} height={420}>
+        <NewFolderDialog parentPath="" onCommit={action("onCommit")} onCancel={action("onCancel")} />
+      </Box>
+    ),
+  },
+  {
+    id: "notes/newfolderdialog/in-folder",
+    group: "components",
+    surface: "NewFolderDialog",
+    state: "in-folder",
+    description:
+      "The same dialog for a subfolder, where the one thing the old inline row could not say was where the folder would land: the field's own hint names the parent, so a person answering \"which folder is this in?\" does not have to read the tree behind the dialog.",
+    tags: ["notes", "sidebar", "folder", "dialog", "subfolder", "create"],
+    render: () => (
+      <Box width={560} height={420}>
+        <NewFolderDialog
+          parentPath="Projects/Myne"
+          onCommit={action("onCommit")}
+          onCancel={action("onCancel")}
+        />
+      </Box>
+    ),
+  },
+  {
+    id: "notes/calendareventform/zoned-create",
+    group: "components",
+    surface: "CalendarEventForm",
+    state: "zoned-create",
+    description:
+      "A timed CREATE in a vault whose calendar carries a zone, which is the case the sheet forgot to draw: the Time zone row, its picker and the line that reads the same instant in the event's zone, the reader's and the device's. That line is a line of the timezone row and not a row of its own, because as a row it took the sheet's name column - a column sized to its content - and squeezed every control into a sliver (owner, 2026-12-08: \"the event creation modal on desktop is broken\").",
+    tags: ["notes", "calendar", "form", "event", "timezone", "create", "capture"],
+    fixture: CALENDAR_FIXTURE,
+    render: () => (
+      <SidebarStateProvider initialState={SEEDED_SIDEBAR}>
+        <WorkspaceProvider initialState={seedWorkspace(EMPTY_LEAF, "pane-1")}>
+          <Box width={560} height={620}>
+            <CalendarEventForm
+              initial={{ ...emptyEventForm("2026-11-05", "Work", "UTC"), startTime: "13:15" }}
+              calendars={["Work", "Personal"]}
+              eventContext={{
+                defaultCalendar: "Work",
+                calendarZone: () => "UTC",
+                deviceZone: "Europe/Istanbul",
+                displayZone: "Europe/Berlin",
+              }}
               onClose={action("onClose")}
             />
           </Box>
