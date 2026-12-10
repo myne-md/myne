@@ -1796,11 +1796,13 @@
 }
 
 /* Pinned inside the scrolling box, so the days stay named while the axis moves
-   under them. Opaque because events scroll behind it. */
+   under them. Opaque because events scroll behind it, and one step above the
+   `--z-local` the axis's own layers use (`__now`, blocks), so the line for the
+   current minute cannot paint over the header it is scrolling past. */
 .myne-calendar__heads {
   position: sticky;
   top: 0;
-  z-index: var(--z-local);
+  z-index: calc(var(--z-local) + 1);
   background: var(--bg-1);
   display: flex;
   flex-direction: column;
