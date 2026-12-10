@@ -1,0 +1,82 @@
+name: design-image
+
+# The PUBLIC variant of the design-system catalogue, built nightly from
+# develop for design.myne.md. The internal variant stays in stories-image.yml
+# (`:nightly`) for the team's private preview; this image renders no link into
+# a private repository, so it is the only one that may be served publicly.
+#
+# Not a release: no tag, no GitHub release, no signing key. The image is
+# consumed by the operator's deployment through a daily pull timer, which pins
+# the digest it deploys.
+#
+# The package is bootstrapped private from outside this public repository; the
+# preflight refuses to publish if it is missing or has become public. A classic
+# PAT with write:packages is the credential because `GITHUB_TOKEN` cannot own
+# an unlinked package.
+
+on:
+  schedule:
+    - cron: "35 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: design-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the package to exist as private before publishing
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_WRITE_TOKEN }}
+        run: |
+          if ! visibility=$(gh api orgs/myne-md/packages/container/myne-stories --jq .visibility 2>/dev/null); then
+            echo "::error::myne-stories does not exist yet. Bootstrap it as private first; publishing from this public repository would create it public."
+            exit 1
+          fi
+          echo "myne-stories visibility before build: $visibility"
+          if [ "$visibility" != "private" ]; then
+            echo "::error::myne-stories is $visibility; refusing to publish"
+            exit 1
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: omerdduran
+          password: ${{ secrets.GHCR_WRITE_TOKEN }}
+      - name: Build and push the public catalogue
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: stories/container/Dockerfile
+          push: true
+          build-args: |
+            STORIES_VARIANT=public
+            STORIES_PUBLIC_ORIGIN=https://design.myne.md
+          tags: |
+            ghcr.io/myne-md/myne-stories:design
+            ghcr.io/myne-md/myne-stories:design-sha-${{ github.sha }}
+          cache-from: type=gha,scope=design
+          cache-to: type=gha,mode=max,scope=design
+      - name: Verify the package stayed private
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_WRITE_TOKEN }}
+        run: |
+          visibility=$(gh api orgs/myne-md/packages/container/myne-stories --jq .visibility)
+          echo "myne-stories visibility: $visibility"
+          if [ "$visibility" != "private" ]; then
+            echo "::error::myne-stories is $visibility; it must be private"
+            exit 1
+          fi
+          echo "published ${{ steps.build.outputs.digest }}"
