@@ -20,6 +20,9 @@
 /** Hours in a day axis. */
 const HOURS_IN_DAY = 24;
 
+/** Milliseconds in a day, used to bracket a wall clock's DST transitions. */
+const DAY_MS = 86_400_000;
+
 /** The zone this device is in, as `Intl` reports it, or `""` when it cannot say. */
 export function deviceZone(): string {
   try {
@@ -120,18 +123,53 @@ function epochOfWallClock(day: string, hour: number, zone: string, minute = 0): 
 }
 
 /**
+ * Every instant that reads as `day` and `hour:minute` in `zone`, earliest first.
+ *
+ * A wall clock names one instant, except in a fall-back fold where it names two.
+ * The offsets a day either side of the clock's own guess bracket any change near
+ * it; an instant is a candidate only when reading it back in `zone` names the
+ * same clock. A spring-forward gap names none, which is why the caller falls back
+ * to the compatible conversion that moves the clock past the gap.
+ */
+function wallClockCandidates(day: string, hour: number, zone: string, minute: number): number[] {
+  const [year, month, date] = day.split("-").map(Number);
+  if (year === undefined || month === undefined || date === undefined) return [];
+  const guess = Date.UTC(year, month - 1, date, hour, minute);
+  if (!Number.isFinite(guess)) return [];
+  const offsets = new Set(
+    [guess - DAY_MS, guess, guess + DAY_MS]
+      .map((probe) => zoneOffsetMinutes(zone, probe))
+      .filter((offset) => Number.isFinite(offset)),
+  );
+  const candidates = new Set<number>();
+  for (const offset of offsets) {
+    const instant = guess - offset * 60_000;
+    const actual = zoneOffsetMinutes(zone, instant);
+    if (Number.isFinite(actual) && instant + actual * 60_000 === guess) {
+      candidates.add(instant);
+    }
+  }
+  return [...candidates].sort((a, b) => a - b);
+}
+
+/**
  * The instant a `YYYY-MM-DD` and `HH:MM` name in `zone`.
  *
  * The event form's dual preview uses this once for the event's own zone and then
  * reads the result back in the display and device zones. An invalid date, time or
  * zone answers `null` so the preview can fall back rather than render `NaN`.
+ *
+ * A fall-back fold takes the FIRST of the two instants that share the clock, the
+ * same policy the host uses when it resolves a stored event, so a preview and the
+ * drawn row cannot disagree about which repetition was meant.
  */
 export function instantOfWallClock(day: string, time: string, zone: string): Date | null {
   const match = /^(\d{2}):(\d{2})/.exec(time);
   const hour = Number(match?.[1] ?? "NaN");
   const minute = Number(match?.[2] ?? "NaN");
   if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null;
-  const ms = epochOfWallClock(day, hour, zone, minute);
+  const [first] = wallClockCandidates(day, hour, zone, minute);
+  const ms = first ?? epochOfWallClock(day, hour, zone, minute);
   return Number.isFinite(ms) ? new Date(ms) : null;
 }
 

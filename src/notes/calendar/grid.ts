@@ -29,12 +29,18 @@ import {
 import { WEEKDAYS } from "@myne/dialect/recurrence";
 import type { CalendarRow } from "../vaultIndices";
 
-/** One cell of a month grid: a date, and the rows that occupy it. */
-export type GridCell = {
+/**
+ * One cell of a month grid: a date, and the rows that occupy it.
+ *
+ * Generic over the row so a caller that draws a WIDER row (the pane's display
+ * projection, myne-md/myne#208) gets its own type back out of a cell rather than a
+ * bare `CalendarRow`: the extra fields are what a write is anchored on.
+ */
+export type GridCell<T extends CalendarRow = CalendarRow> = {
   readonly date: string;
   /** False for the padding days that belong to the neighbouring months. */
   readonly inMonth: boolean;
-  readonly rows: readonly CalendarRow[];
+  readonly rows: readonly T[];
 };
 
 /** The date part of a row's start (`YYYY-MM-DD`). */
@@ -76,8 +82,8 @@ export function rowDates(row: CalendarRow): readonly string[] {
 }
 
 /** Group rows by the date they occupy, expanding a multi-day span into each cell. */
-export function rowsByDate(rows: readonly CalendarRow[]): ReadonlyMap<string, CalendarRow[]> {
-  const out = new Map<string, CalendarRow[]>();
+export function rowsByDate<T extends CalendarRow>(rows: readonly T[]): ReadonlyMap<string, T[]> {
+  const out = new Map<string, T[]>();
   for (const row of rows) {
     for (const date of rowDates(row)) {
       const bucket = out.get(date);
@@ -119,10 +125,10 @@ function weekStart(date: CivilDate): CivilDate {
  * Always whole weeks, so every row of the grid has seven cells and a month never
  * renders a ragged last row whose height differs from the others.
  */
-export function monthGrid(
+export function monthGrid<T extends CalendarRow>(
   anchor: CivilDate,
-  rows: readonly CalendarRow[],
-): readonly (readonly GridCell[])[] {
+  rows: readonly T[],
+): readonly (readonly GridCell<T>[])[] {
   const first = { year: anchor.year, month: anchor.month, day: 1 };
   const lastOfMonth = {
     year: anchor.year,
@@ -136,11 +142,11 @@ export function monthGrid(
   const cells = Math.ceil(spanned / 7) * 7;
 
   const byDate = rowsByDate(rows);
-  const out: GridCell[][] = [];
+  const out: GridCell<T>[][] = [];
   let cursor = gridStart;
   for (let i = 0; i < cells; i++) {
     const iso = formatCivilDate(cursor);
-    const cell: GridCell = {
+    const cell: GridCell<T> = {
       date: iso,
       inMonth: cursor.year === anchor.year && cursor.month === anchor.month,
       rows: byDate.get(iso) ?? [],
@@ -153,10 +159,10 @@ export function monthGrid(
 }
 
 /** The seven days of the week containing `anchor`, Monday first. */
-export function weekRow(
+export function weekRow<T extends CalendarRow>(
   anchor: CivilDate,
-  rows: readonly CalendarRow[],
-): readonly GridCell[] {
+  rows: readonly T[],
+): readonly GridCell<T>[] {
   const start = weekStart(anchor);
   const byDate = rowsByDate(rows);
   return Array.from({ length: 7 }, (_, i) => {
@@ -166,10 +172,10 @@ export function weekRow(
 }
 
 /** One day's rows, in the order the host returned them (which is by start). */
-export function dayCells(
+export function dayCells<T extends CalendarRow>(
   anchor: CivilDate,
-  rows: readonly CalendarRow[],
-): readonly GridCell[] {
+  rows: readonly T[],
+): readonly GridCell<T>[] {
   const iso = formatCivilDate(anchor);
   return [{ date: iso, inMonth: true, rows: rowsByDate(rows).get(iso) ?? [] }];
 }
