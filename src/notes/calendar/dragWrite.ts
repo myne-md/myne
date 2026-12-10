@@ -190,6 +190,12 @@ export function planEdgeResize(
   return next;
 }
 
+/** "No zone" has one spelling: a missing value and the empty string are the same. */
+function normalizedZone(zone: string | null | undefined): string | null {
+  const value = zone?.trim() ?? "";
+  return value === "" ? null : value;
+}
+
 /** A comparable stamp for an instant, so two spans can be ordered. */
 function civilMs(instant: { date: { year: number; month: number; day: number }; time: string | null }): number {
   const base = Date.UTC(instant.date.year, instant.date.month - 1, instant.date.day);
@@ -211,10 +217,8 @@ export async function applyEventMove(args: {
   readonly next: EventSpan;
   readonly io: EventWriteIo;
   /**
-   * The zone `rendered` was read in. When given, the note's own zone (or its legacy
-   * resolution) must still name this one, because `next` was computed as a clock in
-   * it. A timezone-only change between the read and the drop would otherwise pass
-   * the `start` anchor and write a clock in a zone the note no longer uses.
+   * The zone `rendered` was read in; the note's current zone must still match it.
+   * A timezone-only change would otherwise pass the `start` anchor.
    */
   readonly renderedZone?: string | null;
   /** The query's legacy zone, so a note that still has no `timezone:` resolves the
@@ -269,11 +273,13 @@ export async function openEventWriteWithEvent(args: {
   if (formatEventInstant(event.start) !== rendered.start) {
     throw new EventWriteRefused("value-changed", noteId);
   }
-  // The `start` anchor alone cannot see a timezone-only edit: the same wall clock
-  // in a different zone is a different instant, so the drag's converted value would
-  // be written a zone away from where the note now says it happens.
-  if (renderedZone !== undefined && rowZone(event, legacyZone ?? "") !== renderedZone) {
-    throw new EventWriteRefused("value-changed", noteId);
+  // A timezone-only edit leaves `start` unchanged, so only the carried zone can
+  // see it. Both sides spell "no zone" the same way before comparing.
+  if (renderedZone !== undefined) {
+    const currentZone = normalizedZone(rowZone(event, legacyZone ?? ""));
+    if (currentZone !== normalizedZone(renderedZone)) {
+      throw new EventWriteRefused("value-changed", noteId);
+    }
   }
   return { source, event };
 }

@@ -197,12 +197,12 @@ export function toDisplaySpan(
  *
  * The inverse of {@link toDisplaySpan}, and the only thing a write may carry: the
  * note stores its own zone's clock, so a drag on the display axis has to be turned
- * around before it becomes bytes. A REFUSAL rather than a guess in three cases: the
- * row has no zone to read the clock in (`timezone-missing`), the runtime cannot
- * resolve that zone (`timezone-unreadable`), or the clock does not exist in it (a
- * spring-forward gap, refused with the same `timezone-unreadable` the unresolvable
- * zone gets, because the fix for the reader is the same one: the clock they picked
- * is not a clock that zone has).
+ * around before it becomes bytes. A row with no zone at all is the legacy shape,
+ * where the display clock IS the record, so it passes through unchanged. The two
+ * remaining cases are REFUSALS rather than guesses: the runtime cannot resolve the
+ * event's zone (`timezone-unreadable`), or the clock does not exist in it (a
+ * spring-forward gap, refused with the same reason because the fix for the reader
+ * is the same one: the clock they picked is not a clock that zone has).
  */
 export function toRecordSpan(
   span: EventSpan,
@@ -210,8 +210,9 @@ export function toRecordSpan(
   eventZone: string | null,
 ): RecordSpan {
   if (span.allDay) return { ok: true, span };
-  if (eventZone === null || eventZone === "") return { ok: false, reason: "timezone-missing" };
-  if (eventZone === displayZone) return { ok: true, span };
+  if (eventZone === null || eventZone === "" || eventZone === displayZone) {
+    return { ok: true, span };
+  }
 
   const start = convertInstant(span.start, displayZone, eventZone);
   const end = span.end === null ? null : convertInstant(span.end, displayZone, eventZone);
