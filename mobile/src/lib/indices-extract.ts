@@ -49,6 +49,20 @@ export function extractTagEntries(body: string): TagEntry[] {
   return out;
 }
 
+/** A stale re-read must not overwrite a newer indexed record (updated: is a
+ *  save stamp). An unstamped body is older than a stamped record. */
+export function isOlderThanIndexed(body: string, indexed: string | undefined): boolean {
+  if (indexed === undefined || indexed === body) return false;
+  const indexedIso = readUpdatedFromFmBody(frontmatterBody(indexed));
+  if (indexedIso === null) return false;
+  const indexedMs = Date.parse(indexedIso);
+  if (Number.isNaN(indexedMs)) return false;
+  const bodyIso = readUpdatedFromFmBody(frontmatterBody(body));
+  if (bodyIso === null) return true;
+  const bodyMs = Date.parse(bodyIso);
+  return !Number.isNaN(bodyMs) && bodyMs < indexedMs;
+}
+
 /** Full apply payload for one note. `title` is the display title (fm or first
  *  line); `body` is the raw note plaintext (frontmatter + body). */
 export function extractRecord(noteId: string, title: string, folder: string | null, body: string): IndexRecord {
