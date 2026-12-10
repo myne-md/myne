@@ -248,6 +248,30 @@ describe("the hour axis", () => {
     cleanup();
   });
 
+  // The columns and the day headers used to be three SIBLINGS of one grid, and
+  // the hours row owned the vertical scrollbar. A scroll box's scrollbar makes it
+  // narrower, so `1fr` resolved to a different width in each of the three and
+  // every column line sat a pixel or two left of the header above it; scrolling
+  // that row sideways (it had a horizontal bar of its own) slid the day grid out
+  // from under headers that could not follow (owner, 2026-12-06: "sağa
+  // kaydırdıkça dikey çizgilerin alignment'ı bozuluyor"). Now the headers live
+  // INSIDE the one scrolling box and pin to its top, so there is one width to
+  // agree on and nothing to disagree with.
+  it("keeps the day headers and the columns in the same scrolling box", async () => {
+    const { host, cleanup } = await renderPane(dayPane());
+    const box = host.querySelector('[data-testid="calendar.timegrid"]') as HTMLElement | null;
+    expect(box).not.toBeNull();
+    const heads = box!.querySelector(".myne-calendar__heads");
+    const columns = box!.querySelector('[data-testid="calendar.hours"]');
+    expect(heads).not.toBeNull();
+    expect(columns).not.toBeNull();
+    // The scroll container is the box that holds BOTH, and neither row scrolls on
+    // its own: a second scroll container is exactly how the two could drift.
+    expect(heads!.closest('[data-testid="calendar.timegrid"]')).toBe(box);
+    expect(columns!.parentElement).toBe(box);
+    cleanup();
+  });
+
   it("leaves an hour-long block in the two-line shape", async () => {
     const { host, cleanup } = await renderPane(dayPane());
     const block = host.querySelector('[data-testid="calendar.block"]') as HTMLElement;

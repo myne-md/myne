@@ -61,6 +61,7 @@ import { NoteRow, noteRowDomId, type NoteRowSection } from "./NoteRow";
 import { TreeRails } from "./TreeRails";
 import { importDroppedMarkdown } from "../dropImport";
 import { BASE_PADDING_LEFT as TREE_BASE_PADDING_LEFT } from "./FolderRow";
+import { NewFolderDialog } from "./NewFolderDialog";
 import {
   createFolderNote,
   setFolderIndex,
@@ -840,27 +841,6 @@ const TREE_ANIM_BASE_MS = 180;
 const TREE_ANIM_STAGGER_SPAN_MS = 144;
 const TREE_ANIM_TOTAL_MS = TREE_ANIM_BASE_MS + TREE_ANIM_STAGGER_SPAN_MS + 60;
 
-const NEW_FOLDER_ROW_STYLE: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 6,
-  padding: "4px 14px",
-};
-
-const NEW_FOLDER_INPUT_STYLE: CSSProperties = {
-  flex: 1,
-  minWidth: 0,
-  fontFamily: "var(--font-sans)",
-  fontSize: "var(--text-sm)",
-  fontWeight: "var(--weight-semibold)",
-  color: "var(--fg-1)",
-  background: "var(--paper)",
-  border: "1px solid var(--accent)",
-  borderRadius: "var(--radius-1)",
-  padding: "3px 6px",
-  outline: "none",
-};
-
 const CASE_MERGE_STYLE: CSSProperties = {
   margin: "6px 10px",
   padding: "10px",
@@ -1613,8 +1593,7 @@ function EmptyState({
         </div>
       </div>
       {fm.newFolder !== null && (
-        <NewFolderInput
-          depth={0}
+        <NewFolderDialog
           parentPath={fm.newFolder.parentPath}
           onCommit={fm.commitNewFolder}
           onCancel={fm.cancelNewFolder}
@@ -3180,14 +3159,13 @@ function PopulatedList({
           />
         </div>
       </div>
-      {fm.newFolder !== null && fm.newFolder.parentPath === "" && (
-        // Root-level creation has no parent row to hang from, so the input takes
-        // the tree's FIRST slot — where a top-level folder would appear — instead
-        // of sitting above the tree as it did before (myne#952). Children are
-        // rendered by their parent's row; see `renderFolderRow`.
-        <NewFolderInput
-          depth={0}
-          parentPath=""
+      {fm.newFolder !== null && (
+        // One dialog for every depth: the field names the parent it lands in, so
+        // the tree no longer has to carry an editable row at the depth the folder
+        // would appear at (myne#952's inline input, retired by the owner's ask for
+        // "a proper modal").
+        <NewFolderDialog
+          parentPath={fm.newFolder.parentPath}
           onCommit={fm.commitNewFolder}
           onCancel={fm.cancelNewFolder}
         />
@@ -3347,22 +3325,9 @@ function PopulatedList({
                     onActivate={handleFolderActivate}
                     hovered={hoveredRowKey === row.key}
                   />
-                  {/* A new SUBFOLDER's input renders as this folder's child row
-                      (myne#952). It used to render once, above the whole tree, no
-                      matter which folder it was for — so the one thing the input
-                      could not tell you was where the folder would land. Height is
-                      measured by `VirtualList`'s ResizeObserver like any other row
-                      growth. */}
-                  {fm.newFolder !== null &&
-                    fm.newFolder.parentPath !== "" &&
-                    fm.newFolder.parentPath === row.node.path && (
-                      <NewFolderInput
-                        depth={row.depth + 1}
-                        parentPath={fm.newFolder.parentPath}
-                        onCommit={fm.commitNewFolder}
-                        onCancel={fm.cancelNewFolder}
-                      />
-                    )}
+                  {/* A new SUBFOLDER used to get an input as this folder's child
+                      row (myne#952). It is a dialog now, drawn once by this list
+                      rather than by every row that could have started one. */}
                 </DisclosureWrapper>
               );
             }
@@ -3597,75 +3562,6 @@ function PopulatedList({
         durationMs={5000}
       />
       <Toast message={trashError} onDone={() => setTrashError(null)} variant="error" />
-    </div>
-  );
-}
-
-/** Inline name input for creating a new folder (auto-focuses; Enter commits,
- *  Esc cancels, blur commits a non-empty name).
- *
- *  `depth` puts it in the TREE at the level the folder will actually be created
- *  at (myne#952): same base offset and per-level step a folder row uses, plus the
- *  indent rails of every ancestor level. Rendered by its parent's row (or by the
- *  tree's head slot for the vault root), so the input sits where the folder is
- *  about to appear instead of above the whole tree. */
-function NewFolderInput({
-  parentPath,
-  depth,
-  onCommit,
-  onCancel,
-}: {
-  parentPath: string;
-  depth: number;
-  onCommit: (name: string) => void;
-  onCancel: () => void;
-}) {
-  const { t } = useTranslation();
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    ref.current?.focus();
-    // The parent may be far down a long sidebar: starting a subfolder has to
-    // bring its input into view, or the caret lands somewhere invisible and the
-    // keystrokes go nowhere the user can see.
-    ref.current?.scrollIntoView({ block: "nearest" });
-  }, []);
-  const commit = () => {
-    const v = ref.current?.value.trim() ?? "";
-    if (v.length > 0) onCommit(v);
-    else onCancel();
-  };
-  return (
-    <div
-      style={{
-        ...NEW_FOLDER_ROW_STYLE,
-        position: "relative",
-        paddingInlineStart:
-          TREE_BASE_PADDING_LEFT + depth * NOTE_INDENT_PER_LEVEL,
-      }}
-    >
-      <TreeRails depth={depth} />
-      <input
-        ref={ref}
-        type="text"
-        data-testid="notes.new-folder-input"
-        placeholder={
-          parentPath === ""
-            ? t("common.newfolder")
-            : t("notes.list.newFolderInPlaceholder", { path: parentPath })
-        }
-        style={NEW_FOLDER_INPUT_STYLE}
-        onContextMenu={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commit();
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            onCancel();
-          }
-        }}
-        onBlur={commit}
-      />
     </div>
   );
 }
