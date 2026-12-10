@@ -582,6 +582,14 @@ export async function reindexNoteFromBody(
   noteId: string,
   body: string,
 ): Promise<void> {
+  await reindexNoteFromBodyResult(noteId, body);
+}
+
+async function reindexNoteFromBodyResult(
+  noteId: string,
+  body: string,
+): Promise<boolean> {
+  let applied = false;
   try {
     const parsed = parse(body);
     const { title, folder } = deriveTitleFolder(parsed);
@@ -625,6 +633,7 @@ export async function reindexNoteFromBody(
       // not a template.
       noteFlagsFromParsed(parsed).template === true,
     );
+    applied = true;
   } catch {
     // Best-effort — self-healed by a later apply / the next reconcile.
   }
@@ -635,15 +644,17 @@ export async function reindexNoteFromBody(
   // never affects the VaultIndices apply (or vice-versa). Self-heals on the
   // next rebuild-on-unlock sweep.
   void applyNoteAttachmentRefs(noteId, body);
+  return applied;
 }
 
 /** Re-index a single note by reading + parsing its body (for lifecycle
  *  events where the body isn't already in hand — create / rename / move). */
-export async function reindexNote(noteId: string): Promise<void> {
+export async function reindexNote(noteId: string): Promise<boolean> {
   try {
-    await reindexNoteFromBody(noteId, await noteRead(noteId));
+    return await reindexNoteFromBodyResult(noteId, await noteRead(noteId));
   } catch {
     // Best-effort — `note_read` failure self-heals on the next reconcile.
+    return false;
   }
 }
 
@@ -669,13 +680,14 @@ export async function hydrateVaultIndicesOnUnlock(
     // Command-level failure (slot / IO) — fall back to a full rebuild.
     stale = allIds;
   }
+  let sweepComplete = true;
   for (const id of stale) {
-    await reindexNote(id);
+    if (!(await reindexNote(id))) sweepComplete = false;
   }
-  // myne#207: persist a full rebuild right away, so "rebuild once" does not
-  // depend on a graceful shutdown. Best-effort: a rejected persist must not
-  // cost the nonce bump below.
-  if (stale.length === allIds.length && allIds.length > 0) {
+  // myne#207: persist a full rebuild right away. Only a COMPLETE sweep may be
+  // written (§9.8.4 / §9.8.5); a failed delta must stay stale for the next
+  // unlock. Best-effort: a rejected persist must not cost the nonce bump below.
+  if (sweepComplete && stale.length === allIds.length && allIds.length > 0) {
     await vaultIndicesPersist().catch(() => undefined);
   }
   // SYNC-5 chokepoint bump — this IS a bulk mutation of the index slice, and it

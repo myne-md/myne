@@ -65,6 +65,7 @@ export interface IndexDeltaTracker {
   markApplied(item: DeltaItem): void;
   /** Record that the index no longer holds this id. */
   markRemoved(id: string): void;
+  appliedBody(id: string): string | undefined;
   /** Forget everything — vault switch / lock. The next diff reports the whole
    *  corpus as changed, which is what re-seeds an emptied index. */
   reset(): void;
@@ -128,6 +129,10 @@ export function createIndexDeltaTracker(): IndexDeltaTracker {
     markRemoved(id: string): void {
       applied.delete(id);
       unloaded.delete(id);
+    },
+
+    appliedBody(id: string): string | undefined {
+      return applied.get(id)?.body;
     },
 
     reset(): void {

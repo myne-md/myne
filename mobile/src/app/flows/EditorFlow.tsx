@@ -400,8 +400,20 @@ function nextMobileDrawingTitle(
   return `Drawing ${max + 1}`;
 }
 
-/** One index-delta tracker per mount, built lazily - the factory allocates, and
- *  this component re-renders on every keystroke. */
+// A stale re-read must not overwrite a newer indexed record (updated: is a save stamp).
+function isOlderThanIndexed(body: string, indexed: string | undefined): boolean {
+  if (indexed === undefined || indexed === body) return false;
+  const indexedIso = readUpdatedFromFmBody(frontmatterBody(indexed));
+  if (indexedIso === null) return false;
+  const indexedMs = Date.parse(indexedIso);
+  if (Number.isNaN(indexedMs)) return false;
+  const bodyIso = readUpdatedFromFmBody(frontmatterBody(body));
+  if (bodyIso === null) return true;
+  const bodyMs = Date.parse(bodyIso);
+  return !Number.isNaN(bodyMs) && bodyMs < indexedMs;
+}
+
+/** One index-delta tracker per mount, built lazily: this component re-renders per keystroke. */
 function useIndexDeltaTracker(): IndexDeltaTracker {
   const ref = useRef<IndexDeltaTracker | null>(null);
   if (ref.current === null) ref.current = createIndexDeltaTracker();
@@ -2192,7 +2204,11 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
    */
   const applyPendingIndices = useCallback(
     async (corpus: readonly DeltaItem[], isCancelled: () => boolean = () => false): Promise<boolean> => {
-      const { changed, removed } = indicesDelta.diff(corpus);
+      const delta = indicesDelta.diff(corpus);
+      const changed = delta.changed.filter(
+        (note) => !isOlderThanIndexed(note.body, indicesDelta.appliedBody(note.id)),
+      );
+      const removed = delta.removed;
       let moved = false;
       for (const id of removed) {
         if (isCancelled()) return moved;

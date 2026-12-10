@@ -1012,11 +1012,15 @@ pub async fn vault_indices_hydrate_from_host(
     .await
     .ok();
 
-    let plan = plan_hydrate(loaded, &on_disk);
+    let live_ids = indices.note_ids();
+    let plan = plan_hydrate(loaded, &on_disk, &live_ids);
 
-    // Populate the store with the loaded records, EXCLUDING notes deleted since
-    // the snapshot. An unusable snapshot installs nothing: emptying a warm index
-    // would blank every note list until the rebuild sweep ends (myne#207).
+    // Drop records whose note is gone: the loaded path's deleted set, and the
+    // unusable path's live records the on-disk manifest no longer names. An
+    // unusable snapshot otherwise installs nothing (myne#207).
+    for id in &plan.remove {
+        indices.remove(id);
+    }
     if let Some(records) = plan.install {
         indices.bulk_replace(records);
     }
