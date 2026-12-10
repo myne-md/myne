@@ -272,6 +272,20 @@ export function belongsToSwipe(firedAt: number, now: number): boolean {
   return now - firedAt < SWIPE_TAP_WINDOW_MS;
 }
 
+/**
+ * Where the axis has to scroll to keep the minute under the fingers while the
+ * hour rows scale by `ratio`. The day strip is pinned in the same box and does
+ * not scale, so the ratio is taken about the line the hours begin at; taking it
+ * about the box's top drifts by `pinned * (ratio - 1)` every frame.
+ */
+export function pinchedScrollTop(
+  from: { scrollTop: number; anchorY: number; pinnedHeight: number },
+  ratio: number,
+): number {
+  const { scrollTop, anchorY, pinnedHeight } = from;
+  return pinnedHeight + (scrollTop + anchorY - pinnedHeight) * ratio - anchorY;
+}
+
 const TITLE_MAX_PX = 32;
 const TITLE_MIN_PX = 20;
 
@@ -453,10 +467,24 @@ export function CalendarSurface({
     height: number;
     scrollTop: number;
     anchorY: number;
+    /** The pinned day strip's height, in the same box's scroll content. */
+    pinnedHeight: number;
   } | null>(null);
-  /** The live element for the axis scroll box, read by the pinch. */
   /** The axis's scrolling box: the timegrid, not the hours row inside it. */
   const hoursRef = useRef<HTMLDivElement>(null);
+  /** Where the axis should sit once the new hour height has been laid out. */
+  const pendingScrollTop = useRef<number | null>(null);
+
+  // A pinch writes its offset AFTER the new hour height is in the DOM: assigning
+  // `scrollTop` in the same turn clamps it against the OLD scroll height, so a
+  // pinch near the bottom of the day landed short.
+  useLayoutEffect(() => {
+    const target = pendingScrollTop.current;
+    if (target === null) return;
+    pendingScrollTop.current = null;
+    const box = hoursRef.current;
+    if (box !== null) box.scrollTop = target;
+  }, [hourHeight]);
   /** When the last swipe moved the period, so the press it also started is not
    *  read as a tap. */
   const swipeFiredAt = useRef(0);
@@ -749,6 +777,9 @@ export function CalendarSurface({
         height: hourHeight,
         scrollTop: hours.scrollTop,
         anchorY: midY - rect.top,
+        // The day strip is pinned inside the box, so the hours begin BELOW it in
+        // the scroll content and the scale has to be taken about that line.
+        pinnedHeight: hours.querySelector(".myne-calendar__heads")?.getBoundingClientRect().height ?? 0,
       };
       swipeRef.current = null;
       return;
@@ -780,11 +811,7 @@ export function CalendarSurface({
       const next = clampHourHeight((pinch.height * spread) / Math.max(pinch.spread, 1));
       // The SAME minute stays under the fingers: without this the grid scrolled
       // away from the gesture, which reads as the calendar sliding by itself.
-      const hours = hoursRef.current;
-      if (hours !== null) {
-        const ratio = next / pinch.height;
-        hours.scrollTop = (pinch.scrollTop + pinch.anchorY) * ratio - pinch.anchorY;
-      }
+      pendingScrollTop.current = pinchedScrollTop(pinch, next / pinch.height);
       setHourHeight(next);
       return;
     }
