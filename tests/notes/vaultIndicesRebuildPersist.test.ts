@@ -40,6 +40,7 @@ function hostReports(
 ): void {
   invokeMock.mockImplementation(async (cmd: string) => {
     if (cmd === HYDRATE) return stale;
+    if (cmd === "plugin:notes|note_read") return "";
     if (cmd === PERSIST) return await persist();
     return undefined;
   });
@@ -72,5 +73,17 @@ describe("hydrateVaultIndicesOnUnlock persists a full rebuild", () => {
     hostReports([]);
     await hydrateVaultIndicesOnUnlock([]);
     expect(persistCalls()).toBe(0);
+  });
+
+  it("skips the persist when a reindex in the full sweep fails", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === HYDRATE) return ["n1", "n2"];
+      if (cmd === "plugin:notes|note_read") throw new Error("note read failed");
+      return undefined;
+    });
+    const before = getIndexNonce();
+    await expect(hydrateVaultIndicesOnUnlock(["n1", "n2"])).resolves.toBeUndefined();
+    expect(persistCalls()).toBe(0);
+    expect(getIndexNonce()).toBeGreaterThan(before);
   });
 });
