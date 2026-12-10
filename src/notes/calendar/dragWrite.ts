@@ -31,6 +31,7 @@ import { locateFrontmatter } from "@myne/dialect/lezer/frontmatter";
 import { patchFrontmatterField } from "@myne/dialect/surgery";
 import { isBaseMismatchError } from "../../types/note-update-error";
 import { sha256Hex } from "../baseHash";
+import { rowZone } from "./displayZone";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -209,12 +210,22 @@ export async function applyEventMove(args: {
   readonly rendered: EventSpan;
   readonly next: EventSpan;
   readonly io: EventWriteIo;
+  /**
+   * The zone `rendered` was read in. When given, the note's own zone (or its legacy
+   * resolution) must still name this one, because `next` was computed as a clock in
+   * it. A timezone-only change between the read and the drop would otherwise pass
+   * the `start` anchor and write a clock in a zone the note no longer uses.
+   */
+  readonly renderedZone?: string | null;
+  /** The query's legacy zone, so a note that still has no `timezone:` resolves the
+   *  same way it did when the row was drawn. */
+  readonly legacyZone?: string;
 }): Promise<void> {
-  const { noteId, rendered, next, io } = args;
+  const { noteId, rendered, next, io, renderedZone, legacyZone } = args;
 
   // Flush BEFORE reading: a pane holding unsaved keystrokes has a newer body than
   // disk, and writing over the stale copy would be undone by the flush.
-  const source = await openEventWrite({ noteId, rendered, io });
+  const source = await openEventWrite({ noteId, rendered, io, renderedZone, legacyZone });
 
   if (next.start === rendered.start && next.end === rendered.end) return;
 
@@ -248,10 +259,20 @@ export async function openEventWriteWithEvent(args: {
   readonly noteId: string;
   readonly rendered: EventSpan;
   readonly io: EventWriteIo;
+  /** The zone the drag was computed in; see {@link applyEventMove}. */
+  readonly renderedZone?: string | null;
+  /** The query's legacy zone for a note that has no zone of its own. */
+  readonly legacyZone?: string;
 }): Promise<{ source: string; event: EventReadOk["event"] }> {
-  const { noteId, rendered, io } = args;
+  const { noteId, rendered, io, renderedZone, legacyZone } = args;
   const { source, event } = await openEventSource({ noteId, io });
   if (formatEventInstant(event.start) !== rendered.start) {
+    throw new EventWriteRefused("value-changed", noteId);
+  }
+  // The `start` anchor alone cannot see a timezone-only edit: the same wall clock
+  // in a different zone is a different instant, so the drag's converted value would
+  // be written a zone away from where the note now says it happens.
+  if (renderedZone !== undefined && rowZone(event, legacyZone ?? "") !== renderedZone) {
     throw new EventWriteRefused("value-changed", noteId);
   }
   return { source, event };
@@ -261,6 +282,8 @@ async function openEventWrite(args: {
   readonly noteId: string;
   readonly rendered: EventSpan;
   readonly io: EventWriteIo;
+  readonly renderedZone?: string | null;
+  readonly legacyZone?: string;
 }): Promise<string> {
   return (await openEventWriteWithEvent(args)).source;
 }
