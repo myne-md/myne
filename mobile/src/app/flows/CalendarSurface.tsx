@@ -455,6 +455,7 @@ export function CalendarSurface({
     anchorY: number;
   } | null>(null);
   /** The live element for the axis scroll box, read by the pinch. */
+  /** The axis's scrolling box: the timegrid, not the hours row inside it. */
   const hoursRef = useRef<HTMLDivElement>(null);
   /** When the last swipe moved the period, so the press it also started is not
    *  read as a tap. */
@@ -955,41 +956,48 @@ export function CalendarSurface({
         // follow with no arithmetic on this side.
         style={{ flex: "1 1 auto", minHeight: 0, "--m-calendar-hour": `${hourHeight}px` } as CSSProperties}
         data-testid={pageTestId(live, "calendar.timegrid")}
+        // The scroll box is this one, so the pinch baseline is taken from it too.
+        ref={live ? hoursRef : undefined}
       >
-        {/* The day view has one column and its title names the date, so it draws no
-            day-head strip: a lone "9" there attached to nothing. */}
-        {view !== "day" && (
-          <div className="myne-calendar__days" style={gridStyle}>
-            <span aria-hidden="true" />
-            {cells.map((cell) => (
-              // The abbreviated weekday over its date, as the month strip reads.
-              <div
-                key={cell.date}
-                className="myne-calendar__dayhead"
-                data-testid={pageTestId(live, `calendar.dayhead.${cell.date}`)}
-                style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.2 }}
-              >
-                <span style={{ fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>{weekdayHeader(cell.date, i18n.language)}</span>
-                <span style={{ fontSize: "var(--text-sm)" }}>{cell.date.slice(8, 10).replace(/^0/, "")}</span>
+        {/* Pinned inside the scrolling box, as the desktop pane's are: a header left
+            outside it would scroll out of the columns it names. */}
+        {(view !== "day" || band) && (
+          <div className="myne-calendar__heads">
+            {/* The day view has one column and its title names the date, so it draws
+                no day-head strip: a lone "9" there attached to nothing. */}
+            {view !== "day" && (
+              <div className="myne-calendar__days" style={gridStyle}>
+                <span aria-hidden="true" />
+                {cells.map((cell) => (
+                  // The abbreviated weekday over its date, as the month strip reads.
+                  <div
+                    key={cell.date}
+                    className="myne-calendar__dayhead"
+                    data-testid={pageTestId(live, `calendar.dayhead.${cell.date}`)}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.2 }}
+                  >
+                    <span style={{ fontSize: "var(--text-xs)", color: "var(--fg-3)" }}>{weekdayHeader(cell.date, i18n.language)}</span>
+                    <span style={{ fontSize: "var(--text-sm)" }}>{cell.date.slice(8, 10).replace(/^0/, "")}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        )}
-        {band && (
-          <div className="myne-calendar__allday" style={gridStyle} data-testid={pageTestId(live, "calendar.allday")}>
-            <span className="myne-calendar__hourlabel">{t("calendar.allDay")}</span>
-            {cells.map((cell) => (
-              <div key={cell.date} className="myne-calendar__alldaycell">
-                {cell.rows.filter((row) => rowHour(row) === null).map((row) => chip(row, false))}
+            )}
+            {band && (
+              <div className="myne-calendar__allday" style={gridStyle} data-testid={pageTestId(live, "calendar.allday")}>
+                <span className="myne-calendar__hourlabel">{t("calendar.allDay")}</span>
+                {cells.map((cell) => (
+                  <div key={cell.date} className="myne-calendar__alldaycell">
+                    {cell.rows.filter((row) => rowHour(row) === null).map((row) => chip(row, false))}
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
         )}
         <div
           // `m-calendar-axis` is what the hour height is hung on (mobile.css):
           // one variable moves the slot rows and the labels together.
           className="myne-calendar__hours m-calendar-axis"
-          ref={live ? hoursRef : undefined}
           style={gridStyle}
           data-testid={live ? "calendar.hours" : undefined}
         >

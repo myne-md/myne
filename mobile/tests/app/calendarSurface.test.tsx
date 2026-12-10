@@ -674,6 +674,20 @@ describe("choosing a view", () => {
     expect(line.style.top).toBe(`${(((hour ?? 0) * 60 + (minute ?? 0)) / 1440) * 100}%`);
   });
 
+  it("keeps the day strip and the axis in one scrolling box", async () => {
+    // The shared `.myne-calendar__timegrid` owns the vertical scroll on both
+    // clients, so the phone's strip has to pin inside it like the desktop pane's:
+    // left as a sibling it scrolled out of the columns it names.
+    const { container } = render(<CalendarSurface />);
+    await pickView("week");
+    const box = await screen.findByTestId("calendar.timegrid");
+    const heads = box.querySelector(".myne-calendar__heads");
+    expect(heads).not.toBeNull();
+    expect(heads?.querySelector(".myne-calendar__days")).not.toBeNull();
+    expect(box.querySelector('[data-testid="calendar.hours"]')?.parentElement).toBe(box);
+    container.remove();
+  });
+
   it("draws the marker once, on the live page only", async () => {
     // The strip renders three pages at a time; a marker drawn per page would put
     // "now" on a neighbour's columns as well, so the class is counted directly
