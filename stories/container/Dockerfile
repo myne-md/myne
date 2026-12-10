@@ -8,7 +8,12 @@
 # Build from the REPOSITORY ROOT, because the catalogue consumes the shared
 # `src/` tree and the shared `public/` tree above its own Vite root:
 #
-#     docker build -f stories/container/Dockerfile -t myne-stories .
+#     docker build -f stories/container/Dockerfile \
+#       --build-arg STORIES_PUBLIC_ORIGIN=https://design.myne.md -t myne-stories .
+#
+# The public image is built nightly by `.github/workflows/design-image.yml`
+# (`STORIES_VARIANT=public`, tag `:design`); the internal team preview is
+# `stories-image.yml` (`:nightly`).
 #
 # `stories/container/Caddyfile` carries the policy and the reasoning behind each
 # directive; this file only assembles it.
@@ -20,6 +25,10 @@ WORKDIR /src
 # private catalogue image: it keeps the source links and the Welcome page's
 # repository list, so it must never be published to a public origin.
 ARG STORIES_VARIANT=public
+# The public origin the build hardcodes into the site chrome (og:url and the
+# other absolute URLs in `stories/index.html`). Empty for the internal preview,
+# which has no public origin; the public workflow passes design.myne.md.
+ARG STORIES_PUBLIC_ORIGIN=""
 COPY . .
 RUN corepack enable pnpm || npm install -g pnpm@11.8.0
 RUN pnpm install --frozen-lockfile --ignore-scripts
@@ -36,7 +45,8 @@ RUN pnpm install --frozen-lockfile --ignore-scripts
 # renders none. `check-stories-public-bundle.mjs` is what keeps the fallback
 # from mattering.
 RUN mkdir -p /out && if [ "$STORIES_VARIANT" = "public" ]; then \
-      pnpm stories:build:public && cp -a stories/dist-public /out/catalogue; \
+      VITE_STORIES_PUBLIC_ORIGIN="$STORIES_PUBLIC_ORIGIN" pnpm stories:build:public \
+        && cp -a stories/dist-public /out/catalogue; \
     else \
       pnpm stories:build && cp -a stories/dist /out/catalogue; \
     fi
