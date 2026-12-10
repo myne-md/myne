@@ -17,7 +17,7 @@
 
 use super::calendar::CalendarRange;
 use super::error::VaultIndicesError;
-use super::persist::{covered_manifest, decode_snapshot, encode_snapshot, reconcile_delta};
+use super::persist::{covered_manifest, decode_snapshot, encode_snapshot, plan_hydrate};
 use super::state::{
     BlockAnchor, CandidateEdge, HeadingEntry, NoteDisplayFlags, NoteRecord, NoteSummary,
     PropertyEntry, TagEntry, TagTreeNode, TaskRecord, VaultBlockAnchor, VaultHeadingRow,
@@ -909,7 +909,11 @@ pub async fn vault_indices_persist_from_host(
         .map_err(|_| VaultIndicesError::PersistIo)?;
 
     let vault_indices_key = shared.derive(meta_version, SubkeyRole::VaultIndicesKey);
-    let on_disk = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir).await;
+    // A failed scan is not "no notes": writing an empty manifest would drop
+    // every record it names from the snapshot on the next unlock.
+    let on_disk = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir)
+        .await
+        .ok_or(VaultIndicesError::PersistIo)?;
     let records = indices.snapshot();
     // The manifest names what is ON DISK, the records name what the index was
     // TOLD about, and those sets differ by exactly the notes nothing re-indexed
@@ -970,8 +974,9 @@ pub async fn vault_indices_persist<R: Runtime>(
 /// "Never-indexed" is a second coverage test beside the nonce, so a blob
 /// written before that test existed heals here instead of leaving its note out
 /// of the index forever. Absent / AEAD-fail
-/// / unsupported-format / malformed blob → an empty load → every on-disk note
-/// is stale → TS does a full rebuild (the cache is never authoritative). MUST
+/// / unsupported-format / malformed blob → nothing is installed (the live index
+/// is kept, myne#207) → every on-disk note is stale → TS does a full rebuild
+/// (the cache is never authoritative). MUST
 /// run while `Slot::Unlocked`. DENY-list clean. Rejected with
 /// [`VaultIndicesError::SlotNotUnlocked`] when no vault is unlocked.
 pub async fn vault_indices_hydrate_from_host(
@@ -996,39 +1001,42 @@ pub async fn vault_indices_hydrate_from_host(
     let vault_indices_key = shared.derive(meta_version, SubkeyRole::VaultIndicesKey);
 
     // Decryption-free staleness scan of the current notes dir, through the seam.
+    // `None` is a failed scan, not an empty vault: keep the live index and make
+    // no removal or stale claim until the directory can be read.
     let on_disk = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir).await;
 
     // Fast path: decode the persisted snapshot. Absent / AEAD-fail / malformed
-    // → empty (manifest, records) → every on-disk note stale → full rebuild.
-    // Through the SINGLETON fallback (myne#301) — same reasoning as the search
-    // snapshot: rebuildable, but a torn slot discarding an intact copy costs a
-    // full vault re-parse on the one path built to avoid it.
-    let (manifest, records) = crate::singleton::open_newest_and_sweep(
+    // → no load → every on-disk note stale → full rebuild. Through the SINGLETON
+    // fallback (myne#301) — same reasoning as the search snapshot: rebuildable,
+    // but a torn slot discarding an intact copy costs a full vault re-parse on
+    // the one path built to avoid it.
+    let loaded = crate::singleton::open_newest_and_sweep(
         io,
         &vault_dir.join("vault.indices"),
         |blob: &[u8]| decode_snapshot(&vault_indices_key, &account_number_hash, blob).ok_or(()),
     )
     .await
-    .unwrap_or_default();
+    .ok();
 
-    let delta = reconcile_delta(&manifest, &on_disk, &records);
+    let live_ids = indices.note_ids();
+    let plan = plan_hydrate(loaded, on_disk.as_ref(), &live_ids);
 
-    // Populate the store with the loaded records, EXCLUDING notes deleted since
-    // the snapshot — filtering before the install avoids installing-then-
-    // removing them. Unchanged notes are served immediately; the stale ids
-    // return to TS for re-apply.
-    let mut records = records;
-    for id in &delta.deleted {
-        records.remove(id);
+    // Drop records whose note is gone: the loaded path's deleted set, and the
+    // unusable path's live records the on-disk manifest no longer names. An
+    // unusable snapshot otherwise installs nothing (myne#207).
+    for id in &plan.remove {
+        indices.remove(id);
     }
-    indices.bulk_replace(records);
+    if let Some(records) = plan.install {
+        indices.bulk_replace(records);
+    }
 
     tracing::info!(
         event = "vault_indices_hydrated",
-        stale = delta.stale.len(),
-        total = on_disk.len(),
+        stale = plan.stale.len(),
+        total = on_disk.as_ref().map_or(0, |m| m.len()),
     );
-    Ok(delta.stale)
+    Ok(plan.stale)
 }
 
 /// IPC wrapper. Delegates; the command name and payload the frontend

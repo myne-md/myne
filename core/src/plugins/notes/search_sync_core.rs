@@ -221,8 +221,9 @@ pub async fn hydrate_search_index_core(
         .map_err(|_| SearchSyncError::Io)?;
 
     // Decryption-free staleness scan: a short header prefix per note.
-    let on_disk = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir).await;
-    let on_disk: crate::note_nonce::NonceManifest = on_disk.into_iter().collect();
+    let on_disk = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir)
+        .await
+        .unwrap_or_default();
 
     // Through the SINGLETON fallback (myne#301). A rebuildable cache, so a lost
     // snapshot is not data loss — but on the web client a torn slot threw away
@@ -410,7 +411,9 @@ pub async fn persist_search_index_core(
         .await
         .map_err(|_| SearchSyncError::Io)?;
 
-    let scanned = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir).await;
+    let scanned = crate::note_nonce::scan_on_disk_manifest_io(io, &notes_dir)
+        .await
+        .unwrap_or_default();
     let total = scanned.len();
     let index = search.snapshot();
 
@@ -821,7 +824,9 @@ mod tests {
             // from the RAM snapshot that never held it.
             let io = crate::vault_io::StdVaultIo;
             let manifest =
-                crate::note_nonce::scan_on_disk_manifest_io(&io, &dir.path().join("notes")).await;
+                crate::note_nonce::scan_on_disk_manifest_io(&io, &dir.path().join("notes"))
+                    .await
+                    .expect("readable notes directory");
             assert!(
                 manifest.contains_key(&uncovered),
                 "precondition: the manifest certifies the un-indexed note"

@@ -171,7 +171,7 @@ import { joinVaultHeadings } from "@myne/editor/host/notes/vaultHeadings";
 import { joinVaultBlockAnchors } from "@myne/editor/host/notes/blockAnchors";
 import type { VaultHeading } from "@myne/editor/wikilink/vault-headings";
 import type { VaultBlockAnchor as EditorVaultBlockAnchor } from "@myne/editor/wikilink/vault-block-anchors";
-import { extractRecord } from "../../lib/indices-extract";
+import { extractRecord, isOlderThanIndexed } from "../../lib/indices-extract";
 import { createIndexDeltaTracker, type DeltaItem, type IndexDeltaTracker } from "../../lib/index-delta";
 import {
   flushVaultIndicesPersistNow,
@@ -400,8 +400,7 @@ function nextMobileDrawingTitle(
   return `Drawing ${max + 1}`;
 }
 
-/** One index-delta tracker per mount, built lazily - the factory allocates, and
- *  this component re-renders on every keystroke. */
+/** One index-delta tracker per mount, built lazily: this component re-renders per keystroke. */
 function useIndexDeltaTracker(): IndexDeltaTracker {
   const ref = useRef<IndexDeltaTracker | null>(null);
   if (ref.current === null) ref.current = createIndexDeltaTracker();
@@ -2192,7 +2191,11 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
    */
   const applyPendingIndices = useCallback(
     async (corpus: readonly DeltaItem[], isCancelled: () => boolean = () => false): Promise<boolean> => {
-      const { changed, removed } = indicesDelta.diff(corpus);
+      const delta = indicesDelta.diff(corpus);
+      const changed = delta.changed.filter(
+        (note) => !isOlderThanIndexed(note.body, indicesDelta.appliedBody(note.id)),
+      );
+      const removed = delta.removed;
       let moved = false;
       for (const id of removed) {
         if (isCancelled()) return moved;
