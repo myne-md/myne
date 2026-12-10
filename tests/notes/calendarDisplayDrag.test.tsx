@@ -219,3 +219,23 @@ describe("dropping a block on a clock the event's zone does not have", () => {
     cleanup();
   });
 });
+
+describe("a zone change between the read and the drop", () => {
+  it("refuses instead of writing a clock computed in the old zone", async () => {
+    // The row was drawn in Istanbul, but a sync pull changed the note to Berlin
+    // while keeping the same `start` clock. That passes the start anchor, so only
+    // the zone carried beside the gesture can tell the drag is now stale.
+    noteBody = noteOf({ ...standup, timezone: "Europe/Berlin" });
+    const { host, cleanup } = await renderPane({ year: 2026, month: 12, day: 9 });
+    const block = at(host, "calendar.block")!;
+    expect(block.getAttribute("data-start-minute")).toBe("1050"); // 17:30 Berlin
+
+    pointer(block, "pointerdown", 1050);
+    pointer(window, "pointermove", 1080); // 18:00 Berlin
+    pointer(window, "pointerup", 1080);
+
+    await vi.waitFor(() => expect(at(host, "calendar.writeRefused")).not.toBeNull());
+    expect(written).toHaveLength(0);
+    cleanup();
+  });
+});

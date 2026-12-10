@@ -344,7 +344,7 @@ export function CalendarPane({
       const stored = spanOf(row);
       // The optimistic overlay is in DISPLAY coordinates already: a block lands
       // where the user dropped it and the reload puts it back on the record.
-      const span = optimistic[row.noteId] ?? toDisplaySpan(stored, storedZone, windowZone);
+      const span = optimistic[row.noteId] ?? toDisplaySpan(stored, storedZone, windowZone, row);
       return { ...row, ...span, stored, storedZone } as DisplayRow;
     }),
     ...taskRows,
@@ -449,7 +449,14 @@ export function CalendarPane({
       setFailure(null);
       setOptimistic((current) => ({ ...current, [row.noteId]: next }));
       try {
-        await applyEventMove({ noteId: row.noteId, rendered, next: record.span, io });
+        await applyEventMove({
+          noteId: row.noteId,
+          rendered,
+          next: record.span,
+          io,
+          renderedZone: row.storedZone ?? null,
+          legacyZone,
+        });
         // Re-index before reloading, or the fresh read returns the OLD `start`.
         await reindexNote(row.noteId);
         clear();
@@ -461,7 +468,7 @@ export function CalendarPane({
         if (!(err instanceof EventWriteRefused)) throw err;
       }
     },
-    [io, windowZone],
+    [io, legacyZone, windowZone],
   );
 
   const dropOn = useCallback(

@@ -101,6 +101,22 @@ describe("drawing a record in another zone", () => {
     });
   });
 
+  it("projects the canonical instant through a fall-back clock the host already resolved", () => {
+    // Berlin repeats 02:00-03:00 on 2026-10-25. The host takes the FIRST repetition,
+    // 00:30Z, so the same event reads 03:30 in Istanbul. Re-reading the stored
+    // 02:30 would take the later repetition and draw it an hour off at 04:30.
+    const startUtc = Date.UTC(2026, 9, 25, 0, 30);
+    const endUtc = Date.UTC(2026, 9, 25, 2, 30);
+    expect(
+      toDisplaySpan(
+        timed("2026-10-25 02:30", "2026-10-25 03:30"),
+        BERLIN,
+        ISTANBUL,
+        { startUtc, endUtc },
+      ),
+    ).toEqual({ start: "2026-10-25 03:30", end: "2026-10-25 05:30", allDay: false });
+  });
+
   it("leaves an all-day span alone, and a row already in the display zone byte-identical", () => {
     const allDay: EventSpan = { start: "2026-12-09", end: "2026-12-11", allDay: true };
     expect(toDisplaySpan(allDay, null, BERLIN)).toBe(allDay);
@@ -141,6 +157,17 @@ describe("turning a display clock back into the record", () => {
       ok: true,
       span: { start: "2026-11-05 09:00", end: "2026-11-05 10:00", allDay: false },
     });
+  });
+
+  it("reads an ambiguous display clock as the FIRST repetition, the instant the host chose", () => {
+    // The host resolved this Istanbul event's stored 03:30 to 00:30Z, which Berlin
+    // draws as the FIRST of its two 02:30s. Turning the dropped block back must land
+    // on that same instant, not on the later 02:30 an hour away.
+    const startUtc = Date.UTC(2026, 9, 25, 0, 30);
+    const record = timed("2026-10-25 03:30");
+    const shown = toDisplaySpan(record, ISTANBUL, BERLIN, { startUtc });
+    expect(shown.start).toBe("2026-10-25 02:30");
+    expect(toRecordSpan(shown, BERLIN, ISTANBUL)).toEqual({ ok: true, span: record });
   });
 
   it("refuses a clock the event's zone does not have, instead of inventing one", () => {

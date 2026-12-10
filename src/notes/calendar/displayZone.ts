@@ -47,6 +47,18 @@ export type SpanFields = {
   readonly allDay: boolean;
 };
 
+/**
+ * The canonical instants the host resolved for a timed occurrence.
+ *
+ * A row may carry these beside its wall clocks. When it does they are the record's
+ * instant, so projecting from them cannot resolve a fall-back clock to the other
+ * repetition the way re-reading the stored wall clock can.
+ */
+export type SpanInstants = {
+  readonly startUtc?: number | null;
+  readonly endUtc?: number | null;
+};
+
 /** Why a display clock has no clock in the event's own zone. */
 export type RecordRefusal = Extract<EventWriteRefusal, "timezone-missing" | "timezone-unreadable">;
 
@@ -107,6 +119,19 @@ function dayInZone(zone: string, epochMs: number, nearDay: string, clock: string
 }
 
 /**
+ * One instant (`epochMs`) as `to` writes it, or `null`.
+ *
+ * `nearDay` names the calendar day the instant belongs on: two zones are never a
+ * whole day apart, so `dayInZone` only has to inspect its neighbours.
+ */
+function convertEpoch(epochMs: number, to: string, nearDay: string): string | null {
+  const clock = wallClockInZone(to, epochMs);
+  if (clock === null) return null;
+  const day = dayInZone(to, epochMs, nearDay, clock);
+  return day === null ? null : `${day} ${clock}`;
+}
+
+/**
  * One emitted instant (`YYYY-MM-DD HH:MM`) as `to` writes it, or `null`.
  *
  * A value that carries no clock is returned untouched: a date has no instant, so
@@ -118,11 +143,29 @@ function convertInstant(value: string, from: string, to: string): string | null 
   if (parts === null) return value;
   const instant = instantOfWallClock(parts.day, parts.time, from);
   if (instant === null) return null;
-  const epochMs = instant.getTime();
-  const clock = wallClockInZone(to, epochMs);
-  if (clock === null) return null;
-  const day = dayInZone(to, epochMs, parts.day, clock);
-  return day === null ? null : `${day} ${clock}`;
+  return convertEpoch(instant.getTime(), to, parts.day);
+}
+
+/** A canonical instant, or `null` when the row does not carry a usable one. */
+function canonicalInstant(value: number | null | undefined): number | null {
+  return value === null || value === undefined || !Number.isFinite(value) ? null : value;
+}
+
+/**
+ * One edge of a span as `to` writes it. A canonical instant, when the row carries
+ * one, wins over re-reading the stored wall clock: the host already decided which
+ * instant the note means, including which repetition of a fall-back clock.
+ */
+function convertEdge(
+  value: string,
+  canonical: number | null | undefined,
+  from: string,
+  to: string,
+): string | null {
+  const parts = clockOf(value);
+  if (parts === null) return value;
+  const epochMs = canonicalInstant(canonical);
+  return epochMs === null ? convertInstant(value, from, to) : convertEpoch(epochMs, to, parts.day);
 }
 
 /**
@@ -138,11 +181,13 @@ export function toDisplaySpan(
   span: EventSpan,
   eventZone: string | null,
   displayZone: string,
+  instants?: SpanInstants,
 ): EventSpan {
   if (span.allDay || eventZone === null || eventZone === "" || displayZone === "") return span;
   if (eventZone === displayZone) return span;
-  const start = convertInstant(span.start, eventZone, displayZone);
-  const end = span.end === null ? null : convertInstant(span.end, eventZone, displayZone);
+  const start = convertEdge(span.start, instants?.startUtc, eventZone, displayZone);
+  const end =
+    span.end === null ? null : convertEdge(span.end, instants?.endUtc, eventZone, displayZone);
   if (start === null || (span.end !== null && end === null)) return span;
   return { start, end, allDay: false };
 }

@@ -52,6 +52,12 @@ function note(over: Partial<{ title: string; start: string; end: string | null }
   );
 }
 
+/** A note with an explicit zone, or none for the legacy shape. */
+function zonedNote(zone: string | null, start = "2026-11-05 09:00"): string {
+  const zoneLine = zone === null ? "" : `timezone: ${zone}\n`;
+  return `---\nkind: event\nstart: ${start}\n${zoneLine}---\n\nStandup\n`;
+}
+
 function span(over: Partial<EventSpan> = {}): EventSpan {
   return { start: "2026-11-05 09:00", end: null, allDay: false, ...over };
 }
@@ -234,6 +240,38 @@ describe("applyEventMove", () => {
         io: host,
       }),
     ).rejects.toMatchObject({ reason: "value-changed", noteId: "n1" });
+  });
+
+  it("refuses a drag when only the note's zone changed, instead of writing the old zone", async () => {
+    // The `start` still says the clock the row was drawn from, but the note now
+    // reads it in Berlin while the drag was computed in Istanbul: writing its
+    // converted 20:00 would move the event two hours from where it now happens.
+    const host = io(zonedNote("Europe/Berlin"));
+    await expect(
+      applyEventMove({
+        noteId: "n1",
+        rendered: span({ start: "2026-11-05 09:00" }),
+        next: span({ start: "2026-11-05 10:00" }),
+        io: host,
+        renderedZone: "Europe/Istanbul",
+      }),
+    ).rejects.toMatchObject({ reason: "value-changed", noteId: "n1" });
+    expect(host.writes).toHaveLength(0);
+  });
+
+  it("refuses a drag when a legacy row's fallback zone no longer matches", async () => {
+    const host = io(zonedNote(null));
+    await expect(
+      applyEventMove({
+        noteId: "n1",
+        rendered: span({ start: "2026-11-05 09:00" }),
+        next: span({ start: "2026-11-05 10:00" }),
+        io: host,
+        renderedZone: "Europe/Berlin",
+        legacyZone: "Europe/Istanbul",
+      }),
+    ).rejects.toMatchObject({ reason: "value-changed", noteId: "n1" });
+    expect(host.writes).toHaveLength(0);
   });
 
   it("refuses a note that is no longer an event", async () => {
