@@ -16,9 +16,9 @@
 //! changed note; instead it returns the stale ids to TS, which re-reads,
 //! re-parses, and re-applies only those (the rebuild-on-unlock sweep, narrowed
 //! to the delta). The persisted blob is a derived, rebuildable cache. An
-//! absent, AEAD-failed, or unsupported-format blob decodes to an empty load,
-//! every on-disk note becomes stale, and TS does a full rebuild; deleting the
-//! blob loses nothing (spec §9.8.4 / SYNC-1).
+//! absent, AEAD-failed, or unsupported-format blob is unusable, every on-disk
+//! note becomes stale, and TS does a full rebuild; deleting the blob loses
+//! nothing (spec §9.8.4 / SYNC-1).
 //!
 //! The `manifest` (note_id → content_nonce) and `records` (title / folder /
 //! edges / tags / typed properties — all plaintext-derived) both ride INSIDE
@@ -150,6 +150,59 @@ pub fn reconcile_delta(
         .cloned()
         .collect();
     ReconcileDelta { stale, deleted }
+}
+
+/// What a hydrate installs, decided before anything is touched (myne#207).
+pub struct HydratePlan {
+    /// `Some` installs the loaded snapshot minus the notes deleted since it.
+    /// `None` leaves the live index alone: the snapshot is unusable, and
+    /// emptying a warm index blanks every note list until the sweep ends.
+    pub install: Option<BTreeMap<String, NoteRecord>>,
+    /// Live ids the store must drop before the next persist (myne#207).
+    pub remove: Vec<String>,
+    /// Ids TS must re-read and re-apply.
+    pub stale: Vec<String>,
+}
+
+/// An unusable load (`None`) is not an empty one: it installs nothing, so the
+/// live index keeps its records and TS rebuilds on top of them.
+pub fn plan_hydrate(
+    loaded: Option<(NonceManifest, BTreeMap<String, NoteRecord>)>,
+    on_disk: Option<&NonceManifest>,
+    live_ids: &[String],
+) -> HydratePlan {
+    let Some(on_disk) = on_disk else {
+        // A failed scan is not an empty vault: keep the live index and claim
+        // nothing stale until a readable scan says what is actually on disk.
+        return HydratePlan {
+            install: None,
+            remove: Vec::new(),
+            stale: Vec::new(),
+        };
+    };
+    match loaded {
+        Some((manifest, mut records)) => {
+            let delta = reconcile_delta(&manifest, on_disk, &records);
+            // Filter before the install rather than installing then removing.
+            for id in &delta.deleted {
+                records.remove(id);
+            }
+            HydratePlan {
+                install: Some(records),
+                remove: delta.deleted,
+                stale: delta.stale,
+            }
+        }
+        None => HydratePlan {
+            install: None,
+            remove: live_ids
+                .iter()
+                .filter(|id| !on_disk.contains_key(*id))
+                .cloned()
+                .collect(),
+            stale: on_disk.keys().cloned().collect(),
+        },
+    }
 }
 
 #[cfg(test)]
@@ -641,5 +694,81 @@ mod tests {
         stale.sort();
         assert_eq!(stale, vec!["a".to_string(), "b".to_string()]);
         assert!(delta.deleted.is_empty());
+    }
+
+    /// An unusable snapshot installs NOTHING (myne#207).
+    #[test]
+    fn an_unusable_snapshot_leaves_the_live_index_alone_and_stales_everything() {
+        let on_disk = manifest_of(&[("a", 1), ("b", 1)]);
+        let live = vec!["a".to_string(), "b".to_string()];
+        let plan = plan_hydrate(None, Some(&on_disk), &live);
+        assert!(
+            plan.install.is_none(),
+            "an unusable snapshot must not install, or the live index is emptied"
+        );
+        assert!(plan.remove.is_empty());
+        assert_eq!(plan.stale, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    #[test]
+    fn a_failed_scan_leaves_the_live_index_alone_and_stales_nothing() {
+        let live = vec!["a".to_string(), "gone".to_string()];
+        let plan = plan_hydrate(None, None, &live);
+        assert!(plan.install.is_none());
+        assert!(
+            plan.remove.is_empty(),
+            "a failed scan says nothing about what is gone"
+        );
+        assert!(
+            plan.stale.is_empty(),
+            "a failed scan must not stale the vault"
+        );
+    }
+
+    #[test]
+    fn a_successful_empty_scan_still_drops_every_live_record() {
+        let live = vec!["a".to_string(), "b".to_string()];
+        let on_disk = NonceManifest::new();
+        let plan = plan_hydrate(None, Some(&on_disk), &live);
+        assert!(plan.install.is_none());
+        assert_eq!(plan.remove, live);
+        assert!(plan.stale.is_empty());
+    }
+
+    #[test]
+    fn an_unusable_snapshot_drops_a_live_record_whose_note_left_the_disk() {
+        let on_disk = manifest_of(&[("a", 1), ("b", 1)]);
+        let live = vec!["a".to_string(), "b".to_string(), "gone".to_string()];
+        let plan = plan_hydrate(None, Some(&on_disk), &live);
+        assert!(plan.install.is_none());
+        assert_eq!(plan.remove, vec!["gone".to_string()]);
+        assert_eq!(plan.stale, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    /// The loaded path installs minus the deleted and stales only changes.
+    #[test]
+    fn a_loaded_snapshot_installs_minus_deleted_and_stales_only_changes() {
+        let mut recs = records();
+        recs.insert("c".to_string(), record_with_property("Gamma"));
+        let loaded = (manifest_of(&[("a", 1), ("b", 1), ("c", 1)]), recs);
+        // `a` changed, `b` unchanged, `c` deleted, `d` new.
+        let on_disk = manifest_of(&[("a", 2), ("b", 1), ("d", 1)]);
+        let live = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+
+        let plan = plan_hydrate(Some(loaded), Some(&on_disk), &live);
+
+        let installed = plan.install.expect("a usable snapshot installs");
+        // `c` is gone from disk, so its record must not be installed; `a` and
+        // `b` are served straight from the snapshot.
+        assert_eq!(
+            installed.keys().cloned().collect::<Vec<_>>(),
+            vec!["a".to_string(), "b".to_string()]
+        );
+        assert!(
+            !installed.contains_key("c"),
+            "a deleted note must not be installed"
+        );
+        assert_eq!(plan.remove, vec!["c".to_string()]);
+        assert_eq!(plan.stale, vec!["a".to_string(), "d".to_string()]);
     }
 }
