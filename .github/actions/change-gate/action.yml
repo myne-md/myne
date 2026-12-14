@@ -1,0 +1,58 @@
+name: change-gate
+description: Report whether a scheduled run has anything new to build since the last successful run of the same workflow.
+
+# A scheduled workflow fires every night whether or not develop moved; before
+# this gate e2e-nightly, decrypt-build, ios-testflight, the nightly image
+# builds and nightly-build itself rebuilt the same commit four nights in a row.
+#
+# The gate compares the commit of the last successful run of THIS workflow with
+# the commit this run is on, and asks for the files changed between the two (the
+# compare API). It says "run" when that is one file the job could consume, and
+# "skip" only when there is nothing new or every changed file is documentation.
+#
+# Deliberately an ignore list, not an allow list: a path nobody thought of (a
+# new directory, a new tool file) lands on the "run" side, so the gate can waste
+# a run but cannot silently stop one.
+#
+# A manual dispatch and a push are deliberate and always pass. An API failure
+# also fails open: a gate that skipped when it could not read its baseline would
+# stop the nightly without a trace.
+
+inputs:
+  ignore-paths:
+    description: Newline-separated globs; a run is skipped only when every changed file matches one.
+    required: false
+    default: |
+      docs/**
+      mobile/docs/**
+      myne-agents/**
+      README.md
+      AGENTS.md
+      CONTRIBUTING.md
+      LICENSING.md
+      SECURITY.md
+      SUPPORT.md
+      TRADEMARK.md
+      CODE_OF_CONDUCT.md
+      LICENSE
+      LICENSE-ASSETS
+      LICENSE-CONTENT
+      NOTICE
+      .github/ISSUE_TEMPLATE/**
+      .github/PULL_REQUEST_TEMPLATE.md
+      .github/pull_request_template.md
+      .github/CODEOWNERS
+outputs:
+  run:
+    description: '"true" when the jobs behind the gate should run.'
+    value: ${{ steps.gate.outputs.run }}
+
+runs:
+  using: composite
+  steps:
+    - id: gate
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        IGNORE_PATHS: ${{ inputs.ignore-paths }}
+      run: bash "${{ github.action_path }}/gate.sh"
