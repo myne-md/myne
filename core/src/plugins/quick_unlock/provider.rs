@@ -39,13 +39,12 @@ pub struct ProviderSecret {
 /// error detail (`../../AGENTS.md` secret-handling logging discipline).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderError {
-    // `UserCancelled` and `CredentialMissing` are constructed on Apple targets
-    // (the biometric provider) and, for `UserCancelled`, by the test
-    // `MockProvider`. `HardwareUnavailable` and `BiometricAuthFailed` come from
-    // `store_error_from_osstatus` below, whose production caller is Apple-only,
-    // so on a non-test Linux build each of these is dead and the `allow` markers
-    // are what keep that from warning. They are inert on an Apple target and
-    // under `cfg(test)`, where a code path constructs them.
+    // `UserCancelled`, `HardwareUnavailable`, `BiometricAuthFailed` and
+    // `CredentialMissing` are constructed on Apple targets (the biometric
+    // provider), on Linux targets (the fprintd fingerprint provider), and by
+    // the test `MockProvider`. The `allow` markers stay for non-test builds on
+    // targets that have neither provider; on Apple, Linux and `cfg(test)` they
+    // are inert.
     /// The user dismissed the biometric prompt. Caller falls back to password
     /// silently (not an error to surface loudly).
     #[allow(dead_code)]

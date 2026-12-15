@@ -123,6 +123,8 @@ pub fn erase_for_vault(
     vault_id: VaultId,
     keychain: &dyn DeviceSecretKeychain,
 ) -> Result<(), SecretDeleteFailure> {
+    #[cfg(target_os = "linux")]
+    super::linux::clear_session_key(&vault_id);
     keychain.delete(&account_component(account_number_hash, vault_id))
 }
 
@@ -363,5 +365,39 @@ mod tests {
             "the helper must not turn a surviving secret into a success"
         );
         assert!(fake.read(&a).is_some(), "and the item really did survive");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn erase_clears_a_linux_session_wrap_key_for_the_vault() {
+        use super::super::linux::{FingerprintVerifier, LinuxFingerprintProvider};
+        use super::super::provider::QuickUnlockProvider;
+        use super::fake::FakeDeviceSecretKeychain;
+        use std::sync::Arc;
+
+        struct AlwaysOk;
+        impl FingerprintVerifier for AlwaysOk {
+            fn check_available(&self) -> Result<(), super::super::provider::ProviderError> {
+                Ok(())
+            }
+            fn verify(&self) -> Result<(), super::super::provider::ProviderError> {
+                Ok(())
+            }
+        }
+
+        let id = vault(VAULT_A);
+        super::super::linux::clear_session_key(&id);
+        let provider = LinuxFingerprintProvider::with_verifier(HASH, id, Arc::new(AlwaysOk));
+        let secret = provider.create().expect("create Linux session key");
+        drop(secret);
+        assert!(super::super::linux::session_key_present(&id));
+
+        let fake = FakeDeviceSecretKeychain::empty();
+        erase_for_vault(&HASH, id, &fake).expect("erase");
+
+        assert!(
+            !super::super::linux::session_key_present(&id),
+            "vault erase must drop the resident Linux wrap key"
+        );
     }
 }

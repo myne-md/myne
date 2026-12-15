@@ -406,7 +406,7 @@ states, while `member-names-sync-id` and `device-binding-sync-id` do not exist a
 
 New v0.1 context strings MAY be added in future revisions of this specification; all v0.1 context strings begin with `"myne.v0.1 "`, and the next major version's context strings use its own prefix, which is not pre-allocated in v0.1.
 
-The **quick-unlock credential blob** (`vault.quickunlock`, §9.14) is deliberately **NOT** in this registry: its KEK is **not** a `DeriveSubkey(root_key, …)` subkey. Because the blob wraps `root_key` itself, a `root_key`-derived KEK would be circular; instead its wrap key is supplied by an external, hardware-bound provider (Apple Keychain biometric secret) or derived from a PIN (§9.14.2). The same holds for the two **device-local staging queues** — the pending-capture queue (`captures/<capture-id-hex>`, §9.18) and the share-import staging queue (`pending-shares/sealed/<share-id-hex>`, §9.20): both must be writable while the vault is locked and `root_key` is unavailable, so both are sealed under a device-local keychain/Keystore `wrap_key` rather than a registered subkey (§9.18.2, §9.20.2). What distinguishes these three is not merely the absence of a row — it is that their sealing key is supplied by an **external, device-bound provider** rather than derived from `root_key` at all. (Per-note blobs (§9.2) and attachment blobs (§9.9) have no row either, for an unrelated reason: their content keys descend from the registered `itemsKey-wrap` lineage rather than from a KEK of their own.) `vault.head-state` (§9.16) also has no row of its own, for a different reason — it is not AEAD-encrypted at all, and its integrity re-uses the registered `vault-head-mac` role. A family that *is* sealed under a `root_key`-derived KEK gets its row above in the same change that ships it.
+The **quick-unlock credential blob** (`vault.quickunlock`, §9.14) is deliberately **NOT** in this registry: its KEK is **not** a `DeriveSubkey(root_key, …)` subkey. Because the blob wraps `root_key` itself, a `root_key`-derived KEK would be circular; instead its wrap key is supplied by an external provider (Apple Keychain biometric secret, Linux fprintd process-memory session key) or derived from a PIN (§9.14.2). The same holds for the two **device-local staging queues** — the pending-capture queue (`captures/<capture-id-hex>`, §9.18) and the share-import staging queue (`pending-shares/sealed/<share-id-hex>`, §9.20): both must be writable while the vault is locked and `root_key` is unavailable, so both are sealed under a device-local keychain/Keystore `wrap_key` rather than a registered subkey (§9.18.2, §9.20.2). What distinguishes these three is not merely the absence of a row — it is that their sealing key is supplied by an **external, device-local provider** (Apple's `thisDeviceOnly` keychain on Apple targets, process memory for the Linux fingerprint provider, and a device-local keychain/Keystore key for the two queues) rather than derived from `root_key` at all. (Per-note blobs (§9.2) and attachment blobs (§9.9) have no row either, for an unrelated reason: their content keys descend from the registered `itemsKey-wrap` lineage rather than from a KEK of their own.) `vault.head-state` (§9.16) also has no row of its own, for a different reason — it is not AEAD-encrypted at all, and its integrity re-uses the registered `vault-head-mac` role. A family that *is* sealed under a `root_key`-derived KEK gets its row above in the same change that ships it.
 
 The use of `server-auth` does not affect the v0.1 at-rest format or any blob produced under v0.1 — the subkey is derived but never written into a blob, and no v0.1 at-rest code reads it. A v0.1 vault opened by a sync client will still produce the same `server-auth` bytes deterministically; the sync layer (`server-protocol.md` §3.1) feeds them to SCRAM's PBKDF2.
 
@@ -2477,7 +2477,7 @@ this is the §10.6 no-extension-points discipline applied to the container).
 | `vault.search.delta` | OUT | Append-only delta log for the search-index cache (`MYS2`, §9.6.6). Same rebuildable-cache class as `vault.search`: a restored copy without its base is discarded on the first hydrate, because its `base_tag` names a base the backup did not carry (§9.6.9) |
 | `attachments-text/<attachment-id-hex>` | OUT | Rebuildable per-attachment extraction cache (`MYE1`, §9.15); re-extracted from the source attachment on the first index need after restore — same rebuildable-cache class as `vault.search` |
 | `vault.graph` | OUT | Pure rebuildable knowledge-graph layout cache (`MYG1`, §9.19); re-laid-out locally on the next graph open. Class 3 (`sync-protocol.md` §326) |
-| `vault.quickunlock` | OUT | Device-local credential (§9.14); wrap key is bound to *this* device's hardware (`thisDeviceOnly`), so a copy is inert elsewhere — re-set per device after restore |
+| `vault.quickunlock` | OUT | Device-local credential (§9.14); wrap key is bound to *this* device's local credential store (Apple `thisDeviceOnly` keychain item or Linux process memory), so a copy is inert elsewhere — re-set per device after restore |
 | `vault.label` | OUT | Device-local sealed label store (`MYL1`, §9.22); the per-vault wrap key lives in *this* device's keychain (`thisDeviceOnly`), so a copy is inert elsewhere. The name is re-cached on the first unlock after restore, from the authoritative `label` inside `vault.prefs`. Carrying it would also put a name into a portable artefact, which is exactly what §9.22.5's erase is a statement about |
 | `vault.quickunlock.attempts` | OUT | Device-local failed-attempt counter for that credential (§9.14.4); a 2-byte unencrypted `sentinel \|\| count`, meaningless on another device and re-created on demand — carrying it would only restore a stale lockout |
 | `vault.head-state` | OUT | Device-local sync baseline (`MYH1`, §9.16); a backed-up baseline would be stale on restore — the restored vault TOFU-re-bootstraps (`sync-protocol.md` §6) |
@@ -2794,28 +2794,29 @@ MUST refuse `MYD1` (§10.4).
 `root_key`** — the structural realization of the §3.1 forward-look ("adding a third
 encrypted copy of `root_key` under a third wrap key, with no change to the rest of the
 protocol"). It exists so a re-lock (auto-lock-on-idle, §9.5 / `auto_lock.rs`) can be
-reversed with a fast second credential (Touch ID / Face ID / Windows Hello / a PIN)
-instead of the full master-password Argon2id path, **without touching the cryptographic
-root**: the
+reversed with a fast second credential (Touch ID / Face ID / Linux fingerprint / Windows
+Hello / a PIN) instead of the full master-password Argon2id path, **without touching the
+cryptographic root**: the
 blob wraps the already-derived `root_key`; it never participates in `root_key` derivation
 (MYND-329).
 
 Unlike every other §9 blob, `vault.quickunlock` is **NOT** wrapped under a
 `DeriveSubkey(root_key, …)` KEK — that would be circular, since the blob *is* what
-protects `root_key`. Its wrap key is supplied by an **external wrap-key provider** bound
-to OS-backed hardware (an Apple Keychain item gated by `kSecAccessControlBiometryCurrentSet`
-— macOS Touch ID or iOS Face ID / Touch ID — or a future Windows Hello / TPM
-challenge-response) or, as a fallback, derived from a PIN
-via the vault's existing Argon2id parameters. The blob therefore has **no §3.4 subkey
-role**.
+protects `root_key`. Its wrap key is supplied by an **external wrap-key provider** (an
+Apple Keychain item gated by `kSecAccessControlBiometryCurrentSet` and bound to OS-backed
+hardware — macOS Touch ID or iOS Face ID / Touch ID — a Linux fprintd session key held
+only in process memory, or a future Windows Hello / TPM challenge-response) or, as a
+fallback, derived from a PIN via the vault's existing Argon2id parameters. The blob
+therefore has **no §3.4 subkey role**.
 
 **Device-local, never synchronized.** `vault.quickunlock` lives at
 `<vault-root>/vault.quickunlock` but, unlike the synced artefacts (the sync-taxonomy
 authoritative + identity members, `sync-protocol.md` §9; §9.3), it is **never** part of any sync set: the wrap
-key is bound to *this* device's hardware (`thisDeviceOnly` keychain accessibility), so a
-copy on another device is inert. Each device that opts in mints its own blob. This is the
-per-device refinement of §3.1's "third copy lives in `vault.meta`" sketch (which assumed
-a single device); see `decisions.md` 2026-06-16.
+key is bound to *this* device's local credential store (Apple's `thisDeviceOnly` keychain
+accessibility, or Linux process memory), so a copy on another device is inert. Each device
+that opts in mints its own blob. This is the per-device refinement of §3.1's "third copy
+lives in `vault.meta`" sketch (which assumed a single device); see `decisions.md`
+2026-06-16.
 
 #### 9.14.1 On-disk layout
 
@@ -2828,12 +2829,13 @@ Offset  Size       Field                  Description
 4       1 byte     protocol_version       0x01 for this specification
 5       1 byte     provider_kind          0x01 = Apple-biometric (Keychain;
                                           macOS Touch ID / iOS Face ID + Touch
-                                          ID), 0x02 = PIN (Argon2id). Other
-                                          values reserved (Windows Hello /
-                                          Android Keystore = future).
-                                          Bound into the AAD (§9.14.3) so a blob
-                                          minted for one provider cannot be
-                                          reinterpreted under another.
+                                          ID), 0x02 = PIN (Argon2id),
+                                          0x03 = Linux fingerprint (fprintd).
+                                          Other values reserved (Windows Hello /
+                                          Android Keystore / other future
+                                          values). Bound into the AAD (§9.14.3)
+                                          so a blob minted for one provider
+                                          cannot be reinterpreted under another.
 6       16 bytes   pin_salt               Argon2id salt for the PIN provider; all
                                           zero when provider_kind != 0x02. The
                                           Argon2id m/t/p parameters are NOT stored
@@ -2872,6 +2874,13 @@ only the source of the 32-byte `wrap_key` differs. v0.1 defines:
   coincided with their password (§3.1 salt-domain discipline). The memory-hard
   parameters (m = 256 MiB baseline) are what make a low-entropy PIN costly to
   brute-force offline. A minimum 6-digit PIN is enforced host-side.
+- **`0x03` Linux fingerprint** — `wrap_key` is a 32-byte random secret held only in the
+  running process's memory (never written to disk or the OS key store). Redemption runs a
+  fingerprint verification through fprintd on the system D-Bus and releases the key only
+  on a match. The credential is lost when the process exits, so the first unlock after a
+  restart needs the master password and the credential is re-armed for the session after
+  that full unlock. The holder is not hardware-bound, and enrolled-fingerprint-set
+  changes are not invalidated by the OS.
 
 The provider abstraction is a single Rust trait (the implementation's `QuickUnlockProvider`);
 adding Windows Hello later is a new provider value, **not** a format change.
@@ -2903,8 +2912,8 @@ route and is the *stronger* signal of the two, since the user reached it by losi
 password rather than by choosing to rotate it; (2) enrolled-biometric-set change
 (automatic at the OS level via `biometryCurrentSet` for provider `0x01`); (3) user
 disabling the feature; (4) vault deletion (the blob lives in the vault directory;
-the OS-keychain provider credential is destroyed by the post-delete teardown,
-`design-notes/security/0709`).
+the provider credential — the Apple-keychain item or the Linux in-memory session key — is
+destroyed by the post-delete teardown, `design-notes/security/0709`).
 
 **The reason for (1) is access-reset policy, not key lineage.** An earlier revision of
 this clause said the wrapped copy is "of the *old* `root_key` lineage", which is false:
@@ -2942,8 +2951,9 @@ primary credential). It does **not** defend against **A7** (active local malware
 can satisfy the biometric prompt or read process memory — out of scope, `threat-model.md`
 §5). For the PIN provider, a disk-copy attacker (**A5**) can attempt offline brute-force
 of the blob; the only defense is PIN entropy × the memory-hard Argon2id cost, so PIN-only
-quick-unlock is strictly weaker than the hardware-bound biometric path and is documented
-as such. A v0.1 client MUST reject `MYQ5` and any unregistered magic; a next-major-version
+quick-unlock is strictly weaker than the hardware-bound Apple biometric path and is
+documented as such. The Linux fingerprint provider is a session-scoped presence gate, not
+a hardware-bound key; `threat-model.md` A6 records its bounds. A v0.1 client MUST reject `MYQ5` and any unregistered magic; a next-major-version
 client MUST refuse `MYQ1` (§10.4).
 
 ### 9.15 Extracted-attachment-text blob (`attachments-text/<id>`, `MYE1`)

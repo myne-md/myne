@@ -1,8 +1,9 @@
 // Tauri IPC wrappers for the `quick-unlock` plugin (MYND-329).
 //
-// Quick-unlock lets a re-lock be reversed with a PIN or Touch ID instead
-// of the full master password. The backend stores a third wrapped copy of
-// `root_key` in a device-local `vault.quickunlock` blob; these wrappers are
+// Quick-unlock lets a re-lock be reversed with a PIN, an Apple biometric
+// (Touch ID / Face ID), or a Linux fingerprint instead of the full master
+// password. The backend stores a third wrapped copy of `root_key` in a
+// device-local `vault.quickunlock` blob; these wrappers are
 // the thin TS surface over the plugin's six commands. PIN material crosses
 // IPC as a plain string (best-effort JS-side lifetime; the load-bearing
 // zeroize is the Rust-side first-line `Zeroizing<String>` wrap, same posture
@@ -11,9 +12,10 @@
 // Capability ACL `quick-unlock:default` is already in
 // `src-tauri/capabilities/default.json`.
 //
-// ⚠️ The biometric (Touch ID) path is HARDWARE-UNVERIFIED pending a Touch ID
-// device + a primitive review (see `core/.../quick_unlock/apple.rs`).
-// The UI must not present it as a trusted gate until that verification passes.
+// Provider kinds mirror the Rust `provider_kind`: `biometric` is the Apple
+// Keychain provider (0x01), `fingerprint` is the Linux fprintd provider (0x03)
+// whose wrap key lives only in process memory for the session and is released
+// only after a fingerprint match, and `pin` is the Argon2id provider (0x02).
 
 import { invoke } from "../platform/core";
 
@@ -22,19 +24,20 @@ import { invoke } from "../platform/core";
  * of the Rust `provider_kind`. Lives here, next to the IPC surface it comes
  * from, so a third method added on the Rust side has exactly one place to land.
  */
-export type QuickUnlockMethod = "pin" | "biometric";
+export type QuickUnlockMethod = "pin" | "biometric" | "fingerprint";
 
 /** Mirror of the Rust `QuickUnlockStatus` (`commands.rs`). */
 export interface QuickUnlockStatus {
-  /** A credential blob exists on disk. Settings uses this for "Configured via PIN". */
+  /** A credential blob exists on disk. Settings uses this to show the configured method. */
   configured: boolean;
   /** The configured method when `configured`, else null. */
   method: QuickUnlockMethod | null;
   /**
-   * Quick-unlock can be redeemed *right now* — `configured` AND a full
-   * master-password unlock has happened this process session (the spring-loaded
-   * gate). `false` on a cold start, so the Unlock screen hides the PIN field
-   * rather than offer a credential that would fail `RequiresFullPassword`.
+   * Quick-unlock can be redeemed *right now*. For a PIN that means a full
+   * master-password unlock happened this process session; for Linux fingerprint
+   * it means the process-memory session key is present (re-armed after that
+   * unlock); Apple biometric is available on a cold start. `false` hides the
+   * quick-unlock surface rather than offering a credential that would reject.
    */
   available: boolean;
 }
@@ -71,12 +74,15 @@ export function quickUnlockWithPin(pin: string, vaultId?: string): Promise<void>
   return invoke("plugin:quick-unlock|quick_unlock_with_pin", { pin, vaultId });
 }
 
-/** Configure Apple biometric (Touch ID) quick-unlock. `HardwareUnavailable` off Apple targets. */
+/** Configure biometric / fingerprint quick-unlock: Apple Keychain Touch ID /
+ *  Face ID, or Linux fprintd fingerprint with a session-scoped memory key.
+ *  Unsupported targets answer `HardwareUnavailable`. */
 export function quickUnlockSetupBiometric(): Promise<void> {
   return invoke("plugin:quick-unlock|quick_unlock_setup_biometric");
 }
 
-/** Attempt an Apple biometric (Touch ID) quick-unlock. `vaultId` — see {@link quickUnlockStatus}. */
+/** Attempt a biometric / fingerprint quick-unlock. `vaultId` — see
+ *  {@link quickUnlockStatus}. */
 export function quickUnlockWithBiometric(vaultId?: string): Promise<void> {
   return invoke("plugin:quick-unlock|quick_unlock_with_biometric", { vaultId });
 }

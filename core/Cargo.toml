@@ -328,6 +328,15 @@ security-framework-sys = "2"
 secret-service = { version = "5.2", default-features = false, features = [
   "rt-async-io-crypto-rust",
 ] }
+# fprintd over the system bus for Linux fingerprint quick-unlock (`plugins::
+# quick_unlock::linux`). Local IPC on the system bus only, not egress. zbus 5
+# is already in Cargo.lock via `secret-service`, so no new crate enters the
+# lockfile; `async-io` avoids a tokio reactor dependency and `blocking-api`
+# matches the other Linux bus callers.
+zbus = { version = "5", default-features = false, features = [
+  "async-io",
+  "blocking-api",
+] }
 
 [features]
 # Default-on. Compiles the `#[tauri::command]` wrappers and the `TauriHost`

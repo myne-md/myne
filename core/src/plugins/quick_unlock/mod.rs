@@ -4,10 +4,11 @@
 //! Extracted from the desktop crate (shared desktop↔mobile). Holds the wrap-key
 //! provider trait (`provider`), the PIN (Argon2id) provider (`pin`), the
 //! Apple-Keychain biometric provider (`apple`, macOS Touch ID / iOS Face ID +
-//! Touch ID — decisions.md 2026-07-12), the failed-attempt counter (`attempt`),
-//! the error enum (`error`), and the OS-free `*_with_dir` cores + all six
+//! Touch ID — decisions.md 2026-07-12), the Linux fprintd session-scoped
+//! fingerprint provider (`linux`), the failed-attempt counter (`attempt`), the
+//! error enum (`error`), and the OS-free `*_with_dir` cores + all six
 //! `#[tauri::command]` wrappers (`commands` — PIN, biometric, status, disable;
-//! the biometric pair returns `HardwareUnavailable` off Apple targets).
+//! the biometric pair returns `HardwareUnavailable` on unsupported targets).
 //!
 //! Like `notes`, `init()` is per-client — each host builds its own plugin and
 //! registers the shared commands from this module's paths.
@@ -22,5 +23,7 @@ pub mod commands;
 /// keychain, and the non-Apple backend is an explicit `Unavailable`.
 pub mod device_secret;
 pub mod error;
+#[cfg(all(target_os = "linux", not(target_arch = "wasm32")))]
+pub mod linux;
 pub mod pin;
 pub mod provider;

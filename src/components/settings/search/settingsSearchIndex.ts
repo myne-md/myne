@@ -381,7 +381,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsIndexEntry[] = [
     topic: "locking",
     testid: "settings.quick-unlock",
     titleKey: "settings.quickUnlock.title",
-    descriptionKey: "settings.quickUnlock.setupHelper",
+    descriptionKey: "settings.quickUnlock.searchHelper",
     keywordsKey: "settings.search.keywords.quickUnlock",
   },
   // Shared vault password (myne-md/myne#711). Two gates, and they answer
