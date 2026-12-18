@@ -189,6 +189,15 @@ jobs:
         run: node scripts/nightly-version.mjs --stamp "${{ needs.prepare.outputs.version }}"
       - run: pnpm install --frozen-lockfile
       - run: pnpm sidecar:release
+      - name: Materialize the macOS provisioning profile
+        env:
+          PROFILE_B64: ${{ secrets.MACOS_DEVELOPERID_PROVISIONPROFILE_B64 }}
+        run: |
+          if [ -z "$PROFILE_B64" ]; then
+            echo "MACOS_DEVELOPERID_PROVISIONPROFILE_B64 secret is missing" >&2
+            exit 1
+          fi
+          printf '%s' "$PROFILE_B64" | base64 -d > src-tauri/Myne_Mac_DeveloperID.provisionprofile
       - name: Build the nightly app bundle
         env:
           MYNE_UPDATE_CHANNEL: nightly

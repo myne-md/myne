@@ -190,10 +190,23 @@ node scripts/gen-story-source-map.mjs   # writes stories/src/source-map.ts
 any static server can serve. Standing it up (host, TLS, the deploy itself) is the
 **ops task**; this repository owes a correct build and the guarantees below.
 
+Two images come out of `stories/container/Dockerfile`:
+
+- **`:design`** — the public variant (`STORIES_VARIANT=public`), built nightly by
+  `.github/workflows/design-image.yml` and served at `design.myne.md`. The
+  operator's deployment pulls it on a daily timer, pins the digest, and gates on
+  `/healthz` plus the public-bundle check before keeping it.
+- **`:nightly`** — the internal variant (`STORIES_VARIANT=internal`), built by
+  `.github/workflows/stories-image.yml` for the team's private preview. It keeps
+  the source links and the repository list, so it must never be served from a
+  public origin.
+
+Manual build and roll remain the operator's fallback.
+
 The site chrome (title, description, favicon and share card) lives in
 `stories/index.html`. Absolute URLs come from **one** value the deploy fills in,
-`VITE_STORIES_PUBLIC_ORIGIN`, so the build hardcodes no origin and a local build
-stays origin-free.
+`VITE_STORIES_PUBLIC_ORIGIN` (the public workflow passes
+`https://design.myne.md` as a build arg), so a local build stays origin-free.
 
 **CSP note.** The catalogue renders Myne's real inline styles, so it needs
 `style-src 'unsafe-inline'` (the same allowance the desktop WebView carries, for

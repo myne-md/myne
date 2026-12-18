@@ -846,8 +846,15 @@ impl VaultIndicesState {
             .unwrap_or_default()
     }
 
+    /// The ids currently in the index, sorted (the hydrate ghost filter).
+    pub fn note_ids(&self) -> Vec<String> {
+        self.inner
+            .lock()
+            .map(|idx| idx.notes.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
     /// Metadata for every indexed note, sorted by note id (myne-md/myne#81).
-    ///
     /// The one read every surface that needs titles, folders or liveness goes
     /// through, so a folder picker, the palette, the sidebar and the agent pane
     /// cost one call per index revision instead of one decrypt of every note
