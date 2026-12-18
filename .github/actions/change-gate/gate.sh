@@ -26,10 +26,12 @@ workflow="${GITHUB_WORKFLOW_REF%%@*}"
 workflow="${workflow##*/}"
 branch="${GITHUB_REF_NAME}"
 
-# The last run of this workflow on this branch that actually succeeded. A
+# The last successful scheduled run of this workflow on this branch. A
 # cancelled or failed run is not a baseline: the commit it was on has not been
-# built, so the next night has to try again.
-runs_api="repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?branch=${branch}&status=success&per_page=1"
+# built, so the next night has to try again. A manual dispatch can run only a
+# subset of the jobs (ios-testflight upload=false, e2e-nightly run_ai=false),
+# so only scheduled runs may prove a commit is built.
+runs_api="repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?branch=${branch}&event=schedule&status=success&per_page=1"
 if ! last="$(gh api "$runs_api" --jq '.workflow_runs[0].head_sha // ""')"; then
   echo "::warning::change-gate could not read the last successful run of $workflow; running"
   emit true
@@ -46,11 +48,22 @@ if [ "$last" = "$GITHUB_SHA" ]; then
   exit 0
 fi
 
-# One compare call for the whole range, not one per commit. The API truncates
-# its file list at 300 entries, so a range at or past that limit is treated as
-# "unknown, therefore run" rather than counted as whatever the list shows.
-if ! changed="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${last}...${GITHUB_SHA}" --jq '.files[].filename')"; then
+# One compare call for the whole range, not one per commit. A rename reports
+# the new path in filename and the old path in previous_filename, so both are
+# listed: moving a source file into docs/ still has to run. The compare uses
+# the merge base, so a status other than ahead or identical (a rollback or a
+# rewritten branch) is treated as unknown and runs. The API truncates its file
+# list at 300 entries, so a range at or past that limit is treated as "unknown,
+# therefore run" rather than counted as whatever the list shows.
+if ! compared="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${last}...${GITHUB_SHA}" --jq '([.status] + [.files[] | (.filename, (.previous_filename // empty))])[]')"; then
   echo "::warning::change-gate could not compare $last and $GITHUB_SHA; running"
+  emit true
+  exit 0
+fi
+status="$(printf '%s\n' "$compared" | head -n 1)"
+changed="$(printf '%s\n' "$compared" | tail -n +2)"
+if [ "$status" != "ahead" ] && [ "$status" != "identical" ]; then
+  echo "::warning::change-gate compare status is $status for $last and $GITHUB_SHA; running"
   emit true
   exit 0
 fi
