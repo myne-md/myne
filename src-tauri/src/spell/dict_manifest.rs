@@ -41,7 +41,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "en-US",
         file: "index.dic",
-        sha256_hex: "f0b1a234bd178bdd01875b2a392a9647f888b8fe879f79c52aae62c2759b3647",
+        sha256_hex: "cc1a3cb70bab4cc817d022a56b9b0acc6c4d90e5b96da1ea16ad19bcae6b5ba5",
     },
     PinnedDictFile {
         lang: "en-US",
@@ -57,7 +57,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "de",
         file: "index.dic",
-        sha256_hex: "b5c781a0cf6f285fb6b9b8ab02fbea104b987104a1efdda8a835837e89e3ec77",
+        sha256_hex: "19fbd8d9e90164e0bdbff67936d452843a8a4dfc0bccc0c87d6b54930df5810f",
     },
     PinnedDictFile {
         lang: "de",
@@ -89,7 +89,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "fr",
         file: "index.dic",
-        sha256_hex: "984e933237bc1224a48f42828233be9b03228260ef67aa8e2bdddcd03a26230d",
+        sha256_hex: "39a38f0e524aafb8ddc4fdfa9421217d44a8ec5f081b142df835859f1f301e97",
     },
     PinnedDictFile {
         lang: "fr",
@@ -105,7 +105,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "it",
         file: "index.dic",
-        sha256_hex: "b1348fbdb6f441ea9dd7e33b2cfcb96ead39ccd5e48bf894972774cd5aa86abb",
+        sha256_hex: "51ee16733574b214ee1b38199cec08b1eb9323f9f023be66dd39f1402a0ba137",
     },
     PinnedDictFile {
         lang: "it",
@@ -135,7 +135,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "ca",
         file: "index.dic",
-        sha256_hex: "e272aeff4b2d1a92b428a22b52c685292d04936e34dfe7786e27539175cbef2e",
+        sha256_hex: "97a9413d05cf80117a562b72d54edc1fb87a0201b95e274ca742bad7fbd22628",
     },
     PinnedDictFile {
         lang: "ca",
@@ -150,7 +150,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "en-GB",
         file: "index.dic",
-        sha256_hex: "869fe17ba4ee4b5401c60a666ee2d6a3dcc237f460b7294435df1cc6a799aa57",
+        sha256_hex: "6f621a982d9104c718bb174b9483a59f0c486d423ca7a08545923cce2a7604a0",
     },
     PinnedDictFile {
         lang: "en-GB",
@@ -195,7 +195,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "hu",
         file: "index.dic",
-        sha256_hex: "3ac7aa0a100cabadddb4ace6c72ea3dcd6a5535aef63c8bf94f14073a71decd5",
+        sha256_hex: "1292a6ca79840c2d090644f67f77779c7d346fd966d5eb5c184e5b6bb5556510",
     },
     PinnedDictFile {
         lang: "hu",
@@ -275,7 +275,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "lv",
         file: "index.dic",
-        sha256_hex: "bf7d054e28bc5e44df19410f3ed9d5fd8d6a4d8c051676650388c4e8d65c3148",
+        sha256_hex: "ff93bddc9f3afa4e4e685085efb279b7143b0430de2872c7a482da7c1af9bb24",
     },
     PinnedDictFile {
         lang: "lv",
@@ -290,7 +290,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "nl",
         file: "index.dic",
-        sha256_hex: "be192fdc36efd39dde0fb9a5a113143e0a906782e81ed68a74a710edced378d0",
+        sha256_hex: "e669cf3fd313663079f774bd0698542d021d08b55d248caf47e0415825f59070",
     },
     PinnedDictFile {
         lang: "nl",
@@ -305,7 +305,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "pl",
         file: "index.dic",
-        sha256_hex: "74b6155391025419967c26913541b55b36d58e80b1028037d4a0b8ddcb18d0b7",
+        sha256_hex: "dc28f6c5b2c4d8bd2981ba6785324ba05cdbb5c74656a1786063f38f87827ff1",
     },
     PinnedDictFile {
         lang: "pl",
@@ -380,7 +380,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "sl",
         file: "index.dic",
-        sha256_hex: "5bac615dbd301ddbefbdaafdae242a89e46605916d77958df22778e770a95b9e",
+        sha256_hex: "1ad1ac8e3cdaa1ada0b1e7509035e76c1b6f028bf69f4c7d147cb1ab98af83f1",
     },
     PinnedDictFile {
         lang: "sl",
@@ -395,7 +395,7 @@ pub const PINNED_DICT_FILES: &[PinnedDictFile] = &[
     PinnedDictFile {
         lang: "sv",
         file: "index.dic",
-        sha256_hex: "540ff8d0d9b05aae66dd919625d3a0bd25026d1e157027e6602e5dd11a07b645",
+        sha256_hex: "eefcba9ca404218007d8123643b29d534cd2c678608ea4b4a5da281906002ada",
     },
     PinnedDictFile {
         lang: "sv",
