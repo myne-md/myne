@@ -167,3 +167,7 @@ qa/results/
 # interpreter last imported a driver. Machine-local, never a source file.
 __pycache__/
 *.pyc
+
+# Apple provisioning profiles carry the team name; they are not committed.
+# CI materializes the Developer ID profile from a repository secret at build time.
+src-tauri/*.provisionprofile
