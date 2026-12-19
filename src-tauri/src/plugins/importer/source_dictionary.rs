@@ -297,7 +297,7 @@ mod tests {
         )
         .expect("the dictionary reads");
 
-        assert_eq!(out.personal_words, vec!["Kubernetes", "myne", "Kestrel"]);
+        assert_eq!(out.personal_words, vec!["Kestrel", "Kubernetes", "myne"]);
         // The ignore words are not merely filtered out of a returned list, they
         // have nowhere to be: `SourceDictionaryWords` has one field.
         assert!(
