@@ -1,12 +1,12 @@
 // Quick-unlock affordance on the Unlock screen (MYND-329, MYND-558).
 //
 // The PRIMARY unlock surface whenever quick-unlock is redeemable for the vault:
-// a PIN field or a Touch ID button lets the user re-enter after an auto-lock
-// without the full master password. Since MYND-558 the password form is no
-// longer rendered alongside it — the parent `Unlock` screen puts the password
-// behind an "Use password instead" reveal, so exactly one credential is asked
-// for at a time. The password path itself is untouched: it stays one click away
-// and is the only surface when quick-unlock is not redeemable.
+// a PIN field, Touch ID button, or Linux fingerprint button lets the user
+// re-enter after an auto-lock without the full master password. Since MYND-558
+// the password form is no longer rendered alongside it — the parent `Unlock`
+// screen puts the password behind an "Use password instead" reveal, so exactly
+// one credential is asked for at a time. The password path itself is untouched:
+// it stays one click away and is the only surface when quick-unlock is absent.
 //
 // **Controlled, not self-probing.** `Unlock` owns the `quick_unlock_status`
 // probe and hands down the resolved `method`, because the parent's whole layout
@@ -25,7 +25,7 @@
 // `handleError` is the redeem-time backstop for the same states, routed to the
 // parent through `onUnavailable`.
 //
-// ⚠️ Touch ID is HARDWARE-UNVERIFIED (see `core/.../quick_unlock/apple.rs`).
+// Linux fingerprint is session-scoped: its key lives in process memory and is released only after fprintd reports a match.
 
 import { useState, type CSSProperties, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -168,6 +168,17 @@ export function QuickUnlockEntry({
     }
   }
 
+  const fingerprint = method === "fingerprint";
+  const unlockLabel = fingerprint
+    ? t("unlock.quickUnlock.unlockWithFingerprint")
+    : t("unlock.quickUnlock.unlockWithTouchId");
+  const waitingLabel = fingerprint
+    ? t("unlock.quickUnlock.waitingForFingerprint")
+    : t("unlock.quickUnlock.waitingForTouchId");
+  const waitingHint = fingerprint
+    ? t("unlock.quickUnlock.waitingForFingerprintHint")
+    : t("unlock.quickUnlock.waitingForTouchIdHint");
+
   return (
     <div
       style={WRAP_STYLE}
@@ -177,7 +188,7 @@ export function QuickUnlockEntry({
       // observable on the PIN-primary surface, where no form is rendered.
       data-vault-id={vaultId}
     >
-      {method === "biometric" ? (
+      {method !== "pin" ? (
         <>
           <button
             type="button"
@@ -187,11 +198,7 @@ export function QuickUnlockEntry({
             data-testid="unlock.quick-touchid"
           >
             {busy && <Spinner size={14} style={{ borderWidth: 2 }} />}
-            <span>
-              {busy
-                ? t("unlock.quickUnlock.waitingForTouchId")
-                : t("unlock.quickUnlock.unlockWithTouchId")}
-            </span>
+            <span>{busy ? waitingLabel : unlockLabel}</span>
           </button>
           {/* **Myne states the wait; the OS prompt cannot be replaced** (issue
               #970, item 16). The system sheet is the security boundary. An
@@ -204,7 +211,7 @@ export function QuickUnlockEntry({
               rather than an alert because it is not a failure. */}
           {busy && (
             <p style={HINT_STYLE} role="status" data-testid="unlock.quick-touchid-waiting">
-              {t("unlock.quickUnlock.waitingForTouchIdHint")}
+              {waitingHint}
             </p>
           )}
         </>

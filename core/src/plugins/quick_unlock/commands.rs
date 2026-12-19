@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use crate::host::HostCtx;
 use protocol::quick_unlock_blob::{
     decode_quick_unlock_blob, encode_quick_unlock_blob, parse_quick_unlock_header,
-    PROVIDER_KIND_BIOMETRIC, PROVIDER_KIND_PIN,
+    PROVIDER_KIND_BIOMETRIC, PROVIDER_KIND_FINGERPRINT_LINUX, PROVIDER_KIND_PIN,
 };
 use protocol::VaultMeta;
 use serde::Serialize;
@@ -96,6 +96,7 @@ fn method_label(provider_kind: u8) -> Option<&'static str> {
     match provider_kind {
         PROVIDER_KIND_PIN => Some("pin"),
         PROVIDER_KIND_BIOMETRIC => Some("biometric"),
+        PROVIDER_KIND_FINGERPRINT_LINUX => Some("fingerprint"),
         _ => None,
     }
 }
@@ -183,10 +184,10 @@ fn wipe_files_best_effort(dir: &Path, stage: &'static str) {
     }
 }
 
-/// Best-effort removal of the Apple-Keychain biometric credential for the
-/// vault at `dir`. No-op off Apple targets and harmless for a PIN vault (the
-/// item simply won't exist). Used by disable + invalidation so a biometric
-/// credential's OS-side item does not outlive its blob.
+/// Best-effort removal of the OS-side biometric credential for the vault at
+/// `dir`: the Apple-Keychain item on Apple targets and the Linux session wrap
+/// key on Linux. No-op on other targets and harmless for a PIN vault. Used by
+/// disable + invalidation so a credential does not outlive its blob.
 fn cleanup_os_credential(dir: &Path) {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     if let Ok((_, meta)) = read_meta(dir) {
@@ -196,7 +197,11 @@ fn cleanup_os_credential(dir: &Path) {
         let id = crate::paths::vault_id_from_root(dir);
         let _ = super::apple::AppleBiometricProvider::new(meta.account_number_hash, id).delete();
     }
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    #[cfg(target_os = "linux")]
+    {
+        super::linux::clear_session_key(&crate::paths::vault_id_from_root(dir));
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
     let _ = dir;
 }
 
@@ -295,18 +300,25 @@ async fn setup_inner<P: QuickUnlockProvider + Send + 'static>(
         .await
         .map_err(|_| QuickUnlockError::Backend)??;
 
-    let blob = encode_quick_unlock_blob(
-        &secret.wrap_key,
-        account_number_hash,
-        kind,
-        &secret.pin_salt,
-        &root_key,
-    )
-    .map_err(|_| QuickUnlockError::Backend)?;
+    let outcome = (|| -> Result<(), QuickUnlockError> {
+        let blob = encode_quick_unlock_blob(
+            &secret.wrap_key,
+            account_number_hash,
+            kind,
+            &secret.pin_salt,
+            &root_key,
+        )
+        .map_err(|_| QuickUnlockError::Backend)?;
 
-    crate::atomic_write::atomic_write(&blob_path(dir), &blob, true).map_err(io)?;
-    persist_attempt_state(dir, &AttemptState::fresh())?;
-    Ok(())
+        crate::atomic_write::atomic_write(&blob_path(dir), &blob, true).map_err(io)?;
+        persist_attempt_state(dir, &AttemptState::fresh())?;
+        Ok(())
+    })();
+    #[cfg(target_os = "linux")]
+    if outcome.is_err() && kind == PROVIDER_KIND_FINGERPRINT_LINUX {
+        super::linux::clear_session_key(&crate::paths::vault_id_from_root(dir));
+    }
+    outcome
 }
 
 /// Report whether quick-unlock is configured for the vault at `dir`.
@@ -336,13 +348,14 @@ pub fn status_with_dir(dir: &Path) -> QuickUnlockStatus {
 /// [`quick_unlock_with_dir`] gate exactly, so the Unlock screen never offers a
 /// credential that would immediately fail `RequiresFullPassword`.
 ///
-/// **The session gate is PIN-only (MYND-641).** A configured BIOMETRIC
-/// credential is available on a cold start; a PIN is not. The asymmetry is
-/// argued at the gate itself — see [`requires_full_unlock_first`].
+/// Apple biometric is available on a cold start (MYND-641), PIN needs a full
+/// unlock this session, and Linux fingerprint needs its session key. See
+/// [`requires_full_unlock_first`].
 fn compute_available(
     configured: bool,
     method: Option<&str>,
     full_unlock_this_session: bool,
+    session_key_present: bool,
 ) -> bool {
     if !configured {
         return false;
@@ -355,13 +368,16 @@ fn compute_available(
     if method == method_label(PROVIDER_KIND_BIOMETRIC) {
         return true;
     }
+    if method == method_label(PROVIDER_KIND_FINGERPRINT_LINUX) {
+        return session_key_present;
+    }
     full_unlock_this_session
 }
 
 /// Whether this provider must see a full master-password unlock this session
 /// before it may be redeemed.
 ///
-/// **PIN: yes. Biometric: no (MYND-641).**
+/// **PIN and Linux fingerprint: yes. Apple biometric: no (MYND-641).**
 ///
 /// The gate exists so a process restart cannot hand the vault back on a short
 /// secret alone — the 1Password "restarting won't keep it unlocked" model, from
@@ -853,7 +869,16 @@ pub async fn quick_unlock_setup_biometric_from_host(
         let provider = super::apple::AppleBiometricProvider::new(meta.account_number_hash, id);
         setup_with_dir(&dir, state, provider, &meta.account_number_hash).await
     }
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    #[cfg(target_os = "linux")]
+    {
+        hooks.preempt_inflight_backup(state).await;
+        let dir = active_dir(host, state).await?;
+        let (_, meta) = read_meta(&dir)?;
+        let id = crate::paths::vault_id_from_root(&dir);
+        let provider = super::linux::LinuxFingerprintProvider::new(meta.account_number_hash, id);
+        setup_with_dir(&dir, state, provider, &meta.account_number_hash).await
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
     {
         let _ = (host, &state, hooks);
         Err(QuickUnlockError::HardwareUnavailable)
@@ -890,7 +915,22 @@ pub async fn quick_unlock_with_biometric_from_host(
         let provider = super::apple::AppleBiometricProvider::new(meta.account_number_hash, id);
         quick_unlock_with_dir(&dir, id, state, provider, host, hooks, vault_io, keychain).await
     }
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    #[cfg(target_os = "linux")]
+    {
+        let dir = target_dir(host, state, vault_id.as_deref()).await?;
+        if let Ok(blob) = std::fs::read(blob_path(&dir)) {
+            if let Ok(header) = parse_quick_unlock_header(&blob) {
+                if header.provider_kind != PROVIDER_KIND_FINGERPRINT_LINUX {
+                    return Err(QuickUnlockError::HardwareUnavailable);
+                }
+            }
+        }
+        let (_, meta) = read_meta(&dir)?;
+        let id = crate::paths::vault_id_from_root(&dir);
+        let provider = super::linux::LinuxFingerprintProvider::new(meta.account_number_hash, id);
+        quick_unlock_with_dir(&dir, id, state, provider, host, hooks, vault_io, keychain).await
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
     {
         let _ = (host, &state, &vault_id, hooks, vault_io, keychain);
         Err(QuickUnlockError::HardwareUnavailable)
@@ -926,15 +966,25 @@ pub async fn quick_unlock_status_from_host(
 ) -> Result<QuickUnlockStatus, QuickUnlockError> {
     let dir = target_dir(host, state, vault_id.as_deref()).await?;
     let mut status = status_with_dir(&dir);
-    // Layer the session gate on — PIN-only since MYND-641. A cold start reports
-    // `available: false` for a PIN so the Unlock screen hides the field rather
-    // than offer a credential `quick_unlock_with_dir` would immediately reject;
-    // a biometric credential stays available, which is the whole point of the
-    // change (iOS makes every launch a cold start).
+    // Layer the session gate on. A cold start reports `available: false` for a
+    // PIN so the Unlock screen hides the field rather than offer a credential
+    // `quick_unlock_with_dir` would immediately reject; Apple biometric stays
+    // available, while Linux fingerprint requires its process-memory session key.
+    let session_key_present = {
+        #[cfg(target_os = "linux")]
+        {
+            super::linux::session_key_present(&crate::paths::vault_id_from_root(&dir))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    };
     status.available = compute_available(
         status.configured,
         status.method,
         state.has_full_unlock_this_session(),
+        session_key_present,
     );
     Ok(status)
 }
@@ -978,6 +1028,126 @@ pub async fn quick_unlock_disable<R: Runtime>(
     hooks: State<'_, crate::hooks::Hooks>,
 ) -> Result<(), QuickUnlockError> {
     quick_unlock_disable_from_host(&TauriHost::new(app), state.inner(), hooks.inner()).await
+}
+
+#[cfg(target_os = "linux")]
+fn linux_fingerprint_blob_needs_rearm(dir: &Path) -> bool {
+    let Ok(blob) = std::fs::read(blob_path(dir)) else {
+        return false;
+    };
+    let Ok(header) = parse_quick_unlock_header(&blob) else {
+        return false;
+    };
+    header.provider_kind == PROVIDER_KIND_FINGERPRINT_LINUX
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) async fn rearm_linux_fingerprint_with_provider<
+    P: QuickUnlockProvider + Send + 'static,
+>(
+    dir: &Path,
+    state: &VaultRuntimeState,
+    provider: P,
+    account_number_hash: &[u8; 16],
+    session_key_present: bool,
+) -> Result<bool, QuickUnlockError> {
+    if session_key_present || !linux_fingerprint_blob_needs_rearm(dir) {
+        return Ok(false);
+    }
+    setup_with_dir(dir, state, provider, account_number_hash).await?;
+    Ok(true)
+}
+
+#[cfg(all(target_os = "linux", test))]
+static REARM_TEST_VERIFIER: std::sync::OnceLock<
+    std::sync::Mutex<Option<std::sync::Arc<dyn super::linux::FingerprintVerifier>>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(all(target_os = "linux", test))]
+fn rearm_test_verifier_slot(
+) -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn super::linux::FingerprintVerifier>>> {
+    REARM_TEST_VERIFIER.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+#[cfg(all(target_os = "linux", test))]
+pub(crate) fn set_rearm_test_verifier(
+    verifier: Option<std::sync::Arc<dyn super::linux::FingerprintVerifier>>,
+) {
+    *rearm_test_verifier_slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = verifier;
+}
+
+#[cfg(target_os = "linux")]
+fn linux_rearm_provider(
+    account_number_hash: [u8; 16],
+    id: VaultId,
+) -> super::linux::LinuxFingerprintProvider {
+    #[cfg(test)]
+    if let Some(verifier) = rearm_test_verifier_slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+    {
+        return super::linux::LinuxFingerprintProvider::with_verifier(
+            account_number_hash,
+            id,
+            verifier,
+        );
+    }
+    super::linux::LinuxFingerprintProvider::new(account_number_hash, id)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) async fn rearm_linux_fingerprint_after_unlock(
+    host: &dyn HostCtx,
+    state: &VaultRuntimeState,
+) {
+    let Some(id) = state.active_vault_id().await else {
+        return;
+    };
+    if super::linux::session_key_present(&id) {
+        return;
+    }
+    let Ok(base) = host.app_data_dir() else {
+        tracing::warn!(
+            stage = "quick_unlock_linux",
+            op = "rearm",
+            reason = "app_data_dir",
+            "Linux fingerprint quick-unlock could not be re-armed after full unlock"
+        );
+        return;
+    };
+    let dir = crate::paths::vault_root_for_id_from_base(&base, id);
+    if !linux_fingerprint_blob_needs_rearm(&dir) {
+        return;
+    }
+    let Ok((_, meta)) = read_meta(&dir) else {
+        tracing::warn!(
+            stage = "quick_unlock_linux",
+            op = "rearm",
+            reason = "vault_meta",
+            "Linux fingerprint quick-unlock could not be re-armed after full unlock"
+        );
+        return;
+    };
+    let provider = linux_rearm_provider(meta.account_number_hash, id);
+    if let Err(error) = rearm_linux_fingerprint_with_provider(
+        &dir,
+        state,
+        provider,
+        &meta.account_number_hash,
+        false,
+    )
+    .await
+    {
+        tracing::warn!(
+            stage = "quick_unlock_linux",
+            op = "rearm",
+            kind = ?error,
+            "Linux fingerprint quick-unlock could not be re-armed after full unlock"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -2137,34 +2307,41 @@ mod tests {
     fn status_available_gates_a_pin_on_the_session_but_not_biometric() {
         const PIN: Option<&str> = Some("pin");
         const BIO: Option<&str> = Some("biometric");
+        const FP: Option<&str> = Some("fingerprint");
 
         // PIN, cold start: configured on disk but the session gate is closed →
         // the Unlock screen must hide the field (no `RequiresFullPassword` dead
         // end). Status mirrors the redeem-path gate.
-        assert!(!compute_available(true, PIN, false));
+        assert!(!compute_available(true, PIN, false, false));
         // PIN, after a full master-password unlock this session: an auto-lock
         // leaves the credential redeemable → the field shows.
-        assert!(compute_available(true, PIN, true));
+        assert!(compute_available(true, PIN, true, false));
 
         // BIOMETRIC is available on a cold start (MYND-641). Its wrap key sits
         // behind the OS biometric gate, which survives a restart on its own —
         // and iOS evicts apps so aggressively that gating on the session made
         // Face ID unreachable in practice.
-        assert!(compute_available(true, BIO, false));
-        assert!(compute_available(true, BIO, true));
+        assert!(compute_available(true, BIO, false, false));
+        assert!(compute_available(true, BIO, true, false));
+
+        assert!(!compute_available(true, FP, false, false));
+        assert!(compute_available(true, FP, false, true));
+        assert!(compute_available(true, FP, true, true));
 
         // Never available when nothing is configured, whatever the method.
-        assert!(!compute_available(false, PIN, true));
-        assert!(!compute_available(false, BIO, false));
-        assert!(!compute_available(false, None, false));
+        assert!(!compute_available(false, PIN, true, false));
+        assert!(!compute_available(false, BIO, false, false));
+        assert!(!compute_available(false, FP, false, true));
+        assert!(!compute_available(false, None, false, false));
     }
 
     #[test]
-    fn only_the_pin_provider_demands_a_full_unlock_first() {
+    fn apple_biometric_is_the_only_provider_exempt_from_full_unlock() {
         // The redeem-path twin of the assertions above — the two must agree, or
         // the Unlock screen offers a credential the redeem path then rejects.
         assert!(!requires_full_unlock_first(PROVIDER_KIND_BIOMETRIC));
         assert!(requires_full_unlock_first(PROVIDER_KIND_PIN));
+        assert!(requires_full_unlock_first(PROVIDER_KIND_FINGERPRINT_LINUX));
         // An unknown kind fails CLOSED: anything that is not the biometric
         // provider keeps the gate.
         assert!(requires_full_unlock_first(0xFF));
@@ -2324,5 +2501,279 @@ mod tests {
                 .unwrap_err(),
             QuickUnlockError::NotUnlocked
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_rearm_creates_a_session_key_once_and_is_a_no_op_afterwards() {
+        rt().block_on(linux_rearm_creates_a_session_key_once_and_is_a_no_op_afterwards_inner())
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn linux_rearm_creates_a_session_key_once_and_is_a_no_op_afterwards_inner() {
+        let tmp = ScopedTempDir::new("qu-linux-rearm").unwrap();
+        let dir = tmp.path();
+        write_sealed_meta(dir);
+        let setup_state = unlocked_state();
+        seed_unlocked(&setup_state, dir).await;
+        let provider = MockProvider::new(PROVIDER_KIND_FINGERPRINT_LINUX, 0x11);
+        setup_with_dir(dir, &setup_state, provider.clone(), &ACCOUNT_HASH)
+            .await
+            .expect("seed kind-0x03 blob");
+        let vault_id = crate::paths::vault_id_from_root(dir);
+        super::super::linux::clear_session_key(&vault_id);
+        let blob_before = std::fs::read(blob_path(dir)).expect("read seed blob");
+
+        let rewrote = rearm_linux_fingerprint_with_provider(
+            dir,
+            &setup_state,
+            provider.clone(),
+            &ACCOUNT_HASH,
+            false,
+        )
+        .await
+        .expect("first rearm");
+        assert!(rewrote, "missing session key must re-arm");
+        let blob_after_first = std::fs::read(blob_path(dir)).expect("read rearmed blob");
+        assert_ne!(blob_before, blob_after_first, "the blob is rewritten");
+        assert_eq!(
+            parse_quick_unlock_header(&blob_after_first)
+                .expect("header")
+                .provider_kind,
+            PROVIDER_KIND_FINGERPRINT_LINUX
+        );
+
+        let fresh = unlocked_state();
+        fresh.mark_full_unlock_done();
+        quick_unlock_with_dir(
+            dir,
+            vault_id,
+            &fresh,
+            provider.clone(),
+            &crate::host::NoopHost,
+            &test_hooks(),
+            &test_io(),
+            &crate::vault_label::key::UnavailableKeychain,
+        )
+        .await
+        .expect("Linux mock provider unlock after re-arm");
+
+        let no_op =
+            rearm_linux_fingerprint_with_provider(dir, &setup_state, provider, &ACCOUNT_HASH, true)
+                .await
+                .expect("second rearm");
+        assert!(!no_op, "present session key must make re-arm a no-op");
+        assert_eq!(
+            std::fs::read(blob_path(dir)).expect("read blob after no-op"),
+            blob_after_first,
+            "a no-op leaves the blob untouched"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_rearm_ignores_pin_and_apple_blobs() {
+        rt().block_on(linux_rearm_ignores_pin_and_apple_blobs_inner())
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn linux_rearm_ignores_pin_and_apple_blobs_inner() {
+        for (tag, kind) in [
+            ("pin", PROVIDER_KIND_PIN),
+            ("apple", PROVIDER_KIND_BIOMETRIC),
+        ] {
+            let tmp = ScopedTempDir::new(&format!("qu-linux-rearm-{tag}")).unwrap();
+            let dir = tmp.path();
+            write_sealed_meta(dir);
+            let setup_state = unlocked_state();
+            seed_unlocked(&setup_state, dir).await;
+            setup_with_dir(
+                dir,
+                &setup_state,
+                MockProvider::new(kind, 0x11),
+                &ACCOUNT_HASH,
+            )
+            .await
+            .expect("seed blob");
+            let blob_before = std::fs::read(blob_path(dir)).expect("read blob");
+
+            let rewrote = rearm_linux_fingerprint_with_provider(
+                dir,
+                &setup_state,
+                MockProvider::new(PROVIDER_KIND_FINGERPRINT_LINUX, 0x11),
+                &ACCOUNT_HASH,
+                false,
+            )
+            .await
+            .expect("rearm attempt");
+            assert!(!rewrote, "kind {kind:#04x} must not be re-armed");
+            assert_eq!(
+                std::fs::read(blob_path(dir)).expect("read blob after"),
+                blob_before,
+                "kind {kind:#04x} blob must be untouched"
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    struct AlwaysOkLinuxVerifier;
+
+    #[cfg(target_os = "linux")]
+    impl super::super::linux::FingerprintVerifier for AlwaysOkLinuxVerifier {
+        fn check_available(&self) -> Result<(), ProviderError> {
+            Ok(())
+        }
+
+        fn verify(&self) -> Result<(), ProviderError> {
+            Ok(())
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn linux_rearm_provider_for_test(
+        id: crate::vault_id::VaultId,
+    ) -> super::super::linux::LinuxFingerprintProvider {
+        super::super::linux::LinuxFingerprintProvider::with_verifier(
+            ACCOUNT_HASH,
+            id,
+            std::sync::Arc::new(AlwaysOkLinuxVerifier),
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn pipeline_rearm_fixture(
+        tag: &str,
+    ) -> (
+        ScopedTempDir,
+        crate::host::test_host::TestHost,
+        VaultRuntimeState,
+        crate::vault_id::VaultId,
+        PathBuf,
+    ) {
+        let tmp = ScopedTempDir::new(tag).unwrap();
+        let host = crate::host::test_host::TestHost::new(tmp.path());
+        let base = host.app_data_dir().expect("test host data dir");
+        let id = crate::vault_id::VaultId::mint();
+        let dir = crate::paths::vault_root_for_id_from_base(&base, id);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_sealed_meta(&dir);
+        let state = unlocked_state();
+        seed_unlocked(&state, &dir).await;
+        setup_with_dir(
+            &dir,
+            &state,
+            MockProvider::new(PROVIDER_KIND_FINGERPRINT_LINUX, 0x11),
+            &ACCOUNT_HASH,
+        )
+        .await
+        .expect("seed fingerprint blob");
+        super::super::linux::clear_session_key(&id);
+        (tmp, host, state, id, dir)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_setup_failure_clears_the_session_key() {
+        rt().block_on(async {
+            let tmp = ScopedTempDir::new("qu-linux-setup-fail").unwrap();
+            let dir = tmp.path();
+            write_sealed_meta(dir);
+            let state = unlocked_state();
+            seed_unlocked(&state, dir).await;
+            let id = crate::paths::vault_id_from_root(dir);
+            super::super::linux::clear_session_key(&id);
+            std::fs::create_dir_all(blob_path(dir)).unwrap();
+
+            let provider = linux_rearm_provider_for_test(id);
+            let result = setup_with_dir(dir, &state, provider, &ACCOUNT_HASH).await;
+            assert!(
+                result.is_err(),
+                "a directory at the blob path must fail setup"
+            );
+            assert!(
+                !super::super::linux::session_key_present(&id),
+                "a failed setup must not leave a session key that does not match the blob"
+            );
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_rearm_with_provider_failure_clears_the_session_key() {
+        rt().block_on(async {
+            let (_tmp, _host, state, id, dir) =
+                pipeline_rearm_fixture("qu-linux-rearm-write-fail").await;
+            std::fs::remove_file(attempt_path(&dir)).unwrap();
+            std::fs::create_dir_all(attempt_path(&dir)).unwrap();
+
+            let provider = linux_rearm_provider_for_test(id);
+            let result =
+                rearm_linux_fingerprint_with_provider(&dir, &state, provider, &ACCOUNT_HASH, false)
+                    .await;
+            assert!(result.is_err(), "attempt persistence must fail");
+            assert!(
+                !super::super::linux::session_key_present(&id),
+                "a failed re-arm must not leave a session key that does not match the blob"
+            );
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_rearm_after_unlock_failure_clears_the_session_key() {
+        rt().block_on(async {
+            let (_tmp, host, state, id, dir) =
+                pipeline_rearm_fixture("qu-linux-rearm-after-fail").await;
+            std::fs::remove_file(attempt_path(&dir)).unwrap();
+            std::fs::create_dir_all(attempt_path(&dir)).unwrap();
+            set_rearm_test_verifier(Some(std::sync::Arc::new(AlwaysOkLinuxVerifier)));
+
+            rearm_linux_fingerprint_after_unlock(&host, &state).await;
+            set_rearm_test_verifier(None);
+
+            assert!(
+                !super::super::linux::session_key_present(&id),
+                "a failed post-unlock re-arm must not leave an unmatched session key"
+            );
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn post_unlock_pipeline_rearms_a_linux_fingerprint_credential() {
+        rt().block_on(async {
+            let (_tmp, host, state, id, dir) =
+                pipeline_rearm_fixture("qu-linux-pipeline-rearm").await;
+            let blob_before = std::fs::read(blob_path(&dir)).expect("read blob before");
+            set_rearm_test_verifier(Some(std::sync::Arc::new(AlwaysOkLinuxVerifier)));
+            let hooks = test_hooks();
+
+            crate::plugins::vault_unlock::commands::run_post_unlock_pipeline(
+                &host,
+                &state,
+                &hooks,
+                &test_io(),
+                &crate::vault_label::key::UnavailableKeychain,
+            )
+            .await;
+            set_rearm_test_verifier(None);
+
+            assert!(
+                super::super::linux::session_key_present(&id),
+                "the post-unlock pipeline must re-arm the Linux fingerprint session key"
+            );
+            let blob_after = std::fs::read(blob_path(&dir)).expect("read blob after");
+            assert_ne!(
+                blob_before, blob_after,
+                "re-arm rewrites the blob with a fresh key"
+            );
+            assert_eq!(
+                parse_quick_unlock_header(&blob_after)
+                    .expect("header")
+                    .provider_kind,
+                PROVIDER_KIND_FINGERPRINT_LINUX
+            );
+            super::super::linux::clear_session_key(&id);
+        });
     }
 }

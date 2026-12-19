@@ -32,6 +32,18 @@ export function isMacPlatform(): boolean {
   }
 }
 
+/** Whether the host reports Linux/X11/BSD. Safe outside a browser. */
+export function isLinuxPlatform(): boolean {
+  try {
+    return (
+      typeof navigator !== "undefined" &&
+      /Linux|X11|BSD/i.test(navigator.platform)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** A KeyboardEvent shape narrow enough for tests to construct as a plain object. */
 export interface ChordEvent {
   key?: string;
@@ -53,10 +65,8 @@ function buildChord(key: string, e: ChordEvent, mac: boolean): string {
   return parts.join("-");
 }
 
-/**
- * Normalize a KeyboardEvent to the canonical chord string, or `null` for a bare
- * modifier press (so the dispatcher ignores Shift/Ctrl/Alt/Meta held alone).
- */
+/** Normalize a KeyboardEvent to the canonical chord string, or `null` for a bare
+ *  modifier press (Shift/Ctrl/Alt/Meta held alone). */
 export function eventToChord(e: ChordEvent, mac: boolean = isMacPlatform()): string | null {
   const raw = keyName(e as KeyboardEvent);
   if (!raw || raw === "Unidentified" || MODIFIER_KEY_NAMES.has(raw)) return null;

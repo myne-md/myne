@@ -5029,6 +5029,7 @@ dependencies = [
  "webpki-roots",
  "whatlang",
  "windows-sys 0.60.2",
+ "zbus",
  "zeroize",
 ]
 

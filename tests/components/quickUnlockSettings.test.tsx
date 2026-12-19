@@ -9,9 +9,8 @@
 //
 // # The rule, and why "disabled" is the wrong answer here
 //
-// Touch ID has a provider on exactly one desktop OS. On Windows and Linux the
-// backend answers `HardwareUnavailable`, and on an unsigned macOS build it
-// answers the same thing for a different reason. A greyed "Use Touch ID" button
+// macOS has the Apple Keychain provider (Touch ID) and Linux has the fprintd
+// fingerprint provider; Windows has no provider. A greyed "Use Touch ID" button
 // is an offer the platform cannot honour: it tells a Windows user the feature
 // exists for them and is merely off right now, which is false and unfixable
 // from where they are standing. The component's own comment puts it plainly —
@@ -24,17 +23,13 @@
 //
 // # Three gates, and the reason all three are exercised
 //
-// The affordance renders on `has("biometricQuickUnlock") && isMacPlatform() &&
-// !biometricUnavailable`. Those are three genuinely different questions — does
-// this CLIENT ship the path (web does not), does this OS have a provider, and
-// did an enrolment attempt already prove it unusable on this machine — and any
-// one of them alone is not the rule. Testing them one at a time is what
-// distinguishes "the affordance is correctly hidden" from "the affordance is
-// hidden because one gate happens to be closed on the runner".
-//
-// The third gate is the one a hand-walk on a Mac cannot reach at all: it opens
-// only after a real enrolment has failed, which on a signed developer build it
-// does not.
+// The affordance renders on `has("biometricQuickUnlock") &&
+// (isMacPlatform() || isLinuxPlatform()) && !biometricUnavailable`. Those are
+// three genuinely different questions — does this CLIENT ship the path (web
+// does not), does this OS have a provider, and did an enrolment attempt already
+// prove it unusable on this machine. Testing them one at a time distinguishes
+// "the affordance is correctly hidden" from "the affordance is hidden because
+// one gate happens to be closed on the runner".
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -45,6 +40,11 @@ let platform = "MacIntel";
 let hasBiometricCapability = true;
 /** What the backend says when asked to enrol a biometric. */
 let enrolmentError: { kind: string } | null = null;
+let statusResponse: {
+  configured: boolean;
+  method: "pin" | "biometric" | "fingerprint" | null;
+  available: boolean;
+} = { configured: false, method: null, available: true };
 
 vi.mock("../../src/platform/capabilities", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/platform/capabilities")>();
@@ -61,14 +61,18 @@ vi.mock("../../src/platform/capabilities", async (importOriginal) => {
 // ANSWER produces which render.
 vi.mock("../../src/commands/chord", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/commands/chord")>();
-  return { ...actual, isMacPlatform: () => /Mac|iP(hone|[oa]d)/.test(platform) };
+  return {
+    ...actual,
+    isMacPlatform: () => /Mac|iP(hone|[oa]d)/.test(platform),
+    isLinuxPlatform: () => /Linux|X11|BSD/i.test(platform),
+  };
 });
 
 vi.mock("../../src/lib/quick-unlock", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/lib/quick-unlock")>();
   return {
     ...actual,
-    quickUnlockStatus: async () => ({ configured: false, method: null, available: true }),
+    quickUnlockStatus: async () => statusResponse,
     quickUnlockSetupPin: vi.fn(async () => {}),
     quickUnlockSetupBiometric: vi.fn(async () => {
       if (enrolmentError) throw enrolmentError;
@@ -87,6 +91,10 @@ function copy(key: string): string {
   return value as string;
 }
 
+function copyWithMethod(key: string, methodKey: string): string {
+  return copy(key).replaceAll("{{method}}", copy(methodKey));
+}
+
 /** Turn the row's switch on, which is what reveals the setup block both
  *  buttons live in. */
 async function openSetup() {
@@ -96,7 +104,7 @@ async function openSetup() {
 }
 
 /**
- * Assert the Touch ID affordance is gone in EVERY form.
+ * Assert the biometric affordance is gone in EVERY form.
  *
  * Three separate absences, because each one is a different way of shipping the
  * defect: the control itself, any element still carrying its label as text, and
@@ -106,60 +114,81 @@ async function openSetup() {
 function expectNoBiometricAffordance(why: string) {
   expect(screen.queryByTestId("settings.quick-unlock-setup-biometric"), why).toBeNull();
 
-  // The label now carries the method as a parameter, so the assertion reads the
-  // rendered sentence rather than a fixed key: a button that says "Use Touch ID"
-  // is what must be absent.
-  const label = copy("settings.quickUnlock.useBiometric").replace(
-    "{{method}}",
-    copy("settings.quickUnlock.methodTouchId"),
+  const labels = ["methodTouchId", "methodFingerprint"].map((key) =>
+    copy("settings.quickUnlock.useBiometric").replace(
+      "{{method}}",
+      copy(`settings.quickUnlock.${key}`),
+    ),
   );
-  expect(
-    screen.queryByText(label, { exact: false }),
-    `${why} — the control is gone but its label "${label}" is still on screen, ` +
-      `which tells the user the feature exists here just as effectively`,
-  ).toBeNull();
+  for (const label of labels) {
+    expect(
+      screen.queryByText(label, { exact: false }),
+      `${why} — the control is gone but its label "${label}" is still on screen, ` +
+        `which tells the user the feature exists here just as effectively`,
+    ).toBeNull();
+  }
 
   const disabled = Array.from(document.querySelectorAll("button[disabled]")).map(
     (b) => b.textContent ?? "",
   );
-  expect(
-    disabled.filter((text) => text.includes(label)),
-    `${why} — a DISABLED Touch ID button is rendered. Absent, not disabled: on a ` +
-      `platform with no provider the greyed button says the feature exists for ` +
-      `this user and is merely off, which is false and not fixable from where ` +
-      `they are standing.`,
-  ).toEqual([]);
+  for (const label of labels) {
+    expect(
+      disabled.filter((text) => text.includes(label)),
+      `${why} — a DISABLED biometric button is rendered. Absent, not disabled: on a ` +
+        `platform with no provider the greyed button says the feature exists for ` +
+        `this user and is merely off, which is false and not fixable from where ` +
+        `they are standing.`,
+    ).toEqual([]);
+  }
 }
 
 beforeEach(() => {
   platform = "MacIntel";
   hasBiometricCapability = true;
   enrolmentError = null;
+  statusResponse = { configured: false, method: null, available: true };
 });
 
 afterEach(cleanup);
 
-describe("the Touch ID affordance is absent wherever it cannot work", () => {
+describe("the biometric affordance is absent wherever it cannot work", () => {
   it("renders it on a mac build that ships the path", async () => {
     // Non-vacuity first. Without this, every absence below could be the
     // component failing to render anything at all.
     await openSetup();
+    const button = await screen.findByTestId("settings.quick-unlock-setup-biometric");
     expect(
-      await screen.findByTestId("settings.quick-unlock-setup-biometric"),
+      button.textContent,
       "the positive case does not render, so the absences below prove nothing",
-    ).toBeTruthy();
+    ).toBe("Use Touch ID");
+    expect(screen.getByText(copy("settings.quickUnlock.setupHelper"))).toBeTruthy();
   });
 
   it("omits it on Windows", async () => {
     platform = "Win32";
     await openSetup();
-    expectNoBiometricAffordance("Windows has no Touch ID provider");
+    expectNoBiometricAffordance("Windows has no biometric provider");
   });
 
-  it("omits it on Linux", async () => {
+  it("renders the fingerprint affordance on Linux", async () => {
     platform = "Linux x86_64";
     await openSetup();
-    expectNoBiometricAffordance("Linux has no Touch ID provider");
+    const button = await screen.findByTestId("settings.quick-unlock-setup-biometric");
+    expect(button.textContent).toBe("Use Fingerprint");
+    expect(screen.getByText(copy("settings.quickUnlock.helperNotConfiguredFingerprint"))).toBeTruthy();
+    expect(screen.getByText(copy("settings.quickUnlock.setupHelperLinux"))).toBeTruthy();
+    expect(screen.getByTestId("settings.quick-unlock-setup-pin")).toBeTruthy();
+  });
+
+  it("uses no fingerprint copy on Linux without the capability", async () => {
+    platform = "Linux x86_64";
+    hasBiometricCapability = false;
+    await openSetup();
+    expectNoBiometricAffordance("this Linux build does not ship the fingerprint path");
+    expect(screen.getByText(copy("settings.quickUnlock.helperNotConfigured"))).toBeTruthy();
+    expect(screen.getByText(copy("settings.quickUnlock.setupHelper"))).toBeTruthy();
+    expect(screen.queryByText(copy("settings.quickUnlock.helperNotConfiguredFingerprint"))).toBeNull();
+    expect(screen.queryByText(copy("settings.quickUnlock.setupHelperLinux"))).toBeNull();
   });
 
   it("omits it on a build without the capability, even on a mac", async () => {
@@ -204,6 +233,33 @@ describe("the Touch ID affordance is absent wherever it cannot work", () => {
   });
 });
 
+describe("configured quick-unlock copy names the real restart behaviour", () => {
+  it("uses session-only wording for a Linux vault configured with a PIN", async () => {
+    platform = "Linux x86_64";
+    statusResponse = { configured: true, method: "pin", available: true };
+    render(<QuickUnlockSettings />);
+    expect(
+      await screen.findByText(
+        copyWithMethod("settings.quickUnlock.helperConfiguredFingerprint", "settings.quickUnlock.methodPin"),
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(copy("settings.quickUnlock.helperConfigured").replaceAll("{{method}}", "PIN")),
+    ).toBeNull();
+  });
+
+  it("keeps the Apple restart wording on macOS biometric", async () => {
+    platform = "MacIntel";
+    statusResponse = { configured: true, method: "biometric", available: true };
+    render(<QuickUnlockSettings />);
+    expect(
+      await screen.findByText(
+        copyWithMethod("settings.quickUnlock.helperConfigured", "settings.quickUnlock.methodTouchId"),
+      ),
+    ).toBeTruthy();
+  });
+});
+
 describe("a biometric enrolment failure names its real cause", () => {
   it("offers enrolment as the remedy, not the generic error, and keeps the affordance", async () => {
     // macOS returns errSecAuthFailed from SecItemAdd when it cannot create the
@@ -228,5 +284,35 @@ describe("a biometric enrolment failure names its real cause", () => {
       screen.queryByTestId("settings.quick-unlock-setup-biometric"),
       "the affordance is gone, but enrolling a fingerprint would make a retry work",
     ).not.toBeNull();
+  });
+});
+
+describe("Linux fingerprint setup errors name the fprintd remedy", () => {
+  it("maps HardwareUnavailable to the Linux copy and hides the affordance", async () => {
+    platform = "Linux x86_64";
+    enrolmentError = { kind: "HardwareUnavailable" };
+    await openSetup();
+    fireEvent.click(await screen.findByTestId("settings.quick-unlock-setup-biometric"));
+
+    expect(
+      await screen.findByText(copy("settings.quickUnlock.errorHardwareUnavailableLinux")),
+    ).toBeTruthy();
+    expect(screen.queryByText(copy("settings.quickUnlock.errorHardwareUnavailable"))).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByTestId("settings.quick-unlock-setup-biometric")).toBeNull(),
+    );
+  });
+
+  it("maps BiometricAuthFailed to the Linux copy and keeps the affordance", async () => {
+    platform = "Linux x86_64";
+    enrolmentError = { kind: "BiometricAuthFailed" };
+    await openSetup();
+    fireEvent.click(await screen.findByTestId("settings.quick-unlock-setup-biometric"));
+
+    expect(
+      await screen.findByText(copy("settings.quickUnlock.errorBiometricAuthFailedLinux")),
+    ).toBeTruthy();
+    expect(screen.queryByText(copy("settings.quickUnlock.errorBiometricAuthFailed"))).toBeNull();
+    expect(screen.queryByTestId("settings.quick-unlock-setup-biometric")).not.toBeNull();
   });
 });

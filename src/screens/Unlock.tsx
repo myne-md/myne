@@ -906,7 +906,9 @@ export function Unlock({
               surface === "quick"
                 ? quickMethod === "biometric"
                   ? "unlock.subtitleBiometric"
-                  : "unlock.subtitlePin"
+                  : quickMethod === "fingerprint"
+                    ? "unlock.subtitleFingerprint"
+                    : "unlock.subtitlePin"
                 : "unlock.subtitle",
             )}
       </AuthHeading>
@@ -1004,7 +1006,9 @@ export function Unlock({
                   ? t("unlock.useBiometricInstead", {
                       biometric: t("settings.quickUnlock.methodTouchId"),
                     })
-                  : t("unlock.unlockWithPinInstead")}
+                  : quickMethod === "fingerprint"
+                    ? t("unlock.useFingerprintInstead")
+                    : t("unlock.unlockWithPinInstead")}
               </button>
             )
           )}
