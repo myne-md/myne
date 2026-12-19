@@ -233,6 +233,16 @@ describe("the biometric affordance is absent wherever it cannot work", () => {
     expect(screen.getByTestId("settings.quick-unlock-setup-pin")).toBeTruthy();
   });
 
+  it("keeps the Linux fingerprint affordance when the probe resolves false", async () => {
+    platform = "Linux x86_64";
+    biometricBuildAvailable = false;
+    await openSetup();
+    const button = await screen.findByTestId("settings.quick-unlock-setup-biometric");
+    expect(button.textContent).toBe("Use Fingerprint");
+    expect(screen.getByText(copy("settings.quickUnlock.helperNotConfiguredFingerprint"))).toBeTruthy();
+    expect(screen.getByText(copy("settings.quickUnlock.setupHelperLinux"))).toBeTruthy();
+  });
+
   it("uses no fingerprint copy on Linux without the capability", async () => {
     platform = "Linux x86_64";
     hasBiometricCapability = false;

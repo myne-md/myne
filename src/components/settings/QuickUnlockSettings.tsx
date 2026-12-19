@@ -144,7 +144,7 @@ export function QuickUnlockSettings() {
     quickUnlockBiometricAvailable()
       .then((available) => {
         if (!alive) return;
-        if (!available) setBiometricUnavailable(true);
+        if (!available && isMacPlatform()) setBiometricUnavailable(true);
         setBiometricProbed(true);
       })
       .catch(() => {
