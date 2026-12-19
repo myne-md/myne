@@ -854,7 +854,6 @@
         "copies": 2,
         "verdict": "justified",
         "reason": "Two series tests share the fixture, `range` call and expected-dates shape, but one proves a skipped date is absent and the other one row per occurrence. The rule and the expected date list are the subject, so a shared body would hide both."
-
       },
       {
         "id": "mobile/src/lib/prefs.ts + src/lib/prefs.ts #18",
@@ -1047,7 +1046,6 @@
       "mobile/src/lib/prefs.ts + src/lib/prefs.ts #7",
       "mobile/src/lib/prefs.ts + src/lib/prefs.ts #8",
       "mobile/src/lib/prefs.ts + src/lib/prefs.ts #9",
-      "mobile/src/lib/quick-unlock.ts + src/lib/quick-unlock.ts",
       "mobile/src/lib/seed.ts",
       "mobile/src/lib/stage.ts + src/lib/stage.ts #1",
       "mobile/src/lib/stage.ts + src/lib/stage.ts #2",
