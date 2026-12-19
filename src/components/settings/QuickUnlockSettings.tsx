@@ -16,6 +16,7 @@ import { isLinuxPlatform, isMacPlatform } from "../../commands/chord";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import {
+  quickUnlockBiometricAvailable,
   quickUnlockDisable,
   quickUnlockSetupBiometric,
   quickUnlockSetupPin,
@@ -111,6 +112,13 @@ export function QuickUnlockSettings() {
   // fingerprint is enrolled, which the user can fix in OS settings and retry,
   // so this gate leaves the button visible.
   const [biometricUnavailable, setBiometricUnavailable] = useState(false);
+  // Whether the build probe has ANSWERED yet. Until it has, the Touch ID
+  // button must not render: an unsigned macOS build refuses the Keychain write
+  // with `errSecMissingEntitlement`, and the old flow only hid the button after
+  // the user clicked and the enrolment failed. A rejected probe (non-Tauri dev
+  // / test context) still opens this gate, so the existing setup error reports
+  // the real problem instead of turning an IPC failure into "unsigned build".
+  const [biometricProbed, setBiometricProbed] = useState(false);
 
   // Fetch current status on mount. In a non-Tauri context (dev/tests) invoke
   // rejects — treat that as "not configured / unavailable", never throw.
@@ -122,6 +130,25 @@ export function QuickUnlockSettings() {
       })
       .catch(() => {
         if (alive) setStatus({ configured: false, method: null, available: false });
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Ask the pre-render build probe once, alongside the status fetch. A
+  // `false` answer is a build-level refusal, so the affordance is marked
+  // unavailable before it ever renders; a rejection leaves it visible.
+  useEffect(() => {
+    let alive = true;
+    quickUnlockBiometricAvailable()
+      .then((available) => {
+        if (!alive) return;
+        if (!available) setBiometricUnavailable(true);
+        setBiometricProbed(true);
+      })
+      .catch(() => {
+        if (alive) setBiometricProbed(true);
       });
     return () => {
       alive = false;
@@ -261,6 +288,7 @@ export function QuickUnlockSettings() {
                 capabilities rather than one. */}
             {capabilities.has("biometricQuickUnlock") &&
               (isMacPlatform() || linux) &&
+              biometricProbed &&
               !biometricUnavailable && (
                 <Button
                   variant="secondary"

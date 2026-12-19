@@ -935,6 +935,10 @@ const PER_COMMAND: &[(&str, Class)] = &[
         "plugin:quick-unlock|quick_unlock_with_biometric",
         Class::Unsupported,
     ),
+    (
+        "plugin:quick-unlock|quick_unlock_biometric_available",
+        Class::Unsupported,
+    ),
     // Task 27 "Absent on web: screen-capture protection". `set_content_protected`
     // is a Tauri window API (`dependency-policy.md` load-bearing API
     // watchlist) with no browser counterpart — a page cannot ask the compositor
@@ -1145,6 +1149,10 @@ mod tests {
         );
         assert_eq!(
             classify("plugin:quick-unlock|quick_unlock_with_biometric"),
+            Class::Unsupported
+        );
+        assert_eq!(
+            classify("plugin:quick-unlock|quick_unlock_biometric_available"),
             Class::Unsupported
         );
         // …and its sibling in the same plugin is untouched.

@@ -43,8 +43,8 @@
 
 use super::device_secret::{account_component, legacy_account_component, KEYCHAIN_SERVICE};
 use super::provider::{
-    store_error_from_osstatus, ProviderError, ProviderSecret, QuickUnlockProvider,
-    ERR_SEC_MISSING_ENTITLEMENT, WRAP_KEY_LEN,
+    biometric_probe_verdict, store_error_from_osstatus, ProviderError, ProviderSecret,
+    QuickUnlockProvider, ERR_SEC_MISSING_ENTITLEMENT, WRAP_KEY_LEN,
 };
 use crate::vault_id::VaultId;
 use getrandom::getrandom;
@@ -61,6 +61,41 @@ use zeroize::Zeroizing;
 // vault-delete teardown addresses the same items, and it is UNCHANGED from the
 // desktop-era value so existing macOS Touch ID credentials keep resolving after
 // the move to `myne-core`.
+
+/// The account the biometric availability probe writes, and the only account
+/// this module addresses that is not a vault's.
+///
+/// An item by this name **can** exist: [`biometric_available`] stores one byte
+/// under it and deletes it on success, so a probe interrupted between the two
+/// calls leaves one behind. A leftover is harmless because this string is not a
+/// valid provider account: real ones are `hex(account_number_hash):vault_id` or
+/// a bare 32-char hex hash, and no reader ever loads this name as a wrap key.
+const BIOMETRIC_PROBE_ACCOUNT: &str = "biometric-availability-probe";
+
+/// Is the biometric Keychain facility usable by THIS build?
+///
+/// Follows `crate::vault_label::key::keychain_available`'s write-probe
+/// precedent. A read probe answers a clean `errSecItemNotFound` on an ad-hoc
+/// build and calls a broken facility healthy; the failure that matters here is
+/// on the write (`errSecMissingEntitlement`, -34018), so this performs the SAME
+/// `SecAccessControl` + `kSecAccessControlBiometryCurrentSet` store the provider
+/// performs, under the throwaway [`BIOMETRIC_PROBE_ACCOUNT`]. It stores one
+/// byte and deletes it on success, then asks
+/// [`super::provider::biometric_probe_verdict`] which result is a build-level
+/// refusal.
+///
+/// The refusal is logged at `debug` with `op = "availability_probe"` rather
+/// than through `map_store_error`'s `warn`: on an unsigned build this answer is
+/// expected on every Settings mount, and the diagnostic OSStatus stays
+/// available for the hardware review without becoming noise.
+pub fn biometric_available() -> bool {
+    let keychain = RealKeychain;
+    let result = keychain.store_probe(BIOMETRIC_PROBE_ACCOUNT, &[0u8]);
+    if result.is_ok() {
+        keychain.delete(BIOMETRIC_PROBE_ACCOUNT);
+    }
+    biometric_probe_verdict(result)
+}
 
 /// The Apple biometric provider (macOS Touch ID; iOS Face ID / Touch ID).
 /// Constructed per operation from the vault's `account_number_hash` AND its
@@ -231,6 +266,20 @@ trait KeychainOps {
 /// The production [`KeychainOps`] — the Apple Keychain itself.
 struct RealKeychain;
 
+impl RealKeychain {
+    /// [`KeychainOps::store`]'s write for the availability probe, with a
+    /// refusal logged at `debug` instead of `warn`. The write is identical —
+    /// same service, same access-control object — because that is the question
+    /// the probe asks; only the log level differs, so an expected unsigned-build
+    /// answer does not warn on every Settings mount.
+    fn store_probe(&self, account: &str, secret: &[u8]) -> Result<(), ProviderError> {
+        let mut options = PasswordOptions::new_generic_password(KEYCHAIN_SERVICE, account);
+        options.set_access_control(access_control()?);
+        security_framework::passwords::set_generic_password_options(secret, options)
+            .map_err(map_probe_store_error)
+    }
+}
+
 impl KeychainOps for RealKeychain {
     fn get(&self, account: &str) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
         // Reading the gated item triggers the OS biometric prompt. A user-cancel
@@ -320,6 +369,20 @@ fn log_keychain_err(op: &'static str, e: &security_framework::base::Error) {
 /// `Backend`, with the code logged for the hardware review.
 fn map_store_error(e: security_framework::base::Error) -> ProviderError {
     log_keychain_err("store", &e);
+    store_error_from_osstatus(e.code())
+}
+
+/// The availability probe's store-path mapper: same OSStatus-to-provider-error
+/// mapping as [`map_store_error`], but at `debug` with its own `op`, because a
+/// refusal is the EXPECTED answer on an unsigned build and the probe runs on
+/// every Settings mount. The code stays in the log for the hardware review.
+fn map_probe_store_error(e: security_framework::base::Error) -> ProviderError {
+    tracing::debug!(
+        stage = "quick_unlock_biometric",
+        op = "availability_probe",
+        errsec_code = e.code(),
+        "Apple Keychain availability probe failed"
+    );
     store_error_from_osstatus(e.code())
 }
 
