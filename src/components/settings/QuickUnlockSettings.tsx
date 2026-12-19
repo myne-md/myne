@@ -45,11 +45,16 @@ const ACTIONS_STYLE = {
   gap: "var(--space-2)",
 };
 
+function linuxFingerprintAvailable(): boolean {
+  return isLinuxPlatform() && capabilities.has("biometricQuickUnlock");
+}
+
 /** Map a rejected IPC error to one line of user-facing copy. Resolves the
  *  message at call time (runtime) so a language switch is reflected, rather
  *  than freezing a module-scope map at the boot language. */
 function errorMessage(e: unknown): string {
   if (isQuickUnlockError(e)) {
+    const linuxFingerprint = linuxFingerprintAvailable();
     switch (e.kind) {
       case "PinTooShort":
         return i18n.t("settings.quickUnlock.errorPinTooShort", {
@@ -59,13 +64,13 @@ function errorMessage(e: unknown): string {
         return i18n.t("settings.quickUnlock.errorPinNotDigits");
       case "HardwareUnavailable":
         return i18n.t(
-          isLinuxPlatform()
+          linuxFingerprint
             ? "settings.quickUnlock.errorHardwareUnavailableLinux"
             : "settings.quickUnlock.errorHardwareUnavailable",
         );
       case "BiometricAuthFailed":
         return i18n.t(
-          isLinuxPlatform()
+          linuxFingerprint
             ? "settings.quickUnlock.errorBiometricAuthFailedLinux"
             : "settings.quickUnlock.errorBiometricAuthFailed",
         );
@@ -182,6 +187,11 @@ export function QuickUnlockSettings() {
 
   const pinValid = /^\d+$/.test(pin) && pin.length >= MIN_PIN_LEN;
   const linux = isLinuxPlatform();
+  const linuxFingerprint = linux && capabilities.has("biometricQuickUnlock");
+  const configuredHelperKey =
+    status?.method === "fingerprint" || linux
+      ? "settings.quickUnlock.helperConfiguredFingerprint"
+      : "settings.quickUnlock.helperConfigured";
   const methodLabel =
     status?.method === "fingerprint"
       ? t("settings.quickUnlock.methodFingerprint")
@@ -196,14 +206,9 @@ export function QuickUnlockSettings() {
       helperTestId="settings.quick-unlock-status"
       helper={
         configured
-          ? t(
-              status?.method === "fingerprint"
-                ? "settings.quickUnlock.helperConfiguredFingerprint"
-                : "settings.quickUnlock.helperConfigured",
-              { method: methodLabel },
-            )
+          ? t(configuredHelperKey, { method: methodLabel })
           : t(
-              linux
+              linuxFingerprint
                 ? "settings.quickUnlock.helperNotConfiguredFingerprint"
                 : "settings.quickUnlock.helperNotConfigured",
             )
@@ -264,7 +269,7 @@ export function QuickUnlockSettings() {
                   data-testid="settings.quick-unlock-setup-biometric"
                 >
                   {t("settings.quickUnlock.useBiometric", {
-                    method: linux
+                    method: linuxFingerprint
                       ? t("settings.quickUnlock.methodFingerprint")
                       : t("settings.quickUnlock.methodTouchId"),
                   })}
@@ -273,7 +278,7 @@ export function QuickUnlockSettings() {
           </div>
           <p style={HELPER_STYLE}>
             {t(
-              linux
+              linuxFingerprint
                 ? "settings.quickUnlock.setupHelperLinux"
                 : "settings.quickUnlock.setupHelper",
             )}

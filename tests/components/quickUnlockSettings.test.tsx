@@ -40,6 +40,11 @@ let platform = "MacIntel";
 let hasBiometricCapability = true;
 /** What the backend says when asked to enrol a biometric. */
 let enrolmentError: { kind: string } | null = null;
+let statusResponse: {
+  configured: boolean;
+  method: "pin" | "biometric" | "fingerprint" | null;
+  available: boolean;
+} = { configured: false, method: null, available: true };
 
 vi.mock("../../src/platform/capabilities", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/platform/capabilities")>();
@@ -67,7 +72,7 @@ vi.mock("../../src/lib/quick-unlock", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/lib/quick-unlock")>();
   return {
     ...actual,
-    quickUnlockStatus: async () => ({ configured: false, method: null, available: true }),
+    quickUnlockStatus: async () => statusResponse,
     quickUnlockSetupPin: vi.fn(async () => {}),
     quickUnlockSetupBiometric: vi.fn(async () => {
       if (enrolmentError) throw enrolmentError;
@@ -84,6 +89,10 @@ function copy(key: string): string {
     .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)?.[part], enCatalog);
   expect(typeof value, `\`${key}\` is missing from locales/en/common.json`).toBe("string");
   return value as string;
+}
+
+function copyWithMethod(key: string, methodKey: string): string {
+  return copy(key).replaceAll("{{method}}", copy(methodKey));
 }
 
 /** Turn the row's switch on, which is what reveals the setup block both
@@ -137,6 +146,7 @@ beforeEach(() => {
   platform = "MacIntel";
   hasBiometricCapability = true;
   enrolmentError = null;
+  statusResponse = { configured: false, method: null, available: true };
 });
 
 afterEach(cleanup);
@@ -165,8 +175,20 @@ describe("the biometric affordance is absent wherever it cannot work", () => {
     await openSetup();
     const button = await screen.findByTestId("settings.quick-unlock-setup-biometric");
     expect(button.textContent).toBe("Use Fingerprint");
+    expect(screen.getByText(copy("settings.quickUnlock.helperNotConfiguredFingerprint"))).toBeTruthy();
     expect(screen.getByText(copy("settings.quickUnlock.setupHelperLinux"))).toBeTruthy();
     expect(screen.getByTestId("settings.quick-unlock-setup-pin")).toBeTruthy();
+  });
+
+  it("uses no fingerprint copy on Linux without the capability", async () => {
+    platform = "Linux x86_64";
+    hasBiometricCapability = false;
+    await openSetup();
+    expectNoBiometricAffordance("this Linux build does not ship the fingerprint path");
+    expect(screen.getByText(copy("settings.quickUnlock.helperNotConfigured"))).toBeTruthy();
+    expect(screen.getByText(copy("settings.quickUnlock.setupHelper"))).toBeTruthy();
+    expect(screen.queryByText(copy("settings.quickUnlock.helperNotConfiguredFingerprint"))).toBeNull();
+    expect(screen.queryByText(copy("settings.quickUnlock.setupHelperLinux"))).toBeNull();
   });
 
   it("omits it on a build without the capability, even on a mac", async () => {
@@ -208,6 +230,33 @@ describe("the biometric affordance is absent wherever it cannot work", () => {
       expect(await screen.findByTestId("settings.quick-unlock-setup-pin"), label).toBeTruthy();
       cleanup();
     }
+  });
+});
+
+describe("configured quick-unlock copy names the real restart behaviour", () => {
+  it("uses session-only wording for a Linux vault configured with a PIN", async () => {
+    platform = "Linux x86_64";
+    statusResponse = { configured: true, method: "pin", available: true };
+    render(<QuickUnlockSettings />);
+    expect(
+      await screen.findByText(
+        copyWithMethod("settings.quickUnlock.helperConfiguredFingerprint", "settings.quickUnlock.methodPin"),
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(copy("settings.quickUnlock.helperConfigured").replaceAll("{{method}}", "PIN")),
+    ).toBeNull();
+  });
+
+  it("keeps the Apple restart wording on macOS biometric", async () => {
+    platform = "MacIntel";
+    statusResponse = { configured: true, method: "biometric", available: true };
+    render(<QuickUnlockSettings />);
+    expect(
+      await screen.findByText(
+        copyWithMethod("settings.quickUnlock.helperConfigured", "settings.quickUnlock.methodTouchId"),
+      ),
+    ).toBeTruthy();
   });
 });
 
