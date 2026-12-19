@@ -1216,10 +1216,10 @@ export function CalendarSurface({
         // 2026-12-04: "pinch mekaniği ekranı zoom etmemeli asla"). `pan-y` leaves
         // the vertical scroll alone and takes pinch-zoom away from the platform
         // for this subtree, so a two-finger gesture is THIS surface's gesture —
-        // the hour density in week/day and nothing at all in month. The viewport
-        // meta still allows zoom everywhere else, which is where WCAG 1.4.4's
-        // resize path has to survive: the whole app zooming under the calendar's
-        // own pinch is the state that made the screen look broken.
+        // the hour density in week/day and nothing in month. That is gesture
+        // arbitration, not the page-zoom fix: index.html's `minimum-scale=1.0`
+        // now stops page zoom-OUT everywhere at the root, while `pan-y` still
+        // keeps platform pinch (zoom-IN included) off this surface's own pinch.
         touchAction: "pan-y",
       }}
       data-testid="calendar.surface"

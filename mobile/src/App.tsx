@@ -6,7 +6,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PlatformProvider, type Platform } from "./formfactor/PlatformContext";
 import { SizeClassProvider, isRegularSizeClass, useSizeClassObserver } from "./formfactor/SizeClassContext";
 import { useSyncLifecycle } from "./lib/use-sync-lifecycle";
-import { fitHeight, KEYBOARD_INSET_PROPERTY } from "./lib/viewport";
+import { fitHeight, isPageZoomed, KEYBOARD_INSET_PROPERTY } from "./lib/viewport";
 import { hasTauriHost } from "./lib/app-window";
 import { listen } from "./platform/event";
 import { provisionTestVault, seedBuild } from "./lib/seedBuild";
@@ -111,12 +111,12 @@ function useViewport(ignoreKeyboard = false): Viewport {
       // While the page is PINCH-ZOOMED the visual viewport reports the zoomed
       // window, not a keyboard resize. Tracking it would reflow the whole app
       // into the zoomed rectangle — text would stay the same size and the user
-      // would see a smaller layout instead of a magnified one. So while
-      // `scale > 1` the container keeps the LAYOUT height and no top offset, and
-      // the pinch pans the page as the platform intends (defect K07: zoom is the
-      // only text-enlargement path this client has, since the type scale is
-      // px-only and the viewport no longer blocks scaling).
-      if (vv.scale > 1) {
+      // would see a smaller layout instead of a magnified one. So for ANY
+      // non-unit scale (`isPageZoomed`: zoom-IN, or an externally reachable
+      // zoom-OUT that index.html's `minimum-scale=1.0` also blocks at the host)
+      // the container keeps the LAYOUT height and no top offset; the pinch pans
+      // the page (defect K07: zoom-IN is the only text-enlargement path here).
+      if (isPageZoomed(vv.scale)) {
         setVp({ height: document.documentElement.clientHeight, offsetTop: 0 });
         return;
       }
