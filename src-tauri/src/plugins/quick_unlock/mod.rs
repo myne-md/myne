@@ -38,6 +38,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             myne_core::plugins::quick_unlock::commands::quick_unlock_with_biometric,
             myne_core::plugins::quick_unlock::commands::quick_unlock_status,
             myne_core::plugins::quick_unlock::commands::quick_unlock_disable,
+            myne_core::plugins::quick_unlock::commands::quick_unlock_biometric_available,
         ])
         .build()
 }
