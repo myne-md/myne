@@ -474,6 +474,8 @@ pub fn run() {
             // exists for it. See `ios_chrome`. iOS-only; no-op elsewhere.
             #[cfg(target_os = "ios")]
             ios_chrome::suppress_keyboard_accessory_bar();
+            #[cfg(target_os = "ios")]
+            ios_chrome::install_page_zoom_guard(app.handle());
 
             // myne-md/myne#491: exclude the plaintext export directory from the
             // platform's automatic cloud backup, BEFORE any flow can write into

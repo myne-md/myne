@@ -111,11 +111,10 @@ function useViewport(ignoreKeyboard = false): Viewport {
       // While the page is PINCH-ZOOMED the visual viewport reports the zoomed
       // window, not a keyboard resize. Tracking it would reflow the whole app
       // into the zoomed rectangle — text would stay the same size and the user
-      // would see a smaller layout instead of a magnified one. So for ANY
-      // non-unit scale (`isPageZoomed`: zoom-IN, or an externally reachable
-      // zoom-OUT that index.html's `minimum-scale=1.0` also blocks at the host)
-      // the container keeps the LAYOUT height and no top offset; the pinch pans
-      // the page (defect K07: zoom-IN is the only text-enlargement path here).
+      // would see a smaller layout instead of a magnified one. Native page zoom
+      // is switched off in `ios_chrome.rs`, but this keeps the container on its
+      // layout height for any host-reported non-unit scale anyway, and the same
+      // guard is what the page-zoom regression spec drives.
       if (isPageZoomed(vv.scale)) {
         setVp({ height: document.documentElement.clientHeight, offsetTop: 0 });
         return;
