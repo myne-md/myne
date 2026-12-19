@@ -104,6 +104,8 @@ body,
      floor below stops <16px inputs triggering the iOS focus zoom. Panning and
      scrolling stay enabled. */
   touch-action: manipulation;
+}
+html {
   -webkit-text-size-adjust: 100%;
 }
 #root {
