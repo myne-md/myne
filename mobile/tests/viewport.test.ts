@@ -11,7 +11,7 @@
 // shrank the box, which leaves a gap above the keys on iOS. That is the `min`.
 
 import { describe, expect, it } from "vitest";
-import { fitHeight, KEYBOARD_INSET_PROPERTY } from "../src/lib/viewport";
+import { fitHeight, isPageZoomed, KEYBOARD_INSET_PROPERTY } from "../src/lib/viewport";
 
 describe("fitHeight", () => {
   it("leaves the height alone when there is no inset", () => {
@@ -51,5 +51,29 @@ describe("fitHeight", () => {
     // The same string `editor/src/positioning.ts` reads, which is what carries the
     // inset to the slash / wikilink / template menus as well as the container.
     expect(KEYBOARD_INSET_PROPERTY).toBe("--keyboard-inset");
+  });
+});
+
+describe("isPageZoomed", () => {
+  it("treats unit scale as unzoomed, ignoring floating-point noise", () => {
+    expect(isPageZoomed(1)).toBe(false);
+    expect(isPageZoomed(0.9999)).toBe(false);
+    expect(isPageZoomed(1.0009)).toBe(false);
+    expect(isPageZoomed(Number.NaN)).toBe(false);
+    expect(isPageZoomed(undefined)).toBe(false);
+  });
+
+  it("treats zoom-IN as zoomed", () => {
+    // The WCAG 1.4.4 text-enlargement path: a pinch above fit.
+    expect(isPageZoomed(1.2)).toBe(true);
+    expect(isPageZoomed(2)).toBe(true);
+  });
+
+  it("treats zoom-OUT below fit as zoomed too", () => {
+    // The owner-reported page-shrink shape: 0.635 of the layout. The viewport
+    // meta now blocks it at the root, but a host that still reports it must not
+    // make useViewport reflow the app into the smaller rectangle.
+    expect(isPageZoomed(0.635)).toBe(true);
+    expect(isPageZoomed(0.99)).toBe(true);
   });
 });
