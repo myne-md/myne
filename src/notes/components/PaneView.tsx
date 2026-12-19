@@ -82,7 +82,6 @@ import { peekRevealHeading, useRevealHeadingNonce } from "../views/revealHeading
 import { peekRevealTask, useRevealTaskNonce } from "../views/revealTaskSignal";
 import { peekRevealMatch, useRevealMatchNonce } from "../views/revealMatchSignal";
 import { setActiveHeading } from "../views/activeHeadingSignal";
-import { createNote } from "../createNote";
 import { createDrawing } from "../createDrawing";
 import { nextDrawingTitle } from "../drawingEmbedTitle";
 import { useSelectedNote, type NoteId } from "../sidebarState";
@@ -101,7 +100,6 @@ import { dispatchNoteRemoved, isRemovedFromLiveTree } from "../noteRemoved";
 import { computeDocStats, statsOfPlain, type DocStats } from "../documentStats";
 import { refreshThenOpen } from "../openFreshNote";
 import {
-  homeItem,
   itemKey,
   parseItemKey,
   type LeafPane,
@@ -110,7 +108,6 @@ import {
 } from "../workspaceState";
 import { tabKindSpec } from "../tabKinds";
 import { TAB_DRAG_MIME, readTabDrag } from "../tabDrag";
-import { NewTabChooser } from "./NewTabChooser";
 import { GraphPane } from "./GraphView";
 import { AttachmentsLibrary } from "../../components/attachments/AttachmentsLibrary";
 import { TemplatesManager } from "../../components/TemplatesManager";
@@ -2053,52 +2050,6 @@ export function PaneView({
     void autosave.flushIfDirty().catch(() => {});
   }, [autosave]);
 
-  // "+ new tab" / empty-pane chooser (MYND-166). The "+" no longer force-
-  // creates a note - it opens an empty "New tab" whose body lets the user
-  // search/pick an existing note or create a fresh one. A tabless pane shows
-  // the same chooser. Pending state lives in the WORKSPACE (`ws.beginNewTab`)
-  // - not PaneView-local - so a sidebar click (routed through
-  // `ws.openInFocused`) appends into the new tab instead of replacing the
-  // previously-active one.
-  const pendingNewTab = ws.pendingNewTabPaneId === leaf.id;
-  const clearPending = ws.cancelNewTab;
-
-  const onPickNote = useCallback(
-    (id: NoteId) => {
-      ws.openNewTabInFocused(id);
-    },
-    [ws],
-  );
-
-  // Mint a note via `mint` (createNote / createDrawing - NOT
-  // `ctx.createAndStartRename`, which auto-selects into the focused pane's ACTIVE
-  // slot via Editor.tsx's bridge A and defeats the new-tab intent), open it
-  // explicitly into a NEW tab, then inline-rename. Shared by the note + drawing
-  // chooser buttons (drawing-notes SF2, MYND-499).
-  const createIntoNewTab = useCallback(
-    (mint: () => Promise<string>) => {
-      void (async () => {
-        try {
-          const id = await mint();
-          ws.openNewTabInFocused(id);
-          await ctx.refreshOne(id).catch(() => {});
-          ctx.startRename(id);
-        } catch {
-          /* creation failure surfaces via the sidebar UX on next refresh */
-        }
-      })();
-    },
-    [ws, ctx],
-  );
-  const onCreateNote = useCallback(
-    () => createIntoNewTab(() => createNote(null)),
-    [createIntoNewTab],
-  );
-  const onCreateDrawing = useCallback(
-    () => createIntoNewTab(() => createDrawing()),
-    [createIntoNewTab],
-  );
-
   const focusThisPane = useCallback(() => {
     if (!focused) ws.focusPane(leaf.id);
   }, [focused, ws, leaf.id]);
@@ -2168,39 +2119,14 @@ export function PaneView({
     [ws, leaf.id, leaf.tabs.length],
   );
 
-  // The "new tab" state: an empty pane (no active tab) OR an explicit "+ new
-  // tab" both show the tab bar's New-tab chip + the chooser body. The tab bar
-  // is ALWAYS displayed (MYND-166) - an empty/not-yet-focused pane just shows
-  // it in its New-tab state.
-  // Empty/chooser only when there is NO active tab at all - a view-active tab
-  // is NOT a new-tab state (it renders the view host below).
-  const inNewTabState = pendingNewTab || leaf.activeTab === null;
-
   // Tabs <-> panel pairing (myne#728). One panel per pane, named after the tab
-  // the user picked; `null` while the pane is in its new-tab/empty state, where
-  // the strip has no selected tab to borrow a name from.
+  // the user picked; `null` while the pane has no active tab, where the strip
+  // has no selected tab to borrow a name from.
   const panelDomId = `pane-panel-${leaf.id}`;
   const activeTabDomId =
-    inNewTabState || leaf.activeTab === null
-      ? null
-      : tabDomId(leaf.id, itemKey(leaf.activeTab));
+    leaf.activeTab === null ? null : tabDomId(leaf.id, itemKey(leaf.activeTab));
 
   const paneBody = useMemo<PaneBody>(() => {
-    if (inNewTabState) {
-      return {
-        fill: false,
-        gutters: true,
-        el: (
-          <NewTabChooser
-            onPick={onPickNote}
-            onCreate={onCreateNote}
-            onCreateDrawing={onCreateDrawing}
-            cancellable={leaf.tabs.length > 0}
-            onCancel={clearPending}
-          />
-        ),
-      };
-    }
     if (activeViewId !== null) {
       return { fill: false, gutters: true, el: <ViewHost viewId={activeViewId} /> };
     }
@@ -2248,8 +2174,12 @@ export function PaneView({
         ),
       };
     }
-    // Home: no gutters - it is its own scroll container and carries its own margin.
-    if (isHome) return { fill: true, gutters: false, el: <HomeSurface /> };
+    // Home: no gutters - it is its own scroll container and carries its own
+    // margin. A pane with no active tab shows it too, so a fresh workspace,
+    // an "empty" start or a closed last tab never lands on a blank pane.
+    if (isHome || leaf.activeTab === null) {
+      return { fill: true, gutters: false, el: <HomeSurface /> };
+    }
     if (isTemplates) {
       return {
         fill: true,
@@ -2554,14 +2484,11 @@ export function PaneView({
     prefs,
     effectiveViewMode,
     companionVisible,
-    inNewTabState,
     activeViewId,
     isGraph,
     isTasks,
-    onPickNote,
-    onCreateNote,
-    onCreateDrawing,
-    clearPending,
+    isHome,
+    leaf.activeTab,
     leaf.tabs.length,
     loading,
     content,
@@ -2649,11 +2576,7 @@ export function PaneView({
       <TabStrip
         paneId={leaf.id}
         tabs={leaf.tabs.map(itemKey)}
-        activeTab={
-          inNewTabState || leaf.activeTab === null
-            ? null
-            : itemKey(leaf.activeTab)
-        }
+        activeTab={leaf.activeTab === null ? null : itemKey(leaf.activeTab)}
         // tab-modes (MYND-319/320): per-tab pin + per-leaf stacked layout. The
         // strip works in `itemKey` strings; resolve each back to its tab item.
         isPinned={(key) =>
@@ -2719,14 +2642,9 @@ export function PaneView({
           status.status === "saving" ||
           status.status === "error"
         }
-        pendingNewTab={pendingNewTab}
         onActivate={(key) => ws.activateItemInPane(leaf.id, parseItemKey(key))}
         onClose={(key) => ws.closeItemInPane(leaf.id, parseItemKey(key))}
-        onNewTab={() =>
-          // With "Use Home as the new tab" on, "+" opens the board, not the chooser.
-          ws.beginNewTab(leaf.id, prefs.home_open_on_start ? homeItem() : undefined)
-        }
-        onCloseNewTab={leaf.tabs.length > 0 ? clearPending : undefined}
+        onNewTab={() => ws.openHomeInPane(leaf.id)}
         onMoveTab={(_fromPaneId, key, toIndex) =>
           ws.dropItemOnPane(leaf.id, parseItemKey(key), toIndex)
         }

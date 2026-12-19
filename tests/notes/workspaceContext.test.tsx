@@ -361,16 +361,22 @@ describe("useWorkspace — graph tab (MYND-198)", () => {
     expect(result.current.focusedLeaf.activeTab).toEqual({ kind: "graph", id: "graph" });
   });
 
-  it("openGraph appends into a pending new tab instead of reusing", () => {
+  it("openHomeInPane opens the Home tab in the named pane, singleton-wise", () => {
     const { result } = renderHook(() => useWorkspace(), { wrapper });
     act(() => result.current.openInFocused("A")); // [note A]
     const pane = result.current.focusedPaneId;
-    act(() => result.current.beginNewTab(pane)); // pending "new tab"
-    act(() => result.current.openGraph()); // appends, does NOT replace note A
+    act(() => result.current.openHomeInPane(pane));
     expect(result.current.focusedLeaf.tabs).toEqual([
       { kind: "note", id: "A" },
-      { kind: "graph", id: "graph" },
+      { kind: "home", id: "home" },
     ]);
+    expect(result.current.focusedLeaf.activeTab).toEqual({ kind: "home", id: "home" });
+
+    // A second "+" reveals the one Home tab instead of adding another.
+    act(() => result.current.openHomeInPane(pane));
+    expect(
+      result.current.leaves.flatMap((l) => l.tabs).filter((t) => t.kind === "home"),
+    ).toHaveLength(1);
   });
 
   it("openGraph is a singleton — reveals the existing graph tab", () => {

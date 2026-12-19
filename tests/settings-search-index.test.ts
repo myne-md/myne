@@ -97,6 +97,30 @@ describe("settings search-index — integrity", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it("gives no two entries the same visible title", () => {
+    const byTitle = new Map<string, string[]>();
+    for (const entry of SETTINGS_SEARCH_INDEX) {
+      const title = lookup(entry.titleKey);
+      expect(title, `${entry.id} has no resolved title`).toBeDefined();
+      expect(title, `${entry.id} title carries an uninterpolated placeholder`).not.toMatch(
+        /\{\{/,
+      );
+      if (entry.descriptionKey !== undefined) {
+        expect(
+          lookup(entry.descriptionKey),
+          `${entry.id} description carries an uninterpolated placeholder`,
+        ).not.toMatch(/\{\{/);
+      }
+      const list = byTitle.get(title ?? "") ?? [];
+      list.push(entry.id);
+      byTitle.set(title ?? "", list);
+    }
+    const duplicates = [...byTitle.entries()]
+      .filter(([, ids]) => ids.length > 1)
+      .map(([title, ids]) => `${title} → ${ids.join(", ")}`);
+    expect(duplicates, "entries sharing one visible title").toEqual([]);
+  });
+
   it("every title/description/keywords key resolves in the en catalog", () => {
     const missing: string[] = [];
     for (const e of SETTINGS_SEARCH_INDEX) {
@@ -206,6 +230,36 @@ describe("settings search-index — searchSettings behaviour", () => {
 
   it("returns [] for a no-match query", () => {
     expect(searchSettings("zzzzznope42", t, true)).toEqual([]);
+  });
+
+  it("still finds the periodic entries by the umbrella term and phrase", () => {
+    const expected = [
+      "editor.monthly-notes-date-format",
+      "editor.monthly-notes-folder",
+      "editor.monthly-notes-template",
+      "editor.weekly-notes-date-format",
+      "editor.weekly-notes-folder",
+      "editor.weekly-notes-template",
+    ];
+    expect(searchSettings("periodic", t, true, true, true).map((e) => e.id).sort()).toEqual(
+      expected,
+    );
+    expect(
+      searchSettings("periodic notes", t, true, true, true).map((e) => e.id).sort(),
+    ).toEqual(expected);
+  });
+
+  it("returns only the three Weekly entries for a weekly query, and only Monthly for a monthly one", () => {
+    expect(searchSettings("weekl", t, true, true, true).map((e) => e.id).sort()).toEqual([
+      "editor.weekly-notes-date-format",
+      "editor.weekly-notes-folder",
+      "editor.weekly-notes-template",
+    ]);
+    expect(searchSettings("monthly", t, true, true, true).map((e) => e.id).sort()).toEqual([
+      "editor.monthly-notes-date-format",
+      "editor.monthly-notes-folder",
+      "editor.monthly-notes-template",
+    ]);
   });
 
   it("returns every entry for an empty query", () => {

@@ -2,10 +2,10 @@
 //
 // The template manager's create flow (myne-md/myne#820).
 //
-// Creating a template now asks for a name instead of minting "Untitled
-// template", and the created template is handed to `onOpenNote` (which
-// `Editor.tsx` refreshes into the cache before opening — the other half of the
-// #820 fix, covered by the open-bridge code it calls).
+// Creating a template asks for a name instead of minting "Untitled template"
+// in a proper modal dialog, and the created template is handed to `onOpenNote`
+// (which `Editor.tsx` refreshes into the cache before opening — the other half
+// of the #820 fix, covered by the open-bridge code it calls).
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -93,6 +93,7 @@ describe("TemplatesManager create flow", () => {
     render(<TemplatesManager open onClose={onClose} onOpenNote={onOpenNote} />);
 
     fireEvent.click(await screen.findByTestId("templates.new"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
     const input = (await screen.findByTestId(
       "templates.new-name",
     )) as HTMLInputElement;
@@ -141,15 +142,25 @@ describe("TemplatesManager create flow", () => {
     await waitFor(() => expect(onOpenNote).toHaveBeenCalledWith("note-1"));
   });
 
-  it("cancels the naming step on Escape without closing the modal", async () => {
+  it("closes the create dialog on Escape without closing the pane", async () => {
     const onClose = vi.fn();
     render(<TemplatesManager open onClose={onClose} onOpenNote={() => {}} />);
     fireEvent.click(await screen.findByTestId("templates.new"));
-    const input = await screen.findByTestId("templates.new-name");
-    fireEvent.keyDown(input, { key: "Escape" });
-    // Back on the list step, modal still open.
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.keyDown(await screen.findByTestId("templates.new-name"), { key: "Escape" });
+    // Back on the list step, the manager itself stays open.
     expect(screen.queryByTestId("templates.new-name")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("shows the shared rich empty state with one primary action", async () => {
+    render(<TemplatesManager open onClose={() => {}} onOpenNote={() => {}} />);
+    const empty = await screen.findByTestId("templates.empty");
+    expect(empty.getAttribute("data-fill")).toBe("true");
+    expect(empty.getAttribute("data-variant")).toBe("firstRun");
+    // The empty state carries the only New template action until rows exist.
+    expect(screen.getAllByTestId("templates.new")).toHaveLength(1);
   });
 
   it("surfaces a create failure inline instead of swallowing it", async () => {

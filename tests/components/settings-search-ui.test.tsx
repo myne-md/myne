@@ -10,17 +10,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { SettingsSearch } from "../../src/components/settings/search/SettingsSearch";
 import { SettingsSearchResults } from "../../src/components/settings/search/SettingsSearchResults";
+import { searchSettings } from "../../src/components/settings/search/searchSettings";
 import {
   WRITABILITY_NONE,
   type SettingsIndexEntry,
 } from "../../src/components/settings/search/settingsSearchIndex";
+import i18n from "../../src/i18n";
 
 afterEach(cleanup);
 
 const ENTRIES: SettingsIndexEntry[] = [
   { id: "privacy.screen-capture", panelId: "privacy", titleKey: "settings.privacy.screenCaptureLabel" , agentWritability: WRITABILITY_NONE },
   { id: "privacy.auto-lock", panelId: "privacy", titleKey: "settings.privacy.autoLockLabel" , agentWritability: WRITABILITY_NONE },
-  { id: "appearance.theme", panelId: "appearance", titleKey: "settings.appearance.themeLabel" , agentWritability: WRITABILITY_NONE },
+  { id: "appearance.theme", panelId: "appearance", titleKey: "settings.appearance.themeLabel", descriptionKey: "settings.appearance.themeHelper", agentWritability: WRITABILITY_NONE },
 ];
 
 describe("SettingsSearch input", () => {
@@ -78,6 +80,47 @@ describe("SettingsSearchResults", () => {
     // Non-active rows are not selected.
     const other = rows.find((r) => r.getAttribute("data-setting-id") === "privacy.auto-lock")!;
     expect(other.getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("renders the description line when the entry has one", () => {
+    render(
+      <SettingsSearchResults results={ENTRIES} query="theme" onSelect={() => {}} />,
+    );
+    const row = screen
+      .getAllByTestId("settings.search-result")
+      .find((r) => r.getAttribute("data-setting-id") === "appearance.theme")!;
+    const description = row.querySelectorAll("span")[1];
+    expect(description?.textContent).toBe(
+      "Switch between light and dark themes, or follow the system preference.",
+    );
+  });
+
+  it("highlights matched query terms in the title", () => {
+    render(
+      <SettingsSearchResults results={ENTRIES} query="theme" onSelect={() => {}} />,
+    );
+    const row = screen
+      .getAllByTestId("settings.search-result")
+      .find((r) => r.getAttribute("data-setting-id") === "appearance.theme")!;
+    expect(row.querySelector("mark")?.textContent).toBe("Theme");
+  });
+
+  it("keeps periodic note matches distinguished by their specific titles", () => {
+    const results = searchSettings("weekl", (key) => i18n.t(key), true, true, true);
+    expect(results.map((entry) => entry.id).sort()).toEqual([
+      "editor.weekly-notes-date-format",
+      "editor.weekly-notes-folder",
+      "editor.weekly-notes-template",
+    ]);
+    render(<SettingsSearchResults results={results} query="weekl" onSelect={() => {}} />);
+    const titles = screen
+      .getAllByTestId("settings.search-result")
+      .map((row) => row.querySelector("span")?.textContent ?? "");
+    expect(titles).toContain("Weekly notes folder");
+    expect(titles).toContain("Weekly notes title format");
+    expect(titles).toContain("Weekly notes template");
+    expect(titles.some((title) => title.startsWith("Monthly"))).toBe(false);
+    expect(new Set(titles).size).toBe(titles.length);
   });
 
   it("shows the empty state echoing the query when there are no results", () => {
