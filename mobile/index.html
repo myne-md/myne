@@ -6,14 +6,29 @@
       `viewport-fit=cover` keeps the safe-area insets resolvable, which every
       bottom bar depends on.
 
-      Zoom is deliberately ALLOWED (no `maximum-scale`, no `user-scalable=no`).
-      WCAG 2.2 AA 1.4.4 asks that text be resizable to 200%, and this client has
-      no other way to reach it: the type scale is px-only and no OS font-size
-      signal reaches the WebView, so blocking pinch zoom would leave a user with
-      no way to enlarge anything. `App.tsx` stops tracking the visual viewport
-      while zoomed so a pinch pans the page instead of reflowing the layout.
+      `minimum-scale=1.0` is the SYSTEMIC root fix for the page-shrink defect
+      (owner screenshot: the whole app at 0.635 anchored top-left, black around
+      it, status bar untouched). With `minimum-scale` omitted, both engines use
+      their default minimum page scale - WebKit's ViewportConfiguration leaves
+      `minimumScale` at 0.25 (platformMinimumScaleForWebpage) and Chromium's
+      viewport parser sets the same 0.25 - and WKWebView copies that value into
+      its UIScrollView `minimumZoomScale` (Android WebView keeps
+      `viewport_meta_enabled` on and parses the same meta), so a two-finger
+      pinch/drag can zoom the WHOLE page out below the device-width fit and
+      leave it there. This one meta is on the single document every current or
+      future screen renders into, so it covers them all at the root rather than
+      screen by screen. `scripts/check-mobile-page-zoom.mjs` keeps it here.
+
+      Zoom-IN stays deliberately ALLOWED (no `maximum-scale`, no
+      `user-scalable=no`). WCAG 2.2 AA 1.4.4 asks that text be resizable to
+      200%, and this client has no other way to reach it: the type scale is
+      px-only and no OS font-size signal reaches the WebView, so blocking pinch
+      zoom would leave a user with no way to enlarge anything. `minimum-scale`
+      clamps only the minimum, so zoom-IN survives; `App.tsx` stops tracking the
+      visual viewport while zoomed in EITHER direction so a pinch pans the page
+      instead of reflowing the layout into a smaller rectangle.
     -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>Myne mobile UI</title>
   </head>

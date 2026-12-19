@@ -32,5 +32,22 @@ export function fitHeight(
   return fit > 0 ? Math.round(fit) : 0;
 }
 
+/**
+ * Whether the visual viewport reports a page zoom, in EITHER direction.
+ *
+ * `App.tsx`'s `useViewport` must stop tracking `visualViewport` and keep the
+ * LAYOUT height for any non-unit scale: while zoomed, `vv.height`/`offsetTop`
+ * describe the zoomed window, and following them reflows the whole app into
+ * the smaller rectangle (defect K07: the owner screenshot showed the app at
+ * 0.635 anchored top-left). Zoom-OUT below fit is now stopped at the root by
+ * `mobile/index.html`'s `minimum-scale=1.0` (WKWebView scroll-view minimum
+ * zoom, Android WebView's meta viewport), but a host can still report scale < 1
+ * externally, so the hook treats BOTH directions the same instead of only
+ * special-casing `scale > 1`. The tolerance ignores unit-scale float noise.
+ */
+export function isPageZoomed(scale: number | undefined): boolean {
+  return typeof scale === "number" && Number.isFinite(scale) && Math.abs(scale - 1) > 0.001;
+}
+
 /** The CSS custom property the editor's floating surfaces read (H2 popups). */
 export const KEYBOARD_INSET_PROPERTY = "--keyboard-inset";

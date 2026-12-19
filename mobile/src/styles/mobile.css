@@ -97,9 +97,10 @@ body,
   overflow: visible;
   overscroll-behavior: auto;
   /* App-like, not web-page: kill the double-tap-to-zoom gesture and the legacy
-     tap delay. Pinch-zoom + input-focus auto-zoom are handled at the viewport
-     meta (maximum-scale=1, user-scalable=no) so <16px inputs never trigger the
-     iOS focus zoom. Panning/scrolling stays enabled. */
+     tap delay. Pinch zoom-IN stays enabled: the viewport meta clamps only the
+     MINIMUM (`minimum-scale=1.0`, index.html) so the whole page cannot shrink
+     below fit, while the 16px floor below stops <16px inputs triggering the iOS
+     focus zoom. Panning/scrolling stays enabled. */
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
 }
@@ -215,9 +216,10 @@ select {
    iOS WKWebView ZOOMS the whole page when a control takes focus while its
    font-size is under 16px, and the zoom outlives the keyboard, so the app is
    left magnified with its right edge cut off. `index.html` documents why
-   blocking zoom with `maximum-scale` is not an option here (it is this
-   client's only text-enlargement path, WCAG 2.2 AA 1.4.4), so the floor on the
-   control is the fix.
+   blocking zoom-IN with `maximum-scale` / `user-scalable=no` is not an option
+   here (pinch zoom is this client's only text-enlargement path, WCAG 2.2 AA
+   1.4.4); its `minimum-scale=1.0` clamps only zoom-OUT below fit, so the floor
+   on the control is the focus-zoom fix.
 
    `1em` is the control's INHERITED size, not its own, so a field that sits in
    larger text keeps that size; anything below 16 is lifted to it. A control
