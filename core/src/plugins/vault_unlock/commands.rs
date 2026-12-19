@@ -466,6 +466,9 @@ pub(crate) async fn run_post_unlock_pipeline(
     // surface is unchanged** — the user's unlock succeeds regardless.
     apply_persisted_prefs(host, state, hooks, io, keychain).await;
 
+    #[cfg(target_os = "linux")]
+    crate::plugins::quick_unlock::commands::rearm_linux_fingerprint_after_unlock(host, state).await;
+
     // ---- MYND-649: rebuild the attachment reference graph ---------------
     //
     // The "used in N notes" graph is RAM-only: it is zeroized on every lock and

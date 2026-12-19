@@ -17,14 +17,14 @@
 //    `isMacPlatform()` itself. So the panel is rendered three times, once per
 //    desktop `navigator.platform` value, and the rendered testid sets compared.
 //
-// The one platform-conditioned control in Settings is the Touch ID setup BUTTON
-// (`QuickUnlockSettings.tsx`), and it is recorded here rather than excused: it
-// is a control INSIDE a row that renders on every OS, offered only where a
-// provider exists (Linux and Windows answer `HardwareUnavailable`). The row set
-// is unchanged by it, which is exactly what the roster row claimed and nobody
-// checked. A NEW platform gate that removed or added a row fails test 3 by name;
-// a new platform CALL SITE anywhere under `src/components/settings/` fails test
-// 2 by name, even in a panel this file never renders.
+// The one platform-conditioned control in Settings is the biometric setup BUTTON
+// (`QuickUnlockSettings.tsx`), and it is recorded here rather than excused: it is
+// a control INSIDE a row that renders on every OS, offered where a provider
+// exists (macOS and Linux; Windows has none). The row set is unchanged by it,
+// which is exactly what the roster row claimed and nobody checked. A NEW
+// platform gate that removed or added a row fails test 3 by name; a new platform
+// CALL SITE anywhere under `src/components/settings/` fails test 2 by name, even
+// in a panel this file never renders.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -130,9 +130,9 @@ const SETTINGS_PLATFORM_CALL_SITES: ReadonlyArray<{ file: string; why: string }>
   {
     file: "src/components/settings/QuickUnlockSettings.tsx",
     why:
-      "the Touch ID SETUP BUTTON, inside the quick-unlock row. macOS is the " +
-      "only desktop OS with a provider; Linux and Windows answer " +
-      "HardwareUnavailable. The row itself renders everywhere.",
+      "the biometric SETUP BUTTON, inside the quick-unlock row. macOS has the " +
+      "Apple Keychain provider and Linux has the fprintd fingerprint provider; " +
+      "Windows has none. The row itself renders everywhere.",
   },
   {
     file: "src/components/settings/HotkeysPanel.tsx",
@@ -144,8 +144,8 @@ const SETTINGS_PLATFORM_CALL_SITES: ReadonlyArray<{ file: string; why: string }>
     file: "src/components/settings/MemberPasswordSettings.tsx",
     why:
       "the Touch ID BUTTON inside the shared-vault unlock row (decisions/protocol/0653). " +
-      "macOS is the only desktop OS with a biometric provider; Linux and Windows " +
-      "answer HardwareUnavailable. The row itself renders everywhere (it self-gates " +
+      "Member B2B biometric remains Apple-only; Linux and Windows answer " +
+      "HardwareUnavailable. The row itself renders everywhere (it self-gates " +
       "on memberVaultStatus, not on the OS).",
   },
 ];
@@ -165,7 +165,8 @@ function settingsSources(): string[] {
 }
 
 describe("platform predicates under Settings are a closed, reasoned roster", () => {
-  const PREDICATE = /\bisMacPlatform\s*\(|navigator\.platform|navigator\.userAgent/;
+  const PREDICATE =
+    /\bisMacPlatform\s*\(|\bisLinuxPlatform\s*\(|navigator\.platform|navigator\.userAgent/;
 
   it("every call site is recorded", () => {
     const unrecorded = settingsSources().filter((rel) => {
@@ -304,8 +305,12 @@ describe("the Privacy row set does not vary by desktop OS", () => {
 
     const macIds = renderedTestIds(await openSetup("MacIntel"));
     cleanup();
+    const linuxIds = renderedTestIds(await openSetup("Linux x86_64"));
+    cleanup();
     const winIds = renderedTestIds(await openSetup("Win32"));
 
+    // Linux and macOS both have providers; Windows is the only omission.
+    expect(linuxIds).toEqual(macIds);
     const macOnly = macIds.filter((id) => !winIds.includes(id));
     const winOnly = winIds.filter((id) => !macIds.includes(id));
 
@@ -347,13 +352,16 @@ describe("a platform without a biometric provider offers nothing, disabled or ot
     expect(screen.getByTestId("settings.quick-unlock-setup-pin")).toBeTruthy();
   });
 
-  it("offers the biometric control on macOS, so the negative above is not vacuous", async () => {
-    setPlatform("MacIntel");
-    stubIpc();
-    render(<PrivacyPanel />);
-    fireEvent.click(await screen.findByTestId("settings.quick-unlock-toggle"));
-    await waitFor(() =>
-      expect(screen.getByTestId("settings.quick-unlock-setup-biometric")).toBeTruthy(),
-    );
+  it("offers the biometric control on macOS and Linux, so the negative above is not vacuous", async () => {
+    for (const platform of ["MacIntel", "Linux x86_64"]) {
+      setPlatform(platform);
+      stubIpc();
+      render(<PrivacyPanel />);
+      fireEvent.click(await screen.findByTestId("settings.quick-unlock-toggle"));
+      await waitFor(() =>
+        expect(screen.getByTestId("settings.quick-unlock-setup-biometric")).toBeTruthy(),
+      );
+      cleanup();
+    }
   });
 });

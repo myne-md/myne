@@ -360,6 +360,8 @@ async fn run_post_delete_teardown(
         // `hex(account_number_hash):vault_id`); `plugins::quick_unlock::
         // device_secret` is the single source of that address. Destroying it is
         // the same class rule `forget_label` follows one line up.
+        #[cfg(target_os = "linux")]
+        crate::plugins::quick_unlock::linux::clear_session_key(&vault_id);
         match account_number_hash {
             Some(hash) => match device_secret::erase_for_vault(&hash, vault_id, secret_keychain) {
                 Ok(()) => {}
@@ -2670,5 +2672,70 @@ mod tests {
                 io_error_kind: IoFailureKind::NotFound
             }
         ));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn deleting_an_unaddressable_vault_clears_its_linux_session_key() {
+        use crate::plugins::quick_unlock::linux::{
+            clear_session_key, session_key_present, FingerprintVerifier, LinuxFingerprintProvider,
+        };
+        use crate::plugins::quick_unlock::provider::{ProviderError, QuickUnlockProvider};
+        use crate::vault_id::VaultId;
+        use crate::vault_label::fake_keychain::FakeKeychain;
+        use std::sync::Arc;
+
+        struct AlwaysOk;
+        impl FingerprintVerifier for AlwaysOk {
+            fn check_available(&self) -> Result<(), ProviderError> {
+                Ok(())
+            }
+            fn verify(&self) -> Result<(), ProviderError> {
+                Ok(())
+            }
+        }
+
+        rt().block_on(async {
+            let tmp = ScopedTempDir::new("vd-linux-session-key-unaddressed").unwrap();
+            let host = crate::host::test_host::TestHost::new(tmp.path());
+            let base = host.app_data_dir().expect("test host data dir");
+            let id = VaultId::mint();
+            let dir = seeded_vault(&base, id, true);
+            clear_session_key(&id);
+            let provider =
+                LinuxFingerprintProvider::with_verifier([0u8; 16], id, Arc::new(AlwaysOk));
+            let secret = provider.create().expect("create Linux session key");
+            drop(secret);
+            assert!(session_key_present(&id));
+
+            let keychain = FakeKeychain::empty();
+            let secret_keychain = device_secret::fake::FakeDeviceSecretKeychain::empty();
+            let hooks: crate::hooks::Hooks = std::sync::Arc::new(crate::hooks::NoopHooks);
+            let state = VaultRuntimeState::default();
+            state
+                .set_unlocked(
+                    id,
+                    crate::plugins::vault_unlock::state::fixture_unlocked_with_keys(7, 9, 1),
+                )
+                .await;
+
+            vault_delete_from_host(
+                &state,
+                &hooks,
+                &host,
+                &crate::vault_io::StdVaultIo,
+                id.to_string(),
+                &keychain,
+                &secret_keychain,
+            )
+            .await
+            .expect("delete");
+
+            assert!(!dir.exists(), "the vault tree is gone");
+            assert!(
+                !session_key_present(&id),
+                "the Linux session key must be cleared even when vault.meta yields no account hash"
+            );
+        });
     }
 }

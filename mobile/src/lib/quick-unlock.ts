@@ -23,8 +23,10 @@ import { invoke } from "../platform/core";
 export interface QuickUnlockStatus {
   /** A credential blob exists on disk. Settings uses this for "Configured via PIN". */
   configured: boolean;
-  /** `"pin"` | `"biometric"` when configured, else null. */
-  method: "pin" | "biometric" | null;
+  /** `"pin"` | `"biometric"` | `"fingerprint"` when configured, else null.
+   *  `fingerprint` is the session-scoped Linux fprintd provider; mobile UI
+   *  keeps its existing PIN / Apple biometric surfaces. */
+  method: "pin" | "biometric" | "fingerprint" | null;
   /**
    * Quick-unlock can be redeemed *right now* — `configured` AND a full
    * master-password unlock has happened this process session (the spring-loaded

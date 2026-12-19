@@ -147,6 +147,54 @@ describe("MYND-558 unlock screen shows one credential surface at a time", () => 
     expect(back.textContent).toBe("Use Touch ID instead");
   });
 
+  it("a Linux fingerprint credential names itself on the surface and the way back", async () => {
+    withStatus({ configured: true, method: "fingerprint", available: true });
+    renderUnlock();
+
+    const button = await screen.findByTestId("unlock.quick-touchid");
+    expect(button.textContent).toBe("Unlock with fingerprint");
+    expect(screen.getByTestId("unlock.quick-unlock").getAttribute("data-method")).toBe(
+      "fingerprint",
+    );
+    expect(
+      screen.getByText("Confirm with your fingerprint to continue."),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("unlock.use-password-link"));
+    const back = await screen.findByTestId("unlock.use-quick-unlock-link");
+    expect(back.textContent).toBe("Use fingerprint instead");
+  });
+
+  it("says it is waiting for a fingerprint, not decrypting", async () => {
+    let releasePrompt: () => void = () => {};
+    invokeMock.mockImplementation((cmd) => {
+      if (cmd === STATUS_CMD) {
+        return Promise.resolve({ configured: true, method: "fingerprint", available: true });
+      }
+      if (cmd === "plugin:quick-unlock|quick_unlock_with_biometric") {
+        return new Promise<undefined>((resolve) => {
+          releasePrompt = () => resolve(undefined);
+        });
+      }
+      return otherIpc(cmd);
+    });
+    renderUnlock();
+
+    fireEvent.click(await screen.findByTestId("unlock.quick-touchid"));
+
+    const button = screen.getByTestId("unlock.quick-touchid");
+    expect(button.textContent).toBe("Waiting for fingerprint…");
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    const waiting = screen.getByTestId("unlock.quick-touchid-waiting");
+    expect(waiting.getAttribute("role")).toBe("status");
+    expect(waiting.textContent).toBe(
+      "Touch the fingerprint sensor to unlock. If nothing happens, use your password instead.",
+    );
+    expect(screen.getByTestId("unlock.use-password-link")).toBeTruthy();
+
+    releasePrompt();
+  });
+
   // Issue #970, item 16. The OS sheet is the security boundary and cannot be
   // replaced: an app-drawn fingerprint prompt is the attack it exists to
   // prevent. What Myne owns is the state around it: before this, pressing the

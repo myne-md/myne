@@ -26,13 +26,28 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: e2e-nightly-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: gate
+        uses: ./.github/actions/change-gate
+
   web:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -73,6 +88,8 @@ jobs:
           pnpm test:e2e:web
 
   desktop:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -120,7 +137,8 @@ jobs:
         continue-on-error: true
 
   ai:
-    if: github.event_name == 'schedule' || inputs.run_ai
+    needs: changes
+    if: needs.changes.outputs.run == 'true' && (github.event_name == 'schedule' || inputs.run_ai)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:

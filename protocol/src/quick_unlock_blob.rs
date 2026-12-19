@@ -15,8 +15,8 @@
 //! Unlike every other § 9 blob, the wrap key is **NOT** a
 //! `DeriveSubkey(root_key, …)` subkey — that would be circular, since the blob
 //! *is* what protects `root_key`. The 32-byte `wrap_key` is supplied by an
-//! external [wrap-key provider](../../protocol.md) (macOS Keychain
-//! biometric secret, or a PIN run through the vault's Argon2id parameters); the
+//! external [wrap-key provider](../../protocol.md) (macOS Keychain secret,
+//! Linux fprintd session secret, or PIN via Argon2id); the
 //! codec is **provider-agnostic** — it only ever sees a symmetric `wrap_key`.
 //!
 //! ## On-disk layout (spec § 9.14.1)
@@ -26,7 +26,7 @@
 //! ------  ----  ----------------  ------------------------------------
 //! 0       4     magic             ASCII "MYQ1"
 //! 4       1     protocol_version  0x01
-//! 5       1     provider_kind     0x01 = Apple-biometric, 0x02 = PIN
+//! 5       1     provider_kind     0x01 = Apple-biometric, 0x02 = PIN, 0x03 = Linux fingerprint
 //! 6       16    pin_salt          Argon2id salt for the PIN provider;
 //!                                  all-zero when provider_kind != PIN
 //! 22      24    wrap_nonce        XChaCha20-Poly1305 nonce
@@ -69,6 +69,9 @@ pub const PROVIDER_KIND_BIOMETRIC: u8 = 0x01;
 /// `provider_kind` value for the PIN (Argon2id) wrap-key provider.
 pub const PROVIDER_KIND_PIN: u8 = 0x02;
 
+/// `provider_kind` value for the Linux fingerprint (fprintd) wrap-key provider.
+pub const PROVIDER_KIND_FINGERPRINT_LINUX: u8 = 0x03;
+
 /// Length of the 16-byte `account_number_hash` bound into the AAD.
 pub const QUICK_UNLOCK_ACCOUNT_HASH_LEN: usize = 16;
 
@@ -89,7 +92,7 @@ pub const QUICK_UNLOCK_CIPHERTEXT_LEN: usize = AEAD_KEY_LEN + CTX_COMMITMENT_TAG
 /// derive its `wrap_key` before decoding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickUnlockHeader {
-    /// `0x01` = Apple-biometric, `0x02` = PIN.
+    /// `0x01` = Apple-biometric, `0x02` = PIN, `0x03` = Linux fingerprint.
     pub provider_kind: u8,
     /// Argon2id salt for the PIN provider; all-zero for biometric.
     pub pin_salt: [u8; QUICK_UNLOCK_PIN_SALT_LEN],
@@ -108,7 +111,7 @@ pub enum QuickUnlockBlobError {
     /// `protocol_version` byte is not `0x01`.
     #[error("vault.quickunlock blob protocol_version mismatch (expected 0x01)")]
     ProtocolVersionMismatch,
-    /// `provider_kind` is not a registered provider (0x01 / 0x02).
+    /// `provider_kind` is not a registered provider (0x01 / 0x02 / 0x03).
     #[error("vault.quickunlock blob provider_kind unsupported")]
     ProviderKindUnsupported,
     /// `ciphertext_len` is not exactly [`QUICK_UNLOCK_CIPHERTEXT_LEN`].
@@ -140,7 +143,9 @@ impl From<ProtocolError> for QuickUnlockBlobError {
 
 #[inline]
 fn provider_kind_is_known(provider_kind: u8) -> bool {
-    provider_kind == PROVIDER_KIND_BIOMETRIC || provider_kind == PROVIDER_KIND_PIN
+    provider_kind == PROVIDER_KIND_BIOMETRIC
+        || provider_kind == PROVIDER_KIND_PIN
+        || provider_kind == PROVIDER_KIND_FINGERPRINT_LINUX
 }
 
 /// Encode a `vault.quickunlock` blob, sealing `root_key` under `wrap_key` with
@@ -310,6 +315,19 @@ mod tests {
     }
 
     #[test]
+    fn round_trips_root_key_fingerprint_linux() {
+        let blob = encode(
+            PROVIDER_KIND_FINGERPRINT_LINUX,
+            &[0u8; QUICK_UNLOCK_PIN_SALT_LEN],
+        );
+        let header = parse_quick_unlock_header(&blob).expect("header");
+        assert_eq!(header.provider_kind, PROVIDER_KIND_FINGERPRINT_LINUX);
+        assert_eq!(&header.pin_salt, &[0u8; QUICK_UNLOCK_PIN_SALT_LEN]);
+        let root_key = decode_quick_unlock_blob(&WRAP_KEY, &ACCOUNT_HASH, &blob).expect("decode");
+        assert_eq!(root_key.as_slice(), &ROOT_KEY);
+    }
+
+    #[test]
     fn header_layout_is_magic_version_provider_salt_nonce_len() {
         let blob = encode(PROVIDER_KIND_PIN, &PIN_SALT);
         assert_eq!(&blob[0..4], b"MYQ1");
@@ -395,6 +413,30 @@ mod tests {
     }
 
     #[test]
+    fn provider_kind_is_aad_bound_across_all_registered_kinds() {
+        const KINDS: [u8; 3] = [
+            PROVIDER_KIND_BIOMETRIC,
+            PROVIDER_KIND_PIN,
+            PROVIDER_KIND_FINGERPRINT_LINUX,
+        ];
+        for encoded_kind in KINDS {
+            let blob = encode(encoded_kind, &[0u8; QUICK_UNLOCK_PIN_SALT_LEN]);
+            for other_kind in KINDS {
+                if other_kind == encoded_kind {
+                    continue;
+                }
+                let mut flipped = blob.clone();
+                flipped[5] = other_kind;
+                assert_eq!(
+                    decode_quick_unlock_blob(&WRAP_KEY, &ACCOUNT_HASH, &flipped),
+                    Err(QuickUnlockBlobError::CannotDecrypt),
+                    "flip {encoded_kind:#04x} -> {other_kind:#04x} must fail AEAD"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn tampered_ciphertext_fails_aead() {
         let mut blob = encode(PROVIDER_KIND_BIOMETRIC, &[0u8; QUICK_UNLOCK_PIN_SALT_LEN]);
         let last = blob.len() - 1;
@@ -446,7 +488,6 @@ mod tests {
     #[test]
     fn ciphertext_len_must_be_exactly_64() {
         let mut blob = encode(PROVIDER_KIND_BIOMETRIC, &[0u8; QUICK_UNLOCK_PIN_SALT_LEN]);
-        // Set ciphertext_len to a different value (e.g. 65).
         blob[46..50].copy_from_slice(&65u32.to_be_bytes());
         assert_eq!(
             decode_quick_unlock_blob(&WRAP_KEY, &ACCOUNT_HASH, &blob),
@@ -852,7 +893,7 @@ mod tests {
         emit_parse_fail(
             &mut dump,
             "parse-fail-provider-kind-unsupported",
-            "provider_kind byte (offset 5) set to 0x09 — not a registered provider (only 0x01 biometric / 0x02 PIN exist). Rejected structurally before decryption. Contrast the provider-kind-flip decrypt_aead_fail case, where the flipped value (0x02) IS registered and so reaches the AAD-bound AEAD stage.",
+            "provider_kind byte (offset 5) set to 0x09 — not a registered provider (only 0x01 biometric / 0x02 PIN / 0x03 Linux fingerprint exist). Rejected structurally before decryption. Contrast the provider-kind-flip decrypt_aead_fail case, where the flipped value (0x02) IS registered and so reaches the AAD-bound AEAD stage.",
             &pf_provider,
             "provider_kind_unsupported",
             true,

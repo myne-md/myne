@@ -67,6 +67,7 @@ const CAPABILITY_BACKING = {
   biometricQuickUnlock: [
     "plugin:quick-unlock|quick_unlock_setup_biometric",
     "plugin:quick-unlock|quick_unlock_with_biometric",
+    "plugin:quick-unlock|quick_unlock_biometric_available",
   ],
   // OS-level idle detection; the pref itself is a normal synced field, so there
   // is deliberately no refused command behind this one.
