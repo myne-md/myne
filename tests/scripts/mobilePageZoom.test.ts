@@ -57,7 +57,8 @@ describe("check-mobile-page-zoom", () => {
 
   it("fails when the viewport meta is missing or duplicated", () => {
     expect(failuresOf({ indexHtml: "<html></html>" })).toContain("no viewport meta");
-    const twice = GOOD_HTML.replace("</head>", `${GOOD_HTML.match(/<meta name="viewport"[^>]*>/)[0]}</head>`);
+    const viewport = GOOD_HTML.match(/<meta name="viewport"[^>]*>/)?.[0] ?? "";
+    const twice = GOOD_HTML.replace("</head>", `${viewport}</head>`);
     expect(failuresOf({ indexHtml: twice })).toContain("2 viewport meta");
   });
 
