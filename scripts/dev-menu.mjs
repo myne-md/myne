@@ -6,14 +6,15 @@
 //   pnpm dev:reset                 # wipe the dev instances and the sync store
 //
 //   a  Android (boots an AVD if none attached, or a USB device with adb reverse)
-//   i  iOS simulator (macOS only)
+//   i  iOS simulator (macOS with Xcode, or Linux with x86sim)
 //   d  Desktop instance A        second press: desktop instance B
 //   w  web client
 //   l  status                    k  stop the last target        q / Ctrl-C  quit
 //
 // `MYNE_DEV_SYNC_PORT` selects the sync port. For Android, `MYNE_DEV_AVD` picks
 // the AVD and `MYNE_DEV_EMULATOR` overrides the emulator binary. The boot wait
-// defaults to 180 s; `MYNE_DEV_EMULATOR_BOOT_TIMEOUT_S` overrides it.
+// defaults to 180 s; `MYNE_DEV_EMULATOR_BOOT_TIMEOUT_S` overrides it. On Linux,
+// `MYNE_DEV_X86SIM` overrides x86sim and `MYNE_DEV_IOS_DEVICE` picks its device.
 //
 // # What this replaced, and why one file
 //
@@ -693,19 +694,29 @@ async function startAndroid() {
 }
 
 function startIos() {
-  if (!IS_MAC) {
-    warn("!! the iOS client needs Xcode, so it only runs on macOS.");
+  if (IS_MAC) {
+    // The simulator shares the host network stack, so a loopback endpoint works as
+    // typed. A physical iPhone does not, and would need an https endpoint.
+    mobileEndpointHint();
+    // `mobile/scripts/tauri.sh` names the device, because this spawn gives the child
+    // no stdin: `tauri ios dev` with no device PROMPTS, reads EOF, and reprints "Not
+    // to be pushy, but you need to pick a device." forever. That wrapper is the one
+    // place every entry point goes through, `MYNE_IOS_DEVICE` included.
+    log("==> starting the iOS client in the simulator");
+    const child = spawnTarget("ios", PNPM, ["mobile:ios"]);
+    session.last = child;
+    child.on("exit", (code) => {
+      if (!shuttingDown) log(`==> the iOS client exited (${code ?? "signal"})`);
+    });
     return;
   }
-  // The simulator shares the host network stack, so a loopback endpoint works as
-  // typed. A physical iPhone does not, and would need an https endpoint.
+  if (IS_WIN) {
+    warn("!! the iOS client needs macOS or Linux with x86sim.");
+    return;
+  }
   mobileEndpointHint();
-  // `mobile/scripts/tauri.sh` names the device, because this spawn gives the child
-  // no stdin: `tauri ios dev` with no device PROMPTS, reads EOF, and reprints "Not
-  // to be pushy, but you need to pick a device." forever. That wrapper is the one
-  // place every entry point goes through, `MYNE_IOS_DEVICE` included.
-  log("==> starting the iOS client in the simulator");
-  const child = spawnTarget("ios", PNPM, ["mobile:ios"]);
+  log("==> starting the iOS client in the x86sim simulator");
+  const child = spawnTarget("ios", process.execPath, [join(ROOT, "scripts", "dev-ios-x86sim.mjs")]);
   session.last = child;
   child.on("exit", (code) => {
     if (!shuttingDown) log(`==> the iOS client exited (${code ?? "signal"})`);
@@ -756,7 +767,7 @@ function status() {
 function help() {
   log("");
   log("  a  Android (boots an AVD if none attached, or a USB device with adb reverse)");
-  log(`  i  iOS simulator${IS_MAC ? "" : " (macOS only)"}`);
+  log("  i  iOS simulator (macOS with Xcode, or Linux with x86sim)");
   log("  d  desktop instance A       second press: desktop instance B");
   log("  w  web client");
   log("  l  status        k  stop the last target started");
@@ -773,14 +784,15 @@ async function shutdown() {
   log();
   log("==> stopping every target");
   const emulator = session.androidEmulator;
-  const children = [
+  const children = [...new Set([
     ...session.desktops,
     session.web,
     session.android,
+    session.last,
     emulator?.child,
     session.vite && !session.vite.reused ? session.vite.child : null,
     session.server?.child,
-  ].filter(Boolean);
+  ].filter(Boolean))];
   for (const child of children) {
     if (child === emulator?.child) stopAndroidEmulator(emulator);
     else stopGroup(child);
