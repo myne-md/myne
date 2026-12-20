@@ -15,7 +15,14 @@
 //! the opposite of the empty `excluded_folders` beside it, which means the whole
 //! vault, and the two arrays are both folder paths, so a later implementation
 //! reading this one by analogy would silently grant writes to every folder in the
-//! vault. There is no input in this surface that expresses "everywhere".
+//! vault while `write_follows_read` is false.
+//!
+//! ## Follows-read is the explicit alternative
+//!
+//! When `write_follows_read` is true, every readable folder routes to Apply,
+//! including the root and folders created later. Exclusions still win. The codec
+//! refuses a non-empty explicit list beside that flag, so the two models cannot
+//! be merged accidentally.
 //!
 //! ## Exact match, with no subtree
 //!
@@ -67,6 +74,8 @@ pub struct WriteScope {
     legacy: bool,
     /// The folders the user named for writing, canonical and exact-match.
     writable: BTreeSet<String>,
+    /// Whether every readable folder is writable, including future folders.
+    follows_read: bool,
     /// The read scope's exclusions, so a write cannot land where a read cannot.
     excluded: BTreeSet<String>,
 }
@@ -97,6 +106,11 @@ impl WriteScope {
         &self.writable
     }
 
+    /// Whether this grant's write scope follows its read scope.
+    pub fn follows_read(&self) -> bool {
+        self.follows_read
+    }
+
     /// Whether a folder, in ANY casing and with or without a trailing slash, is
     /// writable right now.
     pub fn covers_folder(&self, folder: &str) -> bool {
@@ -107,13 +121,14 @@ impl WriteScope {
     /// canonicalized.
     ///
     /// Three conditions, all of them load-bearing: a servable grant, a folder the
-    /// read scope still covers, and the folder named for writing. The middle one
-    /// is what stops a grant that drifted after the approval (the user later
-    /// excluded a folder they had named for writing) from being served.
+    /// read scope still covers, and either the folder named for writing or the
+    /// follows-read flag. The middle one is what stops a grant that drifted after
+    /// approval (the user later excluded a folder they had named for writing)
+    /// from being served.
     pub fn covers_key(&self, folder_key: &str) -> bool {
         self.is_granted()
             && !exclusions_cover(&self.excluded, folder_key)
-            && self.writable.contains(folder_key)
+            && (self.follows_read || self.writable.contains(folder_key))
     }
 
     /// What to do about a write into this folder.
@@ -131,7 +146,7 @@ impl WriteScope {
                 folder: key.clone(),
             });
         }
-        if self.writable.contains(&key) {
+        if self.follows_read || self.writable.contains(&key) {
             WriteRoute::Apply
         } else {
             WriteRoute::Queue
@@ -181,6 +196,7 @@ pub fn resolve_write_scope(
             granted: false,
             legacy: false,
             writable: BTreeSet::new(),
+            follows_read: false,
             excluded: BTreeSet::new(),
         };
     };
@@ -193,6 +209,7 @@ pub fn resolve_write_scope(
             granted: false,
             legacy: true,
             writable: BTreeSet::new(),
+            follows_read: false,
             excluded: BTreeSet::new(),
         };
     }
@@ -205,6 +222,7 @@ pub fn resolve_write_scope(
             .iter()
             .map(|folder| canonical_folder(folder))
             .collect(),
+        follows_read: grant.write_follows_read,
         excluded: grant
             .excluded_folders
             .iter()

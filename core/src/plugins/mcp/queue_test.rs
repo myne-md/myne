@@ -30,6 +30,7 @@ fn grant(model: McpScopeModel, write_folders: &[&str]) -> protocol::McpConnectio
         approved_at: 1_765_432_100,
         last_used_at: None,
         write_folders: write_folders.iter().map(|f| f.to_string()).collect(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -227,7 +228,10 @@ fn mcp_write_queue_eviction_frees_one_kind_and_not_both() {
     }
     assert_eq!(rows.len(), MAX_PENDING_WRITES);
 
-    assert!(enqueue(&mut rows, request("a", "F9/", "note_create", 99)));
+    assert!(enqueue(
+        &mut rows,
+        request("a", "overflow/", "note_create", 99)
+    ));
     assert_eq!(rows.len(), MAX_PENDING_WRITES);
     assert_eq!(
         rows.iter()
@@ -332,6 +336,7 @@ fn read_grant(excluded: &[&str]) -> protocol::McpConnectionGrant {
         approved_at: 1_765_432_100,
         last_used_at: None,
         write_folders: Vec::new(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }

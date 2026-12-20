@@ -1643,10 +1643,10 @@ pub struct NoteSetFieldOutcome {
 /// The host-side entry to [`note_set_field_check_with_dir`]: the refusals a field
 /// write can answer before it reads the note.
 ///
-/// **The MCP door's `check_set_field` is the only caller**, and it needs this rather
-/// than a re-implementation because the authority to write a property is the HOST's
-/// (see `mcp::intent`'s `note_set_field`): a second copy of the approval rule in the
-/// tool layer would be a second opinion about what an approved view is.
+/// The disk writer's preflight keeps the live-session refusal: an open session is
+/// the single durable writer, so answering `Ok` here would promise a write the disk
+/// path refuses below. MCP uses [`note_set_field_authorization_from_host`] instead,
+/// because its adapter handles that open session explicitly.
 pub async fn note_set_field_check_from_host(
     host: &dyn HostCtx,
     state: &VaultRuntimeState,
@@ -1664,6 +1664,30 @@ pub async fn note_set_field_check_from_host(
             })
         })?;
     note_set_field_check_with_dir(&notes_dir, state, &note_id, &view_id, &field, io, registry)
+        .await
+        .map(|_| ())
+}
+
+/// The session-independent authority checks for MCP's live-aware field writer.
+/// Unlike [`note_set_field_check_from_host`], this deliberately does not refuse an
+/// open session: the MCP adapter patches that session through its own single-writer
+/// path. View approval, field declaration and every other refusal remain identical.
+pub async fn note_set_field_authorization_from_host(
+    host: &dyn HostCtx,
+    state: &VaultRuntimeState,
+    note_id: String,
+    view_id: String,
+    field: String,
+    io: &dyn VaultIo,
+) -> Result<(), NoteSetFieldError> {
+    let notes_dir = paths::notes_dir_for_host_io(host, io, state.active_vault_id().await)
+        .await
+        .map_err(|e| {
+            map_notes_dir_io(e, "note_set_field", |io_error_kind| NoteSetFieldError::Io {
+                io_error_kind,
+            })
+        })?;
+    note_set_field_authorization_with_dir(&notes_dir, state, &note_id, &view_id, &field, io)
         .await
         .map(|_| ())
 }
@@ -1773,6 +1797,26 @@ pub async fn note_set_field_check_with_dir(
     io: &dyn VaultIo,
     registry: &crate::plugins::live::LiveSessionRegistry,
 ) -> Result<NoteId, NoteSetFieldError> {
+    let note_id =
+        note_set_field_authorization_with_dir(notes_dir, state, note_id, view_id, field, io)
+            .await?;
+    if registry.is_note_open(&note_id.as_uuid().to_string()) {
+        return Err(NoteSetFieldError::LiveSessionOpen);
+    }
+    Ok(note_id)
+}
+
+/// The checks shared by the disk preflight and MCP's live-aware writer. Keeping
+/// liveness out of THIS half is what lets each caller apply its own write route
+/// without duplicating the host's view-authority rules.
+async fn note_set_field_authorization_with_dir(
+    notes_dir: &Path,
+    state: &VaultRuntimeState,
+    note_id: &str,
+    view_id: &str,
+    field: &str,
+    io: &dyn VaultIo,
+) -> Result<NoteId, NoteSetFieldError> {
     let note_id = NoteId::parse(note_id).map_err(|_cause| {
         tracing::debug!(
             stage = "note_id_parse",
@@ -1782,17 +1826,8 @@ pub async fn note_set_field_check_with_dir(
         NoteSetFieldError::InvalidNoteId
     })?;
 
-    // Single-writer refusal, exactly as `note_update` makes it: while a live
-    // co-editing session owns the note it is the only durable writer.
-    if registry.is_note_open(&note_id.as_uuid().to_string()) {
-        tracing::debug!(
-            stage = "live_session",
-            outcome = "refused",
-            "note_set_field refused: a live co-editing session owns this note"
-        );
-        return Err(NoteSetFieldError::LiveSessionOpen);
-    }
-
+    // Authorisation is format- and session-independent. The public disk preflight
+    // adds the live-session refusal; MCP adds its live-session patch route instead.
     let slot = state.slot_read_active().await;
     // Only the slot's STATE is read here. The write path reads the keys under its
     // own lock, because this function changes nothing and must hand no key back.
@@ -1910,6 +1945,12 @@ pub async fn note_set_field_with_dir(
     let note_id =
         note_set_field_check_with_dir(&notes_dir, state, &note_id, &view_id, &field, io, registry)
             .await?;
+
+    // The ordinary disk path remains single-writer (`SYNC-33`). MCP handles the
+    // open-session case itself through `live_session_patch_frontmatter` instead.
+    if registry.is_note_open(&note_id.as_uuid().to_string()) {
+        return Err(NoteSetFieldError::LiveSessionOpen);
+    }
 
     // The keys the decode needs. Re-read here rather than returned by the check,
     // which hands back no key material: a lock landing in between is the same
@@ -2120,7 +2161,7 @@ pub async fn note_set_field_with_dir(
 /// Split out rather than inlined twice because the two format arms must make the
 /// SAME decision: a note that reads as `FieldChanged` under `MY01` must not
 /// silently succeed after the migration to `NC05`.
-fn patch_one_field(
+pub(crate) fn patch_one_field(
     plaintext: &[u8],
     field: &str,
     new_value: &str,

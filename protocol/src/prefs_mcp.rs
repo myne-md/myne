@@ -17,9 +17,9 @@
 //! resolving.
 
 use super::{
-    canonical_folder_list, canonical_verb_list, find_top_level_marker, parse_json_string,
-    parse_json_string_array, parse_json_uint64, push_json_string, push_json_uint64,
-    push_ordered_string_array, PrefsBlobError,
+    canonical_folder_list, canonical_verb_list, find_top_level_marker, parse_json_bool,
+    parse_json_string, parse_json_string_array, parse_json_uint64, push_json_string,
+    push_json_uint64, push_ordered_string_array, PrefsBlobError,
 };
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -148,9 +148,10 @@ impl McpRequestKind {
 /// the user did not think about is recoverable by revoking, and writing into one
 /// is not. `decisions/ai/0752`.
 ///
-/// **An absent write list is not "everywhere".** The member is omitted when no
-/// folder was named, which keeps a grant written before it existed round-tripping
-/// byte for byte, and both the resolver and the empty-list reading agree that an
+/// **An absent write list is not "everywhere" unless `write_follows_read` is
+/// true.** The member is omitted when no folder was named, which keeps a grant
+/// written before it existed round-tripping byte for byte. With follows-read
+/// absent or false, both the resolver and the empty-list reading agree that an
 /// absent or empty list means the connection may write NOWHERE. That is stated
 /// here rather than left to the call site because "empty means everything" is
 /// exactly the reading a later implementation would reach for by analogy with
@@ -198,10 +199,10 @@ pub struct McpConnectionGrant {
     /// strictly narrower than the read scope, because a write into a folder the
     /// user never pictured is the surprise the whole feature is written against.
     ///
-    /// **Empty means "nowrite", never "everywhere".** There is no input in
-    /// this surface that can express "everywhere", and the encoder omits the
-    /// member when the list is empty so a grant that predates the write scope
-    /// still re-encodes byte for byte.
+    /// **Empty means "nowhere" when `write_follows_read` is false**, and the
+    /// encoder omits the member when the list is empty so a grant that predates
+    /// the write scope still re-encodes byte for byte. The follows-read flag is
+    /// the separate, explicit way to authorize every readable folder.
     ///
     /// **Set semantics**: NFC-normalized, lexicographically sorted,
     /// exact-deduplicated by the encoder, like every other folder set in this
@@ -210,6 +211,15 @@ pub struct McpConnectionGrant {
     /// which is why the write scope is the one that stays a list of names.
     #[serde(default)]
     pub write_folders: Vec<alloc::string::String>,
+    /// Whether the write scope follows the read scope instead of the explicit
+    /// allow list above. Under [`McpScopeModel::Exclude`], `true` permits writes
+    /// in every readable folder, including the root and folders created later.
+    /// It must not be combined with a non-empty `write_folders`: the two are
+    /// alternative write models, not permissions to merge. Absent and `false`
+    /// both preserve the exact allow-list semantics, and the canonical encoder
+    /// omits the member unless it is `true`.
+    #[serde(default)]
+    pub write_follows_read: bool,
     /// The verbs this connection may NOT call, as wire identifiers
     /// (`note_edit`, `note_move`, …), which is the switch bank on the approval
     /// screen (mcp external access rework, myne-md/myne#1052).
@@ -378,6 +388,11 @@ pub(super) fn push_mcp_connections_map(
             out.push(b',');
             out.extend_from_slice(b"\"write_folders\":");
             push_ordered_string_array(out, &canonical_folder_list(&grant.write_folders));
+        }
+        // Last in key order (`write_folders` < `write_follows_read`), and only
+        // meaningful under the model whose read scope it can follow.
+        if grant.write_follows_read && matches!(grant.model, McpScopeModel::Exclude) {
+            out.extend_from_slice(b",\"write_follows_read\":true");
         }
         out.push(b'}');
     }
@@ -692,6 +707,7 @@ pub fn parse_mcp_connection_grant(bytes: &[u8]) -> Option<(McpConnectionGrant, u
     let mut seen_approved_at = false;
     let mut seen_model = false;
     let mut seen_write_folders = false;
+    let mut seen_write_follows_read = false;
     let mut seen_disabled_verbs = false;
     if bytes.get(i) == Some(&b'}') {
         return None;
@@ -769,6 +785,15 @@ pub fn parse_mcp_connection_grant(bytes: &[u8]) -> Option<(McpConnectionGrant, u
                 grant.write_folders = canonical_folder_list(&folders);
                 seen_write_folders = true;
             }
+            "write_follows_read" => {
+                if seen_write_follows_read {
+                    return None;
+                }
+                let (value, rest) = parse_json_bool(&bytes[i..])?;
+                i = bytes.len() - rest.len();
+                grant.write_follows_read = value;
+                seen_write_follows_read = true;
+            }
             _ => return None,
         }
         match bytes.get(i) {
@@ -791,6 +816,7 @@ pub fn parse_mcp_connection_grant(bytes: &[u8]) -> Option<(McpConnectionGrant, u
                         if !seen_folders
                             || seen_excluded_folders
                             || seen_write_folders
+                            || seen_write_follows_read
                             || seen_disabled_verbs
                         {
                             return None;
@@ -801,7 +827,9 @@ pub fn parse_mcp_connection_grant(bytes: &[u8]) -> Option<(McpConnectionGrant, u
                     // and an allow list alongside it is the inversion this
                     // parser exists to refuse.
                     McpScopeModel::Exclude => {
-                        if seen_folders {
+                        if seen_folders
+                            || (grant.write_follows_read && !grant.write_folders.is_empty())
+                        {
                             return None;
                         }
                     }

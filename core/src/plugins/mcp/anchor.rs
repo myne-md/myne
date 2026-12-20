@@ -179,7 +179,8 @@ pub async fn note_move(
     // destination the frontmatter cannot carry are all answered before it, so none
     // of them costs a snapshot.
     let current = source.read_body(&request.note_id).await?;
-    let next = crate::plugins::agent::edit::move_note(&current, &request.folder)
+    let folder_display = crate::folder_key::display_input_folder(&request.folder);
+    let next = crate::plugins::agent::edit::move_note_display(&current, &folder_display)
         .map_err(|rejection| edit_refusal(&request.note_id, rejection))?;
     take_restore_point(&request.note_id, writer).await?;
     writer
