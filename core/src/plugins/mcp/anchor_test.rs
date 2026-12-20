@@ -33,6 +33,7 @@ fn grant(excluded: &[&str], write: &[&str]) -> McpConnectionGrant {
         approved_at: 1_700_000_000,
         last_used_at: None,
         write_folders: write.iter().map(|f| f.to_string()).collect(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -525,11 +526,38 @@ fn mcp_anchor_a_move_rewrites_the_folder_line_inside_the_grant() {
         WriteAnswer::Queued { folder } => panic!("expected an apply, queued {folder}"),
     }
     let written = writer.written().expect("the write happened");
-    // The shared move writes the folder without a trailing slash, which is the
-    // shape every other note in the vault carries.
-    assert!(written.contains("folder: Archive\n"), "{written}");
+    // The destination keeps its display casing and gains the same trailing
+    // slash note_create writes. The comparison and returned key stay canonical.
+    assert!(written.contains("folder: Archive/\n"), "{written}");
     // The body is untouched by a move.
     assert!(written.contains("alpha beta gamma"), "{written}");
+}
+
+#[test]
+fn mcp_anchor_a_move_to_personal_stores_the_display_folder_with_a_trailing_slash() {
+    let mut map = BTreeMap::new();
+    map.insert(
+        NAME.to_string(),
+        grant(&["Private"], &["projects/", "personal/"]),
+    );
+    let read = resolve_scope(NAME, &map);
+    let write = resolve_write_scope(NAME, &map);
+    let source = Source::new(&[("n1", "Projects/", BODY)]);
+    let writer = Writer::ok();
+    let answer = block_on(note_move(
+        &read,
+        &write,
+        move_to("n1", " Personal "),
+        &source,
+        &writer,
+    ))
+    .expect("the canonical destination is covered by the Personal grant");
+    let WriteAnswer::Applied(moved) = answer else {
+        panic!("the move must apply");
+    };
+    assert_eq!(moved.to, "personal/", "the returned key stays canonical");
+    let written = writer.written().expect("the write happened");
+    assert!(written.contains("folder: Personal/\n"), "{written}");
 }
 
 #[test]

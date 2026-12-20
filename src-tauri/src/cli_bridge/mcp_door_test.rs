@@ -334,6 +334,7 @@ impl Fixture {
                 CONNECTION.to_string(),
                 excluded_folders,
                 write_folders,
+                false,
                 disabled_verbs,
                 &io,
             )
@@ -892,6 +893,7 @@ fn a_refused_call_still_costs_a_rate_limiter_token() {
         throttled["error"]["kind"], "rate_limited",
         "a refused call must consume the token it was let through on: {throttled}"
     );
+    assert_eq!(throttled["error"]["retryAfterSeconds"], 60);
 }
 
 #[test]
@@ -1403,6 +1405,7 @@ fn a_write_loop_is_throttled_by_the_same_limiter_as_a_read() {
     );
     assert_eq!(second["ok"], false, "reply: {second}");
     assert_eq!(second["error"]["kind"], "rate_limited", "reply: {second}");
+    assert_eq!(second["error"]["retryAfterSeconds"], 60);
 }
 
 // ── the five write verbs, each one proved from the vault ───────────────────

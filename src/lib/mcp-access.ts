@@ -51,10 +51,13 @@ export interface McpConnectionView {
    * way a write is served: a legacy grant writes nowhere, and a folder named for
    * writing but left out of the read scope is dropped rather than shown.
    *
-   * Empty is the ordinary case and means **write nowhere**, never "everywhere"
-   * (the inversion that makes this the opposite of an empty `excludedFolders`).
+   * With `writeFollowsRead` false, empty means **write nowhere**, never
+   * "everywhere". With follows-read true this is the current readable-folder
+   * snapshot, including root; the flag is what also covers folders created later.
    */
   writeFolders: string[];
+  /** Whether writes follow the read scope, including root and future folders. */
+  writeFollowsRead: boolean;
   /** Unix epoch seconds the host stamped at approval. */
   approvedAt: number;
   /** Unix epoch seconds of the last call that reached the door, or `null`. */
@@ -186,6 +189,7 @@ export async function readMcpExternalAccess(): Promise<McpExternalAccessView> {
       excludedFolders: row.excludedFolders ?? [],
       staleExcludedFolders: row.staleExcludedFolders ?? [],
       writeFolders: row.writeFolders ?? [],
+      writeFollowsRead: row.writeFollowsRead ?? false,
       approvedAt: row.approvedAt ?? 0,
       lastUsedAt: row.lastUsedAt ?? null,
       noteCount: row.noteCount ?? 0,

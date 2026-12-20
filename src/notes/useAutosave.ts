@@ -311,12 +311,12 @@ export function useAutosave(
    * reconciled by the sync engine's own server-side keep-both, because the
    * remote revision still exists on the server.
    *
-   * It deliberately does NOT touch `dirtyRef`, `savedBodyRef` or `status`: the
-   * caller is about to reset them for a different note, and a late async write
-   * into them would be a write about the wrong note.
+   * Consuming the snapshot clears `outgoingRef` and `dirtyRef` synchronously and
+   * records the save in `inFlightRef`, so later cleanup/effect flushes are no-ops
+   * instead of duplicate saves; `savedBodyRef` and `status` stay caller-owned.
    */
   const flushOutgoing = useCallback((): Promise<void> => {
-    if (inFlightRef.current !== null) return Promise.resolve();
+    if (inFlightRef.current !== null) return inFlightRef.current;
     // Prefer the switch snapshot: once a different note has rendered through
     // this hook, `latestBodyRef` is already the incoming note's body and writing
     // it under the outgoing id would corrupt the outgoing note.
@@ -324,7 +324,10 @@ export function useAutosave(
     const id = pending?.id ?? noteIdRef.current;
     const text = pending?.body ?? latestBodyRef.current;
     if (id === null || (pending === null && !dirtyRef.current)) return Promise.resolve();
+    // Consume pending work before the async save so later flushes cannot duplicate it.
     outgoingRef.current = null;
+    dirtyRef.current = false;
+    clearTimers();
     // Returns the save so a caller can refresh the OUTGOING note's sidebar cache
     // once the bytes are down (title/H1 edits must reach the row label even
     // though the user has already switched away). Still best-effort: a failed
@@ -336,12 +339,17 @@ export function useAutosave(
     const live = liveContextFor(id);
     const save =
       live === undefined ? saveImplRef.current(id, text) : saveImplRef.current(id, text, undefined, live);
-    return save.then(
+    const tracked = save.then(
       () => undefined,
       () => undefined,
       /* best-effort — a switch must never be blocked by a failed save */
     );
-  }, []);
+    inFlightRef.current = tracked;
+    void tracked.then(() => {
+      if (inFlightRef.current === tracked) inFlightRef.current = null;
+    });
+    return tracked;
+  }, [clearTimers]);
   /** Set true by `fireSave`'s error arm, cleared at the top of every attempt and
    *  at every point the pane stops holding the note that attempt was for.
    *  Read through `lastSaveFailed` below. */

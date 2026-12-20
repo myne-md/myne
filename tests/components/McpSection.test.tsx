@@ -44,6 +44,7 @@ const {
       _excludedFolders: string[],
       _writeFolders: string[],
       _disabledVerbs: string[],
+      _writeFollowsRead: boolean,
     ) => Promise.resolve(true),
   ),
   acceptMcpReadRequest: vi.fn((_connection: string, _folder: string) =>
@@ -92,6 +93,7 @@ function connection(overrides: Record<string, unknown> = {}) {
     excludedFolders: ["Private/"],
     staleExcludedFolders: [],
     writeFolders: [],
+    writeFollowsRead: false,
     approvedAt: 1_761_000_000,
     lastUsedAt: 1_761_000_600,
     noteCount: 12,
@@ -140,10 +142,8 @@ function request(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function renderSection() {
-  return render(
-    <McpSection enabled onSetEnabled={() => {}} onShowToast={() => {}} />,
-  );
+function renderSection(onShowToast: (message: string) => void = () => {}) {
+  return render(<McpSection enabled onSetEnabled={() => {}} onShowToast={onShowToast} />);
 }
 
 beforeEach(() => {
@@ -195,17 +195,32 @@ describe("the external-access section", () => {
     expect(line).not.toContain("nowhere");
   });
 
-  it("says whole vault only when the root is writable too", async () => {
-    // **The root is one folder, not a prefix** (core/src/plugins/mcp/write_scope.rs),
-    // so a grant that leaves nothing out still cannot write a top-level note
-    // unless the root itself is named for writing. An empty exclusion list alone
-    // therefore does not make the sentence true, and the row says the count
-    // instead (review of hand-test sweep, 2026-12-02).
+  it("describes follows-read writes as covering root and future folders", async () => {
+    readMcpExternalAccess.mockResolvedValue(
+      view([
+        connection({
+          excludedFolders: [],
+          writeFolders: [],
+          writeFollowsRead: true,
+          folderCount: 5,
+        }),
+      ]),
+    );
+    renderSection();
+    await screen.findByTestId("settings.mcp-connection");
+    const line = screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
+    expect(line).toContain("every folder it can read");
+    expect(line).toContain("vault root");
+    expect(line).toContain("created later");
+  });
+
+  it("keeps an exact list limited to its selected folders even when root is included", async () => {
     readMcpExternalAccess.mockResolvedValue(
       view([
         connection({
           excludedFolders: [],
           writeFolders: ["", "Private/", "Projects/", "Projects/New/", "Work/"],
+          writeFollowsRead: false,
           folderCount: 5,
         }),
       ]),
@@ -213,28 +228,8 @@ describe("the external-access section", () => {
     renderSection();
     await screen.findByTestId("settings.mcp-connection");
     const line = screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
-    expect(line).toContain("whole vault");
-    expect(line).not.toContain("Private/");
-  });
-
-  it("states the count for a whole-vault grant that cannot write the root", async () => {
-    // The ordinary shape: the approval step derives writes from the readable
-    // folders minus the root, so "no folder is left out" is true of the folders
-    // and false of the vault.
-    readMcpExternalAccess.mockResolvedValue(
-      view([
-        connection({
-          excludedFolders: [],
-          writeFolders: ["Private/", "Projects/", "Projects/New/", "Work/"],
-          folderCount: 5,
-        }),
-      ]),
-    );
-    renderSection();
-    await screen.findByTestId("settings.mcp-connection");
-    const line = screen.getByTestId("settings.mcp-write-scope").textContent ?? "";
-    expect(line).not.toContain("whole vault");
-    expect(line).toContain("4");
+    expect(line).not.toContain("created later");
+    expect(line).toContain("5");
   });
 
   it("disambiguates two same-named folders via their full paths", async () => {
@@ -476,14 +471,19 @@ describe("the approval dialog", () => {
     expect(screen.getByTestId("settings.mcp-whole-vault").getAttribute("data-whole-vault")).toBe(
       "true",
     );
-    expect(screen.getByTestId("settings.mcp-scope-line").textContent).toContain("Every existing folder");
+    expect(screen.getByTestId("settings.mcp-scope-line").textContent).toContain(
+      "Every folder it can read",
+    );
+    expect(screen.getByTestId("settings.mcp-scope-line").textContent).toContain(
+      "folders you create later",
+    );
     // Whole-vault-off: the counted paragraph renders the plural scopeLine, so
     // the new two-sentence wording must reach the screen (not the retired
     // three-clause text).
     fireEvent.click(screen.getByTestId("settings.mcp-whole-vault-toggle"));
     await waitFor(() =>
       expect(screen.getByTestId("settings.mcp-scope-line").textContent).toContain(
-        "can change anything in the folders you name",
+        "Writes are limited to the folders you name",
       ),
     );
     fireEvent.click(screen.getByTestId("settings.mcp-whole-vault-toggle"));
@@ -534,13 +534,14 @@ describe("the approval dialog", () => {
     );
     fireEvent.click(screen.getByTestId("settings.mcp-approve"));
     await waitFor(() => expect(setMcpConnectionGrant).toHaveBeenCalledTimes(1));
-    // One list, derived into the two fields the grant carries: the exclusion set is
-    // what was ticked, and the write scope is every folder it does not name.
+    // Whole-vault mode carries no exact write list: writes follow every readable
+    // folder, while the per-tool write switch stays an independent decision.
     expect(setMcpConnectionGrant).toHaveBeenCalledWith(
       "claude-desktop",
       ["Private/"],
-      ["Projects/", "Work/"],
+      [],
       ["note_edit"],
+      true,
     );
   });
 
@@ -681,13 +682,20 @@ describe("the approval dialog", () => {
 
     const scope = await screen.findByTestId("settings.mcp-scope-line");
     await waitFor(() => expect(scope.textContent).toContain("create later"));
-    expect(scope.textContent).toContain("readable and writable");
-    expect(scope.textContent).toContain("not writable until you name it");
+    expect(scope.textContent).toContain("writable");
+    expect(scope.textContent).toContain("vault root");
     expect(
       (screen.getByTestId("settings.mcp-approve") as HTMLButtonElement).disabled,
-    ).toBe(true);
-    // A failed preview leaves no write scope known, so nothing is submitted.
-    expect(setMcpConnectionGrant).not.toHaveBeenCalled();
+    ).toBe(false);
+    fireEvent.click(screen.getByTestId("settings.mcp-approve"));
+    await waitFor(() => expect(setMcpConnectionGrant).toHaveBeenCalledTimes(1));
+    expect(setMcpConnectionGrant).toHaveBeenCalledWith(
+      "claude-desktop",
+      [],
+      [],
+      [],
+      true,
+    );
   });
 
   it("grants the whole vault by default, with an empty exclusion set", async () => {
@@ -713,18 +721,17 @@ describe("the approval dialog", () => {
 
     fireEvent.click(screen.getByTestId("settings.mcp-approve"));
     await waitFor(() => expect(setMcpConnectionGrant).toHaveBeenCalledTimes(1));
-    const [name, excluded, write] = setMcpConnectionGrant.mock.calls[0];
+    const [name, excluded, write, , followsRead] = setMcpConnectionGrant.mock.calls[0];
     expect(name).toBe("claude-desktop");
     expect(excluded).toEqual([]);
-    // Every folder the vault has, and the root sentinel is not a folder.
-    expect(write).toEqual(["Private/", "Projects/", "Projects/New/", "Work/"]);
+    expect(write).toEqual([]);
+    expect(followsRead).toBe(true);
   });
 
   it("approves the default whole-vault connection when a folder is AI-excluded", async () => {
-    // A folder left out of Myne's own AI must not be submitted as writable:
-    // the host rejects the whole approval when any write folder is inside that
-    // quiet union, so the derivation has to take the readable set from the
-    // preview rather than from every folder in the view.
+    // The quiet AI/CLI exclusions still narrow the host's read scope at call
+    // time. The approval carries follows-read rather than accidentally freezing
+    // the preview's current folders into an exact write list.
     readMcpExternalAccess.mockResolvedValue(view([]));
     readMcpGrantPreview.mockResolvedValue({
       noteCount: 40,
@@ -742,16 +749,16 @@ describe("the approval dialog", () => {
 
     fireEvent.click(screen.getByTestId("settings.mcp-approve"));
     await waitFor(() => expect(setMcpConnectionGrant).toHaveBeenCalledTimes(1));
-    const [name, excluded, write] = setMcpConnectionGrant.mock.calls[0];
+    const [name, excluded, write, , followsRead] = setMcpConnectionGrant.mock.calls[0];
     expect(name).toBe("claude-desktop");
     expect(excluded).toEqual([]);
-    expect(write).toEqual(["Projects/", "Projects/New/", "Work/"]);
-    expect(write).not.toContain("Private/");
+    expect(write).toEqual([]);
+    expect(followsRead).toBe(true);
   });
 
   it("does not submit a previous flow's readable set when opening a second flow", async () => {
-    // A stale preview from a previous connection must not leak into a new one:
-    // the second flow's own preview decides the write scope.
+    // A stale preview from a previous connection must not leak into a new one.
+    // Whole-vault follows-read submits no preview-derived exact list at all.
     readMcpExternalAccess.mockResolvedValue(view([]));
     readMcpGrantPreview
       .mockResolvedValueOnce({
@@ -789,9 +796,9 @@ describe("the approval dialog", () => {
     );
     fireEvent.click(screen.getByTestId("settings.mcp-approve"));
     await waitFor(() => expect(setMcpConnectionGrant).toHaveBeenCalledTimes(1));
-    const [, , write] = setMcpConnectionGrant.mock.calls[0];
-    expect(write).toEqual(["New/"]);
-    expect(write).not.toContain("Old/");
+    const [, , write, , followsRead] = setMcpConnectionGrant.mock.calls[0];
+    expect(write).toEqual([]);
+    expect(followsRead).toBe(true);
   });
 
   it("shows the switch bank on a vault that has never approved a connection", async () => {
@@ -857,6 +864,39 @@ describe("the approval dialog", () => {
       ["Private/"],
       ["Projects/", "Projects/New/", "Work/"],
       ["note_create", "note_append", "note_set_field", "note_move", "note_edit"],
+      false,
+    );
+  });
+
+  it("keeps a whole-vault follows-read grant in whole-vault mode when editing", async () => {
+    // A follows-read grant may leave a folder out and still write everywhere it
+    // can read; opening it as an explicit folder list would revoke root and
+    // future-folder writes on re-approval.
+    readMcpExternalAccess.mockResolvedValue(
+      view([
+        connection({
+          excludedFolders: ["Private/"],
+          writeFolders: [],
+          writeFollowsRead: true,
+        }),
+      ]),
+    );
+    renderSection();
+    await screen.findByTestId("settings.mcp-connection");
+    fireEvent.click(screen.getByTestId("settings.mcp-edit"));
+    await screen.findByTestId("settings.mcp-step-scope");
+    expect(
+      screen.getByTestId("settings.mcp-whole-vault").getAttribute("data-whole-vault"),
+    ).toBe("true");
+    await waitFor(() => expect(readMcpGrantPreview).toHaveBeenCalledWith(["Private/"]));
+    fireEvent.click(screen.getByTestId("settings.mcp-approve"));
+    await waitFor(() => expect(setMcpConnectionGrant).toHaveBeenCalledTimes(1));
+    expect(setMcpConnectionGrant).toHaveBeenCalledWith(
+      "claude-desktop",
+      ["Private/"],
+      [],
+      [],
+      true,
     );
   });
 
@@ -885,6 +925,7 @@ describe("the approval dialog", () => {
       ["Private/", "Projects/New/", "Work/"],
       ["Projects/"],
       ["note_create", "note_append", "note_set_field", "note_move", "note_edit"],
+      false,
     );
   });
 
@@ -922,5 +963,115 @@ describe("the approval dialog", () => {
       .filter((node) => node.getAttribute("data-selected") === "true")
       .map((node) => node.getAttribute("data-value"));
     expect(selected).toEqual(["Projects/"]);
+  });
+
+  it("upgrades an old exact whole-vault grant without switching its write tools off", async () => {
+    readMcpExternalAccess.mockResolvedValue(
+      view([
+        connection({
+          excludedFolders: [],
+          // This old list omitted root and every folder created since approval.
+          writeFolders: ["Projects/"],
+          writeFollowsRead: false,
+        }),
+      ]),
+    );
+    renderSection();
+    await screen.findByTestId("settings.mcp-connection");
+    fireEvent.click(screen.getByTestId("settings.mcp-edit"));
+    await screen.findByTestId("settings.mcp-step-scope");
+    expect(screen.getByTestId("settings.mcp-whole-vault").getAttribute("data-whole-vault")).toBe(
+      "true",
+    );
+    expect(screen.getByTestId("settings.mcp-tool-note_edit").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    fireEvent.click(screen.getByTestId("settings.mcp-approve"));
+    await waitFor(() => expect(setMcpConnectionGrant).toHaveBeenCalledTimes(1));
+    expect(setMcpConnectionGrant).toHaveBeenCalledWith(
+      "claude-desktop",
+      [],
+      [],
+      [],
+      true,
+    );
+  });
+
+  it("keeps a whole-vault connection with no writable target read-only", async () => {
+    readMcpExternalAccess.mockResolvedValue(
+      view([
+        connection({
+          excludedFolders: [],
+          writeFolders: [],
+          writeFollowsRead: false,
+        }),
+      ]),
+    );
+    renderSection();
+    await screen.findByTestId("settings.mcp-connection");
+    fireEvent.click(screen.getByTestId("settings.mcp-edit"));
+    await screen.findByTestId("settings.mcp-step-scope");
+    for (const verb of ["note_create", "note_append", "note_set_field", "note_move", "note_edit"]) {
+      expect(screen.getByTestId(`settings.mcp-tool-${verb}`).getAttribute("aria-checked")).toBe(
+        "false",
+      );
+    }
+    expect(screen.getByTestId("settings.mcp-tool-note_read").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+  });
+
+  it("shows the whole pending queue and allows each request in order", async () => {
+    readMcpExternalAccess.mockResolvedValue(
+      view(
+        [connection()],
+        [
+          request({ kind: "read", verb: "note_read", folder: "Private/" }),
+          request({ folder: "inbox/", summary: "First write" }),
+          request({ folder: "Work/", summary: "Second write" }),
+        ],
+      ),
+    );
+    renderSection();
+    const cards = await screen.findAllByTestId("settings.mcp-request");
+    expect(cards).toHaveLength(3);
+    expect(cards.map((card) => card.textContent).join("\n")).toContain("First write");
+    expect(cards.map((card) => card.textContent).join("\n")).toContain("Second write");
+    expect(screen.queryByTestId("settings.mcp-requests-queue")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("settings.mcp-requests-accept-all"));
+    await waitFor(() => expect(acceptMcpWriteRequest).toHaveBeenCalledTimes(2));
+    expect(acceptMcpReadRequest).toHaveBeenCalledWith("claude-desktop", "Private/");
+    expect(acceptMcpWriteRequest).toHaveBeenNthCalledWith(1, "claude-desktop", "inbox/");
+    expect(acceptMcpWriteRequest).toHaveBeenNthCalledWith(2, "claude-desktop", "Work/");
+    expect(acceptMcpReadRequest.mock.invocationCallOrder[0]).toBeLessThan(
+      acceptMcpWriteRequest.mock.invocationCallOrder[0],
+    );
+    await waitFor(() => expect(readMcpExternalAccess).toHaveBeenCalledTimes(2));
+  });
+
+  it("continues allow-all after a partial failure and reloads the remaining queue", async () => {
+    const toast = vi.fn();
+    acceptMcpWriteRequest
+      .mockRejectedValueOnce(new Error("prefs full"))
+      .mockResolvedValueOnce(true);
+    readMcpExternalAccess.mockResolvedValue(
+      view(
+        [connection()],
+        [
+          request({ folder: "inbox/", summary: "Fails" }),
+          request({ folder: "Work/", summary: "Still decided" }),
+        ],
+      ),
+    );
+    renderSection(toast);
+    await screen.findAllByTestId("settings.mcp-request");
+    fireEvent.click(screen.getByTestId("settings.mcp-requests-accept-all"));
+    await waitFor(() => expect(acceptMcpWriteRequest).toHaveBeenCalledTimes(2));
+    expect(acceptMcpWriteRequest).toHaveBeenNthCalledWith(2, "claude-desktop", "Work/");
+    await waitFor(() => expect(readMcpExternalAccess).toHaveBeenCalledTimes(2));
+    expect(toast).toHaveBeenCalledWith(
+      "Some requests could not be allowed. The list has been refreshed.",
+    );
   });
 });

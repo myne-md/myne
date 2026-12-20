@@ -15,6 +15,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
+import { useEffect, useRef } from "react";
 import { useAutosave } from "../../src/notes/useAutosave";
 import type { LiveSaveContext } from "../../src/notes/saveNote";
 import { AUTOSAVE_IDLE_MS, AUTOSAVE_MAX_MS } from "../../src/notes/saveNote";
@@ -375,6 +376,44 @@ describe("useAutosave γ1+γ2 hybrid state machine", () => {
       await result.current.flushOutgoing();
     });
     expect(saveImpl).toHaveBeenCalledWith("note-1", "v1", undefined, { base: "note-1:mirror", onSent });
+  });
+
+  it("PaneView cleanup and note-change/unmount effects save an outgoing note once (D8)", async () => {
+    const saveImpl = vi.fn((_id: string, body: string) => Promise.resolve(body));
+    const { rerender, unmount } = renderHook(
+      ({ id, body }: { id: string | null; body: string }) => {
+        const latest = useRef<ReturnType<typeof useAutosave> | null>(null);
+        useEffect(
+          () => () => {
+            void latest.current?.flushOutgoing();
+          },
+          [id],
+        );
+        const autosave = useAutosave(id, body, saveImpl);
+        latest.current = autosave;
+        return autosave;
+      },
+      { initialProps: { id: "note-1" as string | null, body: "v0" } },
+    );
+    rerender({ id: "note-1", body: "v1" });
+    // Switch notes: the render snapshots the outgoing body, the pane cleanup
+    // flushes it, and useAutosave's note-change effect flushes again.
+    rerender({ id: "note-2", body: "other" });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(saveImpl).toHaveBeenCalledTimes(1);
+    expect(saveImpl).toHaveBeenCalledWith("note-1", "v1");
+
+    saveImpl.mockClear();
+    rerender({ id: "note-2", body: "other-2" });
+    // Unmount: the pane cleanup flushes, then useAutosave's unmount cleanup flushes.
+    unmount();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(saveImpl).toHaveBeenCalledTimes(1);
+    expect(saveImpl).toHaveBeenCalledWith("note-2", "other-2");
   });
 
   it("flushIfDirty() awaits pending save when one is in flight", async () => {

@@ -6199,7 +6199,9 @@ fn normalize_connection_name(name: &str) -> Option<String> {
 /// read scope, and empty means it may write nowhere. A folder named for writing
 /// that the same approval leaves out of the read scope is refused
 /// (`PrefsWriteError::InvalidValue`) rather than dropped, so the screen and the
-/// stored bytes never disagree about the grant.
+/// stored bytes never disagree about the grant. `write_follows_read` is the
+/// alternative model: every readable folder, root and future folders included.
+/// The writer refuses it beside a non-empty explicit write list.
 #[allow(clippy::too_many_arguments)]
 pub async fn set_mcp_connection_grant_from_host(
     host: &dyn HostCtx,
@@ -6208,18 +6210,20 @@ pub async fn set_mcp_connection_grant_from_host(
     name: String,
     excluded_folders: Vec<String>,
     write_folders: Vec<String>,
+    write_follows_read: bool,
     disabled_verbs: Vec<String>,
     io: &dyn crate::vault_io::VaultIo,
 ) -> Result<bool, PrefsWriteError> {
     let dir =
         vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_mcp_connection_grant_with_dir(
+    set_mcp_connection_grant_with_dir_and_follows(
         &dir,
         state,
         hooks,
         name,
         excluded_folders,
         write_folders,
+        write_follows_read,
         disabled_verbs,
         io,
         host,
@@ -6304,6 +6308,7 @@ pub async fn rewrite_mcp_folder_paths<R: Runtime>(
 
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn set_mcp_connection_grant<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, VaultRuntimeState>,
@@ -6312,6 +6317,7 @@ pub async fn set_mcp_connection_grant<R: Runtime>(
     excluded_folders: Vec<String>,
     write_folders: Vec<String>,
     disabled_verbs: Vec<String>,
+    write_follows_read: Option<bool>,
 ) -> Result<bool, PrefsWriteError> {
     set_mcp_connection_grant_from_host(
         &TauriHost::new(app),
@@ -6320,13 +6326,16 @@ pub async fn set_mcp_connection_grant<R: Runtime>(
         name,
         excluded_folders,
         write_folders,
+        write_follows_read.unwrap_or(false),
         disabled_verbs,
         &crate::vault_io::StdVaultIo,
     )
     .await
 }
 
-/// Testable core of [`set_mcp_connection_grant`].
+/// Testable core of [`set_mcp_connection_grant`]. Older callers keep the exact
+/// write-list behavior unless they explicitly opt into follows-read.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn set_mcp_connection_grant_with_dir(
     vault_dir: &Path,
@@ -6335,6 +6344,34 @@ pub(crate) async fn set_mcp_connection_grant_with_dir(
     name: String,
     excluded_folders: Vec<String>,
     write_folders: Vec<String>,
+    disabled_verbs: Vec<String>,
+    io: &dyn crate::vault_io::VaultIo,
+    host: &dyn HostCtx,
+) -> Result<bool, PrefsWriteError> {
+    set_mcp_connection_grant_with_dir_and_follows(
+        vault_dir,
+        state,
+        hooks,
+        name,
+        excluded_folders,
+        write_folders,
+        false,
+        disabled_verbs,
+        io,
+        host,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn set_mcp_connection_grant_with_dir_and_follows(
+    vault_dir: &Path,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    name: String,
+    excluded_folders: Vec<String>,
+    write_folders: Vec<String>,
+    write_follows_read: bool,
     disabled_verbs: Vec<String>,
     io: &dyn crate::vault_io::VaultIo,
     host: &dyn HostCtx,
@@ -6353,6 +6390,11 @@ pub(crate) async fn set_mcp_connection_grant_with_dir(
         .iter()
         .map(|folder| crate::folder_key::canonical_input_folder(folder))
         .collect();
+    if write_follows_read && !write_set.is_empty() {
+        // The two write models are alternatives. Refusing the pair keeps the
+        // stored grant within the codec's contract instead of picking one.
+        return Err(PrefsWriteError::InvalidValue);
+    }
     // **The write scope is a SUBSET of the read scope, enforced HERE as well as at
     // call time.** A folder the connection may write but not read is a place it
     // could put notes it can never find again, and refusing it at approval tells
@@ -6437,6 +6479,7 @@ pub(crate) async fn set_mcp_connection_grant_with_dir(
                     // empty and omitted from the bytes, which the resolver reads as
                     // "may write nowhere".
                     write_folders,
+                    write_follows_read,
                     // The verbs the person switched off, canonical and sorted above.
                     // Empty is stored as empty and omitted from the bytes: the
                     // resolver reads that as every verb available, which is the
@@ -6456,7 +6499,14 @@ pub(crate) async fn set_mcp_connection_grant_with_dir(
                     .map(|grant| grant.write_folders.iter().cloned().collect())
                     .unwrap_or_default();
                 candidate.mcp_write_requests.retain(|request| {
-                    request.connection != name || !granted.contains(&request.folder)
+                    request.connection != name
+                        || request.kind != protocol::McpRequestKind::Write
+                        || !(granted.contains(&request.folder)
+                            || (write_follows_read
+                                && !crate::folder_key::exclusions_cover(
+                                    &effective_excluded,
+                                    &request.folder,
+                                )))
                 });
                 *prefs = candidate;
                 accepted = true;

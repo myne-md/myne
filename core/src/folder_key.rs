@@ -64,6 +64,26 @@ pub fn canonical_input_folder(folder: &str) -> String {
     canonical_folder(folder.trim())
 }
 
+/// The display form a note write stores for a user-supplied folder: trim the
+/// whole argument, drop empty `/` segments, preserve the spelling and case of
+/// every other segment, and end every non-empty path with exactly one `/`.
+/// The root stays empty. The canonical key above decides permission; this value
+/// is what appears in the note's own `folder:` frontmatter.
+pub fn display_input_folder(folder: &str) -> String {
+    let segments: Vec<&str> = folder
+        .trim()
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    if segments.is_empty() {
+        String::new()
+    } else {
+        let mut display = segments.join("/");
+        display.push('/');
+        display
+    }
+}
+
 /// Whether an ALREADY-canonicalized DENY set takes a canonical folder key out:
 /// equality with an entry, or inside a NON-EMPTY entry.
 ///
@@ -114,6 +134,17 @@ pub fn reroot(key: &str, from: &str, to: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_input_preserves_case_and_normalizes_separators() {
+        assert_eq!(display_input_folder(" Personal "), "Personal/");
+        assert_eq!(
+            display_input_folder(" /Personal//Journal/ "),
+            "Personal/Journal/"
+        );
+        assert_eq!(display_input_folder(" /// "), "");
+        assert_eq!(display_input_folder(""), "");
+    }
 
     #[test]
     fn root_stays_empty_so_it_excludes_nothing() {

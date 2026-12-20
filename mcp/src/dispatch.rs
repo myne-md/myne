@@ -93,6 +93,10 @@ pub fn execute(transport: &Transport, tool: &str, arguments: Value, connection: 
     match transport.call(&request) {
         Err(refusal) => refusal.result(),
         Ok(DoorAnswer::Ok { result }) => errors::tool_success(result),
-        Ok(DoorAnswer::Refused { kind, message }) => errors::door_refusal(&kind, &message),
+        Ok(DoorAnswer::Refused {
+            kind,
+            message,
+            retry_after_seconds,
+        }) => errors::door_refusal_with_retry(&kind, &message, retry_after_seconds),
     }
 }

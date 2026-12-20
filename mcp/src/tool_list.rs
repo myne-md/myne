@@ -130,12 +130,12 @@ pub fn catalog() -> Vec<Value> {
                     },
                     "truncated": {
                         "type": "boolean",
-                        "description": "Whether matches were left out by the 50 cap or by the connection's read budget."
+                        "description": "Whether matches were left out by the requested result limit or by the connection's read budget."
                     },
                     "totalCount": {
                         "type": "integer",
                         "minimum": 0,
-                        "description": "How many matches this call reached before it was cut."
+                        "description": "How many live, in-scope matches qualified before the result limit was applied."
                     }
                 },
                 "required": ["items", "truncated", "totalCount"]
@@ -173,6 +173,134 @@ pub fn catalog() -> Vec<Value> {
                     }
                 },
                 "required": ["noteId", "body"]
+            }
+        }),
+        json!({
+            "name": "note_read_many",
+            "description": "Read up to 50 notes in one call, preserving the request's id order. \
+                Ids are accepted in any letter case. Repeated ids are answered once, at their \
+                first occurrence, so one note body is never repeated in items. Every readable \
+                live note returns its full frontmatter and markdown body in items; an invalid, \
+                unknown, hidden, or out-of-scope id gets its own stable reason in errors instead \
+                of discarding the rest of the batch. The read budget counts each returned note \
+                once, and truncated says when fewer notes remained in that budget. Read-only.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "note_ids": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": { "type": "string" },
+                        "description": "One to 50 note ids, in the order the answer should follow."
+                    }
+                },
+                "required": ["note_ids"],
+                "additionalProperties": false
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "noteId": { "type": "string" },
+                                "body": {
+                                    "type": "string",
+                                    "description": "The note's current frontmatter and markdown body."
+                                }
+                            },
+                            "required": ["noteId", "body"]
+                        }
+                    },
+                    "errors": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "noteId": { "type": "string" },
+                                "reason": {
+                                    "type": "string",
+                                    "description": "A stable reason such as invalid_note_id, unknown_note, or out_of_scope."
+                                }
+                            },
+                            "required": ["noteId", "reason"]
+                        }
+                    },
+                    "truncated": {
+                        "type": "boolean",
+                        "description": "True when the remaining note-read budget removed successful reads."
+                    }
+                },
+                "required": ["items", "errors", "truncated"]
+            }
+        }),
+        json!({
+            "name": "note_list",
+            "description": "List live note metadata inside this connection's read scope, sorted \
+                by note id ascending and never reading note bodies. A folder argument names \
+                exactly one folder and excludes its subfolders. totalCount counts every match \
+                before pagination. Pass nextCursor as cursor for the next page: it is the last \
+                returned id when more rows exist and null at the end, so walking pages has no \
+                duplicates or skips. Read-only.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "folder": {
+                        "type": "string",
+                        "description": "Restrict the listing to exactly this readable folder; subfolders are not included."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500,
+                        "description": "Maximum rows to return, default 100. Larger values clamp to 500."
+                    },
+                    "cursor": {
+                        "type": "string",
+                        "description": "The previous page's last note id. Only ids after it are returned."
+                    }
+                },
+                "additionalProperties": false
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "noteId": { "type": "string" },
+                                "title": {
+                                    "type": ["string", "null"],
+                                    "description": "The note's title, or null when it has none."
+                                },
+                                "folder": {
+                                    "type": ["string", "null"],
+                                    "description": "The raw folder spelling the note record carries, or null at the root."
+                                },
+                                "folderKey": {
+                                    "type": ["string", "null"],
+                                    "description": "The canonical lowercase folder key, or null at the root."
+                                }
+                            },
+                            "required": ["noteId", "title", "folder", "folderKey"]
+                        }
+                    },
+                    "totalCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "All live matches in scope before cursor and limit were applied."
+                    },
+                    "nextCursor": {
+                        "type": ["string", "null"],
+                        "description": "The last returned id when another page exists, otherwise null."
+                    }
+                },
+                "required": ["items", "totalCount", "nextCursor"]
             }
         }),
         json!({
@@ -217,9 +345,10 @@ pub fn catalog() -> Vec<Value> {
             "name": "vault_state",
             "description": "Report whether the vault is unlocked, whether external access is \
                 enabled, how many LIVE notes and how many folders this connection may read, how \
-                many folders the user left out, whether it may write anywhere and how many folders \
-                it may write in, which verbs the user switched off, and the version of the app \
-                answering. The folder count includes folders that exist and hold no notes, so it \
+                many folders the user left out, whether it may write anywhere, how many folders \
+                it may write in, their canonical keys, and whether writes follow the read scope, \
+                which verbs the user switched off, and the version of the app answering. The \
+                folder count includes folders that exist and hold no notes, so it \
                 is larger than the number of rows `vault_list` returns. The helper compares \
                 appVersion with its own serverInfo.version and refuses every other tool while \
                 they differ, so a stale helper cannot describe a surface the running app does \
@@ -271,7 +400,16 @@ pub fn catalog() -> Vec<Value> {
                     "writeFolderCount": {
                         "type": "integer",
                         "minimum": 0,
-                        "description": "Folders it may write in right now. The count only, never the names."
+                        "description": "How many folders it may write in right now."
+                    },
+                    "writeFollowsRead": {
+                        "type": "boolean",
+                        "description": "True when every readable folder is writable, including root and folders created later."
+                    },
+                    "writeFolders": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Sorted canonical folder keys writable right now. For follows-read, every existing readable folder; the empty string is the root."
                     },
                     "disabledVerbs": {
                         "type": "array",
@@ -292,6 +430,8 @@ pub fn catalog() -> Vec<Value> {
                     "staleExclusionCount",
                     "readOnly",
                     "writeFolderCount",
+                    "writeFollowsRead",
+                    "writeFolders",
                     "disabledVerbs",
                     "appVersion"
                 ]
