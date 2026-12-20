@@ -6307,8 +6307,8 @@ pub async fn rewrite_mcp_folder_paths<R: Runtime>(
 }
 
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
+#[tauri::command]
 pub async fn set_mcp_connection_grant<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, VaultRuntimeState>,
