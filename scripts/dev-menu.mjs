@@ -5,11 +5,15 @@
 //   pnpm start --open d,d,w        # same, non-interactive (scripts, screenshots)
 //   pnpm dev:reset                 # wipe the dev instances and the sync store
 //
-//   a  Android (emulator, or a USB device with adb reverse)
+//   a  Android (boots an AVD if none attached, or a USB device with adb reverse)
 //   i  iOS simulator (macOS only)
 //   d  Desktop instance A        second press: desktop instance B
 //   w  web client
 //   l  status                    k  stop the last target        q / Ctrl-C  quit
+//
+// `MYNE_DEV_SYNC_PORT` selects the sync port. For Android, `MYNE_DEV_AVD` picks
+// the AVD and `MYNE_DEV_EMULATOR` overrides the emulator binary. The boot wait
+// defaults to 180 s; `MYNE_DEV_EMULATOR_BOOT_TIMEOUT_S` overrides it.
 //
 // # What this replaced, and why one file
 //
@@ -45,7 +49,7 @@
 //    because the config lives inside the app container rather than in a directory
 //    a shell can write.
 
-import { spawn, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -61,6 +65,7 @@ const DESKTOP_VITE_PORT = 1420;
 const WEB_PORT = 1421;
 const SYNC_PORT_DEFAULT = Number(process.env.MYNE_DEV_SYNC_PORT ?? 8787);
 const SYNC_PORT_ATTEMPTS = 20;
+const EMULATOR_BOOT_TIMEOUT_S = Number(process.env.MYNE_DEV_EMULATOR_BOOT_TIMEOUT_S ?? 180);
 
 const STORE_BASE = join(ROOT, ".opencode", "dev-sync-store");
 const LOCK_DIR = join(ROOT, ".opencode", "dev-launch");
@@ -309,7 +314,15 @@ function takeLock() {
   return null;
 }
 
-const session = { server: null, web: null, vite: null, desktops: [], last: null };
+const session = {
+  server: null,
+  web: null,
+  vite: null,
+  desktops: [],
+  android: null,
+  androidEmulator: null,
+  last: null,
+};
 
 // ── desktop instances ────────────────────────────────────────────────────────
 //
@@ -503,7 +516,9 @@ function openBrowser(url) {
 // `pnpm mobile:android` / `mobile:ios` bring their own Vite server on :1422 through
 // `beforeDevCommand`, so nothing here has to start one. What they cannot get is the
 // endpoint: it is stored inside the app container, not in a directory this file can
-// write, so it is typed once in Settings.
+// write, so it is typed once in Settings. Android boots an AVD when no device is
+// attached. Do not add `-no-boot-anim`: cargo-mobile2 waits for bootanim to stop,
+// and that flag leaves the property empty forever.
 function mobileEndpointHint() {
   if (!session.server) {
     warn("!! no sync server: sync stays unconfigured in the app until one exists.");
@@ -512,7 +527,126 @@ function mobileEndpointHint() {
   log(`    endpoint to type in Settings -> Sync: ${session.server.endpoint}`);
 }
 
+function execText(cmd, args) {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { encoding: "utf8", timeout: 5000 }, (err, stdout) => {
+      if (err) reject(err);
+      else resolve(stdout);
+    });
+  });
+}
+
+async function androidDevices() {
+  try {
+    const output = await execText("adb", ["devices"]);
+    return output.split(/\r?\n/).flatMap((line) => {
+      const match = /^(\S+)\s+device$/.exec(line.trim());
+      return match ? [match[1]] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+function androidEmulatorBinary() {
+  if (process.env.MYNE_DEV_EMULATOR) return process.env.MYNE_DEV_EMULATOR;
+  const roots = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT, join(homedir(), "Android", "Sdk")];
+  for (const root of roots) {
+    if (!root) continue;
+    const candidate = join(root, "emulator", "emulator");
+    if (existsSync(candidate)) return candidate;
+  }
+  return "emulator";
+}
+
+function noAndroidDeviceGuidance() {
+  log("    no adb on PATH (or no device attached): on an emulator the loopback");
+  log("    address is the emulator itself. Run `adb reverse tcp:<port> tcp:<port>` first.");
+}
+
+function stopAndroidEmulator(emulator) {
+  if (!emulator) return;
+  let stopped = false;
+  if (emulator.serial) {
+    try {
+      execFileSync("adb", ["-s", emulator.serial, "emu", "kill"], { stdio: "ignore", timeout: 5000 });
+      stopped = true;
+    } catch {
+      /* the process group is the fallback when adb cannot reach the emulator */
+    }
+  }
+  if (!stopped) stopGroup(emulator.child);
+  if (session.androidEmulator === emulator) session.androidEmulator = null;
+}
+
+async function waitForAndroidEmulator(emulator) {
+  const deadline = Date.now() + EMULATOR_BOOT_TIMEOUT_S * 1000;
+  while (Date.now() < deadline) {
+    if (emulator.exited) return null;
+    const serial = (await androidDevices()).find((name) => name.startsWith("emulator-"));
+    if (serial) {
+      emulator.serial = serial;
+      try {
+        const booted = await execText("adb", ["-s", serial, "shell", "getprop", "sys.boot_completed"]);
+        if (booted.trim() === "1") return serial;
+      } catch {
+        /* adb can see the serial before the shell is ready */
+      }
+    }
+    await sleep(2000);
+  }
+  return null;
+}
+
+async function ensureAndroidDevice() {
+  if ((await androidDevices()).length > 0) return "ready";
+
+  const emulatorBin = androidEmulatorBinary();
+  let output;
+  try {
+    output = await execText(emulatorBin, ["-list-avds"]);
+  } catch (err) {
+    warn(`!! could not run ${emulatorBin} -list-avds: ${err.message}`);
+    noAndroidDeviceGuidance();
+    return "unavailable";
+  }
+
+  const avds = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const requested = process.env.MYNE_DEV_AVD?.trim();
+  if (requested && !avds.includes(requested)) {
+    warn(`!! MYNE_DEV_AVD names an unknown AVD: ${requested}`);
+    warn(`!! available AVDs: ${avds.join(", ") || "(none)"}`);
+    return "failed";
+  }
+  if (avds.length === 0) {
+    warn("!! no Android device is attached and the emulator has no AVDs to boot.");
+    warn("!! Create an AVD in Android Studio, then press a again.");
+    return "failed";
+  }
+
+  const avd = requested || avds[0];
+  const emulator = { child: null, serial: null, exited: false };
+  log(`==> booting Android AVD ${avd} with ${emulatorBin}`);
+  emulator.child = spawnTarget("emulator", emulatorBin, ["-avd", avd]);
+  session.androidEmulator = emulator;
+  emulator.child.once("error", () => { emulator.exited = true; });
+  emulator.child.once("exit", () => { emulator.exited = true; });
+  log(`==> waiting up to ${EMULATOR_BOOT_TIMEOUT_S} s for the Android emulator to boot`);
+
+  if (!(await waitForAndroidEmulator(emulator))) {
+    if (emulator.exited) warn(`!! the Android emulator exited before AVD ${avd} finished booting.`);
+    else warn(`!! Android AVD ${avd} did not boot within ${EMULATOR_BOOT_TIMEOUT_S} s.`);
+    warn("!! not running adb reverse or starting the Android client.");
+    stopAndroidEmulator(emulator);
+    return "failed";
+  }
+  log(`==> Android emulator ${emulator.serial} is booted`);
+  return "ready";
+}
+
 async function startAndroid() {
+  const deviceState = await ensureAndroidDevice();
+  if (deviceState === "failed") return;
   if (!session.server) mobileEndpointHint();
   // An emulator reaches the host loopback through `adb reverse`, and so does a USB
   // device. Without it the endpoint a person types is a 127.0.0.1 that means the
@@ -524,13 +658,13 @@ async function startAndroid() {
       });
       log(`    adb reverse tcp:${session.server.port} in place, so 127.0.0.1 reaches this machine`);
     } catch {
-      log("    no adb on PATH (or no device attached): on an emulator the loopback");
-      log("    address is the emulator itself. Run `adb reverse tcp:<port> tcp:<port>` first.");
+      if (deviceState !== "unavailable") noAndroidDeviceGuidance();
     }
   }
   mobileEndpointHint();
   log("==> starting the Android client (needs the SDK and NDK)");
   const child = spawnTarget("android", PNPM, ["mobile:android"]);
+  session.android = child;
   session.last = child;
   child.on("exit", (code) => {
     if (!shuttingDown) log(`==> the Android client exited (${code ?? "signal"})`);
@@ -600,7 +734,7 @@ function status() {
 
 function help() {
   log("");
-  log("  a  Android (emulator, or a USB device with adb reverse)");
+  log("  a  Android (boots an AVD if none attached, or a USB device with adb reverse)");
   log(`  i  iOS simulator${IS_MAC ? "" : " (macOS only)"}`);
   log("  d  desktop instance A       second press: desktop instance B");
   log("  w  web client");
@@ -617,13 +751,19 @@ async function shutdown() {
   shuttingDown = true;
   log();
   log("==> stopping every target");
+  const emulator = session.androidEmulator;
   const children = [
     ...session.desktops,
     session.web,
+    session.android,
+    emulator?.child,
     session.vite && !session.vite.reused ? session.vite.child : null,
     session.server?.child,
   ].filter(Boolean);
-  for (const child of children) stopGroup(child);
+  for (const child of children) {
+    if (child === emulator?.child) stopAndroidEmulator(emulator);
+    else stopGroup(child);
+  }
   try {
     rmSync(LOCK_FILE, { force: true });
   } catch {
@@ -661,6 +801,7 @@ async function press(key) {
       if (session.last) {
         const label = session.last.label;
         stopGroup(session.last);
+        if (session.last === session.android) stopAndroidEmulator(session.androidEmulator);
         session.last = null;
         log(`==> stopped ${label}`);
       } else {
