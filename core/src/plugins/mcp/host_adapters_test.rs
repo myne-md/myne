@@ -30,7 +30,7 @@ use crate::test_support::{
     block_on, seed_real_vault_meta, seed_vault_meta, IndexCall, RecordingHooks, ScopedTempDir,
     SeededMeta,
 };
-use crate::vault_io::{StdVaultIo, VaultIo};
+use crate::vault_io::{StdVaultIo, VaultIo, WriteOpts};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -724,7 +724,14 @@ impl LiveDoorFixture {
         let prefs_blob =
             encode_prefs_blob_versioned(MetaVersion::V0_2, &prefs_key, &[0x5a; 16], &prefs)
                 .expect("seal prefs");
-        std::fs::write(vault_root.join("vault.prefs"), prefs_blob).expect("write prefs");
+        StdVaultIo
+            .write(
+                &vault_root.join("vault.prefs"),
+                &prefs_blob,
+                WriteOpts::default(),
+            )
+            .await
+            .expect("write prefs");
 
         let note_id = note_create_with_dir(
             vault_root.join("notes"),
