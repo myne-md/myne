@@ -6,7 +6,8 @@
 //! depends on `myne-desktop`.
 //!
 //! Request: `{"cmd": "<name>", ...}`. Response: `{"ok": true, ...}` or
-//! `{"ok": false, "error": {"kind": "...", "message": "..."}}`.
+//! `{"ok": false, "error": {"kind": "...", "message": "..."}}`; a
+//! rate-limited error may also carry `retryAfterSeconds`.
 
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +59,11 @@ pub enum Request {
 pub struct WireError {
     pub kind: String,
     pub message: String,
+    /// Seconds the host leaves in its current rate-limit window. Optional so
+    /// replies from older hosts, and every non-limiter error, decode unchanged.
+    #[serde(default, rename = "retryAfterSeconds")]
+    #[allow(dead_code)] // decoded for forward compatibility; MCP consumes its copy
+    pub retry_after_seconds: Option<u64>,
 }
 
 /// One `search` hit: an id + its title, nothing else — matches the
@@ -225,6 +231,20 @@ mod tests {
                 .unwrap();
         assert!(!reply.ok);
         assert_eq!(reply.error.unwrap().kind, "rate_limited");
+    }
+
+    #[test]
+    fn decodes_rate_limit_retry_after_and_tolerates_its_absence() {
+        let reply: RawResponse = serde_json::from_str(
+            r#"{"ok":false,"error":{"kind":"rate_limited","message":"x","retryAfterSeconds":17}}"#,
+        )
+        .unwrap();
+        assert_eq!(reply.error.unwrap().retry_after_seconds, Some(17));
+
+        let older: RawResponse =
+            serde_json::from_str(r#"{"ok":false,"error":{"kind":"rate_limited","message":"x"}}"#)
+                .unwrap();
+        assert_eq!(older.error.unwrap().retry_after_seconds, None);
     }
 
     #[test]

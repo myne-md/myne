@@ -775,6 +775,7 @@ mod tests {
                 approved_at: 1_765_432_100,
                 last_used_at: None,
                 write_folders: Vec::new(),
+                write_follows_read: false,
                 disabled_verbs: Vec::new(),
             },
         );
@@ -800,6 +801,7 @@ mod tests {
                 approved_at: 1_765_432_150,
                 last_used_at: Some(1_765_432_200),
                 write_folders: Vec::new(),
+                write_follows_read: false,
                 disabled_verbs: Vec::new(),
             },
         );

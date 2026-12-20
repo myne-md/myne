@@ -18,6 +18,7 @@ use super::error::McpToolError;
 use super::host_adapters::{door_call, DoorContext, VaultNoteSource};
 use super::tools::{McpCallOutcome, McpNoteSource};
 use crate::host::test_host::TestHost;
+use crate::host::{EventPayload, HostCtx, HostPathError};
 use crate::plugins::notes::commands::note_create_with_dir;
 use crate::plugins::vault_indices::state::NoteRecord;
 use crate::plugins::vault_indices::VaultIndicesState;
@@ -25,10 +26,16 @@ use crate::plugins::vault_unlock::state::{
     fixture_unlocked_with_keys, test_vault_id, VaultRuntimeState,
 };
 use crate::search::SearchIndexState;
-use crate::test_support::{seed_real_vault_meta, ScopedTempDir};
-use crate::vault_io::{StdVaultIo, VaultIo};
+use crate::test_support::{
+    block_on, seed_real_vault_meta, seed_vault_meta, IndexCall, RecordingHooks, ScopedTempDir,
+    SeededMeta,
+};
+use crate::vault_io::{StdVaultIo, VaultIo, WriteOpts};
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 
 /// A note record in the sidebar's shape: title, folder, and live.
 fn record(folder: Option<&str>, title: &str) -> NoteRecord {
@@ -67,6 +74,7 @@ fn source<'a>(
         state,
         indices,
         search,
+        registry: None,
         io: &StdVaultIo,
     }
 }
@@ -349,6 +357,124 @@ fn search_collapses_one_notes_attachment_docs_into_one_hit() {
 }
 
 #[test]
+fn folder_search_filters_the_full_ranking_before_the_palette_cap() {
+    let (state, rt) = unlocked_state();
+    let host = TestHost::new(std::env::temp_dir());
+    let indices = VaultIndicesState::default();
+    let search = SearchIndexState::default();
+    // Fifty-five short hits fill the old global top 50. The folder member's
+    // long body ranks below them, and the other folder's bodies are never read:
+    // folder filtering happens before row construction.
+    for index in 0..55 {
+        let id = format!("a-{index:02}");
+        search.upsert(&id, &id, "shared term");
+        indices.apply(&id, record(Some("Elsewhere/"), &id));
+    }
+    // A longer document scores lower for the same single match, keeping the
+    // target below the cap without depending on id tie-breaking.
+    search.upsert(
+        "z-target",
+        "Target",
+        &format!("shared term {}", "filler ".repeat(1_000)),
+    );
+    indices.apply("z-target", record(Some("Wanted/"), "Target"));
+    search.upsert(
+        "z-target-2",
+        "Target 2",
+        &format!("shared term {}", "filler ".repeat(1_000)),
+    );
+    indices.apply("z-target-2", record(Some("Wanted/"), "Target 2"));
+    let source = source(&host, &state, &indices, &search);
+    rt.block_on(async {
+        let raw = search.query_exact("shared");
+        assert!(raw.len() > 50);
+        assert!(
+            raw.iter().take(50).all(|hit| hit.id != "z-target"),
+            "the fixture must place the folder member below the old cap; position={:?}",
+            raw.iter().position(|hit| hit.id == "z-target")
+        );
+        let all = source
+            .search_exact("shared", usize::MAX)
+            .await
+            .expect("unlocked");
+        assert_eq!(all.len(), 57, "the MCP source sees the uncapped pass");
+        assert!(all.iter().any(|hit| hit.note_id == "z-target"));
+        assert!(all.iter().any(|hit| hit.note_id == "z-target-2"));
+    });
+
+    // Exercise the full tool over the same adapter with a body-read wrapper:
+    // only the surviving folder member's body is needed.
+    struct WithTargetBody<'a> {
+        inner: VaultNoteSource<'a>,
+        body: String,
+    }
+    #[async_trait::async_trait]
+    impl McpNoteSource for WithTargetBody<'_> {
+        async fn records(&self) -> Result<BTreeMap<String, NoteRecord>, McpToolError> {
+            self.inner.records().await
+        }
+        async fn read_body(&self, note_id: &str) -> Result<String, McpToolError> {
+            if note_id.starts_with("z-target") {
+                Ok(self.body.clone())
+            } else {
+                self.inner.read_body(note_id).await
+            }
+        }
+        async fn search_exact(
+            &self,
+            query: &str,
+            limit: usize,
+        ) -> Result<Vec<crate::plugins::agent::tools::SearchHit>, McpToolError> {
+            self.inner.search_exact(query, limit).await
+        }
+        async fn search_folded(
+            &self,
+            query: &str,
+            limit: usize,
+        ) -> Result<Vec<crate::plugins::agent::tools::SearchHit>, McpToolError> {
+            self.inner.search_folded(query, limit).await
+        }
+        async fn files(&self) -> Result<Vec<super::tools::FileRow>, McpToolError> {
+            self.inner.files().await
+        }
+        async fn file_text(&self, id: &str) -> Result<Option<String>, McpToolError> {
+            self.inner.file_text(id).await
+        }
+        async fn calendar(
+            &self,
+            from: &str,
+            to: &str,
+            zone: Option<&str>,
+        ) -> Result<Vec<crate::plugins::vault_indices::calendar::CalendarRow>, McpToolError>
+        {
+            self.inner.calendar(from, to, zone).await
+        }
+        async fn views(&self) -> Result<Vec<super::tools::ViewRow>, McpToolError> {
+            self.inner.views().await
+        }
+    }
+    let wrapped = WithTargetBody {
+        inner: source,
+        body: "---\nfolder: Wanted/\ntitle: Target\n---\nshared term".to_string(),
+    };
+    let page = rt
+        .block_on(super::tools::note_search(
+            &scope_excluding_private(),
+            super::tools::NoteSearchRequest {
+                query: "shared".to_string(),
+                folder: Some("Wanted".to_string()),
+                limit: Some(1),
+            },
+            &wrapped,
+        ))
+        .expect("the folder member below the global cap is found");
+    assert_eq!(page.total_count, 2, "both folder members count");
+    assert_eq!(page.len(), 1, "the requested limit still shapes the page");
+    assert_eq!(page[0].note_id, "z-target");
+    assert!(page.truncated);
+}
+
+#[test]
 fn search_stops_at_the_limit_it_was_asked_for() {
     let (state, rt) = unlocked_state();
     let host = TestHost::new(std::env::temp_dir());
@@ -425,6 +551,7 @@ fn scope_excluding_private() -> super::scope::ConnectionScope {
             approved_at: 1_700_000_000,
             last_used_at: None,
             write_folders: Vec::new(),
+            write_follows_read: false,
             disabled_verbs: Vec::new(),
         },
     );
@@ -514,6 +641,554 @@ fn a_folded_hit_reaches_the_door_when_every_exact_hit_is_clamped_away() {
         assert!(
             scope.covers_key("private"),
             "precondition: the literal note's folder is outside the grant"
+        );
+    });
+}
+
+// ── live editor sessions, through the real MCP door ───────────────────────
+
+const LIVE_VIEW_ID: &str = "0190a000-0000-7000-8000-0000000000aa";
+
+struct LiveDoorFixture {
+    _dir: ScopedTempDir,
+    host: Arc<TestHost>,
+    state: VaultRuntimeState,
+    indices: VaultIndicesState,
+    search: SearchIndexState,
+    recorder: Arc<RecordingHooks>,
+    registry: Arc<crate::plugins::live::LiveSessionRegistry>,
+    note_id: String,
+}
+
+impl LiveDoorFixture {
+    async fn new(label: &str, open: bool) -> Self {
+        use protocol::saved_view::{FilterNode, SavedView, ViewType};
+        use protocol::{
+            derive_subkey_versioned, encode_prefs_blob_versioned, McpConnectionGrant,
+            McpScopeModel, MetaVersion, PrefsView, SubkeyRole,
+        };
+
+        let dir = ScopedTempDir::new(label).expect("temp dir");
+        let host = Arc::new(TestHost::new(dir.path()));
+        let vault_root = dir
+            .path()
+            .join("data")
+            .join(crate::paths::LEGACY_VAULT_DIR_NAME);
+        StdVaultIo
+            .create_dir_all(&vault_root.join("notes"))
+            .await
+            .expect("vault notes dir");
+        // NC05 is the live-session format. A v0.1 fixture would silently test only
+        // the legacy stateless writer, however many live assertions it carried.
+        seed_vault_meta(&vault_root, 0x5a, SeededMeta::V02);
+        let state = VaultRuntimeState::default();
+        state
+            .set_unlocked(test_vault_id(), fixture_unlocked_with_keys(0x42, 0x99, 1))
+            .await;
+
+        let saved_view = SavedView {
+            id: LIVE_VIEW_ID.to_string(),
+            name: "Review queue".to_string(),
+            view_type: ViewType::Table,
+            filters: FilterNode::All,
+            sort: None,
+            group_by: None,
+            columns: vec!["status".to_string()],
+            card_size: None,
+            image: None,
+            image_aspect_ratio: None,
+            version: Some(1),
+            write_fields: vec!["status".to_string()],
+            lanes: Vec::new(),
+            template: None,
+        };
+        let grant = McpConnectionGrant {
+            model: McpScopeModel::Exclude,
+            folders: Vec::new(),
+            excluded_folders: Vec::new(),
+            approved_at: 1_700_000_000,
+            last_used_at: None,
+            write_folders: Vec::new(),
+            write_follows_read: true,
+            disabled_verbs: Vec::new(),
+        };
+        let prefs = PrefsView {
+            saved_views: vec![saved_view],
+            view_order: vec![LIVE_VIEW_ID.to_string()],
+            view_approvals: BTreeMap::from([(LIVE_VIEW_ID.to_string(), 1)]),
+            mcp_connections: BTreeMap::from([("claude-desktop".to_string(), grant)]),
+            ..PrefsView::default()
+        };
+        let prefs_key =
+            derive_subkey_versioned(MetaVersion::V0_2, &[0x42; 32], SubkeyRole::PrefsKey);
+        let prefs_blob =
+            encode_prefs_blob_versioned(MetaVersion::V0_2, &prefs_key, &[0x5a; 16], &prefs)
+                .expect("seal prefs");
+        StdVaultIo
+            .write(
+                &vault_root.join("vault.prefs"),
+                &prefs_blob,
+                WriteOpts::default(),
+            )
+            .await
+            .expect("write prefs");
+
+        let note_id = note_create_with_dir(
+            vault_root.join("notes"),
+            &state,
+            "---\ntitle: Live note\nfolder: Projects/\n---\noriginal body\n".to_string(),
+            &StdVaultIo,
+            host.as_ref(),
+        )
+        .await
+        .expect("create NC05 note");
+        let indices = VaultIndicesState::default();
+        indices.apply(&note_id, record(Some("Projects/"), "Live note"));
+        let search = SearchIndexState::default();
+        let recorder = RecordingHooks::new();
+        let registry = Arc::new(crate::plugins::live::LiveSessionRegistry::new());
+        if open {
+            crate::plugins::live::commands::live_session_open_from_host(
+                host.as_ref(),
+                &state,
+                registry.as_ref(),
+                &StdVaultIo,
+                note_id.clone(),
+            )
+            .await
+            .expect("open the real note in a live session");
+        }
+        Self {
+            _dir: dir,
+            host,
+            state,
+            indices,
+            search,
+            recorder,
+            registry,
+            note_id,
+        }
+    }
+
+    fn hooks(&self) -> crate::hooks::Hooks {
+        self.recorder.clone()
+    }
+
+    async fn call(&self, tool: &str, arguments: &serde_json::Value) -> McpCallOutcome {
+        self.call_with_io(tool, arguments, &StdVaultIo).await
+    }
+
+    async fn call_with_io(
+        &self,
+        tool: &str,
+        arguments: &serde_json::Value,
+        io: &dyn VaultIo,
+    ) -> McpCallOutcome {
+        let hooks = self.hooks();
+        door_call(
+            DoorContext {
+                host: self.host.as_ref(),
+                state: &self.state,
+                indices: &self.indices,
+                search: &self.search,
+                hooks: &hooks,
+                registry: self.registry.as_ref(),
+                io,
+                app_version: "0.19.0-test",
+            },
+            super::tools::WireCall {
+                connection: "claude-desktop",
+                tool,
+                arguments,
+            },
+        )
+        .await
+    }
+
+    fn session_text(&self) -> String {
+        crate::plugins::live::commands::live_session_read_from_host(
+            self.registry.as_ref(),
+            self.note_id.clone(),
+        )
+        .expect("session remains open")
+    }
+
+    async fn disk_text(&self) -> String {
+        crate::plugins::notes::commands::note_read_from_host(
+            self.host.as_ref(),
+            &self.state,
+            self.note_id.clone(),
+            &StdVaultIo,
+        )
+        .await
+        .expect("read durable note")
+    }
+
+    fn merge_events(&self) -> usize {
+        self.host
+            .events()
+            .iter()
+            .filter(|(name, payload)| {
+                *name == "sync://live-remote-merged"
+                    && *payload == EventPayload::Text(self.note_id.clone())
+            })
+            .count()
+    }
+
+    fn assert_last_index_matches(&self, expected: &str) {
+        let last = self
+            .recorder
+            .index_calls()
+            .into_iter()
+            .rev()
+            .find_map(|call| match call {
+                IndexCall::SearchUpsert { note_id, body, .. } if note_id == self.note_id => {
+                    Some(body)
+                }
+                _ => None,
+            })
+            .expect("the durable write fed the search index");
+        assert_eq!(
+            last, expected,
+            "the index describes the text that reached disk"
+        );
+    }
+}
+
+fn applied(outcome: McpCallOutcome) -> serde_json::Value {
+    match outcome {
+        McpCallOutcome::Result(result) => result,
+        other => panic!("the MCP door refused a granted call: {other:?}"),
+    }
+}
+
+#[test]
+fn live_session_read_and_every_existing_note_write_go_through_the_door() {
+    block_on(async {
+        let fixture = LiveDoorFixture::new("mcp-door-live-writes", true).await;
+        let before = fixture.session_text();
+        let ram_only = format!("{before}\nRAM-only editor text\n");
+        fixture
+            .registry
+            .with_note_mut(&fixture.note_id, |session| {
+                session.apply_body_markdown(&ram_only, 1_700_000_001_000)
+            })
+            .expect("open session")
+            .expect("apply an unflushed editor edit");
+        assert!(
+            !fixture.disk_text().await.contains("RAM-only"),
+            "the fixture's editor edit must start ahead of disk"
+        );
+
+        let read = applied(
+            fixture
+                .call("note_read", &json!({"note_id": fixture.note_id}))
+                .await,
+        );
+        assert_eq!(read["structuredContent"]["body"], json!(ram_only));
+        assert_eq!(fixture.merge_events(), 0, "a read is not a remote merge");
+
+        for (tool, arguments) in [
+            (
+                "note_append",
+                json!({"note_id": fixture.note_id, "markdown": "mcp appended"}),
+            ),
+            (
+                "note_edit",
+                json!({
+                    "note_id": fixture.note_id,
+                    "source": "mcp appended",
+                    "replacement": "mcp edited"
+                }),
+            ),
+            (
+                "note_move",
+                json!({"note_id": fixture.note_id, "folder": "Work/"}),
+            ),
+            (
+                "note_set_field",
+                json!({
+                    "note_id": fixture.note_id,
+                    "view_id": LIVE_VIEW_ID,
+                    "field": "status",
+                    "value": "done"
+                }),
+            ),
+        ] {
+            let before_events = fixture.merge_events();
+            applied(fixture.call(tool, &arguments).await);
+            let session = fixture.session_text();
+            let disk = fixture.disk_text().await;
+            assert_eq!(disk, session, "{tool} flushed the session it patched");
+            fixture.assert_last_index_matches(&session);
+            assert_eq!(
+                fixture.merge_events(),
+                before_events + 1,
+                "{tool} told the open pane to adopt the merged session"
+            );
+        }
+
+        let final_text = fixture.session_text();
+        assert!(final_text.contains("RAM-only editor text"));
+        assert!(final_text.contains("mcp edited"));
+        assert!(!final_text.contains("mcp appended"));
+        assert!(final_text.contains("folder: Work/"));
+        assert!(final_text.contains("status: done"));
+        assert!(fixture.registry.is_note_open(&fixture.note_id));
+        assert_eq!(fixture.merge_events(), 4);
+    });
+}
+
+#[test]
+fn the_non_open_write_keeps_the_ordinary_stateless_disk_path() {
+    block_on(async {
+        let fixture = LiveDoorFixture::new("mcp-door-stateless-write", false).await;
+        applied(
+            fixture
+                .call(
+                    "note_append",
+                    &json!({"note_id": fixture.note_id, "markdown": "stateless append"}),
+                )
+                .await,
+        );
+        let disk = fixture.disk_text().await;
+        assert!(disk.contains("stateless append"));
+        fixture.assert_last_index_matches(&disk);
+        assert!(!fixture.registry.is_note_open(&fixture.note_id));
+        assert_eq!(fixture.merge_events(), 0);
+    });
+}
+
+#[test]
+fn disk_field_preflight_still_refuses_the_session_mcp_is_allowed_to_patch() {
+    block_on(async {
+        let fixture = LiveDoorFixture::new("mcp-field-preflight-live", true).await;
+        let error = crate::plugins::notes::commands::note_set_field_check_from_host(
+            fixture.host.as_ref(),
+            &fixture.state,
+            fixture.note_id.clone(),
+            LIVE_VIEW_ID.to_string(),
+            "status".to_string(),
+            &StdVaultIo,
+            fixture.registry.as_ref(),
+        )
+        .await
+        .expect_err("the ordinary disk writer cannot take over a live-owned note");
+        assert_eq!(
+            error,
+            crate::plugins::notes::error::NoteSetFieldError::LiveSessionOpen
+        );
+        crate::plugins::notes::commands::note_set_field_authorization_from_host(
+            fixture.host.as_ref(),
+            &fixture.state,
+            fixture.note_id.clone(),
+            LIVE_VIEW_ID.to_string(),
+            "status".to_string(),
+            &StdVaultIo,
+        )
+        .await
+        .expect("MCP's session-independent authority check permits its live route");
+    });
+}
+
+/// A host that lands a competing session edit at the restore-point clock read.
+/// That is after the verb read and hashed its base, and before its guarded patch.
+struct StaleSessionOnCapture {
+    inner: Arc<TestHost>,
+    registry: Arc<crate::plugins::live::LiveSessionRegistry>,
+    note_id: String,
+    fired: AtomicBool,
+}
+
+impl HostCtx for StaleSessionOnCapture {
+    fn app_data_dir(&self) -> Result<PathBuf, HostPathError> {
+        self.inner.app_data_dir()
+    }
+    fn app_config_dir(&self) -> Result<PathBuf, HostPathError> {
+        self.inner.app_config_dir()
+    }
+    fn emit(&self, event: &'static str, payload: EventPayload) {
+        self.inner.emit(event, payload);
+    }
+    fn now_unix_millis(&self) -> u64 {
+        if !self.fired.swap(true, Ordering::SeqCst) {
+            self.registry
+                .with_note_mut(&self.note_id, |session| {
+                    let current = session.markdown().expect("session markdown");
+                    session
+                        .apply_body_markdown(
+                            &format!("{current}\nconcurrent session edit\n"),
+                            1_700_000_002_000,
+                        )
+                        .expect("competing edit");
+                })
+                .expect("session is open at the race point");
+        }
+        self.inner.now_unix_millis()
+    }
+    fn monotonic_millis(&self) -> u64 {
+        self.inner.monotonic_millis()
+    }
+}
+
+#[test]
+fn a_live_base_mismatch_reaches_the_mcp_caller_as_note_changed() {
+    block_on(async {
+        let fixture = LiveDoorFixture::new("mcp-door-live-base-mismatch", true).await;
+        let host = StaleSessionOnCapture {
+            inner: fixture.host.clone(),
+            registry: fixture.registry.clone(),
+            note_id: fixture.note_id.clone(),
+            fired: AtomicBool::new(false),
+        };
+        let hooks = fixture.hooks();
+        let outcome = door_call(
+            DoorContext {
+                host: &host,
+                state: &fixture.state,
+                indices: &fixture.indices,
+                search: &fixture.search,
+                hooks: &hooks,
+                registry: fixture.registry.as_ref(),
+                io: &StdVaultIo,
+                app_version: "0.19.0-test",
+            },
+            super::tools::WireCall {
+                connection: "claude-desktop",
+                tool: "note_append",
+                arguments: &json!({"note_id": fixture.note_id, "markdown": "must not land"}),
+            },
+        )
+        .await;
+        assert_eq!(
+            outcome,
+            McpCallOutcome::Refused(McpToolError::NoteChanged {
+                note_id: fixture.note_id.clone()
+            })
+        );
+        let session = fixture.session_text();
+        assert!(session.contains("concurrent session edit"));
+        assert!(!session.contains("must not land"));
+        assert_eq!(fixture.merge_events(), 0);
+    });
+}
+
+/// Closes the clean session on the third prefs read: the door's grant read, the
+/// verb's preflight, then the live writer's repeated authority check. The close
+/// therefore lands between the live route's check and its session read/patch.
+struct CloseSessionOnThirdPrefsRead<'a> {
+    host: &'a TestHost,
+    state: &'a VaultRuntimeState,
+    registry: &'a crate::plugins::live::LiveSessionRegistry,
+    hooks: &'a crate::hooks::Hooks,
+    note_id: &'a str,
+    prefs_reads: AtomicUsize,
+}
+
+impl CloseSessionOnThirdPrefsRead<'_> {
+    async fn maybe_close(&self, path: &Path) {
+        if path.file_name().and_then(|name| name.to_str()) != Some("vault.prefs")
+            || self.prefs_reads.fetch_add(1, Ordering::SeqCst) != 2
+        {
+            return;
+        }
+        crate::plugins::live::commands::live_session_close_from_host(
+            self.host,
+            self.state,
+            self.registry,
+            self.hooks,
+            &StdVaultIo,
+            self.note_id.to_string(),
+        )
+        .await
+        .expect("close at the deterministic race point");
+    }
+}
+
+#[async_trait::async_trait]
+impl VaultIo for CloseSessionOnThirdPrefsRead<'_> {
+    async fn read(&self, path: &Path) -> crate::vault_io::IoResult<Vec<u8>> {
+        self.maybe_close(path).await;
+        StdVaultIo.read(path).await
+    }
+    async fn read_prefix(&self, path: &Path, len: usize) -> crate::vault_io::IoResult<Vec<u8>> {
+        StdVaultIo.read_prefix(path, len).await
+    }
+    async fn write(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        opts: crate::vault_io::WriteOpts,
+    ) -> crate::vault_io::IoResult<()> {
+        StdVaultIo.write(path, bytes, opts).await
+    }
+    async fn remove_file(&self, path: &Path) -> crate::vault_io::IoResult<()> {
+        StdVaultIo.remove_file(path).await
+    }
+    async fn remove_dir_all(&self, path: &Path) -> crate::vault_io::IoResult<()> {
+        StdVaultIo.remove_dir_all(path).await
+    }
+    async fn create_dir_all(&self, path: &Path) -> crate::vault_io::IoResult<()> {
+        StdVaultIo.create_dir_all(path).await
+    }
+    async fn read_dir(
+        &self,
+        path: &Path,
+    ) -> crate::vault_io::IoResult<Vec<crate::vault_io::DirEntry>> {
+        StdVaultIo.read_dir(path).await
+    }
+    async fn exists(&self, path: &Path) -> crate::vault_io::IoResult<bool> {
+        StdVaultIo.exists(path).await
+    }
+    async fn is_dir(&self, path: &Path) -> crate::vault_io::IoResult<bool> {
+        StdVaultIo.is_dir(path).await
+    }
+    async fn stat(
+        &self,
+        path: &Path,
+    ) -> crate::vault_io::IoResult<Option<crate::vault_io::FileStat>> {
+        StdVaultIo.stat(path).await
+    }
+    async fn rename(&self, from: &Path, to: &Path) -> crate::vault_io::IoResult<()> {
+        StdVaultIo.rename(from, to).await
+    }
+}
+
+#[test]
+fn a_session_closed_before_the_field_patch_falls_back_to_guarded_disk_write() {
+    block_on(async {
+        let fixture = LiveDoorFixture::new("mcp-door-live-close-race", true).await;
+        let hooks = fixture.hooks();
+        let io = CloseSessionOnThirdPrefsRead {
+            host: fixture.host.as_ref(),
+            state: &fixture.state,
+            registry: fixture.registry.as_ref(),
+            hooks: &hooks,
+            note_id: &fixture.note_id,
+            prefs_reads: AtomicUsize::new(0),
+        };
+        applied(
+            fixture
+                .call_with_io(
+                    "note_set_field",
+                    &json!({
+                        "note_id": fixture.note_id,
+                        "view_id": LIVE_VIEW_ID,
+                        "field": "status",
+                        "value": "done"
+                    }),
+                    &io,
+                )
+                .await,
+        );
+        assert!(!fixture.registry.is_note_open(&fixture.note_id));
+        let disk = fixture.disk_text().await;
+        assert!(disk.contains("status: done"), "{disk}");
+        fixture.assert_last_index_matches(&disk);
+        assert_eq!(
+            fixture.merge_events(),
+            0,
+            "the stateless fallback has no live session to notify"
         );
     });
 }

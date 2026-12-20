@@ -37,13 +37,13 @@
 //! the only way to add prose at the end, and the anchored edit
 //! ([`super::anchor`]) is the only way to change prose that is already there.
 //!
-//! ## A note the person has open is refused, not merged
+//! ## A note the person has open is written through its session
 //!
 //! While a live co-editing session owns a note it is that session's single
-//! durable writer (`SYNC-33`). The stateless save refuses, and this path reports
-//! that refusal as [`McpToolError::NoteOpenInEditor`] rather than retrying: an
-//! external agent's write disappearing into a merge the person cannot see is
-//! worse than a refusal that says which note to close.
+//! durable writer (`SYNC-33`). Reads take the session's current text, and the
+//! host adapter applies the guarded replacement through the session's own flush
+//! and index path. A close between check and write falls back to the ordinary
+//! disk guard; a base mismatch refuses rather than overwriting either copy.
 
 use serde::{Deserialize, Serialize};
 
@@ -277,12 +277,7 @@ pub async fn note_create(
     // into a vault whose notes say `Projects/`, and the sidebar shows the
     // frontmatter value: the folder guard is case-insensitive, the note's own
     // folder line is not. This is the same rule the app's own create follows.
-    let mut folder_display = request.folder.trim().to_string();
-    if !folder_display.is_empty() && !folder_display.ends_with('/') {
-        // The shape the app writes and the sidebar reads, without touching the
-        // case it was given.
-        folder_display.push('/');
-    }
+    let folder_display = crate::folder_key::display_input_folder(&request.folder);
     let note_id = writer
         .create_note(&folder_display, request.title.trim(), &request.body)
         .await?;

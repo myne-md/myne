@@ -31,6 +31,7 @@ fn read_only_grant(excluded: &[&str]) -> McpConnectionGrant {
         approved_at: 1_700_000_000,
         last_used_at: None,
         write_folders: Vec::new(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -44,6 +45,7 @@ fn writable_grant(excluded: &[&str], write: &[&str]) -> McpConnectionGrant {
         approved_at: 1_700_000_000,
         last_used_at: None,
         write_folders: write.iter().map(|f| f.to_string()).collect(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -58,6 +60,7 @@ fn legacy_grant(folders: &[&str]) -> McpConnectionGrant {
         approved_at: 1_700_000_000,
         last_used_at: None,
         write_folders: Vec::new(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -116,6 +119,22 @@ fn mcp_write_scope_treats_the_root_as_one_folder() {
     assert!(!scope.covers_folder("Projects"));
     assert_eq!(scope.route(""), WriteRoute::Apply);
     assert_eq!(scope.route("Projects/"), WriteRoute::Queue);
+}
+
+#[test]
+fn mcp_write_scope_follows_read_covers_root_future_folders_and_not_exclusions() {
+    let mut grant = read_only_grant(&["Private"]);
+    grant.write_follows_read = true;
+    let scope = scope("claude", Some(grant));
+    assert!(scope.follows_read());
+    assert!(scope.writable().is_empty(), "there is no explicit list");
+    assert_eq!(scope.route(""), WriteRoute::Apply);
+    assert_eq!(scope.route("Created/Later"), WriteRoute::Apply);
+    assert!(scope.covers_folder("Created/Later"));
+    assert!(matches!(
+        scope.route("Private/New"),
+        WriteRoute::Refuse(McpToolError::OutOfScopeFolder { .. })
+    ));
 }
 
 // ── bounded by the read scope ───────────────────────────────────────────────

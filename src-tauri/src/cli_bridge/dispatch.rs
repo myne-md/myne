@@ -515,6 +515,18 @@ fn encode_err(kind: &'static str, message: &'static str) -> Vec<u8> {
     .expect("static error shape always encodes")
 }
 
+fn encode_rate_limited(retry_after_seconds: u64) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "ok": false,
+        "error": {
+            "kind": "rate_limited",
+            "message": "too many requests in a short time; wait a moment, or turn the CLI rate limit off in Settings",
+            "retryAfterSeconds": retry_after_seconds,
+        }
+    }))
+    .expect("static error shape always encodes")
+}
+
 /// Serve exactly one command-socket connection: read exactly one bounded
 /// frame, dispatch it against `lister`, write exactly one reply frame, then
 /// return. One request per connection — not a loop like the clipper
@@ -554,13 +566,12 @@ pub fn serve_connection<R: Read, W: Write>(
     // sender a decode-and-refuse rather than a whole-vault scan. A frame
     // that never decoded (above) never reaches it — a malformed-frame
     // burst cannot eat a working caller's window.
-    if limiter.check(std::time::Instant::now()) == RateDecision::Throttled {
+    if let RateDecision::Throttled {
+        retry_after_seconds,
+    } = limiter.check(std::time::Instant::now())
+    {
         tracing::debug!(stage = "cli_bridge_conn", event = "rate_limited");
-        let reply = encode_err(
-            "rate_limited",
-            "too many requests in a short time; wait a moment, \
-             or turn the CLI rate limit off in Settings",
-        );
+        let reply = encode_rate_limited(retry_after_seconds);
         if let Err(e) = framing::write_frame(writer, &reply) {
             tracing::debug!(stage = "cli_bridge_conn", frame_error = e.label());
         }
@@ -1323,6 +1334,7 @@ mod tests {
         let second = roundtrip_limited(br#"{"cmd":"list"}"#, &lister, &limiter);
         assert_eq!(second["ok"], false);
         assert_eq!(second["error"]["kind"], "rate_limited");
+        assert_eq!(second["error"]["retryAfterSeconds"], 60);
     }
 
     #[test]
@@ -1373,12 +1385,15 @@ mod tests {
     }
 
     #[test]
-    fn a_throttled_reply_carries_no_field_beyond_the_error() {
+    fn a_throttled_reply_carries_only_the_error_and_its_remaining_wait() {
         let lister = FixedLister::list_only(|| ListOutcome::Io);
         let limiter = SharedRateLimiter::new(0, std::time::Duration::from_secs(60));
         let reply = roundtrip_limited(br#"{"cmd":"list"}"#, &lister, &limiter);
         let obj = reply.as_object().expect("reply is an object");
-        assert_eq!(obj.len(), 2, "exactly ok + error, no retry-after oracle");
+        assert_eq!(obj.len(), 2, "exactly ok + error");
+        let error = reply["error"].as_object().expect("error object");
+        assert_eq!(error.len(), 3, "kind + message + retryAfterSeconds");
+        assert_eq!(reply["error"]["retryAfterSeconds"], 60);
         let message = reply["error"]["message"].as_str().unwrap().to_lowercase();
         // Copy discipline: the wire message is user-visible via `--json`,
         // so the same rule the CLI's own copy is tested against applies.

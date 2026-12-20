@@ -868,6 +868,13 @@
         "copies": 2,
         "verdict": "justified",
         "reason": "The same false positive inside one file: a run of consecutive `export async function setX(...) { await writePref(...); }` setters, matched against each other because the command string, the parameter name and the argument name are all placeholders after normalisation. The two sites are unrelated settings whose only shared trait is being a one-line write through the shared `writePref`, so there is nothing to extract: `writePref` is the extraction. It surfaced in this branch rather than on the base commit, and the only edit to the region is the added `setReminderShowText` setter, which is a longer run of the same shape: measured against `origin/develop`'s copies of these two files, this group is absent and the 22-line twin above is present."
+      },
+      {
+        "id": "src-tauri/src/cli_bridge/rate_limit.rs + src-tauri/src/clipper/rate_limit.rs",
+        "lines": 30,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "The shared 30-line skeleton is the fixed-window RateLimiter struct, constructor and window-open/count check that both doors use for the same small auditable primitive. Their policies and public outcomes differ: the CLI bridge returns RateDecision::Throttled { retry_after_seconds } derived from the current window so the CLI can emit retry timing, and its SharedRateLimiter carries the live cli_rate_limit_disabled flag the supervisor toggles; the clipper returns a unit RateDecision::Throttled and has no runtime off switch. Collapsing these would force one module's wire decision and disable policy into the other, so the two short copies stay separate while their shared shape is pinned here."
       }
     ],
     "baseline": [
@@ -1101,8 +1108,6 @@
       "src-tauri/src/cli_bridge/dispatch.rs #2",
       "src-tauri/src/cli_bridge/dispatch.rs #3",
       "src-tauri/src/cli_bridge/dispatch.rs #4",
-      "src-tauri/src/cli_bridge/rate_limit.rs + src-tauri/src/clipper/rate_limit.rs #1",
-      "src-tauri/src/cli_bridge/rate_limit.rs + src-tauri/src/clipper/rate_limit.rs #2",
       "src-tauri/src/clipper/ingest.rs",
       "src-tauri/src/plugins/agent/mod.rs + src-tauri/src/plugins/prefs/mod.rs",
       "src-tauri/src/plugins/agent/mod.rs + src-tauri/src/plugins/screen_capture/acl_parity.rs",

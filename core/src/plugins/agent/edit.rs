@@ -430,14 +430,33 @@ fn is_yaml_timestamp(value: &str) -> bool {
 /// beginning with `---` as body: the append arm's frontmatter hazard is closed
 /// here by construction rather than by a second check.
 pub fn move_note(body: &str, folder: &str) -> Result<String, EditRejection> {
+    move_note_impl(body, folder, false)
+}
+
+/// [`move_note`] for a caller that has already normalized the app's display
+/// folder: retain one trailing slash on every non-empty destination. The agent's
+/// historical spelling stays with `move_note`; MCP note creation and movement
+/// share this display shape.
+pub fn move_note_display(body: &str, folder: &str) -> Result<String, EditRejection> {
+    move_note_impl(body, folder, true)
+}
+
+fn move_note_impl(
+    body: &str,
+    folder: &str,
+    display_trailing_slash: bool,
+) -> Result<String, EditRejection> {
     if folder.contains('\n') || folder.contains('\r') {
         return Err(EditRejection::UnsafeFrontmatter);
     }
-    let display = folder
+    let mut display = folder
         .split('/')
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("/");
+    if display_trailing_slash && !display.is_empty() {
+        display.push('/');
+    }
     // **The clamp and the app must read the same folder** (myne-md/myne#848).
     // The app parses frontmatter with js-yaml, which treats an unquoted `#` as the
     // start of a comment; the Rust reader (`fm_scalar`, behind `folder_of`) does
