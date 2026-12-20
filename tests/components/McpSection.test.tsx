@@ -932,13 +932,13 @@ describe("the approval dialog", () => {
     );
   });
 
-  it("keeps a quiet exclusion out of an explicit-mode grant's readable seed", async () => {
+  it("keeps a quiet exclusion out of an explicit-mode grant's readable and write seed", async () => {
     readMcpExternalAccess.mockResolvedValue(
       view([
         connection({
           excludedFolders: ["Private/", "Work/"],
           grantExcludedFolders: ["Private/"],
-          writeFolders: ["Projects/"],
+          writeFolders: ["Projects/", "Projects/New/"],
           writeFollowsRead: false,
         }),
       ]),
@@ -950,8 +950,16 @@ describe("the approval dialog", () => {
     await waitFor(() => expect(readMcpGrantPreview).toHaveBeenCalledWith(["Private/"]));
     fireEvent.click(screen.getByTestId("settings.mcp-approve"));
     await waitFor(() => expect(setMcpConnectionGrant).toHaveBeenCalledTimes(1));
-    const [, excluded] = setMcpConnectionGrant.mock.calls[0];
-    expect(excluded).toEqual(["Private/"]);
+    // Work/ is only quiet-excluded at the host: it must not enter the explicit
+    // readable/write seed, and it must not be folded into the grant's stored
+    // exclusions on re-approval.
+    expect(setMcpConnectionGrant).toHaveBeenCalledWith(
+      "claude-desktop",
+      ["Private/"],
+      ["Projects/", "Projects/New/"],
+      [],
+      false,
+    );
   });
 
   it("keeps a legacy grant read-only through a re-approval", async () => {
