@@ -166,8 +166,22 @@ if (!existsSync(tauriApi)) {
   });
 }
 
+const mobilePackage = metadata.packages.find((pkg) => pkg.name === "myne-mobile");
+if (!mobilePackage) fail("cargo metadata did not contain the myne-mobile package.");
+const resolveNodes = new Map((metadata.resolve?.nodes ?? []).map((node) => [node.id, node]));
+const reachable = new Set();
+const pending = [mobilePackage.id];
+while (pending.length > 0) {
+  const id = pending.pop();
+  if (reachable.has(id)) continue;
+  reachable.add(id);
+  const node = resolveNodes.get(id);
+  for (const dependency of node?.dependencies ?? []) {
+    pending.push(typeof dependency === "string" ? dependency : dependency.pkg);
+  }
+}
 const plugins = metadata.packages.filter((pkg) =>
-  existsSync(join(dirname(pkg.manifest_path), "ios", "Package.swift")),
+  reachable.has(pkg.id) && existsSync(join(dirname(pkg.manifest_path), "ios", "Package.swift")),
 );
 log(`==> building plugin Swift objects (${plugins.length} packages)`);
 const tauriBuildDir = join(
@@ -180,12 +194,18 @@ const tauriBuildDir = join(
   "Tauri.build",
 );
 mkdirSync(tauriBuildDir, { recursive: true });
+for (const entry of readdirSync(tauriBuildDir, { withFileTypes: true })) {
+  if (entry.isFile() && entry.name.endsWith(".o")) {
+    rmSync(join(tauriBuildDir, entry.name), { force: true });
+  }
+}
 
 for (const plugin of plugins) {
   const pluginDir = dirname(plugin.manifest_path);
   const base = join(ROOT, ".opencode", "dev-ios", "swift", `${plugin.name}-${plugin.version}`);
   const pluginIosDir = join(base, "ios");
   log(`    ${plugin.name} ${plugin.version}`);
+  rmSync(pluginIosDir, { recursive: true, force: true });
   cpSync(join(pluginDir, "ios"), pluginIosDir, { recursive: true, dereference: true });
 
   const tauriLinkDir = join(base, ".tauri");
