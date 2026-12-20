@@ -221,12 +221,10 @@ pub enum McpToolError {
     /// was refused rather than applied against stale text.
     #[serde(rename = "note_changed")]
     NoteChanged { note_id: String },
-    /// A live co-editing session owns this note, so this build cannot write it
-    /// from an external connection (`SYNC-33`).
-    ///
-    /// Named rather than collapsed into a generic refusal because the person can
-    /// act on it: closing the note in the editor releases the session and the
-    /// retry succeeds.
+    /// A live session appeared or disappeared again between the MCP read and
+    /// write, so neither the session patch nor the disk fallback can be retried
+    /// safely against the caller's base. Ordinary open notes are written through
+    /// their session; this reason is reserved for that genuinely racy outcome.
     #[serde(rename = "note_open_in_editor")]
     NoteOpenInEditor { note_id: String },
     /// The `folder` argument to a search is in a folder the user left out, so

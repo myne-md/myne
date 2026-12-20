@@ -38,7 +38,7 @@ use crate::plugins::vault_indices::state::NoteRecord;
 
 use super::scope::{
     exclusion_hits, existing_folders, existing_folders_including_archived, quiet_folders,
-    resolve_scope_with_quiet, ConnectionScope,
+    resolve_scope, resolve_scope_with_quiet, ConnectionScope,
 };
 use super::write_scope::resolve_write_scope;
 
@@ -99,15 +99,24 @@ pub struct McpConnectionView {
     /// under this model (it may read the whole vault) and the row says so in
     /// words rather than rendering an empty list.
     pub excluded_folders: Vec<String>,
+    /// The stored grant's OWN exclusions, sorted and canonical, before the quiet
+    /// AI/CLI union is added. The row's counts and display read `excluded_folders`;
+    /// editing seeds from this list so re-approval never stores the quiet union in
+    /// the grant.
+    pub grant_excluded_folders: Vec<String>,
     /// Stored exclusions that name a folder which no longer exists. They exclude
     /// nothing, and the row reports them so the count it shows is a count of what
     /// the exclusions actually take out.
     pub stale_excluded_folders: Vec<String>,
-    /// The folders this connection may WRITE to. Always empty until the separate
-    /// write grant lands (task 13 of the same feature): reporting a write scope
-    /// the host does not enforce would be the exact overstatement this screen
-    /// exists to avoid.
+    /// The folders this connection may WRITE to right now. Empty for a read-only
+    /// grant; under follows-read this is the current readable folder snapshot.
+    /// Reporting a write scope the host does not enforce would be the exact
+    /// overstatement this screen exists to avoid.
     pub write_folders: Vec<String>,
+    /// Whether every folder in the read scope is writable, including the root
+    /// and folders created later. When true, `write_folders` is the current
+    /// readable folder snapshot rather than a stored exact allow list.
+    pub write_follows_read: bool,
     /// When the user approved this connection, Unix epoch seconds (the host's
     /// clock, stamped at the write).
     pub approved_at: u64,
@@ -316,10 +325,11 @@ fn request_is_actionable(prefs: &PrefsView, request: &McpWriteRequest) -> bool {
         // A write request is actionable when the folder is readable, because the
         // write grant may never exceed the read scope.
         protocol::McpRequestKind::Write => {
-            super::queue::accept_target(grant, &request.folder, |folder| {
-                scope.covers_folder(folder)
-            })
-            .is_ok()
+            !grant.is_some_and(|grant| grant.write_follows_read)
+                && super::queue::accept_target(grant, &request.folder, |folder| {
+                    scope.covers_folder(folder)
+                })
+                .is_ok()
         }
         // A read request is actionable when accepting it would NARROW the exclusion
         // list by exactly the folder it names. A folder kept out by another surface's
@@ -354,18 +364,31 @@ fn connection_view(
     // nowhere, and a folder named for writing but excluded from reading is dropped
     // here for the same reason the call-time check refuses it.
     let write = resolve_write_scope(name, grants);
-    let write_folders: Vec<String> = write
-        .writable()
+    let write_folders: Vec<String> = if write.follows_read() {
+        existing
+            .iter()
+            .filter(|key| write.covers_key(key) && scope.covers_key(key))
+            .cloned()
+            .collect()
+    } else {
+        write
+            .writable()
+            .iter()
+            .filter(|key| write.covers_key(key))
+            // And readable under the merged deny set: a folder excluded from Myne's own
+            // AI or from the CLI is out of the read scope, and the write scope may never
+            // exceed it. Without this the row would offer a folder the call-time subset
+            // check refuses, which is the disagreement this row exists to prevent.
+            .filter(|key| scope.covers_folder(key))
+            .cloned()
+            .collect()
+    };
+    let excluded: Vec<String> = scope.excluded().iter().cloned().collect();
+    let grant_excluded: Vec<String> = resolve_scope(name, grants)
+        .excluded()
         .iter()
-        .filter(|key| write.covers_key(key))
-        // And readable under the merged deny set: a folder excluded from Myne's own
-        // AI or from the CLI is out of the read scope, and the write scope may never
-        // exceed it. Without this the row would offer a folder the call-time subset
-        // check refuses, which is the disagreement this row exists to prevent.
-        .filter(|key| scope.covers_folder(key))
         .cloned()
         .collect();
-    let excluded: Vec<String> = scope.excluded().iter().cloned().collect();
     let stale: Vec<String> = excluded
         .iter()
         .filter(|key| !exclusion_hits(known, key))
@@ -380,8 +403,10 @@ fn connection_view(
             Vec::new()
         },
         excluded_folders: excluded,
+        grant_excluded_folders: grant_excluded,
         stale_excluded_folders: stale,
         write_folders,
+        write_follows_read: write.follows_read(),
         approved_at: grant.approved_at,
         last_used_at: grant.last_used_at,
         // A legacy grant is served as "nothing" by this build, so the counts it
