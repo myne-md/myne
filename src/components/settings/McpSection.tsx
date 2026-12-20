@@ -342,6 +342,8 @@ interface FlowState {
    * the grant underneath still has exactly two fields (`derivedGrant`).
    */
   access: string[];
+  /** Quiet AI/CLI-only exclusions: kept out of the access seed and not stored. */
+  quietExcluded: string[];
   /** Read and write the whole vault, minus `access`. On by default: the common
    *  answer is "yes, my vault", and a consent screen that makes the user opt in
    *  to forty folders before the tool works teaches them to click through. */
@@ -419,7 +421,12 @@ export function McpSection({
     // CURRENT exclusion set leaves readable, so deriving from it would be circular.
     if (flow.wholeVault) return flow.access;
     const chosen = new Set(flow.access);
-    return (view?.folders ?? []).filter((folder) => !chosen.has(folder) && folder !== "");
+    return (view?.folders ?? []).filter(
+      (folder) =>
+        !chosen.has(folder) &&
+        folder !== "" &&
+        !flow.quietExcluded.includes(folder),
+    );
   }, [flow, view]);
 
   // Explicit folder mode keeps the legacy exact allow list. Whole-vault mode uses
@@ -486,6 +493,7 @@ export function McpSection({
       editing: null,
       name: "",
       access: [],
+      quietExcluded: [],
       wholeVault: true,
       disabled: [],
     });
@@ -493,13 +501,15 @@ export function McpSection({
 
   const startEdit = (row: McpConnectionView) => {
     setPreview(null);
-    // The list is the READABLE set: seeding it from `write_folders` narrowed a whole-vault
-    // grant to the root. Write verbs stay on only where it already writes what it reads.
+    // The READABLE set: seeding from `write_folders` narrowed a whole-vault grant to root.
     const readable = row.legacy
       ? row.legacyFolders
       : (view?.folders ?? []).filter(
-          (folder) => folder !== "" && !row.grantExcludedFolders.includes(folder),
+          (folder) => folder !== "" && !row.excludedFolders.includes(folder),
         );
+    const quietExcluded = row.excludedFolders.filter(
+      (folder) => !row.grantExcludedFolders.includes(folder),
+    );
     const switchedOff = (row.tools ?? [])
       .filter((tool) => tool.availableInBuild && !tool.enabled)
       .map((tool) => tool.verb);
@@ -530,6 +540,7 @@ export function McpSection({
       // allow list is the whole truth about it, so it opens as a folder list.
       wholeVault,
       access: wholeVault ? row.grantExcludedFolders : readable,
+      quietExcluded: wholeVault ? [] : quietExcluded,
       disabled,
     });
   };
@@ -1082,6 +1093,7 @@ export function McpSection({
                               // reading, so it starts empty rather than inverting
                               // itself into a set nobody chose.
                               access: [],
+                              quietExcluded: [],
                             },
                       )
                     }
