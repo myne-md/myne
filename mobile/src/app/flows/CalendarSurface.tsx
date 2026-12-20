@@ -213,9 +213,7 @@ const SWIPE_TAP_WINDOW_MS = 500;
 
 /** One hour's height at rest: `--space-7`, the height the shared skin gives a slot. */
 const HOUR_BASE_PX = 48;
-/** The pinch's range: half an hour row at the tightest, two at the loosest. A day
- *  then fits on one screen at the bottom and is readable at the top, and the
- *  gesture can neither collapse the axis nor shrink it to a grid of lines. */
+/** Absolute pinch floor; the live minimum is `minimumHourHeightPx`, so 24 rows reach the bottom. */
 const HOUR_MIN_PX = 24;
 const HOUR_MAX_PX = 120;
 
@@ -252,9 +250,22 @@ function windowForStrip(view: ViewName, anchor: CivilDate): { start: string; end
   }));
 }
 
+/** Shortest hour height that still fills `freeHeight`: 24 rows reach the bottom, rounded up. */
+export function minimumHourHeightPx(freeHeight: number): number {
+  if (!(freeHeight > 0)) return HOUR_MIN_PX;
+  return Math.max(HOUR_MIN_PX, Math.ceil(freeHeight / HOURS.length));
+}
+
+/** Usable hour height: the scrolling axis minus its pinned day strip / all-day band. */
+function hourFloorOf(box: HTMLElement | null): number {
+  if (box === null) return HOUR_MIN_PX;
+  const pinned = box.querySelector(".myne-calendar__heads")?.getBoundingClientRect().height ?? 0;
+  return minimumHourHeightPx(box.clientHeight - pinned);
+}
+
 /** Clamp a pinched hour height, keeping it on whole pixels. */
-function clampHourHeight(px: number): number {
-  return Math.round(Math.min(HOUR_MAX_PX, Math.max(HOUR_MIN_PX, px)));
+function clampHourHeight(px: number, minimum: number = HOUR_MIN_PX): number {
+  return Math.round(Math.min(HOUR_MAX_PX, Math.max(Math.max(HOUR_MIN_PX, minimum), px)));
 }
 
 /** The drag's translation, with resistance past one page: the neighbour keeps
@@ -469,6 +480,8 @@ export function CalendarSurface({
     anchorY: number;
     /** The pinned day strip's height, in the same box's scroll content. */
     pinnedHeight: number;
+    /** Pinch floor for this axis: 24 rows reach the bottom. */
+    minimum: number;
   } | null>(null);
   /** The axis's scrolling box: the timegrid, not the hours row inside it. */
   const hoursRef = useRef<HTMLDivElement>(null);
@@ -485,6 +498,17 @@ export function CalendarSurface({
     const box = hoursRef.current;
     if (box !== null) box.scrollTop = target;
   }, [hourHeight]);
+  // Keep the hour floor current when the view, rows or window height changes.
+  useLayoutEffect(() => {
+    if (view === "month") return;
+    const fitFloor = () => {
+      const floor = hourFloorOf(hoursRef.current);
+      setHourHeight((h) => (h < floor ? floor : h));
+    };
+    fitFloor();
+    window.addEventListener("resize", fitFloor);
+    return () => window.removeEventListener("resize", fitFloor);
+  }, [view, rows, sizeClass]);
   /** When the last swipe moved the period, so the press it also started is not
    *  read as a tap. */
   const swipeFiredAt = useRef(0);
@@ -765,21 +789,23 @@ export function CalendarSurface({
       const rect = hours?.getBoundingClientRect();
       const midY = (a.clientY + b.clientY) / 2;
       // The month grid has no hour axis, so there is nothing for a pinch to
-      // change there and the gesture is left to the platform (owner: "ay
-      // görünümünde direkt pinch olmamalı").
+      // change there; the gesture does nothing (owner: "ay görünümünde direkt
+      // pinch olmamalı").
       if (view === "month" || hours === null || rect === undefined) {
         pinchRef.current = null;
         swipeRef.current = null;
         return;
       }
+      // The day strip / all-day band is pinned above the hours; the floor uses
+      // the same pinned height so 24 rows fill the rest of the axis.
+      const pinnedHeight = hours.querySelector(".myne-calendar__heads")?.getBoundingClientRect().height ?? 0;
       pinchRef.current = {
         spread: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
         height: hourHeight,
         scrollTop: hours.scrollTop,
         anchorY: midY - rect.top,
-        // The day strip is pinned inside the box, so the hours begin BELOW it in
-        // the scroll content and the scale has to be taken about that line.
-        pinnedHeight: hours.querySelector(".myne-calendar__heads")?.getBoundingClientRect().height ?? 0,
+        pinnedHeight,
+        minimum: minimumHourHeightPx(hours.clientHeight - pinnedHeight),
       };
       swipeRef.current = null;
       return;
@@ -808,7 +834,7 @@ export function CalendarSurface({
       if (pinch === null) return;
       const [a, b] = [event.touches[0]!, event.touches[1]!];
       const spread = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-      const next = clampHourHeight((pinch.height * spread) / Math.max(pinch.spread, 1));
+      const next = clampHourHeight((pinch.height * spread) / Math.max(pinch.spread, 1), pinch.minimum);
       // The SAME minute stays under the fingers: without this the grid scrolled
       // away from the gesture, which reads as the calendar sliding by itself.
       pendingScrollTop.current = pinchedScrollTop(pinch, next / pinch.height);
@@ -1216,10 +1242,10 @@ export function CalendarSurface({
         // 2026-12-04: "pinch mekaniği ekranı zoom etmemeli asla"). `pan-y` leaves
         // the vertical scroll alone and takes pinch-zoom away from the platform
         // for this subtree, so a two-finger gesture is THIS surface's gesture —
-        // the hour density in week/day and nothing in month. That is gesture
-        // arbitration, not the page-zoom fix: index.html's `minimum-scale=1.0`
-        // now stops page zoom-OUT everywhere at the root, while `pan-y` still
-        // keeps platform pinch (zoom-IN included) off this surface's own pinch.
+        // the hour density in week/day and nothing in month. Page zoom is off at
+        // the root anyway: the viewport meta says no zoom and
+        // `ios_chrome.rs`'s `setZoomEnabled:NO` switches the WKWebView scroll
+        // view zoom off for every screen.
         touchAction: "pan-y",
       }}
       data-testid="calendar.surface"
@@ -1249,17 +1275,13 @@ export function CalendarSurface({
           // olmalı"): the grid pads 16 and each cell pads 4 more, so the weekday
           // and the day number start at 20, and the header starts there too.
           //
-          // **The grid's inline insets are ASYMMETRIC now** (owner, 2026-12-07:
-          // "calendar'ın sol margin'i artıp sağ margin'inin azalması"). The numbers
-          // are left-aligned in their columns, so the last one carried a column of
-          // dead space to its right while the first sat 12px off the left edge;
-          // moving the band right makes the two sides read as one block (ink was
-          // 12 left and 38 right, it is 20 and 31 now). What is left over is
-          // honest: seven equal columns cannot balance exactly, and the trailing 8
-          // is what keeps the today chip off the screen's edge. Regular keeps the
-          // symmetric grid it always had, because the surface carries the frame.
-          paddingInlineStart: isRegular ? 0 : "calc(var(--space-4) + var(--space-1))",
-          paddingInlineEnd: isRegular ? 0 : "var(--space-2)",
+          // **Both header gutters are the same now** (owner, 2026-12-20: the
+          // gap right of the today chip looked narrower than December's left
+          // gap, so `paddingInlineEnd` moved off 8pt to the leading gutter).
+          // The grid itself keeps its asymmetric insets below; the header reads
+          // as one band on every view (month, week, day), regular size class
+          // keeps the surface's own frame.
+          paddingInline: isRegular ? 0 : "calc(var(--space-4) + var(--space-1))",
           // The 12pt every other page leaves under its title row.
           paddingBottom: 12,
         }}

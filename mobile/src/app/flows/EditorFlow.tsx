@@ -165,6 +165,7 @@ import { SnapshotsSheet } from "./SnapshotsSheet";
 import { TemplatesSheet } from "./TemplatesSheet";
 import { unmarkTemplate, createTemplate } from "../../lib/templates";
 import { displayTitle, deriveTitleSnippet } from "../../lib/note-title";
+import { applyAppTextSize } from "../../lib/appTextSize";
 import { searchIndexReplace, searchIndexApply, searchIndexRemove, type SearchDoc } from "../../lib/search";
 import { vaultIndicesApply, vaultIndicesApplyBatch, vaultIndicesRemove, vaultIndicesAllEdges, vaultIndicesHeadings, vaultIndicesBlockAnchors, vaultIndicesPropertyValues, vaultIndicesPropertyKeys, vaultIndicesNotes, forgetVaultIndicesNotes, type WikilinkEdge, type VaultHeadingRow, type VaultBlockAnchor, type VaultNoteSummary } from "../../lib/vault-indices";
 import { joinVaultHeadings } from "@myne/editor/host/notes/vaultHeadings";
@@ -589,6 +590,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   }, [view]);
 
   const { prefs } = usePrefs();
+  useEffect(() => applyAppTextSize(document.documentElement, prefs.editor_text_size), [prefs.editor_text_size]);
 
   // Fold-on-load migration (MYND-562): mobile reads decorations by the folded
   // folder identity, so a legacy display-cased entry (`Work/`) written by the
@@ -5453,6 +5455,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             background: "var(--bg-1)",
             ...typographyStyle(prefs),
             maxWidth: undefined,
+            WebkitTextSizeAdjust: "100%",
           }}
         >
           <CMEditor

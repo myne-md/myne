@@ -311,7 +311,7 @@ export function MarkdownView({
   const { t } = useTranslation();
   const blocks = useMemo(() => parseBlocks(text), [text]);
   return (
-    <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "18px 22px", color: "var(--fg-1)", fontFamily, fontSize, boxSizing: "border-box" }}>
+    <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "18px 22px", color: "var(--fg-1)", fontFamily, fontSize, boxSizing: "border-box", WebkitTextSizeAdjust: "100%" }}>
       {blocks.length === 0 ? (
         <div style={{ color: "var(--fg-3)" }}>{t("markdown.nothingToPreview")}</div>
       ) : (
