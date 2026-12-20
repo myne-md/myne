@@ -536,27 +536,45 @@ function execText(cmd, args) {
   });
 }
 
-async function androidDevices() {
+async function androidDeviceRows() {
   try {
     const output = await execText("adb", ["devices"]);
     return output.split(/\r?\n/).flatMap((line) => {
-      const match = /^(\S+)\s+device$/.exec(line.trim());
-      return match ? [match[1]] : [];
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("List of devices") || trimmed.startsWith("*")) return [];
+      const [serial, state] = trimmed.split(/\s+/);
+      return serial && state ? [{ serial, state }] : [];
     });
   } catch {
     return [];
   }
 }
 
+async function androidDevices() {
+  return (await androidDeviceRows()).filter((row) => row.state === "device").map((row) => row.serial);
+}
+
+// Every serial adb already knows about, in any state. A pre-existing emulator that
+// is still booting shows up as `offline` and is absent from androidDevices(), so a
+// before-spawn snapshot has to include those rows too.
+async function androidDeviceSerials() {
+  return (await androidDeviceRows()).map((row) => row.serial);
+}
+
 function androidEmulatorBinary() {
   if (process.env.MYNE_DEV_EMULATOR) return process.env.MYNE_DEV_EMULATOR;
-  const roots = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT, join(homedir(), "Android", "Sdk")];
+  const binaryName = process.platform === "win32" ? "emulator.exe" : "emulator";
+  const roots = [
+    process.env.ANDROID_HOME,
+    process.env.ANDROID_SDK_ROOT,
+    join(homedir(), "Android", "Sdk"),
+  ];
   for (const root of roots) {
     if (!root) continue;
-    const candidate = join(root, "emulator", "emulator");
+    const candidate = join(root, "emulator", binaryName);
     if (existsSync(candidate)) return candidate;
   }
-  return "emulator";
+  return binaryName;
 }
 
 function noAndroidDeviceGuidance() {
@@ -583,7 +601,9 @@ async function waitForAndroidEmulator(emulator) {
   const deadline = Date.now() + EMULATOR_BOOT_TIMEOUT_S * 1000;
   while (Date.now() < deadline) {
     if (emulator.exited) return null;
-    const serial = (await androidDevices()).find((name) => name.startsWith("emulator-"));
+    const serial = (await androidDevices()).find(
+      (name) => name.startsWith("emulator-") && !emulator.existingSerials.has(name),
+    );
     if (serial) {
       emulator.serial = serial;
       try {
@@ -625,7 +645,8 @@ async function ensureAndroidDevice() {
   }
 
   const avd = requested || avds[0];
-  const emulator = { child: null, serial: null, exited: false };
+  const existingSerials = new Set(await androidDeviceSerials());
+  const emulator = { child: null, serial: null, exited: false, existingSerials };
   log(`==> booting Android AVD ${avd} with ${emulatorBin}`);
   emulator.child = spawnTarget("emulator", emulatorBin, ["-avd", avd]);
   session.androidEmulator = emulator;
