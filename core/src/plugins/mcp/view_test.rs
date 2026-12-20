@@ -8,6 +8,7 @@
 use super::view::{external_access_view, grant_preview};
 use crate::plugins::vault_indices::state::NoteRecord;
 use protocol::{McpConnectionGrant, McpScopeModel, PrefsView};
+use serde_json::json;
 use std::collections::BTreeMap;
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -391,6 +392,33 @@ fn the_row_counts_the_ai_and_cli_exclusions_out_of_the_reach() {
         "the CLI exclusion is in the same list: {:?}",
         row.excluded_folders
     );
+}
+
+#[test]
+fn the_row_separates_the_grant_exclusions_from_the_quiet_union() {
+    let records = index(&[
+        ("a", Some("Notes")),
+        ("b", Some("Journal")),
+        ("c", Some("Archive")),
+        ("d", Some("Private")),
+    ]);
+    let prefs = PrefsView {
+        ai_excluded_folders: strings(&["Journal/"]),
+        cli_excluded_folders: strings(&["Archive/"]),
+        ..prefs_with(&[("cursor", grant(&["Private"], None))])
+    };
+
+    let view = external_access_view(&prefs, &records);
+    let row = &view.connections[0];
+    assert_eq!(row.grant_excluded_folders, strings(&["private/"]));
+    assert_eq!(
+        row.excluded_folders,
+        strings(&["archive/", "journal/", "private/"]),
+        "the row display keeps the effective quiet union"
+    );
+    let wire = serde_json::to_value(row).unwrap();
+    assert_eq!(wire["grantExcludedFolders"], json!(["private/"]));
+    assert!(wire.get("grant_excluded_folders").is_none());
 }
 
 /// The approval screen's count is the same count. A preview that ignored the quiet

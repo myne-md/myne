@@ -498,13 +498,13 @@ export function McpSection({
     const readable = row.legacy
       ? row.legacyFolders
       : (view?.folders ?? []).filter(
-          (folder) => folder !== "" && !row.excludedFolders.includes(folder),
+          (folder) => folder !== "" && !row.grantExcludedFolders.includes(folder),
         );
     const switchedOff = (row.tools ?? [])
       .filter((tool) => tool.availableInBuild && !tool.enabled)
       .map((tool) => tool.verb);
     const wholeVault =
-      !row.legacy && (row.writeFollowsRead || row.excludedFolders.length === 0);
+      !row.legacy && (row.writeFollowsRead || row.grantExcludedFolders.length === 0);
     // A whole-vault edit upgrades old exact lists to follows-read. Do not switch
     // write verbs off merely because that legacy list omitted root or a folder
     // created since approval. An actually read-only grant still starts all writes
@@ -529,7 +529,7 @@ export function McpSection({
       // grant has an empty exclusion set too and is nothing of the sort: its
       // allow list is the whole truth about it, so it opens as a folder list.
       wholeVault,
-      access: wholeVault ? row.excludedFolders : readable,
+      access: wholeVault ? row.grantExcludedFolders : readable,
       disabled,
     });
   };

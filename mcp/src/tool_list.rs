@@ -183,7 +183,8 @@ pub fn catalog() -> Vec<Value> {
                 live note returns its full frontmatter and markdown body in items; an invalid, \
                 unknown, hidden, or out-of-scope id gets its own stable reason in errors instead \
                 of discarding the rest of the batch. The read budget counts each returned note \
-                once, and truncated says when fewer notes remained in that budget. Read-only.",
+                once, the batch stops at a bounded aggregate response size, and truncated says \
+                when fewer notes fit in the budget or response size. Read-only.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -231,7 +232,7 @@ pub fn catalog() -> Vec<Value> {
                     },
                     "truncated": {
                         "type": "boolean",
-                        "description": "True when the remaining note-read budget removed successful reads."
+                        "description": "True when the remaining read budget or the aggregate response-size cap removed successful reads."
                     }
                 },
                 "required": ["items", "errors", "truncated"]
@@ -241,10 +242,12 @@ pub fn catalog() -> Vec<Value> {
             "name": "note_list",
             "description": "List live note metadata inside this connection's read scope, sorted \
                 by note id ascending and never reading note bodies. A folder argument names \
-                exactly one folder and excludes its subfolders. totalCount counts every match \
-                before pagination. Pass nextCursor as cursor for the next page: it is the last \
-                returned id when more rows exist and null at the end, so walking pages has no \
-                duplicates or skips. Read-only.",
+                exactly one folder and excludes its subfolders. Each returned row counts against \
+                the connection's read budget, and a page is cut to what remains of it. \
+                totalCount counts every live match before the cursor and page limit. Pass \
+                nextCursor as cursor for the next page: it is the last returned id when more \
+                rows exist, including when the read budget cut the page, and null at the end, \
+                so walking pages has no duplicates or skips. Read-only.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -297,7 +300,7 @@ pub fn catalog() -> Vec<Value> {
                     },
                     "nextCursor": {
                         "type": ["string", "null"],
-                        "description": "The last returned id when another page exists, otherwise null."
+                        "description": "The last returned id when another page exists, including after a read-budget cut, otherwise null."
                     }
                 },
                 "required": ["items", "totalCount", "nextCursor"]

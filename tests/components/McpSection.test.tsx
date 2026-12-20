@@ -86,11 +86,12 @@ vi.mock("../../src/lib/prefs", async (importOriginal) => ({
 import { McpSection } from "../../src/components/settings/McpSection";
 
 function connection(overrides: Record<string, unknown> = {}) {
-  return {
+  const base = {
     name: "claude-desktop",
     legacy: false,
     legacyFolders: [],
     excludedFolders: ["Private/"],
+    grantExcludedFolders: ["Private/"],
     staleExcludedFolders: [],
     writeFolders: [],
     writeFollowsRead: false,
@@ -117,6 +118,10 @@ function connection(overrides: Record<string, unknown> = {}) {
     ],
     ...overrides,
   };
+  if (!("grantExcludedFolders" in overrides)) {
+    base.grantExcludedFolders = base.excludedFolders;
+  }
+  return base;
 }
 
 function view(connections: unknown[], writeRequests: unknown[] = []) {
@@ -898,6 +903,55 @@ describe("the approval dialog", () => {
       [],
       true,
     );
+  });
+
+  it("seeds an edit from the grant's own exclusions, not the quiet AI and CLI union", async () => {
+    readMcpExternalAccess.mockResolvedValue(
+      view([
+        connection({
+          excludedFolders: ["Private/", "Work/"],
+          grantExcludedFolders: ["Private/"],
+          writeFolders: [],
+          writeFollowsRead: true,
+        }),
+      ]),
+    );
+    renderSection();
+    await screen.findByTestId("settings.mcp-connection");
+    fireEvent.click(screen.getByTestId("settings.mcp-edit"));
+    await screen.findByTestId("settings.mcp-step-scope");
+    await waitFor(() => expect(readMcpGrantPreview).toHaveBeenCalledWith(["Private/"]));
+    fireEvent.click(screen.getByTestId("settings.mcp-approve"));
+    await waitFor(() => expect(setMcpConnectionGrant).toHaveBeenCalledTimes(1));
+    expect(setMcpConnectionGrant).toHaveBeenCalledWith(
+      "claude-desktop",
+      ["Private/"],
+      [],
+      [],
+      true,
+    );
+  });
+
+  it("keeps a quiet exclusion out of an explicit-mode grant's readable seed", async () => {
+    readMcpExternalAccess.mockResolvedValue(
+      view([
+        connection({
+          excludedFolders: ["Private/", "Work/"],
+          grantExcludedFolders: ["Private/"],
+          writeFolders: ["Projects/"],
+          writeFollowsRead: false,
+        }),
+      ]),
+    );
+    renderSection();
+    await screen.findByTestId("settings.mcp-connection");
+    fireEvent.click(screen.getByTestId("settings.mcp-edit"));
+    await screen.findByTestId("settings.mcp-step-scope");
+    await waitFor(() => expect(readMcpGrantPreview).toHaveBeenCalledWith(["Private/"]));
+    fireEvent.click(screen.getByTestId("settings.mcp-approve"));
+    await waitFor(() => expect(setMcpConnectionGrant).toHaveBeenCalledTimes(1));
+    const [, excluded] = setMcpConnectionGrant.mock.calls[0];
+    expect(excluded).toEqual(["Private/"]);
   });
 
   it("keeps a legacy grant read-only through a re-approval", async () => {

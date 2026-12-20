@@ -1580,9 +1580,9 @@ fn the_version_probe_is_the_only_verb_not_offered_as_a_switch() {
 
 #[test]
 fn an_exhausted_budget_refuses_a_note_read_and_does_not_refuse_the_folder_list() {
-    // The budget counts notes, not calls, so the verbs that return no note text
-    // keep working: structure is still available to an agent that has read its
-    // fill, and that is what keeps the refusal from looking like a broken server.
+    // The budget counts notes and note identities, not calls: `vault_list` returns
+    // no note text or ids and keeps working, while `note_list` is refused like the
+    // other reads because its rows enumerate the vault.
     let mut map = BTreeMap::new();
     map.insert("claude-desktop".to_string(), grant_with_disabled(&[], &[]));
     let live = nid("live");
@@ -1617,6 +1617,18 @@ fn an_exhausted_budget_refuses_a_note_read_and_does_not_refuse_the_folder_list()
     assert!(
         matches!(listed, McpCallOutcome::Result(_)),
         "the structure verbs return no note text, so an empty budget must not stop them: {listed:?}"
+    );
+
+    let note_list_args = serde_json::json!({});
+    let mut note_list_inputs = inputs(&map, "claude-desktop", "note_list", &note_list_args);
+    note_list_inputs.budget = ledger;
+    let refused_list = block_on(call_tool(note_list_inputs, &source));
+    assert!(
+        matches!(
+            refused_list,
+            McpCallOutcome::Refused(McpToolError::BudgetExhausted { .. })
+        ),
+        "note_list produces note ids, so an empty budget must refuse it: {refused_list:?}"
     );
 }
 
@@ -2552,6 +2564,46 @@ fn a_call_is_narrowed_to_what_is_left_of_the_budget_and_says_so() {
 }
 
 #[test]
+fn note_list_charges_the_budget_and_clips_the_page_to_what_is_left() {
+    let a = nid("list-a");
+    let b = nid("list-b");
+    let c = nid("list-c");
+    let source = Source::new(&[
+        (a.as_str(), Some("Projects"), "a"),
+        (b.as_str(), Some("Projects"), "b"),
+        (c.as_str(), Some("Projects"), "c"),
+    ]);
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let ledger: &'static Mutex<crate::plugins::mcp::budget::BudgetLedger> = Box::leak(Box::new(
+        Mutex::new(crate::plugins::mcp::budget::BudgetLedger::default()),
+    ));
+    ledger.lock().unwrap().charge(
+        "claude-desktop",
+        0,
+        crate::plugins::mcp::budget::NOTES_PER_WINDOW - 2,
+    );
+    let arguments = json!({});
+    let mut call = inputs(&map, "claude-desktop", "note_list", &arguments);
+    call.budget = ledger;
+    let McpCallOutcome::Result(result) = block_on(call_tool(call, &source)) else {
+        panic!("a listing with two rows left must be served");
+    };
+    let answer = &result["structuredContent"];
+    let items = answer["items"].as_array().unwrap();
+    assert_eq!(
+        items.len(),
+        2,
+        "the page is clipped to the remaining budget"
+    );
+    assert_eq!(answer["totalCount"], json!(3));
+    assert_eq!(
+        answer["nextCursor"], items[1]["noteId"],
+        "the next page resumes after the last row actually served"
+    );
+    assert_eq!(ledger.lock().unwrap().remaining("claude-desktop", 0), 0);
+}
+
+#[test]
 fn note_list_excludes_hidden_and_out_of_scope_records_and_filters_one_folder() {
     let a = nid("a");
     let b = nid("b");
@@ -2779,6 +2831,39 @@ fn note_read_many_repeats_once_per_id_instead_of_amplifying_the_body() {
         serialized.matches(body).count(),
         2,
         "one body in structuredContent and one in content text, not 50 copies"
+    );
+}
+
+#[test]
+fn note_read_many_bounds_the_aggregate_response_and_says_it_was_cut() {
+    let ids: Vec<String> = (0..4).map(|index| nid(&format!("large-{index}"))).collect();
+    let body = "x".repeat(400 * 1024);
+    let pairs: Vec<(&str, Option<&str>, &str)> = ids
+        .iter()
+        .map(|id| (id.as_str(), Some("Projects"), body.as_str()))
+        .collect();
+    let source = Source::new(&pairs);
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let arguments = json!({ "note_ids": ids });
+    let McpCallOutcome::Result(result) = block_on(call_tool(
+        inputs(&map, "claude-desktop", "note_read_many", &arguments),
+        &source,
+    )) else {
+        panic!("an over-cap batch must still answer a bounded result");
+    };
+    let answer = &result["structuredContent"];
+    let items = answer["items"].as_array().unwrap();
+    assert!(
+        !items.is_empty() && items.len() < ids.len(),
+        "the byte cap must retain some rows and drop the rest: {}",
+        items.len()
+    );
+    assert_eq!(answer["truncated"], true);
+    let serialized = serde_json::to_string(&result).unwrap();
+    assert!(
+        serialized.len() < 8 * 1024 * 1024,
+        "the reply must stay well under the 16 MiB frame cap, got {} bytes",
+        serialized.len()
     );
 }
 

@@ -41,6 +41,12 @@ export interface McpConnectionView {
   /** The folders this connection may NOT read, canonical (`Private/`), sorted. */
   excludedFolders: string[];
   /**
+   * The stored grant's own exclusions, before the quiet AI/CLI union is added.
+   * Editing seeds from this list so a re-approval never stores the quiet union in
+   * the grant.
+   */
+  grantExcludedFolders: string[];
+  /**
    * Exclusions that name a folder which no longer exists. They take nothing out,
    * and the row reports them so the count it shows is a count of what the
    * exclusions actually do.
@@ -187,6 +193,7 @@ export async function readMcpExternalAccess(): Promise<McpExternalAccessView> {
       legacy: row.legacy ?? false,
       legacyFolders: row.legacyFolders ?? [],
       excludedFolders: row.excludedFolders ?? [],
+      grantExcludedFolders: row.grantExcludedFolders ?? row.excludedFolders ?? [],
       staleExcludedFolders: row.staleExcludedFolders ?? [],
       writeFolders: row.writeFolders ?? [],
       writeFollowsRead: row.writeFollowsRead ?? false,
