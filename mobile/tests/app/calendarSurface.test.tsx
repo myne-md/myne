@@ -341,6 +341,59 @@ describe("CalendarSurface", () => {
     fireEvent.touchEnd(grid, { touches: [] });
   });
 
+  it("never shrinks the hour rows into a gap under the last row", async () => {
+    render(<CalendarSurface />);
+    await screen.findByTestId("calendar.surface");
+    await pickView("day");
+    const grid = await screen.findByTestId("calendar.timegrid");
+    const hourOf = (el: HTMLElement) => Number.parseFloat(el.style.getPropertyValue("--m-calendar-hour"));
+    Object.defineProperty(grid, "clientHeight", { configurable: true, value: 720 });
+
+    // A tall axis needs 30px rows for 24 of them to reach the bottom (ceil(720/24)).
+    fireEvent.touchStart(grid, { touches: [touch(100, 300), touch(600, 300)] });
+    fireEvent.touchMove(grid, { touches: [touch(300, 300), touch(350, 300)] });
+    expect(hourOf(grid)).toBe(30);
+    fireEvent.touchEnd(grid, { touches: [] });
+
+    const { minimumHourHeightPx } = await import("../../src/app/flows/CalendarSurface");
+    expect(minimumHourHeightPx(720)).toBe(30);
+    expect(minimumHourHeightPx(600)).toBe(25);
+    expect(minimumHourHeightPx(480)).toBe(24);
+    expect(minimumHourHeightPx(0)).toBe(24);
+  });
+
+  it("raises the hour floor when the axis grows with no new pinch", async () => {
+    render(<CalendarSurface />);
+    await screen.findByTestId("calendar.surface");
+    await pickView("day");
+    const grid = await screen.findByTestId("calendar.timegrid");
+    const hourOf = (el: HTMLElement) => Number.parseFloat(el.style.getPropertyValue("--m-calendar-hour"));
+
+    // Pinch down to the unlaid-out floor (jsdom reports no height, so 24).
+    fireEvent.touchStart(grid, { touches: [touch(100, 300), touch(600, 300)] });
+    fireEvent.touchMove(grid, { touches: [touch(300, 300), touch(310, 300)] });
+    expect(hourOf(grid)).toBe(24);
+    fireEvent.touchEnd(grid, { touches: [] });
+
+    Object.defineProperty(grid, "clientHeight", { configurable: true, value: 720 });
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(hourOf(grid)).toBe(30));
+  });
+
+  it("gives the calendar header the same gutter on both sides on every view", async () => {
+    render(<CalendarSurface />);
+    await screen.findByTestId("calendar.surface");
+    for (const view of ["month", "week", "day"] as const) {
+      if (view !== "month") await pickView(view);
+      const heading = screen.getByTestId("calendar.heading");
+      const header = heading.closest("div") as HTMLElement;
+      const start = header.style.paddingInlineStart || header.style.paddingInline;
+      const end = header.style.paddingInlineEnd || header.style.paddingInline;
+      expect(start).toBe(end);
+      expect(start).toContain("var(--space-4)");
+    }
+  });
+
   it("keeps the minute under the fingers, measured from where the hours begin", async () => {
     // The day strip is pinned inside the scrolling box and does not scale with the
     // hours, so the ratio is taken about the strip's bottom edge. Measuring from the
@@ -365,8 +418,9 @@ describe("CalendarSurface", () => {
     expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");
 
     // The month grid has no hour axis, so the gesture is not this surface's: no
-    // density change, and the platform is left alone (the surface carries
-    // `touch-action: pan-y`, which is what stops the page itself zooming).
+    // density change. `touch-action: pan-y` stays for the surface's own
+    // two-finger arbitration; page zoom is blocked natively (`ios_chrome.rs`)
+    // and by the viewport meta, not by this property.
     fireEvent.touchStart(surface, { touches: [touch(100, 300), touch(200, 300)] });
     fireEvent.touchMove(surface, { touches: [touch(60, 300), touch(260, 300)] });
     expect(screen.getByTestId("calendar.heading").textContent).toContain("Nov");

@@ -67,7 +67,7 @@ export function recordVisit(h: PaneHistory, item: WorkspaceItem): PaneHistory {
  * histories of panes that no longer exist. Returns `prev` unchanged (same
  * reference) when nothing moved, so the caller can skip a re-render.
  *
- *  - A pane whose `activeTab` is `null` (empty / new-tab chooser) is left
+ *  - A pane whose `activeTab` is `null` (empty pane showing Home) is left
  *    untouched — its cursor still points at the last note it showed.
  *  - When `intent` names a pane and its new `activeTab` matches
  *    `entries[targetIndex]`, that is consumed as a cursor MOVE (back/forward).
