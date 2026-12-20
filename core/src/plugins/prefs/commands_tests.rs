@@ -4932,6 +4932,88 @@ fn a_write_folder_outside_the_read_scope_is_refused_at_approval() {
     });
 }
 
+#[test]
+fn mcp_write_follows_read_is_stored_and_prunes_only_requests_it_now_covers() {
+    rt().block_on(async {
+        let (tmp, state) = make_temp_vault_with_unlocked_state(0x3f).await;
+        let hooks = noop_hooks();
+        let io = crate::vault_io::StdVaultIo;
+        let host = crate::host::test_host::TestHost::new(tmp.path());
+
+        let contradictory = set_mcp_connection_grant_with_dir_and_follows(
+            tmp.path(),
+            &state,
+            &hooks,
+            String::from("claude-desktop"),
+            Vec::new(),
+            vec![String::from("Projects")],
+            true,
+            Vec::new(),
+            &io,
+            &host,
+        )
+        .await;
+        assert!(matches!(contradictory, Err(PrefsWriteError::InvalidValue)));
+
+        for (folder, kind) in [
+            ("Projects", protocol::McpRequestKind::Write),
+            ("Private", protocol::McpRequestKind::Write),
+            ("Private", protocol::McpRequestKind::Read),
+        ] {
+            enqueue_mcp_write_request_with_dir(
+                tmp.path(),
+                &state,
+                &hooks,
+                String::from("claude-desktop"),
+                String::from(folder),
+                String::from(if kind == protocol::McpRequestKind::Read {
+                    "note_read"
+                } else {
+                    "note_create"
+                }),
+                String::new(),
+                kind,
+                &io,
+                &host,
+            )
+            .await
+            .expect("queue request");
+        }
+
+        assert!(set_mcp_connection_grant_with_dir_and_follows(
+            tmp.path(),
+            &state,
+            &hooks,
+            String::from("claude-desktop"),
+            vec![String::from("Private")],
+            Vec::new(),
+            true,
+            Vec::new(),
+            &io,
+            &host,
+        )
+        .await
+        .expect("approve follows-read"));
+        let stored = prefs_read_with_dir(tmp.path(), &state, &io)
+            .await
+            .expect("read stored grant");
+        let grant = stored.mcp_connections.get("claude-desktop").unwrap();
+        assert!(grant.write_follows_read);
+        assert!(grant.write_folders.is_empty());
+        assert_eq!(stored.mcp_write_requests.len(), 2);
+        assert!(!stored.mcp_write_requests.iter().any(|request| {
+            request.kind == protocol::McpRequestKind::Write && request.folder == "projects/"
+        }));
+        assert!(stored.mcp_write_requests.iter().any(|request| {
+            request.kind == protocol::McpRequestKind::Write && request.folder == "private/"
+        }));
+        assert!(stored
+            .mcp_write_requests
+            .iter()
+            .any(|request| request.kind == protocol::McpRequestKind::Read));
+    });
+}
+
 // ---- the out-of-scope write queue (task 13) ----------------------------
 
 /// End to end: a write into a readable-but-not-writable folder is QUEUED (not

@@ -25,6 +25,7 @@ fn grant(folders: &[&str], approved_at: u64, last_used_at: Option<u64>) -> McpCo
         approved_at,
         last_used_at,
         write_folders: vec![],
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -46,6 +47,7 @@ fn exclusion_grant(
         approved_at,
         last_used_at,
         write_folders: vec![],
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -67,6 +69,7 @@ fn writable_grant(excluded: &[&str], write: &[&str], approved_at: u64) -> McpCon
             .iter()
             .map(|f| alloc::string::String::from(*f))
             .collect(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -106,6 +109,59 @@ fn the_write_grant_is_an_allow_list_and_rides_after_model() {
         canonical_encode_mcp_connection_grant(&decoded),
         text.as_bytes().to_vec()
     );
+}
+
+#[test]
+fn write_follows_read_is_emitted_only_when_true_after_the_write_list_slot() {
+    let mut grant = exclusion_grant(&["Private/"], 1765432100, None);
+    grant.write_follows_read = true;
+    let text = alloc::string::String::from_utf8(canonical_encode_mcp_connection_grant(&grant))
+        .expect("canonical bytes are UTF-8");
+    assert_eq!(
+        text,
+        "{\"approved_at\":1765432100,\"excluded_folders\":[\"Private/\"],\"model\":\"exclude\",\"write_follows_read\":true}"
+    );
+    let (decoded, consumed) =
+        parse_mcp_connection_grant(text.as_bytes()).expect("the grant round-trips");
+    assert_eq!(consumed, text.len());
+    assert!(decoded.write_follows_read);
+    assert!(decoded.write_folders.is_empty());
+    assert_eq!(
+        canonical_encode_mcp_connection_grant(&decoded),
+        text.as_bytes().to_vec()
+    );
+
+    grant.write_follows_read = false;
+    let legacy_shape =
+        alloc::string::String::from_utf8(canonical_encode_mcp_connection_grant(&grant)).unwrap();
+    assert!(
+        !legacy_shape.contains("write_follows_read"),
+        "false must re-encode to the older byte shape: {legacy_shape}"
+    );
+    let (decoded, _) = parse_mcp_connection_grant(legacy_shape.as_bytes()).expect("decodes");
+    assert!(!decoded.write_follows_read, "absent means false");
+}
+
+#[test]
+fn write_follows_read_refuses_a_second_write_model_or_the_legacy_read_model() {
+    for bad in [
+        b"{\"approved_at\":1,\"model\":\"exclude\",\"write_folders\":[\"Work/\"],\"write_follows_read\":true}".as_slice(),
+        b"{\"approved_at\":1,\"folders\":[],\"write_follows_read\":true}".as_slice(),
+        b"{\"approved_at\":1,\"folders\":[],\"write_follows_read\":false}".as_slice(),
+        b"{\"approved_at\":1,\"model\":\"exclude\",\"write_follows_read\":\"true\"}".as_slice(),
+        b"{\"approved_at\":1,\"model\":\"exclude\",\"write_follows_read\":false,\"write_follows_read\":true}".as_slice(),
+    ] {
+        assert!(
+            parse_mcp_connection_grant(bad).is_none(),
+            "accepted contradictory or malformed write scope: {bad:?}"
+        );
+    }
+
+    // An explicitly empty list is still the absent list semantically, so it can
+    // canonicalize to follows-read without carrying two competing models.
+    let empty = b"{\"approved_at\":1,\"model\":\"exclude\",\"write_folders\":[],\"write_follows_read\":true}";
+    let (grant, _) = parse_mcp_connection_grant(empty).expect("empty list is no second model");
+    assert!(grant.write_follows_read);
 }
 
 #[test]
@@ -238,7 +294,7 @@ fn emit_mcp_connection_vectors_for_paste() {
     dump.push_str("  \"schema\": \"mcp-connection\",\n");
     dump.push_str("  \"protocol_version\": \"v0.1\",\n");
     dump.push_str("  \"spec_section\": \"protocol.md §9.5.2 (mcp_connections canonical JSON inside vault.prefs)\",\n");
-    dump.push_str("  \"description\": \"Pins protocol::prefs::parse_mcp_connection_grant: the canonical-JSON decoder for one mcp_connections grant record inside vault.prefs (external MCP connection scopes, myne-md/myne#923). parse_ok cases pin the decoded grant as its canonical re-encoding (lexicographic member order approved_at < excluded_folders < folders < last_used_at < model < write_folders, NFC + sorted + deduped folder sets, model emitted only for exclude, write_folders omitted when empty) plus the exact consumed byte count; parse_reject cases pin the inputs a reader MUST refuse rather than reinterpret, which is where a second implementation drifts: a grant carrying both read arrays, a write list beside the retired model, an unknown model token, an unknown member, and a repeated member. The two scopes are deliberately asymmetric: the read scope is a DENY list (an exclusion is reversible by revoking it) and the write scope an ALLOW list (a write into a folder nobody anticipated is the surprise worth preventing), so an empty excluded_folders means the whole vault and an empty write_folders means write nowhere.\",\n");
+    dump.push_str("  \"description\": \"Pins protocol::prefs::parse_mcp_connection_grant: the canonical-JSON decoder for one mcp_connections grant record inside vault.prefs (external MCP connection scopes, myne-md/myne#923). parse_ok cases pin the decoded grant as its canonical re-encoding (lexicographic member order approved_at < excluded_folders < folders < last_used_at < model < write_folders < write_follows_read, NFC + sorted + deduped folder sets, model emitted only for exclude, write_folders omitted when empty, write_follows_read emitted only when true) plus the exact consumed byte count; parse_reject cases pin the inputs a reader MUST refuse rather than reinterpret, which is where a second implementation drifts: a grant carrying both read arrays, a write list or write_follows_read beside the retired model, the two write models together, an unknown model token, an unknown member, and a repeated member. The two scopes are deliberately asymmetric: the read scope is a DENY list (an exclusion is reversible by revoking it) and the write scope an ALLOW list (a write into a folder nobody anticipated is the surprise worth preventing), so an empty excluded_folders means the whole vault and an empty write_folders means write nowhere.\",\n");
     dump.push_str("  \"cases\": [\n");
 
     let emit_ok =
@@ -348,6 +404,16 @@ fn emit_mcp_connection_vectors_for_paste() {
             true,
         );
 
+    let mut follows_read = exclusion_grant(&[], 1, None);
+    follows_read.write_follows_read = true;
+    emit_ok(
+            &mut dump,
+            "write-follows-read",
+            "write_follows_read true replaces the explicit write allow list with every folder the exclusion-model read scope covers, including root and future folders. It is emitted only when true, after the write_folders key slot.",
+            &encode_one_grant(&follows_read),
+            true,
+        );
+
     emit_ok(
             &mut dump,
             "served-once-a-read-write-grant-records-it",
@@ -436,6 +502,22 @@ fn emit_mcp_connection_vectors_for_paste() {
             "reject-repeated-member",
             "A repeated member is refused, so a hand-edited blob cannot carry two answers to one question.",
             b"{\"approved_at\":1,\"approved_at\":2,\"model\":\"exclude\"}",
+            true,
+        );
+
+    emit_reject(
+            &mut dump,
+            "reject-write-follows-read-beside-write-list",
+            "The follows-read write model and a non-empty explicit write allow list are alternatives, not permissions to merge, so the pair is refused.",
+            b"{\"approved_at\":1,\"model\":\"exclude\",\"write_folders\":[\"Work/\"],\"write_follows_read\":true}",
+            true,
+        );
+
+    emit_reject(
+            &mut dump,
+            "reject-write-follows-read-on-the-retired-model",
+            "write_follows_read belongs to the exclusion read model and is refused beside the retired folders model, whether its value is true or false.",
+            b"{\"approved_at\":1,\"folders\":[],\"write_follows_read\":false}",
             true,
         );
 
@@ -757,6 +839,7 @@ fn verb_grant(excluded: &[&str], disabled: &[&str]) -> McpConnectionGrant {
         approved_at: 1765432100,
         last_used_at: None,
         write_folders: vec![],
+        write_follows_read: false,
         disabled_verbs: disabled
             .iter()
             .map(|v| alloc::string::String::from(*v))

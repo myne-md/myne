@@ -11,9 +11,11 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde_json::{json, Value};
 
-const EXPECTED_TOOLS: [&str; 13] = [
+const EXPECTED_TOOLS: [&str; 15] = [
     "note_search",
     "note_read",
+    "note_read_many",
+    "note_list",
     "vault_list",
     "vault_state",
     "note_create",
