@@ -23,8 +23,8 @@
 // One line each, at the decision each belongs to, and none behind a disclosure:
 // what a connected tool does with what it reads is outside Myne (the switch); a
 // name is a label, not a password (the name field); what is shared grows with the
-// vault (the scope paragraph); writing is a named list and every write keeps a
-// restore point (the same paragraph).
+// vault (the scope paragraph); writes follow that read scope or stay limited to
+// named folders, and every write keeps a restore point (the same paragraph).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
@@ -404,10 +404,11 @@ export function McpSection({
     return () => onDialogOpenChange?.(false);
   }, [flow !== null, onDialogOpenChange]);
 
-  // What the one list means to the grant underneath: the selected folders are the
-  // write scope, and every folder it does not name is excluded from reads, so one
-  // list answers both questions. A folder created later is in neither, which keeps
-  // the old rule that a new folder is readable without a second approval.
+  // What the one list means to the grant underneath: in explicit mode the selected
+  // folders are the exact write scope, and every folder it does not name is excluded
+  // from reads. In whole-vault mode it is the exclusion set and writes follow the
+  // resulting read scope. A folder created later is readable without a second
+  // approval, and follows-read makes it writable under the same grant.
   //
   // Two memos, not one: a single memo that also listed `preview` re-armed the
   // preview read on every render, which flipped the scope sentence between its
@@ -421,17 +422,13 @@ export function McpSection({
     return (view?.folders ?? []).filter((folder) => !chosen.has(folder) && folder !== "");
   }, [flow, view]);
 
-  // Write scope comes from the host's readable set (preview.folders), which already
-  // excludes the quiet union (AI/CLI excluded folders); deriving from view.folders
-  // would submit folders the host rejects.
+  // Explicit folder mode keeps the legacy exact allow list. Whole-vault mode uses
+  // the follows-read grant instead: its empty exact list covers every readable
+  // folder, including root and folders created after this approval.
   const writeFolders = useMemo(() => {
-    if (flow === null) return [];
-    if (!flow.wholeVault) return flow.access;
-    const readable = preview?.folders;
-    if (readable === undefined) return [];
-    const chosen = new Set(flow.access);
-    return readable.filter((folder) => folder !== "" && !chosen.has(folder));
-  }, [flow, preview]);
+    if (flow === null || flow.wholeVault) return [];
+    return flow.access;
+  }, [flow]);
 
   // The read keys on the CONTENT of the exclusion set, because the array identity
   // changes on every recomputation while the contents do not.
@@ -506,10 +503,15 @@ export function McpSection({
     const switchedOff = (row.tools ?? [])
       .filter((tool) => tool.availableInBuild && !tool.enabled)
       .map((tool) => tool.verb);
-    // Write verbs stay on only where the grant already writes everywhere it reads, so
-    // the one list cannot hand over a folder the stored write scope did not name.
+    const wholeVault = !row.legacy && row.excludedFolders.length === 0;
+    // A whole-vault edit upgrades old exact lists to follows-read. Do not switch
+    // write verbs off merely because that legacy list omitted root or a folder
+    // created since approval. An actually read-only grant still starts all writes
+    // off; explicit folder mode retains its old exact-list preflight.
     const writesEverywhere = readable.every((folder) => row.writeFolders.includes(folder));
-    const mayWrite = !row.legacy && readable.length > 0 && writesEverywhere;
+    const mayWrite = wholeVault
+      ? row.writeFollowsRead || row.writeFolders.length > 0
+      : !row.legacy && readable.length > 0 && writesEverywhere;
     const writeOff = mayWrite
       ? []
       : (row.tools ?? []).filter((tool) => tool.isWrite).map((tool) => tool.verb);
@@ -525,8 +527,8 @@ export function McpSection({
       // non-legacy grant with an empty exclusion set IS the whole vault. A legacy
       // grant has an empty exclusion set too and is nothing of the sort: its
       // allow list is the whole truth about it, so it opens as a folder list.
-      wholeVault: !row.legacy && row.excludedFolders.length === 0,
-      access: !row.legacy && row.excludedFolders.length === 0 ? [] : readable,
+      wholeVault,
+      access: wholeVault ? [] : readable,
       disabled,
     });
   };
@@ -554,6 +556,7 @@ export function McpSection({
         excludedFolders,
         writeFolders,
         flow.disabled,
+        flow.wholeVault,
       );
       if (!accepted) {
         onShowToast?.(t("settings.ai.externalAccess.grantFailed"));
@@ -567,6 +570,37 @@ export function McpSection({
     } finally {
       setBusy(false);
     }
+  };
+
+  const acceptAll = async () => {
+    // Decide the snapshot in its visible order. A stale row or a failed write must
+    // not strand the rest of a burst; one reload afterwards reconciles every row
+    // that was accepted, stale, or refused along the way.
+    const requests = [...pending];
+    if (requests.length === 0) return;
+    setBusy(true);
+    let accepted = 0;
+    let failed = false;
+    for (const request of requests) {
+      try {
+        const widened =
+          request.kind === "read"
+            ? await acceptMcpReadRequest(request.connection, request.folder)
+            : await acceptMcpWriteRequest(request.connection, request.folder);
+        if (widened) accepted += 1;
+      } catch {
+        failed = true;
+      }
+    }
+    if (failed) {
+      onShowToast?.(t("settings.ai.externalAccess.requestsAcceptAllFailed"));
+    } else if (accepted > 0) {
+      onShowToast?.(t("settings.ai.externalAccess.requestsAccepted", { count: accepted }));
+    } else {
+      onShowToast?.(t("settings.ai.externalAccess.requestStale"));
+    }
+    setBusy(false);
+    reload();
   };
 
   const decide = async (request: McpWriteRequestView, accept: boolean) => {
@@ -730,38 +764,48 @@ export function McpSection({
               padding: "0 var(--space-1) var(--space-1)",
             }}
           >
-            {/* **One at a time, newest first.** A queue of cards asks the user to
-                answer three things in one breath and shows the second one under a
-                scroll edge; a single request with a counter answers the one that is
-                actually blocking a tool. */}
-            {pendingHead !== null && (
+            <div style={ACTIONS_STYLE}>
+              <Button
+                variant="primary"
+                disabled={busy}
+                onClick={() => void acceptAll()}
+                data-testid="settings.mcp-requests-accept-all"
+              >
+                {t("settings.ai.externalAccess.requestAcceptAll")}
+              </Button>
+            </div>
+            {/* Every pending decision stays visible. The backend queue holds a
+                burst; replacing the tail with an "N more" line hid exactly the
+                requests this dialog exists to answer. */}
+            {pending.map((request) => (
               <div
+                key={`${request.kind}:${request.connection}:${request.folder}`}
                 style={REQUEST_STYLE}
                 data-testid="settings.mcp-request"
-                data-kind={pendingHead.kind}
+                data-kind={request.kind}
               >
                 <p style={REQUEST_LINE_STYLE}>
-                  {pendingHead.kind === "read"
+                  {request.kind === "read"
                     ? t("settings.ai.externalAccess.requestLineRead", {
-                        connection: pendingHead.connection,
-                        folder: folderLabel(pendingHead.folder, t, folderLabels),
+                        connection: request.connection,
+                        folder: folderLabel(request.folder, t, folderLabels),
                       })
-                    : pendingHead.summary.length > 0
+                    : request.summary.length > 0
                       ? t("settings.ai.externalAccess.requestLineWriteTyped", {
-                          connection: pendingHead.connection,
-                          folder: folderLabel(pendingHead.folder, t, folderLabels),
-                          summary: pendingHead.summary,
+                          connection: request.connection,
+                          folder: folderLabel(request.folder, t, folderLabels),
+                          summary: request.summary,
                         })
                       : t("settings.ai.externalAccess.requestLineWrite", {
-                          connection: pendingHead.connection,
-                          folder: folderLabel(pendingHead.folder, t, folderLabels),
+                          connection: request.connection,
+                          folder: folderLabel(request.folder, t, folderLabels),
                         })}
                 </p>
                 <div style={ACTIONS_STYLE}>
                   <Button
                     variant="primary"
                     disabled={busy}
-                    onClick={() => void decide(pendingHead, true)}
+                    onClick={() => void decide(request, true)}
                     data-testid="settings.mcp-request-accept"
                   >
                     {t("settings.ai.externalAccess.requestAccept")}
@@ -769,19 +813,14 @@ export function McpSection({
                   <Button
                     variant="secondary"
                     disabled={busy}
-                    onClick={() => void decide(pendingHead, false)}
+                    onClick={() => void decide(request, false)}
                     data-testid="settings.mcp-request-dismiss"
                   >
                     {t("settings.ai.externalAccess.requestDismiss")}
                   </Button>
                 </div>
               </div>
-            )}
-            {pending.length > 1 && (
-              <p style={HELPER_STYLE} data-testid="settings.mcp-requests-queue">
-                {t("settings.ai.externalAccess.requestsQueue", { count: pending.length - 1 })}
-              </p>
-            )}
+            ))}
           </div>
         </ModalShell>
       )}
@@ -1218,9 +1257,7 @@ export function McpSection({
             <Button
               variant="primary"
               disabled={
-                busy ||
-                flow.name.trim().length === 0 ||
-                (flow.wholeVault && preview === null)
+                busy || flow.name.trim().length === 0
               }
               onClick={() => void approve()}
               data-testid="settings.mcp-approve"
@@ -1463,31 +1500,15 @@ function writeScopeLabel(
   row: McpConnectionView,
   t: (key: string, options?: Record<string, unknown>) => string,
 ): string {
-  if (row.legacy || row.writeFolders.length === 0) {
+  if (row.legacy || (!row.writeFollowsRead && row.writeFolders.length === 0)) {
     return t("settings.ai.externalAccess.writeNone");
   }
-  // A sentence, not an inventory: naming every folder printed a paragraph longer
-  // than the panel, which is where the list is edited anyway.
-  //
-  // **"Whole vault" is the ABSENCE of an exclusion, not a count comparison.** The
-  // write set is resolved as "the readable folders a write may land in", so for a
-  // grant that excludes one folder the two counts are equal and the comparison
-  // said "no folder is left out" about a grant that left one out (review of
-  // hand-test sweep, 2026-12-02). The exclusion set is the only fact that answers
-  // it.
-  // **"Whole vault" needs the ROOT in the write set as well as no exclusion.** The
-  // root is one folder, not a prefix (core/src/plugins/mcp/write_scope.rs), so a
-  // grant that leaves nothing out still cannot write a note filed at the top
-  // level unless the root itself is named for writing — and the approval step
-  // derives writes from the readable folders minus the root, which means the
-  // ordinary whole-vault grant is exactly this case. The comparison against
-  // `folderCount` that stood here could not see it either way: the readable count
-  // includes the root and the write set never does, so the sentence was reachable
-  // only for a grant that in fact withheld folders (review of hand-test sweep,
-  // 2026-12-02).
-  if (row.excludedFolders.length === 0 && row.writeFolders.includes("")) {
+  if (row.writeFollowsRead) {
     return t("settings.ai.externalAccess.writeWholeVault");
   }
+  // An exact list describes only its selected folders, even when that list happens
+  // to include root and every folder that exists today: it does not cover future
+  // folders, so it must not borrow the follows-read sentence.
   return t("settings.ai.externalAccess.writeScopeCount", { count: row.writeFolders.length });
 }
 

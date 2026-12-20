@@ -1498,6 +1498,7 @@ mod tests {
         let second = ask(&path);
         assert_eq!(second["ok"], false);
         assert_eq!(second["error"]["kind"], "rate_limited");
+        assert_eq!(second["error"]["retryAfterSeconds"], 60);
 
         teardown(Some(handle));
     }

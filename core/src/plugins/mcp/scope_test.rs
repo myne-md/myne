@@ -28,6 +28,7 @@ fn exclusion_grant(excluded: &[&str]) -> McpConnectionGrant {
         approved_at: 1_700_000_000,
         last_used_at: None,
         write_folders: Vec::new(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -41,6 +42,7 @@ fn legacy_grant(folders: &[&str]) -> McpConnectionGrant {
         approved_at: 1_700_000_000,
         last_used_at: None,
         write_folders: Vec::new(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }

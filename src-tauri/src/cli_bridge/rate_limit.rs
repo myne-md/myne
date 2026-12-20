@@ -68,7 +68,11 @@ pub enum RateDecision {
     /// and serve nothing. The CLI turns that into its own distinct,
     /// non-hanging exit code (`cli/src/exit.rs::RATE_LIMITED`); it never
     /// waits, and it never retries on the caller's behalf.
-    Throttled,
+    Throttled {
+        /// Whole seconds left in the current fixed window, rounded up so a
+        /// caller never retries before the window has rolled.
+        retry_after_seconds: u64,
+    },
 }
 
 /// A fixed-window request limiter. Deterministic: every decision is a pure
@@ -120,7 +124,15 @@ impl RateLimiter {
             self.count += 1;
             RateDecision::Allowed
         } else {
-            RateDecision::Throttled
+            let elapsed = self
+                .window_start
+                .map(|start| now.duration_since(start))
+                .unwrap_or_default();
+            let remaining = self.window.saturating_sub(elapsed);
+            let retry_after_seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
+            RateDecision::Throttled {
+                retry_after_seconds,
+            }
         }
     }
 }
@@ -178,7 +190,9 @@ impl SharedRateLimiter {
         }
         match self.inner.lock() {
             Ok(mut limiter) => limiter.check(now),
-            Err(_) => RateDecision::Throttled,
+            Err(_) => RateDecision::Throttled {
+                retry_after_seconds: DEFAULT_WINDOW.as_secs(),
+            },
         }
     }
 }
@@ -188,6 +202,12 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    fn throttled(retry_after_seconds: u64) -> RateDecision {
+        RateDecision::Throttled {
+            retry_after_seconds,
+        }
+    }
+
     #[test]
     fn allows_up_to_the_cap_then_throttles() {
         let mut rl = RateLimiter::new(3, Duration::from_secs(60));
@@ -195,11 +215,8 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(rl.check(t0), RateDecision::Allowed);
         }
-        assert_eq!(rl.check(t0), RateDecision::Throttled);
-        assert_eq!(
-            rl.check(t0 + Duration::from_secs(59)),
-            RateDecision::Throttled
-        );
+        assert_eq!(rl.check(t0), throttled(60));
+        assert_eq!(rl.check(t0 + Duration::from_secs(59)), throttled(1));
     }
 
     #[test]
@@ -208,12 +225,12 @@ mod tests {
         let t0 = Instant::now();
         assert_eq!(rl.check(t0), RateDecision::Allowed);
         assert_eq!(rl.check(t0), RateDecision::Allowed);
-        assert_eq!(rl.check(t0), RateDecision::Throttled);
+        assert_eq!(rl.check(t0), throttled(60));
         // Exactly at the boundary a fresh window opens.
         let t1 = t0 + Duration::from_secs(60);
         assert_eq!(rl.check(t1), RateDecision::Allowed);
         assert_eq!(rl.check(t1), RateDecision::Allowed);
-        assert_eq!(rl.check(t1), RateDecision::Throttled);
+        assert_eq!(rl.check(t1), throttled(60));
     }
 
     #[test]
@@ -222,10 +239,7 @@ mod tests {
         let t0 = Instant::now();
         assert_eq!(rl.check(t0), RateDecision::Allowed);
         for _ in 0..100 {
-            assert_eq!(
-                rl.check(t0 + Duration::from_secs(1)),
-                RateDecision::Throttled
-            );
+            assert_eq!(rl.check(t0 + Duration::from_secs(1)), throttled(59));
         }
         // The window still rolls at t0 + 60 — the burst did not extend it.
         assert_eq!(
@@ -239,10 +253,7 @@ mod tests {
         let mut rl = RateLimiter::new(1, Duration::from_secs(60));
         let t0 = Instant::now();
         assert_eq!(rl.check(t0), RateDecision::Allowed);
-        assert_eq!(
-            rl.check(t0 + Duration::from_millis(59_999)),
-            RateDecision::Throttled
-        );
+        assert_eq!(rl.check(t0 + Duration::from_millis(59_999)), throttled(1));
     }
 
     #[test]
@@ -251,11 +262,8 @@ mod tests {
         // means zero — not "one, then zero" (see `check`'s doc comment).
         let mut rl = RateLimiter::new(0, Duration::from_secs(60));
         let t0 = Instant::now();
-        assert_eq!(rl.check(t0), RateDecision::Throttled);
-        assert_eq!(
-            rl.check(t0 + Duration::from_secs(120)),
-            RateDecision::Throttled
-        );
+        assert_eq!(rl.check(t0), throttled(60));
+        assert_eq!(rl.check(t0 + Duration::from_secs(120)), throttled(60));
     }
 
     #[test]
@@ -265,7 +273,7 @@ mod tests {
         for _ in 0..DEFAULT_MAX_PER_WINDOW {
             assert_eq!(rl.check(t0), RateDecision::Allowed);
         }
-        assert_eq!(rl.check(t0), RateDecision::Throttled);
+        assert_eq!(rl.check(t0), throttled(60));
     }
 
     #[test]
@@ -277,7 +285,7 @@ mod tests {
         for _ in 0..DEFAULT_MAX_PER_WINDOW {
             assert_eq!(shared.check(t0), RateDecision::Allowed);
         }
-        assert_eq!(shared.check(t0), RateDecision::Throttled);
+        assert_eq!(shared.check(t0), throttled(60));
     }
 
     #[test]
@@ -290,7 +298,7 @@ mod tests {
         let t0 = Instant::now();
         assert_eq!(conn_a.check(t0), RateDecision::Allowed);
         assert_eq!(conn_a.check(t0), RateDecision::Allowed);
-        assert_eq!(conn_b.check(t0), RateDecision::Throttled);
+        assert_eq!(conn_b.check(t0), throttled(60));
     }
 
     #[test]
@@ -302,7 +310,7 @@ mod tests {
         let shared = SharedRateLimiter::new(1, Duration::from_secs(60));
         let t0 = Instant::now();
         assert_eq!(shared.check(t0), RateDecision::Allowed);
-        assert_eq!(shared.check(t0), RateDecision::Throttled);
+        assert_eq!(shared.check(t0), throttled(60));
         shared.set_disabled(true);
         for _ in 0..1_000 {
             assert_eq!(shared.check(t0), RateDecision::Allowed);
@@ -325,7 +333,7 @@ mod tests {
         // One of the two slots was used before removal; the second is
         // still there, the third is not.
         assert_eq!(shared.check(t0), RateDecision::Allowed);
-        assert_eq!(shared.check(t0), RateDecision::Throttled);
+        assert_eq!(shared.check(t0), throttled(60));
     }
 
     #[test]
@@ -337,7 +345,7 @@ mod tests {
             panic!("poison the limiter mutex");
         })
         .join();
-        assert_eq!(shared.check(Instant::now()), RateDecision::Throttled);
+        assert_eq!(shared.check(Instant::now()), throttled(60));
         // ...and the removal switch still wins, since it is read before
         // the lock is ever taken.
         shared.set_disabled(true);

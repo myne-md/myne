@@ -391,6 +391,30 @@ pub struct NoteReadRequest {
     pub note_id: String,
 }
 
+/// `note_list`'s arguments: one folder, one page, and an optional id cursor.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoteListRequest {
+    /// Narrow to exactly one folder, with no subtree expansion.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// Maximum rows, clamped to `1..=500`.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// The last id from the previous page. Rows at or before it are skipped.
+    #[serde(default)]
+    pub cursor: Option<String>,
+}
+
+/// `note_read_many`'s arguments. The door rejects an empty or over-50 batch as
+/// malformed before reading the vault.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoteReadManyRequest {
+    /// Ids in the order the answer should follow. Any letter case is accepted.
+    pub note_ids: Vec<String>,
+}
+
 /// One search hit as the caller sees it: where to look, and a bounded taste.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -427,6 +451,46 @@ pub struct ReadNote {
     pub body: String,
 }
 
+/// One live note's metadata in `note_list` order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListedNote {
+    pub note_id: String,
+    pub title: Option<String>,
+    /// The raw folder spelling the index record carries.
+    pub folder: Option<String>,
+    /// Canonical lowercase folder key, or `None` at the vault root.
+    pub folder_key: Option<String>,
+}
+
+/// One page of `note_list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteListPage {
+    pub items: Vec<ListedNote>,
+    /// All live matches before the cursor and page limit were applied.
+    pub total_count: usize,
+    /// The last returned id when another page exists, otherwise `None`.
+    pub next_cursor: Option<String>,
+}
+
+/// One id a batch could not read, with the same stable reason a single read uses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadManyError {
+    pub note_id: String,
+    pub reason: String,
+}
+
+/// The successful and refused halves of `note_read_many`, each in request order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadMany {
+    pub items: Vec<ReadNote>,
+    pub errors: Vec<ReadManyError>,
+    pub truncated: bool,
+}
+
 /// What `vault_state` answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -453,15 +517,21 @@ pub struct VaultState {
     /// Whether this connection may write nowhere.
     ///
     /// The question a client used to be unable to answer without attempting a
-    /// write and being refused. True when the write list is empty, when every
-    /// folder it names has since been excluded, or when the grant needs
-    /// re-approval, because all three mean the same thing to a caller: do not try.
+    /// write and being refused. True when an exact write list is empty, when
+    /// every currently writable folder has since been excluded, or when the
+    /// grant needs re-approval, because all three mean the same thing to a
+    /// caller: do not try. Follows-read is not read-only even when the current
+    /// folder snapshot is empty: it also covers root and future folders.
     pub read_only: bool,
     /// How many folders it may write in right now.
-    ///
-    /// A COUNT and never the names: the write list is the user's own text, and a
-    /// caller that needs a folder name has the one it is about to write to.
     pub write_folder_count: usize,
+    /// Whether writes follow the read scope rather than an exact allow list.
+    pub write_follows_read: bool,
+    /// Canonical folder keys this connection may write in right now, sorted.
+    /// For follows-read this is every currently existing readable folder,
+    /// including `""` when the root exists. Folders created later are covered
+    /// by the grant even though they cannot appear in this snapshot yet.
+    pub write_folders: Vec<String>,
     /// The verbs the user switched off for this connection.
     ///
     /// Verb names rather than folder paths, and already public: the switch bank is
@@ -485,8 +555,8 @@ pub struct VaultState {
 ///
 /// The same three fields for every list verb, because a caller that learns "this was
 /// cut, and there were N" once should not learn it per verb. `totalCount` is exact
-/// for the two list verbs and a floor for `note_search`, which counts what its
-/// bounded over-fetch reached (myne-md/myne#83).
+/// for every verb. Search counts all qualifying ranked hits before applying its
+/// result limit (myne-md/myne#83).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Page<T> {
@@ -602,18 +672,17 @@ pub async fn note_search(
     let limit = clamped_limit(request.limit, DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT);
 
     let records = source.records().await?;
-    // Over-fetch so the clamp does not turn `limit` into a ceiling nobody
-    // reaches. The factor is a recall convenience with no security meaning: the
-    // clamp below is what bounds the result, not this number.
-    let over = limit.saturating_mul(4);
-    // Two passes over the ranked set, and the split is what makes `totalCount` both
-    // honest and cheap. The first pass answers "does this hit qualify" from the
+    // Ask for the whole ranked pass. Folder, scope and liveness are properties
+    // only this door can judge, so a global cap applied before `qualifying_hits`
+    // would both hide eligible rows and make totalCount depend on unrelated
+    // folders. Only the rows actually returned pay for a body read and excerpt.
+    let ranked_limit = usize::MAX;
+    // Two passes over the ranked set, and the split is what makes `totalCount`
+    // exact and cheap. The first pass answers "does this hit qualify" from the
     // record map and the scope, which costs a lookup; the second reads bodies and
-    // builds rows, which costs a decryption. So the count of matches is exact for
-    // everything up to the over-fetch, while only the rows actually returned pay for
-    // an excerpt.
+    // builds rows, which costs a decryption.
     let mut qualifying = qualifying_hits(
-        source.search_exact(query, over).await?,
+        source.search_exact(query, ranked_limit).await?,
         &records,
         source,
         scope,
@@ -626,7 +695,7 @@ pub async fn note_search(
     // from a live one.
     if qualifying.is_empty() {
         qualifying = qualifying_hits(
-            source.search_folded(query, over).await?,
+            source.search_folded(query, ranked_limit).await?,
             &records,
             source,
             scope,
@@ -717,6 +786,70 @@ async fn qualifying_hits(
     qualifying
 }
 
+/// List live note metadata by ascending note id, without reading a body.
+///
+/// The full matching count is computed before the cursor and page bound. A cursor
+/// is exclusive, so a client that walks `nextCursor` sees every row once and no
+/// row twice. Records are already id-ordered in the source's `BTreeMap`.
+pub async fn note_list(
+    scope: &ConnectionScope,
+    request: NoteListRequest,
+    source: &dyn McpNoteSource,
+) -> Result<NoteListPage, McpToolError> {
+    scope.require_granted()?;
+    let narrow = match request.folder.as_deref() {
+        None => None,
+        Some(folder) => {
+            let key = canonical_folder(folder);
+            if !scope.covers_key(&key) {
+                return Err(McpToolError::OutOfScopeFolder {
+                    folder: folder.to_string(),
+                });
+            }
+            Some(key)
+        }
+    };
+    let limit = clamped_limit(request.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
+    let records = source.records().await?;
+    let matching: Vec<(&String, &NoteRecord)> = records
+        .iter()
+        .filter(|(_, record)| record.live)
+        .filter(|(_, record)| scope.covers_key(&folder_key_of(record)))
+        .filter(|(_, record)| {
+            narrow
+                .as_ref()
+                .is_none_or(|key| folder_key_of(record) == *key)
+        })
+        .collect();
+    let total_count = matching.len();
+    let remaining: Vec<(&String, &NoteRecord)> = match request.cursor.as_deref() {
+        Some(cursor) => matching
+            .into_iter()
+            .skip_while(|(note_id, _)| note_id.as_str() <= cursor)
+            .collect(),
+        None => matching,
+    };
+    let page_len = remaining.len().min(limit);
+    let items: Vec<ListedNote> = remaining
+        .iter()
+        .take(page_len)
+        .map(|(note_id, record)| ListedNote {
+            note_id: (*note_id).clone(),
+            title: record.title.clone(),
+            folder: record.folder.clone(),
+            folder_key: Some(folder_key_of(record)).filter(|key| !key.is_empty()),
+        })
+        .collect();
+    let next_cursor = (remaining.len() > page_len)
+        .then(|| items.last().map(|row| row.note_id.clone()))
+        .flatten();
+    Ok(NoteListPage {
+        items,
+        total_count,
+        next_cursor,
+    })
+}
+
 /// Tool 2: read one note in full, if it is in scope.
 ///
 /// The folder is checked TWICE, and the second check is the one that matters:
@@ -771,6 +904,81 @@ pub async fn note_read(
         note_id: note_id.to_string(),
         body,
     })
+}
+
+/// Read a bounded batch without letting one bad id discard its neighbours.
+///
+/// Each canonical id is evaluated once. Duplicate occurrences retain their place
+/// in the answer but share that outcome, which also gives the budget its distinct-
+/// note unit. Invalid ids stay per-item errors instead of becoming a whole-call
+/// refusal, unlike the single-read dispatch's early canonicalization.
+pub async fn note_read_many(
+    scope: &ConnectionScope,
+    request: NoteReadManyRequest,
+    source: &dyn McpNoteSource,
+) -> Result<ReadMany, McpToolError> {
+    scope.require_granted()?;
+    let mut outcomes: BTreeMap<String, Result<ReadNote, String>> = BTreeMap::new();
+    let mut items = Vec::new();
+    let mut errors = Vec::new();
+    for raw in request.note_ids {
+        let lowered = raw.trim().to_ascii_lowercase();
+        let canonical = match canonical_note_id(&raw) {
+            Ok(id) => id,
+            Err(error) => {
+                errors.push(ReadManyError {
+                    note_id: lowered,
+                    reason: error.reason().to_string(),
+                });
+                continue;
+            }
+        };
+        if !outcomes.contains_key(&canonical) {
+            let outcome = note_read(
+                scope,
+                NoteReadRequest {
+                    note_id: canonical.clone(),
+                },
+                source,
+            )
+            .await
+            .map_err(|error| error.reason().to_string());
+            outcomes.insert(canonical.clone(), outcome);
+        }
+        match outcomes.get(&canonical).expect("outcome inserted above") {
+            Ok(note) => items.push(note.clone()),
+            Err(reason) => errors.push(ReadManyError {
+                note_id: canonical,
+                reason: reason.clone(),
+            }),
+        }
+    }
+    Ok(ReadMany {
+        items,
+        errors,
+        truncated: false,
+    })
+}
+
+/// Narrow a batch to the DISTINCT notes left in the read budget. Repeating one
+/// returned id costs no additional slot, so its later occurrences remain.
+fn narrow_read_many(mut answer: ReadMany, allowed: Option<u32>) -> ReadMany {
+    let Some(allowed) = allowed else {
+        return answer;
+    };
+    let allowed = allowed as usize;
+    let mut seen = BTreeSet::new();
+    let mut items = Vec::with_capacity(answer.items.len().min(allowed));
+    for note in answer.items {
+        if seen.contains(note.note_id.as_str()) || seen.len() < allowed {
+            seen.insert(note.note_id.clone());
+            items.push(note);
+        } else {
+            answer.truncated = true;
+        }
+    }
+    answer.items = items;
+    answer
 }
 
 /// Tool 3: the scope by folder, with counts.
@@ -934,16 +1142,29 @@ pub async fn vault_state(
     scope.require_granted()?;
     let records = source.records().await?;
     let live_exclusions = scope.live_exclusion_count(existing);
-    // A folder is writable only when the write grant names it AND the read scope
-    // still covers it (quiet folders included), so the count answers what the
-    // write verbs enforce rather than counting stored names.
-    let writable = write.map(|write| {
-        write
-            .writable()
-            .iter()
-            .filter(|key| write.covers_key(key) && scope.covers_key(key))
-            .count()
-    });
+    // The same effective set backs both the count and the keys: an explicit
+    // grant names exact folders, while follows-read takes the folder snapshot.
+    // Both are narrowed by the read scope, including quiet folders.
+    let write_folders: Vec<String> = write
+        .map(|write| {
+            if write.follows_read() {
+                existing
+                    .iter()
+                    .filter(|key| write.covers_key(key) && scope.covers_key(key))
+                    .cloned()
+                    .collect()
+            } else {
+                write
+                    .writable()
+                    .iter()
+                    .filter(|key| write.covers_key(key) && scope.covers_key(key))
+                    .cloned()
+                    .collect()
+            }
+        })
+        .unwrap_or_default();
+    let write_folder_count = write_folders.len();
+    let write_follows_read = write.is_some_and(|write| write.follows_read());
     Ok(VaultState {
         unlocked: true,
         external_access: true,
@@ -951,8 +1172,10 @@ pub async fn vault_state(
         note_count: scope.note_count(&records),
         excluded_folder_count: live_exclusions,
         stale_exclusion_count: scope.excluded().len().saturating_sub(live_exclusions),
-        read_only: writable.unwrap_or(0) == 0,
-        write_folder_count: writable.unwrap_or(0),
+        read_only: !write_follows_read && write_folder_count == 0,
+        write_folder_count,
+        write_follows_read,
+        write_folders,
         disabled_verbs: scope
             .disabled_verbs()
             .iter()
@@ -976,6 +1199,8 @@ pub async fn vault_state(
 pub enum ToolName {
     NoteSearch,
     NoteRead,
+    NoteReadMany,
+    NoteList,
     VaultList,
     VaultState,
     NoteCreate,
@@ -1005,6 +1230,8 @@ impl ToolName {
         match name {
             "note_search" => Some(Self::NoteSearch),
             "note_read" => Some(Self::NoteRead),
+            "note_read_many" => Some(Self::NoteReadMany),
+            "note_list" => Some(Self::NoteList),
             "vault_list" => Some(Self::VaultList),
             "vault_state" => Some(Self::VaultState),
             "note_create" => Some(Self::NoteCreate),
@@ -1039,15 +1266,18 @@ impl ToolName {
     /// Whether this verb's answer carries note text, which is what the read
     /// budget counts.
     ///
-    /// Search and read, and nothing else: `vault_list` returns folder keys with
-    /// counts and `vault_state` returns sizes and a version, so neither hands over
-    /// a word of a note. Charging them would spend the budget on structure, and
-    /// not charging the two that do return text would make the budget a count of
-    /// calls wearing a count of notes as a name.
+    /// Search and body reads, not metadata listings: `note_list` and `vault_list`
+    /// return ids and structure, and `vault_state` returns sizes and a version, so
+    /// they do not spend the body-read budget. Charging them would make the budget
+    /// a count of calls wearing a count of notes as a name.
     pub fn produces_notes(self) -> bool {
         matches!(
             self,
-            Self::NoteSearch | Self::NoteRead | Self::AttachmentRead | Self::CalendarRead
+            Self::NoteSearch
+                | Self::NoteRead
+                | Self::NoteReadMany
+                | Self::AttachmentRead
+                | Self::CalendarRead
         )
     }
 
@@ -1056,6 +1286,8 @@ impl ToolName {
         match self {
             Self::NoteSearch => "note_search",
             Self::NoteRead => "note_read",
+            Self::NoteReadMany => "note_read_many",
+            Self::NoteList => "note_list",
             Self::VaultList => "vault_list",
             Self::VaultState => "vault_state",
             Self::NoteCreate => "note_create",
@@ -1178,6 +1410,8 @@ pub struct CallInputs<'a> {
 enum Parsed {
     Search(NoteSearchRequest),
     Read(NoteReadRequest),
+    ReadMany(NoteReadManyRequest),
+    NoteList(NoteListRequest),
     List,
     State,
     Create(super::intent::NoteCreateRequest),
@@ -1206,6 +1440,13 @@ fn parse_arguments(tool: ToolName, arguments: &Value) -> Option<Parsed> {
         ToolName::NoteRead => serde_json::from_value(arguments.clone())
             .ok()
             .map(Parsed::Read),
+        ToolName::NoteReadMany => serde_json::from_value::<NoteReadManyRequest>(arguments.clone())
+            .ok()
+            .filter(|request| (1..=50).contains(&request.note_ids.len()))
+            .map(Parsed::ReadMany),
+        ToolName::NoteList => serde_json::from_value(arguments.clone())
+            .ok()
+            .map(Parsed::NoteList),
         ToolName::VaultList => serde_json::from_value::<NoArguments>(arguments.clone())
             .ok()
             .map(|_| Parsed::List),
@@ -1275,6 +1516,15 @@ fn canonicalise_note_ids(parsed: Parsed) -> Result<Parsed, McpToolError> {
             request.note_id = canonical_note_id(&request.note_id)?;
             Parsed::Read(request)
         }
+        Parsed::NoteList(mut request) => {
+            if let Some(cursor) = request.cursor {
+                request.cursor = Some(canonical_note_id(&cursor)?);
+            }
+            Parsed::NoteList(request)
+        }
+        // A batch keeps its ids for its own per-item canonicalization: one bad
+        // value must become one error row, not discard the other 49 reads.
+        Parsed::ReadMany(request) => Parsed::ReadMany(request),
         Parsed::Append(mut request) => {
             request.note_id = canonical_note_id(&request.note_id)?;
             Parsed::Append(request)
@@ -1436,6 +1686,19 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
             notes_taken = 1;
             to_value(&note)
         }),
+        Parsed::ReadMany(request) => note_read_many(&scope, request, source).await.map(|answer| {
+            let answer = narrow_read_many(answer, budget_left);
+            notes_taken = answer
+                .items
+                .iter()
+                .map(|note| note.note_id.as_str())
+                .collect::<BTreeSet<&str>>()
+                .len() as u32;
+            to_value(&answer)
+        }),
+        Parsed::NoteList(request) => note_list(&scope, request, source)
+            .await
+            .map(|page| to_value(&page)),
         Parsed::List => vault_list(&scope, source)
             .await
             .map(|folders| to_value(&folders)),
@@ -1890,7 +2153,7 @@ fn bounded_flat(text: &str, lead: &str) -> String {
     out
 }
 
-/// The twelve verbs the compiled catalog advertises, in catalog order
+/// The fifteen verbs the compiled catalog advertises, in catalog order
 /// (`mcp/src/tool_list.rs`), so Settings can render one switch per verb.
 ///
 /// Duplicated here rather than imported because the catalog lives in the shim crate,
@@ -1900,9 +2163,11 @@ fn bounded_flat(text: &str, lead: &str) -> String {
 /// `mcp/src/surface_test.rs` holds all THREE (the catalog, this roster and the
 /// dispatch table) against each other from inside the build, so a verb only one of
 /// them names fails `cargo test -p myne-mcp`.
-pub const CATALOG_VERBS: [&str; 13] = [
+pub const CATALOG_VERBS: [&str; 15] = [
     "note_search",
     "note_read",
+    "note_read_many",
+    "note_list",
     "vault_list",
     "vault_state",
     "note_create",
