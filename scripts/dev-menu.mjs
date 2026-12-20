@@ -784,14 +784,15 @@ async function shutdown() {
   log();
   log("==> stopping every target");
   const emulator = session.androidEmulator;
-  const children = [
+  const children = [...new Set([
     ...session.desktops,
     session.web,
     session.android,
+    session.last,
     emulator?.child,
     session.vite && !session.vite.reused ? session.vite.child : null,
     session.server?.child,
-  ].filter(Boolean);
+  ].filter(Boolean))];
   for (const child of children) {
     if (child === emulator?.child) stopAndroidEmulator(emulator);
     else stopGroup(child);
