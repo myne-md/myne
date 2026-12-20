@@ -112,8 +112,14 @@ describe("PaneView live-session ownership", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(h.open.mock.calls).toEqual([["note-A"], ["note-B"]]);
-    expect(h.close.mock.calls).toEqual([["note-A"], ["note-B"]]);
-    expect(h.afterClose.mock.calls).toEqual([["note-A"], ["note-B"]]);
+    expect(h.open).toHaveBeenCalledTimes(2);
+    expect(h.open).toHaveBeenNthCalledWith(1, "note-A");
+    expect(h.open).toHaveBeenNthCalledWith(2, "note-B");
+    expect(h.close).toHaveBeenCalledTimes(2);
+    expect(h.close).toHaveBeenNthCalledWith(1, "note-A");
+    expect(h.close).toHaveBeenNthCalledWith(2, "note-B");
+    expect(h.afterClose).toHaveBeenCalledTimes(2);
+    expect(h.afterClose).toHaveBeenNthCalledWith(1, "note-A");
+    expect(h.afterClose).toHaveBeenNthCalledWith(2, "note-B");
   });
 });
