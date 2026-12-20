@@ -84,6 +84,16 @@ pub const MAX_LIST_LIMIT: usize = 500;
 /// sentences: enough to recognise a hit, not enough to be a free read.
 pub const MAX_EXCERPT_BYTES: usize = 320;
 
+/// Aggregate response cap for one `note_read_many` batch, in compact JSON bytes.
+///
+/// The door's frame cap is 16 MiB (`src-tauri/src/cli_bridge/framing.rs`), and
+/// `call_tool_result` serializes every answer TWICE: once as `structuredContent`
+/// and once as the pretty-printed `content[0].text`, whose text is then escaped
+/// again inside the outer reply. 1 MiB of compact item JSON leaves ample room for
+/// pretty-printing, escaping and both copies, so a batch of large notes cannot
+/// produce a reply the frame refuses.
+pub const MAX_READ_MANY_RESPONSE_BYTES: usize = 1024 * 1024;
+
 /// How much of the matching line to keep before the match itself, so the excerpt
 /// reads as context rather than starting mid-word.
 const EXCERPT_LEAD_BYTES: usize = 80;
@@ -921,6 +931,8 @@ pub async fn note_read_many(
     let mut seen = BTreeSet::new();
     let mut items = Vec::new();
     let mut errors = Vec::new();
+    let mut bytes = 0usize;
+    let mut truncated = false;
     for raw in request.note_ids {
         let lowered = raw.trim().to_ascii_lowercase();
         let canonical = match canonical_note_id(&raw) {
@@ -945,7 +957,17 @@ pub async fn note_read_many(
         )
         .await
         {
-            Ok(note) => items.push(note),
+            Ok(note) => {
+                let item_bytes = serde_json::to_string(&note)
+                    .map(|serialized| serialized.len())
+                    .unwrap_or(usize::MAX);
+                if item_bytes > MAX_READ_MANY_RESPONSE_BYTES.saturating_sub(bytes) {
+                    truncated = true;
+                    break;
+                }
+                bytes += item_bytes;
+                items.push(note);
+            }
             Err(error) => errors.push(ReadManyError {
                 note_id: canonical,
                 reason: error.reason().to_string(),
@@ -955,7 +977,7 @@ pub async fn note_read_many(
     Ok(ReadMany {
         items,
         errors,
-        truncated: false,
+        truncated,
     })
 }
 
@@ -1255,19 +1277,21 @@ impl ToolName {
         )
     }
 
-    /// Whether this verb's answer carries note text, which is what the read
-    /// budget counts.
+    /// Whether this verb's answer carries note text or identities, which is what
+    /// the read budget counts.
     ///
-    /// Search and body reads, not metadata listings: `note_list` and `vault_list`
-    /// return ids and structure, and `vault_state` returns sizes and a version, so
-    /// they do not spend the body-read budget. Charging them would make the budget
-    /// a count of calls wearing a count of notes as a name.
+    /// Search, body reads and `note_list`, whose id/title/folder rows let a caller
+    /// enumerate the vault, so it spends the same budget as a read. `vault_list`,
+    /// `vault_state`, `attachment_list` and `view_list` return no note id or note
+    /// text, so they stay outside it: charging them would make the budget a count
+    /// of calls wearing a count of notes as a name.
     pub fn produces_notes(self) -> bool {
         matches!(
             self,
             Self::NoteSearch
                 | Self::NoteRead
                 | Self::NoteReadMany
+                | Self::NoteList
                 | Self::AttachmentRead
                 | Self::CalendarRead
         )
@@ -1688,9 +1712,19 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
                 .len() as u32;
             to_value(&answer)
         }),
-        Parsed::NoteList(request) => note_list(&scope, request, source)
-            .await
-            .map(|page| to_value(&page)),
+        Parsed::NoteList(request) => note_list(&scope, request, source).await.map(|mut page| {
+            if let Some(left) = budget_left {
+                let allowed = left as usize;
+                if page.items.len() > allowed {
+                    page.items.truncate(allowed);
+                    // Resume after what was actually served, not after the page's
+                    // original (clipped) last row.
+                    page.next_cursor = page.items.last().map(|row| row.note_id.clone());
+                }
+            }
+            notes_taken = page.items.len() as u32;
+            to_value(&page)
+        }),
         Parsed::List => vault_list(&scope, source)
             .await
             .map(|folders| to_value(&folders)),

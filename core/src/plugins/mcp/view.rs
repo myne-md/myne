@@ -38,7 +38,7 @@ use crate::plugins::vault_indices::state::NoteRecord;
 
 use super::scope::{
     exclusion_hits, existing_folders, existing_folders_including_archived, quiet_folders,
-    resolve_scope_with_quiet, ConnectionScope,
+    resolve_scope, resolve_scope_with_quiet, ConnectionScope,
 };
 use super::write_scope::resolve_write_scope;
 
@@ -99,6 +99,11 @@ pub struct McpConnectionView {
     /// under this model (it may read the whole vault) and the row says so in
     /// words rather than rendering an empty list.
     pub excluded_folders: Vec<String>,
+    /// The stored grant's OWN exclusions, sorted and canonical, before the quiet
+    /// AI/CLI union is added. The row's counts and display read `excluded_folders`;
+    /// editing seeds from this list so re-approval never stores the quiet union in
+    /// the grant.
+    pub grant_excluded_folders: Vec<String>,
     /// Stored exclusions that name a folder which no longer exists. They exclude
     /// nothing, and the row reports them so the count it shows is a count of what
     /// the exclusions actually take out.
@@ -379,6 +384,11 @@ fn connection_view(
             .collect()
     };
     let excluded: Vec<String> = scope.excluded().iter().cloned().collect();
+    let grant_excluded: Vec<String> = resolve_scope(name, grants)
+        .excluded()
+        .iter()
+        .cloned()
+        .collect();
     let stale: Vec<String> = excluded
         .iter()
         .filter(|key| !exclusion_hits(known, key))
@@ -393,6 +403,7 @@ fn connection_view(
             Vec::new()
         },
         excluded_folders: excluded,
+        grant_excluded_folders: grant_excluded,
         stale_excluded_folders: stale,
         write_folders,
         write_follows_read: write.follows_read(),
