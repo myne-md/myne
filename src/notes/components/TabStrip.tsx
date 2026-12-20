@@ -225,14 +225,9 @@ export type TabStripProps = {
   stacked?: boolean;
   /** Whether the ACTIVE tab currently has unsaved edits (drives its dot). */
   activeDirty?: boolean;
-  /** A transient empty "New tab" is open (the chooser). Renders an active
-   *  pseudo-tab after the real tabs; the real tabs render inactive. */
-  pendingNewTab?: boolean;
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
   onNewTab: () => void;
-  /** Close the transient "New tab" (return to the previously-active tab). */
-  onCloseNewTab?: () => void;
   /** Drop handler — `fromPaneId` is the drag source (`null` when the drag
    *  came from the sidebar), `toIndex` the insert slot in THIS strip.
    *  Reorder (same pane), move (cross pane), or open (sidebar-origin). */
@@ -267,11 +262,9 @@ export function TabStrip({
   onTogglePin,
   stacked = false,
   activeDirty = false,
-  pendingNewTab = false,
   onActivate,
   onClose,
   onNewTab,
-  onCloseNewTab,
   onMoveTab,
   insetLeft = 0,
   insetRight = 0,
@@ -594,7 +587,6 @@ export function TabStrip({
             onDragStartSnapshot={captureDragRects}
           />
         ))}
-        {pendingNewTab && <NewTabChip onClose={onCloseNewTab} />}
       </div>
 
       {/* Outside the tablist on purpose (myne#728): a tablist owns only tabs.
@@ -1182,80 +1174,6 @@ function Tab({
             color: "var(--fg-3)",
             cursor: "pointer",
             visibility: showClose ? "visible" : "hidden",
-            transition: HOVER_TRANSITION,
-          }}
-        >
-          <Icon name="x" size={12} />
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** The transient empty "New tab" pseudo-tab (active while its chooser is
- *  open). Carries the same active-tab look as a real tab. */
-function NewTabChip({ onClose }: { onClose?: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div
-      role="tab"
-      aria-selected
-      title={t("notes.tabStrip.newTab")}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 6,
-        // The active tab's covering pixel (see the tab style above): the chip
-        // IS the selected tab while a new tab is pending, so it owes the same
-        // one-pixel overhang or the strip's rule shows through it.
-        height: "calc(100% + 1px)",
-        borderBottom: "1px solid var(--bg-1)",
-        padding: "0 6px 0 10px",
-        borderTopLeftRadius: 8,
-        borderTopRightRadius: 8,
-        borderTop: "1px solid var(--line-1)",
-        borderInlineStart: "1px solid var(--line-1)",
-        borderInlineEnd: "1px solid var(--line-1)",
-        background: "var(--bg-1)",
-        color: "var(--fg-2)",
-        flexShrink: 0,
-        fontFamily: "var(--font-sans)",
-        fontSize: "var(--text-sm)",
-      }}
-    >
-      <Icon name="file-text" size={13} />
-      <span style={{ fontStyle: "italic", color: "var(--fg-3)" }}>
-        {t("notes.tabStrip.newTab")}
-      </span>
-      {onClose && (
-        // The same mouse affordance the real tabs' close became, and for the
-        // same reason (myne#728). This one was missed in the first pass: it
-        // is a focusable `<button>` inside a `role="tab"`, which is exactly
-        // the `nested-interactive` shape the per-tab x was demoted to a span
-        // to remove, and deleting the axe baseline in the same change would
-        // have made the remaining instance read as fixed. It is invisible to
-        // the real-render gate too, because the chip renders only while a new
-        // tab is pending and no axe scenario opens one.
-        //
-        // The keyboard path out of the chooser is Escape, which
-        // `onCloseNewTab` is wired to, plus the ordinary tab commands.
-        <span
-          aria-hidden="true"
-          title={t("notes.tabStrip.closeNewTab")}
-          data-testid="editor.new-tab-close"
-          onClick={onClose}
-          {...interactiveSurface()}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            ...MIN_TARGET,
-            padding: 0,
-            border: 0,
-            borderRadius: "var(--radius-1)",
-            background: "transparent",
-            color: "var(--fg-3)",
-            cursor: "pointer",
             transition: HOVER_TRANSITION,
           }}
         >

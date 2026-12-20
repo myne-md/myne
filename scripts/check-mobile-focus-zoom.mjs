@@ -4,13 +4,11 @@
 // WHY THIS IS A GATE AND NOT A STYLE PREFERENCE. iOS WKWebView ZOOMS the whole
 // page when a control takes focus while its font-size is under 16px, and the
 // zoom outlives the keyboard: the app is left magnified with its right edge cut
-// off, and the only way back is a pinch. `mobile/index.html` records why the
-// usual `maximum-scale=1` / `user-scalable=no` workaround is not available here
-// (pinch zoom is this client's only text-enlargement path, WCAG 2.2 AA 1.4.4;
-// the meta clamps only `minimum-scale=1.0` so zoom-IN survives), so the
-// control's own size is the fix. `mobile/src/styles/mobile.css` carries the floor for controls that
-// declare no size at all; this script covers the ones that DO declare one,
-// because a declaration beats the stylesheet.
+// off. Native page zoom is switched off in `ios_chrome.rs`, but the focus-zoom
+// path is still shut by keeping every control at 16px or larger.
+// `mobile/src/styles/mobile.css` carries the floor for controls that declare no
+// size at all; this script covers the ones that DO declare one, because a
+// declaration beats the stylesheet.
 //
 // What it reads: every `<input>` / `<textarea>` in `mobile/src` (the gallery
 // under `screens/` is a design specimen and is skipped), the style attribute's

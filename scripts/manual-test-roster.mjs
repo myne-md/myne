@@ -7873,7 +7873,6 @@ export const ROSTER = Object.freeze([
       "src/notes/components/PaneTree.tsx",
       "src/notes/components/PaneView.tsx",
       "src/notes/components/TabStrip.tsx",
-      "src/notes/components/NewTabChooser.tsx",
       "src/notes/tabDrag.ts",
       "src/notes/workspaceBuffers.tsx",
       "src/notes/workspaceContext.tsx",

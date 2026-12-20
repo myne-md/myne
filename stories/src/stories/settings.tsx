@@ -87,7 +87,9 @@ import { VimModeSettings } from "@app/components/settings/VimModeSettings";
 import { BrowserIcon } from "@app/components/settings/browser-icons";
 import { SettingsSearch } from "@app/components/settings/search/SettingsSearch";
 import { SettingsSearchResults } from "@app/components/settings/search/SettingsSearchResults";
+import { searchSettings } from "@app/components/settings/search/searchSettings";
 import { WRITABILITY_NONE } from "@app/components/settings/search/settingsSearchIndex";
+import i18n from "@app/i18n";
 import { action } from "../actions";
 import { Switch } from "@app/components/primitives/Switch";
 
@@ -1809,8 +1811,8 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     surface: "SettingsSearchResults",
     state: "default",
     description:
-      "The settings search results for one query: each hit grouped under its owning panel, and selecting one navigates there and scrolls to the setting's anchor. This fixture is a single Appearance → Theme hit.",
-    tags: ["settings", "search", "results", "grouped", "navigation", "theme"],
+      "The settings search results for one query: each hit is a rich row with its title, description and highlighted match, grouped under its owning panel. Selecting one navigates there and scrolls to the setting's anchor. This fixture is a single Appearance → Theme hit.",
+    tags: ["settings", "search", "results", "grouped", "navigation", "theme", "description"],
     render: () => (
       <Frame>
         <SettingsSearchResults
@@ -1821,10 +1823,28 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
               id: "settings.appearance.theme",
               agentWritability: WRITABILITY_NONE,
               panelId: "appearance",
-              titleKey: "settings.appearance.themeTitle",
+              titleKey: "settings.appearance.themeLabel",
               descriptionKey: "settings.appearance.themeHelper",
             },
           ]}
+        />
+      </Frame>
+    ),
+  },
+  {
+    id: "settings/settingssearchresults/periodic",
+    group: "settings",
+    surface: "SettingsSearchResults",
+    state: "periodic",
+    description:
+      "Settings search for \"weekl\" through the real registry: only the three Weekly entries come back, each with a distinct, specific title (Weekly notes folder, Weekly notes title format, Weekly notes template) and its own helper description instead of three identical section rows, with the matched span highlighted.",
+    tags: ["settings", "search", "results", "periodic", "daily", "weekly", "monthly", "highlight"],
+    render: () => (
+      <Frame>
+        <SettingsSearchResults
+          query="weekl"
+          onSelect={action("onSelect")}
+          results={searchSettings("weekl", (key) => i18n.t(key), true, true, true)}
         />
       </Frame>
     ),

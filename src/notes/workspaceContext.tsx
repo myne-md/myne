@@ -177,21 +177,12 @@ export type WorkspaceApi = {
   focusedLeaf: LeafPane;
 
   // ── selection / open (always into the focused pane) ────────────
-  /** Open in the focused pane's active tab (reuse) - or, if that pane has a
-   *  pending "new tab", append into it; reveal if already open. */
+  /** Open in the focused pane's active tab (reuse); reveal if already open. */
   openInFocused: (id: NoteId) => void;
   /** Open in a NEW tab in the focused pane; reveal if open. */
   openNewTabInFocused: (id: NoteId) => void;
   /** Split the focused pane and open the note to the side; reveal if open. */
   openToSide: (id: NoteId) => void;
-
-  // ── empty "new tab" chooser ────────────────────────────────────
-  /** The pane currently showing the empty new-tab chooser, or `null`. */
-  pendingNewTabPaneId: PaneId | null;
-  /** The chooser, or `item` in a new tab when the caller knows what belongs there. */
-  beginNewTab: (paneId: PaneId, item?: WorkspaceItem) => void;
-  /** Dismiss the empty new-tab chooser. */
-  cancelNewTab: () => void;
 
   /** Replace the ACTIVE slot's workspace (used to restore a persisted session). */
   restore: (state: WorkspaceState) => void;
@@ -312,6 +303,8 @@ export type WorkspaceApi = {
   /** Open (or reveal) the calendar tab (myne-md/myne#1037). */
   openCalendar: () => void;
   openHome: () => void;
+  /** Open (or reveal) the Home tab in a specific pane ("+" new tab). */
+  openHomeInPane: (paneId: PaneId) => void;
   /** Open (or reveal) the attachment-library tab (myne-md/myne#773). */
   openAttachments: () => void;
   /** Open (or reveal) the template-library tab (myne-md/myne#779). */
@@ -438,19 +431,6 @@ export function WorkspaceProvider({
     [],
   );
 
-  // Which pane (if any) is showing the empty "new tab" chooser (MYND-166).
-  // Lifted here - NOT PaneView-local - so a sidebar click (which routes
-  // through `openInFocused`) APPENDS into the pending new tab instead of
-  // replacing the previously-active tab. Mirrored into a ref so the open ops
-  // can read it synchronously inside their `setState` updaters.
-  const [pendingNewTabPaneId, setPendingNewTabPaneIdState] =
-    useState<PaneId | null>(null);
-  const pendingRef = useRef<PaneId | null>(null);
-  const setPending = useCallback((v: PaneId | null) => {
-    pendingRef.current = v;
-    setPendingNewTabPaneIdState(v);
-  }, []);
-
   // Notes currently held in a detached (pop-out) OS window on THIS device
   // (SYNC-6: one note, one surface). A note in this set lives in its pop-out, not
   // in a main-window tab, so opening it in the main window must REVEAL the pop-out
@@ -480,31 +460,23 @@ export function WorkspaceProvider({
   const openInFocused = useCallback(
     (id: NoteId) => {
       if (revealIfDetached(id)) return;
-      const wasPending = pendingRef.current;
-      setPending(null);
-      setState((s) =>
-        wasPending !== null && wasPending === s.focusedPaneId
-          ? openInNewTab(s, noteItem(id)) // pending "new tab" → append, don't replace
-          : openInFocusedTab(s, noteItem(id)),
-      );
+      setState((s) => openInFocusedTab(s, noteItem(id)));
     },
-    [setPending, revealIfDetached],
+    [revealIfDetached],
   );
   const openNewTabInFocused = useCallback(
     (id: NoteId) => {
       if (revealIfDetached(id)) return;
-      setPending(null);
       setState((s) => openInNewTab(s, noteItem(id)));
     },
-    [setPending, revealIfDetached],
+    [revealIfDetached],
   );
   const openToSide = useCallback(
     (id: NoteId) => {
       if (revealIfDetached(id)) return;
-      setPending(null);
       setState((s) => openToSideOp(s, noteItem(id), newPaneId));
     },
-    [setPending, revealIfDetached],
+    [revealIfDetached],
   );
   const splitFocused = useCallback((direction: SplitDirection) => {
     setState((s) => splitPane(s, s.focusedPaneId, direction, newPaneId));
@@ -512,13 +484,9 @@ export function WorkspaceProvider({
   const closePane = useCallback((paneId: PaneId) => {
     setState((s) => closePaneOp(s, paneId));
   }, []);
-  const focusPane = useCallback(
-    (paneId: PaneId) => {
-      setPending(null);
-      setState((s) => setFocusedPane(s, paneId));
-    },
-    [setPending],
-  );
+  const focusPane = useCallback((paneId: PaneId) => {
+    setState((s) => setFocusedPane(s, paneId));
+  }, []);
   const restore = useCallback(
     (next: WorkspaceState) => {
       setState(next);
@@ -585,20 +553,12 @@ export function WorkspaceProvider({
   const containerRef = useRef(container);
   containerRef.current = container;
   const workspacesSnapshot = useCallback(() => containerRef.current, []);
-  const activateInPane = useCallback(
-    (paneId: PaneId, id: NoteId) => {
-      setPending(null);
-      setState((s) => setFocusedPane(setActiveTab(s, paneId, noteItem(id)), paneId));
-    },
-    [setPending],
-  );
-  const closeTabInPane = useCallback(
-    (paneId: PaneId, id: NoteId) => {
-      setPending(null);
-      setState((s) => closeTabOp(s, paneId, noteItem(id)));
-    },
-    [setPending],
-  );
+  const activateInPane = useCallback((paneId: PaneId, id: NoteId) => {
+    setState((s) => setFocusedPane(setActiveTab(s, paneId, noteItem(id)), paneId));
+  }, []);
+  const closeTabInPane = useCallback((paneId: PaneId, id: NoteId) => {
+    setState((s) => closeTabOp(s, paneId, noteItem(id)));
+  }, []);
   // Close a note's tabs across every pane (#219). Leaf ids are stable across the
   // fold (closeTabOp only removes a tab, never renumbers panes); a pane without
   // the tab is a no-op, and the last-tab-of-the-only-leaf case leaves that pane
@@ -609,19 +569,15 @@ export function WorkspaceProvider({
   // tab from an accidental close gesture; a deleted note is not that, and a
   // surviving pinned tab keeps a resident, editable autosave buffer that writes
   // the note back on the next keystroke.
-  const closeNoteEverywhere = useCallback(
-    (id: NoteId) => {
-      setPending(null);
-      setState((s) => {
-        const leafIds = collectLeaves(s.root).map((l) => l.id);
-        return leafIds.reduce(
-          (acc, paneId) => forceCloseTabOp(acc, paneId, noteItem(id)),
-          s,
-        );
-      });
-    },
-    [setPending],
-  );
+  const closeNoteEverywhere = useCallback((id: NoteId) => {
+    setState((s) => {
+      const leafIds = collectLeaves(s.root).map((l) => l.id);
+      return leafIds.reduce(
+        (acc, paneId) => forceCloseTabOp(acc, paneId, noteItem(id)),
+        s,
+      );
+    });
+  }, []);
   // Pop `id` out into its own OS window and MOVE it there (SYNC-6: one note, one
   // surface). Opens (or reveals) the pop-out, and ONLY once the host confirms the
   // window is up drops the note's main-window tabs, so a popped-out note is never
@@ -640,20 +596,6 @@ export function WorkspaceProvider({
     },
     [markDetached, closeNoteEverywhere],
   );
-  // Begin an empty "new tab" in `paneId` (focuses it + shows the chooser).
-  const beginNewTab = useCallback(
-    (paneId: PaneId, item?: WorkspaceItem) => {
-      setState((s) => setFocusedPane(s, paneId));
-      if (item !== undefined) {
-        setPending(null);
-        setState((s) => openInNewTab(s, item));
-        return;
-      }
-      setPending(paneId);
-    },
-    [setPending],
-  );
-  const cancelNewTab = useCallback(() => setPending(null), [setPending]);
   const dropNoteOnPane = useCallback(
     (toPaneId: PaneId, id: NoteId, toIndex: number) => {
       setState((s) => dropItemOnPaneOp(s, toPaneId, noteItem(id), toIndex));
@@ -676,39 +618,19 @@ export function WorkspaceProvider({
 
   // ── saved-view (item) tab ops (MYND-274) - operate on tagged items so a
   //    view tab is a first-class peer of a note tab. ───────────────────────
-  const openView = useCallback(
-    (viewId: ViewId) => {
-      const wasPending = pendingRef.current;
-      setPending(null);
-      setState((s) =>
-        wasPending !== null && wasPending === s.focusedPaneId
-          ? openInNewTab(s, viewItem(viewId))
-          : openInFocusedTab(s, viewItem(viewId)),
-      );
-    },
-    [setPending],
-  );
+  const openView = useCallback((viewId: ViewId) => {
+    setState((s) => openInFocusedTab(s, viewItem(viewId)));
+  }, []);
   /**
    * Open (or reveal) a SINGLETON tab. One implementation for every singleton
    * kind — the graph, the task list, the attachment library — because they were
    * three byte-identical copies differing only in which item they built
    * (myne-md/myne#773). The duplicate-forbid invariant does the "reveal, never a
-   * second tab" half; what this owns is the pending-new-tab case, where the user
-   * opened the "+" chooser and picking a surface must fill THAT tab rather than
-   * replacing whatever was focused behind it.
+   * second tab" half.
    */
-  const openSingleton = useCallback(
-    (item: WorkspaceItem) => {
-      const wasPending = pendingRef.current;
-      setPending(null);
-      setState((s) =>
-        wasPending !== null && wasPending === s.focusedPaneId
-          ? openInNewTab(s, item)
-          : openInFocusedTab(s, item),
-      );
-    },
-    [setPending],
-  );
+  const openSingleton = useCallback((item: WorkspaceItem) => {
+    setState((s) => openInFocusedTab(s, item));
+  }, []);
   const openGraph = useCallback(() => openSingleton(graphItem()), [openSingleton]);
   const openTasks = useCallback(() => openSingleton(tasksItem()), [openSingleton]);
   const openCalendar = useCallback(
@@ -716,6 +638,9 @@ export function WorkspaceProvider({
     [openSingleton],
   );
   const openHome = useCallback(() => openSingleton(homeItem()), [openSingleton]);
+  const openHomeInPane = useCallback((paneId: PaneId) => {
+    setState((s) => openInNewTab(setFocusedPane(s, paneId), homeItem()));
+  }, []);
   const openAttachments = useCallback(
     () => openSingleton(attachmentsItem()),
     [openSingleton],
@@ -747,8 +672,6 @@ export function WorkspaceProvider({
   // built: the tab is born carrying the view the caller asked for.
   const openAgentInternal = useCallback(
     (view: PersistedAgentView | null) => {
-      const wasPending = pendingRef.current;
-      setPending(null);
       setState((s) => {
         // `agentViewToPersisted` decides whether there is anything to carry, so
         // the omit-when-default rule lives in ONE place rather than being
@@ -759,12 +682,10 @@ export function WorkspaceProvider({
         const item: WorkspaceItem = persisted === undefined
           ? agentItem()
           : { kind: "agent", id: AGENT_TAB_ID, agentView: persisted };
-        return wasPending !== null && wasPending === s.focusedPaneId
-          ? openInNewTab(s, item)
-          : openInFocusedTab(s, item);
+        return openInFocusedTab(s, item);
       });
     },
-    [setPending],
+    [],
   );
   const openAgent = useCallback(() => openAgentInternal(null), [openAgentInternal]);
   const openAgentOnNote = useCallback(
@@ -788,20 +709,12 @@ export function WorkspaceProvider({
     },
     [],
   );
-  const activateItemInPane = useCallback(
-    (paneId: PaneId, item: WorkspaceItem) => {
-      setPending(null);
-      setState((s) => setFocusedPane(setActiveTab(s, paneId, item), paneId));
-    },
-    [setPending],
-  );
-  const closeItemInPane = useCallback(
-    (paneId: PaneId, item: WorkspaceItem) => {
-      setPending(null);
-      setState((s) => closeTabOp(s, paneId, item));
-    },
-    [setPending],
-  );
+  const activateItemInPane = useCallback((paneId: PaneId, item: WorkspaceItem) => {
+    setState((s) => setFocusedPane(setActiveTab(s, paneId, item), paneId));
+  }, []);
+  const closeItemInPane = useCallback((paneId: PaneId, item: WorkspaceItem) => {
+    setState((s) => closeTabOp(s, paneId, item));
+  }, []);
   const dropItemOnPane = useCallback(
     (toPaneId: PaneId, item: WorkspaceItem, toIndex: number) => {
       setState((s) => dropItemOnPaneOp(s, toPaneId, item, toIndex));
@@ -997,9 +910,8 @@ export function WorkspaceProvider({
     if (targetIndex < 0 || targetIndex >= h.entries.length) return;
     const target = h.entries[targetIndex]!;
     navIntentRef.current = { paneId, targetIndex };
-    setPending(null);
     setState((s) => openInFocusedTab(s, target));
-  }, [setPending]);
+  }, []);
   const goBack = useCallback(() => stepHistory(-1), [stepHistory]);
   const goForward = useCallback(() => stepHistory(1), [stepHistory]);
 
@@ -1044,9 +956,6 @@ export function WorkspaceProvider({
       openInFocused,
       openNewTabInFocused,
       openToSide,
-      pendingNewTabPaneId,
-      beginNewTab,
-      cancelNewTab,
       restore,
       slots: listSlots(container),
       activeWorkspaceId: container.activeId,
@@ -1085,6 +994,7 @@ export function WorkspaceProvider({
       openTasks,
       openCalendar,
       openHome,
+      openHomeInPane,
       openAttachments,
       openTemplates,
       openAgent,
@@ -1117,9 +1027,6 @@ export function WorkspaceProvider({
       openInFocused,
       openNewTabInFocused,
       openToSide,
-      pendingNewTabPaneId,
-      beginNewTab,
-      cancelNewTab,
       restore,
       restoreContainer,
       saveWorkspaceAs,
@@ -1151,6 +1058,7 @@ export function WorkspaceProvider({
       openTasks,
       openCalendar,
       openHome,
+      openHomeInPane,
       openAttachments,
       openTemplates,
       setTaskViewState,

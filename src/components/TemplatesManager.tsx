@@ -1,9 +1,8 @@
-// Template-management surface — modal overlay mounted from `Editor.tsx` when
-// the "Manage templates…" command-palette action fires (MYND-189). NOT a Stage
-// variant, NOT a 6th Settings panel, NOT a sidebar surface — an Editor-local
-// boolean → conditionally-rendered modal, the desktop modal carve-out
-// (`decisions.md` 2026-05-08). Shell chrome (backdrop / Esc / dialog / header)
-// comes from the shared `ModalShell` primitive.
+// Template-management surface — a pane TAB body mounted from `PaneView` when the
+// `templates` tab opens (MYND-189, myne-md/myne#779). NOT a Stage variant, NOT a
+// 6th Settings panel, NOT a modal: the template library is something you browse,
+// rename in and delete from. Creating one is the one question the surface asks,
+// and that opens the shared `ModalShell` dialog.
 //
 // Lists the user's templates (the `template: true` filter, SYNC-9 `listTemplates`)
 // and exposes exactly the SYNC-9 row operations:
@@ -19,11 +18,13 @@
 // ModalShell / Button / Icon primitives; sentence case; one iron-blue accent;
 // honors prefers-reduced-motion via no motion (parity with SettingsModal).
 
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "./primitives/Icon";
 import { Button } from "./primitives/Button";
 import { Input } from "./primitives/Input";
+import { ModalShell } from "./primitives/ModalShell";
+import { EmptyState } from "./primitives/EmptyState";
 import { HOVER_TRANSITION } from "./primitives/hoverSurface";
 import { useWorkspaceOptional } from "../notes/workspaceContext";
 import {
@@ -47,6 +48,8 @@ interface TemplatesManagerProps {
   onClose: () => void;
   /** Open a template in the normal note editor (selects it + closes the surface). */
   onOpenNote: (id: NoteId) => void;
+  /** Start with the create dialog already open (story catalogue state). */
+  initialCreateDialogOpen?: boolean;
 }
 
 /** The pane's own heading (hand test 2026-12-01). The tab strip names the tab, and
@@ -140,32 +143,29 @@ const REMOVE_BUTTON_STYLE: CSSProperties = {
   transition: HOVER_TRANSITION,
 };
 
-const EMPTY_STYLE: CSSProperties = {
-  flex: 1,
-  minHeight: 0,
+const DIALOG_BODY_STYLE: CSSProperties = {
   display: "flex",
   flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "var(--space-3)",
-  padding: "var(--space-6)",
-  textAlign: "center",
-  color: "var(--fg-3)",
+  gap: "var(--space-2)",
 };
 
-const EMPTY_TITLE_STYLE: CSSProperties = {
-  fontSize: "var(--text-base)",
-  fontWeight: "var(--weight-medium)" as CSSProperties["fontWeight"],
-  color: "var(--fg-2)",
-  margin: 0,
-};
-
-const EMPTY_BODY_STYLE: CSSProperties = {
+const DIALOG_LABEL_STYLE: CSSProperties = {
   fontSize: "var(--text-sm)",
-  color: "var(--fg-3)",
+  color: "var(--fg-2)",
+};
+
+const DIALOG_FOOTER_STYLE: CSSProperties = {
+  display: "flex",
+  justifyContent: "flex-end",
+  gap: "var(--space-2)",
+  paddingTop: "var(--space-4)",
+  borderTop: "1px solid var(--line-1)",
+};
+
+const DIALOG_ERROR_STYLE: CSSProperties = {
   margin: 0,
-  maxWidth: 320,
-  lineHeight: 1.5,
+  color: "var(--danger)",
+  fontSize: "var(--text-sm)",
 };
 
 const LOADING_STYLE: CSSProperties = {
@@ -177,15 +177,6 @@ const LOADING_STYLE: CSSProperties = {
   fontSize: "var(--text-sm)",
 };
 
-/** Inline create/open failure line (myne-md/myne#824) — non-blocking, above the list. */
-const ERROR_STYLE: CSSProperties = {
-  margin: 0,
-  padding: "var(--space-2) var(--space-5)",
-  color: "var(--danger)",
-  fontSize: "var(--text-sm)",
-  flex: "0 0 auto",
-};
-
 function displayName(rec: TitleRecord, fallback: string): string {
   return rec.title?.trim() || fallback;
 }
@@ -194,6 +185,7 @@ export function TemplatesManager({
   open,
   onClose,
   onOpenNote,
+  initialCreateDialogOpen = false,
 }: TemplatesManagerProps) {
   const { t } = useTranslation();
   // Optional: the manager is always mounted inside `WorkspaceProvider` in the
@@ -204,10 +196,15 @@ export function TemplatesManager({
   const newTemplateName = t("common.untitledtemplate");
   // `null` = loading; `[]` = loaded-but-empty (first-run empty state).
   const [templates, setTemplates] = useState<TitleRecord[] | null>(null);
-  // The inline "name your template" step (myne-md/myne#820): creating a
-  // template asks for a name rather than silently minting "Untitled template".
-  const [naming, setNaming] = useState(false);
-  const [draftName, setDraftName] = useState("");
+  // The "name your template" dialog (myne-md/myne#820): creating a template
+  // asks for a name rather than silently minting "Untitled template".
+  const [dialogOpen, setDialogOpen] = useState(initialCreateDialogOpen);
+  const [draftName, setDraftName] = useState(
+    initialCreateDialogOpen ? newTemplateName : "",
+  );
+  const titleId = useId();
+  const fieldId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   // In-flight guard: Enter key auto-repeat or a double-click would otherwise
   // fire `createTemplate` several times and mint duplicate templates
   // (myne-md/myne#824).
@@ -227,7 +224,7 @@ export function TemplatesManager({
   useEffect(() => {
     if (open) refresh();
     else {
-      setNaming(false);
+      setDialogOpen(false);
       setDraftName("");
       setCreating(false);
       setError(null);
@@ -269,7 +266,7 @@ export function TemplatesManager({
     setError(null);
     void createTemplate(name, "")
       .then((id) => {
-        setNaming(false);
+        setDialogOpen(false);
         setDraftName("");
         onOpenNote(id as NoteId);
         onClose();
@@ -280,7 +277,7 @@ export function TemplatesManager({
         // leave this one invisible. Open it and name it. Toast, not `setError`,
         // because in a pane `onOpenNote` replaces this tab with the note.
         if (err instanceof TemplateNoteLeftBehindError) {
-          setNaming(false);
+          setDialogOpen(false);
           setDraftName("");
           refresh();
           toast({
@@ -298,6 +295,18 @@ export function TemplatesManager({
       .finally(() => setCreating(false));
   }, [onOpenNote, onClose, newTemplateName, draftName, creating, t, refresh]);
 
+  const openDialog = useCallback(() => {
+    setDraftName(newTemplateName);
+    setError(null);
+    setDialogOpen(true);
+  }, [newTemplateName]);
+
+  const closeDialog = useCallback(() => {
+    if (creating) return;
+    setDialogOpen(false);
+    setError(null);
+  }, [creating]);
+
   return (
     // A TAB body, not a modal (myne-md/myne#779, design-notes/ui/0633). A
     // template library is something you browse, rename in and delete from —
@@ -310,7 +319,10 @@ export function TemplatesManager({
         display: "flex",
         flexDirection: "column",
         flex: 1,
+        height: "100%",
+        width: "100%",
         minHeight: 0,
+        boxSizing: "border-box",
       }}
     >
       <div style={HEADER_STYLE}>
@@ -323,84 +335,39 @@ export function TemplatesManager({
           ) : null}
         </div>
         <span style={{ flex: "1 1 auto" }} />
-        {!naming ? (
+        {templates !== null && templates.length > 0 ? (
           <Button
             variant="primary"
             icon="file-plus"
-            onClick={() => {
-              setDraftName(newTemplateName);
-              setNaming(true);
-            }}
+            onClick={openDialog}
             data-testid="templates.new"
           >
             {t("templates.manager.newTemplate")}
           </Button>
-        ) : (
-          <div
-            style={{
-              display: "flex",
-              gap: "var(--space-2)",
-              alignItems: "center",
-              flex: "0 1 420px",
-            }}
-          >
-            <Input
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  // preventDefault stops a native form-ish default and pairs
-                  // with the re-entry guard so held Enter cannot mint dupes.
-                  e.preventDefault();
-                  handleNew();
-                }
-                if (e.key === "Escape") {
-                  // Cancel naming WITHOUT closing the modal (myne-md/myne#824):
-                  // stop the event before ModalShell's window-level Escape
-                  // handler sees it.
-                  e.stopPropagation();
-                  if (!creating) setNaming(false);
-                }
-              }}
-              aria-label={t("templates.manager.nameLabel")}
-              autoFocus
-              data-testid="templates.new-name"
-              style={{ flex: 1 }}
-            />
-            <Button
-              variant="primary"
-              onClick={handleNew}
-              disabled={creating}
-              data-testid="templates.new-create"
-            >
-              {t("templates.manager.create")}
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                if (!creating) setNaming(false);
-              }}
-              data-testid="templates.new-cancel"
-            >
-              {t("common.cancel")}
-            </Button>
-          </div>
-        )}
+        ) : null}
       </div>
-      {error !== null && (
-        <p role="alert" style={ERROR_STYLE} data-testid="templates.error">
-          {error}
-        </p>
-      )}
 
       {templates === null ? (
         <div style={LOADING_STYLE}>{t("common.loading")}</div>
       ) : templates.length === 0 ? (
-        <div style={EMPTY_STYLE}>
-          <Icon name="file-text" size={28} style={{ color: "var(--fg-3)" }} />
-          <p style={EMPTY_TITLE_STYLE}>{t("templates.manager.emptyTitle")}</p>
-          <p style={EMPTY_BODY_STYLE}>{t("templates.manager.emptyBody")}</p>
-        </div>
+        <EmptyState
+          variant="firstRun"
+          icon="file-text"
+          fill
+          title={t("templates.manager.emptyTitle")}
+          body={t("templates.manager.emptyBody")}
+          testId="templates.empty"
+          action={
+            <Button
+              variant="primary"
+              icon="file-plus"
+              onClick={openDialog}
+              data-testid="templates.new"
+            >
+              {t("templates.manager.newTemplate")}
+            </Button>
+          }
+        />
       ) : (
         <div
           role="list"
@@ -453,6 +420,60 @@ export function TemplatesManager({
           })}
         </div>
       )}
+      <ModalShell
+        open={dialogOpen}
+        width={440}
+        title={t("templates.manager.newTemplate")}
+        labelId={titleId}
+        onClose={closeDialog}
+        testId="templates.new-dialog"
+        initialFocusRef={inputRef}
+      >
+        <div style={DIALOG_BODY_STYLE}>
+          <label htmlFor={fieldId} style={DIALOG_LABEL_STYLE}>
+            {t("templates.manager.nameLabel")}
+          </label>
+          <Input
+            id={fieldId}
+            ref={inputRef}
+            value={draftName}
+            onChange={(e) => setDraftName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                // preventDefault stops a native form-ish default and pairs
+                // with the re-entry guard so held Enter cannot mint dupes.
+                e.preventDefault();
+                handleNew();
+              }
+            }}
+            disabled={creating}
+            data-testid="templates.new-name"
+          />
+          {error !== null && (
+            <p role="alert" style={DIALOG_ERROR_STYLE} data-testid="templates.error">
+              {error}
+            </p>
+          )}
+          <div style={DIALOG_FOOTER_STYLE}>
+            <Button
+              variant="ghost"
+              onClick={closeDialog}
+              disabled={creating}
+              data-testid="templates.new-cancel"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleNew}
+              disabled={creating}
+              data-testid="templates.new-create"
+            >
+              {t("templates.manager.create")}
+            </Button>
+          </div>
+        </div>
+      </ModalShell>
     </div>
   );
 }

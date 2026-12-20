@@ -503,7 +503,7 @@ describeE2E("sm2 a split keeps the reading position it was split from (myne#600)
         // wide, so the line the reader left resolves to a different offset in
         // both by construction.
         // The surviving pane, which is the only editor on screen: the split
-        // opens the NEW pane on the new-tab chooser rather than on a second
+        // opens the NEW pane on the Home board rather than on a second
         // copy of the note, so there is exactly one `.cm-content` afterwards.
         // Measured, not assumed: the two-pane version of this assertion timed
         // out reporting `[1206]`, one scroller, correctly parked.
