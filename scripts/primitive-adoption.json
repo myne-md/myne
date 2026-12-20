@@ -49,7 +49,6 @@
   "src/notes/components/GraphSettingsPanel.tsx": 3,
   "src/notes/components/GraphView.tsx": 1,
   "src/notes/components/LeftRibbon.tsx": 1,
-  "src/notes/components/NewTabChooser.tsx": 3,
   "src/notes/components/NoteActionsMenu.tsx": 3,
   "src/notes/components/NoteList.tsx": 3,
   "src/notes/components/NoteRow.tsx": 2,

@@ -190,8 +190,7 @@ describeE2E("sv2 Views feature toggle gates the sidebar entry (#230)", () => {
         // new-note control into a DROPDOWN, so `notes.create` rendered only
         // while that dropdown was open, and the anchor that was meant to remove a
         // race became a timeout. That dropdown is gone: the new-note control is a
-        // direct icon button again and the dropdown's entries became the new-tab
-        // chooser (`notes.newTab`). `notes.create` IS the button this anchor
+        // direct icon button again. `notes.create` IS the button this anchor
         // wants, and `notes.new-menu` no longer exists anywhere in the tree.
         await s.byTestId("notes.create");
 

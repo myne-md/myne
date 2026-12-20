@@ -40,8 +40,6 @@ describe("only a note tab shows note-scoped chrome", () => {
     expect(tabKindSpec("attachments").showsFocusedNote).toBe(false);
     expect(topRightFloatsShown({
       focusedTabKind: "attachments",
-      pendingNewTabPaneId: null,
-      focusedPaneId: "p1",
     })).toBe(false);
   });
 

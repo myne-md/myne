@@ -287,7 +287,6 @@ const V = {
       "on `memberSharing`. Typed rather than excluded because nothing substitutes the module out of " +
       "the bundle.",
   ],
-  "src/lib/commandRecency.ts": ["ported", "Session-only, in-memory command recency for the new-tab surface; no host call, runs as written."],
   "src/lib/vault-doctor.ts": [
     "ported",
     "The one verdict over generation / authority / binding / key at rest / session (myne-md/myne#1003). " +

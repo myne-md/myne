@@ -1948,11 +1948,29 @@ export const COMPONENT_STORIES: StoryDescriptor[] = [
     surface: "TemplatesManager",
     state: "default",
     description:
-      "The note-template manager: lists the vault's templates and maps each row to New, Edit, Remove from templates and Delete. A modal carve-out opened from the command palette, with a first-run empty state rather than seeded examples.",
-    tags: ["components", "templates", "manager", "modal", "notes", "management"],
+      "The note-template manager as a pane tab body: lists the vault's templates with row actions, and when the vault has none it fills the pane with the shared rich first-run empty state carrying the New template action. Creating a template opens a proper dialog rather than an inline header input.",
+    tags: ["components", "templates", "manager", "tab", "notes", "management", "empty-state"],
     fixture: "unlocked",
     render: () => (
       <TemplatesManager open onClose={action("onClose")} onOpenNote={action("onOpenNote")} />
+    ),
+  },
+  {
+    id: "components/templatesmanager/new-dialog",
+    group: "components",
+    surface: "TemplatesManager",
+    state: "new-dialog",
+    description:
+      "The note-template manager with its create dialog open: a labelled name field focused with the caret, Cancel and primary Create in the footer, Enter submits and Escape closes only the dialog.",
+    tags: ["components", "templates", "manager", "tab", "dialog", "create", "notes"],
+    fixture: "unlocked",
+    render: () => (
+      <TemplatesManager
+        open
+        initialCreateDialogOpen
+        onClose={action("onClose")}
+        onOpenNote={action("onOpenNote")}
+      />
     ),
   },
   {

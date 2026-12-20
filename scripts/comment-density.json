@@ -829,7 +829,6 @@
     "src/notes/components/GraphView.tsx": 313,
     "src/notes/components/LeftRibbon.tsx": 96,
     "src/notes/components/NewFolderDialog.tsx": 19,
-    "src/notes/components/NewTabChooser.tsx": 55,
     "src/notes/components/NoteActionsMenu.tsx": 106,
     "src/notes/components/NoteList.tsx": 1035,
     "src/notes/components/NoteRow.tsx": 331,
