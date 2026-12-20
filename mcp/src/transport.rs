@@ -72,8 +72,13 @@ pub enum DoorAnswer {
     /// `{"ok": true, "result": <MCP CallToolResult>}`. `result` is absent on a
     /// success that carries nothing, which is not the same as a malformed one.
     Ok { result: Option<Value> },
-    /// `{"ok": false, "error": {"kind": …, "message": …}}`.
-    Refused { kind: String, message: String },
+    /// `{"ok": false, "error": {"kind": …, "message": …}}`, with optional
+    /// `retryAfterSeconds` on a rate-limit refusal.
+    Refused {
+        kind: String,
+        message: String,
+        retry_after_seconds: Option<u64>,
+    },
 }
 
 /// A door client bound to one app-data dir.
@@ -229,6 +234,7 @@ fn decode_answer(bytes: &[u8]) -> Option<DoorAnswer> {
             Some(DoorAnswer::Refused {
                 kind: error.get("kind")?.as_str()?.to_string(),
                 message: error.get("message")?.as_str()?.to_string(),
+                retry_after_seconds: error.get("retryAfterSeconds").and_then(Value::as_u64),
             })
         }
     }
@@ -259,6 +265,21 @@ mod tests {
             Some(DoorAnswer::Refused {
                 kind: "rate_limited".to_string(),
                 message: "slow down".to_string(),
+                retry_after_seconds: None,
+            })
+        );
+    }
+
+    #[test]
+    fn a_rate_limit_refusal_decodes_its_optional_retry_after() {
+        assert_eq!(
+            decode_answer(
+                br#"{"ok":false,"error":{"kind":"rate_limited","message":"slow down","retryAfterSeconds":23}}"#,
+            ),
+            Some(DoorAnswer::Refused {
+                kind: "rate_limited".to_string(),
+                message: "slow down".to_string(),
+                retry_after_seconds: Some(23),
             })
         );
     }

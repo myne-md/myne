@@ -198,7 +198,7 @@
     "src/components/settings/HotkeysPanel.tsx": 687,
     "src/components/settings/LanguageSelect.tsx": 48,
     "src/components/settings/LineNumbersSettings.tsx": 128,
-    "src/components/settings/McpSection.tsx": 2480,
+    "src/components/settings/McpSection.tsx": 2593,
     "src/components/settings/MemberPasswordSettings.tsx": 736,
     "src/components/settings/MemorySection.tsx": 1454,
     "src/components/settings/ModelPathButton.tsx": 29,

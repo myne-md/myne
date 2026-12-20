@@ -14,8 +14,8 @@
 //!
 //! 1. the user's `cli_excluded_folders` list, and
 //! 2. the liveness rule every note surface in the app already applies — a
-//!    trashed, sync-tombstoned or template note is not a note the user is
-//!    working with.
+//!    trashed, sync-tombstoned, archived, template or conflict note is not a
+//!    note the user is working with.
 //!
 //! Rule 2 lives client-side in TS (`loadNoteBatch.ts`, `tagBrowser.ts`,
 //! `dailyNote.ts`) because every WebView surface goes through the note batch
@@ -44,9 +44,6 @@
 
 use myne_core::host::HostCtx;
 use myne_core::plugins::notes::commands::note_read_from_host;
-use myne_core::plugins::notes::daily_match::{
-    fm_deleted_value_strict, fm_template_value_strict, fm_trashed_value_strict,
-};
 use myne_core::plugins::notes::error::NoteReadError;
 use myne_core::plugins::notes::search_sync_core::{
     note_search_pass_core, SearchPass, SearchResult,
@@ -72,23 +69,13 @@ pub fn folder_of(body: &str) -> Option<String> {
 }
 
 /// Whether a decrypted note is one the app itself would not show in an
-/// ordinary note surface: trashed, sync-tombstoned (`deleted:`), or a
-/// template. The Rust half of the rule `loadNoteBatch.ts` applies TS-side
-/// before any WebView list sees a note — see module docs for why the socket
-/// path has to apply it itself.
-///
-/// Value-strict via the same `daily_match` readers
-/// `note_matches_daily` already uses, so a user's own non-timestamp
-/// `trashed: true` or a quoted `template: "true"` leaves the note live here
-/// exactly as it does everywhere else (markdown-dialect.md §3.6.1's
-/// collision mitigation). One reader family, one answer.
+/// ordinary note surface: trashed, sync-tombstoned (`deleted:`), archived,
+/// a template, or a conflict. This delegates to the same five-marker reader the
+/// MCP door uses for notes the index has not seen, so the socket surfaces cannot
+/// drift apart. Value-strict behavior comes from that reader's `daily_match`
+/// helpers: `archived: true` stays live while a real archival timestamp does not.
 pub fn note_is_not_live(body: &str) -> bool {
-    let Some(fm) = extract_title_slices(body.as_bytes()).frontmatter_bytes else {
-        return false; // no frontmatter at all — an ordinary live note
-    };
-    fm_trashed_value_strict(fm).is_some()
-        || fm_deleted_value_strict(fm).is_some()
-        || fm_template_value_strict(fm)
+    !myne_core::plugins::agent::hide::body_is_live(body)
 }
 
 /// Read `cli_excluded_folders` from `vault.prefs`, mapping the prefs-read
@@ -399,7 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn trashed_tombstoned_and_template_notes_are_out_of_scope_with_no_exclusion_list_at_all() {
+    fn every_non_live_marker_is_out_of_scope_with_no_exclusion_list_at_all() {
         // The gap this closes: `note_list_from_host` returns every id in
         // `notes/`, and the trashed/template filter the app applies lives in
         // TS (`loadNoteBatch.ts`) where this socket never reaches. With no
@@ -425,6 +412,18 @@ mod tests {
                 "---\ntemplate: true\n---\nscaffold",
             )
             .await;
+            let archived = create_note_with_plaintext(
+                &vault_root,
+                &state,
+                "---\narchived: 2026-07-29T10:00:00Z\n---\narchived note",
+            )
+            .await;
+            let conflict = create_note_with_plaintext(
+                &vault_root,
+                &state,
+                "---\nconflict: true\n---\nconflicted note",
+            )
+            .await;
             let live = create_note(&vault_root, &state, None, "an ordinary note").await;
 
             let result = filter_note_ids_by_scope(
@@ -435,6 +434,8 @@ mod tests {
                     trashed.clone(),
                     tombstoned.clone(),
                     template.clone(),
+                    archived.clone(),
+                    conflict.clone(),
                     live.clone(),
                 ],
             )
@@ -456,6 +457,12 @@ mod tests {
         assert!(!note_is_not_live("---\ntrashed: true\n---\nx"));
         assert!(note_is_not_live("---\ntemplate: true\n---\nx"));
         assert!(!note_is_not_live("---\ntemplate: \"true\"\n---\nx"));
+        assert!(note_is_not_live(
+            "---\narchived: 2026-07-29T10:00:00Z\n---\nx"
+        ));
+        assert!(!note_is_not_live("---\narchived: true\n---\nx"));
+        assert!(note_is_not_live("---\nconflict: true\n---\nx"));
+        assert!(!note_is_not_live("---\nconflict: \"true\"\n---\nx"));
         assert!(!note_is_not_live("---\nfolder: Work/\n---\nx"));
         assert!(!note_is_not_live("no frontmatter at all"));
     }

@@ -37,6 +37,7 @@ fn grant(excluded: &[&str], last_used_at: Option<u64>) -> McpConnectionGrant {
         approved_at: 1_700_000_000,
         last_used_at,
         write_folders: Vec::new(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -50,6 +51,7 @@ fn legacy_grant(folders: &[&str]) -> McpConnectionGrant {
         approved_at: 1_700_000_000,
         last_used_at: None,
         write_folders: Vec::new(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -113,6 +115,38 @@ fn a_connection_view_states_the_counts_the_resolver_produced() {
         view.folders,
         strings(&["elsewhere/", "projects/", "projects/deep/"]),
         "the approval screen is offered every folder the sidebar shows"
+    );
+}
+
+#[test]
+fn follows_read_reports_current_writable_folders_and_hides_covered_write_requests() {
+    let records = index(&[
+        ("root", None),
+        ("one", Some("Projects")),
+        ("new", Some("Created/Later")),
+        ("out", Some("Private")),
+    ]);
+    let mut grant = grant(&["Private"], None);
+    grant.write_follows_read = true;
+    let mut prefs = prefs_with(&[("cursor", grant)]);
+    prefs.mcp_write_requests.push(protocol::McpWriteRequest {
+        connection: "cursor".to_string(),
+        folder: "projects/".to_string(),
+        kind: protocol::McpRequestKind::Write,
+        ..Default::default()
+    });
+
+    let view = external_access_view(&prefs, &records);
+    let row = &view.connections[0];
+    assert!(row.write_follows_read);
+    assert_eq!(
+        row.write_folders,
+        strings(&["", "created/", "created/later/", "projects/"]),
+        "every existing readable folder, root included, sorted"
+    );
+    assert!(
+        view.write_requests.is_empty(),
+        "a write the read-following grant already covers is not actionable"
     );
 }
 

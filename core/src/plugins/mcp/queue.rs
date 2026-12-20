@@ -33,9 +33,10 @@ use crate::folder_key::canonical_input_folder;
 ///
 /// Bounded by the writer rather than by the codec, because the prefs plaintext
 /// budget already caps the whole blob and a client in a retry loop must not be
-/// able to spend that budget on its own refusals. Eight is more rows than a person
-/// will read on one card and far fewer than a loop produces.
-pub const MAX_PENDING_WRITES: usize = 8;
+/// able to spend that budget on its own refusals. Thirty-two leaves a per-folder
+/// burst visible for review instead of evicting it after only a few folders; the
+/// per-connection eviction policy below still applies at this cap.
+pub const MAX_PENDING_WRITES: usize = 32;
 
 /// Add one request to the queue, keeping it bounded and free of duplicates.
 ///
@@ -139,6 +140,8 @@ pub enum AcceptRefusal {
     /// The folder is not inside the read scope, so widening the WRITE scope to it
     /// would break the subset rule the whole write grant rests on.
     NotReadable,
+    /// Follows-read already covers this folder, so there is no list entry to add.
+    AlreadyWritable,
 }
 
 /// Whether the folder a request named may be added to that connection's write
@@ -162,6 +165,9 @@ pub fn accept_target(
     let key = canonical_input_folder(folder);
     if !readable(&key) {
         return Err(AcceptRefusal::NotReadable);
+    }
+    if grant.write_follows_read {
+        return Err(AcceptRefusal::AlreadyWritable);
     }
     Ok(())
 }
