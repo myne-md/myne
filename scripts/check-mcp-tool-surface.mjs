@@ -66,6 +66,8 @@ const TOOLS_TEST_FILE = "mcp/src/tools_test.rs";
 const EXPECTED_TOOLS = [
   "note_search",
   "note_read",
+  "note_read_many",
+  "note_list",
   "vault_list",
   "vault_state",
   "note_create",
@@ -101,6 +103,8 @@ const EXPECTED_TOOLS = [
 const STRUCTURED_RESULT_VERBS = [
   "note_search",
   "note_read",
+  "note_read_many",
+  "note_list",
   "vault_list",
   "vault_state",
   "attachment_list",

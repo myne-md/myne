@@ -129,17 +129,42 @@ pub fn local_refusal(reason: &'static str, sentence: &str) -> Value {
 /// punctuation, whitespace or unbounded text into it. Anything that fails the
 /// check becomes [`GENERIC_REASON`] while the sentence is still relayed.
 pub fn door_refusal(kind: &str, message: &str) -> Value {
+    door_refusal_with_retry(kind, message, None)
+}
+
+/// [`door_refusal`] plus the limiter's remaining window. The number is both
+/// machine-readable and stated in the text, so an agent can wait without parsing
+/// a human sentence and a person still gets an actionable answer.
+pub fn door_refusal_with_retry(
+    kind: &str,
+    message: &str,
+    retry_after_seconds: Option<u64>,
+) -> Value {
     let reason = if is_wire_label(kind) {
         kind
     } else {
         GENERIC_REASON
     };
-    let text = if message.trim().is_empty() {
+    let mut text = if message.trim().is_empty() {
         "Myne refused this call. Nothing was changed.".to_string()
     } else {
         bounded_relayed_message(message)
     };
-    tool_error(reason, &text)
+    let mut result = tool_error(reason, &text);
+    if reason == "rate_limited" {
+        if let Some(seconds) = retry_after_seconds {
+            result["structuredContent"]["retryAfterSeconds"] = json!(seconds);
+            let unit = if seconds == 1 { "second" } else { "seconds" };
+            if !text.ends_with(['.', '!', '?']) {
+                text.push('.');
+            }
+            text.push_str(&format!(
+                " Wait about {seconds} {unit} before calling this tool again."
+            ));
+            result["content"][0]["text"] = json!(text);
+        }
+    }
+    result
 }
 
 /// A successful tool result, relayed from the door.
@@ -350,6 +375,20 @@ mod tests {
             text.starts_with("Myne refused this call."),
             "an empty message must not produce an empty refusal: {text:?}"
         );
+    }
+
+    #[test]
+    fn a_rate_limit_refusal_relays_the_wait_as_data_and_actionable_text() {
+        let result = door_refusal_with_retry("rate_limited", "Too many requests", Some(1));
+        assert_eq!(result["structuredContent"]["reason"], "rate_limited");
+        assert_eq!(result["structuredContent"]["retryAfterSeconds"], 1);
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("Wait about 1 second"), "{text}");
+
+        let older = door_refusal_with_retry("rate_limited", "Too many requests", None);
+        assert!(older["structuredContent"]
+            .get("retryAfterSeconds")
+            .is_none());
     }
 
     #[test]

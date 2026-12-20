@@ -2186,9 +2186,11 @@ export async function setCliRateLimitDisabled(disabled: boolean): Promise<void> 
  * a re-approval's `last_used_at`, and refuses an empty name. An EMPTY exclusion
  * list is a real approval (the whole vault), which is why the approval screen
  * states that in words rather than letting an empty picker read as "share
- * nothing". `writeFolders` is the opposite sense: an empty list grants no write at
- * all, and a folder named there that the same approval leaves out of the read
- * scope is refused by the host rather than silently dropped.
+ * nothing". With `writeFollowsRead` false, `writeFolders` is the opposite sense:
+ * an empty list grants no write at all, and a folder named there that the same
+ * approval leaves out of the read scope is refused by the host. With follows-read
+ * true, the exact list is empty and every readable folder is writable, including
+ * root and folders created later.
  * A grant written under the retired allow-list model cannot be expressed here at
  * all: the host refuses that one at call time with `reapproval_required`, and
  * approving it again is what rewrites it under this model.
@@ -2204,6 +2206,8 @@ export async function setMcpConnectionGrant(
    * silently turn back on whatever the person had switched off.
    */
   disabledVerbs: readonly string[] = [],
+  /** Follow the read scope for writes, including root and future folders. */
+  writeFollowsRead = false,
 ): Promise<boolean> {
   return await writePref<boolean>("plugin:prefs|set_mcp_connection_grant", {
     name,
@@ -2213,6 +2217,7 @@ export async function setMcpConnectionGrant(
 // exclusion list means "read everything". Always sent, never omitted: an omitted field would read as "write
 // nowhere" on the host, so a re-approval would silently revoke every write.
     writeFolders: [...writeFolders],
+    writeFollowsRead,
   });
 }
 

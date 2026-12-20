@@ -10,10 +10,10 @@ use super::error::McpToolError;
 use super::scope::{resolve_scope, ConnectionScope};
 use super::tools::{
     attachment_list, attachment_read, calendar_read, call_tool, excerpt, is_switchable,
-    note_facts_from_body, note_read, note_search, vault_list, vault_state, view_list,
+    note_facts_from_body, note_list, note_read, note_search, vault_list, vault_state, view_list,
     AttachmentListRequest, AttachmentReadRequest, CalendarReadRequest, CallInputs, FileRow,
-    McpCallOutcome, McpNoteSource, NoteFacts, NoteReadRequest, NoteSearchRequest, ViewRow,
-    WireCall, CATALOG_VERBS, DEFAULT_LIST_LIMIT, MAX_EXCERPT_BYTES, MAX_LIST_LIMIT,
+    McpCallOutcome, McpNoteSource, NoteFacts, NoteListRequest, NoteReadRequest, NoteSearchRequest,
+    ViewRow, WireCall, CATALOG_VERBS, DEFAULT_LIST_LIMIT, MAX_EXCERPT_BYTES, MAX_LIST_LIMIT,
     MAX_SEARCH_LIMIT,
 };
 use crate::plugins::agent::tools::SearchHit;
@@ -80,6 +80,7 @@ fn grant(excluded: &[&str]) -> McpConnectionGrant {
         approved_at: 1_700_000_000,
         last_used_at: None,
         write_folders: Vec::new(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -94,6 +95,7 @@ fn legacy_grant(folders: &[&str]) -> McpConnectionGrant {
         approved_at: 1_700_000_000,
         last_used_at: None,
         write_folders: Vec::new(),
+        write_follows_read: false,
         disabled_verbs: Vec::new(),
     }
 }
@@ -1270,6 +1272,8 @@ fn malformed_arguments_are_refused_before_the_vault_is_read() {
         ),
         ("note_search", json!({})),
         ("note_read", json!({ "note_id": 7 })),
+        ("note_read_many", json!({ "note_ids": "not-an-array" })),
+        ("note_list", json!({ "unknown": true })),
         ("vault_state", json!(null)),
         ("vault_list", json!({ "anything": true })),
     ] {
@@ -1411,6 +1415,8 @@ fn a_grant_written_under_the_allow_list_model_is_refused_rather_than_read_as_a_d
 
     for (tool, arguments) in [
         ("note_read", json!({ "note_id": &inside })),
+        ("note_read_many", json!({ "note_ids": [&inside] })),
+        ("note_list", json!({})),
         ("note_search", json!({ "query": "alpha" })),
         ("vault_list", json!({})),
         ("vault_state", json!({})),
@@ -1445,6 +1451,7 @@ fn grant_with_disabled(excluded: &[&str], disabled: &[&str]) -> McpConnectionGra
         approved_at: 1_700_000_000,
         last_used_at: None,
         write_folders: Vec::new(),
+        write_follows_read: false,
         disabled_verbs: disabled.iter().map(|v| v.to_string()).collect(),
     }
 }
@@ -1573,9 +1580,9 @@ fn the_version_probe_is_the_only_verb_not_offered_as_a_switch() {
 
 #[test]
 fn an_exhausted_budget_refuses_a_note_read_and_does_not_refuse_the_folder_list() {
-    // The budget counts notes, not calls, so the verbs that return no note text
-    // keep working: structure is still available to an agent that has read its
-    // fill, and that is what keeps the refusal from looking like a broken server.
+    // The budget counts notes and note identities, not calls: `vault_list` returns
+    // no note text or ids and keeps working, while `note_list` is refused like the
+    // other reads because its rows enumerate the vault.
     let mut map = BTreeMap::new();
     map.insert("claude-desktop".to_string(), grant_with_disabled(&[], &[]));
     let live = nid("live");
@@ -1610,6 +1617,18 @@ fn an_exhausted_budget_refuses_a_note_read_and_does_not_refuse_the_folder_list()
     assert!(
         matches!(listed, McpCallOutcome::Result(_)),
         "the structure verbs return no note text, so an empty budget must not stop them: {listed:?}"
+    );
+
+    let note_list_args = serde_json::json!({});
+    let mut note_list_inputs = inputs(&map, "claude-desktop", "note_list", &note_list_args);
+    note_list_inputs.budget = ledger;
+    let refused_list = block_on(call_tool(note_list_inputs, &source));
+    assert!(
+        matches!(
+            refused_list,
+            McpCallOutcome::Refused(McpToolError::BudgetExhausted { .. })
+        ),
+        "note_list produces note ids, so an empty budget must refuse it: {refused_list:?}"
     );
 }
 
@@ -2094,10 +2113,17 @@ fn every_read_answer_carries_an_object_in_structured_content() {
     // `vault_list` and `view_list` answer a bare list and carry no flags: neither can
     // be cut by a cap, since a vault has one folder row per folder and one row per
     // saved view.
-    let page_verbs = ["note_search", "attachment_list", "calendar_read"];
+    let page_verbs = [
+        "note_search",
+        "note_list",
+        "attachment_list",
+        "calendar_read",
+    ];
     let cases = [
         ("note_search", json!({ "query": "alpha" })),
         ("note_read", json!({ "note_id": &inside })),
+        ("note_read_many", json!({ "note_ids": [&inside] })),
+        ("note_list", json!({})),
         ("vault_list", json!({})),
         ("vault_state", json!({})),
         ("attachment_list", json!({})),
@@ -2140,9 +2166,14 @@ fn every_read_answer_carries_an_object_in_structured_content() {
             let text = result["content"][0]["text"].as_str().unwrap_or_default();
             let parsed: Value = serde_json::from_str(text)
                 .unwrap_or_else(|_| panic!("{tool}'s text block is not JSON: {text}"));
+            let continuation = if tool == "note_list" {
+                parsed.get("nextCursor").is_some()
+            } else {
+                parsed.get("truncated").is_some()
+            };
             assert!(
-                parsed["items"].is_array() && parsed.get("truncated").is_some(),
-                "{tool}'s text block must carry the page and its flags: {text}"
+                parsed["items"].is_array() && continuation,
+                "{tool}'s text block must carry the page and its continuation state: {text}"
             );
         }
     }
@@ -2186,6 +2217,8 @@ fn every_served_verb_answers_a_call_tool_result_a_client_can_parse() {
     let cases = [
         ("note_search", json!({ "query": "alpha" })),
         ("note_read", json!({ "note_id": &inside })),
+        ("note_read_many", json!({ "note_ids": [&inside] })),
+        ("note_list", json!({})),
         ("vault_list", json!({})),
         ("vault_state", json!({})),
         (
@@ -2531,6 +2564,325 @@ fn a_call_is_narrowed_to_what_is_left_of_the_budget_and_says_so() {
 }
 
 #[test]
+fn note_list_charges_the_budget_and_clips_the_page_to_what_is_left() {
+    let a = nid("list-a");
+    let b = nid("list-b");
+    let c = nid("list-c");
+    let source = Source::new(&[
+        (a.as_str(), Some("Projects"), "a"),
+        (b.as_str(), Some("Projects"), "b"),
+        (c.as_str(), Some("Projects"), "c"),
+    ]);
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let ledger: &'static Mutex<crate::plugins::mcp::budget::BudgetLedger> = Box::leak(Box::new(
+        Mutex::new(crate::plugins::mcp::budget::BudgetLedger::default()),
+    ));
+    ledger.lock().unwrap().charge(
+        "claude-desktop",
+        0,
+        crate::plugins::mcp::budget::NOTES_PER_WINDOW - 2,
+    );
+    let arguments = json!({});
+    let mut call = inputs(&map, "claude-desktop", "note_list", &arguments);
+    call.budget = ledger;
+    let McpCallOutcome::Result(result) = block_on(call_tool(call, &source)) else {
+        panic!("a listing with two rows left must be served");
+    };
+    let answer = &result["structuredContent"];
+    let items = answer["items"].as_array().unwrap();
+    assert_eq!(
+        items.len(),
+        2,
+        "the page is clipped to the remaining budget"
+    );
+    assert_eq!(answer["totalCount"], json!(3));
+    assert_eq!(
+        answer["nextCursor"], items[1]["noteId"],
+        "the next page resumes after the last row actually served"
+    );
+    assert_eq!(ledger.lock().unwrap().remaining("claude-desktop", 0), 0);
+}
+
+#[test]
+fn note_list_excludes_hidden_and_out_of_scope_records_and_filters_one_folder() {
+    let a = nid("a");
+    let b = nid("b");
+    let private = nid("private");
+    let hidden = nid("hidden");
+    let nested = nid("nested");
+    let root = nid("root");
+    let mut source = Source::new(&[
+        (a.as_str(), Some("Projects"), "body"),
+        (b.as_str(), Some("Projects"), "body"),
+        (private.as_str(), Some("Private"), "secret"),
+        (hidden.as_str(), Some("Projects"), "hidden"),
+        (nested.as_str(), Some("Projects/Deep"), "nested"),
+        (root.as_str(), None, "root"),
+    ]);
+    source.records.get_mut(&hidden).expect("hidden record").live = false;
+
+    let all = block_on(note_list(&scope(), NoteListRequest::default(), &source)).expect("list");
+    assert_eq!(all.total_count, 4);
+    assert!(!all.items.iter().any(|row| row.note_id == private));
+    assert!(!all.items.iter().any(|row| row.note_id == hidden));
+    let root_row = all
+        .items
+        .iter()
+        .find(|row| row.note_id == root)
+        .expect("root note");
+    assert_eq!(root_row.folder, None);
+    assert_eq!(root_row.folder_key, None);
+
+    let page = block_on(note_list(
+        &scope(),
+        NoteListRequest {
+            folder: Some("Projects".to_string()),
+            ..Default::default()
+        },
+        &source,
+    ))
+    .expect("folder list");
+    let mut expected = vec![a, b];
+    expected.sort();
+    assert_eq!(
+        page.items
+            .iter()
+            .map(|row| row.note_id.clone())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert_eq!(page.total_count, 2);
+    assert!(page.items.iter().all(|row| {
+        row.folder.as_deref() == Some("Projects") && row.folder_key.as_deref() == Some("projects/")
+    }));
+    assert!(!page.items.iter().any(|row| row.note_id == nested));
+}
+
+#[test]
+fn note_list_cursor_pages_have_no_duplicates_or_skips() {
+    let ids = [nid("page-a"), nid("page-b"), nid("page-c")];
+    let source = Source::new(&[
+        (ids[0].as_str(), Some("Projects"), "a"),
+        (ids[1].as_str(), Some("Projects"), "b"),
+        (ids[2].as_str(), Some("Projects"), "c"),
+    ]);
+    let mut sorted = ids.to_vec();
+    sorted.sort();
+
+    let first = block_on(note_list(
+        &scope(),
+        NoteListRequest {
+            limit: Some(2),
+            ..Default::default()
+        },
+        &source,
+    ))
+    .expect("first page");
+    assert_eq!(first.total_count, 3);
+    assert_eq!(
+        first
+            .items
+            .iter()
+            .map(|row| row.note_id.as_str())
+            .collect::<Vec<_>>(),
+        sorted[..2]
+    );
+    let cursor = first.next_cursor.clone().expect("another page");
+    assert_eq!(cursor, sorted[1]);
+
+    let second = block_on(note_list(
+        &scope(),
+        NoteListRequest {
+            limit: Some(2),
+            cursor: Some(cursor),
+            ..Default::default()
+        },
+        &source,
+    ))
+    .expect("second page");
+    assert_eq!(second.total_count, 3);
+    assert_eq!(second.items.len(), 1);
+    assert_eq!(second.items[0].note_id, sorted[2]);
+    assert_eq!(second.next_cursor, None);
+}
+
+#[test]
+fn note_list_refuses_an_out_of_scope_folder() {
+    let source = Source::new(&[]);
+    let error = block_on(note_list(
+        &scope(),
+        NoteListRequest {
+            folder: Some("Private".to_string()),
+            ..Default::default()
+        },
+        &source,
+    ))
+    .expect_err("an excluded folder is not an empty listing");
+    assert_eq!(
+        error,
+        McpToolError::OutOfScopeFolder {
+            folder: "Private".to_string()
+        }
+    );
+}
+
+#[test]
+fn note_read_many_preserves_request_order_and_isolates_each_error() {
+    let live = nid("batch-live");
+    let second = nid("batch-second");
+    let private = nid("batch-private");
+    let hidden = nid("batch-hidden");
+    let missing = nid("batch-missing");
+    let mut source = Source::new(&[
+        (live.as_str(), Some("Projects"), "live body"),
+        (second.as_str(), Some("Projects"), "second body"),
+        (private.as_str(), Some("Private"), "secret"),
+        (hidden.as_str(), Some("Projects"), "hidden"),
+    ]);
+    source.records.get_mut(&hidden).expect("hidden record").live = false;
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let arguments = json!({
+        "note_ids": [
+            live.to_uppercase(),
+            "not-a-note",
+            &missing,
+            &private,
+            &hidden,
+            &live,
+            &second,
+        ]
+    });
+    let McpCallOutcome::Result(result) = block_on(call_tool(
+        inputs(&map, "claude-desktop", "note_read_many", &arguments),
+        &source,
+    )) else {
+        panic!("one bad id must not fail the batch");
+    };
+    let answer = &result["structuredContent"];
+    assert_eq!(answer["items"].as_array().unwrap().len(), 2);
+    assert_eq!(answer["items"][0]["noteId"], json!(live));
+    assert_eq!(answer["items"][0]["body"], "live body");
+    assert_eq!(answer["items"][1]["noteId"], json!(second));
+    assert_eq!(answer["items"][1]["body"], "second body");
+    let errors = answer["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 4);
+    assert_eq!(errors[0]["reason"], "invalid_note_id");
+    assert_eq!(errors[1]["noteId"], json!(missing));
+    assert_eq!(errors[1]["reason"], "unknown_note");
+    assert_eq!(errors[2]["noteId"], json!(private));
+    assert_eq!(errors[2]["reason"], "out_of_scope");
+    assert_eq!(errors[3]["noteId"], json!(hidden));
+    assert_eq!(errors[3]["reason"], "unknown_note");
+    assert_eq!(answer["truncated"], false);
+}
+
+#[test]
+fn note_read_many_budget_counts_each_returned_note_and_marks_truncation() {
+    let live = nid("budget-live");
+    let other = nid("budget-other");
+    let source = Source::new(&[
+        (live.as_str(), Some("Projects"), "live body"),
+        (other.as_str(), Some("Projects"), "other body"),
+    ]);
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let ledger: &'static Mutex<crate::plugins::mcp::budget::BudgetLedger> = Box::leak(Box::new(
+        Mutex::new(crate::plugins::mcp::budget::BudgetLedger::default()),
+    ));
+    ledger.lock().unwrap().charge(
+        "claude-desktop",
+        0,
+        crate::plugins::mcp::budget::NOTES_PER_WINDOW - 1,
+    );
+    let arguments = json!({ "note_ids": [&live, &live, &other] });
+    let mut call = inputs(&map, "claude-desktop", "note_read_many", &arguments);
+    call.budget = ledger;
+    let McpCallOutcome::Result(result) = block_on(call_tool(call, &source)) else {
+        panic!("one remaining slot must serve a narrowed batch");
+    };
+    let answer = &result["structuredContent"];
+    assert_eq!(answer["items"].as_array().unwrap().len(), 1);
+    assert_eq!(answer["items"][0]["noteId"], json!(live));
+    assert_eq!(answer["truncated"], true);
+    assert_eq!(ledger.lock().unwrap().remaining("claude-desktop", 0), 0);
+}
+
+#[test]
+fn note_read_many_repeats_once_per_id_instead_of_amplifying_the_body() {
+    let live = nid("repeat-live");
+    let body = "repeat body marker";
+    let source = Source::new(&[(live.as_str(), Some("Projects"), body)]);
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let arguments = json!({ "note_ids": vec![live.clone(); 50] });
+    let McpCallOutcome::Result(result) = block_on(call_tool(
+        inputs(&map, "claude-desktop", "note_read_many", &arguments),
+        &source,
+    )) else {
+        panic!("a repeated readable id must still answer");
+    };
+    let answer = &result["structuredContent"];
+    let items = answer["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["noteId"], json!(live));
+    assert_eq!(items[0]["body"], body);
+    assert!(answer["errors"].as_array().unwrap().is_empty());
+    assert_eq!(answer["truncated"], false);
+    let serialized = serde_json::to_string(&result).unwrap();
+    assert_eq!(
+        serialized.matches(body).count(),
+        2,
+        "one body in structuredContent and one in content text, not 50 copies"
+    );
+}
+
+#[test]
+fn note_read_many_bounds_the_aggregate_response_and_says_it_was_cut() {
+    let ids: Vec<String> = (0..4).map(|index| nid(&format!("large-{index}"))).collect();
+    let body = "x".repeat(400 * 1024);
+    let pairs: Vec<(&str, Option<&str>, &str)> = ids
+        .iter()
+        .map(|id| (id.as_str(), Some("Projects"), body.as_str()))
+        .collect();
+    let source = Source::new(&pairs);
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let arguments = json!({ "note_ids": ids });
+    let McpCallOutcome::Result(result) = block_on(call_tool(
+        inputs(&map, "claude-desktop", "note_read_many", &arguments),
+        &source,
+    )) else {
+        panic!("an over-cap batch must still answer a bounded result");
+    };
+    let answer = &result["structuredContent"];
+    let items = answer["items"].as_array().unwrap();
+    assert!(
+        !items.is_empty() && items.len() < ids.len(),
+        "the byte cap must retain some rows and drop the rest: {}",
+        items.len()
+    );
+    assert_eq!(answer["truncated"], true);
+    let serialized = serde_json::to_string(&result).unwrap();
+    assert!(
+        serialized.len() < 8 * 1024 * 1024,
+        "the reply must stay well under the 16 MiB frame cap, got {} bytes",
+        serialized.len()
+    );
+}
+
+#[test]
+fn note_read_many_rejects_empty_and_over_50_batches_before_the_vault_is_read() {
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    for arguments in [
+        json!({ "note_ids": [] }),
+        json!({ "note_ids": (0..51).map(|index| index.to_string()).collect::<Vec<_>>() }),
+    ] {
+        let outcome = block_on(call_tool(
+            inputs(&map, "claude-desktop", "note_read_many", &arguments),
+            &UnreachableSource,
+        ));
+        assert_eq!(outcome, McpCallOutcome::Malformed);
+    }
+}
+
+#[test]
 fn vault_state_reports_whether_the_grant_can_write_and_which_verbs_are_off() {
     let read_only = grants(&[("claude-desktop", &["Private"])]);
     let source = Source::new(&[("a", Some("Projects"), "body")]);
@@ -2549,10 +2901,8 @@ fn vault_state_reports_whether_the_grant_can_write_and_which_verbs_are_off() {
     assert_eq!(state["writeFolderCount"], json!(0));
     assert_eq!(state["appVersion"], json!("0.19.0-test"));
     assert_eq!(state["disabledVerbs"], json!([]));
-    assert!(
-        !state.to_string().contains("projects"),
-        "the payload must carry counts, never folder names: {state}"
-    );
+    assert_eq!(state["writeFollowsRead"], json!(false));
+    assert_eq!(state["writeFolders"], json!([]));
 
     let mut writing = BTreeMap::new();
     writing.insert(
@@ -2572,6 +2922,8 @@ fn vault_state_reports_whether_the_grant_can_write_and_which_verbs_are_off() {
     let state = &result["structuredContent"];
     assert_eq!(state["readOnly"], json!(false), "{state}");
     assert_eq!(state["writeFolderCount"], json!(1));
+    assert_eq!(state["writeFollowsRead"], json!(false));
+    assert_eq!(state["writeFolders"], json!(["projects/"]));
     assert_eq!(state["disabledVerbs"], json!(["note_edit"]));
 
     let quiet_folders = ["Projects".to_string()];
@@ -2588,6 +2940,47 @@ fn vault_state_reports_whether_the_grant_can_write_and_which_verbs_are_off() {
         "a folder the scope no longer covers is not writable: {state}"
     );
     assert_eq!(state["writeFolderCount"], json!(0), "{state}");
+    assert_eq!(state["writeFolders"], json!([]), "{state}");
+}
+
+#[test]
+fn vault_state_follows_read_lists_existing_readable_folders_including_root() {
+    let mut grants = BTreeMap::new();
+    let mut grant = grant_with_disabled(&["Private"], &[]);
+    grant.write_follows_read = true;
+    grants.insert("claude-desktop".to_string(), grant);
+    let source = Source::new(&[
+        ("root", None, "body"),
+        ("project", Some("Projects"), "body"),
+        ("private", Some("Private"), "body"),
+    ]);
+    let McpCallOutcome::Result(result) = block_on(call_tool(
+        inputs(&grants, "claude-desktop", "vault_state", &json!({})),
+        &source,
+    )) else {
+        panic!("vault_state must answer");
+    };
+    let state = &result["structuredContent"];
+    assert_eq!(state["readOnly"], json!(false));
+    assert_eq!(state["writeFollowsRead"], json!(true));
+    assert_eq!(state["writeFolderCount"], json!(2));
+    assert_eq!(state["writeFolders"], json!(["", "projects/"]));
+
+    // An empty folder snapshot does not make follows-read read-only: the flag
+    // also authorizes the root and folders created after this answer.
+    let scope = resolve_scope("claude-desktop", &grants);
+    let write = super::write_scope::resolve_write_scope("claude-desktop", &grants);
+    let empty = block_on(vault_state(
+        &scope,
+        &std::collections::BTreeSet::new(),
+        Some(&write),
+        "0.19.0-test",
+        &Source::new(&[]),
+    ))
+    .expect("an empty vault still reports its grant");
+    assert!(!empty.read_only);
+    assert_eq!(empty.write_folder_count, 0);
+    assert!(empty.write_folders.is_empty());
 }
 
 #[test]
