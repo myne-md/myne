@@ -26,7 +26,6 @@
 //   - Mockup (structural reference only, NOT copied):
 //     docs/design/ui_kits/desktop/Editor.jsx
 
-import { recordCommandRun } from "../lib/commandRecency";
 import {
   lazy,
   Suspense,
@@ -1359,8 +1358,6 @@ function EditorChrome({
   // right edge (myne-md/myne#727).
   const topRightFloatsShown = topRightFloats({
     focusedTabKind: ws.focusedLeaf.activeTab?.kind,
-    pendingNewTabPaneId: ws.pendingNewTabPaneId,
-    focusedPaneId: ws.focusedPaneId,
   });
 
   // Reveal the Saved Views surface (MYND-274) - the "Views" section lives in the
@@ -4158,7 +4155,6 @@ function CommandPaletteHost({
       // palette re-focuses instead of toggling shut).
       const railVisible = (action?.railVisibility ?? action?.visibility)?.(commandCtx);
       if (action === undefined || railVisible !== "show") return;
-      recordCommandRun(id);
       // A rail click that fails must say so: the button already acted pressed.
       // `run` may be sync or async; normalizing lets one catch cover both.
       void Promise.resolve(action.run(commandCtx)).catch(() => {

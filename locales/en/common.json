@@ -2536,7 +2536,27 @@
       "periodNameMonthly": "monthly",
       "periodFolderAriaLabel": "{{period}} note folder",
       "periodFormatAriaLabel": "{{period}} note title format",
-      "periodTemplateAriaLabel": "{{period}} note template"
+      "periodTemplateAriaLabel": "{{period}} note template",
+      "search": {
+        "dailyFolderTitle": "Daily notes folder",
+        "dailyFolderDescription": "Where new daily notes are filed.",
+        "dailyFormatTitle": "Daily notes title format",
+        "dailyFormatDescription": "The filename pattern for daily notes, built from year, month and day tokens.",
+        "dailyTemplateTitle": "Daily notes template",
+        "dailyTemplateDescription": "The template each new daily note starts from, or a blank note titled with the date.",
+        "weeklyFolderTitle": "Weekly notes folder",
+        "weeklyFolderDescription": "Where new weekly notes are filed.",
+        "weeklyFormatTitle": "Weekly notes title format",
+        "weeklyFormatDescription": "The filename pattern for weekly notes, built from the ISO week-year and week number tokens.",
+        "weeklyTemplateTitle": "Weekly notes template",
+        "weeklyTemplateDescription": "The template each new weekly note starts from, or a blank note titled with the date.",
+        "monthlyFolderTitle": "Monthly notes folder",
+        "monthlyFolderDescription": "Where new monthly notes are filed.",
+        "monthlyFormatTitle": "Monthly notes title format",
+        "monthlyFormatDescription": "The filename pattern for monthly notes, built from year and month tokens.",
+        "monthlyTemplateTitle": "Monthly notes template",
+        "monthlyTemplateDescription": "The template each new monthly note starts from, or a blank note titled with the date."
+      }
     },
     "deleteVault": {
       "caseSensitiveHint": "Case-sensitive. Type the word exactly to enable deletion.",
@@ -3430,7 +3450,8 @@
         "dateFormat": "date format day month year iso dd/mm mm/dd calendar",
         "timeFormat": "time format 24 hour 12 hour clock am pm",
         "timezone": "timezone time zone tz utc iana region today",
-        "periodicNotes": "periodic notes weekly monthly week month folder template format",
+        "periodicWeekly": "periodic notes periodic weekly notes week weeks weekday week-year folder template format",
+        "periodicMonthly": "periodic notes periodic monthly notes month months folder template format",
         "syncMembers": "members, share, invite, team, collaboration, vault",
         "vaultFormat": "vault format upgrade retire vault recovery phrase password only migrate identity",
         "externalAccess": "external access MCP myne-mcp Claude Desktop Cursor VS Code Hermes client connection approve scope revoke tools budget"
@@ -4319,8 +4340,8 @@
         "startChatHint": "A line you type here opens a conversation with it already written.",
         "manageViews": "Manage views"
       },
-      "onStart": "New tabs open Home",
-      "onStartHint": "Also opens at start. This device only.",
+      "onStart": "Open Home at start",
+      "onStartHint": "Opens Home when Myne starts. This device only.",
       "title": "Home"
     },
     "graph": {
@@ -4462,7 +4483,6 @@
       "savingEllipsis": "Saving…"
     },
     "tabStrip": {
-      "closeNewTab": "Close new tab",
       "closeTab": "Close {{title}}",
       "moveLeft": "Move left",
       "moveRight": "Move right",
@@ -4599,26 +4619,7 @@
       "defaultSlotName": "Default"
     },
     "newTab": {
-      "createDrawing": "New drawing",
-      "createFromTemplate": "From template",
-      "kindCommand": "Command",
-      "kindNote": "Note",
-      "noMatch": "Nothing matches.",
-      "noNotesYet": "No notes yet.",
-      "places": {
-        "agent": "Agent",
-        "attachments": "Attachments",
-        "graph": "Graph",
-        "tasks": "Tasks",
-        "today": "Today",
-        "calendar": "Calendar",
-        "home": "Home"
-      },
-      "placesLabel": "Go to",
-      "recent": "Jump back in",
-      "results": "Results",
-      "searchAriaLabel": "Search notes and commands",
-      "searchPlaceholder": "Search notes and commands…"
+      "createDrawing": "New drawing"
     },
     "savedView": {
       "defaultName": "Filtered view"

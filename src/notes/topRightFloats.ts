@@ -21,17 +21,12 @@
 import type { WorkspaceItem } from "./workspaceState";
 import { tabKindSpec } from "./tabKinds";
 
-/** The focused pane's active tab kind, or `undefined` for the new-tab chooser
- *  (`activeTab === null`). */
+/** The focused pane's active tab kind, or `undefined` for a tabless pane
+ *  (`activeTab === null`), which shows the Home surface. */
 export type FocusedTabKind = WorkspaceItem["kind"] | undefined;
 
 export function topRightFloatsShown(input: {
   focusedTabKind: FocusedTabKind;
-  /** The pane whose "+ New tab" chip is open, if any. An open chip over
-   *  existing tabs still hides the controls: they act on the focused note, and
-   *  the chooser is not one. */
-  pendingNewTabPaneId: string | null;
-  focusedPaneId: string;
 }): boolean {
   return (
     // The attachment-library clause that used to open this expression is gone
@@ -48,7 +43,6 @@ export function topRightFloatsShown(input: {
     // kind `note`'s answer by omission — and the failure is a backlinks panel
     // over a surface that has no note, which nothing type-checks.
     input.focusedTabKind !== undefined &&
-    tabKindSpec(input.focusedTabKind).showsFocusedNote &&
-    input.pendingNewTabPaneId !== input.focusedPaneId
+    tabKindSpec(input.focusedTabKind).showsFocusedNote
   );
 }

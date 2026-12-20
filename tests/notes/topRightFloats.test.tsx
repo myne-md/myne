@@ -16,8 +16,6 @@ import { topRightFloatsShown } from "../../src/notes/topRightFloats";
 
 const base = {
   focusedTabKind: "note",
-  pendingNewTabPaneId: null,
-  focusedPaneId: "pane-1",
 } as const;
 
 describe("topRightFloatsShown", () => {
@@ -42,20 +40,10 @@ describe("topRightFloatsShown", () => {
     }
   });
 
-  it("is false on the new-tab chooser, where there is no active tab at all", () => {
+  it("is false on a tabless pane, where there is no active tab at all", () => {
     expect(topRightFloatsShown({ ...base, focusedTabKind: undefined })).toBe(
       false,
     );
-  });
-
-  it("is false while a new-tab chip is open over existing tabs", () => {
-    // The chooser is not a note, even though the tab under it is.
-    expect(
-      topRightFloatsShown({
-        ...base,
-        pendingNewTabPaneId: base.focusedPaneId,
-      }),
-    ).toBe(false);
   });
 
   it("asks the tab-kind REGISTRY rather than comparing to a literal", () => {
@@ -70,10 +58,4 @@ describe("topRightFloatsShown", () => {
     expect(topRightFloatsShown({ ...base, focusedTabKind: "note" })).toBe(true);
   });
 
-  it("is false when a pending chip is open in ANOTHER pane", () => {
-    // Only the focused pane's chip matters: the controls follow the focus.
-    expect(
-      topRightFloatsShown({ ...base, pendingNewTabPaneId: "pane-2" }),
-    ).toBe(true);
-  });
 });

@@ -20,7 +20,6 @@ import { DeleteConfirmModal } from "@app/notes/components/DeleteConfirmModal";
 import { DiffView } from "@app/notes/components/DiffView";
 import { FolderGlyph } from "@app/notes/components/FolderGlyph";
 import { LeftRibbon } from "@app/notes/components/LeftRibbon";
-import { NewTabChooser } from "@app/notes/components/NewTabChooser";
 import { NoteActionsMenu } from "@app/notes/components/NoteActionsMenu";
 import { NoteRow } from "@app/notes/components/NoteRow";
 import { FilterBuilder } from "@app/notes/components/FilterBuilder";
@@ -840,28 +839,6 @@ export const NOTES_STORIES: StoryDescriptor[] = [
     ),
   },
   {
-    id: "notes/newtabchooser/default",
-    fixture: NOTES_FIXTURE,
-    group: "components",
-    surface: "NewTabChooser",
-    state: "default",
-    description: "The empty-pane chooser: pick a note, start a note, or start a drawing.",
-    tags: ["notes", "tab", "chooser", "empty pane"],
-    render: () => (
-      <SidebarStateProvider>
-        <Frame>
-          <NewTabChooser
-            onPick={action("onPick")}
-            onCreate={action("onCreate")}
-            onCreateDrawing={action("onCreateDrawing")}
-            cancellable
-            onCancel={action("onCancel")}
-          />
-        </Frame>
-      </SidebarStateProvider>
-    ),
-  },
-  {
     id: "notes/diffview/default",
     group: "components",
     surface: "DiffView",
@@ -1652,13 +1629,14 @@ export const NOTES_STORIES: StoryDescriptor[] = [
     group: "components",
     surface: "PaneView",
     state: "empty-pane",
-    description: "A pane with no active tab: its tab strip and the new-tab chooser.",
-    tags: ["notes", "pane", "tabs", "empty", "chooser"],
+    description:
+      "A pane with no active tab: its tab strip and the Home board. New and empty tabs land on Home, with the chooser gone.",
+    tags: ["notes", "pane", "tabs", "empty", "home"],
     fixture: NOTES_FIXTURE,
     render: () => (
       <SidebarStateProvider initialState={SEEDED_SIDEBAR}>
         <WorkspaceProvider initialState={seedWorkspace(EMPTY_LEAF, "pane-1")}>
-          <Box width={520} height={380}>
+          <Box width={1040} height={880}>
             <PaneView leaf={EMPTY_LEAF} focused onReadout={action("onReadout")} />
           </Box>
         </WorkspaceProvider>
@@ -1670,7 +1648,8 @@ export const NOTES_STORIES: StoryDescriptor[] = [
     group: "components",
     surface: "PaneTree",
     state: "row-split",
-    description: "A workspace split into two side-by-side panes, each showing its own chooser.",
+    description:
+      "A workspace split into two side-by-side panes, each with no active tab and therefore showing the Home board.",
     tags: ["notes", "pane", "split", "layout", "workspace"],
     fixture: NOTES_FIXTURE,
     render: () => (
