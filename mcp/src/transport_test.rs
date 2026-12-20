@@ -519,7 +519,7 @@ fn a_refusal_from_the_door_reaches_the_door_first() {
         dir.path(),
         versioned(
             Some(HELPER_VERSION),
-            json!({ "ok": false, "error": { "kind": "rate_limited", "message": "Too many requests." } }),
+            json!({ "ok": false, "error": { "kind": "rate_limited", "message": "Too many requests.", "retryAfterSeconds": 12 } }),
         ),
     );
     dir.set_marker(b"O");
@@ -528,7 +528,14 @@ fn a_refusal_from_the_door_reaches_the_door_first() {
     let reply = session.request(tools_call(1, "note_search", json!({ "query": "x" })));
     assert_eq!(reply["result"]["isError"], true);
     assert_eq!(reason(&reply), "rate_limited");
-    assert_eq!(text(&reply), "Too many requests.");
+    assert_eq!(
+        reply["result"]["structuredContent"]["retryAfterSeconds"],
+        12
+    );
+    assert_eq!(
+        text(&reply),
+        "Too many requests. Wait about 12 seconds before calling this tool again."
+    );
     assert_eq!(
         door.requests().len(),
         2,

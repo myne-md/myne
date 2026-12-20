@@ -52,7 +52,7 @@ use crate::plugins::agent::tools::SearchHit;
 use crate::plugins::mcp::tools::ToolName;
 use crate::plugins::notes::commands::note_read_from_host;
 use crate::plugins::notes::error::NoteReadError;
-use crate::plugins::notes::search_sync_core::{note_search_pass_core, SearchPass};
+use crate::plugins::notes::search_sync_core::{note_search_pass_core_uncapped, SearchPass};
 use crate::plugins::prefs::commands::prefs_read_from_host;
 use crate::plugins::prefs::error::PrefsReadError;
 use crate::plugins::vault_indices::calendar::CalendarRow;
@@ -84,6 +84,9 @@ pub struct VaultNoteSource<'a> {
     /// The desktop search index (`MYS1`). Scope-blind by design; see the module
     /// docs.
     pub search: &'a SearchIndexState,
+    /// Open editor sessions, when this source was composed by the real door.
+    /// Tests that exercise only the index can leave it `None`.
+    pub registry: Option<&'a crate::plugins::live::LiveSessionRegistry>,
     pub io: &'a dyn VaultIo,
 }
 
@@ -122,7 +125,7 @@ impl VaultNoteSource<'_> {
         self.ensure_unlocked().await?;
         let mut seen: BTreeSet<String> = BTreeSet::new();
         let mut hits = Vec::new();
-        for hit in note_search_pass_core(self.state, self.search, query, pass).await {
+        for hit in note_search_pass_core_uncapped(self.state, self.search, query, pass).await {
             if !seen.insert(hit.note_id.clone()) {
                 continue;
             }
@@ -157,6 +160,26 @@ impl McpNoteSource for VaultNoteSource<'_> {
     }
 
     async fn read_body(&self, note_id: &str) -> Result<String, McpToolError> {
+        if self
+            .registry
+            .is_some_and(|registry| registry.is_note_open(note_id))
+        {
+            match crate::plugins::live::commands::live_session_read_from_host(
+                self.registry.expect("checked above"),
+                note_id.to_string(),
+            ) {
+                Ok(body) => return Ok(body),
+                // The close won the check/read race. The close flushed the
+                // session, so the ordinary guarded disk read is now authoritative.
+                Err(crate::plugins::live::commands::LiveSessionCommandError::NotOpen) => {}
+                Err(crate::plugins::live::commands::LiveSessionCommandError::InvalidNoteId) => {
+                    return Err(McpToolError::UnknownNote {
+                        note_id: note_id.to_string(),
+                    })
+                }
+                Err(_) => return Err(McpToolError::VaultUnavailable),
+            }
+        }
         match note_read_from_host(self.host, self.state, note_id.to_string(), self.io).await {
             Ok(body) => Ok(body),
             // The narrow race only: the door does not exist while the vault is
@@ -356,7 +379,7 @@ pub struct DoorContext<'a> {
     /// The desktop search index (`MYS1`). Scope-blind by design.
     pub search: &'a SearchIndexState,
     pub hooks: &'a crate::hooks::Hooks,
-    /// The live co-editing registry: a write refuses a note a session owns.
+    /// The live co-editing registry: open notes are read and written through it.
     pub registry: &'a crate::plugins::live::LiveSessionRegistry,
     pub io: &'a dyn VaultIo,
     /// The application's own version, passed IN rather than read here.
@@ -400,6 +423,7 @@ pub async fn door_call(app: DoorContext<'_>, call: WireCall<'_>) -> McpCallOutco
         state,
         indices,
         search,
+        registry: Some(registry),
         io,
     };
     let writer = VaultNoteWriter {
@@ -620,12 +644,38 @@ impl super::intent::McpNoteWriter for VaultNoteWriter<'_> {
             .map_err(|_| McpToolError::VaultUnavailable)?;
         let now_ms = self.host.now_unix_millis();
         let note_id = note.to_string();
+        // A live session can be ahead of disk. Seal its current document for the
+        // snapshot WITHOUT marking it flushed and WITHOUT running the index flush:
+        // the write that follows still owns exactly one of those. `None` means no
+        // unflushed edit, or that the session closed, so disk is authoritative.
+        let session_blob = if self.registry.is_note_open(&note_id) {
+            let slot = self.state.slot_read_active().await;
+            let (items_key, items_key_id) = match &*slot {
+                crate::plugins::vault_unlock::state::Slot::Unlocked(uv) => {
+                    (uv.items_key.clone(), uv.items_key_id)
+                }
+                _ => return Err(McpToolError::VaultUnavailable),
+            };
+            match self.registry.with_note_mut(&note_id, |session| {
+                session.seal_for_flush(&items_key, &items_key_id)
+            }) {
+                Some(Ok(sealed)) => sealed.map(|(blob, _, _)| blob),
+                Some(Err(_)) => return Err(McpToolError::RestorePointFailed),
+                None => None,
+            }
+        } else {
+            None
+        };
         // One `spawn_blocking` for the read, the directory list, the blob write and
         // the prune scan, exactly as the agent adapter does it: this is file IO on
         // an executor thread otherwise.
         crate::task::run_blocking(move || {
             let path = vault_root.join("notes").join(format!("{note_id}.myn"));
-            let blob = match std::fs::read(&path) {
+            let blob = match session_blob {
+                Some(blob) => Ok(blob),
+                None => std::fs::read(&path),
+            };
+            let blob = match blob {
                 Ok(blob) => blob,
                 // The note is gone. Reported as a distinct outcome rather than as a
                 // failure, because a create has nothing to restore and a missing
@@ -706,14 +756,13 @@ impl super::intent::McpNoteWriter for VaultNoteWriter<'_> {
         // before it takes the restore point, and `set_field` below asks again inside
         // the write. A refusal is mapped by the same function, so the caller cannot
         // tell which of the two answered.
-        match crate::plugins::notes::commands::note_set_field_check_from_host(
+        match crate::plugins::notes::commands::note_set_field_authorization_from_host(
             self.host,
             self.state,
             note.to_string(),
             view.to_string(),
             field.to_string(),
             self.io,
-            self.registry,
         )
         .await
         {
@@ -737,6 +786,96 @@ impl super::intent::McpNoteWriter for VaultNoteWriter<'_> {
         expected_value: Option<&str>,
         value: &str,
     ) -> Result<(), McpToolError> {
+        if self.registry.is_note_open(note) {
+            let attempted = async {
+                // Repeat the disk command's authority checks, then apply its one
+                // field splice to the SESSION text. No disk decode or second index
+                // hook is involved; the live flush below owns both side effects.
+                crate::plugins::notes::commands::note_set_field_authorization_from_host(
+                    self.host,
+                    self.state,
+                    note.to_string(),
+                    view.to_string(),
+                    field.to_string(),
+                    self.io,
+                )
+                .await
+                .map_err(|error| set_field_refusal(error, note, view, field))?;
+                let current = crate::plugins::live::commands::live_session_read_from_host(
+                    self.registry,
+                    note.to_string(),
+                )
+                .map_err(|error| match error {
+                    crate::plugins::live::commands::LiveSessionCommandError::NotOpen => {
+                        McpToolError::NoteOpenInEditor {
+                            note_id: note.to_string(),
+                        }
+                    }
+                    crate::plugins::live::commands::LiveSessionCommandError::InvalidNoteId
+                    | crate::plugins::live::commands::LiveSessionCommandError::NoteNotFound => {
+                        McpToolError::UnknownNote {
+                            note_id: note.to_string(),
+                        }
+                    }
+                    _ => McpToolError::VaultUnavailable,
+                })?;
+                let expected =
+                    expected_value.map(crate::plugins::notes::frontmatter_patch::compare_key);
+                let patched = crate::plugins::notes::commands::patch_one_field(
+                    current.as_bytes(),
+                    field,
+                    value,
+                    expected.as_deref(),
+                )
+                .map_err(|error| set_field_refusal(error, note, view, field))?;
+                let plaintext =
+                    String::from_utf8(patched).map_err(|_| McpToolError::VaultUnavailable)?;
+                crate::plugins::live::commands::live_session_patch_frontmatter_from_host(
+                    self.host,
+                    self.state,
+                    self.registry,
+                    self.hooks,
+                    self.io,
+                    note.to_string(),
+                    plaintext,
+                    Some(super::intent::base_hash_hex(&current)),
+                    None,
+                )
+                .await
+                .map_err(|error| match error {
+                    crate::plugins::live::commands::LiveSessionCommandError::BaseMismatch => {
+                        McpToolError::NoteChanged {
+                            note_id: note.to_string(),
+                        }
+                    }
+                    crate::plugins::live::commands::LiveSessionCommandError::NotOpen => {
+                        McpToolError::NoteOpenInEditor {
+                            note_id: note.to_string(),
+                        }
+                    }
+                    crate::plugins::live::commands::LiveSessionCommandError::InvalidNoteId
+                    | crate::plugins::live::commands::LiveSessionCommandError::NoteNotFound => {
+                        McpToolError::UnknownNote {
+                            note_id: note.to_string(),
+                        }
+                    }
+                    _ => McpToolError::VaultUnavailable,
+                })?;
+                self.host.emit(
+                    "sync://live-remote-merged",
+                    crate::host::EventPayload::Text(note.to_string()),
+                );
+                Ok(())
+            }
+            .await;
+            match attempted {
+                Err(McpToolError::NoteOpenInEditor { .. }) if !self.registry.is_note_open(note) => {
+                    // Closed between the precheck/read and the patch: its close
+                    // flushed, so the normal disk command is the right fallback.
+                }
+                other => return other,
+            }
+        }
         match crate::plugins::notes::commands::note_set_field_from_host(
             self.host,
             self.state,
@@ -778,6 +917,47 @@ impl super::intent::McpNoteWriter for VaultNoteWriter<'_> {
                 reason: refusal.label().to_string(),
             },
         )?;
+        if self.registry.is_note_open(note) {
+            match crate::plugins::live::commands::live_session_patch_frontmatter_from_host(
+                self.host,
+                self.state,
+                self.registry,
+                self.hooks,
+                self.io,
+                note.to_string(),
+                plaintext.to_string(),
+                Some(expected_base_hash_hex.to_string()),
+                None,
+            )
+            .await
+            {
+                Ok(_) => {
+                    // The session flush already wrote and indexed exactly once.
+                    // Tell PaneView's remote-merge drain to adopt that same text.
+                    self.host.emit(
+                        "sync://live-remote-merged",
+                        crate::host::EventPayload::Text(note.to_string()),
+                    );
+                    return Ok(());
+                }
+                Err(crate::plugins::live::commands::LiveSessionCommandError::BaseMismatch) => {
+                    return Err(McpToolError::NoteChanged {
+                        note_id: note.to_string(),
+                    })
+                }
+                Err(crate::plugins::live::commands::LiveSessionCommandError::NotOpen) => {
+                    // The close flushed before removing the session. Fall through
+                    // to the ordinary disk guard against that same base.
+                }
+                Err(crate::plugins::live::commands::LiveSessionCommandError::InvalidNoteId)
+                | Err(crate::plugins::live::commands::LiveSessionCommandError::NoteNotFound) => {
+                    return Err(McpToolError::UnknownNote {
+                        note_id: note.to_string(),
+                    })
+                }
+                Err(_) => return Err(McpToolError::VaultUnavailable),
+            }
+        }
         match crate::plugins::notes::commands::note_update_from_host(
             self.host,
             self.state,

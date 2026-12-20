@@ -32,10 +32,10 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-/// Notes one connection may take out per window: sized against a working
-/// conversation, not against the vault. Deliberately not configurable, since a
-/// setting would invite raising it to the size of the vault.
-pub const NOTES_PER_WINDOW: u32 = 300;
+/// Notes one connection may take out per window: enough to read a vault of
+/// several hundred notes in one pass while keeping a bound on unattended drains.
+/// Deliberately not configurable; the 15-minute window below is unchanged.
+pub const NOTES_PER_WINDOW: u32 = 2_000;
 
 /// The window the budget is measured over, in milliseconds. Millis rather than
 /// `Instant` because `core/` may not reach a clock directly: the host supplies

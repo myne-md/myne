@@ -586,6 +586,29 @@ pub async fn note_search_pass_core(
     query: &str,
     pass: SearchPass,
 ) -> Vec<SearchResult> {
+    note_search_pass_core_bounded(state, search, query, pass, Some(NOTE_SEARCH_RESULT_CAP)).await
+}
+
+/// One ranked pass without the palette's result cap. The MCP door filters by
+/// liveness, grant and folder BEFORE shaping its own page, so capping the global
+/// ranking first would hide eligible hits below the cap and falsify its count.
+/// Palette and CLI callers keep using [`note_search_pass_core`].
+pub async fn note_search_pass_core_uncapped(
+    state: &VaultRuntimeState,
+    search: &SearchIndexState,
+    query: &str,
+    pass: SearchPass,
+) -> Vec<SearchResult> {
+    note_search_pass_core_bounded(state, search, query, pass, None).await
+}
+
+async fn note_search_pass_core_bounded(
+    state: &VaultRuntimeState,
+    search: &SearchIndexState,
+    query: &str,
+    pass: SearchPass,
+    cap: Option<usize>,
+) -> Vec<SearchResult> {
     use crate::plugins::vault_unlock::state::SlotKind;
     if !matches!(state.slot_kind_active().await, SlotKind::Unlocked) {
         return Vec::new();
@@ -594,8 +617,11 @@ pub async fn note_search_pass_core(
         SearchPass::Exact => search.query_exact(query),
         SearchPass::Folded => search.query_folded(query),
     };
+    let hits = match cap {
+        Some(cap) => hits.into_iter().take(cap).collect::<Vec<_>>(),
+        None => hits,
+    };
     hits.into_iter()
-        .take(NOTE_SEARCH_RESULT_CAP)
         .map(|hit| {
             // An attachment doc's id carries its provenance
             // (`att:<attachment>:<note>`); decode it so the WebView opens the

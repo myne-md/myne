@@ -77,6 +77,7 @@ import { identityLabelText } from "../collab/identityLabel";
 import { resolvePeerLabels } from "../collab/presenceLabels";
 import { handleBaseMismatch, productionBaseMismatchDeps } from "../baseMismatch";
 import { runPaneResync } from "../liveResync";
+import { openPaneLiveSession } from "../paneLiveSession";
 import { useSyncStatus } from "../../hooks/useSyncStatus";
 import { peekRevealHeading, useRevealHeadingNonce } from "../views/revealHeadingSignal";
 import { peekRevealTask, useRevealTaskNonce } from "../views/revealTaskSignal";
@@ -786,16 +787,6 @@ export function PaneView({
   useEffect(() => {
     focusedRef.current = focused;
   }, [focused]);
-  // Close this pane's live session when the pane unmounts (`collab-editor-bridge`
-  // task 8). Read through the ref so the effect runs the CURRENT note id and is
-  // not re-subscribed on every note switch.
-  useEffect(
-    () => () => {
-      const id = activeIdRef.current;
-      if (id !== null) void closeLiveNote(id);
-    },
-    [],
-  );
   // Deliver a merge into the OPEN live note (`collab-editor-bridge` task 7). The
   // cycle merged it into the session; the shared drain reads the session, maps
   // the remote change over this pane's unsaved text and applies it as ONE
@@ -1545,12 +1536,25 @@ export function PaneView({
     // every way of opening a note converges, whatever opened it.
     if (activeId !== null) noteBecameActive(activeId);
 
-    // Live-session lifecycle (`collab-editor-bridge` task 8): the incoming note
-    // opens a session (idempotent, a second pane showing the same note ATTACHES
-    // to the one session), and the outgoing note's session is closed AFTER its
-    // buffer is flushed, in the `flushOutgoing().then` blocks below. Best-effort:
-    // a drawing note or a locked vault stays on the durable path.
-    const opened = activeId !== null ? openLiveNote(activeId) : null;
+    // Live-session lifecycle (`collab-editor-bridge` task 8): THIS effect owns
+    // the hold it opens. Its cleanup releases that captured id after autosave,
+    // whether the incoming load succeeds, fails, is cancelled, becomes null, or
+    // the pane unmounts. A second pane showing the same note still ATTACHES via
+    // the shared refcount; a drawing note or locked vault stays durable.
+    const liveSession = openPaneLiveSession(activeId, {
+      open: openLiveNote,
+      close: closeLiveNote,
+      flushOutgoing: () => autosaveRef.current?.flushOutgoing(),
+      afterClose: (id) => {
+        if (id !== activeIdRef.current) sessionMirrorRef.current.delete(id);
+        void ctx.refreshOne(id).catch(() => {});
+      },
+    });
+    const cleanup = () => {
+      cancelled = true;
+      liveSession.release();
+    };
+    const opened = liveSession.opened;
     // Once the session is open AND the buffer is baselined, drain once with no
     // event: a durable pull that landed between the body's read and the session's
     // open is in the session and raised no merge event for this pane.
@@ -1561,9 +1565,7 @@ export function PaneView({
     if (activeId === null) {
       setContent("");
       setLoading(false);
-      return () => {
-        cancelled = true;
-      };
+      return cleanup;
     }
 
     // MYND-305 × MYND-534: is THIS open driven by a deep-link (a wikilink chip
@@ -1595,33 +1597,9 @@ export function PaneView({
         // what the session was opened from; the catch-up brings in anything since.
         sessionMirrorRef.current.set(activeId, doc);
         catchUpOnceOpen(activeId);
-        // myne#288 - flush the OUTGOING note before baselining the incoming one.
-        //
-        // This effect is registered before `useAutosave`'s own note-change
-        // effect, so it runs first: `acceptReloadedBody` used to clear `dirtyRef`
-        // and re-baseline `savedBodyRef` while the hook still believed it was
-        // editing the previous note. By the time the hook noticed the switch
-        // there was nothing left to flush, and up to ~10 s of typing was gone -
-        // silently, because the cached EditorState put the text back on screen
-        // and the status read `clean`.
-        //
-        // `flushOutgoing` saves for whatever note the hook still holds, which at
-        // this point is the previous one.
-        // Flush the outgoing note, THEN refresh its row title: a title/H1 edit
-        // made just before the switch flushes here (not through the saved-status
-        // path), so without this its sidebar cache title stays stale and the row
-        // (and every view over it) reads "Untitled".
-        const outgoingId = prevId;
-        void autosaveRef.current?.flushOutgoing().then(() => {
-          // Flush the outgoing buffer through its live session FIRST, then close
-          // the session (task 8). Closing before the flush would drop the session
-          // before the autosave lands and fall the save back to the stateless path.
-          if (outgoingId !== null) void closeLiveNote(outgoingId);
-          if (outgoingId !== null && outgoingId !== activeIdRef.current) {
-            sessionMirrorRef.current.delete(outgoingId);
-          }
-          if (outgoingId !== null) void ctx.refreshOne(outgoingId).catch(() => {});
-        });
+        // The previous effect's cleanup has already started the outgoing flush
+        // and hold release. It runs before this new effect baselines the incoming
+        // body, preserving the note-switch ordering from myne#288.
         autosaveRef.current?.acceptReloadedBody(doc);
         setLoading(false);
         // Anchor-driven open → land at the top and let the anchor effect take it
@@ -1635,9 +1613,7 @@ export function PaneView({
         } else if (swappedView !== null) {
           applyScrollAnchor(swappedView, remembered, activeId);
         }
-        return () => {
-          cancelled = true;
-        };
+        return cleanup;
       }
       // fall through to the disk reload on swap failure
     }
@@ -1655,22 +1631,8 @@ export function PaneView({
         setContent(body);
         sessionMirrorRef.current.set(activeId, body);
         catchUpOnceOpen(activeId);
-        // Same ordering hazard as the cached-swap path above (myne#288).
-        // Flush the outgoing note, THEN refresh its row title: a title/H1 edit
-        // made just before the switch flushes here (not through the saved-status
-        // path), so without this its sidebar cache title stays stale and the row
-        // (and every view over it) reads "Untitled".
-        const outgoingId = prevId;
-        void autosaveRef.current?.flushOutgoing().then(() => {
-          // Flush the outgoing buffer through its live session FIRST, then close
-          // the session (task 8). Closing before the flush would drop the session
-          // before the autosave lands and fall the save back to the stateless path.
-          if (outgoingId !== null) void closeLiveNote(outgoingId);
-          if (outgoingId !== null && outgoingId !== activeIdRef.current) {
-            sessionMirrorRef.current.delete(outgoingId);
-          }
-          if (outgoingId !== null) void ctx.refreshOne(outgoingId).catch(() => {});
-        });
+        // The previous effect's cleanup owns the outgoing flush and hold release;
+        // this successful load is no longer what makes that release happen.
         autosaveRef.current?.acceptReloadedBody(body);
         // myne-md/myne#600: a note read from disk has no view holding it yet, so
         // the loading gate rebuilds one and the body arrives through the value
@@ -1689,9 +1651,7 @@ export function PaneView({
         if (!cancelled) setLoading(false);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+    return cleanup;
   }, [activeId]);
 
   // While the body is still loading, autosave sees NO note (`null`): a pane

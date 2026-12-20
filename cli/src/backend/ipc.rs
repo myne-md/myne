@@ -337,6 +337,7 @@ mod tests {
         let err = map_wire_error(Some(wire::WireError {
             kind: "a_kind_from_the_future".to_string(),
             message: "z".repeat(5000),
+            retry_after_seconds: None,
         }));
         assert!(matches!(err, BackendError::Io(_)));
         assert!(crate::output::message_for(&err).len() <= MAX_RELAYED_MESSAGE_BYTES);
