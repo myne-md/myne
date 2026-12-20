@@ -908,17 +908,17 @@ pub async fn note_read(
 
 /// Read a bounded batch without letting one bad id discard its neighbours.
 ///
-/// Each canonical id is evaluated once. Duplicate occurrences retain their place
-/// in the answer but share that outcome, which also gives the budget its distinct-
-/// note unit. Invalid ids stay per-item errors instead of becoming a whole-call
-/// refusal, unlike the single-read dispatch's early canonicalization.
+/// Each canonical id is evaluated and returned once, at its first occurrence, so
+/// repeating an id cannot multiply a note body through the answer. Invalid ids
+/// stay per-item errors instead of becoming a whole-call refusal, unlike the
+/// single-read dispatch's early canonicalization.
 pub async fn note_read_many(
     scope: &ConnectionScope,
     request: NoteReadManyRequest,
     source: &dyn McpNoteSource,
 ) -> Result<ReadMany, McpToolError> {
     scope.require_granted()?;
-    let mut outcomes: BTreeMap<String, Result<ReadNote, String>> = BTreeMap::new();
+    let mut seen = BTreeSet::new();
     let mut items = Vec::new();
     let mut errors = Vec::new();
     for raw in request.note_ids {
@@ -933,23 +933,22 @@ pub async fn note_read_many(
                 continue;
             }
         };
-        if !outcomes.contains_key(&canonical) {
-            let outcome = note_read(
-                scope,
-                NoteReadRequest {
-                    note_id: canonical.clone(),
-                },
-                source,
-            )
-            .await
-            .map_err(|error| error.reason().to_string());
-            outcomes.insert(canonical.clone(), outcome);
+        if !seen.insert(canonical.clone()) {
+            continue;
         }
-        match outcomes.get(&canonical).expect("outcome inserted above") {
-            Ok(note) => items.push(note.clone()),
-            Err(reason) => errors.push(ReadManyError {
+        match note_read(
+            scope,
+            NoteReadRequest {
+                note_id: canonical.clone(),
+            },
+            source,
+        )
+        .await
+        {
+            Ok(note) => items.push(note),
+            Err(error) => errors.push(ReadManyError {
                 note_id: canonical,
-                reason: reason.clone(),
+                reason: error.reason().to_string(),
             }),
         }
     }
@@ -960,24 +959,17 @@ pub async fn note_read_many(
     })
 }
 
-/// Narrow a batch to the DISTINCT notes left in the read budget. Repeating one
-/// returned id costs no additional slot, so its later occurrences remain.
+/// Narrow a batch to the slots left in the read budget, charging each retained
+/// item against it.
 fn narrow_read_many(mut answer: ReadMany, allowed: Option<u32>) -> ReadMany {
     let Some(allowed) = allowed else {
         return answer;
     };
     let allowed = allowed as usize;
-    let mut seen = BTreeSet::new();
-    let mut items = Vec::with_capacity(answer.items.len().min(allowed));
-    for note in answer.items {
-        if seen.contains(note.note_id.as_str()) || seen.len() < allowed {
-            seen.insert(note.note_id.clone());
-            items.push(note);
-        } else {
-            answer.truncated = true;
-        }
+    if answer.items.len() > allowed {
+        answer.items.truncate(allowed);
+        answer.truncated = true;
     }
-    answer.items = items;
     answer
 }
 

@@ -868,6 +868,38 @@ describe("the approval dialog", () => {
     );
   });
 
+  it("keeps a whole-vault follows-read grant in whole-vault mode when editing", async () => {
+    // A follows-read grant may leave a folder out and still write everywhere it
+    // can read; opening it as an explicit folder list would revoke root and
+    // future-folder writes on re-approval.
+    readMcpExternalAccess.mockResolvedValue(
+      view([
+        connection({
+          excludedFolders: ["Private/"],
+          writeFolders: [],
+          writeFollowsRead: true,
+        }),
+      ]),
+    );
+    renderSection();
+    await screen.findByTestId("settings.mcp-connection");
+    fireEvent.click(screen.getByTestId("settings.mcp-edit"));
+    await screen.findByTestId("settings.mcp-step-scope");
+    expect(
+      screen.getByTestId("settings.mcp-whole-vault").getAttribute("data-whole-vault"),
+    ).toBe("true");
+    await waitFor(() => expect(readMcpGrantPreview).toHaveBeenCalledWith(["Private/"]));
+    fireEvent.click(screen.getByTestId("settings.mcp-approve"));
+    await waitFor(() => expect(setMcpConnectionGrant).toHaveBeenCalledTimes(1));
+    expect(setMcpConnectionGrant).toHaveBeenCalledWith(
+      "claude-desktop",
+      ["Private/"],
+      [],
+      [],
+      true,
+    );
+  });
+
   it("keeps a legacy grant read-only through a re-approval", async () => {
     // The host serves a legacy grant as "writes nowhere". The one access list cannot
     // say that by itself, so every write verb starts switched off and the person has

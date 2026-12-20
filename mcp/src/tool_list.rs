@@ -178,11 +178,12 @@ pub fn catalog() -> Vec<Value> {
         json!({
             "name": "note_read_many",
             "description": "Read up to 50 notes in one call, preserving the request's id order. \
-                Ids are accepted in any letter case. Every readable live note returns its full \
-                frontmatter and markdown body in items; an invalid, unknown, hidden, or \
-                out-of-scope id gets its own stable reason in errors instead of discarding the \
-                rest of the batch. The read budget counts each distinct returned note once, and \
-                truncated says when fewer distinct notes remained in that budget. Read-only.",
+                Ids are accepted in any letter case. Repeated ids are answered once, at their \
+                first occurrence, so one note body is never repeated in items. Every readable \
+                live note returns its full frontmatter and markdown body in items; an invalid, \
+                unknown, hidden, or out-of-scope id gets its own stable reason in errors instead \
+                of discarding the rest of the batch. The read budget counts each returned note \
+                once, and truncated says when fewer notes remained in that budget. Read-only.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

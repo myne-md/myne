@@ -2677,11 +2677,13 @@ fn note_list_refuses_an_out_of_scope_folder() {
 #[test]
 fn note_read_many_preserves_request_order_and_isolates_each_error() {
     let live = nid("batch-live");
+    let second = nid("batch-second");
     let private = nid("batch-private");
     let hidden = nid("batch-hidden");
     let missing = nid("batch-missing");
     let mut source = Source::new(&[
         (live.as_str(), Some("Projects"), "live body"),
+        (second.as_str(), Some("Projects"), "second body"),
         (private.as_str(), Some("Private"), "secret"),
         (hidden.as_str(), Some("Projects"), "hidden"),
     ]);
@@ -2695,6 +2697,7 @@ fn note_read_many_preserves_request_order_and_isolates_each_error() {
             &private,
             &hidden,
             &live,
+            &second,
         ]
     });
     let McpCallOutcome::Result(result) = block_on(call_tool(
@@ -2707,7 +2710,8 @@ fn note_read_many_preserves_request_order_and_isolates_each_error() {
     assert_eq!(answer["items"].as_array().unwrap().len(), 2);
     assert_eq!(answer["items"][0]["noteId"], json!(live));
     assert_eq!(answer["items"][0]["body"], "live body");
-    assert_eq!(answer["items"][1]["noteId"], json!(live));
+    assert_eq!(answer["items"][1]["noteId"], json!(second));
+    assert_eq!(answer["items"][1]["body"], "second body");
     let errors = answer["errors"].as_array().unwrap();
     assert_eq!(errors.len(), 4);
     assert_eq!(errors[0]["reason"], "invalid_note_id");
@@ -2721,7 +2725,7 @@ fn note_read_many_preserves_request_order_and_isolates_each_error() {
 }
 
 #[test]
-fn note_read_many_budget_counts_distinct_returned_notes_and_marks_truncation() {
+fn note_read_many_budget_counts_each_returned_note_and_marks_truncation() {
     let live = nid("budget-live");
     let other = nid("budget-other");
     let source = Source::new(&[
@@ -2744,11 +2748,38 @@ fn note_read_many_budget_counts_distinct_returned_notes_and_marks_truncation() {
         panic!("one remaining slot must serve a narrowed batch");
     };
     let answer = &result["structuredContent"];
-    assert_eq!(answer["items"].as_array().unwrap().len(), 2);
+    assert_eq!(answer["items"].as_array().unwrap().len(), 1);
     assert_eq!(answer["items"][0]["noteId"], json!(live));
-    assert_eq!(answer["items"][1]["noteId"], json!(live));
     assert_eq!(answer["truncated"], true);
     assert_eq!(ledger.lock().unwrap().remaining("claude-desktop", 0), 0);
+}
+
+#[test]
+fn note_read_many_repeats_once_per_id_instead_of_amplifying_the_body() {
+    let live = nid("repeat-live");
+    let body = "repeat body marker";
+    let source = Source::new(&[(live.as_str(), Some("Projects"), body)]);
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let arguments = json!({ "note_ids": vec![live.clone(); 50] });
+    let McpCallOutcome::Result(result) = block_on(call_tool(
+        inputs(&map, "claude-desktop", "note_read_many", &arguments),
+        &source,
+    )) else {
+        panic!("a repeated readable id must still answer");
+    };
+    let answer = &result["structuredContent"];
+    let items = answer["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["noteId"], json!(live));
+    assert_eq!(items[0]["body"], body);
+    assert!(answer["errors"].as_array().unwrap().is_empty());
+    assert_eq!(answer["truncated"], false);
+    let serialized = serde_json::to_string(&result).unwrap();
+    assert_eq!(
+        serialized.matches(body).count(),
+        2,
+        "one body in structuredContent and one in content text, not 50 copies"
+    );
 }
 
 #[test]
