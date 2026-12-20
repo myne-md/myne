@@ -20,6 +20,7 @@
 , glib-networking
 , openssl
 , sqlite
+, oniguruma
 , src
 , version
 # The commit this derivation was built from, and the daily-nightly stamp that
@@ -74,6 +75,7 @@ stdenv.mkDerivation {
     glib-networking
     openssl
     sqlite
+    oniguruma
   ];
 
   # pnpmConfigHook installs node_modules from the fetched store. Cargo uses the
