@@ -17,11 +17,11 @@
 // generation has retired the second. That is why the unlock screen swaps the
 // recovery link for this one when `vault_is_person_wrapped` answers true.
 
-import { useState, type ChangeEvent, type ClipboardEvent } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./primitives/Button";
-import { PhraseEntryGrid, PHRASE_CELL_COUNT } from "./PhraseEntryGrid";
-import { applyPastedPhrase, phrasePasteTokens } from "@myne/client-core/phrase-cells";
+import { PHRASE_CELL_COUNT } from "./PhraseEntryGrid";
+import { IdentityPhraseEntry } from "./IdentityPhraseEntry";
 import {
   CARD_BODY_STYLE,
   CARD_TITLE_STYLE,
@@ -38,11 +38,16 @@ export interface PersonPhraseUnlockProps {
   onCancel: () => void;
 }
 
-export function PersonPhraseUnlock({
+export interface PersonPhraseUnlockBodyProps extends PersonPhraseUnlockProps {
+  showTitle?: boolean;
+}
+
+export function PersonPhraseUnlockBody({
   vaultId,
   onUnlocked,
   onCancel,
-}: PersonPhraseUnlockProps): React.ReactElement {
+  showTitle = true,
+}: PersonPhraseUnlockBodyProps): React.ReactElement {
   const { t } = useTranslation();
   const [cells, setCells] = useState<string[]>(() =>
     Array.from({ length: PHRASE_CELL_COUNT }, () => ""),
@@ -80,48 +85,27 @@ export function PersonPhraseUnlock({
   };
 
   return (
-    <CenteredCard>
-      <h1 style={CARD_TITLE_STYLE}>{t("unlock.identityPhrase.title")}</h1>
+    <>
+      {showTitle ? (
+        <h1 style={CARD_TITLE_STYLE}>{t("unlock.identityPhrase.title")}</h1>
+      ) : null}
       <p style={CARD_BODY_STYLE}>{t("unlock.identityPhrase.body")}</p>
 
-      <PhraseEntryGrid
+      <IdentityPhraseEntry
         baseId="unlock-person-phrase"
-        label={t("unlock.identityPhrase.label")}
-        hint={t("unlock.identityPhrase.hint")}
-        disabled={inFlight}
         cells={cells}
-        onCellChange={(index) => (event: ChangeEvent<HTMLInputElement>) => {
-          setCells((current) =>
-            current.map((cell, cellIndex) =>
-              cellIndex === index
-                ? event.target.value.replace(/\s+/g, "")
-                : cell,
-            ),
-          );
-        }}
-        onCellPaste={() => (event: ClipboardEvent<HTMLInputElement>) => {
-          const tokens = phrasePasteTokens(event.clipboardData.getData("text"));
-          if (tokens.length < 2) return;
-          event.preventDefault();
-          setCells((current) => applyPastedPhrase(current, tokens));
-        }}
+        onChange={setCells}
+        onEdit={() => setError(null)}
+        disabled={inFlight}
         gridTestId="unlock.identity-phrase-grid"
         cellTestId={(index) =>
           index === 0
             ? "unlock.identity-phrase-input"
             : `unlock.identity-phrase-cell-${index + 1}`
         }
+        error={error}
+        errorTestId="unlock.identity-phrase-error"
       />
-
-      {error !== null && (
-        <div
-          role="alert"
-          data-testid="unlock.identity-phrase-error"
-          style={{ color: "var(--danger)", fontSize: "var(--text-sm)" }}
-        >
-          {error}
-        </div>
-      )}
 
       <Button
         variant="primary"
@@ -141,6 +125,14 @@ export function PersonPhraseUnlock({
       >
         {t("unlock.identityPhrase.cancel")}
       </Button>
+    </>
+  );
+}
+
+export function PersonPhraseUnlock(props: PersonPhraseUnlockProps): React.ReactElement {
+  return (
+    <CenteredCard>
+      <PersonPhraseUnlockBody {...props} />
     </CenteredCard>
   );
 }

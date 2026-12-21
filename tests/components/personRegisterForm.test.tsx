@@ -102,6 +102,9 @@ describe("PersonRegisterForm", () => {
     // An unchanged address is not re-written: it would buy a second TLS
     // handshake for nothing.
     expect(writeSyncEndpoint).not.toHaveBeenCalled();
+    // The phrase step uses the shared identity-phrase field label and hint.
+    expect(screen.getByText("unlock.identityPhrase.label")).toBeTruthy();
+    expect(screen.getByText("unlock.identityPhrase.hint")).toBeTruthy();
   });
 
   it("writes a changed address on Continue, before any phrase is typed", async () => {

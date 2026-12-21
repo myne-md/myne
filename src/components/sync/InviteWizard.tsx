@@ -29,15 +29,7 @@
 // vault-creation's phrase step, because nothing secret is revealed TO the user
 // on this path: that flow DISPLAYS a phrase the device just generated, while
 // this one takes a phrase the user already holds and types into input cells.
-import {
-  Fragment,
-  useState,
-  type CSSProperties,
-  type ChangeEvent,
-  type ClipboardEvent,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { Fragment, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../primitives/Button";
 import { DestructiveBanner } from "../DestructiveBanner";
@@ -49,8 +41,8 @@ import {
   StepLayout,
   StepProgress,
 } from "../../screens/vault-creation/step-shell";
-import { PhraseEntryGrid, PHRASE_CELL_COUNT } from "../PhraseEntryGrid";
-import { applyPastedPhrase, phrasePasteTokens } from "@myne/client-core/phrase-cells";
+import { PHRASE_CELL_COUNT } from "../PhraseEntryGrid";
+import { IdentityPhraseEntry } from "../IdentityPhraseEntry";
 import {
   personAcceptInvite,
   personJoinVault,
@@ -89,38 +81,6 @@ function emptyPhraseCells(): string[] {
   return Array.from({ length: PHRASE_CELL_COUNT }, () => "");
 }
 
-/** Cell editing for the phrase grid, shared by both wizards. `onEdit` is where
- *  each flow clears its own error: an error about a phrase is stale the moment
- *  the phrase changes. */
-function phraseCellHandlers(
-  setCells: Dispatch<SetStateAction<string[]>>,
-  onEdit: () => void,
-) {
-  return {
-    onCellChange:
-      (index: number) =>
-      (event: ChangeEvent<HTMLInputElement>): void => {
-        onEdit();
-        setCells((cells) =>
-          cells.map((cell, cellIndex) =>
-            cellIndex === index ? event.target.value.replace(/\s+/g, "") : cell,
-          ),
-        );
-      },
-    onCellPaste:
-      () =>
-      (event: ClipboardEvent<HTMLInputElement>): void => {
-        const tokens = phrasePasteTokens(event.clipboardData.getData("text"));
-        // A one-word paste is a paste over one cell; only a multi-word paste is
-        // spread across the row, which is why it takes over the event.
-        if (tokens.length < 2) return;
-        event.preventDefault();
-        onEdit();
-        setCells((cells) => applyPastedPhrase(cells, tokens));
-      },
-  };
-}
-
 interface WizardStepCounterProps {
   /** Mount marker for E2E (curated-prop testid discipline, src/AGENTS.md). */
   testId: string;
@@ -154,30 +114,29 @@ function WizardStepCounter({ testId, n, total, label }: WizardStepCounterProps) 
 /** The phrase step's body, identical in both wizards. */
 function PhraseStepBody({
   baseId,
-  hint,
-  label,
+  explanation,
   cells,
-  handlers,
+  onChange,
+  onEdit,
   gridTestId,
   cellTestId,
 }: {
   baseId: string;
-  hint: string;
-  label: string;
+  explanation: string;
   cells: string[];
-  handlers: ReturnType<typeof phraseCellHandlers>;
+  onChange: (cells: string[]) => void;
+  onEdit: () => void;
   gridTestId: string;
   cellTestId: (index: number) => string;
 }) {
   return (
     <StepCard>
-      <p style={BODY_SMALL_STYLE}>{hint}</p>
-      <PhraseEntryGrid
+      <p style={BODY_SMALL_STYLE}>{explanation}</p>
+      <IdentityPhraseEntry
         baseId={baseId}
-        label={label}
         cells={cells}
-        onCellChange={handlers.onCellChange}
-        onCellPaste={handlers.onCellPaste}
+        onChange={onChange}
+        onEdit={onEdit}
         gridTestId={gridTestId}
         cellTestId={cellTestId}
       />
@@ -200,7 +159,6 @@ export function AcceptInviteWizard({ invite, onCancel, onAccepted }: InviteWizar
   const [submitting, setSubmitting] = useState(false);
   const [cells, setCells] = useState<string[]>(() => emptyPhraseCells());
   const clearError = () => setError(null);
-  const cellHandlers = phraseCellHandlers(setCells, clearError);
   const phraseReady = cells.every((cell) => cell.length > 0);
 
   const goToPhrase = () => {
@@ -293,10 +251,10 @@ export function AcceptInviteWizard({ invite, onCancel, onAccepted }: InviteWizar
             <StepHeading>{t("identityHome.phraseHeading")}</StepHeading>
             <PhraseStepBody
               baseId="identity-home-accept"
-              hint={t("identityHome.acceptPhraseHint")}
-              label={t("identityHome.acceptPhraseLabel")}
+              explanation={t("identityHome.acceptPhraseHint")}
               cells={cells}
-              handlers={cellHandlers}
+              onChange={setCells}
+              onEdit={clearError}
               gridTestId="identity-home.accept-phrase-grid"
               cellTestId={(index) =>
                 index === 0
@@ -416,7 +374,6 @@ export function JoinVaultWizard({ invite, onCancel, onAccepted }: InviteWizardPr
   const [submitting, setSubmitting] = useState(false);
   const [cells, setCells] = useState<string[]>(() => emptyPhraseCells());
   const clearError = () => setError(null);
-  const cellHandlers = phraseCellHandlers(setCells, clearError);
   const phraseReady = cells.every((cell) => cell.length > 0);
 
   const submit = async (password: string) => {
@@ -460,10 +417,10 @@ export function JoinVaultWizard({ invite, onCancel, onAccepted }: InviteWizardPr
             <StepHeading>{t("identityHome.phraseHeading")}</StepHeading>
             <PhraseStepBody
               baseId="identity-home-join"
-              hint={t("identityHome.joinHint")}
-              label={t("identityHome.joinPhraseLabel")}
+              explanation={t("identityHome.joinHint")}
               cells={cells}
-              handlers={cellHandlers}
+              onChange={setCells}
+              onEdit={clearError}
               gridTestId="identity-home.join-phrase-grid"
               cellTestId={(index) =>
                 index === 0

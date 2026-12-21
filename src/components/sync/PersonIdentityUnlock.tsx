@@ -21,18 +21,13 @@
 // unreachable there: `phraseEnrolment` and the person plane are absent
 // capabilities, so no arm renders it. Present and gated, which is a weaker
 // claim than absent and is stated rather than implied.
-import {
-  useState,
-  type ChangeEvent,
-  type CSSProperties,
-  type ClipboardEvent,
-} from "react";
+import { useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { personUnlock } from "../../lib/invite";
 import { Button } from "../primitives/Button";
 import { ModalShell } from "../primitives/ModalShell";
-import { PhraseEntryGrid, PHRASE_CELL_COUNT } from "../PhraseEntryGrid";
-import { applyPastedPhrase, phrasePasteTokens } from "@myne/client-core/phrase-cells";
+import { PHRASE_CELL_COUNT } from "../PhraseEntryGrid";
+import { IdentityPhraseEntry } from "../IdentityPhraseEntry";
 import { buildPhraseCredential } from "./phrase-credential";
 import {
   getPersonIdentityGeneration,
@@ -60,9 +55,11 @@ const ACTIONS_STYLE: CSSProperties = {
   gap: "var(--space-2)",
 };
 
-const ERROR_STYLE: CSSProperties = {
+const LEAD_STYLE: CSSProperties = {
+  margin: 0,
   fontSize: "var(--text-sm)",
-  color: "var(--danger)",
+  lineHeight: "var(--leading-normal)",
+  color: "var(--fg-2)",
 };
 
 const emptyCells = (): string[] =>
@@ -84,25 +81,6 @@ export function PersonIdentityUnlock({
   // racing each other, so the button carries its own guard.
   const [busy, setBusy] = useState(false);
 
-  const setPhraseCell = (index: number, value: string) => {
-    setError(false);
-    const cleaned = value.replace(/\s+/g, "");
-    setPhraseCells((cells) => cells.map((cell, i) => (i === index ? cleaned : cell)));
-  };
-
-  const handlePhraseCellChange =
-    (index: number) => (event: ChangeEvent<HTMLInputElement>) => {
-      setPhraseCell(index, event.target.value);
-    };
-
-  const handlePhraseCellPaste = () => (event: ClipboardEvent<HTMLInputElement>) => {
-    const tokens = phrasePasteTokens(event.clipboardData.getData("text"));
-    if (tokens.length < 2) return;
-    event.preventDefault();
-    setError(false);
-    setPhraseCells((cells) => applyPastedPhrase(cells, tokens));
-  };
-
   const unlock = async () => {
     if (busy) return;
     setBusy(true);
@@ -121,6 +99,7 @@ export function PersonIdentityUnlock({
       setError(false);
       onOpenChange(false);
     } catch {
+      setPhraseCells(emptyCells());
       setError(true);
     } finally {
       setBusy(false);
@@ -148,30 +127,28 @@ export function PersonIdentityUnlock({
       </Button>
       <ModalShell
         open={open}
-        title={t("sync.memberRoster.personUnlock")}
+        title={t("identityFlow.unlock.title")}
         onClose={close}
         labelId="sync-identity-unlock-title"
         width={640}
         testId="sync.panel.identity-unlock"
       >
         <div style={BODY_STYLE}>
-          <PhraseEntryGrid
+          <p style={LEAD_STYLE}>{t("identityFlow.unlock.lead")}</p>
+          <IdentityPhraseEntry
             baseId="sync.panel.identity-unlock"
             cells={phraseCells}
-            onCellChange={handlePhraseCellChange}
-            onCellPaste={handlePhraseCellPaste}
+            onChange={setPhraseCells}
+            onEdit={() => setError(false)}
             gridTestId="sync.panel.identity-unlock.phrase-grid"
             cellTestId={(index) =>
               index === 0
                 ? "sync.panel.identity-unlock.phrase-input"
                 : `sync.panel.identity-unlock.phrase-cell-${index + 1}`
             }
+            error={error ? t("identityFlow.unlock.failed") : null}
+            errorTestId="sync.panel.identity-unlock.error"
           />
-          {error ? (
-            <p role="alert" data-testid="sync.panel.identity-unlock.error" style={ERROR_STYLE}>
-              {t("sync.memberRoster.personError")}
-            </p>
-          ) : null}
           <div style={ACTIONS_STYLE}>
             <Button
               type="button"
@@ -188,7 +165,7 @@ export function PersonIdentityUnlock({
               disabled={busy || !phraseCells.every((cell) => cell.length > 0)}
               onClick={() => void unlock()}
             >
-              {t("sync.memberRoster.personUnlock")}
+              {busy ? t("identityFlow.unlock.working") : t("identityFlow.unlock.cta")}
             </Button>
           </div>
         </div>

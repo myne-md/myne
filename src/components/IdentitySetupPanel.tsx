@@ -22,20 +22,14 @@
 // "change server" link that used to open it therefore left this panel: asking
 // for an address during onboarding was asking the user to configure something
 // the product does not need in order to give them a working vault.
-import {
-  useEffect,
-  useState,
-  type ChangeEvent,
-  type ClipboardEvent,
-  type MutableRefObject,
-} from "react";
+import { useEffect, useState, type MutableRefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./primitives/Button";
 import { CHOICE_ACTION_STYLE, ChoiceCard, ChoiceRow } from "./ChoiceList";
 import { Input } from "./primitives/Input";
 import { personSetup, personStatus, type PersonAccountState, type PersonSetupView } from "../lib/personAccount";
-import { PhraseEntryGrid, PHRASE_CELL_COUNT } from "./PhraseEntryGrid";
-import { applyPastedPhrase, phrasePasteTokens } from "@myne/client-core/phrase-cells";
+import { PHRASE_CELL_COUNT } from "./PhraseEntryGrid";
+import { IdentityPhraseEntry } from "./IdentityPhraseEntry";
 import { SecretDisplayCaveats } from "./SecretDisplayCaveats";
 import { SecretPhraseReveal, useLocalPhraseReveal } from "./SecretPhraseReveal";
 import { PhraseTypeBack, phraseTypeBackMatches, type TypeBackPositions } from "./PhraseTypeBack";
@@ -417,26 +411,12 @@ export function IdentitySetupPanel({
 
           {(heldIdentity || recoverOpen) && (
             <>
-              <PhraseEntryGrid
+              <IdentityPhraseEntry
                 baseId={testId("recover")}
-                label={t("identitySetup.recoverIntro")}
                 disabled={busy}
                 cells={recoveryCells}
-                onCellChange={(index) => (event: ChangeEvent<HTMLInputElement>) => {
-                  setError(null);
-                  setRecoveryCells((cells) =>
-                    cells.map((cell, cellIndex) =>
-                      cellIndex === index ? event.target.value.replace(/\s+/g, "") : cell,
-                    ),
-                  );
-                }}
-                onCellPaste={() => (event: ClipboardEvent<HTMLInputElement>) => {
-                  const tokens = phrasePasteTokens(event.clipboardData.getData("text"));
-                  if (tokens.length < 2) return;
-                  event.preventDefault();
-                  setError(null);
-                  setRecoveryCells((cells) => applyPastedPhrase(cells, tokens));
-                }}
+                onChange={setRecoveryCells}
+                onEdit={() => setError(null)}
                 gridTestId={testId("phrase-grid")}
                 cellTestId={(index) =>
                   index === 0 ? testId("phrase-input") : testId(`phrase-cell-${index + 1}`)

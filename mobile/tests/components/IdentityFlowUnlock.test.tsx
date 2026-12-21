@@ -206,6 +206,14 @@ describe("IdentityFlow: the identity unlock door", () => {
     expect(screen.queryByTestId("identity-flow.home-unlock-open")).toBeNull();
   });
 
+  it("renders the shared identity-phrase field label and hint", async () => {
+    renderFlow();
+    await reachHome();
+    fireEvent.click(screen.getByTestId("identity-flow.home-unlock-open"));
+    expect(screen.getByText("unlock.identityPhrase.label")).toBeTruthy();
+    expect(screen.getByText("unlock.identityPhrase.hint")).toBeTruthy();
+  });
+
   it("reports a refused phrase on the step and wipes the cells", async () => {
     personUnlock.mockRejectedValueOnce({ kind: "BadRequest" });
     renderFlow();

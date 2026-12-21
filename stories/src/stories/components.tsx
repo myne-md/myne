@@ -57,6 +57,7 @@ import { PersonPhraseUnlock } from "@app/components/PersonPhraseUnlock";
 import { EndpointConfig } from "@app/components/sync/EndpointConfig";
 import { EnrollDeviceForm } from "@app/components/sync/EnrollDeviceForm";
 import { PhraseEntryGrid } from "@app/components/PhraseEntryGrid";
+import { IdentityPhraseEntry } from "@app/components/IdentityPhraseEntry";
 import { ErrorBanner } from "@app/components/ErrorBanner";
 import { ExportEgressNotice } from "@app/components/export/ExportEgressNotice";
 import { FailClosedError } from "@app/components/FailClosedError";
@@ -154,6 +155,19 @@ const PHRASE: readonly string[] = Array.from(
 );
 
 const PHONE_CELLS: string[] = Array.from({ length: 24 }, () => "");
+
+function IdentityPhraseEntryStory() {
+  const [cells, setCells] = useState<string[]>(PHONE_CELLS);
+  return (
+    <IdentityPhraseEntry
+      baseId="story-identity-phrase"
+      cells={cells}
+      onChange={setCells}
+      gridTestId="story.identity-phrase.grid"
+      cellTestId={(index) => `story.identity-phrase.cell-${index + 1}`}
+    />
+  );
+}
 const EMPTY_CACHE = new Map();
 const ANCHOR_REF: { current: HTMLElement | null } = { current: null };
 
@@ -1223,6 +1237,16 @@ export const COMPONENT_STORIES: StoryDescriptor[] = [
       "The form that enrols this device onto an account, taking the credentials the server needs and submitting them. Look for the fields to match the enrolment the backend expects rather than a generic login.",
     tags: ["components", "sync", "enrol", "device", "form", "account"],
     render: () => <EnrollDeviceForm />,
+  },
+  {
+    id: "components/identityphraseentry/default",
+    group: "components",
+    surface: "IdentityPhraseEntry",
+    state: "default",
+    description:
+      "The shared 24-word identity-phrase field: a visible label and hint, the 4-column numbered grid, paste-to-distribute, cell normalisation and an optional error line. Hosts supply only their title, explanation, extra fields, action row and shell chrome.",
+    tags: ["components", "identity", "phrase", "entry", "grid", "input", "form"],
+    render: () => <IdentityPhraseEntryStory />,
   },
   {
     id: "components/enrollphrasecredential/default",
