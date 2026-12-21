@@ -66,6 +66,22 @@ const STATUS_STYLE: CSSProperties = {
   margin: 0,
 };
 
+/** The unlocked-status row: the sentence wraps on the left, the lock control
+ *  sits at the far right in both the owner and member arms. */
+const STATUS_ROW_STYLE: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "var(--space-2)",
+  width: "100%",
+};
+
+const STATUS_SENTENCE_STYLE: CSSProperties = {
+  ...STATUS_STYLE,
+  flex: 1,
+  minWidth: 0,
+};
+
 /** The panel's outer rhythm: each sub-section is one `SettingsSection`, so the
  *  gaps match every other settings panel instead of a private `--space-3`. */
 const ROOT_STYLE: CSSProperties = {
@@ -95,20 +111,13 @@ const SECTION_STYLE: CSSProperties = {
 };
 
 /** The `EndpointConfig` server-URL row, which the identity code deliberately
- *  matches: the field takes the flexible width and its actions sit BESIDE it as
- *  compact buttons, rather than a full-width copy button with a second one on a
- *  line of its own below (myne-md/myne#764). */
+ *  matches: the field takes the flexible width and its copy action sits BESIDE
+ *  it as a compact button, rather than a full-width copy button on a line of
+ *  its own below (myne-md/myne#764). */
 const FIELD_ROW_STYLE: CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: "var(--space-2)",
-};
-
-/** Actions in a `FIELD_ROW_STYLE` row keep their label on one line and never
- *  give ground to the field. */
-const ROW_ACTION_STYLE: CSSProperties = {
-  flexShrink: 0,
-  whiteSpace: "nowrap",
 };
 
 const ERROR_STYLE: CSSProperties = {
@@ -337,21 +346,20 @@ export function MemberRosterPanel({
   const identityLockedExplainsIt = error !== null && !personReady && errorKind === "NotOwner";
   const rosterFailed = error !== null && !identityLockedExplainsIt;
 
-  // The one lock control, rendered either inside the identity-code row (owner,
-  // beside Copy) or on its own line (a member has no code to show). Declared
-  // once so the two arms cannot drift apart.
+  // The one lock control, at the far right of the unlocked status line in both
+  // the owner and member arms. Declared once so the two arms cannot drift apart.
   const lockButton = (
-    <Button
-      type="button"
-      data-testid="member-roster.person-lock-button"
-      style={ROW_ACTION_STYLE}
+    <IconButton
+      icon="lock"
+      label={t("sync.memberRoster.personLock")}
+      bordered
+      tooltip
+      testId="member-roster.person-lock-button"
       onClick={async () => {
         await lockPerson();
-          setPersonIdentityState({ ready: false, ownerCode: null });
+        setPersonIdentityState({ ready: false, ownerCode: null });
       }}
-    >
-      {t("sync.memberRoster.personLock")}
-    </Button>
+    />
   );
 
 
@@ -399,7 +407,10 @@ export function MemberRosterPanel({
         testId="member-roster.identity-section"
       >
         <div data-testid="member-roster.person-ready" style={SECTION_STYLE}>
-          <p style={STATUS_STYLE}>{t("sync.memberRoster.personReady")}</p>
+          <div style={STATUS_ROW_STYLE}>
+            <p style={STATUS_SENTENCE_STYLE}>{t("sync.memberRoster.personReady")}</p>
+            {lockButton}
+          </div>
           {/* The owner's own out-of-band identity code: share it with an invitee
               so they can verify the group package the owner sends. Public
               material only. */}
@@ -407,9 +418,8 @@ export function MemberRosterPanel({
             <>
               <p style={STATUS_STYLE}>{t("sync.memberRoster.ownerCodeHint")}</p>
               {/* The `EndpointConfig` server-URL row's shape: the code takes the
-                  flexible width and both actions sit beside it, so a 180-hex
-                  code and two controls share one line instead of three
-                  (myne-md/myne#764). */}
+                  flexible width and the copy action sits beside it, so a 180-hex
+                  code and the control share one line (myne-md/myne#764). */}
               <div style={FIELD_ROW_STYLE}>
                 <Input
                   data-testid="member-roster.owner-code"
@@ -428,7 +438,6 @@ export function MemberRosterPanel({
                   testId="member-roster.copy-owner-code"
                   onClick={copyOwnerCode}
                 />
-                {lockButton}
               </div>
               {/* The tick's screen-reader half. Nothing is drawn: the button IS
                   the report (2026-10-24), and the line that used to sit here
@@ -442,10 +451,7 @@ export function MemberRosterPanel({
                 {copied ? t("personIdentityCode.copied") : ""}
               </p>
             </>
-          ) : (
-            lockButton
-          )}
-
+          ) : null}
         </div>
       </SettingsSection>
       ) : null}
