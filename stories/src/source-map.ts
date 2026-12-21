@@ -134,7 +134,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "MeetingAiDialog": { file: "src/components/meeting/MeetingAiDialog.tsx", line: 65 },
   "MemberNameGate": { file: "src/components/sync/MemberNameGate.tsx", line: 45 },
   "MemberPasswordSettings": { file: "src/components/settings/MemberPasswordSettings.tsx", line: 67 },
-  "MemberRosterPanel": { file: "src/components/sync/MemberRosterPanel.tsx", line: 144 },
+  "MemberRosterPanel": { file: "src/components/sync/MemberRosterPanel.tsx", line: 153 },
   "MemberVaultUnlockCard": { file: "src/components/sync/MemberVaultUnlockCard.tsx", line: 54 },
   "MemorySection": { file: "src/components/settings/MemorySection.tsx", line: 366 },
   "ModalShell": { file: "src/components/primitives/ModalShell.tsx", line: 109 },
