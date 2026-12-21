@@ -89,7 +89,10 @@ import { MyneMark } from "../components/primitives/MyneMark";
 import { Button } from "../components/primitives/Button";
 import { Icon } from "../components/primitives/Icon";
 import { CredentialField } from "../components/primitives/CredentialField";
-import { MemberVaultUnlockCard } from "../components/sync/MemberVaultUnlockCard";
+import {
+  MemberVaultUnlockCard,
+  type MemberUnlockSurface,
+} from "../components/sync/MemberVaultUnlockCard";
 import { PersonPhraseUnlock } from "../components/PersonPhraseUnlock";
 import { vaultIsPersonWrapped } from "../lib/vault-format-upgrade";
 import * as capabilities from "../platform/capabilities";
@@ -540,6 +543,7 @@ export function Unlock({
   // password or the phrase. A failed probe leaves `false` (the pre-B2B password
   // path).
   const [memberVault, setMemberVault] = useState(false);
+  const [memberSurface, setMemberSurface] = useState<MemberUnlockSurface>("pending");
   useEffect(() => {
     let cancelled = false;
     if (!vaultId) {
@@ -901,7 +905,15 @@ export function Unlock({
         }
       >
         {memberVault
-          ? t("unlock.memberSubtitle")
+          ? t(
+              memberSurface === "password"
+                ? "unlock.subtitle"
+                : memberSurface === "pin"
+                  ? "unlock.subtitlePin"
+                  : memberSurface === "biometric"
+                    ? "unlock.subtitleBiometric"
+                    : "unlock.memberSubtitle",
+            )
           : t(
               surface === "quick"
                 ? quickMethod === "biometric"
@@ -918,7 +930,11 @@ export function Unlock({
           this screen asks is "which vault, and what opens it", and the answer to
           the first half is the same for everyone. */}
       {memberVault && vaultId ? (
-        <MemberVaultUnlockCard vaultId={vaultId} onUnlocked={onUnlocked} />
+        <MemberVaultUnlockCard
+          vaultId={vaultId}
+          onUnlocked={onUnlocked}
+          onSurfaceChange={setMemberSurface}
+        />
       ) : (
         <>
       {/* Quick-unlock (PIN / Touch ID) — the primary surface when the probe

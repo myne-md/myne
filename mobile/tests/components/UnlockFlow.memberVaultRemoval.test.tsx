@@ -88,6 +88,10 @@ function localeValue(key: string): unknown {
 /** Every member key this surface reaches, so the catalog claim is one list. */
 const MEMBER_REMOVAL_KEYS = [
   "unlock.memberRemoveLink",
+  "unlock.memberNoCredential",
+  "unlock.memberPasswordHint",
+  "unlock.memberPinHint",
+  "unlock.memberBiometricHint",
   "settings.deleteVault.memberHeading",
   "settings.deleteVault.memberEyebrow",
   "settings.deleteVault.memberSubmit",
@@ -159,6 +163,7 @@ describe("UnlockFlow member-vault removal copy (audit K2-i)", () => {
     expect(screen.getByTestId("unlock-delete-confirm").textContent).toBe(
       "settings.deleteVault.memberSubmit",
     );
+    expect(screen.queryByTestId("unlock-recovery-link")).toBeNull();
   });
 
   it("keeps the owner copy on an owner vault", async () => {
