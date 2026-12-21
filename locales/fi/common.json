@@ -5639,21 +5639,7 @@
     "title": "Määritä tekoäly",
     "intro": "Myne voi ehdottaa tunnisteita ja keskustella niistä. Mikään tästä ei ole pakollista, ja voit ottaa sen käyttöön myöhemmin Asetuksista.",
     "enableLabel": "Ota tekoälyominaisuudet käyttöön",
-    "tag": {
-      "title": "Automaattinen tunnistus",
-      "body": "Lataa tunnistemalli (noin 337 Mt), jotta Myne voi ehdottaa tunnisteita kirjoittaessasi."
-    },
-    "chat": {
-      "title": "Keskustelu",
-      "body": "Ei latausta. Keskustelu toimii mallilla, jota jo itse käytät, tai nimeämälläsi palveluntarjoajalla, ja siihen liittyy suostumusvaihe.",
-      "setup": "Määritä palveluntarjoaja"
-    },
-    "download": "Lataa",
-    "downloading": "Ladataan…",
-    "complete": "Valmis",
-    "retry": "Yritä uudelleen",
-    "skip": "Ohita",
-    "done": "Valmis"
+    "skip": "Ohita"
   },
   "plainFile": {
     "closePending": {

@@ -221,21 +221,6 @@ export interface LaunchOptions {
   /** Keep the temp data dir on teardown (debugging). */
   keepDataDir?: boolean;
   /**
-   * Leave the DEVICE-LOCAL first-run flags as the app would find them on a
-   * fresh machine, instead of seeding them.
-   *
-   * `myne.aiOnboardingSeen` is written for every session below, because
-   * `AiOnboardingSurface`'s full-viewport backdrop swallows every click and no
-   * suite dismisses it. That made the surface unreachable for the ONE suite
-   * whose subject it is: `ai-model-download` waited 45 s for
-   * `aiOnboarding.screen` in all three of its scenarios while the harness had
-   * already marked it seen, and the comment on the seeding loop promised that
-   * "a scenario whose SUBJECT is the onboarding clears the key itself" while
-   * nothing did. A flag rather than a per-scenario `removeItem` so the intent
-   * is stated once, where the seeding is.
-   */
-  firstRunSurfaces?: boolean;
-  /**
    * Command-line arguments handed to the app binary at launch.
    *
    * The one production surface this models is an OS **deep link** (MYND-567):
@@ -775,31 +760,6 @@ export async function launchApp(opts: LaunchOptions = {}): Promise<AppSession> {
     // WebKitGTK boot itself: the thing no harness change can shorten, and worth
     // separating from the harness's own overhead beside it.
     recordWait("[launch:app-boot]", Date.now() - phase, false);
-
-    // Seed the device-local first-run flags BEFORE any scenario reaches the
-    // editor. `AiOnboardingSurface` (myne#805) opens whenever
-    // `myne.aiOnboardingSeen` is absent and its full-viewport backdrop then
-    // swallows every click, exactly like the importer offer the suites dismiss
-    // per-scenario — but nothing dismisses this one. The key is read at Editor
-    // mount, which is always after this, so one write here clears it for every
-    // scenario. Key literal matches `src/lib/aiOnboardingSeen.ts` (`SEEN_KEY`).
-    // Retried because `execute` can race the first document; a scenario whose
-    // SUBJECT is the onboarding sets `firstRunSurfaces` and gets an untouched
-    // machine instead.
-    phase = Date.now();
-    if (opts.firstRunSurfaces !== true) {
-      for (let attempt = 0; attempt < 20; attempt += 1) {
-        try {
-          await session.execute<void>(
-            'window.localStorage.setItem("myne.aiOnboardingSeen", "1");',
-          );
-          break;
-        } catch {
-          await sleep(100);
-        }
-      }
-    }
-    recordWait("[launch:first-run-flags]", Date.now() - phase, false);
 
     const teardown = async () => {
       try {

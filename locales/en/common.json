@@ -557,21 +557,7 @@
     "title": "Set up AI",
     "intro": "Myne can suggest tags and chat about them. None of it is required, and you can turn it on later from Settings.",
     "enableLabel": "Turn on AI features",
-    "tag": {
-      "title": "Auto-tagging",
-      "body": "Download the tag model (about 337 MB) so Myne can suggest tags as you write."
-    },
-    "chat": {
-      "title": "Chat",
-      "body": "No download. Chat runs against a model you already run yourself or a provider you name, with a consent step.",
-      "setup": "Set up a provider"
-    },
-    "download": "Download",
-    "downloading": "Downloading…",
-    "complete": "Ready",
-    "retry": "Retry",
-    "skip": "Skip",
-    "done": "Done"
+    "skip": "Skip"
   },
   "wikiGraph": {
     "canvasLabel": "Knowledge graph of {{count}} notes",
