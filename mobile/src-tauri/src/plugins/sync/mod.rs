@@ -96,7 +96,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             person_account::sync_person_unlock_member_vault_with_pin,
             person_account::sync_person_unlock_member_vault_with_biometric,
             person_account::sync_member_unlock_status,
-            person_account::sync_person_clear_member_unlock,
+            person_account::sync_person_clear_member_fast_unlock,
             commands::sync_person_lock,
             commands::sync_person_create_invite,
             commands::sync_list_roster,

@@ -170,10 +170,17 @@ export async function personUnlockMemberVault(_vaultId: string, _phrase: string)
 
 export type MemberUnlockMethod = "password" | "pin" | "biometric";
 
+export type MemberFastUnlockMethod = "pin" | "biometric";
+
+export interface MemberUnlockStatus {
+  password: boolean;
+  fast: MemberFastUnlockMethod | null;
+}
+
 export async function memberUnlockStatus(
   _vaultIdHex: string,
-): Promise<MemberUnlockMethod | null> {
-  return null;
+): Promise<MemberUnlockStatus> {
+  return { password: false, fast: null };
 }
 
 export async function setMemberPassword(_password: string): Promise<void> {
@@ -188,7 +195,7 @@ export async function setMemberBiometric(): Promise<void> {
   throw new Error("member vaults are unavailable on web");
 }
 
-export async function clearMemberUnlock(): Promise<void> {
+export async function clearMemberFastUnlock(): Promise<void> {
   throw new Error("member vaults are unavailable on web");
 }
 

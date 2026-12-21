@@ -195,7 +195,7 @@ const V = {
   ],
   "src/components/settings/MemberPasswordSettings.tsx": [
     "adapted",
-    "The shared-vault unlock row (password / PIN / biometric). It self-gates on `memberVaultStatus`, which is `Unsupported` on web (the dispatcher answers `Unsupported` for the whole B2B member plane), so it renders nothing in a browser rather than offering a setting that cannot land. `setMemberPassword` / `setMemberPin` / `setMemberBiometric` / `clearMemberUnlock` / `memberUnlockStatus` are likewise `Unsupported`.",
+    "The shared-vault unlock row in Settings -> Vault (persistent device password plus optional PIN or biometric fast slot). It self-gates on `memberVaultStatus`, which is `Unsupported` on web (the dispatcher answers `Unsupported` for the whole B2B member plane), so it renders nothing in a browser rather than offering a setting that cannot land. `setMemberPassword` / `setMemberPin` / `setMemberBiometric` / `clearMemberFastUnlock` / `memberUnlockStatus` are likewise `Unsupported`.",
   ],
   "src/components/settings/ReminderSettings.tsx": [
     "adapted",

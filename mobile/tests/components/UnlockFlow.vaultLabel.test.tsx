@@ -19,7 +19,7 @@ vi.mock("../../src/platform/core", () => ({ invoke }));
 vi.mock("../../src/lib/app-window", () => ({ HAS_TAURI: true, closeApp: vi.fn() }));
 vi.mock("../../src/lib/personAccount", () => ({
   memberVaultStatus: vi.fn().mockResolvedValue(false),
-  memberUnlockStatus: vi.fn().mockResolvedValue(null),
+  memberUnlockStatus: vi.fn().mockResolvedValue({ password: false, fast: null }),
   personUnlockMemberVault: vi.fn(),
   personUnlockMemberVaultWithBiometric: vi.fn(),
   personUnlockMemberVaultWithPassword: vi.fn(),

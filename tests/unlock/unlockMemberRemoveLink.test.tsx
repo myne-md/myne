@@ -37,7 +37,7 @@ function renderMemberUnlock() {
         return Promise.resolve(true);
       case "plugin:sync|sync_member_unlock_status":
         // No device-local fast credential: the card offers the phrase.
-        return Promise.resolve(null);
+        return Promise.resolve({ password: false, fast: null });
       case "plugin:quick-unlock|quick_unlock_status":
         return Promise.resolve({ configured: false, method: null, available: false });
       case "plugin:vault-unlock|vault_list":

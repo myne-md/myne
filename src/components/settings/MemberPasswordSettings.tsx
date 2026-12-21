@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// Settings → Privacy → Shared vault unlock. Shown only while a B2B member vault
-// is the active vault. A member holds no vault password: their portable
-// credential is their own recovery phrase (`vault.member-key`,
-// decisions/protocol/0606). This row lets them set a device-local fast
-// credential (`vault.member-unlock`) so the vault re-unlocks without retyping the
-// 24-word phrase every session: a password, a PIN, or a biometric. The phrase
-// stays the portable fallback.
+// Settings → Vault → Shared vault unlock. Shown only while a B2B member vault
+// is the active vault. A member holds no owner vault password: this device's
+// persistent password opens the vault, and an optional PIN or biometric fast slot
+// can be layered over it. The device password is the fallback; there is no
+// credential-wide Remove action.
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,13 +13,14 @@ import { activeVaultId } from "../../lib/vault-list";
 import * as capabilities from "../../platform/capabilities";
 import { isMacPlatform } from "../../commands/chord";
 import {
-  clearMemberUnlock,
+  clearMemberFastUnlock,
   memberUnlockStatus,
   memberVaultStatus,
   setMemberBiometric,
   setMemberPassword,
   setMemberPin,
   type MemberUnlockMethod,
+  type MemberUnlockStatus,
 } from "../../lib/personAccount";
 import { Button } from "../primitives/Button";
 import { Input } from "../primitives/Input";
@@ -43,7 +42,7 @@ const ACTIONS_STYLE = {
   flexWrap: "wrap" as const,
 };
 
-/** The reminder shown while this member has no fast credential at all (myne-md/myne#851
+/** The reminder shown while this member has no credential at all (myne-md/myne#851
  *  task 9). `--fg-2` and `--text-sm`: it asks, it does not flag, because a member who
  *  joined before the password step shipped has done nothing wrong. */
 const REMINDER_STYLE = {
@@ -68,9 +67,9 @@ const MIN_PIN_LEN = 6;
 export function MemberPasswordSettings() {
   const { t } = useTranslation();
   const [isMember, setIsMember] = useState(false);
-  const [configured, setConfigured] = useState<MemberUnlockMethod | null>(null);
-  // Whether the status probe has answered yet. `configured === null` is ALSO the
-  // value before it resolves, so the reminder below must not read it as "no method".
+  const [status, setStatus] = useState<MemberUnlockStatus | null>(null);
+  // Whether the status probe has answered yet. `status === null` is ALSO the
+  // value before it resolves, so the reminder below must not read it as "nothing set".
   const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState<"password" | "pin" | null>(null);
   const [password, setPassword] = useState("");
@@ -79,17 +78,15 @@ export function MemberPasswordSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [biometricUnavailable, setBiometricUnavailable] = useState(false);
-  // The once-only reminder that this member has no fast credential (myne-md/myne#851
-  // task 9, story 22): a member who accepted before the password step shipped can
-  // re-open their vault only with the phrase. Session-scoped, like the roster
-  // invitation, and it writes nothing and blocks nothing: the row below it is where
-  // they act, and the phrase path stays exactly as it was.
+  // The once-only reminder that this member has no credential (myne-md/myne#851
+  // task 9, story 22). Session-scoped, like the roster invitation, and it writes
+  // nothing and blocks nothing: the row below is where they act.
   const [reminderDismissed, setReminderDismissed] = useState(false);
 
   async function refresh(): Promise<void> {
     const id = await activeVaultId();
     if (!id) return;
-    setConfigured((await memberUnlockStatus(id)) ?? null);
+    setStatus(await memberUnlockStatus(id));
   }
 
   useEffect(() => {
@@ -102,9 +99,9 @@ export function MemberPasswordSettings() {
         if (!alive) return;
         setIsMember(member === true);
         if (member === true) {
-          const m = await memberUnlockStatus(id);
+          const next = await memberUnlockStatus(id);
           if (alive) {
-            setConfigured(m ?? null);
+            setStatus(next);
             setLoaded(true);
           }
         }
@@ -119,6 +116,9 @@ export function MemberPasswordSettings() {
 
   if (!isMember) return null;
 
+  const hasPassword = status?.password === true;
+  const fast = status?.fast ?? null;
+  const hasAny = hasPassword || fast !== null;
   const passwordValid = passwordLength(password) >= MIN_PASSWORD_LEN;
   const pinValid = /^\d+$/.test(pin) && pin.length >= MIN_PIN_LEN;
 
@@ -153,41 +153,53 @@ export function MemberPasswordSettings() {
         ? t("settings.memberPassword.methodPin")
         : t("settings.memberPassword.methodPassword");
 
+  const helper = (() => {
+    if (status === null) return t("settings.memberPassword.helperNotConfigured");
+    if (status.password && status.fast) {
+      return t("settings.memberPassword.helperConfiguredBoth", {
+        method: methodLabel(status.fast),
+      });
+    }
+    if (status.password) {
+      return t("settings.memberPassword.helperConfigured", {
+        method: t("settings.memberPassword.methodPassword"),
+      });
+    }
+    if (status.fast) {
+      return t("settings.memberPassword.helperConfigured", {
+        method: methodLabel(status.fast),
+      });
+    }
+    return t("settings.memberPassword.helperNotConfigured");
+  })();
+
   return (
     <SettingRow
       testId="settings.member-password"
-      label={t("settings.memberPassword.title")}
+      label={t("settings.memberPassword.label")}
       helperTestId="settings.member-password-status"
-      helper={
-        configured
-          ? t("settings.memberPassword.helperConfigured", { method: methodLabel(configured) })
-          : t("settings.memberPassword.helperNotConfigured")
-      }
+      helper={helper}
       error={error}
       control={(helperId) => (
         <Button
-          variant={configured ? "secondary" : "primary"}
+          variant={hasPassword ? "secondary" : "primary"}
           disabled={busy}
           onClick={() => {
             setError(null);
-            setEditing((e) => (e === null ? "password" : null));
+            setEditing((e) => (e === "password" ? null : "password"));
           }}
           aria-describedby={helperId}
           data-testid="settings.member-password-set"
         >
-          {configured ? t("settings.memberPassword.change") : t("settings.memberPassword.set")}
+          {hasPassword ? t("settings.memberPassword.change") : t("settings.memberPassword.set")}
         </Button>
       )}
     >
-      {/* The reminder (task 9), shown only while NO method exists AND the probe has
-          answered: `null` is also the value before `memberUnlockStatus` resolves, so
-          without the `loaded` gate this flashed on a vault that does have a password.
-          It is copy, not a control; the Set button above is the action. There is no
-          phrase arm to fall back on: since myne-md/myne#938 task 12
-          (`decisions/protocol/0763`) this device password is the ONLY way into a
-          member vault, so the reminder is a prompt rather than a nudge beside a
-          working alternative. */}
-      {loaded && configured === null && !reminderDismissed ? (
+      {/* The reminder (task 9), shown only while NO credential exists AND the probe
+          has answered: `null` is also the value before `memberUnlockStatus` resolves,
+          so without the `loaded` gate this flashed on a vault that does have a
+          credential. It is copy, not a control; the Set button above is the action. */}
+      {loaded && !hasAny && !reminderDismissed ? (
         <p data-testid="settings.member-password-reminder" style={REMINDER_STYLE}>
           {t("settings.memberPassword.reminder")}{" "}
           <Button
@@ -199,6 +211,11 @@ export function MemberPasswordSettings() {
           >
             {t("common.notnow")}
           </Button>
+        </p>
+      ) : null}
+      {fast !== null && !hasPassword ? (
+        <p data-testid="settings.member-password-legacy" style={REMINDER_STYLE}>
+          {t("settings.memberPassword.setPasswordFirst", { method: methodLabel(fast) })}
         </p>
       ) : null}
       {editing === "password" && (
@@ -225,39 +242,6 @@ export function MemberPasswordSettings() {
             >
               {t("settings.memberPassword.set")}
             </Button>
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => {
-                setEditing("pin");
-                setPassword("");
-                setError(null);
-              }}
-              data-testid="settings.member-password-to-pin"
-            >
-              {t("settings.memberPassword.usePin")}
-            </Button>
-            {capabilities.has("biometricQuickUnlock") && isMacPlatform() && !biometricUnavailable && (
-              <Button
-                variant="secondary"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    try {
-                      await setMemberBiometric();
-                    } catch (e) {
-                      if ((e as { kind?: string } | null)?.kind === "BadRequest") {
-                        setBiometricUnavailable(true);
-                      }
-                      throw e;
-                    }
-                  })
-                }
-                data-testid="settings.member-password-biometric"
-              >
-                {t("settings.memberPassword.useBiometric")}
-              </Button>
-            )}
           </div>
           <p style={HELPER_STYLE}>{t("settings.memberPassword.setupHelper", { count: MIN_PASSWORD_LEN })}</p>
         </div>
@@ -290,16 +274,51 @@ export function MemberPasswordSettings() {
           <p style={HELPER_STYLE}>{t("settings.memberPassword.pinSetupHelper", { count: MIN_PIN_LEN })}</p>
         </div>
       )}
-      {configured && (
+      {editing !== "pin" && hasPassword && (
         <div style={{ ...ACTIONS_STYLE, marginTop: "var(--space-2)" }}>
           <Button
             variant="secondary"
             disabled={busy}
-            onClick={() => void run(() => clearMemberUnlock())}
-            data-testid="settings.member-password-remove"
+            onClick={() => {
+              setEditing("pin");
+              setPassword("");
+              setError(null);
+            }}
+            data-testid="settings.member-password-to-pin"
           >
-            {t("common.remove")}
+            {t("settings.memberPassword.usePin")}
           </Button>
+          {capabilities.has("biometricQuickUnlock") && isMacPlatform() && !biometricUnavailable && (
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  try {
+                    await setMemberBiometric();
+                  } catch (e) {
+                    if ((e as { kind?: string } | null)?.kind === "BadRequest") {
+                      setBiometricUnavailable(true);
+                    }
+                    throw e;
+                  }
+                })
+              }
+              data-testid="settings.member-password-biometric"
+            >
+              {t("settings.memberPassword.useBiometric")}
+            </Button>
+          )}
+          {fast !== null && (
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void run(() => clearMemberFastUnlock())}
+              data-testid="settings.member-password-fast-off"
+            >
+              {t("settings.memberPassword.turnOffFast")}
+            </Button>
+          )}
         </div>
       )}
     </SettingRow>

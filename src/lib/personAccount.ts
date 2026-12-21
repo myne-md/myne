@@ -229,8 +229,8 @@ export interface AcceptedInviteView {
  *
  * `password` is REQUIRED and becomes the vault's device-local fast credential
  * (`vault.member-unlock`), written as part of installing the member session. It
- * is this device's password, not the vault owner's, and the recovery phrase stays
- * the portable fallback (myne-md/myne#851 task 7). The command checks the project
+ * is this device's persistent password, not the vault owner's; a PIN or
+ * biometric can be layered on as an optional fast slot (myne-md/myne#851 task 7). The command checks the project
  * floor before it claims anything, so a short password cannot leave a claimed
  * invite behind.
  */
@@ -267,7 +267,7 @@ export async function personAcceptInvite(
  *
  * `phrase` is this person's OWN recovery phrase, never a vault password a member
  * never had (`decisions/protocol/0606`). `password` is REQUIRED and becomes this
- * device's member-unlock credential; it is not the owner's password.
+ * device's persistent member-unlock password; it is not the owner's password.
  */
 export async function personJoinVault(
   inviteIdHex: string,
@@ -294,45 +294,54 @@ export async function memberVaultStatus(vaultIdHex: string): Promise<boolean> {
   });
 }
 
-/** The configured member-vault fast-unlock method, or null. */
+/** The device-local member-vault unlock method. */
 export type MemberUnlockMethod = "password" | "pin" | "biometric";
 
+/** The optional fast method layered over the persistent device password. */
+export type MemberFastUnlockMethod = "pin" | "biometric";
+
+/** Whether the persistent device password exists and which fast method is set. */
+export interface MemberUnlockStatus {
+  password: boolean;
+  fast: MemberFastUnlockMethod | null;
+}
+
 /**
- * The configured member-vault fast-unlock method, or `null`, so the Unlock
- * surface offers the right credential instead of the recovery phrase.
+ * Whether the persistent device password exists and which optional fast method
+ * is configured, so the Settings and Unlock surfaces can offer both.
  */
 export async function memberUnlockStatus(
   vaultIdHex: string,
-): Promise<MemberUnlockMethod | null> {
-  return invoke<MemberUnlockMethod | null>("plugin:sync|sync_member_unlock_status", {
+): Promise<MemberUnlockStatus> {
+  return invoke<MemberUnlockStatus>("plugin:sync|sync_member_unlock_status", {
     vaultIdHex,
   });
 }
 
 /**
- * Set (or replace) the device-local member vault password. Requires the active
- * vault to be an unlocked member vault holding the person session: the store
- * seals the vault keys AND the person keypair, so a later password unlock is as
- * complete as a phrase one. Replaces a PIN/biometric credential. The recovery
- * phrase stays the portable fallback.
+ * Set (or replace) the persistent device-local member vault password. Requires
+ * the active vault to be an unlocked member vault holding the person session:
+ * the store seals the vault keys AND the person keypair, so a later password
+ * unlock is as complete as a phrase one. An existing PIN/biometric fast slot is
+ * kept beside it.
  */
 export async function setMemberPassword(password: string): Promise<void> {
   return invoke("plugin:sync|sync_person_set_member_password", { password });
 }
 
-/** Set (or replace) the device-local member vault PIN (replaces other methods). */
+/** Set (or replace) the device-local member vault PIN fast slot, replacing any biometric fast method and keeping the password slot. */
 export async function setMemberPin(pin: string): Promise<void> {
   return invoke("plugin:sync|sync_person_set_member_pin", { pin });
 }
 
-/** Set (or replace) the device-local member vault biometric credential (Apple only). */
+/** Set (or replace) the device-local member vault biometric fast slot (Apple only), replacing any PIN and keeping the password slot. */
 export async function setMemberBiometric(): Promise<void> {
   return invoke("plugin:sync|sync_person_set_member_biometric");
 }
 
-/** Remove the device-local member fast-unlock credential for the active vault. */
-export async function clearMemberUnlock(): Promise<void> {
-  return invoke("plugin:sync|sync_person_clear_member_unlock");
+/** Turn off the optional member fast-unlock slot for the active vault, keeping the persistent device password. */
+export async function clearMemberFastUnlock(): Promise<void> {
+  return invoke("plugin:sync|sync_person_clear_member_fast_unlock");
 }
 
 /** Re-unlock a member vault from its device-local password. */

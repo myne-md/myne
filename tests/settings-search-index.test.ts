@@ -385,7 +385,7 @@ describe("settings search-index — developer-mode gate (MYND-593)", () => {
 
 // The member-vault gate (myne-md/myne#885). The shared-vault-unlock row renders
 // only while a B2B member vault is the ACTIVE vault (`MemberPasswordSettings`
-// returns `null` on any other vault), so an entry carrying only
+// returns `null` on any other vault) in Settings -> Vault, so an entry carrying only
 // `capability: memberSharing` still navigated to an anchor that was not
 // rendered on the ordinary desktop vault. The gate is a runtime per-vault fact,
 // the third axis beside the static capability descriptor and the developer
@@ -393,7 +393,7 @@ describe("settings search-index — developer-mode gate (MYND-593)", () => {
 // `tests/components/memberPasswordSettings.test.tsx` (a member vault renders
 // the row, a single-account vault renders nothing), so offer and render agree.
 describe("settings search-index: member-vault gate (myne-md/myne#885)", () => {
-  const ENTRY_ID = "privacy.member-password";
+  const ENTRY_ID = "vault.member-password";
 
   it("the entry is tagged member-vault-gated and nothing else is", () => {
     const gated = SETTINGS_SEARCH_INDEX.filter((e) => e.memberVaultGated).map((e) => e.id);

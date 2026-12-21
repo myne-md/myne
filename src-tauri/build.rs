@@ -800,7 +800,7 @@ fn main() {
                 "sync_person_unlock_member_vault_with_pin",
                 "sync_person_unlock_member_vault_with_biometric",
                 "sync_member_unlock_status",
-                "sync_person_clear_member_unlock",
+                "sync_person_clear_member_fast_unlock",
                 "sync_list_roster",
                 "sync_remove_member",
                 // myne-md/myne#911 (person account): the person plane's own
