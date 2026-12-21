@@ -571,6 +571,7 @@ export interface EditorPanelProps {
    * Read `PeriodicNotesSettings.tsx`'s header before changing this path.
    */
   focusAnchorId?: string;
+  onDialogOpenChange?: (open: boolean) => void;
 }
 
 const CHIP_SETTING_CONTROL_STYLE: CSSProperties = {
@@ -656,7 +657,11 @@ function TaskChipIconOnlySetting(): ReactNode {
   );
 }
 
-export function EditorPanel({ onShowToast, focusAnchorId }: EditorPanelProps = {}) {
+export function EditorPanel({
+  onShowToast,
+  focusAnchorId,
+  onDialogOpenChange,
+}: EditorPanelProps = {}) {
   const { t } = useTranslation();
   // Task reminders (MYND-618) read their pref here and echo the toggle locally:
   // `usePrefs` reads once on mount, so the panel - not the hook - is what keeps
@@ -807,7 +812,7 @@ export function EditorPanel({ onShowToast, focusAnchorId }: EditorPanelProps = {
           calendar's SURFACE is a pane and a phone screen, not a settings row —
           this is the configuration only. */}
       <SettingsTopicPanel panelId="editor" topicId="calendar">
-      <CalendarSettings />
+      <CalendarSettings onDialogOpenChange={onDialogOpenChange} />
       </SettingsTopicPanel>
 
       <SettingsTopicPanel panelId="editor" topicId="features">

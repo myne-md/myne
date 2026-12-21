@@ -906,7 +906,13 @@ export function SettingsModal({
         onDialogOpenChange={setChildDialogOpen}
       />
     ),
-    editor: <EditorPanel onShowToast={onShowToast} focusAnchorId={pendingScroll?.id} />,
+    editor: (
+      <EditorPanel
+        onShowToast={onShowToast}
+        focusAnchorId={pendingScroll?.id}
+        onDialogOpenChange={setChildDialogOpen}
+      />
+    ),
     files: <FilesPanel />,
     transcription: <TranscriptionPanel />,
     hotkeys: <HotkeysPanel />,
