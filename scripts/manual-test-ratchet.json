@@ -781,7 +781,7 @@
     "cli",
     "clipper"
   ],
-  "totalMinutesCeiling": 12064,
+  "totalMinutesCeiling": 11986,
   "$comment25": [
     "CEILING RAISED 11857 -> 11889 by two changes that landed together, in the",
     "sanctioned direction: each added a surface nothing in this tree can drive, and",

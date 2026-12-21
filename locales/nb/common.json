@@ -5639,21 +5639,7 @@
     "title": "Sett opp AI",
     "intro": "Myne kan foreslå etiketter og chatte om dem. Ingenting av dette er påkrevd, og du kan slå det på senere fra Innstillinger.",
     "enableLabel": "Slå på AI-funksjoner",
-    "tag": {
-      "title": "Automatisk etikettering",
-      "body": "Last ned etikettmodellen (omtrent 337 MB) så Myne kan foreslå etiketter mens du skriver."
-    },
-    "chat": {
-      "title": "Chat",
-      "body": "Ingen nedlasting. Chat kjører mot en modell du allerede kjører selv, eller en leverandør du oppgir, med et samtykkesteg.",
-      "setup": "Sett opp en leverandør"
-    },
-    "download": "Last ned",
-    "downloading": "Laster ned…",
-    "complete": "Klar",
-    "retry": "Prøv igjen",
-    "skip": "Hopp over",
-    "done": "Ferdig"
+    "skip": "Hopp over"
   },
   "plainFile": {
     "closePending": {

@@ -480,32 +480,11 @@ export interface MockConfig {
   /** Hold the transcribe resolution for this long. The mock is otherwise
    *  instantaneous, which makes the running state unobservable. */
   transcribeDelayMs?: number;
-  /** Whether the device-local `myne.aiOnboardingSeen` flag is set before boot.
-   *  Defaults to `true`, so a spec that walks into Settings → AI meets the panel
-   *  itself rather than the first-run explainer over it. Set `false` to assert the
-   *  onboarding; note it is offered from that row now, never on unlock (owner,
-   *  2026-11-10), so the flag no longer decides whether an editor-mounted spec has a
-   *  scrim swallowing its clicks. */
-  aiOnboardingSeen?: boolean;
 }
 
 /** Install the mock IPC as an init script so it runs before the app's first paint. */
 export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<void> {
   await page.addInitScript((config: MockConfig) => {
-    // Device-local first-run surfaces are seeded SEEN by default (myne#805):
-    // `AiOnboardingSheet` is offered from Settings → AI whenever
-    // `myne.aiOnboardingSeen` is absent, and its full-viewport scrim would
-    // intercept the panel clicks the AI specs make. A spec that exercises the
-    // onboarding opts out with `aiOnboardingSeen: false`.
-    try {
-      if (config.aiOnboardingSeen === false) {
-        localStorage.removeItem("myne.aiOnboardingSeen");
-      } else {
-        localStorage.setItem("myne.aiOnboardingSeen", "1");
-      }
-    } catch {
-      /* storage disabled — the app offers onboarding, which is its own case */
-    }
     // A per-session ack-failure budget for the watch meeting drain (myne-md/myne#812):
     // seeded from config so the first N `ack_meeting_session` calls reject,
     // driving the crash-after-note-before-ack re-drain.

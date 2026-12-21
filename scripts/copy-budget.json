@@ -1,9 +1,5 @@
 {
   "aliases": {
-    "aiOnboarding.done": {
-      "owner": "common.done",
-      "reason": "A per-surface key reached through an indirection this guard cannot follow (a label map, a command palette entry), so the value is shared with `common.*` while the key stays local."
-    },
     "attachments.library.clearSearchAriaLabel": {
       "owner": "common.clearsearch",
       "reason": "A per-surface key reached through an indirection this guard cannot follow (a label map, a command palette entry), so the value is shared with `common.*` while the key stays local."
@@ -170,7 +166,6 @@
     "src/components/settings/AboutPanel.tsx": 1170,
     "src/components/settings/AccountPanel.tsx": 1203,
     "src/components/settings/AiModelCatalogue.tsx": 410,
-    "src/components/settings/AiOnboardingSurface.tsx": 511,
     "src/components/settings/AiPanel.tsx": 3834,
     "src/components/settings/AiProviderConsent.tsx": 227,
     "src/components/settings/AppearancePanel.tsx": 954,
