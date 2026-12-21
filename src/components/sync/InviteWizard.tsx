@@ -78,9 +78,9 @@ export interface InviteWizardProps {
   /**
    * The invite is accepted / the vault is installed on this device.
    *
-   * `vaultId` is the vault that just arrived, and the caller uses it to hold the
-   * device on the approval wait instead of dropping it into an editor the
-   * approval has not reached yet (`sync-protocol.md` §6.3).
+   * `vaultId` identifies the unlocked member vault. Accept binds membership and
+   * its token, and join uses an approved person token, so either completion
+   * re-probes into the editor without an approval wait.
    */
   onAccepted: (vaultId?: string) => void;
 }
@@ -436,9 +436,9 @@ export function JoinVaultWizard({ invite, onCancel, onAccepted }: InviteWizardPr
       // second device would silently re-name a person its first device had
       // already named (myne-md/myne#852 task 7).
       //
-      // The vault id goes out with it: this device is PENDING until another
-      // device approves it, and the caller is what knows to hold it on the
-      // compare rather than drop it into a vault that is still empty.
+      // The vault id goes out with the unlocked member vault. The join already
+      // requires an approved membership token, so the caller re-probes into its
+      // editor without a device-approval wait.
       onAccepted(view.vault_id);
     } catch (err) {
       setError(t(memberJoinVaultErrorKey(err)));

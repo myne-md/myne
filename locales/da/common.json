@@ -4756,9 +4756,6 @@
       "shareConfirmBody": "Når du inviterer nogen, bliver denne boks en delt en: den får en gruppenøgle, og de personer, du inviterer, åbner dens indhold med den. Denne ændring er permanent, og der er ingen vej tilbage til en enkelbrugerboks. Fortsæt for at vælge, hvem du vil invitere.",
       "shareConfirmCta": "Del og inviter",
       "shareFailed": "Kunne ikke begynde at dele denne boks.",
-      "identityForgetCheckbox": "Jeg forstår, at denne identitet fjernes fra denne enhed.",
-      "identityForgetConfirm": "Glem identitet",
-      "identityForgetError": "Kunne ikke glemme identiteten. Prøv igen.",
       "invitationDeclined": "Afslået"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "Identitetens gendannelsessætning",
     "recovered": "Identitet gendannet.",
     "errorAlreadyHeld": "Denne enhed har allerede en identitet. Gendan den med dens gendannelsessætning, eller glem den, og opret en ny.",
-    "forgetConfirm": "Glem, og opret ny",
-    "forgetCta": "Glem denne identitet, og opret en ny",
-    "forgetWarning": "Dette sletter den identitet, der findes på denne enhed. Har du ikke skrevet dens 24-ords gendannelsessætning ned, er den væk: denne enhed mister adgangen til enhver boks, den ejer eller har tilsluttet sig, indtil du gendanner den med den sætning. Fortsæt kun, hvis du er sikker.",
     "heldIntro": "Denne enhed har allerede en identitet. Gendan den med dens 24-ords sætning nedenfor.",
     "typeBackLead": "Indtast disse fire ord fra den identitetssætning, du netop gemte.",
     "typeBackMismatch": "Det matcher ikke ord nr. {{pos}}.",
@@ -5639,21 +5633,7 @@
     "title": "Opsæt AI",
     "intro": "Myne kan foreslå tags og chatte om dem. Intet af det er påkrævet, og du kan slå det til senere fra Indstillinger.",
     "enableLabel": "Slå AI-funktioner til",
-    "tag": {
-      "title": "Auto-tagging",
-      "body": "Download tag-modellen (ca. 337 MB), så Myne kan foreslå tags, mens du skriver."
-    },
-    "chat": {
-      "title": "Chat",
-      "body": "Ingen download. Chat kører mod en model, du selv kører i forvejen, eller en udbyder, du angiver, med et samtykketrin.",
-      "setup": "Opsæt en udbyder"
-    },
-    "download": "Download",
-    "downloading": "Downloader…",
-    "complete": "Klar",
-    "retry": "Prøv igen",
-    "skip": "Spring over",
-    "done": "Færdig"
+    "skip": "Spring over"
   },
   "plainFile": {
     "closePending": {
@@ -6007,7 +5987,6 @@
   },
   "identityForget": {
     "body": "Dette fjerner kun identiteten fra denne enhed. Serverkontoen og enhver boks, den ejer eller har tilsluttet sig, er urørt, og du kan gendanne identiteten med dens 24-ords sætning på en anden enhed.",
-    "savedPhraseTail": "Hvis du ikke har gemt den sætning, kan denne enhed ikke gendanne den.",
-    "rosterTail": "Invitationer og medlemshandlinger på denne enhed kræver, at den låses op igen."
+    "savedPhraseTail": "Hvis du ikke har gemt den sætning, kan denne enhed ikke gendanne den."
   }
 }

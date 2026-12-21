@@ -49,10 +49,9 @@ const listRoster = vi.hoisted(() => vi.fn());
 const setMyMemberName = vi.hoisted(() => vi.fn());
 
 /**
- * What the accept/join reports back. The flow reads `vault_id` off it to address
- * the approval wait the installed vault owes (`AppShell`'s
- * `landOnInstalledVault`), so a mock resolving `undefined` would throw inside the
- * flow rather than exercise it.
+ * What the accept reports back. The flow reads `vault_id` off it to build the
+ * installed-vault landing handed to `AppShell`, so a mock resolving `undefined`
+ * would throw inside the flow rather than exercise it.
  */
 const ACCEPTED_VIEW = {
   vault_id: "00000000-0000-7000-8000-00000000000b",
@@ -399,13 +398,14 @@ describe("IdentityFlow accept (myne-md/myne#851 task 14)", () => {
     expect(onAccepted).not.toHaveBeenCalled();
     await typeName(MEMBER_NAME);
     await vi.waitFor(() => expect(setMyMemberName).toHaveBeenCalledWith(MEMBER_NAME));
-    // The installed vault travels with the callback: the shell addresses the
-    // approval wait with it, and a fresh member device owes that wait before it can
-    // pull (`AppShell`'s `landOnJoinedVaults`). `unlocked` because the accept
-    // installed the keys with the vault.
+    // The installed vault travels with the callback so the shell knows which
+    // vault arrived, while `approvalWait: false` tells it to re-probe straight
+    // into the unlocked editor. Accept binds membership and issues its token, so
+    // no device approval is pending.
     expect(onAccepted).toHaveBeenCalledWith({
       vaultIds: [ACCEPTED_VIEW.vault_id],
       holding: "unlocked",
+      approvalWait: false,
     });
   });
 
@@ -560,6 +560,7 @@ describe("IdentityFlow name step (myne-md/myne#851 task 15)", () => {
       expect(onAccepted).toHaveBeenCalledWith({
         vaultIds: [ACCEPTED_VIEW.vault_id],
         holding: "unlocked",
+        approvalWait: false,
       }),
     );
     expect(setMyMemberName).not.toHaveBeenCalled();
@@ -637,8 +638,8 @@ describe("IdentityFlow name step (myne-md/myne#851 task 15)", () => {
 //  1. "I already have an identity" was one level in, behind a button labelled
 //     "Create your identity and vault", so a returning user had to walk into a
 //     create action to find their own identity.
-//  2. The forget-identity acknowledgement rendered permanently on the home step,
-//     with the destructive button merely disabled until it was ticked.
+//  2. The forget-identity acknowledgement must stay behind its trigger and off
+//     mounts that do not allow forget.
 //  3. The account number rendered as its raw 20-character canonical body, with no
 //     `MY-` prefix and no dash groups.
 
@@ -678,10 +679,21 @@ describe("IdentityFlow first-run fork (myne-md/myne#932)", () => {
 });
 
 describe("IdentityFlow identity home (myne-md/myne#932)", () => {
-  it("puts the forget acknowledgement behind its trigger", async () => {
+  it("hides forget on a default mount and puts its acknowledgement behind its trigger when allowed", async () => {
     render(<IdentityFlow onCancel={() => {}} onAccepted={() => {}} />);
     try {
       // The home step is what an enrolled device lands on.
+      await screen.findByTestId("identity-flow.home-code");
+      expect(screen.queryByTestId("identity-flow.home-forget-open")).toBeNull();
+      expect(screen.queryByTestId("identity-flow.home-forget-confirm")).toBeNull();
+    } finally {
+      cleanup();
+    }
+
+    render(
+      <IdentityFlow allowForgetIdentity onCancel={() => {}} onAccepted={() => {}} />,
+    );
+    try {
       const open = await screen.findByTestId("identity-flow.home-forget-open");
       expect(screen.queryByTestId("identity-flow.home-forget-ack")).toBeNull();
       expect(screen.queryByTestId("identity-flow.home-forget")).toBeNull();

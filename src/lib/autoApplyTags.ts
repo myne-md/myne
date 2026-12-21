@@ -7,7 +7,7 @@
 // to write into notes without a click. A phone should not start editing notes
 // because a desktop opted in, and a member of a shared vault should not inherit a
 // write permission from someone else's machine. So it follows the same pattern as
-// `aiOnboardingSeen.ts` / `accentColor.ts`: a localStorage flag, not a synced
+// `accentColor.ts` / `viewsEnabled.ts`: a localStorage flag, not a synced
 // field.
 //
 // Consequence, stated rather than implied: turning it on is a per-device choice.

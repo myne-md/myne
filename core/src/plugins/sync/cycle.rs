@@ -1951,6 +1951,22 @@ pub async fn sync_now_from_host(
     }
 }
 
+fn put_vault_meta_for_push(
+    transport: &dyn crate::plugins::sync::transport::SyncTransport,
+    token_hex: &str,
+    namespace_hex: Option<&str>,
+    meta_bytes: &[u8],
+) -> Result<(), crate::plugins::sync::enroll::EnrollError> {
+    match namespace_hex {
+        Some(namespace) => {
+            let scoped =
+                crate::plugins::sync::transport::NamespacedTransport::new(transport, namespace);
+            crate::plugins::sync::enroll::put_vault_meta(&scoped, token_hex, meta_bytes)
+        }
+        None => crate::plugins::sync::enroll::put_vault_meta(transport, token_hex, meta_bytes),
+    }
+}
+
 /// Push the on-disk `vault.meta` to the server right now (F1; the io-seam
 /// version, phase3-web-client task 41).
 ///
@@ -1993,35 +2009,42 @@ pub async fn push_vault_meta_now_via_io(
     else {
         return false;
     };
-    // Stored per-device token. A still-pending device no-ops (its meta is
-    // seeded when enrollment completes), and does NOT get marked dirty.
-    let device_token = match crate::plugins::sync::token_store::default_store()
-        .read(io, &dir)
+    let sync_state = crate::plugins::sync::state::read_sync_state(io, &dir)
         .await
-    {
-        Ok(Some(t)) => t,
-        _ => return false,
-    };
-    // The meta PUT is owner-authorized on a B2B vault (the server's
-    // `vaultMetaWriteAccount` refuses a device token with 403 `owner_required`),
-    // so prefer the owner's per-vault membership token when this device holds
-    // one — otherwise a credential change or roster update never reaches the
-    // server on a shared vault. A pre-B2B vault has no owner binding and keeps
-    // the device token.
-    let owner_token_hex = crate::plugins::sync::state::read_sync_state(io, &dir)
-        .await
-        .ok()
-        .and_then(|s| s.owner_member_token_hex)
+        .ok();
+    let owner_token_hex = sync_state
+        .as_ref()
+        .and_then(|s| s.owner_member_token_hex.clone())
         .filter(|t| !t.is_empty());
-    let token_hex = match owner_token_hex {
-        Some(t) => t,
-        None => {
-            let mut hex = String::with_capacity(device_token.len() * 2);
-            for b in &device_token {
-                hex.push_str(&format!("{b:02x}"));
-            }
-            hex
+    let namespace_hex = sync_state
+        .as_ref()
+        .and_then(|s| s.namespace_hex.clone())
+        .filter(|n| !n.is_empty());
+    let (token_hex, scoped_namespace) = if let Some(token_hex) = owner_token_hex {
+        (token_hex, None)
+    } else if let Some(namespace_hex) = namespace_hex {
+        let path = match crate::plugins::sync::person_auth::person_auth_path_for_read(host) {
+            Ok(path) => path,
+            Err(_) => return false,
+        };
+        let auth = match crate::plugins::sync::person_auth::read_person_auth(io, &path).await {
+            Ok(Some(auth)) if !auth.token_hex.is_empty() => auth,
+            _ => return false,
+        };
+        (auth.token_hex, Some(namespace_hex))
+    } else {
+        let device_token = match crate::plugins::sync::token_store::default_store()
+            .read(io, &dir)
+            .await
+        {
+            Ok(Some(t)) => t,
+            _ => return false,
+        };
+        let mut hex = String::with_capacity(device_token.len() * 2);
+        for b in &device_token {
+            hex.push_str(&format!("{b:02x}"));
         }
+        (hex, None)
     };
     // Through the seam, like every other read on this path (task 87). It was the
     // last `std::fs` call in the production half of this file — and it sat on the
@@ -2038,8 +2061,13 @@ pub async fn push_vault_meta_now_via_io(
     let res = crate::task::run_blocking(move || {
         let transport =
             crate::plugins::sync::http_transport::build_transport(&url_moved).map_err(|_| ())?;
-        crate::plugins::sync::enroll::put_vault_meta(transport.as_ref(), &token_hex, &meta_bytes)
-            .map_err(|_| ())
+        put_vault_meta_for_push(
+            transport.as_ref(),
+            &token_hex,
+            scoped_namespace.as_deref(),
+            &meta_bytes,
+        )
+        .map_err(|_| ())
     })
     .await;
     match res {

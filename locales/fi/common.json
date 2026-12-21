@@ -4756,9 +4756,6 @@
       "shareConfirmBody": "Jonkun kutsuminen muuttaa tämän holvin jaetuksi: se saa ryhmäavaimen, ja kutsumasi henkilöt avaavat sen sisällön sillä. Tämä muutos on pysyvä, eikä paluuta yhden käyttäjän holviin ole. Jatka valitaksesi, kenet kutsut.",
       "shareConfirmCta": "Jaa ja kutsu",
       "shareFailed": "Tämän holvin jakamista ei voitu aloittaa.",
-      "identityForgetCheckbox": "Ymmärrän, että tämä identiteetti poistetaan tältä laitteelta.",
-      "identityForgetConfirm": "Unohda identiteetti",
-      "identityForgetError": "Identiteettiä ei voitu unohtaa. Yritä uudelleen.",
       "invitationDeclined": "Hylätty"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "Identiteetin palautuslause",
     "recovered": "Identiteetti palautettu.",
     "errorAlreadyHeld": "Tällä laitteella on jo identiteetti. Palauta se sen palautuslauseella tai unohda se ja luo uusi.",
-    "forgetConfirm": "Unohda ja luo uusi",
-    "forgetCta": "Unohda tämä identiteetti ja luo uusi",
-    "forgetWarning": "Tämä poistaa tällä laitteella olevan identiteetin. Jos et ole kirjoittanut ylös sen 24-sanaista palautuslausetta, se on mennyttä: tämä laite menettää pääsyn kaikkiin holveihin, jotka se omistaa tai joihin se on liittynyt, kunnes palautat sen tuolla lauseella. Jatka vain, jos olet varma.",
     "heldIntro": "Tällä laitteella on jo identiteetti. Palauta se sen 24-sanaisella lauseella alla.",
     "typeBackLead": "Syötä nämä neljä sanaa juuri tallentamastasi identiteettilauseesta.",
     "typeBackMismatch": "Se ei vastaa sanaa nro {{pos}}.",
@@ -5639,21 +5633,7 @@
     "title": "Määritä tekoäly",
     "intro": "Myne voi ehdottaa tunnisteita ja keskustella niistä. Mikään tästä ei ole pakollista, ja voit ottaa sen käyttöön myöhemmin Asetuksista.",
     "enableLabel": "Ota tekoälyominaisuudet käyttöön",
-    "tag": {
-      "title": "Automaattinen tunnistus",
-      "body": "Lataa tunnistemalli (noin 337 Mt), jotta Myne voi ehdottaa tunnisteita kirjoittaessasi."
-    },
-    "chat": {
-      "title": "Keskustelu",
-      "body": "Ei latausta. Keskustelu toimii mallilla, jota jo itse käytät, tai nimeämälläsi palveluntarjoajalla, ja siihen liittyy suostumusvaihe.",
-      "setup": "Määritä palveluntarjoaja"
-    },
-    "download": "Lataa",
-    "downloading": "Ladataan…",
-    "complete": "Valmis",
-    "retry": "Yritä uudelleen",
-    "skip": "Ohita",
-    "done": "Valmis"
+    "skip": "Ohita"
   },
   "plainFile": {
     "closePending": {
@@ -6007,7 +5987,6 @@
   },
   "identityForget": {
     "body": "Tämä poistaa identiteetin vain tältä laitteelta. Palvelintili ja kaikki sen omistamat tai joihin se on liittynyt holvit pysyvät koskemattomina, ja voit palauttaa identiteetin sen 24-sanaisella lauseella toisella laitteella.",
-    "savedPhraseTail": "Jos et ole tallentanut tuota lausetta, tämä laite ei voi palauttaa sitä.",
-    "rosterTail": "Kutsut ja jäsenluettelon toiminnot tällä laitteella vaativat sen avaamisen uudelleen."
+    "savedPhraseTail": "Jos et ole tallentanut tuota lausetta, tämä laite ei voi palauttaa sitä."
   }
 }

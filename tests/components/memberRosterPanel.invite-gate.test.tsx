@@ -158,6 +158,7 @@ describe("MemberRosterPanel invitation loading gate", () => {
     expect((screen.getByTestId("member-roster.owner-code") as HTMLInputElement).value).toBe(
       "MYNE-PERSON-1:owner",
     );
+    expect(screen.queryByTestId("member-roster.forget-cta")).toBeNull();
   });
 });
 

@@ -4756,9 +4756,6 @@
       "shareConfirmBody": "Å invitere noen gjør dette hvelvet til et delt hvelv: det får en gruppenøkkel, og folk du inviterer åpner innholdet med den. Denne endringen er permanent, og det finnes ingen vei tilbake til et hvelv for én bruker. Fortsett for å velge hvem du vil invitere.",
       "shareConfirmCta": "Del og inviter",
       "shareFailed": "Kunne ikke begynne å dele dette hvelvet.",
-      "identityForgetCheckbox": "Jeg forstår at denne identiteten fjernes fra denne enheten.",
-      "identityForgetConfirm": "Glem identiteten",
-      "identityForgetError": "Kunne ikke glemme identiteten. Prøv igjen.",
       "invitationDeclined": "Avslått"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "Gjenopprettingsfrase for identitet",
     "recovered": "Identitet gjenopprettet.",
     "errorAlreadyHeld": "Denne enheten har allerede en identitet. Gjenopprett den med gjenopprettingsfrasen, eller glem den og opprett en ny.",
-    "forgetConfirm": "Glem og opprett ny",
-    "forgetCta": "Glem denne identiteten og opprett en ny",
-    "forgetWarning": "Dette sletter identiteten som finnes på denne enheten. Hvis du ikke har skrevet ned den 24 ord lange gjenopprettingsfrasen, er den borte: denne enheten mister tilgang til ethvert hvelv den eier eller har blitt med i, til du gjenoppretter den med den frasen. Fortsett bare hvis du er sikker.",
     "heldIntro": "Denne enheten har allerede en identitet. Gjenopprett den med den 24 ord lange frasen nedenfor.",
     "typeBackLead": "Skriv inn disse fire ordene fra identitetsfrasen du nettopp lagret.",
     "typeBackMismatch": "Det samsvarer ikke med ord nr. {{pos}}.",
@@ -5639,21 +5633,7 @@
     "title": "Sett opp AI",
     "intro": "Myne kan foreslå etiketter og chatte om dem. Ingenting av dette er påkrevd, og du kan slå det på senere fra Innstillinger.",
     "enableLabel": "Slå på AI-funksjoner",
-    "tag": {
-      "title": "Automatisk etikettering",
-      "body": "Last ned etikettmodellen (omtrent 337 MB) så Myne kan foreslå etiketter mens du skriver."
-    },
-    "chat": {
-      "title": "Chat",
-      "body": "Ingen nedlasting. Chat kjører mot en modell du allerede kjører selv, eller en leverandør du oppgir, med et samtykkesteg.",
-      "setup": "Sett opp en leverandør"
-    },
-    "download": "Last ned",
-    "downloading": "Laster ned…",
-    "complete": "Klar",
-    "retry": "Prøv igjen",
-    "skip": "Hopp over",
-    "done": "Ferdig"
+    "skip": "Hopp over"
   },
   "plainFile": {
     "closePending": {
@@ -6007,7 +5987,6 @@
   },
   "identityForget": {
     "body": "Dette fjerner identiteten fra denne enheten bare. Serverkontoen og ethvert hvelv den eier eller har blitt med i, er urørt, og du kan gjenopprette identiteten med frasen på 24 ord på en annen enhet.",
-    "savedPhraseTail": "Hvis du ikke har lagret den frasen, vil denne enheten ikke kunne gjenopprette den.",
-    "rosterTail": "Invitasjoner og medlemshandlinger på denne enheten trenger at den låses opp igjen."
+    "savedPhraseTail": "Hvis du ikke har lagret den frasen, vil denne enheten ikke kunne gjenopprette den."
   }
 }

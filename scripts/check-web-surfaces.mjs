@@ -67,10 +67,6 @@ const V = {
     "adapted",
     "Rendered only by AiPanel.tsx and AiModelCatalogue.tsx, so it inherits the panel's rail filter exactly: where `localAi` is absent neither caller is mounted and this control is unreachable. Its only host call is `revealItemInDir` on the opener plugin, behind a button that is disabled without a resolved path, so there is nothing here that would need a web substitution even if it were reachable. Extracted from AiPanel.tsx by myne#867 to give the panel and the catalogue one copy.",
   ],
-  "src/components/settings/AiOnboardingSurface.tsx": [
-    "adapted",
-    "Rendered only by Editor.tsx, and only where `has(\"localAi\")` is true (the whole surface is gated on that capability, not just its `downloads` prop), so on web, where `localAi` is absent, it is not mounted at all and no AI affordance appears (decisions/ai/0628). Its download cards are further gated on `downloads`, whose only `true` caller is the desktop Editor; mobile mounts its own copy with `downloads: false` (opt-in + Chat only). Its host calls are the `local-inference` download bindings (whole plugin `Unsupported` on web) plus prefs, and none is reachable on web because the component never renders there.",
-  ],
   "src/components/settings/SeedMemoryWizard.tsx": [
     "ported",
     "The reviewed vault seed (myne-md/myne#915). Rendered from MemorySection and the chat zero state, both unreachable where `localAi` is absent (the AI panel is filtered from the rail and the card's own gate reads the same pref). Its host calls are the `local-inference` seed commands and `memory_seed_apply`, all classified absent-on-web, so on the web bundle it is code that never runs rather than a second implementation.",
@@ -267,9 +263,8 @@ const V = {
 
   // ── src/lib ─────────────────────────────────────────────────────────────
   "src/lib/agent-events.ts": ["ported", "One string: the wire name of the agent's notes-changed event, mirroring the Rust constant. The web build never runs an agent (the plugin is Class::Unsupported in web/wasm/src/capability.rs), so nothing listens for it there, and a module that only holds a name has nothing to adapt."],
-  "src/lib/autoApplyTags.ts": ["ported", "Device-local automatic-tagging permission (localStorage), same shape as aiOnboardingSeen. Runs as written on web, where it is inert: the tag pass this gates is local-inference only, so no web build reaches a write."],
+  "src/lib/autoApplyTags.ts": ["ported", "Device-local automatic-tagging permission (localStorage), same shape as accentColor.ts/viewsEnabled. Runs as written on web, where it is inert: the tag pass this gates is local-inference only, so no web build reaches a write."],
   "src/lib/accentColor.ts": ["ported", "Device-local accent-colour pref (localStorage) applied as CSS custom properties on :root; runs as written."],
-  "src/lib/aiOnboardingSeen.ts": ["ported", "Device-local first-run AI-onboarding seen flag (localStorage), same shape as accentColor/viewsEnabled; runs as written. On web the surface it gates is only reachable with `downloads: false`, but this module holds no host call."],
   "src/lib/ai-model-download.ts": [
     "typed-unsupported",
     "Thin bindings over the `local-inference` download/`cancel` commands, which the whole plugin classifies `Unsupported` on web, so an invoke answers the typed refusal rather than dispatching. Rendered only where `has(\"localAi\")` is true, which web is not, so nothing on web reaches these calls; the module is reachable and its backend answers a typed refusal, which is the `typed-unsupported` verdict.",
