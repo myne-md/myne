@@ -57,6 +57,7 @@ import { SettingsSection } from "./SettingsSection";
 import { SettingsTopicPanel } from "./SettingsTabs";
 import { interactiveSurface } from "../primitives/interactiveSurface";
 import { PasswordChangeForm } from "../PasswordChangeForm";
+import { MemberPasswordSettings } from "./MemberPasswordSettings";
 import { DeleteVaultConfirmForm } from "../DeleteVaultConfirmForm";
 import { changePassword } from "../../lib/vault-change-password";
 import { prefsRead, setVaultLabel, setVaultIcon } from "../../lib/prefs";
@@ -654,14 +655,12 @@ export function VaultPanel({
       <SettingsTopicPanel panelId="vault" topicId="vault">
       {/* A member vault has no owner vault password to change: the backend has
           no `root_key` for it and refuses with `VaultNotUnlocked`. The control is
-          hidden entirely and the member fast-unlock surface (Privacy) is pointed
-          at instead, rather than offering a button that silently does nothing
-          (myne-md/myne#858). */}
+          replaced by the member unlock settings (persistent device password plus
+          optional PIN/biometric fast slot), rather than offering a button that
+          silently does nothing (myne-md/myne#858, #31). */}
       {memberVault ? (
-        <SettingsSection title={t("common.changepassword")}>
-          <p data-testid="settings.member-vault-notice" style={HELPER_TEXT_STYLE}>
-            {t("settings.vault.memberVaultNotice")}
-          </p>
+        <SettingsSection title={t("settings.memberPassword.title")}>
+          <MemberPasswordSettings />
         </SettingsSection>
       ) : (
         <SettingsSection title={t("common.changepassword")}>

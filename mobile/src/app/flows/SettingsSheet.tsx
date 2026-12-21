@@ -2803,10 +2803,20 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                   </div>
                 )}
               </div>
-              <Row onClick={() => setPanel("change-password")}>
-                <span style={rowLabel}>{t("common.changepassword")}</span>
-                <RowChevron />
-              </Row>
+              {/* A member vault has no owner vault password: the owner's
+                  Change password row is replaced by the member unlock settings
+                  (persistent device password plus optional PIN/biometric fast
+                  slot), matching the desktop Vault panel (myne-md/myne#31). */}
+              {member ? (
+                <div style={{ padding: "12px 14px", borderTop: "1px solid var(--line-1)" }}>
+                  <MemberUnlockBlock />
+                </div>
+              ) : (
+                <Row onClick={() => setPanel("change-password")}>
+                  <span style={rowLabel}>{t("common.changepassword")}</span>
+                  <RowChevron />
+                </Row>
+              )}
               {/* Quick unlock is ONE row with a switch and its setup inline beneath
                   it, the shape the desktop panel has. It was a drill-down whose
                   panel asked for the PIN twice: the same setting cost two gestures
@@ -3130,10 +3140,6 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                 row, not a subtitle. See the block for why they are not behind
                 a chevron. */}
             <HideVaultNamesBlock />
-            {/* Shared-vault fast unlock (myne-md/myne#711). Self-gates on the
-                active vault being a B2B member vault, so it renders nothing on
-                an owner vault. */}
-            <MemberUnlockBlock />
             <SegmentBlock
               label={t("settings.privacy.autoLockAfter")}
               options={[60, 300, 900, 1800, 3600]}

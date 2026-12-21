@@ -1,24 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// Shared-vault fast-unlock settings block (myne-md/myne#711). Shown only while a
-// B2B member vault is the active vault. A member holds no vault password: their
-// portable credential is their own recovery phrase (`vault.member-key`,
-// decisions/protocol/0606). This block lets them set a device-local fast
-// credential (`vault.member-unlock`, decisions/protocol/0653) — a password, a
-// PIN, or (on iOS) a biometric — so the vault re-unlocks without retyping the
-// 24-word phrase every session. The phrase stays the portable fallback.
+// Settings -> Vault -> Shared vault unlock block (myne-md/myne#711, #31). Shown
+// only while a B2B member vault is the active vault. A member holds no owner
+// vault password: this device's persistent password opens the vault, and an
+// optional PIN or biometric fast slot can be layered over it. The device password
+// is the fallback; there is no credential-wide Remove action.
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MIN_PASSWORD_LEN, passwordLength } from "@myne/client-core/password-policy";
 import {
-  clearMemberUnlock,
+  clearMemberFastUnlock,
   memberUnlockStatus,
   memberVaultStatus,
   setMemberBiometric,
   setMemberPassword,
   setMemberPin,
   type MemberUnlockMethod,
+  type MemberUnlockStatus,
 } from "../lib/personAccount";
 import { soleVaultId } from "../lib/vault-list";
 import { usePlatform } from "../formfactor/PlatformContext";
@@ -53,7 +52,7 @@ export function MemberUnlockBlock() {
   const { t } = useTranslation();
   const { isAndroid } = usePlatform();
   const [isMember, setIsMember] = useState(false);
-  const [method, setMethod] = useState<MemberUnlockMethod | null>(null);
+  const [status, setStatus] = useState<MemberUnlockStatus | null>(null);
   const [editing, setEditing] = useState<"password" | "pin" | null>(null);
   const [password, setPassword] = useState("");
   const [pin, setPin] = useState("");
@@ -61,7 +60,7 @@ export function MemberUnlockBlock() {
   const [error, setError] = useState(false);
 
   async function refresh(id: string): Promise<void> {
-    setMethod((await memberUnlockStatus(id)) ?? null);
+    setStatus(await memberUnlockStatus(id));
   }
 
   useEffect(() => {
@@ -74,8 +73,8 @@ export function MemberUnlockBlock() {
         if (!alive) return;
         setIsMember(member === true);
         if (member === true) {
-          const m = await memberUnlockStatus(id);
-          if (alive) setMethod(m ?? null);
+          const next = await memberUnlockStatus(id);
+          if (alive) setStatus(next);
         }
       } catch {
         if (alive) setIsMember(false);
@@ -88,6 +87,8 @@ export function MemberUnlockBlock() {
 
   if (!isMember) return null;
 
+  const hasPassword = status?.password === true;
+  const fast = status?.fast ?? null;
   const passwordValid = passwordLength(password) >= MIN_PASSWORD_LEN;
   const pinValid = /^\d+$/.test(pin) && pin.length >= MIN_PIN_LEN;
 
@@ -109,12 +110,32 @@ export function MemberUnlockBlock() {
     }
   }
 
-  const methodLabel =
-    method === "biometric"
+  const methodLabel = (m: MemberUnlockMethod): string =>
+    m === "biometric"
       ? t("settings.memberPassword.methodBiometric")
-      : method === "pin"
+      : m === "pin"
         ? t("settings.memberPassword.methodPin")
         : t("settings.memberPassword.methodPassword");
+
+  const helper = (() => {
+    if (status === null) return t("settings.memberPassword.helperNotConfigured");
+    if (status.password && status.fast) {
+      return t("settings.memberPassword.helperConfiguredBoth", {
+        method: methodLabel(status.fast),
+      });
+    }
+    if (status.password) {
+      return t("settings.memberPassword.helperConfigured", {
+        method: t("settings.memberPassword.methodPassword"),
+      });
+    }
+    if (status.fast) {
+      return t("settings.memberPassword.helperConfigured", {
+        method: methodLabel(status.fast),
+      });
+    }
+    return t("settings.memberPassword.helperNotConfigured");
+  })();
 
   return (
     <div style={CARD} data-testid="settings.member-password">
@@ -123,76 +144,91 @@ export function MemberUnlockBlock() {
           {t("settings.memberPassword.title")}
         </span>
         <span style={{ fontSize: "var(--text-sm)", color: "var(--fg-3)" }} data-testid="settings.member-password-status">
-          {method
-            ? t("settings.memberPassword.helperConfigured", { method: methodLabel })
-            : t("settings.memberPassword.helperNotConfigured")}
+          {helper}
         </span>
+        {fast !== null && !hasPassword && (
+          <span style={{ fontSize: "var(--text-sm)", color: "var(--fg-2)" }} data-testid="settings.member-password-legacy">
+            {t("settings.memberPassword.setPasswordFirst", { method: methodLabel(fast) })}
+          </span>
+        )}
       </div>
       {editing === "password" && (
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => {
-            setError(false);
-            setPassword(e.target.value);
-          }}
-          placeholder={t("settings.memberPassword.label")}
-          aria-label={t("settings.memberPassword.label")}
-          disabled={busy}
-          data-testid="settings.member-password-input"
-          style={INPUT}
-        />
+        <>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => {
+              setError(false);
+              setPassword(e.target.value);
+            }}
+            placeholder={t("settings.memberPassword.label")}
+            aria-label={t("settings.memberPassword.label")}
+            disabled={busy}
+            data-testid="settings.member-password-input"
+            style={INPUT}
+          />
+          <div style={{ display: "flex", flexDirection: "row", gap: "var(--space-2)", flexWrap: "wrap" }}>
+            <Button disabled={busy || !passwordValid} onClick={() => void run(() => setMemberPassword(password))} data-testid="settings.member-password-save">
+              {t("settings.memberPassword.set")}
+            </Button>
+          </div>
+        </>
       )}
       {editing === "pin" && (
-        <input
-          type="password"
-          inputMode="numeric"
-          value={pin}
-          onChange={(e) => {
-            setError(false);
-            setPin(e.target.value);
-          }}
-          placeholder={t("settings.memberPassword.pinPlaceholder", { count: MIN_PIN_LEN })}
-          aria-label={t("settings.memberPassword.pinLabel")}
-          disabled={busy}
-          data-testid="settings.member-pin-input"
-          style={INPUT}
-        />
-      )}
-      <div style={{ display: "flex", flexDirection: "row", gap: "var(--space-2)", flexWrap: "wrap" }}>
-        {editing === "password" ? (
-          <Button disabled={busy || !passwordValid} onClick={() => void run(() => setMemberPassword(password))} data-testid="settings.member-password-save">
-            {t("settings.memberPassword.set")}
-          </Button>
-        ) : editing === "pin" ? (
-          <Button disabled={busy || !pinValid} onClick={() => void run(() => setMemberPin(pin))} data-testid="settings.member-pin-save">
-            {t("settings.memberPassword.set")}
-          </Button>
-        ) : (
-          <Button disabled={busy} onClick={() => { setError(false); setEditing("password"); }} data-testid="settings.member-password-set">
-            {method ? t("settings.memberPassword.change") : t("settings.memberPassword.set")}
-          </Button>
-        )}
-        {editing === null && (
-          <Button disabled={busy} onClick={() => { setError(false); setEditing("pin"); }} data-testid="settings.member-password-to-pin">
-            {t("settings.memberPassword.usePin")}
-          </Button>
-        )}
-        {editing === null && !isAndroid && (
-          <Button
+        <>
+          <input
+            type="password"
+            inputMode="numeric"
+            value={pin}
+            onChange={(e) => {
+              setError(false);
+              setPin(e.target.value);
+            }}
+            placeholder={t("settings.memberPassword.pinPlaceholder", { count: MIN_PIN_LEN })}
+            aria-label={t("settings.memberPassword.pinLabel")}
             disabled={busy}
-            onClick={() => void run(() => setMemberBiometric())}
-            data-testid="settings.member-password-biometric"
-          >
-            {t("settings.memberPassword.useBiometric")}
+            data-testid="settings.member-pin-input"
+            style={INPUT}
+          />
+          <div style={{ display: "flex", flexDirection: "row", gap: "var(--space-2)", flexWrap: "wrap" }}>
+            <Button disabled={busy || !pinValid} onClick={() => void run(() => setMemberPin(pin))} data-testid="settings.member-pin-save">
+              {t("settings.memberPassword.set")}
+            </Button>
+          </div>
+        </>
+      )}
+      {editing === null && (
+        <div style={{ display: "flex", flexDirection: "row", gap: "var(--space-2)", flexWrap: "wrap" }}>
+          <Button disabled={busy} onClick={() => { setError(false); setEditing("password"); }} data-testid="settings.member-password-set">
+            {hasPassword ? t("settings.memberPassword.change") : t("settings.memberPassword.set")}
           </Button>
-        )}
-        {method && editing === null && (
-          <Button disabled={busy} onClick={() => void run(() => clearMemberUnlock())} data-testid="settings.member-password-remove">
-            {t("common.remove")}
-          </Button>
-        )}
-      </div>
+          {hasPassword && (
+            <>
+              <Button disabled={busy} onClick={() => { setError(false); setEditing("pin"); }} data-testid="settings.member-password-to-pin">
+                {t("settings.memberPassword.usePin")}
+              </Button>
+              {!isAndroid && (
+                <Button
+                  disabled={busy}
+                  onClick={() => void run(() => setMemberBiometric())}
+                  data-testid="settings.member-password-biometric"
+                >
+                  {t("settings.memberPassword.useBiometric")}
+                </Button>
+              )}
+              {fast !== null && (
+                <Button
+                  disabled={busy}
+                  onClick={() => void run(() => clearMemberFastUnlock())}
+                  data-testid="settings.member-password-fast-off"
+                >
+                  {t("settings.memberPassword.turnOffFast")}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {error && (
         <span role="alert" style={{ fontSize: "var(--text-sm)", color: "var(--danger)" }}>
           {t("settings.memberPassword.errorGeneric")}

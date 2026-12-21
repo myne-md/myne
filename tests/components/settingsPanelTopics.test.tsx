@@ -37,10 +37,9 @@ const invokeMock = vi.fn();
 
 /** Whether the mounted vault reports itself as a B2B member vault.
  *
- *  Two of the panels read this and they need DIFFERENT answers: the
- *  shared-vault-unlock row in Privacy renders only on a member vault, while the
- *  owner password CTA in Account is REPLACED by a notice there. A single fixture
- *  value would make one of the two walks vacuous. */
+ *  VaultPanel reads this and the search walk needs both answers: the member
+ *  shape renders the shared-vault unlock row while the owner shape renders the
+ *  change-password CTA. */
 const { memberVaultFlag } = vi.hoisted(() => ({ memberVaultFlag: { value: false } }));
 
 /** The capabilities THIS suite's fixture client is missing.
@@ -184,7 +183,7 @@ function stubPrivacyIpc() {
         // ask whether that vault is a member vault.
         return Promise.resolve(VAULT_ID);
       case "plugin:sync|sync_member_unlock_status":
-        return Promise.resolve(null);
+        return Promise.resolve({ password: false, fast: null });
       case "plugin:vault-label|hide_vault_names":
         return Promise.resolve({ hidden: false });
       case "plugin:vault-label|vault_label_keychain_status":
@@ -208,6 +207,39 @@ function selectTopic(panelId: string, topicId: string) {
   });
 }
 
+/** Mount VaultPanel for an owner or member vault. The member shape renders the
+ *  shared-vault unlock row, while the owner shape renders the change-password
+ *  CTA, and each is a search-index entry in the same panel. */
+function mountVaultPanel(member: boolean) {
+  memberVaultFlag.value = member;
+  // The generation probe is answered EXPLICITLY, because the row it gates is
+  // one of this panel's registry entries: `vault_is_person_wrapped` now has
+  // three answers and `undefined` is none of them, so a blanket `undefined`
+  // would hide the row and make the walk below vacuous
+  // (myne-md/myne#938, `decisions/protocol/0758`). `false` is a vault that
+  // still carries its own recovery phrase, which is the state this row
+  // exists for.
+  invokeMock.mockImplementation((cmd: string) => {
+    switch (cmd) {
+      case "plugin:vault-unlock|vault_is_person_wrapped":
+        return Promise.resolve(false);
+      case "plugin:vault-unlock|vault_active_id":
+        return Promise.resolve(VAULT_ID);
+      case "plugin:sync|sync_member_unlock_status":
+        return Promise.resolve({ password: true, fast: null });
+      default:
+        return Promise.resolve(undefined);
+    }
+  });
+  return render(
+    <VaultPanel
+      vaultId={VAULT_ID}
+      onChangePasswordSuccess={vi.fn()}
+      onDeleteVaultSuccess={vi.fn()}
+    />,
+  );
+}
+
 /** The three panels that mount bare, plus the Sync panel behind its provider. */
 const PANELS: ReadonlyArray<{
   panelId: "appearance" | "privacy" | "vault" | "sync";
@@ -222,37 +254,14 @@ const PANELS: ReadonlyArray<{
   {
     panelId: "privacy",
     mount: () => {
-      // A member vault: the shared-vault-unlock row is one of this panel's
-      // registry entries and it renders nowhere else.
-      memberVaultFlag.value = true;
+      memberVaultFlag.value = false;
       stubPrivacyIpc();
       render(<PrivacyPanel />);
     },
   },
   {
     panelId: "vault",
-    mount: () => {
-      memberVaultFlag.value = false;
-      // The generation probe is answered EXPLICITLY, because the row it gates is
-      // one of this panel's registry entries: `vault_is_person_wrapped` now has
-      // three answers and `undefined` is none of them, so a blanket `undefined`
-      // would hide the row and make the walk below vacuous
-      // (myne-md/myne#938, `decisions/protocol/0758`). `false` is a vault that
-      // still carries its own recovery phrase, which is the state this row
-      // exists for.
-      invokeMock.mockImplementation((cmd: string) =>
-        cmd === "plugin:vault-unlock|vault_is_person_wrapped"
-          ? Promise.resolve(false)
-          : Promise.resolve(undefined),
-      );
-      render(
-        <VaultPanel
-          vaultId={VAULT_ID}
-          onChangePasswordSuccess={vi.fn()}
-          onDeleteVaultSuccess={vi.fn()}
-        />,
-      );
-    },
+    mount: () => mountVaultPanel(false),
   },
   {
     panelId: "sync",
@@ -401,20 +410,31 @@ describe("every search entry has exactly one home, and it is the topic it names"
     for (const topic of topics) {
       cleanup();
       selectTopic(panelId, topic.id);
-      mount();
-      await act(async () => {
-        await Promise.resolve();
-      });
       const found = new Set<string>();
-      for (const entry of entries) {
-        const anchored = document.querySelector(`[data-setting-anchor="${entry.id}"]`);
-        // The shell's own resolution order: the anchor first, the testid as the
-        // fallback (some rows carry only one of the two).
-        const byTestid =
-          entry.testid === undefined
-            ? null
-            : document.querySelector(`[data-testid="${entry.testid}"]`);
-        if (anchored !== null || byTestid !== null) found.add(entry.id);
+      // Vault has two vault-kind shapes with their own entries in the same
+      // topic: the owner Change password CTA and the member Shared vault unlock
+      // row. Mount both so neither arm makes the other's entry look homeless.
+      const mountVariants =
+        panelId === "vault"
+          ? [() => mountVaultPanel(false), () => mountVaultPanel(true)]
+          : [mount];
+      for (const mountVariant of mountVariants) {
+        cleanup();
+        selectTopic(panelId, topic.id);
+        mountVariant();
+        await act(async () => {
+          await Promise.resolve();
+        });
+        for (const entry of entries) {
+          const anchored = document.querySelector(`[data-setting-anchor="${entry.id}"]`);
+          // The shell's own resolution order: the anchor first, the testid as the
+          // fallback (some rows carry only one of the two).
+          const byTestid =
+            entry.testid === undefined
+              ? null
+              : document.querySelector(`[data-testid="${entry.testid}"]`);
+          if (anchored !== null || byTestid !== null) found.add(entry.id);
+        }
       }
       homes.set(topic.id, found);
     }
