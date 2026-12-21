@@ -34,12 +34,13 @@
 //!
 //! v1 files (one method in the envelope) are read unchanged and never rewritten
 //! until an explicit write; every write produces v2. Setting a password keeps an
-//! existing fast slot and setting a PIN or biometric keeps the password slot:
-//! unchanged slots are copied raw, without re-deriving or re-sealing them. The
-//! password is the persistent fallback; the fast slot is the optional layer, so
-//! a wrong-PIN cap wipes only the fast slot when a password slot exists. A
-//! member whose gate is missing (never set, or wiped with no password) re-joins
-//! with a fresh invite rather than falling back to a phrase unlock.
+//! existing fast slot and setting a PIN or biometric keeps the password slot only
+//! at the SAME group-key epoch: a same-epoch sibling is copied raw, while an older
+//! or unknown-epoch sibling is dropped rather than carried across a rotation (the
+//! user re-adds the PIN/biometric in Settings). The password is the persistent
+//! fallback; the fast slot is optional, so a wrong-PIN cap wipes only the fast slot
+//! when a password slot exists. A member whose gate is missing (never set, or
+//! wiped with no password) re-joins with a fresh invite rather than a phrase unlock.
 //!
 //! **Accepted exposure (same class as the vault-bound identity carrier).** The
 //! credential opens the member's person identity, and because the identity is
@@ -402,20 +403,25 @@ fn seal_slot(
     })
 }
 
-/// Keep the sibling slot only when the existing file names this same vault and
-/// account; otherwise a foreign/stale file must not donate its slot.
+/// Keep a sibling slot raw only when the file names this vault/account AND the
+/// sibling's cleartext epoch equals the write's epoch. An older or unknown (v1
+/// pre-field) sibling is dropped fail-safe: it may lag content and fail re-keying.
 async fn preserved_slots(
     io: &dyn VaultIo,
     vault_root: &std::path::Path,
     vault_id: &[u8; 16],
     account_hash: &[u8; 16],
+    group_key_epoch: u64,
 ) -> (Option<MemberUnlockSlot>, Option<MemberUnlockSlot>) {
     match read_envelope(io, vault_root).await {
         Some(env)
             if env.vault_id_hex == hex_lower(vault_id)
                 && env.account_hash_hex == hex_lower(account_hash) =>
         {
-            (env.password, env.fast)
+            let keep_current = |slot: Option<MemberUnlockSlot>| {
+                slot.filter(|s| group_key_epoch > 0 && s.group_key_epoch == Some(group_key_epoch))
+            };
+            (keep_current(env.password), keep_current(env.fast))
         }
         _ => (None, None),
     }
@@ -495,8 +501,8 @@ pub async fn read_member_unlock_with_wrap_key(
 pub type MemberUnlockGate = Zeroizing<[u8; 32]>;
 
 /// Seal and write the member credential under a member-chosen **password**.
-/// Best-effort at the caller: the writer is a convenience path. Any existing
-/// fast slot is kept raw.
+/// Best-effort at the caller: the writer is a convenience path. An existing fast
+/// slot is kept raw only when it is at the same epoch.
 #[allow(clippy::too_many_arguments)]
 pub async fn write_member_unlock_password(
     io: &dyn VaultIo,
@@ -568,7 +574,7 @@ pub async fn write_member_unlock_password_with_salt(
         items_key,
         pair,
     )?;
-    let (_, fast) = preserved_slots(io, vault_root, vault_id, account_hash).await;
+    let (_, fast) = preserved_slots(io, vault_root, vault_id, account_hash, group_key_epoch).await;
     write_envelope(
         io,
         vault_root,
@@ -584,8 +590,9 @@ pub async fn write_member_unlock_password_with_salt(
 }
 
 /// Seal and write the member credential into the fast slot under a
-/// provider-supplied **wrap key** (PIN / biometric). Any existing password slot
-/// is kept raw. `salt` is the provider's `pin_salt` (all-zero for biometric).
+/// provider-supplied **wrap key** (PIN / biometric). An existing password slot
+/// is kept raw only when it is at the same epoch. `salt` is the provider's
+/// `pin_salt` (all-zero for biometric).
 #[allow(clippy::too_many_arguments)]
 pub async fn write_member_unlock_provider(
     io: &dyn VaultIo,
@@ -615,7 +622,8 @@ pub async fn write_member_unlock_provider(
         pair,
     )?;
     slot.method = Some(method.to_string());
-    let (password, _) = preserved_slots(io, vault_root, vault_id, account_hash).await;
+    let (password, _) =
+        preserved_slots(io, vault_root, vault_id, account_hash, group_key_epoch).await;
     write_envelope(
         io,
         vault_root,
@@ -733,135 +741,163 @@ mod tests {
         serde_json::Value::Object(v1)
     }
 
+    struct Fixture {
+        tmp: ScopedTempDir,
+        io: crate::vault_io::StdVaultIo,
+        vault_id: [u8; 16],
+        account_hash: [u8; 16],
+        items_key_id: [u8; 16],
+        person_id: [u8; 16],
+        group_key: [u8; 32],
+        items_key: [u8; 32],
+        params: protocol::KdfParams,
+        pair: protocol::PersonKeyPair,
+    }
+
+    impl Fixture {
+        fn new(name: &str) -> Self {
+            Self {
+                tmp: ScopedTempDir::new(name).expect("temp dir"),
+                io: crate::vault_io::StdVaultIo,
+                vault_id: [0x11u8; 16],
+                account_hash: [0x22u8; 16],
+                items_key_id: [0x33u8; 16],
+                person_id: [0x44u8; 16],
+                group_key: [0x55u8; 32],
+                items_key: [0x66u8; 32],
+                params: protocol::DEFAULT_V0_1_KDF_PARAMS,
+                pair: pair(),
+            }
+        }
+
+        fn root(&self) -> &std::path::Path {
+            self.tmp.path()
+        }
+
+        async fn write_password(&self, epoch: u64, password: &str) -> Result<MemberUnlockGate, ()> {
+            write_member_unlock_password(
+                &self.io,
+                self.root(),
+                &self.vault_id,
+                &self.account_hash,
+                epoch,
+                &self.items_key_id,
+                &self.person_id,
+                &self.params,
+                password,
+                &self.group_key,
+                &self.items_key,
+                &self.pair,
+            )
+            .await
+        }
+
+        async fn write_provider(
+            &self,
+            method: &str,
+            salt: &[u8; 16],
+            wrap_key: &[u8; 32],
+            epoch: u64,
+        ) -> Result<(), ()> {
+            write_member_unlock_provider(
+                &self.io,
+                self.root(),
+                &self.vault_id,
+                &self.account_hash,
+                method,
+                salt,
+                wrap_key,
+                epoch,
+                &self.items_key_id,
+                &self.person_id,
+                &self.group_key,
+                &self.items_key,
+                &self.pair,
+            )
+            .await
+        }
+
+        async fn read_password(&self, password: &str) -> Option<MemberUnlockCredential> {
+            read_member_unlock_password(
+                &self.io,
+                self.root(),
+                &self.vault_id,
+                &self.params,
+                password,
+            )
+            .await
+        }
+
+        async fn read_provider(&self, wrap_key: &[u8; 32]) -> Option<MemberUnlockCredential> {
+            read_member_unlock_with_wrap_key(&self.io, self.root(), &self.vault_id, wrap_key).await
+        }
+
+        async fn status(&self) -> MemberUnlockStatus {
+            member_unlock_status(&self.io, self.root()).await
+        }
+    }
+
     #[test]
     fn member_unlock_round_trips_and_refuses_wrong_secret_or_vault() {
         crate::test_support::block_on(async {
-            let tmp = ScopedTempDir::new("member-unlock-store").expect("temp dir");
-            let io = crate::vault_io::StdVaultIo;
-            let root = tmp.path();
-            let vault_id = [0x11u8; 16];
-            let account_hash = [0x22u8; 16];
-            let items_key_id = [0x33u8; 16];
-            let person_id = [0x44u8; 16];
-            let group_key = [0x55u8; 32];
-            let items_key = [0x66u8; 32];
-            let params = protocol::DEFAULT_V0_1_KDF_PARAMS;
-            let p = pair();
-
-            write_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                7,
-                &items_key_id,
-                &person_id,
-                &params,
-                "correct horse battery staple",
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("write");
+            let fx = Fixture::new("member-unlock-store");
+            let password = "correct horse battery staple";
+            fx.write_password(7, password).await.expect("write");
 
             assert_eq!(
-                member_unlock_status(&io, root).await,
+                fx.status().await,
                 MemberUnlockStatus {
                     password: true,
                     fast: None
                 }
             );
 
-            let opened = read_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &params,
-                "correct horse battery staple",
-            )
-            .await
-            .expect("open");
-            assert_eq!(*opened.group_key, group_key);
-            assert_eq!(*opened.items_key, items_key);
+            let opened = fx.read_password(password).await.expect("open");
+            assert_eq!(*opened.group_key, fx.group_key);
+            assert_eq!(*opened.items_key, fx.items_key);
             assert_eq!(opened.group_key_epoch, 7);
-            assert_eq!(opened.items_key_id, items_key_id);
-            assert_eq!(opened.person_id, person_id);
-            assert_eq!(opened.pair.fingerprint(), p.fingerprint());
+            assert_eq!(opened.items_key_id, fx.items_key_id);
+            assert_eq!(opened.person_id, fx.person_id);
+            assert_eq!(opened.pair.fingerprint(), fx.pair.fingerprint());
 
-            // A wrong password fails closed.
-            assert!(
-                read_member_unlock_password(&io, root, &vault_id, &params, "wrong password")
-                    .await
-                    .is_none()
-            );
-            // A wrong vault id (a store copied to another name) fails closed.
+            // A wrong password fails closed, as does a store copied to another vault.
+            assert!(fx.read_password("wrong password").await.is_none());
             assert!(read_member_unlock_password(
-                &io,
-                root,
+                &fx.io,
+                fx.root(),
                 &[0x99u8; 16],
-                &params,
-                "correct horse battery staple"
+                &fx.params,
+                password
             )
             .await
             .is_none());
 
-            // The provider path adds a fast slot beside the password rather than
-            // replacing it, and round-trips under its own wrap key.
+            // The provider path adds a same-epoch fast slot beside the password.
             let salt = [0xABu8; 16];
             let wrap_key = [0xCDu8; 32];
-            write_member_unlock_provider(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                METHOD_PIN,
-                &salt,
-                &wrap_key,
-                7,
-                &items_key_id,
-                &person_id,
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("write provider");
+            fx.write_provider(METHOD_PIN, &salt, &wrap_key, 7)
+                .await
+                .expect("write provider");
             assert_eq!(
-                member_unlock_status(&io, root).await,
+                fx.status().await,
                 MemberUnlockStatus {
                     password: true,
                     fast: Some(METHOD_PIN.to_string())
                 }
             );
             assert!(
-                read_member_unlock_password(
-                    &io,
-                    root,
-                    &vault_id,
-                    &params,
-                    "correct horse battery staple"
-                )
-                .await
-                .is_some(),
-                "adding a PIN must keep the password slot"
+                fx.read_password(password).await.is_some(),
+                "adding a PIN must keep a same-epoch password slot"
             );
             assert_eq!(
-                member_unlock_header(&io, root, &vault_id)
+                member_unlock_header(&fx.io, fx.root(), &fx.vault_id)
                     .await
                     .map(|h| (h.method, h.salt)),
                 Some((METHOD_PIN.to_string(), salt))
             );
-            let opened = read_member_unlock_with_wrap_key(&io, root, &vault_id, &wrap_key)
-                .await
-                .expect("open provider");
-            assert_eq!(*opened.group_key, group_key);
-            // A wrong wrap key fails closed.
-            assert!(
-                read_member_unlock_with_wrap_key(&io, root, &vault_id, &[0x00u8; 32])
-                    .await
-                    .is_none()
-            );
+            let opened = fx.read_provider(&wrap_key).await.expect("open provider");
+            assert_eq!(*opened.group_key, fx.group_key);
+            assert!(fx.read_provider(&[0x00u8; 32]).await.is_none());
         });
     }
 
@@ -870,75 +906,33 @@ mod tests {
     #[test]
     fn reads_a_v1_password_store_and_adds_a_pin_without_replacing_the_password() {
         crate::test_support::block_on(async {
-            let tmp = ScopedTempDir::new("member-unlock-v1").expect("temp dir");
-            let io = crate::vault_io::StdVaultIo;
-            let root = tmp.path();
-            let vault_id = [0x11u8; 16];
-            let account_hash = [0x22u8; 16];
-            let items_key_id = [0x33u8; 16];
-            let person_id = [0x44u8; 16];
-            let group_key = [0x55u8; 32];
-            let items_key = [0x66u8; 32];
-            let params = protocol::DEFAULT_V0_1_KDF_PARAMS;
-            let p = pair();
+            let fx = Fixture::new("member-unlock-v1");
             let password = "correct horse battery staple";
-
-            write_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                7,
-                &items_key_id,
-                &person_id,
-                &params,
-                password,
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("write v2");
-            let v2 = read_json(root);
+            fx.write_password(7, password).await.expect("write v2");
+            let v2 = read_json(fx.root());
             let v1 = v2_to_v1(v2, "password", METHOD_PASSWORD);
-            write_json(root, &v1);
+            write_json(fx.root(), &v1);
 
             assert_eq!(
-                member_unlock_status(&io, root).await,
+                fx.status().await,
                 MemberUnlockStatus {
                     password: true,
                     fast: None
                 }
             );
             assert!(
-                read_member_unlock_password(&io, root, &vault_id, &params, password)
-                    .await
-                    .is_some(),
+                fx.read_password(password).await.is_some(),
                 "the v1 password file opens unchanged"
             );
             let password_slot = v1.clone();
 
             let pin_salt = [0xABu8; 16];
             let pin_wrap = [0xCDu8; 32];
-            write_member_unlock_provider(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                METHOD_PIN,
-                &pin_salt,
-                &pin_wrap,
-                7,
-                &items_key_id,
-                &person_id,
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("add PIN to v1 password store");
+            fx.write_provider(METHOD_PIN, &pin_salt, &pin_wrap, 7)
+                .await
+                .expect("add PIN to v1 password store");
 
-            let upgraded = read_json(root);
+            let upgraded = read_json(fx.root());
             assert_eq!(upgraded["version"], 2);
             for field in ["salt_hex", "nonce_hex", "sealed_hex", "group_key_epoch"] {
                 assert_eq!(
@@ -947,63 +941,27 @@ mod tests {
                 );
             }
             assert_eq!(upgraded["fast"]["method"], METHOD_PIN);
-            assert!(
-                read_member_unlock_password(&io, root, &vault_id, &params, password)
-                    .await
-                    .is_some(),
-                "the old password still opens after adding a PIN"
-            );
-            assert!(
-                read_member_unlock_with_wrap_key(&io, root, &vault_id, &pin_wrap)
-                    .await
-                    .is_some(),
-                "the new PIN opens too"
-            );
+            assert!(fx.read_password(password).await.is_some());
+            assert!(fx.read_provider(&pin_wrap).await.is_some());
         });
     }
 
-    // A v1 PIN-only store that adds a password keeps its fast slot raw. A v1
-    // PIN-only store has no password, so its status has no password fallback.
+    // A v1 PIN-only store that adds a password keeps its fast slot raw.
     #[test]
     fn reads_a_v1_pin_store_and_adds_a_password_without_replacing_the_pin() {
         crate::test_support::block_on(async {
-            let tmp = ScopedTempDir::new("member-unlock-v1-pin").expect("temp dir");
-            let io = crate::vault_io::StdVaultIo;
-            let root = tmp.path();
-            let vault_id = [0x12u8; 16];
-            let account_hash = [0x23u8; 16];
-            let items_key_id = [0x34u8; 16];
-            let person_id = [0x45u8; 16];
-            let group_key = [0x56u8; 32];
-            let items_key = [0x67u8; 32];
-            let params = protocol::DEFAULT_V0_1_KDF_PARAMS;
-            let p = pair();
+            let fx = Fixture::new("member-unlock-v1-pin");
             let pin_salt = [0xBCu8; 16];
             let pin_wrap = [0xDEu8; 32];
-
-            write_member_unlock_provider(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                METHOD_PIN,
-                &pin_salt,
-                &pin_wrap,
-                7,
-                &items_key_id,
-                &person_id,
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("write v2 PIN");
-            let v2 = read_json(root);
+            fx.write_provider(METHOD_PIN, &pin_salt, &pin_wrap, 7)
+                .await
+                .expect("write v2 PIN");
+            let v2 = read_json(fx.root());
             let v1 = v2_to_v1(v2, "fast", METHOD_PIN);
-            write_json(root, &v1);
+            write_json(fx.root(), &v1);
 
             assert_eq!(
-                member_unlock_status(&io, root).await,
+                fx.status().await,
                 MemberUnlockStatus {
                     password: false,
                     fast: Some(METHOD_PIN.to_string())
@@ -1012,24 +970,11 @@ mod tests {
             let fast_slot = v1.clone();
 
             let password = "correct horse battery staple";
-            write_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                7,
-                &items_key_id,
-                &person_id,
-                &params,
-                password,
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("add password to v1 PIN store");
+            fx.write_password(7, password)
+                .await
+                .expect("add password to v1 PIN store");
 
-            let upgraded = read_json(root);
+            let upgraded = read_json(fx.root());
             assert_eq!(upgraded["version"], 2);
             for field in [
                 "method",
@@ -1044,269 +989,138 @@ mod tests {
                 );
             }
             assert_eq!(
-                member_unlock_status(&io, root).await,
+                fx.status().await,
                 MemberUnlockStatus {
                     password: true,
                     fast: Some(METHOD_PIN.to_string())
                 }
             );
-            assert!(
-                read_member_unlock_with_wrap_key(&io, root, &vault_id, &pin_wrap)
-                    .await
-                    .is_some()
-            );
-            assert!(
-                read_member_unlock_password(&io, root, &vault_id, &params, password)
-                    .await
-                    .is_some()
-            );
+            assert!(fx.read_provider(&pin_wrap).await.is_some());
+            assert!(fx.read_password(password).await.is_some());
         });
     }
 
-    // Replacing one slot leaves the other byte-for-byte untouched: setting a new
-    // password keeps the fast slot, and replacing PIN with biometric keeps the
-    // password slot.
+    // A v1 slot with no group_key_epoch header has an unknown epoch and cannot be
+    // proven current, so a later write drops it rather than carry a possible lag.
+    #[test]
+    fn a_v1_slot_with_unknown_epoch_is_dropped_on_write() {
+        crate::test_support::block_on(async {
+            let fx = Fixture::new("member-unlock-v1-unknown-epoch");
+            let password = "correct horse battery staple";
+            fx.write_password(7, password).await.expect("write v2");
+            let mut v1 = v2_to_v1(read_json(fx.root()), "password", METHOD_PASSWORD);
+            v1.as_object_mut()
+                .expect("v1 object")
+                .remove("group_key_epoch");
+            write_json(fx.root(), &v1);
+
+            assert!(fx.read_password(password).await.is_some());
+            let pin_salt = [0xBCu8; 16];
+            let pin_wrap = [0xDEu8; 32];
+            fx.write_provider(METHOD_PIN, &pin_salt, &pin_wrap, 7)
+                .await
+                .expect("add PIN");
+            assert!(fx.read_password(password).await.is_none());
+            assert!(fx.read_provider(&pin_wrap).await.is_some());
+        });
+    }
+
+    // Replacing one slot leaves a same-epoch sibling byte-for-byte untouched:
+    // setting a new password keeps the fast slot, and replacing PIN with
+    // biometric keeps the password slot.
     #[test]
     fn replacing_each_slot_copies_the_other_slot_raw() {
         crate::test_support::block_on(async {
-            let tmp = ScopedTempDir::new("member-unlock-copy-raw").expect("temp dir");
-            let io = crate::vault_io::StdVaultIo;
-            let root = tmp.path();
-            let vault_id = [0x13u8; 16];
-            let account_hash = [0x24u8; 16];
-            let items_key_id = [0x35u8; 16];
-            let person_id = [0x46u8; 16];
-            let group_key = [0x57u8; 32];
-            let items_key = [0x68u8; 32];
-            let params = protocol::DEFAULT_V0_1_KDF_PARAMS;
-            let p = pair();
-
-            write_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                7,
-                &items_key_id,
-                &person_id,
-                &params,
-                "first password value",
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("password");
-            write_member_unlock_provider(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                METHOD_PIN,
-                &[0xBCu8; 16],
-                &[0xDEu8; 32],
-                7,
-                &items_key_id,
-                &person_id,
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("pin");
-            let before = read_json(root);
+            let fx = Fixture::new("member-unlock-copy-raw");
+            fx.write_password(7, "first password value")
+                .await
+                .expect("password");
+            fx.write_provider(METHOD_PIN, &[0xBCu8; 16], &[0xDEu8; 32], 7)
+                .await
+                .expect("pin");
+            let before = read_json(fx.root());
             let fast_before = before["fast"].clone();
 
-            write_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                7,
-                &items_key_id,
-                &person_id,
-                &params,
-                "second password value",
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("new password");
-            let after_password = read_json(root);
+            fx.write_password(7, "second password value")
+                .await
+                .expect("new password");
+            let after_password = read_json(fx.root());
             assert_eq!(
                 after_password["fast"], fast_before,
-                "setting a password must copy an existing fast slot raw"
+                "setting a password must copy a same-epoch fast slot raw"
             );
             assert!(
-                read_member_unlock_password(&io, root, &vault_id, &params, "first password value")
-                    .await
-                    .is_none(),
+                fx.read_password("first password value").await.is_none(),
                 "the old password was replaced"
             );
-            assert!(read_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &params,
-                "second password value"
-            )
-            .await
-            .is_some());
+            assert!(fx.read_password("second password value").await.is_some());
             let password_before_fast = after_password["password"].clone();
 
-            write_member_unlock_provider(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                METHOD_BIOMETRIC,
-                &[0u8; 16],
-                &[0xEFu8; 32],
-                7,
-                &items_key_id,
-                &person_id,
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("biometric");
-            let after_fast = read_json(root);
+            fx.write_provider(METHOD_BIOMETRIC, &[0u8; 16], &[0xEFu8; 32], 7)
+                .await
+                .expect("biometric");
+            let after_fast = read_json(fx.root());
             assert_eq!(
                 after_fast["password"], password_before_fast,
-                "setting a fast method must copy the password slot raw"
+                "setting a fast method must copy a same-epoch password slot raw"
             );
             assert_eq!(after_fast["fast"]["method"], METHOD_BIOMETRIC);
         });
     }
 
     // Each slot carries its own cleartext epoch. Repairing one at a rotation
-    // leaves the sibling stale, its own epoch is still readable, and repairing
-    // the sibling copies the repaired slot raw.
+    // drops an older sibling instead of carrying it across the epoch, while a
+    // same-epoch sibling is still copied raw.
     #[test]
-    fn each_slot_carries_its_epoch_and_a_repair_keeps_the_sibling_stale_until_used() {
+    fn each_slot_carries_its_epoch_and_a_repair_drops_a_stale_sibling() {
         crate::test_support::block_on(async {
-            let tmp = ScopedTempDir::new("member-unlock-epochs").expect("temp dir");
-            let io = crate::vault_io::StdVaultIo;
-            let root = tmp.path();
-            let vault_id = [0x14u8; 16];
-            let account_hash = [0x25u8; 16];
-            let items_key_id = [0x36u8; 16];
-            let person_id = [0x47u8; 16];
+            let mut fx = Fixture::new("member-unlock-epochs");
+            let password = "correct horse battery staple";
             let old_group = [0x58u8; 32];
             let old_items = [0x69u8; 32];
             let new_group = [0x59u8; 32];
             let new_items = [0x6Au8; 32];
-            let params = protocol::DEFAULT_V0_1_KDF_PARAMS;
-            let p = pair();
             let pin_salt = [0xBCu8; 16];
             let pin_wrap = [0xDEu8; 32];
 
-            write_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                1,
-                &items_key_id,
-                &person_id,
-                &params,
-                "correct horse battery staple",
-                &old_group,
-                &old_items,
-                &p,
-            )
-            .await
-            .expect("password at epoch 1");
-            write_member_unlock_provider(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                METHOD_PIN,
-                &pin_salt,
-                &pin_wrap,
-                1,
-                &items_key_id,
-                &person_id,
-                &old_group,
-                &old_items,
-                &p,
-            )
-            .await
-            .expect("pin at epoch 1");
-
-            // A PIN unlock repairs only its own slot to epoch 2.
-            write_member_unlock_provider(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                METHOD_PIN,
-                &pin_salt,
-                &pin_wrap,
-                2,
-                &items_key_id,
-                &person_id,
-                &new_group,
-                &new_items,
-                &p,
-            )
-            .await
-            .expect("repair pin");
-            assert_eq!(member_unlock_store_epoch(&io, root).await, Some(2));
-            let repaired_pin = read_member_unlock_with_wrap_key(&io, root, &vault_id, &pin_wrap)
+            fx.group_key = old_group;
+            fx.items_key = old_items;
+            fx.write_password(1, password)
                 .await
-                .expect("pin opens");
+                .expect("password at epoch 1");
+            fx.write_provider(METHOD_PIN, &pin_salt, &pin_wrap, 1)
+                .await
+                .expect("pin at epoch 1");
+            assert_eq!(member_unlock_store_epoch(&fx.io, fx.root()).await, Some(1));
+
+            fx.group_key = new_group;
+            fx.items_key = new_items;
+            fx.write_provider(METHOD_PIN, &pin_salt, &pin_wrap, 2)
+                .await
+                .expect("repair pin");
+            assert_eq!(member_unlock_store_epoch(&fx.io, fx.root()).await, Some(2));
+            let repaired_pin = fx.read_provider(&pin_wrap).await.expect("pin opens");
             assert_eq!(repaired_pin.group_key_epoch, 2);
             assert_eq!(*repaired_pin.items_key, new_items);
-            let still_stale_password = read_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &params,
-                "correct horse battery staple",
-            )
-            .await
-            .expect("password still opens at its old epoch");
-            assert_eq!(
-                still_stale_password.group_key_epoch, 1,
-                "the sibling slot is not silently bumped when the other is repaired"
+            assert!(
+                fx.read_password(password).await.is_none(),
+                "the stale password slot is dropped when the PIN repairs to epoch 2"
             );
-            assert_eq!(*still_stale_password.items_key, old_items);
+            assert!(
+                read_json(fx.root()).get("password").is_none(),
+                "no stale sibling remains in the envelope"
+            );
 
-            let before_sibling_repair = read_json(root);
-            write_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                2,
-                &items_key_id,
-                &person_id,
-                &params,
-                "correct horse battery staple",
-                &new_group,
-                &new_items,
-                &p,
-            )
-            .await
-            .expect("repair password at epoch 2");
-            let after_sibling_repair = read_json(root);
+            let fast_before = read_json(fx.root())["fast"].clone();
+            fx.write_password(2, password)
+                .await
+                .expect("add password at epoch 2");
+            let after = read_json(fx.root());
             assert_eq!(
-                after_sibling_repair["fast"], before_sibling_repair["fast"],
-                "repairing the password slot copies the already-current fast slot raw"
+                after["fast"], fast_before,
+                "writing the password at the PIN's epoch copies the fast slot raw"
             );
-            let repaired_password = read_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &params,
-                "correct horse battery staple",
-            )
-            .await
-            .expect("password opens");
+            let repaired_password = fx.read_password(password).await.expect("password opens");
             assert_eq!(repaired_password.group_key_epoch, 2);
             assert_eq!(*repaired_password.items_key, new_items);
         });
@@ -1315,104 +1129,50 @@ mod tests {
     #[test]
     fn clearing_the_fast_slot_keeps_the_password_and_refuses_without_one() {
         crate::test_support::block_on(async {
-            let tmp = ScopedTempDir::new("member-unlock-clear-fast").expect("temp dir");
-            let io = crate::vault_io::StdVaultIo;
-            let root = tmp.path();
-            let vault_id = [0x15u8; 16];
-            let account_hash = [0x26u8; 16];
-            let items_key_id = [0x37u8; 16];
-            let person_id = [0x48u8; 16];
-            let group_key = [0x5Au8; 32];
-            let items_key = [0x6Bu8; 32];
-            let params = protocol::DEFAULT_V0_1_KDF_PARAMS;
-            let p = pair();
-
-            write_member_unlock_password(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                7,
-                &items_key_id,
-                &person_id,
-                &params,
-                "correct horse battery staple",
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("password");
-            write_member_unlock_provider(
-                &io,
-                root,
-                &vault_id,
-                &account_hash,
-                METHOD_PIN,
-                &[0xBCu8; 16],
-                &[0xDEu8; 32],
-                7,
-                &items_key_id,
-                &person_id,
-                &group_key,
-                &items_key,
-                &p,
-            )
-            .await
-            .expect("pin");
-            assert!(clear_member_unlock_fast_slot(&io, root, &vault_id)
+            let fx = Fixture::new("member-unlock-clear-fast");
+            let password = "correct horse battery staple";
+            fx.write_password(7, password).await.expect("password");
+            fx.write_provider(METHOD_PIN, &[0xBCu8; 16], &[0xDEu8; 32], 7)
                 .await
-                .expect("clear fast"));
+                .expect("pin");
+            assert!(
+                clear_member_unlock_fast_slot(&fx.io, fx.root(), &fx.vault_id)
+                    .await
+                    .expect("clear fast")
+            );
             assert_eq!(
-                member_unlock_status(&io, root).await,
+                fx.status().await,
                 MemberUnlockStatus {
                     password: true,
                     fast: None
                 }
             );
             assert!(
-                read_member_unlock_password(
-                    &io,
-                    root,
-                    &vault_id,
-                    &params,
-                    "correct horse battery staple"
-                )
-                .await
-                .is_some(),
+                fx.read_password(password).await.is_some(),
                 "clearing the fast slot keeps the password credential"
             );
-            assert!(!clear_member_unlock_fast_slot(&io, root, &vault_id)
-                .await
-                .expect("second clear is a no-op"));
+            assert!(
+                !clear_member_unlock_fast_slot(&fx.io, fx.root(), &fx.vault_id)
+                    .await
+                    .expect("second clear is a no-op")
+            );
 
-            // A fast-only store has no password to keep, so the fast-only removal
-            // is refused rather than leaving a credential-less file behind.
-            let fast_only = ScopedTempDir::new("member-unlock-clear-fast-only").expect("temp dir");
-            write_member_unlock_provider(
-                &io,
-                fast_only.path(),
-                &vault_id,
-                &account_hash,
-                METHOD_PIN,
-                &[0xBCu8; 16],
-                &[0xDEu8; 32],
-                7,
-                &items_key_id,
-                &person_id,
-                &group_key,
-                &items_key,
-                &p,
+            // A fast-only store has no password to keep, so the fast-only
+            // removal is refused rather than leaving a credential-less file.
+            let fast_only = Fixture::new("member-unlock-clear-fast-only");
+            fast_only
+                .write_provider(METHOD_PIN, &[0xBCu8; 16], &[0xDEu8; 32], 7)
+                .await
+                .expect("fast only");
+            assert!(clear_member_unlock_fast_slot(
+                &fast_only.io,
+                fast_only.root(),
+                &fast_only.vault_id
             )
             .await
-            .expect("fast only");
-            assert!(
-                clear_member_unlock_fast_slot(&io, fast_only.path(), &vault_id)
-                    .await
-                    .is_err()
-            );
+            .is_err());
             assert_eq!(
-                member_unlock_status(&io, fast_only.path()).await,
+                fast_only.status().await,
                 MemberUnlockStatus {
                     password: false,
                     fast: Some(METHOD_PIN.to_string())

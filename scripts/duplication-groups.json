@@ -765,20 +765,6 @@
         "reason": "The catalog is a CONSTANT EXPRESSION by design: scripts/check-mcp-tool-surface.mjs refuses format!/concat!/include_str!/env! in this file, because a description a note or the environment could contribute to is the tool-poisoning path the surface exists to close. So the repeated json! envelope cannot be lifted into a helper or a constant without turning the declaration into something the guard cannot read. The group GREW with the read audit (myne-md/myne#83) and not around it: the three paged verbs carry the same three fields, `items`, `truncated` and `totalCount`, because a caller that learns 'this was cut, and there were N' once must not learn it per verb. #3 is that tail on its own, and it is the same decision as #2 seen at a smaller size."
       },
       {
-        "id": "src/components/settings/search/settingsSearchIndex.ts #1",
-        "lines": 30,
-        "copies": 2,
-        "verdict": "justified",
-        "reason": "Two SETS OF SEARCH ENTRIES in one table, matched on shape alone: the matcher ignores field names, so it sees `panelId`/`topic`/`titleKey`/`descriptionKey`/`keywordsKey` repeated once per setting, which is what a data table is. Consolidating them would mean a builder function that takes seven positional arguments per row, and the whole point of this file is that a row is readable beside the setting it describes (myne-md/myne#1077). The suffix appears because the file now holds two such runs; both are the same table."
-      },
-      {
-        "id": "src/components/settings/search/settingsSearchIndex.ts #2",
-        "lines": 31,
-        "copies": 2,
-        "verdict": "justified",
-        "reason": "Two SETS OF SEARCH ENTRIES in one table, matched on shape alone: the matcher ignores field names, so it sees `panelId`/`topic`/`titleKey`/`descriptionKey`/`keywordsKey` repeated once per setting, which is what a data table is. Consolidating them would mean a builder function that takes seven positional arguments per row, and the whole point of this file is that a row is readable beside the setting it describes (myne-md/myne#1077). The suffix appears because the file now holds two such runs; both are the same table."
-      },
-      {
         "id": "src/notes/components/TaskListPanel.tsx",
         "lines": 10,
         "copies": 2,
@@ -791,6 +777,13 @@
         "copies": 3,
         "verdict": "justified",
         "reason": "The catalog is a CONSTANT EXPRESSION by design: scripts/check-mcp-tool-surface.mjs refuses format!/concat!/include_str!/env! in this file, because a description a note or the environment could contribute to is the tool-poisoning path the surface exists to close. So the repeated json! envelope cannot be lifted into a helper or a constant without turning the declaration into something the guard cannot read. The group GREW with the read audit (myne-md/myne#83) and not around it: the three paged verbs carry the same three fields, `items`, `truncated` and `totalCount`, because a caller that learns 'this was cut, and there were N' once must not learn it per verb. #3 is that tail on its own, and it is the same decision as #2 seen at a smaller size."
+      },
+      {
+        "id": "mobile/src/components/MemberUnlockBlock.tsx + src/components/settings/MemberPasswordSettings.tsx",
+        "lines": 30,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Two member-vault unlock settings rows for the desktop and mobile clients, matched on the shared helper/method-label copy selection and the `run` cleanup. The shared answer is already extracted: each client calls its own `personAccount.ts` binding over the same `sync_person_*` commands, and `@myne/client-core/password-policy` owns the length rule. What repeats is the per-client UI composition: desktop renders `MemberPasswordSettings` through `SettingRow`, `PasswordInput`, the reminder and typed error kinds, while mobile renders `MemberUnlockBlock` as a settings-sheet card with `Button`/raw input and `isAndroid` gating. That is the permanent cross-client twin shape, so this window is judged permanent rather than collapsed behind a shared component that would have to carry both primitives."
       },
       {
         "id": "mobile/src/app/flows/MemorySection.tsx + src/components/settings/MemorySection.tsx",

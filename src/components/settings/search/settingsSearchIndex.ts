@@ -219,6 +219,27 @@ export const WRITABILITY_DEVICE_LOCAL: AgentRefused = {
  */
 export const WRITABILITY_WRITABLE: AgentWritability = { verdict: "writable" };
 
+function testidEntry(fields: {
+  id: string;
+  panelId: PanelId;
+  topic: SettingsTopicId;
+  testid: string;
+  titleKey: string;
+  descriptionKey: string;
+  keywordsKey?: string;
+}): SettingsIndexEntry {
+  return {
+    id: fields.id,
+    agentWritability: WRITABILITY_NONE,
+    panelId: fields.panelId,
+    topic: fields.topic,
+    testid: fields.testid,
+    titleKey: fields.titleKey,
+    descriptionKey: fields.descriptionKey,
+    ...(fields.keywordsKey === undefined ? {} : { keywordsKey: fields.keywordsKey }),
+  };
+}
+
 // Ordered by rail order (account → … → about → ai), and within a panel by the
 // order the settings appear in the panel. Keeping this aligned with the panels
 // makes the additive `data-setting-anchor` pass in Task 4 a straight read-down.
@@ -786,33 +807,30 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsIndexEntry[] = [
     descriptionKey: "settings.archive.helper",
     keywordsKey: "settings.search.keywords.archive",
   },
-  {
+  testidEntry({
     id: "editor.views",
-    agentWritability: WRITABILITY_NONE,
     panelId: "editor",
     topic: "features",
     testid: "settings.views-enabled",
     titleKey: "settings.views.label",
     descriptionKey: "settings.views.helper",
-  },
-  {
+  }),
+  testidEntry({
     id: "editor.task-chip-color",
-    agentWritability: WRITABILITY_NONE,
     panelId: "editor",
     topic: "tasks",
     testid: "settings.editor.taskChipColor",
     titleKey: "settings.editor.taskChipColor.label",
     descriptionKey: "settings.editor.taskChipColor.help",
-  },
-  {
+  }),
+  testidEntry({
     id: "editor.task-chip-icon-only",
-    agentWritability: WRITABILITY_NONE,
     panelId: "editor",
     topic: "tasks",
     testid: "settings.editor.taskChipIconOnly",
     titleKey: "settings.editor.taskChipIconOnly.label",
     descriptionKey: "settings.editor.taskChipIconOnly.help",
-  },
+  }),
 
   // ── Files ──────────────────────────────────────────────────────────────────
   {
@@ -892,15 +910,14 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsIndexEntry[] = [
     descriptionKey: "settings.appearance.themeHelper",
     keywordsKey: "settings.search.keywords.theme",
   },
-  {
+  testidEntry({
     id: "appearance.accent",
-    agentWritability: WRITABILITY_NONE,
     panelId: "appearance",
     topic: "display",
     testid: "settings.accent-color",
     titleKey: "settings.appearance.accentLabel",
     descriptionKey: "settings.appearance.accentHelper",
-  },
+  }),
   {
     // myne-md/myne#1074: the home surface's one setting, which moved OFF the
     // board and into this panel, so Settings search is now the only way to find
