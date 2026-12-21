@@ -1178,7 +1178,7 @@ function InviteMemberModal({
         rows={4}
         style={MULTILINE_STYLE}
       />
-      <div style={{ display: "flex", gap: "var(--space-2)" }}>
+      <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-4)" }}>
         <Button type="button" data-testid="member-roster.invite-cancel" onClick={onCancel}>
           {t("common.cancel")}
         </Button>
