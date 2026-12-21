@@ -59,6 +59,7 @@ vi.mock("../../src/components/PasswordInput", async (importOriginal) => {
 vi.mock("../../src/lib/personAccount", () => ({
   personListInvites: personListInvitesMock,
   personAcceptInvite: personAcceptInviteMock,
+  personDeclineInvite: vi.fn(),
 }));
 
 vi.mock("../../src/lib/invite", () => ({
@@ -361,11 +362,9 @@ describe("IdentityHome invite phrase", () => {
         ACCEPT_PASSWORD,
       ),
     );
-    // The vault the accept installed travels with the callback, because the
-    // landing holds the device on the approval wait with it: a freshly accepted
-    // member vault is pending until another device compares the head
-    // fingerprint (`sync-protocol.md` §6.3), and an editor reached first is an
-    // empty editor and a compare that never happens.
+    // The vault the accept installed travels with the callback so the shell knows
+    // which unlocked member vault arrived. Accept binds membership and its token,
+    // so no device approval is pending and the app re-probes into its editor.
     expect(onAccepted).toHaveBeenCalledWith("vault-1");
   });
 });

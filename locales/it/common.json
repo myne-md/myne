@@ -5802,21 +5802,7 @@
     "title": "Configura l'AI",
     "intro": "Myne può suggerire tag e conversare su di essi. Nulla di tutto ciò è obbligatorio e puoi attivarlo in seguito dalle Impostazioni.",
     "enableLabel": "Attiva le funzioni AI",
-    "tag": {
-      "title": "Etichettatura automatica",
-      "body": "Scarica il modello per i tag (circa 337 MB) così Myne può suggerire tag mentre scrivi."
-    },
-    "chat": {
-      "title": "Chat",
-      "body": "Nessun download. La chat funziona con un modello che esegui già tu stesso o con un provider che indichi, previo passaggio di consenso.",
-      "setup": "Configura un provider"
-    },
-    "download": "Scarica",
-    "downloading": "Download in corso…",
-    "complete": "Pronto",
-    "retry": "Riprova",
-    "skip": "Salta",
-    "done": "Fatto"
+    "skip": "Salta"
   },
   "plainFile": {
     "closePending": {

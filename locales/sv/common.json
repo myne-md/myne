@@ -5633,21 +5633,7 @@
     "title": "Ställ in AI",
     "intro": "Myne kan föreslå taggar och chatta om dem. Inget av det är obligatoriskt, och du kan slå på det senare i Inställningar.",
     "enableLabel": "Slå på AI-funktioner",
-    "tag": {
-      "title": "Automatisk taggning",
-      "body": "Ladda ner taggmodellen (cirka 337 MB) så att Myne kan föreslå taggar medan du skriver."
-    },
-    "chat": {
-      "title": "Chatt",
-      "body": "Ingen nedladdning. Chatten körs mot en modell du redan kör själv eller en leverantör du anger, med ett godkännandesteg.",
-      "setup": "Ställ in en leverantör"
-    },
-    "download": "Ladda ner",
-    "downloading": "Laddar ner…",
-    "complete": "Klar",
-    "retry": "Försök igen",
-    "skip": "Hoppa över",
-    "done": "Klart"
+    "skip": "Hoppa över"
   },
   "plainFile": {
     "closePending": {

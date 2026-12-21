@@ -4751,17 +4751,22 @@ pub(crate) async fn sync_meta_phase(
     // it moving.
     let may_push = allow_push || dirty;
 
-    // A B2B vault carries an owner membership binding, and the server's
-    // `vaultMetaWriteAccount` refuses a device token for the `vault.meta` write
-    // (403 `owner_required`): it requires the OWNER's per-vault membership token,
-    // which `ensure_owner_member_token` stores device-locally on the first B2B
-    // action. Prefer it when this device holds one, so the owner's roster/epoch
-    // changes actually reach the server; a pre-B2B vault has no owner binding and
-    // keeps the device token. Resolved once, before `state` is mutated below.
-    let put_token = state
-        .owner_member_token_hex
-        .clone()
-        .unwrap_or_else(|| token.to_string());
+    // A person-born (namespace-recorded) vault authenticates as the PERSON on the
+    // scoped `vault.meta?account=` route; a legacy B2B vault has no selector and
+    // still needs the owner's per-vault membership token. Resolved once, before
+    // `state` is mutated below.
+    let person_born = state
+        .namespace_hex
+        .as_deref()
+        .is_some_and(|ns| !ns.is_empty());
+    let put_token = if person_born {
+        token.to_string()
+    } else {
+        state
+            .owner_member_token_hex
+            .clone()
+            .unwrap_or_else(|| token.to_string())
+    };
 
     // Authed GET of THIS device's own server meta (no ?account=, not pre-auth).
     let resp = match transport.request(HttpMethod::Get, "/vault.meta", &[], Some(token)) {

@@ -43,6 +43,7 @@ import { writeText as clipboardWriteText } from "../platform/clipboardManager";
 import { toast } from "../components/toast/toastStore";
 import { AcceptInviteWizard, JoinVaultWizard } from "../components/sync/InviteWizard";
 import { MemberNameGate } from "../components/sync/MemberNameGate";
+import { DeclineInviteDialog } from "../components/sync/InvitesDialog";
 import { PersonRegisterDialog } from "../components/sync/PersonRegisterDialog";
 import { PersonIdentityUnlock } from "../components/sync/PersonIdentityUnlock";
 import { usePersonIdentityState } from "../components/sync/personIdentityState";
@@ -147,7 +148,8 @@ const INVITES_STYLE: CSSProperties = {
 
 const INVITE_ROW_STYLE: CSSProperties = {
   display: "flex",
-  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "space-between",
   gap: "var(--space-2)",
   background: "var(--bg-1)",
   border: "1px solid var(--line-1)",
@@ -161,6 +163,15 @@ const INVITE_HASH_STYLE: CSSProperties = {
   color: "var(--fg-3)",
   wordBreak: "break-all",
   userSelect: "all",
+  flex: 1,
+  minWidth: 0,
+};
+
+const INVITE_ACTIONS_STYLE: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "var(--space-1)",
+  flexShrink: 0,
 };
 
 const CHECKBOX_LABEL_STYLE: CSSProperties = {
@@ -208,16 +219,9 @@ interface IdentityHomeProps {
    *  number names my account", and a number nobody can see answers nothing. */
   accountNumber: string | null;
   onCreateVault: () => void;
-  /** Called after an invite is accepted and a shared vault is unlocked, so the
-   *  app re-probes into the editor. */
-  /**
-   * An invitation was accepted and a vault arrived on this device.
-   *
-   * `vaultId` is that vault. The caller holds the device on the approval wait
-   * with it: a freshly accepted member vault is PENDING until an existing device
-   * compares the head fingerprint (`sync-protocol.md` §6.3), and the vault is
-   * empty until then.
-   */
+  /** An invitation was accepted or a claimed invite joined, installing an
+   *  unlocked member vault. `vaultId` identifies that vault; the app re-probes
+   *  into its editor because membership and its token are already bound. */
   onAccepted: (vaultId?: string) => void;
   /** Called after this device's identity is forgotten, so the app re-probes to
    *  the Welcome screen (myne-md/myne#782). */
@@ -287,6 +291,7 @@ export function IdentityHome({
   // collect (the join collects no owner code) and in what follows them (the
   // accept owes the name gate, the join must not touch a name at all).
   const [joiningInvite, setJoiningInvite] = useState<InviteSummary | null>(null);
+  const [decliningInvite, setDecliningInvite] = useState<InviteSummary | null>(null);
   // The required name step (myne-md/myne#851 task 8, stories 5 to 7). The accept
   // is COMMITTED by the time this opens, and `onAccepted` (which reprobes and lands
   // the member in the editor) is withheld until the gate completes: an accepted
@@ -294,7 +299,7 @@ export function IdentityHome({
   // the accept left it, openable and unnamed, which is story 7's "not a lockout".
   const [nameGateOpen, setNameGateOpen] = useState(false);
   // The vault the accept just installed, held across the name gate so the
-  // landing can route it to the approval wait instead of the editor.
+  // completion callback reports which vault arrived before re-probing into it.
   const acceptedVaultId = useRef<string | null>(null);
   // Registration (myne-md/myne#911). The host owns one boolean; the dialog owns
   // the phrase, the address, the admission code and the beta-terms gate, so two
@@ -619,14 +624,23 @@ export function IdentityHome({
                   style={INVITE_ROW_STYLE}
                 >
                   <span style={INVITE_HASH_STYLE}>{inv.vault_account_hash_hex}</span>
-                  <div>
-                    <Button
-                      type="button"
-                      data-testid="identity-home.accept-open"
+                  <div style={INVITE_ACTIONS_STYLE}>
+                    <IconButton
+                      icon="x"
+                      label={t("invites.decline")}
+                      bordered
+                      tooltip
+                      testId="identity-home.decline-open"
+                      onClick={() => setDecliningInvite(inv)}
+                    />
+                    <IconButton
+                      icon="check"
+                      label={t("identityHome.accept")}
+                      bordered
+                      tooltip
+                      testId="identity-home.accept-open"
                       onClick={() => setAcceptingInvite(inv)}
-                    >
-                      {t("identityHome.accept")}
-                    </Button>
+                    />
                   </div>
                 </div>
               ))}
@@ -745,6 +759,20 @@ export function IdentityHome({
               document.body,
             )
           : null}
+        {decliningInvite
+          ? createPortal(
+              <DeclineInviteDialog
+                key={decliningInvite.invite_id_hex}
+                invite={decliningInvite}
+                onClose={() => setDecliningInvite(null)}
+                onDeclined={() => {
+                  setDecliningInvite(null);
+                  void loadInvites(false);
+                }}
+              />,
+              document.body,
+            )
+          : null}
       </div>
     </CenteredCard>
   );
@@ -781,7 +809,7 @@ function ForgetIdentityDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
-  const confirm = async () => {
+  const confirmForget = async () => {
     setBusy(true);
     setError(false);
     try {
@@ -837,7 +865,7 @@ function ForgetIdentityDialog({
         <Button
           variant="danger"
           disabled={!ack || busy}
-          onClick={() => void confirm()}
+          onClick={() => void confirmForget()}
           data-testid="identity-home.forget-confirm-cta"
         >
           {t("identityHome.forgetConfirm")}

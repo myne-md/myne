@@ -5802,21 +5802,7 @@
     "title": "Configurează AI",
     "intro": "Myne poate sugera etichete și poate conversa despre ele. Nimic din toate acestea nu este obligatoriu și le poți activa mai târziu din Setări.",
     "enableLabel": "Activează funcțiile AI",
-    "tag": {
-      "title": "Etichetare automată",
-      "body": "Descarcă modelul de etichete (aproximativ 337 MB) ca Myne să poată sugera etichete în timp ce scrii."
-    },
-    "chat": {
-      "title": "Conversație",
-      "body": "Fără descărcare. Conversația rulează cu un model pe care îl rulezi deja singur sau cu un furnizor pe care îl numești, printr-un pas de consimțământ.",
-      "setup": "Configurează un furnizor"
-    },
-    "download": "Descarcă",
-    "downloading": "Se descarcă…",
-    "complete": "Gata",
-    "retry": "Reîncearcă",
-    "skip": "Omite",
-    "done": "Gata"
+    "skip": "Omite"
   },
   "plainFile": {
     "closePending": {

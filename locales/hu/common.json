@@ -5633,21 +5633,7 @@
     "title": "AI beállítása",
     "intro": "A Myne képes címkéket javasolni és beszélgetni róluk. Egyik sem kötelező, és később a Beállításokban bármikor bekapcsolhatod.",
     "enableLabel": "AI-funkciók bekapcsolása",
-    "tag": {
-      "title": "Automatikus címkézés",
-      "body": "Töltsd le a címkemodellt (körülbelül 337 MB), hogy a Myne írás közben címkéket javasolhasson."
-    },
-    "chat": {
-      "title": "Csevegés",
-      "body": "Nincs letöltés. A csevegés egy általad már futtatott modellen vagy egy általad megnevezett szolgáltatón fut, egy hozzájárulási lépéssel.",
-      "setup": "Szolgáltató beállítása"
-    },
-    "download": "Letöltés",
-    "downloading": "Letöltés…",
-    "complete": "Kész",
-    "retry": "Újra",
-    "skip": "Kihagyás",
-    "done": "Kész"
+    "skip": "Kihagyás"
   },
   "plainFile": {
     "closePending": {

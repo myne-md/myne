@@ -5802,21 +5802,7 @@
     "title": "Configurar a IA",
     "intro": "O Myne pode sugerir etiquetas e conversar sobre elas. Nada disto é obrigatório, e pode ligá-lo mais tarde nas Definições.",
     "enableLabel": "Ligar as funcionalidades de IA",
-    "tag": {
-      "title": "Etiquetagem automática",
-      "body": "Descarregue o modelo de etiquetas (cerca de 337 MB) para o Myne poder sugerir etiquetas enquanto escreve."
-    },
-    "chat": {
-      "title": "Conversa",
-      "body": "Sem descargas. A conversa usa um modelo que já executa por si ou um fornecedor que indicar, com um passo de consentimento.",
-      "setup": "Configurar um fornecedor"
-    },
-    "download": "Descarregar",
-    "downloading": "A descarregar…",
-    "complete": "Pronto",
-    "retry": "Tentar novamente",
-    "skip": "Ignorar",
-    "done": "Concluído"
+    "skip": "Ignorar"
   },
   "plainFile": {
     "closePending": {

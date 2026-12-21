@@ -390,29 +390,14 @@ function App() {
     [],
   );
 
-  // Where an accepted invitation LANDS. A member vault arrives PENDING: another
-  // device has to approve this one, and until it does the vault holds nothing to
-  // show. `sync-protocol.md` §6.3 requires the head-fingerprint compare on that
-  // bootstrap, and the compare lives on the approval wait, so a landing that
-  // reprobes puts the user in an editor that is empty and a compare that is
-  // skipped. That is the same hole the mobile client had, and the same fix: hold
-  // the device on `pending-approval`.
-  //
-  // Desktop answers `false` from `awaitingApprovalVerdict` on purpose, so this
-  // cannot be an inference after unlock: a desktop vault may be the only copy,
-  // and locking its owner out of a vault that opens locally is worse than an
-  // unexplained empty one. The join KNOWS, which is why it says so here, and a
-  // refresh during the wait still falls back to the editor, where the Settings
-  // sync panel reports the wait and offers the enrolment surface.
-  //
-  // An undefined id keeps the old behaviour for a caller that installed nothing
-  // itself.
-  const landOnInstalledVault = useCallback((vaultId?: string) => {
-    if (vaultId === undefined) {
-      reprobe();
-      return;
-    }
-    setStage({ name: "pending-approval" });
+  // Where an accepted invitation or claimed-invite join lands. Both commands
+  // install an unlocked member vault with its membership token: accepting binds
+  // the membership, and joining requires an already-approved person token. No
+  // device approval is pending on either path, so the ordinary probe routes the
+  // unlocked slot straight to its editor. The `pending-approval` stage remains
+  // the destination of the post-unlock verdict for a genuinely pending device.
+  const landOnInstalledVault = useCallback(() => {
+    reprobe();
   }, [reprobe]);
 
   // Window-level Cmd/Ctrl+F native-find SUPPRESSION (MYND-175). This listener's
@@ -1183,12 +1168,12 @@ function App() {
           unavailable={pendingInvites.unavailable}
           onClose={() => setInvitesOpen(false)}
           onRetry={pendingInvites.reload}
-          onAccepted={(vaultId) => {
+          onAccepted={() => {
             setInvitesOpen(false);
-            // The member vault is on disk and unlocked by the accept. The row
-            // that was just accepted is dropped by the reload either way.
+            // The member vault is on disk and unlocked by the accept or join.
+            // The row that was just accepted is dropped by the reload either way.
             pendingInvites.reload();
-            landOnInstalledVault(vaultId);
+            landOnInstalledVault();
           }}
         />
       )}

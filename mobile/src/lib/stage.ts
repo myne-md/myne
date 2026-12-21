@@ -217,10 +217,10 @@ export type Stage =
        * Read by the exits that re-enter `unlock` (`editor.lock`, the
        * change-password force-relock via `setStageWithSuspicion`) so the
        * resulting unlock stays vault-addressed at ≥2 vaults instead of
-       * falling to the sole-vault `None` path. `undefined` only on the
-       * boot-probe slot-priority entry (post-reload editor) — the runtime
-       * owns active-vault identity there and no WebView-side id exists
-       * without an extra IPC.
+       * falling to the sole-vault `None` path. The boot-probe slot-priority
+       * entry (post-reload editor) also carries the runtime's active unlocked
+       * id so the approval verdict can read that vault's marker; `undefined`
+       * only when the boot probe could not resolve which vault is open.
        */
       vaultId?: VaultId;
     }
@@ -253,8 +253,8 @@ export type Stage =
       /**
        * The vault being waited on, threaded from the `editor` stage the verdict
        * was taken on, so `pending-approval.approved` can address the editor it
-       * returns to. `undefined` on the boot-probe editor entry, for the same
-       * reason that stage's own field is.
+       * returns to. `undefined` only when the editor stage itself had no id
+       * (the boot probe could not resolve which vault is open).
        */
       vaultId?: VaultId;
     }
@@ -875,11 +875,13 @@ export type SlotMap = Record<VaultId, SlotKind>;
  *   (skip phrase-entry; A8d already produced the in-memory `root_key`
  *   in a prior session — `recovery-flow.md` §4.1's non-dismissible
  *   chained step continues from where the user left off).
- * - any slot `Unlocked`          → `editor` (auto-unlock parity;
- *   the Editor mount guard's `vault_is_unlocked()` probe is the
- *   reality check if Rust state somehow disagrees). `Recovering` wins
- *   over `Unlocked` if both somehow appear (defensive — SYNC-1 forbids
- *   it; the non-dismissible recovery step takes precedence).
+ * - any slot `Unlocked`          → `editor`, carrying the unlocked vault's
+ *   id (minimum key if several somehow appear) so the post-unlock approval
+ *   verdict can read its marker (auto-unlock parity; the Editor mount guard's
+ *   `vault_is_unlocked()` probe is the reality check if Rust state somehow
+ *   disagrees). `Recovering` wins over `Unlocked` if both somehow appear
+ *   (defensive — SYNC-1 forbids it; the non-dismissible recovery step takes
+ *   precedence).
  * - all slots Empty + `Err(IoError)`    → `unlock` with `initialStatus = IoError`
  *   (list-level IO failure — fail-closed regardless of vault count).
  * - all slots Empty + `Ok([])`          → `welcome` (0 vaults)
@@ -921,8 +923,20 @@ export function initialStageFromProbe(vaultList: VaultListResult, slotMap: SlotM
   switch (decision.kind) {
     case "resume-recovery":
       return { name: "recover", subStep: "password-reset" };
-    case "resume-editor":
-      return { name: "editor" };
+    case "resume-editor": {
+      // Carry the unlocked vault's id onto the editor so the post-unlock
+      // approval verdict can read its per-vault marker. This is the resume
+      // path a person-device join reaches when the host slot survived a WebView
+      // reload: without the id the verdict would skip `isApprovalWait(vaultId)`
+      // and the §6.3 compare would be bypassed. Sort the candidate keys so a
+      // malformed multi-Unlocked map picks deterministically (the same min-by-id
+      // rule the Rust runtime uses).
+      const unlockedId = Object.entries(slotMap)
+        .filter(([, kind]) => kind === "Unlocked")
+        .map(([id]) => id)
+        .sort()[0];
+      return unlockedId === undefined ? { name: "editor" } : { name: "editor", vaultId: unlockedId };
+    }
     case "list-io-error":
       return { name: "unlock", initialStatus: { kind: "IoError", ioKind: decision.ioKind } };
     case "no-vaults":
@@ -1306,18 +1320,21 @@ function verifyInitialStageFromProbe(): void {
       vaultList: okList(existsVault(VID_A)),
       slotMap: oneUnlocked,
       expectedName: "editor",
+      expectedVaultId: VID_A,
     },
     {
       label: "Unlocked + 2 vaults — slot-priority over picker",
       vaultList: okList(existsVault(VID_A), existsVault(VID_B)),
       slotMap: oneUnlocked,
       expectedName: "editor",
+      expectedVaultId: VID_A,
     },
     {
       label: "Unlocked + 0 vaults (exotic) — still editor",
       vaultList: okList(),
       slotMap: oneUnlocked,
       expectedName: "editor",
+      expectedVaultId: VID_A,
     },
   ];
 
@@ -1350,7 +1367,10 @@ function verifyInitialStageFromProbe(): void {
         );
       }
     }
-    if (c.expectedVaultId !== undefined && actual.name === "unlock") {
+    if (
+      c.expectedVaultId !== undefined &&
+      (actual.name === "unlock" || actual.name === "editor")
+    ) {
       if (actual.vaultId !== c.expectedVaultId) {
         throw new Error(
           `[stage] regression: initialStageFromProbe(${c.label}) vaultId=${actual.vaultId}; expected ${c.expectedVaultId}`,

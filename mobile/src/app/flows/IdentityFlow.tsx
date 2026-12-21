@@ -1196,7 +1196,8 @@ export function IdentityFlow({
           setPersonListError(t("identityFlow.personJoin.noVaults"));
           return;
         }
-        onAccepted({ vaultIds: here, holding: "locked" });
+        // A genuine person-device join still owes the head-fingerprint compare.
+        onAccepted({ vaultIds: here, holding: "locked", approvalWait: true });
       })
       .catch(() => setPersonListError(t("identityFlow.personJoin.listFailed")));
   }, [onAccepted, t]);
@@ -1488,7 +1489,11 @@ export function IdentityFlow({
         acceptWords.join(" "),
         password,
       );
-      joined.current = { vaultIds: [view.vault_id], holding: "unlocked" };
+      joined.current = {
+        vaultIds: [view.vault_id],
+        holding: "unlocked",
+        approvalWait: false,
+      };
       setAcceptInvite(null);
       clearAcceptSecrets();
       setError(null);
@@ -1529,7 +1534,11 @@ export function IdentityFlow({
         joinWords.join(" "),
         joinPassword,
       );
-      joined.current = { vaultIds: [view.vault_id], holding: "unlocked" };
+      joined.current = {
+        vaultIds: [view.vault_id],
+        holding: "unlocked",
+        approvalWait: false,
+      };
       setJoinInvite(null);
       clearJoinSecrets();
       accepted.current(joined.current);
@@ -1623,8 +1632,7 @@ export function IdentityFlow({
   const accepted = useRef(onAccepted);
   accepted.current = onAccepted;
   /**
-   * The vaults this flow put on this device, handed to `onAccepted` so the shell
-   * can address the approval wait.
+   * The vaults this flow put on this device and whether its shell owes an approval wait.
    *
    * A ref rather than a state because the accept lands on the NAME step and the
    * callback runs from there: the landing has to survive that hop without a

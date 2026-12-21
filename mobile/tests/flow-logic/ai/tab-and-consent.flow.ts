@@ -230,7 +230,7 @@ test.describe("consent does not arrive with the key", () => {
     // Since 2026-12-04 there is no separate onboarding sheet at all: the
     // introduction is the AI panel's own first step, so the assertion follows it
     // into the panel's body rather than a modal over it.
-    await installMockIpc(page, { aiOnboardingSeen: false });
+    await installMockIpc(page);
     await page.goto("/");
 
     // Unlocked and in the editor: no introduction.
