@@ -122,7 +122,8 @@ const ACCEPT_COPY_KEYS = [
   "identityHome.acceptOwnerCodeLabel",
   "identityHome.phraseHeading",
   "identityHome.acceptPhraseHint",
-  "identityHome.acceptPhraseLabel",
+  "unlock.identityPhrase.label",
+  "unlock.identityPhrase.hint",
   "identityHome.passwordHeading",
   "identityHome.acceptPasswordNote",
   "common.masterpassword",
@@ -481,8 +482,9 @@ describe("IdentityFlow accept (myne-md/myne#851 task 14)", () => {
     expect(screen.getByText("identityHome.phraseHeading")).toBeTruthy();
     expect(screen.getByText("identityHome.acceptPhraseHint")).toBeTruthy();
     expect(screen.getByTestId("identity-flow.accept-phrase-label").textContent).toBe(
-      "identityHome.acceptPhraseLabel",
+      "unlock.identityPhrase.label",
     );
+    expect(screen.getByText("unlock.identityPhrase.hint")).toBeTruthy();
     typePhrase();
     toPasswordStep();
 

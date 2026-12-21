@@ -175,9 +175,9 @@ export function SyncEnrollPanel({ onEnrolled }: SyncEnrollPanelProps) {
         </>
       ) : (
         <>
-          <FieldLabel>{t("common.recoveryphrase")}</FieldLabel>
+          <FieldLabel>{t("unlock.identityPhrase.label")}</FieldLabel>
           <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--fg-3)" }}>
-            {t("sync.settings.recoveryPhraseHint")}
+            {t("unlock.identityPhrase.hint")}
           </p>
           <PhraseEntryGrid
             cells={cells}

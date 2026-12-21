@@ -110,7 +110,8 @@ const JOIN_COPY_KEYS = [
   "identityHome.claimedHint",
   "identityHome.join",
   "identityHome.joinHint",
-  "identityHome.joinPhraseLabel",
+  "unlock.identityPhrase.label",
+  "unlock.identityPhrase.hint",
   "identityHome.joinPasswordNote",
   "identityHome.joinSubmit",
   "common.masterpassword",
@@ -573,8 +574,9 @@ describe("IdentityFlow second-device join (myne-md/myne#852 task 7)", () => {
       "identityHome.joinHint",
     );
     expect(screen.getByTestId("identity-flow.join-phrase-label").textContent).toBe(
-      "identityHome.joinPhraseLabel",
+      "unlock.identityPhrase.label",
     );
+    expect(screen.getByText("unlock.identityPhrase.hint")).toBeTruthy();
 
     // Step 2: the password form.
     typeJoinPhrase();
