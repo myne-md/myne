@@ -59,6 +59,7 @@ vi.mock("../../src/components/PasswordInput", async (importOriginal) => {
 vi.mock("../../src/lib/personAccount", () => ({
   personListInvites: personListInvitesMock,
   personAcceptInvite: personAcceptInviteMock,
+  personDeclineInvite: vi.fn(),
 }));
 
 vi.mock("../../src/lib/invite", () => ({
