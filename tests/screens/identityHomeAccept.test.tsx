@@ -15,6 +15,7 @@ const readSyncConfig = vi.hoisted(() => vi.fn());
 const writeSyncEndpoint = vi.hoisted(() => vi.fn());
 const personLock = vi.hoisted(() => vi.fn());
 const personAcceptInvite = vi.hoisted(() => vi.fn());
+const personDeclineInvite = vi.hoisted(() => vi.fn());
 const listRoster = vi.hoisted(() => vi.fn());
 const setMyMemberName = vi.hoisted(() => vi.fn());
 
@@ -34,6 +35,7 @@ vi.mock("../../src/components/PasswordInput", async (importOriginal) => {
 vi.mock("../../src/lib/personAccount", () => ({
   personListInvites,
   personAcceptInvite,
+  personDeclineInvite,
   personRegister,
   readSyncConfig,
   writeSyncEndpoint,
@@ -83,6 +85,7 @@ beforeEach(() => {
   writeSyncEndpoint.mockReset().mockResolvedValue(undefined);
   personLock.mockReset().mockResolvedValue(undefined);
   personAcceptInvite.mockReset().mockResolvedValue({ vault_id: "vault-1", vault_account_hash_hex: "bb", owner_fingerprint_hex: "cc", group_key_epoch: 1 });
+  personDeclineInvite.mockReset().mockResolvedValue(undefined);
   listRoster.mockReset();
   setMyMemberName.mockReset();
 });
@@ -908,5 +911,56 @@ describe("IdentityHome registration", () => {
     fireEvent.click(screen.getByTestId(`${P}-submit`));
     await waitFor(() => expect(onRegistered).toHaveBeenCalled());
     expect(screen.queryByTestId(`${P}-dialog`)).toBeNull();
+  });
+});
+
+describe("IdentityHome pending invite row actions", () => {
+  const INVITE = { invite_id_hex: "invite-1", vault_account_hash_hex: "bb", claimed: false };
+  const renderHome = () =>
+    render(
+      <IdentityHome
+        identityCode="code"
+        accountNumber={null}
+        onCreateVault={() => {}}
+        onAccepted={() => {}}
+        onForgotten={() => {}}
+        accountState="enrolled"
+        onRegistered={() => {}}
+      />,
+    );
+
+  it("shows the accept check and decline X controls on the pending row", async () => {
+    personListInvites.mockResolvedValue([INVITE]);
+    renderHome();
+    expect(await screen.findByTestId("identity-home.accept-open")).toBeTruthy();
+    expect(screen.getByTestId("identity-home.decline-open")).toBeTruthy();
+  });
+
+  it("confirms before declining, then calls the command and re-lists invites", async () => {
+    personListInvites.mockResolvedValue([INVITE]);
+    renderHome();
+    await screen.findByTestId("identity-home.decline-open");
+    expect(personListInvites).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("identity-home.decline-open"));
+    expect(screen.getByTestId("invites.decline-confirm")).toBeTruthy();
+    expect(personDeclineInvite).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("invites.decline-confirm-cta"));
+    await waitFor(() => expect(personDeclineInvite).toHaveBeenCalledWith("invite-1"));
+    await waitFor(() => expect(personListInvites).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps the confirm dialog open and reports the failure when the decline is refused", async () => {
+    personDeclineInvite.mockRejectedValueOnce({ kind: "Transport" });
+    personListInvites.mockResolvedValue([INVITE]);
+    renderHome();
+    await screen.findByTestId("identity-home.decline-open");
+
+    fireEvent.click(screen.getByTestId("identity-home.decline-open"));
+    fireEvent.click(screen.getByTestId("invites.decline-confirm-cta"));
+    expect(await screen.findByTestId("invites.decline-error")).toBeTruthy();
+    expect(screen.getByTestId("invites.decline-confirm")).toBeTruthy();
+    expect(personListInvites).toHaveBeenCalledTimes(1);
   });
 });
