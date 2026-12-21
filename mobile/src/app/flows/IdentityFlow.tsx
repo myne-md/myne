@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type CSSProperties,
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,7 +22,7 @@ import {
   Checkbox,
   MonoField,
   MonoBox,
-  PhraseEntryGrid,
+  IdentityPhraseField,
   TextField,
   RecoveryGrid,
   Banner,
@@ -323,63 +322,6 @@ const PHRASE_GRID_STYLE = {
   gap: "var(--space-2)",
   marginTop: "var(--space-3)",
 } as const;
-
-function IdentityPhraseField({
-  labelId,
-  labelTestId,
-  cells,
-  onChange,
-  onEdit,
-  testIdPrefix,
-  cellTestId,
-  layout,
-  disabled,
-  style,
-  error,
-  errorKind = "warning",
-  errorTestID,
-}: {
-  labelId: string;
-  labelTestId?: string;
-  cells: readonly string[];
-  onChange: (next: string[]) => void;
-  onEdit?: () => void;
-  testIdPrefix: string;
-  cellTestId: (index: number) => string;
-  layout?: "grid" | "field";
-  disabled?: boolean;
-  style?: CSSProperties;
-  error?: string | null;
-  errorKind?: "warning" | "danger";
-  errorTestID?: string;
-}) {
-  const { t } = useTranslation();
-  return (
-    <>
-      <div id={labelId} data-testid={labelTestId} style={{ marginTop: "var(--space-4)" }}>
-        <FieldLabel>{t("unlock.identityPhrase.label")}</FieldLabel>
-      </div>
-      <div style={HINT_STYLE}>{t("unlock.identityPhrase.hint")}</div>
-      <PhraseEntryGrid
-        cells={cells}
-        onCells={(next) => onChange(next.map((w) => w.replace(/\s+/g, "")))}
-        onCellEdited={onEdit}
-        layout={layout}
-        disabled={disabled}
-        testIdPrefix={testIdPrefix}
-        cellTestId={cellTestId}
-        cellLabel={(i) => t("sync.enroll.wordAria", { number: i + 1 })}
-        labelledBy={labelId}
-        style={style}
-      />
-      {error ? (
-        <Banner kind={errorKind} testID={errorTestID} style={{ marginTop: "var(--space-4)" }}>
-          {error}
-        </Banner>
-      ) : null}
-    </>
-  );
-}
 
 /**
  * Masked device-password input with a reveal toggle. The barrel's `TextField`,
@@ -1558,6 +1500,7 @@ export function IdentityFlow({
       setError(null);
       setStep("name");
     } catch (e) {
+      setAcceptWords(Array(PHRASE_WORDS).fill(""));
       // Which failure it was, not only "could not be accepted": the kinds are a
       // shared closed enum and carry no secret (myne-md/myne#794).
       setError(t(acceptInviteErrorKey(e)));
@@ -1602,6 +1545,7 @@ export function IdentityFlow({
       clearJoinSecrets();
       accepted.current(joined.current);
     } catch (e) {
+      setJoinWords(Array(PHRASE_WORDS).fill(""));
       // Which failure it was, not only "could not be added": the kinds are a shared
       // closed enum and carry no secret (myne-md/myne#794). `Transport` is the arm a
       // user will actually hit here, since a group package the owner has not
@@ -1672,6 +1616,7 @@ export function IdentityFlow({
       setIdentityCode(view.identity_code);
       setStep("home");
     } catch {
+      setRecoverWords(Array(PHRASE_WORDS).fill(""));
       setError(t("identityFlow.recover.failed"));
     } finally {
       setBusy(false);

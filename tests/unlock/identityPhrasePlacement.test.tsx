@@ -160,4 +160,52 @@ describe("identity-phrase unlock placement", () => {
     });
     expect(screen.queryByTestId("unlock.identity-phrase-error")).toBeNull();
   });
+
+  it("clears the typed words on a failed phrase while keeping the error", async () => {
+    invokeMock.mockImplementation((cmd) => {
+      if (cmd === "plugin:vault-unlock|unlock_with_person_phrase") {
+        return Promise.reject({ kind: "InvalidCredentialOrVault" });
+      }
+      if (cmd === STATUS_CMD) {
+        return Promise.resolve({ configured: false, method: null, available: false });
+      }
+      if (cmd === VAULT_LIST_CMD) {
+        return Promise.resolve([
+          { id: A, status: { kind: "Exists" }, label: "Work", icon: null, last_unlock: null, published: false },
+        ]);
+      }
+      if (cmd === PROBE_CMD) return Promise.resolve(true);
+      return Promise.resolve(undefined);
+    });
+    render(
+      <Unlock
+        initialStatus={{ kind: "Exists" }}
+        vaultId={A as VaultId}
+        onUnlocked={() => {}}
+        onStartRecovery={() => {}}
+        onResumeRecovery={() => {}}
+        onDeleteVaultSuccess={() => {}}
+        onRestoreBackup={() => {}}
+        onBack={() => {}}
+      />,
+    );
+    await screen.findByTestId("unlock.form");
+    fireEvent.click(await screen.findByTestId("unlock.recovery-link"));
+    for (let index = 0; index < 24; index += 1) {
+      const testId =
+        index === 0
+          ? "unlock.identity-phrase-input"
+          : `unlock.identity-phrase-cell-${index + 1}`;
+      fireEvent.change(screen.getByTestId(testId), { target: { value: `word${index + 1}` } });
+    }
+    fireEvent.click(screen.getByTestId("unlock.identity-phrase-submit"));
+    expect(await screen.findByTestId("unlock.identity-phrase-error")).toBeTruthy();
+    for (let index = 0; index < 24; index += 1) {
+      const testId =
+        index === 0
+          ? "unlock.identity-phrase-input"
+          : `unlock.identity-phrase-cell-${index + 1}`;
+      expect((screen.getByTestId(testId) as HTMLInputElement).value).toBe("");
+    }
+  });
 });

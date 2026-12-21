@@ -213,6 +213,7 @@ export function IdentitySetupPanel({
       // A stale status probe: the backend still holds an identity. Reveal the
       // held notice rather than only a generic error.
       if (kind === "alreadyHeld") setHeldIdentity(true);
+      if (phrase !== undefined) setRecoveryCells(emptyRecoveryCells());
       setError(kind);
     } finally {
       setBusy(false);

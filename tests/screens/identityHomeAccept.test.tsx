@@ -550,6 +550,31 @@ describe("IdentityHome accept requires a device password", () => {
     );
   });
 
+  it("clears the phrase cells on a refused accept while keeping the error", async () => {
+    personAcceptInvite.mockRejectedValue({ kind: "BadRequest" });
+    await readyExceptPassword();
+    fireEvent.change(screen.getByTestId("identity-home.accept.password-input"), {
+      target: { value: PASSWORD },
+    });
+    fireEvent.change(screen.getByTestId("identity-home.accept.confirm-input"), {
+      target: { value: PASSWORD },
+    });
+    fireEvent.click(submit());
+
+    expect((await screen.findByTestId("identity-home.accept-error")).textContent).toBe(
+      "identityHome.acceptErrorBadRequest",
+    );
+    fireEvent.click(await screen.findByTestId("identity-home.accept.secondary"));
+    await screen.findByTestId("identity-home.accept-phrase-grid");
+    for (let index = 0; index < PHRASE_CELL_COUNT; index += 1) {
+      const testId =
+        index === 0
+          ? "identity-home.accept-phrase"
+          : `identity-home.accept-phrase-cell-${index + 1}`;
+      expect((screen.getByTestId(testId) as HTMLInputElement).value).toBe("");
+    }
+  });
+
   it("does not accept while the two password fields differ", async () => {
     await readyExceptPassword();
     const password = screen.getByTestId("identity-home.accept.password-input");

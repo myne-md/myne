@@ -22,7 +22,8 @@ import {
   ENROLL_PENDING_NOTICE,
 } from "../lib/load-bearing-copy";
 import { Banner } from "./feedback";
-import { PhraseEntryGrid, Segmented } from "./inputs";
+import { Segmented } from "./inputs";
+import { IdentityPhraseField } from "./IdentityPhraseField";
 import { FieldLabel } from "@myne/field-label";
 import { INPUT_STYLE, primaryBtn, HELP, NOTICE } from "./syncPanelChrome";
 
@@ -96,6 +97,12 @@ export function SyncEnrollPanel({ onEnrolled }: SyncEnrollPanelProps) {
   useEffect(() => {
     if (outcome?.state === "approved") onEnrolled?.();
   }, [outcome, onEnrolled]);
+
+  useEffect(() => {
+    if (outcome?.state === "error" && mode === "recovery") {
+      setCells(Array.from({ length: PHRASE_CELL_COUNT }, () => ""));
+    }
+  }, [outcome, mode]);
 
   const accountFilled = accountNumber.trim().length > 0;
   const credentialFilled = mode === "password" ? password.length > 0 : cells.every((c) => c.length > 0);
@@ -174,25 +181,13 @@ export function SyncEnrollPanel({ onEnrolled }: SyncEnrollPanelProps) {
           />
         </>
       ) : (
-        <>
-          <FieldLabel>{t("unlock.identityPhrase.label")}</FieldLabel>
-          <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--fg-3)" }}>
-            {t("unlock.identityPhrase.hint")}
-          </p>
-          <PhraseEntryGrid
-            cells={cells}
-            onCells={(next) => {
-              clearOutcome();
-              // §3.2: no typed whitespace. The field is stripped here rather than
-              // in the primitive, because "what a phrase cell may contain" is a
-              // rule about this credential and not about a grid of text inputs.
-              setCells(next.map((cell) => cell.replace(/\s+/g, "")));
-            }}
-            testIdPrefix="sync.enroll.phrase"
-            columns={3}
-            cellLabel={(index) => t("sync.enroll.wordAria", { number: index + 1 })}
-          />
-        </>
+        <IdentityPhraseField
+          cells={cells}
+          onChange={setCells}
+          onEdit={clearOutcome}
+          testIdPrefix="sync.enroll.phrase"
+          columns={3}
+        />
       )}
 
       {outcome?.state === "error" && (

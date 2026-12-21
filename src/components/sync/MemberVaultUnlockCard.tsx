@@ -2,10 +2,10 @@
 
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "../primitives/Button";
-import { Input } from "../primitives/Input";
-import { PasswordInput } from "../PasswordInput";
-import { ctaInteraction, ctaStyle } from "../primitives/CenteredCard";
+import { CredentialField } from "../primitives/CredentialField";
+import { DestructiveBanner } from "../DestructiveBanner";
+import { ctaStyle } from "../primitives/CenteredCard";
+import { Spinner } from "../Spinner";
 import {
   memberUnlockStatus,
   personStatus,
@@ -26,8 +26,41 @@ const MEMBER_FORM: CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: "var(--space-3)",
-  marginTop: "var(--space-4)",
+  marginTop: "var(--space-2)",
 };
+
+const ALT_ROW_STYLE: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "var(--space-2)",
+  marginTop: "var(--space-2)",
+};
+
+const RECOVER_LINK_STYLE: CSSProperties = {
+  background: "transparent",
+  border: 0,
+  padding: 0,
+  fontFamily: "var(--font-sans)",
+  fontSize: "var(--text-sm)",
+  fontWeight: "var(--weight-medium)" as CSSProperties["fontWeight"],
+  color: "var(--accent)",
+  cursor: "pointer",
+};
+
+const HINT_STYLE: CSSProperties = {
+  fontSize: "var(--text-sm)",
+  color: "var(--fg-3)",
+  margin: 0,
+};
+
+const WAITING_HINT_STYLE: CSSProperties = {
+  fontSize: "var(--text-sm)",
+  color: "var(--fg-3)",
+  textAlign: "center",
+};
+
+export type MemberUnlockSurface = "pending" | MemberUnlockMethod | "none";
 
 /**
  * The unlock surface for a B2B member vault. A member vault carries a persistent
@@ -42,21 +75,18 @@ const MEMBER_FORM: CSSProperties = {
  * not "waiting for the phrase": it needs a fresh invite, and the card says so
  * instead of offering a form that would fail.
  *
- * **It is a BODY, not a screen** (Aşama 2b). It used to draw its own
- * `CenteredCard` and be returned EARLY from `Unlock.tsx`, so a member vault got a
- * different screen from an owner vault: no brand mark, no heading, and — the part
- * that matters — no way to say WHICH vault was being opened, on the one screen
- * whose whole job is to ask that. The early return also meant the member branch
- * received none of the shell's slots, so a member had no back link at any vault
- * count. It renders into `AuthShell` now, like the password form, and the two
- * surfaces differ only in the credential they offer.
+ * **It is a BODY, not a screen** (Aşama 2b). It renders into `AuthShell` like the
+ * owner's unlock surfaces, using the same field, CTA, banner and alt-row shapes
+ * so the two differ only in the credential they offer.
  */
 export function MemberVaultUnlockCard({
   vaultId,
   onUnlocked,
+  onSurfaceChange,
 }: {
   vaultId: VaultId;
   onUnlocked: () => void;
+  onSurfaceChange?: (surface: MemberUnlockSurface) => void;
 }) {
   const { t } = useTranslation();
   // `undefined` = probe in flight (render no credential, so a configured method
@@ -64,7 +94,6 @@ export function MemberVaultUnlockCard({
   const [status, setStatus] = useState<MemberUnlockStatus | undefined>(undefined);
   const [usePassword, setUsePassword] = useState(false);
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -86,7 +115,7 @@ export function MemberVaultUnlockCard({
     };
   }, [vaultId]);
 
-  const surface: "pending" | MemberUnlockMethod | "none" =
+  const surface: MemberUnlockSurface =
     status === undefined
       ? "pending"
       : status.fast !== null && !usePassword
@@ -94,6 +123,11 @@ export function MemberVaultUnlockCard({
         : status.password
           ? "password"
           : status.fast ?? "none";
+
+  useEffect(() => {
+    onSurfaceChange?.(surface);
+  }, [onSurfaceChange, surface]);
+
   const hasPassword = status?.password === true;
   const showUsePassword =
     hasPassword &&
@@ -142,11 +176,6 @@ export function MemberVaultUnlockCard({
     }
   };
 
-  // A `switch` rather than a ternary chain, because the chain ended on
-  // `memberBiometricHint` and so answered it for `pending` AND `none`: a device
-  // with no credential at all was told to approve with a fingerprint it does not
-  // have, directly above the paragraph that says to ask the owner for an invite
-  // (myne-md/myne#938 review). A surface with no control above it has no hint.
   const hint: string | null = (() => {
     switch (surface) {
       case "password":
@@ -161,91 +190,182 @@ export function MemberVaultUnlockCard({
     }
   })();
 
+  if (surface === "none") {
+    return (
+      <p
+        data-testid="unlock.member-no-credential"
+        style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-sm)", color: "var(--fg-2)" }}
+      >
+        {t("unlock.memberNoCredential")}
+      </p>
+    );
+  }
+
+  if (surface === "pending") return null;
+
+  const errorBanner = error ? (
+    <DestructiveBanner testId="unlock.member-error">
+      {surface === "password"
+        ? t("unlock.memberPasswordError")
+        : t("unlock.unlockFailedGeneric")}
+    </DestructiveBanner>
+  ) : undefined;
+
+  if (surface === "biometric") {
+    const disabled = busy || !canSubmit;
+    return (
+      <>
+        <form onSubmit={submit} data-testid="unlock.member-form" style={MEMBER_FORM}>
+          <button
+            type="submit"
+            data-testid="unlock.member-submit"
+            disabled={disabled}
+            style={ctaStyle(disabled)}
+          >
+            {busy && <Spinner size={14} style={{ borderWidth: 2 }} />}
+            <span>
+              {busy
+                ? t("unlock.quickUnlock.waitingForTouchId")
+                : t("unlock.quickUnlock.unlockWithTouchId")}
+            </span>
+          </button>
+          {busy && (
+            <p role="status" style={WAITING_HINT_STYLE}>
+              {t("unlock.quickUnlock.waitingForTouchIdHint")}
+            </p>
+          )}
+          {errorBanner}
+        </form>
+        <div style={ALT_ROW_STYLE}>
+          {showUsePassword ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setError(false);
+                setPin("");
+                setUsePassword(true);
+              }}
+              style={RECOVER_LINK_STYLE}
+              className="myne-text-link"
+              data-testid="unlock.member-use-password"
+            >
+              {t("unlock.usePasswordInstead")}
+            </button>
+          ) : null}
+          {hint === null ? null : (
+            <p data-testid="unlock.member-hint" style={HINT_STYLE}>
+              {hint}
+            </p>
+          )}
+        </div>
+      </>
+    );
+  }
+
+  const useFastLink =
+    surface === "password" && status?.fast != null ? (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setError(false);
+          setPassword("");
+          setUsePassword(false);
+        }}
+        style={RECOVER_LINK_STYLE}
+        className="myne-text-link"
+        data-testid="unlock.member-use-fast"
+      >
+        {status.fast === "biometric"
+          ? t("unlock.useBiometricInstead", {
+              biometric: t("settings.quickUnlock.methodTouchId"),
+            })
+          : t("unlock.unlockWithPinInstead")}
+      </button>
+    ) : null;
+
   return (
-    <form onSubmit={submit} data-testid="unlock.member-form" style={MEMBER_FORM}>
-      {hint === null ? null : (
-        <p
-          data-testid="unlock.member-hint"
-          style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-sm)", color: "var(--fg-2)" }}
-        >
-          {hint}
-        </p>
-      )}
-        {surface === "pending" ? null : surface === "password" ? (
-          <PasswordInput
-            label={t("unlock.memberPasswordLabel")}
+    <>
+      <form onSubmit={submit} data-testid="unlock.member-form" style={MEMBER_FORM}>
+        {surface === "password" ? (
+          <CredentialField
+            key="password"
             value={password}
             onChange={(next) => {
               setError(false);
               setPassword(next);
             }}
-            show={showPassword}
-            onToggleShow={() => setShowPassword((s) => !s)}
-            disabled={busy}
-            autoFocus
+            busy={busy}
+            invalid={error}
+            ariaLabel={t("unlock.passwordLabel")}
+            placeholder={t("unlock.passwordPlaceholder")}
+            submitLabel={t("unlock.submit")}
+            busyLabel={t("unlock.decrypting")}
             testId="unlock.member-password"
+            submitTestId="unlock.member-submit"
+            reveal={{ show: t("password.input.show"), hide: t("password.input.hide") }}
+            inputProps={{
+              type: "password",
+              // eslint-disable-next-line jsx-a11y/no-autofocus
+              autoFocus: true,
+              autoComplete: "current-password",
+            }}
+            footer={errorBanner}
           />
-        ) : surface === "pin" ? (
-          <Input
-            type="password"
-            inputMode="numeric"
+        ) : (
+          <CredentialField
+            key="pin"
             value={pin}
-            onChange={(e) => {
+            onChange={(next) => {
               setError(false);
-              setPin(e.target.value);
+              setPin(next);
             }}
-            placeholder={t("unlock.memberPinPlaceholder", { count: MIN_PIN_LEN })}
-            aria-label={t("unlock.memberPinLabel")}
-            disabled={busy}
-            data-testid="unlock.member-pin"
+            busy={busy}
+            invalid={error}
+            ariaLabel={t("unlock.quickUnlock.pinAriaLabel")}
+            placeholder={t("unlock.quickUnlock.pinPlaceholder")}
+            submitLabel={t("unlock.quickUnlock.unlockWithPin")}
+            submitDisabled={pin.length < MIN_PIN_LEN}
+            busyLabel={t("unlock.decrypting")}
+            testId="unlock.member-pin"
+            submitTestId="unlock.member-submit"
+            reveal={{ show: t("unlock.quickUnlock.showPin"), hide: t("unlock.quickUnlock.hidePin") }}
+            inputProps={{
+              type: "password",
+              inputMode: "numeric",
+              // eslint-disable-next-line jsx-a11y/no-autofocus
+              autoFocus: true,
+              autoComplete: "off",
+            }}
+            footer={errorBanner}
           />
-        ) : surface === "biometric" ? null : surface === "none" ? (
-          // No credential on this device. A form here would be a dead end: the
-          // phrase does not open a shared vault any more, so the only remedy is a
-          // fresh invite, and the copy names it.
-          <p
-            data-testid="unlock.member-no-credential"
-            style={{
-              fontFamily: "var(--font-sans)",
-              fontSize: "var(--text-sm)",
-              color: "var(--fg-2)",
-            }}
-          >
-            {t("unlock.memberNoCredential")}
-          </p>
-        ) : null}
-        {surface === "none" ? null : (
-          <button
-            type="submit"
-            data-testid="unlock.member-submit"
-            disabled={busy || !canSubmit}
-            style={ctaStyle(busy || !canSubmit)}
-            {...ctaInteraction(busy || !canSubmit)}
-          >
-            {surface === "biometric" ? t("unlock.memberBiometricSubmit") : t("unlock.memberSubmit")}
-          </button>
         )}
+      </form>
+      <div style={ALT_ROW_STYLE}>
+        {useFastLink}
         {showUsePassword ? (
-          <Button
+          <button
             type="button"
-            variant="ghost"
-            data-testid="unlock.member-use-password"
             disabled={busy}
             onClick={() => {
               setError(false);
               setPin("");
               setUsePassword(true);
             }}
-            style={{ alignSelf: "flex-start" }}
+            style={RECOVER_LINK_STYLE}
+            className="myne-text-link"
+            data-testid="unlock.member-use-password"
           >
             {t("unlock.usePasswordInstead")}
-          </Button>
+          </button>
         ) : null}
-        {error ? (
-          <p data-testid="unlock.member-error" style={{ color: "var(--danger)", fontFamily: "var(--font-sans)" }}>
-            {t("unlock.memberPasswordError")}
+        {hint === null ? null : (
+          <p data-testid="unlock.member-hint" style={HINT_STYLE}>
+            {hint}
           </p>
-        ) : null}
-      </form>
+        )}
+      </div>
+    </>
   );
 }
