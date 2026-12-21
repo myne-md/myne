@@ -66,6 +66,10 @@
       "assert_eq!(row.device_id_hex, hex(&DEVICE));": {
         "count": 1,
         "reason": "Test fixture asserting a device-name row is keyed by the device it names."
+      },
+      "assert_eq!(view.rows[0].device_id_hex, hex(&OWNER_DEVICE));": {
+        "count": 1,
+        "reason": "Test fixture asserting the owner-device roster row is keyed by the device that signed it."
       }
     },
     "core/src/plugins/sync/member_removal.rs": {

@@ -9338,6 +9338,49 @@ mod meta_phase {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    #[test]
+    fn a_person_born_meta_push_uses_the_person_token_on_the_scoped_route() {
+        use crate::plugins::sync::transport::NamespacedTransport;
+        let dir = scratch("person-born-token");
+        let baseline = meta_bytes(0xAA);
+        let local = meta_bytes(0xCC);
+        std::fs::write(dir.join("vault.meta"), &local).unwrap();
+        blocking(mark_vault_meta_dirty(&IO, &dir)).unwrap();
+        let namespace = "ab".repeat(16);
+        let mut st = SyncState {
+            meta_baseline_hex: Some(sha256_hex(&baseline)),
+            namespace_hex: Some(namespace.clone()),
+            owner_member_token_hex: Some("owner-tok".to_string()),
+            ..Default::default()
+        };
+        let scoped_path = format!("/vault.meta?account={namespace}");
+        let fake = FakeTransport::new();
+        fake.on(HttpMethod::Get, &scoped_path, 200, baseline);
+        fake.on(HttpMethod::Put, &scoped_path, 200, Vec::new());
+        let transport = NamespacedTransport::new(&fake, &namespace);
+
+        let out = blocking(sync_meta_phase(
+            &IO,
+            &transport,
+            "person-tok",
+            &dir,
+            &mut st,
+            true,
+            None,
+        ));
+        assert_eq!(out, MetaPhaseOutcome::Pushed);
+        let puts: Vec<_> = fake
+            .requests()
+            .into_iter()
+            .filter(|(m, p, _, _, _)| *m == HttpMethod::Put && p == &scoped_path)
+            .collect();
+        assert_eq!(puts.len(), 1);
+        assert_eq!(puts[0].3.as_deref(), Some("person-tok"));
+        assert_eq!(puts[0].2, local);
+        assert!(!blocking(vault_meta_is_dirty(&IO, &dir)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     // myne#293 — a poll cycle (allow_push=false) with the DIRTY MARKER set
     // must push anyway.
     //
