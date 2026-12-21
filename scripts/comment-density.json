@@ -610,7 +610,6 @@
     "src/components/settings/AboutPanel.tsx": 128,
     "src/components/settings/AccountPanel.tsx": 140,
     "src/components/settings/AiModelCatalogue.tsx": 162,
-    "src/components/settings/AiOnboardingSurface.tsx": 39,
     "src/components/settings/AiPanel.tsx": 698,
     "src/components/settings/AiProviderConsent.tsx": 55,
     "src/components/settings/AppearancePanel.tsx": 174,

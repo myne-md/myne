@@ -5639,21 +5639,7 @@
     "title": "Thiết lập AI",
     "intro": "Myne có thể gợi ý thẻ và trò chuyện về chúng. Không điều nào là bắt buộc, và bạn có thể bật sau từ Cài đặt.",
     "enableLabel": "Bật các tính năng AI",
-    "tag": {
-      "title": "Tự động gắn thẻ",
-      "body": "Tải xuống mô hình gắn thẻ (khoảng 337 MB) để Myne có thể gợi ý thẻ khi bạn viết."
-    },
-    "chat": {
-      "title": "Trò chuyện",
-      "body": "Không cần tải xuống. Trò chuyện chạy trên một mô hình bạn đã tự chạy hoặc một nhà cung cấp bạn chỉ định, kèm một bước chấp thuận.",
-      "setup": "Thiết lập nhà cung cấp"
-    },
-    "download": "Tải xuống",
-    "downloading": "Đang tải xuống…",
-    "complete": "Sẵn sàng",
-    "retry": "Thử lại",
-    "skip": "Bỏ qua",
-    "done": "Xong"
+    "skip": "Bỏ qua"
   },
   "plainFile": {
     "closePending": {
