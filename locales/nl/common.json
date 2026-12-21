@@ -5639,21 +5639,7 @@
     "title": "AI instellen",
     "intro": "Myne kan tags voorstellen en erover chatten. Niets daarvan is verplicht, en je kunt het later aanzetten bij Instellingen.",
     "enableLabel": "AI-functies aanzetten",
-    "tag": {
-      "title": "Automatisch taggen",
-      "body": "Download het tagmodel (ongeveer 337 MB) zodat Myne tags kan voorstellen terwijl je schrijft."
-    },
-    "chat": {
-      "title": "Chat",
-      "body": "Geen download. Chat draait op een model dat je al zelf draait of een provider die je aanwijst, met een goedkeuringsstap.",
-      "setup": "Een provider instellen"
-    },
-    "download": "Downloaden",
-    "downloading": "Downloaden…",
-    "complete": "Klaar",
-    "retry": "Opnieuw proberen",
-    "skip": "Overslaan",
-    "done": "Klaar"
+    "skip": "Overslaan"
   },
   "plainFile": {
     "closePending": {
