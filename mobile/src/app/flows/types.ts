@@ -113,6 +113,7 @@ export interface IdentityFlowProps {
    * its identity.
    */
   onCreateVault?: () => void;
+  allowForgetIdentity?: boolean;
   /**
    * Present when this mount IS the sync surface's repair door (myne-md/myne#1029).
    *

@@ -4756,9 +4756,6 @@
       "shareConfirmBody": "Mời ai đó sẽ biến kho này thành kho chia sẻ: nó nhận thêm một khóa nhóm, và những người bạn mời dùng khóa đó để mở nội dung của nó. Thay đổi này là vĩnh viễn và không có đường quay lại kho dùng riêng. Hãy tiếp tục để chọn người cần mời.",
       "shareConfirmCta": "Chia sẻ và mời",
       "shareFailed": "Không bắt đầu chia sẻ kho này được.",
-      "identityForgetCheckbox": "Tôi hiểu danh tính này sẽ bị gỡ khỏi thiết bị này.",
-      "identityForgetConfirm": "Quên danh tính",
-      "identityForgetError": "Không quên được danh tính. Hãy thử lại.",
       "invitationDeclined": "Đã từ chối"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "Cụm từ khôi phục danh tính",
     "recovered": "Đã khôi phục danh tính.",
     "errorAlreadyHeld": "Thiết bị này đã giữ một danh tính. Hãy khôi phục nó bằng cụm từ khôi phục, hoặc quên nó và tạo một danh tính mới.",
-    "forgetConfirm": "Quên và tạo mới",
-    "forgetCta": "Quên danh tính này và tạo một danh tính mới",
-    "forgetWarning": "Thao tác này xóa vĩnh viễn danh tính đang được giữ trên thiết bị này. Nếu bạn chưa ghi lại cụm từ khôi phục 24 từ của nó, nó sẽ mất: thiết bị này sẽ mất quyền truy cập vào mọi kho mà nó sở hữu hoặc đã tham gia cho tới khi bạn khôi phục nó bằng cụm từ đó. Chỉ tiếp tục nếu bạn chắc chắn.",
     "heldIntro": "Thiết bị này đã giữ một danh tính. Hãy khôi phục nó bằng cụm từ 24 từ của nó ở dưới.",
     "typeBackLead": "Nhập bốn từ này từ cụm từ danh tính bạn vừa lưu.",
     "typeBackMismatch": "Từ đó không khớp với từ thứ {{pos}}.",
@@ -6007,7 +6001,6 @@
   },
   "identityForget": {
     "body": "Việc này chỉ gỡ danh tính khỏi thiết bị này. Tài khoản trên máy chủ và mọi kho mà nó sở hữu hoặc đã tham gia đều không bị động tới, và bạn có thể khôi phục danh tính bằng cụm từ 24 từ của nó trên một thiết bị khác.",
-    "savedPhraseTail": "Nếu bạn chưa lưu cụm từ đó, thiết bị này sẽ không khôi phục được nó.",
-    "rosterTail": "Lời mời và các thao tác danh sách thành viên trên thiết bị này sẽ cần mở khóa lại."
+    "savedPhraseTail": "Nếu bạn chưa lưu cụm từ đó, thiết bị này sẽ không khôi phục được nó."
   }
 }

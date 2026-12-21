@@ -300,10 +300,10 @@ describe("IdentityFlow: the sync surface's identity repair door", () => {
     expect(personStatus.mock.calls.length).toBe(calls);
   });
 
-  it("offers no destructive forget from a repair-door mount", async () => {
+  it("offers no destructive forget on a default mount and offers it when allowed", async () => {
     // `forget` deletes the sealed frame and every vault-bound carrier in one tap.
-    // That belongs on the first-run door; a Settings row about sync must not be a
-    // route to it (myne-md/myne#1029 review).
+    // That belongs on the zero-vault welcome door; a Settings row about sync must
+    // not be a route to it (myne-md/myne#1029 review).
     const sealed = {
       enrolled: false,
       identity_unlocked: false,
@@ -320,10 +320,15 @@ describe("IdentityFlow: the sync surface's identity repair door", () => {
     expect(screen.queryByTestId("identity-flow.held-forget")).toBeNull();
     door.unmount();
 
-    // The first-run door still offers it, so the guard on the door mount cannot
-    // have removed the action from the client.
+    // The zero-vault welcome mount passes allowForgetIdentity and still offers it.
     personStatus.mockResolvedValue(sealed);
-    render(<IdentityFlow onCancel={() => {}} onAccepted={() => {}} />);
+    render(
+      <IdentityFlow
+        allowForgetIdentity
+        onCancel={() => {}}
+        onAccepted={() => {}}
+      />,
+    );
     await screen.findByTestId("identity-flow.held-cancel");
     expect(screen.getByTestId("identity-flow.held-forget")).toBeTruthy();
   });

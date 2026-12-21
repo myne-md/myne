@@ -4756,9 +4756,6 @@
       "shareConfirmBody": "Jemanden einzuladen verwandelt diesen Tresor in einen geteilten: Er erhält einen Gruppenschlüssel, und eingeladene Personen öffnen seinen Inhalt damit. Diese Änderung ist dauerhaft, und es gibt keinen Weg zurück zu einem Einzelbenutzer-Tresor. Fahren Sie fort, um auszuwählen, wen Sie einladen.",
       "shareConfirmCta": "Teilen und einladen",
       "shareFailed": "Das Teilen dieses Tresors konnte nicht gestartet werden.",
-      "identityForgetCheckbox": "Ich verstehe, dass diese Identität von diesem Gerät entfernt wird.",
-      "identityForgetConfirm": "Identität vergessen",
-      "identityForgetError": "Die Identität konnte nicht vergessen werden. Versuchen Sie es erneut.",
       "invitationDeclined": "Abgelehnt"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "Wiederherstellungsphrase für die Identität",
     "recovered": "Identität wiederhergestellt.",
     "errorAlreadyHeld": "Dieses Gerät hält bereits eine Identität. Stellen Sie sie mit ihrer Wiederherstellungsphrase wieder her, oder vergessen Sie sie und erstellen Sie eine neue.",
-    "forgetConfirm": "Vergessen und neu erstellen",
-    "forgetCta": "Diese Identität vergessen und eine neue erstellen",
-    "forgetWarning": "Dies löscht die auf diesem Gerät gehaltene Identität. Wenn Sie ihre 24-Wort-Wiederherstellungsphrase nicht aufgeschrieben haben, ist sie weg: Dieses Gerät verliert den Zugang zu jedem Tresor, den sie besitzt oder dem sie beigetreten ist, bis Sie sie mit dieser Phrase wiederherstellen. Fahren Sie nur fort, wenn Sie sicher sind.",
     "heldIntro": "Dieses Gerät hält bereits eine Identität. Stellen Sie sie mit ihrer 24-Wort-Phrase unten wieder her.",
     "typeBackLead": "Geben Sie diese vier Wörter aus der Identitätsphrase ein, die Sie gerade gespeichert haben.",
     "typeBackMismatch": "Das stimmt nicht mit Wort Nr. {{pos}} überein.",
@@ -6007,7 +6001,6 @@
   },
   "identityForget": {
     "body": "Dies entfernt die Identität nur von diesem Gerät. Das Serverkonto und jeder Tresor, den sie besitzt oder dem sie beigetreten ist, bleiben unberührt, und Sie können die Identität mit ihrer 24-Wort-Phrase auf einem anderen Gerät wiederherstellen.",
-    "savedPhraseTail": "Wenn Sie diese Phrase nicht gespeichert haben, wird dieses Gerät sie nicht wiederherstellen können.",
-    "rosterTail": "Einladungen und Aktionen in der Mitgliederliste auf diesem Gerät verlangen dann wieder, dass sie entsperrt ist."
+    "savedPhraseTail": "Wenn Sie diese Phrase nicht gespeichert haben, wird dieses Gerät sie nicht wiederherstellen können."
   }
 }

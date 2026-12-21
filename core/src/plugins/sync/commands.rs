@@ -767,6 +767,17 @@ async fn derive_person_profile_key(
     Some((profile_id, key))
 }
 
+async fn ensure_forget_identity_has_no_vaults(host: &dyn HostCtx) -> Result<(), SyncDeviceError> {
+    let base = host.app_data_dir().map_err(|_| SyncDeviceError::Internal)?;
+    let vaults =
+        crate::vault_registry::discover_vaults_via_io(&crate::vault_io::StdVaultIo, &base).await;
+    if vaults.is_empty() {
+        Ok(())
+    } else {
+        Err(SyncDeviceError::VaultsPresent)
+    }
+}
+
 /// **Drop the backend-held person identity** (lock-equivalent). The pair
 /// zeroizes as it drops.
 ///
@@ -785,9 +796,10 @@ pub async fn sync_person_lock<R: Runtime>(
     state: State<'_, VaultRuntimeState>,
     forget: Option<bool>,
 ) -> Result<(), SyncDeviceError> {
-    let _ = state.inner().clear_person_session().await;
     if forget.unwrap_or(false) {
         let host = crate::host::tauri_host::TauriHost::new(app.clone());
+        ensure_forget_identity_has_no_vaults(&host).await?;
+        let _ = state.inner().clear_person_session().await;
         // Erase every vault-bound carrier first: leaving one behind would
         // silently re-install the identity at the next owner-vault unlock. A
         // failed erase fails the forget rather than reporting success.
@@ -799,6 +811,7 @@ pub async fn sync_person_lock<R: Runtime>(
         .map_err(|_| SyncDeviceError::Internal)?;
         super::person_account::forget_person_from_host(&host, &crate::vault_io::StdVaultIo).await?;
     } else {
+        let _ = state.inner().clear_person_session().await;
         // An explicit lock must not be silently reversed by the next owner-vault
         // unlock (myne-md/myne#792 review): record it so the carrier install
         // stands down until a real (phrase) unlock.
@@ -3981,6 +3994,57 @@ mod tests {
                 .expect("already-migrated is a success");
             assert_eq!(again.group_key_epoch, 1);
             assert_eq!(again.singletons_migrated, 0);
+        });
+    }
+
+    #[test]
+    fn forget_identity_is_allowed_with_no_local_vaults() {
+        block_on(async {
+            let dir = ScopedTempDir::new("forget-no-vaults").expect("tempdir");
+            let host = crate::host::test_host::TestHost::new(dir.path());
+
+            assert_eq!(ensure_forget_identity_has_no_vaults(&host).await, Ok(()));
+        });
+    }
+
+    #[test]
+    fn forget_identity_is_refused_while_a_local_vault_directory_exists() {
+        use crate::host::HostCtx as _;
+        block_on(async {
+            let dir = ScopedTempDir::new("forget-local-vault").expect("tempdir");
+            let host = crate::host::test_host::TestHost::new(dir.path());
+            let root = host
+                .app_data_dir()
+                .expect("app data dir")
+                .join("vaults")
+                .join(crate::vault_id::VaultId::mint().to_string());
+            std::fs::create_dir_all(&root).expect("vault dir");
+
+            assert_eq!(
+                ensure_forget_identity_has_no_vaults(&host).await,
+                Err(SyncDeviceError::VaultsPresent)
+            );
+        });
+    }
+
+    #[test]
+    fn forget_identity_is_refused_for_a_corrupted_vault_directory_without_meta() {
+        use crate::host::HostCtx as _;
+        block_on(async {
+            let dir = ScopedTempDir::new("forget-corrupt-vault").expect("tempdir");
+            let host = crate::host::test_host::TestHost::new(dir.path());
+            let root = host
+                .app_data_dir()
+                .expect("app data dir")
+                .join("vaults")
+                .join(crate::vault_id::VaultId::mint().to_string());
+            std::fs::create_dir_all(&root).expect("vault dir");
+            assert!(!root.join("vault.meta").exists());
+
+            assert_eq!(
+                ensure_forget_identity_has_no_vaults(&host).await,
+                Err(SyncDeviceError::VaultsPresent)
+            );
         });
     }
 }

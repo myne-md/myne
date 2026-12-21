@@ -637,8 +637,8 @@ describe("IdentityFlow name step (myne-md/myne#851 task 15)", () => {
 //  1. "I already have an identity" was one level in, behind a button labelled
 //     "Create your identity and vault", so a returning user had to walk into a
 //     create action to find their own identity.
-//  2. The forget-identity acknowledgement rendered permanently on the home step,
-//     with the destructive button merely disabled until it was ticked.
+//  2. The forget-identity acknowledgement must stay behind its trigger and off
+//     mounts that do not allow forget.
 //  3. The account number rendered as its raw 20-character canonical body, with no
 //     `MY-` prefix and no dash groups.
 
@@ -678,10 +678,21 @@ describe("IdentityFlow first-run fork (myne-md/myne#932)", () => {
 });
 
 describe("IdentityFlow identity home (myne-md/myne#932)", () => {
-  it("puts the forget acknowledgement behind its trigger", async () => {
+  it("hides forget on a default mount and puts its acknowledgement behind its trigger when allowed", async () => {
     render(<IdentityFlow onCancel={() => {}} onAccepted={() => {}} />);
     try {
       // The home step is what an enrolled device lands on.
+      await screen.findByTestId("identity-flow.home-code");
+      expect(screen.queryByTestId("identity-flow.home-forget-open")).toBeNull();
+      expect(screen.queryByTestId("identity-flow.home-forget-confirm")).toBeNull();
+    } finally {
+      cleanup();
+    }
+
+    render(
+      <IdentityFlow allowForgetIdentity onCancel={() => {}} onAccepted={() => {}} />,
+    );
+    try {
       const open = await screen.findByTestId("identity-flow.home-forget-open");
       expect(screen.queryByTestId("identity-flow.home-forget-ack")).toBeNull();
       expect(screen.queryByTestId("identity-flow.home-forget")).toBeNull();

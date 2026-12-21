@@ -5060,9 +5060,6 @@
       "shareConfirmBody": "Pozváním někoho se tento trezor změní na sdílený: získá klíč skupiny a lidé, které pozvete, s ním otevřou jeho obsah. Tato změna je trvalá a neexistuje cesta zpět k trezoru pro jednoho uživatele. Pokračujte a vyberte, koho pozvat.",
       "shareConfirmCta": "Sdílet a pozvat",
       "shareFailed": "Sdílení tohoto trezoru se nepodařilo zahájit.",
-      "identityForgetCheckbox": "Rozumím, že tato identita bude z tohoto zařízení odebrána.",
-      "identityForgetConfirm": "Zapomenout identitu",
-      "identityForgetError": "Identitu se nepodařilo zapomenout. Zkuste to znovu.",
       "invitationDeclined": "Odmítnuto"
     },
     "deviceBindings": {
@@ -5895,9 +5892,6 @@
     "recoverIntro": "Fráze pro obnovení identity",
     "recovered": "Identita obnovena.",
     "errorAlreadyHeld": "Toto zařízení už má identitu. Obnovte ji pomocí její fráze pro obnovení, nebo ji zapomeňte a vytvořte novou.",
-    "forgetConfirm": "Zapomenout a vytvořit novou",
-    "forgetCta": "Zapomenout tuto identitu a vytvořit novou",
-    "forgetWarning": "Tím se vymaže identita uložená na tomto zařízení. Pokud jste si nezapsali její 24slovnou frázi pro obnovení, je pryč: toto zařízení ztratí přístup ke všem trezorům, které vlastní nebo do kterých se připojilo, dokud ji touto frází neobnovíte. Pokračujte jen tehdy, jste-li si jistí.",
     "heldIntro": "Toto zařízení už má identitu. Obnovte ji níže pomocí její 24slovné fráze.",
     "typeBackLead": "Napište tato čtyři slova z fráze identity, kterou jste právě uložili.",
     "typeBackMismatch": "To neodpovídá slovu č. {{pos}}.",
@@ -6349,7 +6343,6 @@
   },
   "identityForget": {
     "body": "Tím se identita odebere jen z tohoto zařízení. Účet na serveru ani žádný trezor, který vlastní nebo do kterého se připojila, se nemění a identitu můžete obnovit její 24slovnou frází na jiném zařízení.",
-    "savedPhraseTail": "Pokud jste si tu frázi neuložili, toto zařízení ji nedokáže obnovit.",
-    "rosterTail": "Pozvánky a akce se seznamem členů na tomto zařízení budou vyžadovat její nové odemčení."
+    "savedPhraseTail": "Pokud jste si tu frázi neuložili, toto zařízení ji nedokáže obnovit."
   }
 }
