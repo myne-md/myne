@@ -283,6 +283,53 @@ describe("MemberRosterPanel key-generation state", () => {
   });
 });
 
+// The lock-identity control moved to a compact icon button at the far right of
+// the unlocked status line (myne-md/myne#37), in both the owner and member arms.
+describe("MemberRosterPanel identity lock control", () => {
+  it("puts the lock icon button on the owner status line, outside the owner code row", () => {
+    mockAuthority = "owner";
+    setPersonIdentityState({ ready: true, ownerCode: "MYNE-PERSON-1:owner" });
+    render(<MemberRosterPanel />);
+    try {
+      const ready = screen.getByTestId("member-roster.person-ready");
+      expect(within(ready).getByText("sync.memberRoster.personReady")).toBeDefined();
+      const lock = screen.getByTestId("member-roster.person-lock-button");
+      expect(ready.contains(lock)).toBe(true);
+      expect(lock.getAttribute("aria-label")).toBe("sync.memberRoster.personLock");
+      // The owner code row keeps only the code input and the copy icon.
+      const code = screen.getByTestId("member-roster.owner-code");
+      const codeRow = code.parentElement!;
+      expect(within(codeRow).getByTestId("member-roster.owner-code")).toBe(code);
+      expect(within(codeRow).getByTestId("member-roster.copy-owner-code")).toBeDefined();
+      expect(within(codeRow).queryByTestId("member-roster.person-lock-button")).toBeNull();
+    } finally {
+      cleanup();
+      resetPersonIdentityState();
+    }
+  });
+
+  it("puts the lock icon button on the member status line and locks on click", async () => {
+    mockAuthority = "member";
+    setPersonIdentityState({ ready: true, ownerCode: "MYNE-PERSON-1:owner" });
+    render(<MemberRosterPanel />);
+    try {
+      const ready = screen.getByTestId("member-roster.person-ready");
+      expect(within(ready).getByText("sync.memberRoster.personReady")).toBeDefined();
+      const lock = within(ready).getByTestId("member-roster.person-lock-button");
+      expect(lock.getAttribute("aria-label")).toBe("sync.memberRoster.personLock");
+      fireEvent.click(lock);
+      await waitFor(() =>
+        expect(screen.queryByTestId("member-roster.person-ready")).toBeNull(),
+      );
+      expect(screen.getByTestId("member-roster.identity-locked")).toBeDefined();
+    } finally {
+      cleanup();
+      resetPersonIdentityState();
+      mockAuthority = "owner";
+    }
+  });
+});
+
 describe("MemberRosterPanel roles", () => {
   it("renders a role badge on each row", () => {
     render(<MemberRosterPanel />);

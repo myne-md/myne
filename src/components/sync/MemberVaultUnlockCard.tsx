@@ -205,7 +205,9 @@ export function MemberVaultUnlockCard({
 
   const errorBanner = error ? (
     <DestructiveBanner testId="unlock.member-error">
-      {t("unlock.memberPasswordError")}
+      {surface === "password"
+        ? t("unlock.memberPasswordError")
+        : t("unlock.unlockFailedGeneric")}
     </DestructiveBanner>
   ) : undefined;
 
@@ -288,6 +290,7 @@ export function MemberVaultUnlockCard({
       <form onSubmit={submit} data-testid="unlock.member-form" style={MEMBER_FORM}>
         {surface === "password" ? (
           <CredentialField
+            key="password"
             value={password}
             onChange={(next) => {
               setError(false);
@@ -312,6 +315,7 @@ export function MemberVaultUnlockCard({
           />
         ) : (
           <CredentialField
+            key="pin"
             value={pin}
             onChange={(next) => {
               setError(false);
@@ -322,6 +326,7 @@ export function MemberVaultUnlockCard({
             ariaLabel={t("unlock.quickUnlock.pinAriaLabel")}
             placeholder={t("unlock.quickUnlock.pinPlaceholder")}
             submitLabel={t("unlock.quickUnlock.unlockWithPin")}
+            submitDisabled={pin.length < MIN_PIN_LEN}
             busyLabel={t("unlock.decrypting")}
             testId="unlock.member-pin"
             submitTestId="unlock.member-submit"

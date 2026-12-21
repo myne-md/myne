@@ -229,4 +229,56 @@ describe("MemberVaultUnlockCard", () => {
     await screen.findByTestId("unlock.member-use-password");
     expect(screen.queryByTestId("unlock.member-use-fast")).toBeNull();
   });
+
+  it("keeps the PIN submit disabled until six digits are typed", async () => {
+    mocks.unlockStatus.mockResolvedValue({ password: false, fast: "pin" });
+    mocks.unlockWithPin.mockResolvedValue(undefined);
+    mocks.status.mockResolvedValue({ enrolled: true, identity_unlocked: true, identity_code: null });
+    const onUnlocked = vi.fn();
+    render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={onUnlocked} />);
+
+    const input = await screen.findByTestId("unlock.member-pin");
+    const submit = screen.getByTestId("unlock.member-submit") as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "12345" } });
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(submit);
+    expect(mocks.unlockWithPin).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "123456" } });
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(onUnlocked).toHaveBeenCalledOnce());
+    expect(mocks.unlockWithPin).toHaveBeenCalledWith("vault-1", "123456");
+  });
+
+  it("resets the reveal state when switching from password to PIN", async () => {
+    mocks.unlockStatus.mockResolvedValue({ password: true, fast: "pin" });
+    render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={vi.fn()} />);
+
+    await screen.findByTestId("unlock.member-pin");
+    fireEvent.click(screen.getByTestId("unlock.member-use-password"));
+    const password = await screen.findByTestId("unlock.member-password");
+    fireEvent.click(screen.getByTestId("unlock.member-password-reveal"));
+    expect(password.getAttribute("type")).toBe("text");
+    fireEvent.click(screen.getByTestId("unlock.member-use-fast"));
+    const pin = await screen.findByTestId("unlock.member-pin");
+    expect(pin.getAttribute("type")).toBe("password");
+    expect(screen.getByTestId("unlock.member-pin-reveal").getAttribute("aria-label")).toBe(
+      "unlock.quickUnlock.showPin",
+    );
+  });
+
+  it("uses the generic error copy for a PIN failure", async () => {
+    mocks.unlockStatus.mockResolvedValue({ password: false, fast: "pin" });
+    mocks.unlockWithPin.mockRejectedValue(new Error("bad pin"));
+    render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={vi.fn()} />);
+
+    const input = await screen.findByTestId("unlock.member-pin");
+    fireEvent.change(input, { target: { value: "123456" } });
+    fireEvent.click(screen.getByTestId("unlock.member-submit"));
+
+    const error = await screen.findByTestId("unlock.member-error");
+    expect(error.textContent).toBe("unlock.unlockFailedGeneric");
+  });
 });
