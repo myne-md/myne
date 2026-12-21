@@ -47,6 +47,7 @@ interface CredentialFieldProps {
   busyLabel: string;
   /** What the button says at rest, and its accessible name. */
   submitLabel: string;
+  submitDisabled?: boolean;
   /** Set when the last attempt failed, so the field can say so. */
   invalid?: boolean;
   /** Rendered between the field and the button — an error banner, a hint.
@@ -99,6 +100,7 @@ export function CredentialField({
   busy = false,
   busyLabel,
   submitLabel,
+  submitDisabled = false,
   invalid = false,
   footer,
   inputProps,
@@ -151,7 +153,7 @@ export function CredentialField({
         <Button
           type="submit"
           variant="primary"
-          disabled={busy || value.length === 0}
+          disabled={busy || value.length === 0 || submitDisabled}
           aria-label={busy ? busyLabel : submitLabel}
           title={submitLabel}
           style={SUBMIT_STYLE}

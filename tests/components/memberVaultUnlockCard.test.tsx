@@ -51,10 +51,20 @@ describe("MemberVaultUnlockCard", () => {
     mocks.unlockStatus.mockResolvedValue({ password: true, fast: null });
     render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={vi.fn()} />);
 
-    await screen.findByTestId("unlock.member-password");
+    const input = await screen.findByTestId("unlock.member-password");
+    expect(input.getAttribute("placeholder")).toBe("unlock.passwordPlaceholder");
+    expect(input.getAttribute("aria-label")).toBe("unlock.passwordLabel");
+    expect(screen.getByTestId("unlock.member-submit").getAttribute("aria-label")).toBe(
+      "unlock.submit",
+    );
+    expect(screen.getByTestId("unlock.member-password-reveal").getAttribute("aria-label")).toBe(
+      "password.input.show",
+    );
     expect(screen.queryByTestId("unlock.member-phrase-grid")).toBeNull();
     expect(screen.queryByTestId("unlock.member-toggle-credential")).toBeNull();
     expect(screen.queryByTestId("unlock.member-use-password")).toBeNull();
+    expect(screen.queryByTestId("unlock.recovery-link")).toBeNull();
+    expect(screen.queryByTestId("unlock.password-only-note")).toBeNull();
   });
 
   it("says a fresh invite is needed when this device holds no credential", async () => {
@@ -138,6 +148,14 @@ describe("MemberVaultUnlockCard", () => {
     render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={onUnlocked} />);
 
     const input = await screen.findByTestId("unlock.member-pin");
+    expect(input.getAttribute("placeholder")).toBe("unlock.quickUnlock.pinPlaceholder");
+    expect(input.getAttribute("aria-label")).toBe("unlock.quickUnlock.pinAriaLabel");
+    expect(screen.getByTestId("unlock.member-pin-reveal").getAttribute("aria-label")).toBe(
+      "unlock.quickUnlock.showPin",
+    );
+    expect(screen.getByTestId("unlock.member-submit").getAttribute("aria-label")).toBe(
+      "unlock.quickUnlock.unlockWithPin",
+    );
     fireEvent.change(input, { target: { value: "123456" } });
     fireEvent.click(screen.getByTestId("unlock.member-submit"));
 
@@ -157,6 +175,16 @@ describe("MemberVaultUnlockCard", () => {
 
     await screen.findByTestId("unlock.member-pin");
     fireEvent.click(screen.getByTestId("unlock.member-use-password"));
+    expect(await screen.findByTestId("unlock.member-password")).toBeTruthy();
+    expect(screen.queryByTestId("unlock.member-use-password")).toBeNull();
+    const fast = screen.getByTestId("unlock.member-use-fast");
+    expect(fast.textContent).toBe("unlock.unlockWithPinInstead");
+    fireEvent.click(fast);
+    await screen.findByTestId("unlock.member-pin");
+    expect(screen.getByTestId("unlock.member-use-password")).toBeTruthy();
+    expect(screen.queryByTestId("unlock.member-use-fast")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("unlock.member-use-password"));
     const input = await screen.findByTestId("unlock.member-password");
     fireEvent.change(input, { target: { value: "correct horse battery" } });
     fireEvent.click(screen.getByTestId("unlock.member-submit"));
@@ -164,5 +192,93 @@ describe("MemberVaultUnlockCard", () => {
     await waitFor(() => expect(onUnlocked).toHaveBeenCalledOnce());
     expect(mocks.unlockWithPassword).toHaveBeenCalledWith("vault-1", "correct horse battery");
     expect(mocks.unlockWithPin).not.toHaveBeenCalled();
+  });
+
+  it("uses the Touch ID CTA shape for a biometric fast slot", async () => {
+    mocks.unlockStatus.mockResolvedValue({ password: true, fast: "biometric" });
+    mocks.unlockWithBiometric.mockResolvedValue(undefined);
+    mocks.status.mockResolvedValue({ enrolled: true, identity_unlocked: true, identity_code: null });
+    const onUnlocked = vi.fn();
+    render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={onUnlocked} />);
+
+    const submit = await screen.findByTestId("unlock.member-submit");
+    expect(submit.textContent).toBe("unlock.quickUnlock.unlockWithTouchId");
+    expect(screen.getByTestId("unlock.member-hint").textContent).toBe(
+      "unlock.memberBiometricHint",
+    );
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(onUnlocked).toHaveBeenCalledOnce());
+    expect(mocks.unlockWithBiometric).toHaveBeenCalledWith("vault-1");
+  });
+
+  it("offers the password link as the owner alt-row text link", async () => {
+    mocks.unlockStatus.mockResolvedValue({ password: true, fast: "biometric" });
+    render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={vi.fn()} />);
+
+    const link = await screen.findByTestId("unlock.member-use-password");
+    expect(link.tagName).toBe("BUTTON");
+    expect(link.className).toBe("myne-text-link");
+    expect(link.textContent).toBe("unlock.usePasswordInstead");
+    fireEvent.click(link);
+    expect(await screen.findByTestId("unlock.member-password")).toBeTruthy();
+    expect(screen.queryByTestId("unlock.member-use-password")).toBeNull();
+    const fast = screen.getByTestId("unlock.member-use-fast");
+    expect(fast.textContent).toBe("unlock.useBiometricInstead");
+    fireEvent.click(fast);
+    await screen.findByTestId("unlock.member-use-password");
+    expect(screen.queryByTestId("unlock.member-use-fast")).toBeNull();
+  });
+
+  it("keeps the PIN submit disabled until six digits are typed", async () => {
+    mocks.unlockStatus.mockResolvedValue({ password: false, fast: "pin" });
+    mocks.unlockWithPin.mockResolvedValue(undefined);
+    mocks.status.mockResolvedValue({ enrolled: true, identity_unlocked: true, identity_code: null });
+    const onUnlocked = vi.fn();
+    render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={onUnlocked} />);
+
+    const input = await screen.findByTestId("unlock.member-pin");
+    const submit = screen.getByTestId("unlock.member-submit") as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "12345" } });
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(submit);
+    expect(mocks.unlockWithPin).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "123456" } });
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(onUnlocked).toHaveBeenCalledOnce());
+    expect(mocks.unlockWithPin).toHaveBeenCalledWith("vault-1", "123456");
+  });
+
+  it("resets the reveal state when switching from password to PIN", async () => {
+    mocks.unlockStatus.mockResolvedValue({ password: true, fast: "pin" });
+    render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={vi.fn()} />);
+
+    await screen.findByTestId("unlock.member-pin");
+    fireEvent.click(screen.getByTestId("unlock.member-use-password"));
+    const password = await screen.findByTestId("unlock.member-password");
+    fireEvent.click(screen.getByTestId("unlock.member-password-reveal"));
+    expect(password.getAttribute("type")).toBe("text");
+    fireEvent.click(screen.getByTestId("unlock.member-use-fast"));
+    const pin = await screen.findByTestId("unlock.member-pin");
+    expect(pin.getAttribute("type")).toBe("password");
+    expect(screen.getByTestId("unlock.member-pin-reveal").getAttribute("aria-label")).toBe(
+      "unlock.quickUnlock.showPin",
+    );
+  });
+
+  it("uses the generic error copy for a PIN failure", async () => {
+    mocks.unlockStatus.mockResolvedValue({ password: false, fast: "pin" });
+    mocks.unlockWithPin.mockRejectedValue(new Error("bad pin"));
+    render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={vi.fn()} />);
+
+    const input = await screen.findByTestId("unlock.member-pin");
+    fireEvent.change(input, { target: { value: "123456" } });
+    fireEvent.click(screen.getByTestId("unlock.member-submit"));
+
+    const error = await screen.findByTestId("unlock.member-error");
+    expect(error.textContent).toBe("unlock.unlockFailedGeneric");
   });
 });

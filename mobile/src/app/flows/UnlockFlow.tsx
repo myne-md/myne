@@ -88,6 +88,13 @@ const CONFIRM_NOTE_ROW_STYLE: CSSProperties = {
   margin: "var(--space-1) 0 0",
 };
 
+const MEMBER_NOTE_STYLE: CSSProperties = {
+  marginTop: "var(--space-2)",
+  fontSize: "var(--text-sm)",
+  lineHeight: 1.5,
+  color: "var(--fg-3)",
+};
+
 // ── On-design helpers (local, mirroring src/screens/unlock/index.tsx) ─────────
 
 /** Wordmark: mark + "myne" (unlock screens use the 24/18 size). */
@@ -323,6 +330,74 @@ function PasswordInput({
         <Icon name={revealed ? "eye-off" : "eye"} size={20} color="var(--fg-3)" strokeWidth={1.6} />
       </button>
     </div>
+  );
+}
+
+function BiometricUnlockSurface({
+  failed,
+  submitting,
+  biometric,
+  isAndroid,
+  marginTop,
+  onAttempt,
+  onRetry,
+}: {
+  failed: boolean;
+  submitting: boolean;
+  biometric: string;
+  isAndroid: boolean;
+  marginTop: number;
+  onAttempt: () => void;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <div
+        style={{
+          marginTop,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+        }}
+        data-testid="unlock-biometric"
+        data-state={failed ? "failed" : "ready"}
+      >
+        <button
+          onClick={onAttempt}
+          disabled={submitting}
+          aria-label={t("unlock.unlockWithBiometric", { biometric })}
+          data-testid="unlock-biometric-prompt"
+          style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer" }}
+        >
+          <BiometricGlyph
+            mode={isAndroid ? "fingerprint" : "face"}
+            color={failed ? "var(--line-3)" : "var(--accent)"}
+            expression={failed ? "sad" : "neutral"}
+          />
+        </button>
+        <div style={{ marginTop: 22, fontSize: 17, fontWeight: 500, color: "var(--fg-1)", textAlign: "center" }}>
+          {failed
+            ? t("unlock.biometricFailed", { biometric })
+            : isAndroid
+              ? t("unlock.touchToUnlock")
+              : t("unlock.lookToUnlock")}
+        </div>
+        <div style={{ marginTop: 4, fontSize: 13, color: "var(--fg-3)", textAlign: "center", maxWidth: 260 }}>
+          {failed ? t("unlock.biometricRetryHint") : biometric}
+        </div>
+      </div>
+      {failed && (
+        <Button
+          style={{ marginTop: 24 }}
+          disabled={submitting}
+          onClick={onRetry}
+          data-testid="unlock-biometric-retry"
+        >
+          {t("unlock.tryBiometricAgain", { biometric })}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -803,30 +878,59 @@ export function UnlockFlow(props: UnlockFlowProps) {
       )}
 
       {member ? (
-        <>
-          <div style={{ marginTop: showSuspicion && suspicion ? 18 : 30, width: "100%" }}>
-            {memberMode === null || memberMode === "none" ? null : (
+        memberMode === null ? null : memberMode === "none" ? (
+          <div
+            data-testid="unlock-member-no-credential"
+            style={{
+              marginTop: showSuspicion && suspicion ? 18 : 30,
+              fontSize: "var(--text-base)",
+              color: "var(--fg-2)",
+            }}
+          >
+            {t("unlock.memberNoCredential")}
+          </div>
+        ) : memberMode === "biometric" ? (
+          <>
+            <BiometricUnlockSurface
+              failed={memberError}
+              submitting={memberBusy}
+              biometric={biometric}
+              isAndroid={isAndroid}
+              marginTop={showSuspicion && suspicion ? 24 : 44}
+              onAttempt={() => void handleMemberUnlock()}
+              onRetry={() => void handleMemberUnlock()}
+            />
+            <p
+              data-testid="unlock-member-hint"
+              style={{ ...MEMBER_NOTE_STYLE, textAlign: "center" }}
+            >
+              {t("unlock.memberBiometricHint")}
+            </p>
+            {memberStatus !== null &&
+              memberStatus.password &&
+              memberStatus.fast !== null && (
+                <TextButton
+                  height={40}
+                  style={{ marginTop: memberError ? 4 : 24 }}
+                  onClick={() => {
+                    setMemberUsePassword(true);
+                    setMemberError(false);
+                    setMemberPinInput("");
+                  }}
+                  testId="unlock-member-use-password"
+                >
+                  {t("unlock.usePasswordInstead")}
+                </TextButton>
+              )}
+          </>
+        ) : (
+          <>
+            <div style={{ marginTop: showSuspicion && suspicion ? 18 : 30, width: "100%" }}>
               <FieldLabel id="unlock-member-label" htmlFor="unlock-member-field">
                 {memberMode === "pin"
-                  ? t("unlock.memberPinLabel")
-                  : t("unlock.memberPasswordLabel")}
+                  ? t("unlock.quickUnlock.pinPlaceholder")
+                  : t("unlock.passwordLabel")}
               </FieldLabel>
-            )}
-            {memberMode === null ? null : memberMode === "none" ? (
-              // No credential on this device. The phrase does not open a shared
-              // vault any more, so a form here would be a dead end and the copy
-              // names the only remedy: a fresh invite from the owner.
-              <div
-                data-testid="unlock-member-no-credential"
-                style={{ marginTop: "var(--space-2)", fontSize: "var(--text-base)", color: "var(--fg-2)" }}
-              >
-                {t("unlock.memberNoCredential")}
-              </div>
-            ) : memberMode === "biometric" ? (
-              <div style={{ marginTop: "var(--space-2)", fontSize: "var(--text-base)", color: "var(--fg-2)" }}>
-                {t("unlock.memberBiometricHint")}
-              </div>
-            ) : (
               <PasswordInput
                 value={memberMode === "pin" ? memberPin : memberPassword}
                 onChange={memberMode === "pin" ? setMemberPinInput : setMemberPasswordInput}
@@ -836,98 +940,87 @@ export function UnlockFlow(props: UnlockFlowProps) {
                 id="unlock-member-field"
                 describedBy={memberError ? "unlock-member-error" : undefined}
                 ariaLabel={
-                  memberMode === "pin" ? t("unlock.memberPinLabel") : t("unlock.memberPasswordLabel")
+                  memberMode === "pin"
+                    ? t("unlock.quickUnlock.pinPlaceholder")
+                    : t("unlock.passwordLabel")
                 }
                 testId="unlock-member-input"
               />
-            )}
-            {memberError && (
-              <div
-                id="unlock-member-error"
-                data-testid="unlock-member-error"
-                style={{ marginTop: "var(--space-2)" }}
-              >
-                <Banner kind="danger">{t("unlock.memberPasswordError")}</Banner>
-              </div>
-            )}
-          </div>
-          {memberMode === null || memberMode === "none" ? null : (
+              {memberError && (
+                <div
+                  id="unlock-member-error"
+                  data-testid="unlock-member-error"
+                  style={{ marginTop: "var(--space-2)" }}
+                >
+                  <Banner kind="danger">
+                    {memberMode === "password"
+                      ? t("unlock.memberPasswordError")
+                      : t("unlock.unlockFailedGeneric")}
+                  </Banner>
+                </div>
+              )}
+              <p data-testid="unlock-member-hint" style={MEMBER_NOTE_STYLE}>
+                {memberMode === "pin"
+                  ? t("unlock.memberPinHint")
+                  : t("unlock.memberPasswordHint")}
+              </p>
+            </div>
             <Button
               style={{ marginTop: "var(--space-4)" }}
               disabled={memberBusy || !canMemberSubmit}
               onClick={() => void handleMemberUnlock()}
               data-testid="unlock-member-submit"
             >
-              {memberMode === "biometric"
-                ? t("unlock.memberBiometricSubmit")
-                : t("unlock.memberSubmit")}
+              {memberMode === "pin"
+                ? t("unlock.quickUnlock.unlockWithPin")
+                : t("unlock.submit")}
             </Button>
-          )}
-          {memberStatus !== null &&
-            memberStatus.password &&
-            memberStatus.fast !== null &&
-            memberMode !== "password" &&
-            memberMode !== "none" && (
+            {memberMode !== "password" &&
+              memberStatus !== null &&
+              memberStatus.password &&
+              memberStatus.fast !== null && (
+                <TextButton
+                  height={40}
+                  style={{ marginTop: "var(--space-1)" }}
+                  onClick={() => {
+                    setMemberUsePassword(true);
+                    setMemberError(false);
+                    setMemberPinInput("");
+                  }}
+                  testId="unlock-member-use-password"
+                >
+                  {t("unlock.usePasswordInstead")}
+                </TextButton>
+              )}
+            {memberMode === "password" && memberStatus?.fast != null && (
               <TextButton
                 height={40}
                 style={{ marginTop: "var(--space-1)" }}
                 onClick={() => {
-                  setMemberUsePassword(true);
+                  setMemberUsePassword(false);
                   setMemberError(false);
-                  setMemberPinInput("");
+                  setMemberPasswordInput("");
                 }}
-                testId="unlock-member-use-password"
+                testId="unlock-member-use-fast"
               >
-                {t("unlock.usePasswordInstead")}
+                {memberStatus.fast === "biometric"
+                  ? t("unlock.useBiometricInstead", { biometric })
+                  : t("unlock.unlockWithPinInstead")}
               </TextButton>
             )}
-        </>
+          </>
+        )
       ) : bioMode && qu?.available ? (
         <>
-          <div
-            style={{
-              marginTop: showSuspicion && suspicion ? 24 : 44,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-            }}
-            data-testid="unlock-biometric"
-            data-state={bioFailed ? "failed" : "ready"}
-          >
-            <button
-              onClick={() => void handleBioUnlock()}
-              disabled={bioSubmitting}
-              aria-label={t("unlock.unlockWithBiometric", { biometric })}
-              data-testid="unlock-biometric-prompt"
-              style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer" }}
-            >
-              <BiometricGlyph
-                mode={isAndroid ? "fingerprint" : "face"}
-                color={bioFailed ? "var(--line-3)" : "var(--accent)"}
-                expression={bioFailed ? "sad" : "neutral"}
-              />
-            </button>
-            <div style={{ marginTop: 22, fontSize: 17, fontWeight: 500, color: "var(--fg-1)", textAlign: "center" }}>
-              {bioFailed
-                ? t("unlock.biometricFailed", { biometric })
-                : isAndroid
-                  ? t("unlock.touchToUnlock")
-                  : t("unlock.lookToUnlock")}
-            </div>
-            <div style={{ marginTop: 4, fontSize: 13, color: "var(--fg-3)", textAlign: "center", maxWidth: 260 }}>
-              {bioFailed ? t("unlock.biometricRetryHint") : biometric}
-            </div>
-          </div>
-          {bioFailed && (
-            <Button
-              style={{ marginTop: 24 }}
-              disabled={bioSubmitting}
-              onClick={() => void handleBioUnlock()}
-              data-testid="unlock-biometric-retry"
-            >
-              {t("unlock.tryBiometricAgain", { biometric })}
-            </Button>
-          )}
+          <BiometricUnlockSurface
+            failed={bioFailed}
+            submitting={bioSubmitting}
+            biometric={biometric}
+            isAndroid={isAndroid}
+            marginTop={showSuspicion && suspicion ? 24 : 44}
+            onAttempt={() => void handleBioUnlock()}
+            onRetry={() => void handleBioUnlock()}
+          />
           <TextButton
             height={40}
             style={{ marginTop: bioFailed ? 4 : 24 }}
@@ -1040,9 +1133,11 @@ export function UnlockFlow(props: UnlockFlowProps) {
           gap: 12,
         }}
       >
-        <TextButton height={40} onClick={handleStartRecovery} testId="unlock-recovery-link">
-          {t("unlock.useRecoveryPhrase")}
-        </TextButton>
+        {!member && (
+          <TextButton height={40} onClick={handleStartRecovery} testId="unlock-recovery-link">
+            {t("unlock.useRecoveryPhrase")}
+          </TextButton>
+        )}
         <TextButton
           height={40}
           fontSize={14}

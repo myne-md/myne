@@ -44,7 +44,7 @@ const CREDENTIAL_SURFACES: ReadonlyArray<[path: string, what: string]> = [
   ["src/components/PhraseTypeBack.tsx", "four words of the phrase, re-entered (identity)"],
   ["src/screens/vault-recover/PhraseEntryStep.tsx", "the 24-word recovery grid"],
   ["src/components/PhraseEntryGrid.tsx", "a phrase grid, device enrolment"],
-  ["src/components/sync/MemberVaultUnlockCard.tsx", "a shared vault's password, PIN or phrase"],
+  ["src/components/sync/MemberVaultUnlockCard.tsx", "a shared vault's password or PIN"],
   ["src/notes/import/MyneVaultSetup.tsx", "a phrase grid, vault import"],
 ];
 
