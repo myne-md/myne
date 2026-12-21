@@ -4756,9 +4756,6 @@
       "shareConfirmBody": "Iemand uitnodigen maakt van deze kluis een gedeelde kluis: hij krijgt een groupsleutel, en mensen die je uitnodigt openen de inhoud ermee. Deze wijziging is permanent en er is geen weg terug naar een kluis voor één gebruiker. Ga verder om te kiezen wie je uitnodigt.",
       "shareConfirmCta": "Delen en uitnodigen",
       "shareFailed": "Kon het delen van deze kluis niet starten.",
-      "identityForgetCheckbox": "Ik begrijp dat deze identiteit van dit apparaat wordt verwijderd.",
-      "identityForgetConfirm": "Identiteit vergeten",
-      "identityForgetError": "Kon de identiteit niet vergeten. Probeer het opnieuw.",
       "invitationDeclined": "Afgewezen"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "Herstelzin van de identiteit",
     "recovered": "Identiteit hersteld.",
     "errorAlreadyHeld": "Dit apparaat bevat al een identiteit. Herstel hem met zijn herstelzin, of vergeet hem en maak een nieuwe aan.",
-    "forgetConfirm": "Vergeten en nieuwe aanmaken",
-    "forgetCta": "Deze identiteit vergeten en een nieuwe aanmaken",
-    "forgetWarning": "Dit wist de identiteit die op dit apparaat staat. Als je de herstelzin van 24 woorden niet hebt opgeschreven, is hij weg: dit apparaat verliest de toegang tot elke kluis die hij bezit of waaraan hij is toegetreden, totdat je hem met die zin herstelt. Ga alleen verder als je het zeker weet.",
     "heldIntro": "Dit apparaat bevat al een identiteit. Herstel hem hieronder met zijn 24-woordzin.",
     "typeBackLead": "Voer deze vier woorden uit de identiteitszin in die je zojuist hebt opgeslagen.",
     "typeBackMismatch": "Dat komt niet overeen met woord #{{pos}}.",
@@ -6007,7 +6001,6 @@
   },
   "identityForget": {
     "body": "Dit verwijdert de identiteit alleen van dit apparaat. Het serveraccount en elke kluis die hij bezit of waaraan hij is toegetreden blijven ongemoeid, en je kunt de identiteit met zijn herstelzin van 24 woorden op een ander apparaat herstellen.",
-    "savedPhraseTail": "Als je die zin niet hebt opgeslagen, kan dit apparaat hem niet herstellen.",
-    "rosterTail": "Uitnodigingen en ledenacties op dit apparaat vragen er weer om dat hij ontgrendeld is."
+    "savedPhraseTail": "Als je die zin niet hebt opgeslagen, kan dit apparaat hem niet herstellen."
   }
 }

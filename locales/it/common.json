@@ -4908,9 +4908,6 @@
       "shareConfirmBody": "Invitare qualcuno trasforma questa cassaforte in una condivisa: acquisisce una chiave di gruppo e le persone che inviti ne aprono il contenuto con essa. Questa modifica è permanente e non c'è modo di tornare a una cassaforte a utente singolo. Continua per scegliere chi invitare.",
       "shareConfirmCta": "Condividi e invita",
       "shareFailed": "Non è stato possibile avviare la condivisione di questa cassaforte.",
-      "identityForgetCheckbox": "Comprendo che questa identità verrà rimossa da questo dispositivo.",
-      "identityForgetConfirm": "Dimentica identità",
-      "identityForgetError": "Non è stato possibile dimenticare l'identità. Riprova.",
       "invitationDeclined": "Rifiutato"
     },
     "deviceBindings": {
@@ -5726,9 +5723,6 @@
     "recoverIntro": "Frase di recupero dell'identità",
     "recovered": "Identità recuperata.",
     "errorAlreadyHeld": "Questo dispositivo contiene già un'identità. Recuperala con la sua frase di recupero, oppure dimenticala e creane una nuova.",
-    "forgetConfirm": "Dimentica e crea nuova",
-    "forgetCta": "Dimentica questa identità e creane una nuova",
-    "forgetWarning": "Questo cancella l'identità contenuta su questo dispositivo. Se non hai annotato la sua frase di recupero di 24 parole, è persa: questo dispositivo perderà l'accesso a qualsiasi cassaforte che possiede o a cui si è unita, finché non la recuperi con quella frase. Continua solo se sei sicuro.",
     "heldIntro": "Questo dispositivo contiene già un'identità. Recuperala con la sua frase di 24 parole qui sotto.",
     "typeBackLead": "Inserisci queste quattro parole dalla frase identità che hai appena salvato.",
     "typeBackMismatch": "Non corrisponde alla parola n. {{pos}}.",
@@ -6178,7 +6172,6 @@
   },
   "identityForget": {
     "body": "Questo rimuove l'identità solo da questo dispositivo. L'account sul server e ogni cassaforte che possiede o a cui si è unita restano intatti, e puoi recuperare l'identità con la sua frase di 24 parole su un altro dispositivo.",
-    "savedPhraseTail": "Se non hai salvato quella frase, questo dispositivo non potrà recuperarla.",
-    "rosterTail": "Gli inviti e le azioni sull'elenco dei membri su questo dispositivo dovranno sbloccarla di nuovo."
+    "savedPhraseTail": "Se non hai salvato quella frase, questo dispositivo non potrà recuperarla."
   }
 }

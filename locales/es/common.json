@@ -4908,9 +4908,6 @@
       "shareConfirmBody": "Invitar a alguien convierte esta bóveda en una bóveda compartida: obtiene una clave de grupo, y las personas que invites abren su contenido con ella. Este cambio es permanente y no hay forma de volver a una bóveda de un solo usuario. Continúa para elegir a quién invitar.",
       "shareConfirmCta": "Compartir e invitar",
       "shareFailed": "No se pudo empezar a compartir esta bóveda.",
-      "identityForgetCheckbox": "Entiendo que esta identidad se eliminará de este dispositivo.",
-      "identityForgetConfirm": "Olvidar identidad",
-      "identityForgetError": "No se pudo olvidar la identidad. Inténtalo de nuevo.",
       "invitationDeclined": "Rechazada"
     },
     "deviceBindings": {
@@ -5726,9 +5723,6 @@
     "recoverIntro": "Frase de recuperación de la identidad",
     "recovered": "Identidad recuperada.",
     "errorAlreadyHeld": "Este dispositivo ya contiene una identidad. Recupérala con su frase de recuperación, u olvídala y crea una nueva.",
-    "forgetConfirm": "Olvidar y crear una nueva",
-    "forgetCta": "Olvidar esta identidad y crear una nueva",
-    "forgetWarning": "Esto borra la identidad guardada en este dispositivo. Si no has anotado su frase de recuperación de 24 palabras, se habrá perdido: este dispositivo perderá el acceso a cualquier bóveda de la que sea propietaria o a la que se haya unido, hasta que la recuperes con esa frase. Continúa solo si estás seguro.",
     "heldIntro": "Este dispositivo ya contiene una identidad. Recupérala con su frase de 24 palabras de abajo.",
     "typeBackLead": "Introduce estas cuatro palabras de la frase de identidad que acabas de guardar.",
     "typeBackMismatch": "No coincide con la palabra n.º {{pos}}.",
@@ -6178,7 +6172,6 @@
   },
   "identityForget": {
     "body": "Esto quita la identidad solo de este dispositivo. La cuenta del servidor y cualquier bóveda de la que sea propietaria o a la que se haya unido quedan intactas, y puedes recuperar la identidad con su frase de 24 palabras en otro dispositivo.",
-    "savedPhraseTail": "Si no has guardado esa frase, este dispositivo no podrá recuperarla.",
-    "rosterTail": "Las invitaciones y las acciones del listado de miembros en este dispositivo necesitarán que la desbloquees de nuevo."
+    "savedPhraseTail": "Si no has guardado esa frase, este dispositivo no podrá recuperarla."
   }
 }

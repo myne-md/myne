@@ -566,6 +566,7 @@ function StageSwitch() {
                 setIdentityOpen(false);
                 dispatch({ type: "create-vault.start" });
               }}
+              allowForgetIdentity
               // An invite was accepted, this device named itself, and the
               // member vault is on disk and unlocked. The flow hands back the
               // vaults it installed, and that landing decides the destination: the

@@ -125,11 +125,8 @@ fn device_action(
 /// roster calls and the deliberately pre-unlock `sync_reset_local` also route.
 ///
 /// It refuses nothing a user can reach: every client opens this panel only
-/// post-unlock (desktop `SyncPanel` → `SettingsModal`, mounted only by the
-/// editor screen; mobile the same through `SettingsSheet`). That is an audited
-/// claim about reachability rather than a compiler-checked one, and
-/// `sync-replication.e2e.ts` `sr1` is what would notice if a future
-/// "approve from the pending screen" affordance broke it.
+/// post-unlock (desktop `SyncPanel` → `SettingsModal`; mobile `SettingsSheet`),
+/// and `sync-replication.e2e.ts` `sr1` is what would notice a new pre-unlock door.
 pub fn approve_device(
     transport: &dyn SyncTransport,
     token: &str,
@@ -779,6 +776,10 @@ pub enum SyncDeviceError {
     /// start the exchange again, and the secret is deliberately never on disk before the
     /// confirm.
     NoPendingAdmission,
+    /// Forget is device-local identity removal and is refused while this device
+    /// still holds a local vault directory: delete vaults first. Remote vaults
+    /// are unaffected.
+    VaultsPresent,
     /// Internal (task join, IO).
     Internal,
 }

@@ -218,15 +218,15 @@ export function SyncPanel({ vaultId, onDialogOpenChange }: SyncPanelProps = {}) 
     : failingDetail
       ? AUTHORITY_CAUSES[failingDetail]
       : undefined;
-  // The shared person-identity store: the roster's Lock/Forget and this panel's
-  // own unlock all write it, so it is the one "is the identity ready for this
+  // The shared person-identity store: the roster's Lock and this panel's own
+  // unlock all write it, so it is the one "is the identity ready for this
   // session" signal.
   const { ready: identityReady, ownerCode: identityOwnerCode } = usePersonIdentityState();
   // The full device-local person status, not just `enrolled`: the Identity block
   // below shows the existing identity (its public code) while it is locked, which
   // `enrolled` alone cannot answer (myne-md/myne#792 follow-up). It is re-probed
-  // whenever the shared store changes, so a lock or forget taken in the member
-  // roster re-derives the block here instead of leaving a mount-time snapshot
+  // whenever the shared store changes, so a lock taken in the member roster
+  // re-derives the block here instead of leaving a mount-time snapshot
   // claiming the identity is still unlocked (myne-md/myne#831 review).
   const [person, setPerson] = useState<PersonStatusView | null>(null);
   const probePerson = useCallback(() => {

@@ -487,9 +487,6 @@
       "shareConfirmBody": "Inviting someone turns this vault into a shared one: it gains a group key, and people you invite open its content with it. This change is permanent and there is no way back to a single-user vault. Continue to choose who to invite.",
       "shareConfirmCta": "Share and invite",
       "shareFailed": "Could not start sharing this vault.",
-      "identityForgetCheckbox": "I understand this identity will be removed from this device.",
-      "identityForgetConfirm": "Forget identity",
-      "identityForgetError": "Could not forget the identity. Try again.",
       "invitationDeclined": "Declined"
     },
     "deviceBindings": {
@@ -543,8 +540,7 @@
   },
   "identityForget": {
     "body": "This removes the identity from this device only. The server account and any vault it owns or joined are untouched, and you can recover the identity with its 24-word phrase on another device.",
-    "savedPhraseTail": "If you have not saved that phrase, this device will not be able to recover it.",
-    "rosterTail": "Invites and roster actions on this device will need it unlocked again."
+    "savedPhraseTail": "If you have not saved that phrase, this device will not be able to recover it."
   },
   "ai": {
     "answeredBy": {
@@ -3761,10 +3757,7 @@
   },
   "identitySetup": {
     "error": "Could not set up the identity. Try again.",
-    "errorAlreadyHeld": "This device already holds an identity. Recover it with its recovery phrase, or forget it and create a new one.",
-    "forgetConfirm": "Forget and create new",
-    "forgetCta": "Forget this identity and create a new one",
-    "forgetWarning": "This erases the identity held on this device. If you have not written down its 24-word recovery phrase, it is gone: this device will lose access to any vault it owns or joined until you recover it with that phrase. Continue only if you are sure.",
+    "errorAlreadyHeld": "This device already holds an identity. Recover it with its recovery phrase.",
     "heldIntro": "This device already holds an identity. Recover it with its 24-word phrase below.",
     "intro": "An identity lets people address an invite to you before you own any vault. It creates no vault and stores no notes.",
     "pending": "This device is waiting for another device on the account to approve it.",
