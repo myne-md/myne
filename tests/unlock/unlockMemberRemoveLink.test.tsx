@@ -36,7 +36,7 @@ function renderMemberUnlock() {
       case "plugin:sync|sync_member_vault_status":
         return Promise.resolve(true);
       case "plugin:sync|sync_member_unlock_status":
-        // No device-local fast credential: the card offers the phrase.
+        // This device holds no credential, so the card shows the fresh-invite copy.
         return Promise.resolve({ password: false, fast: null });
       case "plugin:quick-unlock|quick_unlock_status":
         return Promise.resolve({ configured: false, method: null, available: false });
@@ -66,16 +66,19 @@ afterEach(() => cleanup());
 describe("a member vault keeps the way out", () => {
   it("renders the remove link with the member label", async () => {
     renderMemberUnlock();
-    await screen.findByTestId("unlock.member-form");
+    await screen.findByTestId("unlock.member-no-credential");
 
     const link = await screen.findByTestId("unlock.delete-link");
     expect(link.textContent?.trim()).toBe(i18n.t("unlock.memberRemoveLink"));
     expect(link.textContent?.trim()).not.toBe(i18n.t("unlock.deleteLink"));
+    expect(screen.queryByTestId("unlock.recovery-link")).toBeNull();
+    expect(screen.queryByTestId("unlock.password-only-note")).toBeNull();
+    expect(screen.getByText(i18n.t("unlock.memberSubtitle"))).toBeTruthy();
   });
 
   it("opens the member disclosure, not the owner's destructive copy", async () => {
     renderMemberUnlock();
-    await screen.findByTestId("unlock.member-form");
+    await screen.findByTestId("unlock.member-no-credential");
 
     fireEvent.click(await screen.findByTestId("unlock.delete-link"));
 
