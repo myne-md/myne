@@ -67,6 +67,7 @@ export function PersonPhraseUnlockBody({
         setCells(Array.from({ length: PHRASE_CELL_COUNT }, () => ""));
         onUnlocked();
       } catch (raw) {
+        setCells(Array.from({ length: PHRASE_CELL_COUNT }, () => ""));
         const kind = (raw as { kind?: unknown } | null)?.kind;
         // `InvalidCredentialOrVault` is the same literal the password form shows,
         // from the shared constant rather than a second spelling: §7.3 makes the

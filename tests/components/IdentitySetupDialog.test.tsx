@@ -136,6 +136,23 @@ describe("IdentitySetupDialog", () => {
     expect(screen.queryByTestId("identity-setup.change-server")).toBeNull();
   });
 
+  it("clears the recovery cells on a failed recovery while keeping the error", async () => {
+    personSetup.mockRejectedValue({ kind: "BadRequest" });
+    render(<IdentitySetupDialog open onClose={() => {}} />);
+    fireEvent.click(await screen.findByTestId("identity-setup.recover-open"));
+    fillPhrase();
+    fireEvent.click(screen.getByTestId("identity-setup.recover-cta"));
+
+    expect((await screen.findByTestId("identity-setup.error")).textContent).toBe(
+      "identitySetup.error",
+    );
+    for (let index = 0; index < PHRASE_CELL_COUNT; index += 1) {
+      const testId =
+        index === 0 ? "identity-setup.phrase-input" : `identity-setup.phrase-cell-${index + 1}`;
+      expect((screen.getByTestId(testId) as HTMLInputElement).value).toBe("");
+    }
+  });
+
   // myne-md/myne#780: a device that already holds a sealed identity is offered
   // Recover, never a Create that cannot open the frame or a device-local forget.
   it("offers recover and no forget when an identity is already held", async () => {

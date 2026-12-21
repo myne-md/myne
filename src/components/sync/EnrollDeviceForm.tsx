@@ -11,7 +11,7 @@
 // failure message (ENROLL_NON_DISTINGUISHING_BANNER) — never a per-cause leg.
 // The pending outcome states plainly that the approval gate holds the device.
 
-import { useId, useState, type CSSProperties } from "react";
+import { useEffect, useId, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import { Input } from "../primitives/Input";
@@ -156,6 +156,12 @@ export function EnrollDeviceForm() {
   const [cells, setCells] = useState<string[]>(() =>
     Array.from({ length: PHRASE_CELL_COUNT }, () => ""),
   );
+
+  useEffect(() => {
+    if (outcome?.state === "error" && mode === "recovery") {
+      setCells(Array.from({ length: PHRASE_CELL_COUNT }, () => ""));
+    }
+  }, [outcome, mode]);
 
   // MYND-548: the device's own name. One hook for all four enrollment doors, so
   // they cannot drift.

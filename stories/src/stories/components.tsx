@@ -1395,7 +1395,7 @@ export const COMPONENT_STORIES: StoryDescriptor[] = [
     surface: "MemberVaultUnlockCard",
     state: "default",
     description:
-      "The credential body a shared (member) vault is opened with. It renders INSIDE AuthShell, like the owner's password form, so the mark, the heading naming the vault and the back link to the picker are the same on both screens and only the credential differs. A member holds no vault password of their own: this offers whichever device-local fast credential is configured (password, PIN or biometric) with the member's own recovery phrase one click away, and the swap between the two is a text link rather than a button.",
+      "The credential body a shared (member) vault is opened with. It renders INSIDE AuthShell with the owner unlock screen's field, CTA, error banner and alt-row shapes, so the mark, the heading naming the vault and the back link to the picker are the same on both screens and only the credential differs. A member holds no vault password of their own: this offers whichever device-local credential is configured (password, PIN or Touch ID) and swaps to the password with the same text link, never offering a recovery phrase.",
     tags: [
       "components",
       "member vault",

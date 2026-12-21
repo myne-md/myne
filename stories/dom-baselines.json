@@ -93,6 +93,7 @@
   "components/devicemanagementpanel/member-vault": "46a5b3ae36e75a5a",
   "components/endpointconfig/default": "2fd314015d90110c",
   "components/enrolldeviceform/default": "1a5ff809f8ff57eb",
+  "components/identityphraseentry/default": "81d4e002de2252af",
   "components/enrollphrasecredential/default": "1403a47df6a1be47",
   "components/integrityalertbanner/default": "9e9391ce79e30aed",
   "components/membernamegate/default": "ca670e706c520258",

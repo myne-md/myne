@@ -289,6 +289,33 @@ describe("IdentityHome second-device join", () => {
     // The row survives the failure, so the user can retry without re-opening the form.
     expect(screen.getByTestId("identity-home.join-form")).toBeTruthy();
   });
+
+  it("clears the phrase cells on a refused join while keeping the error", async () => {
+    personListInvites.mockResolvedValue([CLAIMED]);
+    personJoinVault.mockRejectedValue({ kind: "BadRequest" });
+    renderHome();
+    await openJoinPasswordStep();
+    fireEvent.change(screen.getByTestId("identity-home.join.password-input"), {
+      target: { value: PASSWORD },
+    });
+    fireEvent.change(screen.getByTestId("identity-home.join.confirm-input"), {
+      target: { value: PASSWORD },
+    });
+    fireEvent.click(screen.getByTestId("identity-home.join.submit"));
+
+    expect((await screen.findByTestId("identity-home.join-error")).textContent).toBe(
+      "identityHome.joinErrorBadRequest",
+    );
+    fireEvent.click(await screen.findByTestId("identity-home.join.secondary"));
+    await screen.findByTestId("identity-home.join-phrase-grid");
+    for (let index = 0; index < PHRASE_CELL_COUNT; index += 1) {
+      const testId =
+        index === 0
+          ? "identity-home.join-phrase"
+          : `identity-home.join-phrase-cell-${index + 1}`;
+      expect((screen.getByTestId(testId) as HTMLInputElement).value).toBe("");
+    }
+  });
 });
 
 describe("identity join error mapping", () => {

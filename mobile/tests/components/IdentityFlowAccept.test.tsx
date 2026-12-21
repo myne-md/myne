@@ -460,6 +460,28 @@ describe("IdentityFlow accept (myne-md/myne#851 task 14)", () => {
     expect(screen.queryByTestId("identity-flow.accept-error")).toBeNull();
   });
 
+  it("clears the phrase cells on a refused accept while keeping the error", async () => {
+    await openAccept();
+    await fillOwnerCode();
+    toPhraseStep();
+    typePhrase();
+    toPasswordStep();
+    setPassword(PASSWORD);
+
+    personAcceptInvite.mockRejectedValueOnce({ kind: "NotEnrolled" });
+    fireEvent.click(submit());
+
+    expect((await screen.findByTestId("identity-flow.accept-error")).textContent).toBe(
+      "identityHome.acceptErrorNotEnrolled",
+    );
+    fireEvent.click(screen.getByTestId("identity-flow.accept-step-back"));
+    const cells = Array.from(
+      document.querySelectorAll<HTMLInputElement>('input[data-testid^="identity-flow.accept-phrase"]'),
+    );
+    expect(cells).toHaveLength(24);
+    expect(cells.every((cell) => cell.value === "")).toBe(true);
+  });
+
   it("renders the desktop's copy, key for key", async () => {
     await openAccept();
 

@@ -181,6 +181,7 @@ export function AcceptInviteWizard({ invite, onCancel, onAccepted }: InviteWizar
       setCells(emptyPhraseCells());
       onAccepted(view.vault_id);
     } catch (err) {
+      setCells(emptyPhraseCells());
       // Surface WHICH failure it was, not only "could not be accepted": the
       // kinds are a closed enum and carry no secret (myne-md/myne#794).
       setError(t(acceptInviteErrorKey(err)));
@@ -398,6 +399,7 @@ export function JoinVaultWizard({ invite, onCancel, onAccepted }: InviteWizardPr
       // editor without a device-approval wait.
       onAccepted(view.vault_id);
     } catch (err) {
+      setCells(emptyPhraseCells());
       setError(t(memberJoinVaultErrorKey(err)));
       setSubmitting(false);
     }
