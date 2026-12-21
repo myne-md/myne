@@ -253,7 +253,7 @@ test.describe("member's own-device QR (myne-md/myne)", () => {
     expect(secretDigest(String(setupArgs!.phrase))).toBe(secretDigest(PHRASE.join(" ")));
   });
 
-  test("a refused recovery stays on the step, with the words still in their cells", async ({
+  test("a refused recovery stays on the step and clears the typed words", async ({
     page,
   }) => {
     // `BadRequest` is the ONE kind this path folds every credential failure into: a
@@ -303,10 +303,10 @@ test.describe("member's own-device QR (myne-md/myne)", () => {
     // wizard would be indistinguishable from a session that installed.
     await expect(page.getByTestId("identity-flow.recover-submit")).toBeVisible();
     await expect(page.getByTestId("identity-flow.join-phrase")).toHaveCount(0);
-    // The words survive the refusal, so a retry costs a correction and not 24
-    // words — the same property the join's refusal case pins one file over.
-    await expect(page.getByTestId("identity-flow.recover-phrase")).toHaveValue(PHRASE[0]);
-    await expect(page.getByTestId("identity-flow.recover-phrase-cell-24")).toHaveValue(PHRASE[23]);
+    // The refused words are cleared from the cells on failure: nothing mounted
+    // keeps a credential that was just refused.
+    await expect(page.getByTestId("identity-flow.recover-phrase")).toHaveValue("");
+    await expect(page.getByTestId("identity-flow.recover-phrase-cell-24")).toHaveValue("");
   });
 
   test("a retired account code is refused with a message rather than opening a door", async ({

@@ -93,7 +93,7 @@ import {
   MemberVaultUnlockCard,
   type MemberUnlockSurface,
 } from "../components/sync/MemberVaultUnlockCard";
-import { PersonPhraseUnlock } from "../components/PersonPhraseUnlock";
+import { PersonPhraseUnlockBody } from "../components/PersonPhraseUnlock";
 import { vaultIsPersonWrapped } from "../lib/vault-format-upgrade";
 import * as capabilities from "../platform/capabilities";
 import { SuspicionBanner } from "../components/SuspicionBanner";
@@ -650,16 +650,6 @@ export function Unlock({
   }, [vaultId]);
   const personWrapped = recoveryDoor === "identity";
 
-  if (identityPhraseMode) {
-    return (
-      <PersonPhraseUnlock
-        vaultId={vaultId}
-        onUnlocked={onUnlocked}
-        onCancel={() => setIdentityPhraseMode(false)}
-      />
-    );
-  }
-
   // MYND-108-bis delete-vault sub-view. Mounts when the user clicks
   // the tertiary "Lost both password and recovery phrase? Delete vault
   // and start over" link below the recovery link. The IPC accepts via
@@ -904,32 +894,41 @@ export function Unlock({
             : t("unlock.titleNamed", { vault: vaultName })
         }
       >
-        {memberVault
-          ? t(
-              memberSurface === "password"
-                ? "unlock.subtitle"
-                : memberSurface === "pin"
-                  ? "unlock.subtitlePin"
-                  : memberSurface === "biometric"
+        {identityPhraseMode
+          ? t("unlock.identityPhrase.title")
+          : memberVault
+            ? t(
+                memberSurface === "password"
+                  ? "unlock.subtitle"
+                  : memberSurface === "pin"
+                    ? "unlock.subtitlePin"
+                    : memberSurface === "biometric"
+                      ? "unlock.subtitleBiometric"
+                      : "unlock.memberSubtitle",
+              )
+            : t(
+                surface === "quick"
+                  ? quickMethod === "biometric"
                     ? "unlock.subtitleBiometric"
-                    : "unlock.memberSubtitle",
-            )
-          : t(
-              surface === "quick"
-                ? quickMethod === "biometric"
-                  ? "unlock.subtitleBiometric"
-                  : quickMethod === "fingerprint"
-                    ? "unlock.subtitleFingerprint"
-                    : "unlock.subtitlePin"
-                : "unlock.subtitle",
-            )}
+                    : quickMethod === "fingerprint"
+                      ? "unlock.subtitleFingerprint"
+                      : "unlock.subtitlePin"
+                  : "unlock.subtitle",
+              )}
       </AuthHeading>
       {/* A member vault's credential is not a password, so the two surfaces share
           this shell and differ only in the body. The heading, the mark and the
           back link above are the same on both — which is the point: the question
           this screen asks is "which vault, and what opens it", and the answer to
           the first half is the same for everyone. */}
-      {memberVault && vaultId ? (
+      {identityPhraseMode ? (
+        <PersonPhraseUnlockBody
+          vaultId={vaultId}
+          onUnlocked={onUnlocked}
+          onCancel={() => setIdentityPhraseMode(false)}
+          showTitle={false}
+        />
+      ) : memberVault && vaultId ? (
         <MemberVaultUnlockCard
           vaultId={vaultId}
           onUnlocked={onUnlocked}
@@ -997,7 +996,7 @@ export function Unlock({
           delete zone below it. Swapping between them changes only the field.
           The way back to the quick surface is offered only while quick-unlock is
           still redeemable, so an exhausted credential is never re-offered. */}
-      {surface !== "pending" && !decrypting && (
+      {surface !== "pending" && !decrypting && !identityPhraseMode && (
         <div style={ALT_ROW_STYLE} data-testid="unlock.alt-row">
           {surface === "quick" ? (
             <button
@@ -1069,7 +1068,7 @@ export function Unlock({
           on the owner's side of the ternary. The `trash-2` glyph is the
           canon's own requirement rather than decoration — `PRODUCT.md` says
           colour is never the sole channel. */}
-      {(memberVault || surface !== "pending") && !decrypting && (
+      {(memberVault || surface !== "pending") && !decrypting && !identityPhraseMode && (
         <div style={DANGER_ZONE_STYLE}>
           <button
             type="button"

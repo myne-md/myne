@@ -206,6 +206,40 @@ describe("IdentityFlow: the identity unlock door", () => {
     expect(screen.queryByTestId("identity-flow.home-unlock-open")).toBeNull();
   });
 
+  it("renders the shared identity-phrase field label and hint", async () => {
+    renderFlow();
+    await reachHome();
+    fireEvent.click(screen.getByTestId("identity-flow.home-unlock-open"));
+    expect(screen.getByText("unlock.identityPhrase.label")).toBeTruthy();
+    expect(screen.getByText("unlock.identityPhrase.hint")).toBeTruthy();
+  });
+
+  it("clears the recover words on a refused identity recovery while keeping the error", async () => {
+    personStatus.mockResolvedValue({
+      enrolled: false,
+      identity_unlocked: false,
+      person_id_hex: null,
+      identity_code: null,
+      sealed_keypair_present: false,
+      state: null,
+    });
+    personSetup.mockRejectedValueOnce({ kind: "BadRequest" });
+    render(<IdentityFlow initialStep="recover" onCancel={() => {}} onAccepted={() => {}} />);
+    await screen.findByTestId("identity-flow.recover-phrase-label");
+    const cells = phraseCells("identity-flow.recover-phrase");
+    expect(cells).toHaveLength(24);
+    PHRASE.forEach((word, i) => {
+      fireEvent.change(cells[i], { target: { value: word } });
+    });
+    fireEvent.click(screen.getByTestId("identity-flow.recover-submit"));
+
+    expect(await screen.findByTestId("identity-flow.recover-error")).toBeTruthy();
+    expect(personSetup).toHaveBeenCalledWith(PHRASE.join(" "));
+    expect(
+      phraseCells("identity-flow.recover-phrase").every((cell) => cell.value === ""),
+    ).toBe(true);
+  });
+
   it("reports a refused phrase on the step and wipes the cells", async () => {
     personUnlock.mockRejectedValueOnce({ kind: "BadRequest" });
     renderFlow();

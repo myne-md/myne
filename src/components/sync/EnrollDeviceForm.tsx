@@ -11,13 +11,7 @@
 // failure message (ENROLL_NON_DISTINGUISHING_BANNER) — never a per-cause leg.
 // The pending outcome states plainly that the approval gate holds the device.
 
-import {
-  useId,
-  useState,
-  type CSSProperties,
-  type ChangeEvent,
-  type ClipboardEvent,
-} from "react";
+import { useEffect, useId, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import { Input } from "../primitives/Input";
@@ -30,12 +24,11 @@ import { DestructiveBanner } from "../DestructiveBanner";
 // directly here is what used to leave served code one import edge away from the
 // BIP-39 wordlist.
 import { buildPhraseCredential, PHRASE_CELL_COUNT } from "./phrase-credential";
-import { applyPastedPhrase, phrasePasteTokens } from "@myne/client-core/phrase-cells";
 import { formatAccountNumberInput } from "../../lib/account-number-format";
 import { DEVICE_NAME_MAX_LEN, useDeviceNameField } from "../../lib/device-name";
 import { useEnroll, type EnrollCredentialKind } from "../../hooks/useEnroll";
 import { has } from "../../platform/capabilities";
-import { PhraseEntryGrid } from "../PhraseEntryGrid";
+import { IdentityPhraseEntry } from "../IdentityPhraseEntry";
 import {
   ENROLL_APPROVED_NOTICE,
   ENROLL_NON_DISTINGUISHING_BANNER,
@@ -164,6 +157,12 @@ export function EnrollDeviceForm() {
     Array.from({ length: PHRASE_CELL_COUNT }, () => ""),
   );
 
+  useEffect(() => {
+    if (outcome?.state === "error") {
+      setCells(Array.from({ length: PHRASE_CELL_COUNT }, () => ""));
+    }
+  }, [outcome]);
+
   // MYND-548: the device's own name. One hook for all four enrollment doors, so
   // they cannot drift.
   const deviceNameField = useDeviceNameField();
@@ -177,25 +176,6 @@ export function EnrollDeviceForm() {
   const credentialFilled =
     mode === "password" ? password.length > 0 : cells.every((c) => c.length > 0);
   const canSubmit = accountFilled && credentialFilled && !busy;
-
-  const setCell = (index: number, value: string) => {
-    clearOutcome();
-    // No typed whitespace inside a cell (paste-to-distribute handles multi-word).
-    const cleaned = value.replace(/\s+/g, "");
-    setCells((prev) => prev.map((c, i) => (i === index ? cleaned : c)));
-  };
-
-  const handleCellChange =
-    (index: number) => (e: ChangeEvent<HTMLInputElement>) =>
-      setCell(index, e.target.value);
-
-  const handlePaste = () => (e: ClipboardEvent<HTMLInputElement>) => {
-    const tokens = phrasePasteTokens(e.clipboardData.getData("text"));
-    if (tokens.length < 2) return; // single token → native paste fills this cell
-    e.preventDefault();
-    clearOutcome();
-    setCells((prev) => applyPastedPhrase(prev, tokens));
-  };
 
   const handleSubmit = () => {
     if (!canSubmit) return;
@@ -284,11 +264,11 @@ export function EnrollDeviceForm() {
           testId="sync.enroll.password-input"
         />
       ) : (
-        <PhraseEntryGrid
+        <IdentityPhraseEntry
           baseId={baseId}
           cells={cells}
-          onCellChange={handleCellChange}
-          onCellPaste={handlePaste}
+          onChange={setCells}
+          onEdit={clearOutcome}
         />
       )}
 

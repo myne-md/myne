@@ -19,6 +19,10 @@ export {
   PhraseEntryGrid,
 } from "./inputs";
 export { Banner, Toast, Spinner, BlockingOverlay } from "./feedback";
+export {
+  IdentityPhraseField,
+  type IdentityPhraseFieldProps,
+} from "./IdentityPhraseField";
 export { Chip, AccountNumber, ACCOUNT_NUMBER_SPECIMEN, Fab, Sheet, SidePanel, useEnterTransition } from "./misc";
 export { SheetHeader } from "./SheetHeader";
 export { SHEET_TITLE, SHEET_HEADING, SHEET_BODY, SHEET_LEAD, SHEET_ACTIONS, SHEET_FIELD } from "./sheetText";

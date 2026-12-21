@@ -41,8 +41,8 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "../primitives/Button";
 import { Input } from "../primitives/Input";
-import { PhraseEntryGrid, PHRASE_CELL_COUNT } from "../PhraseEntryGrid";
-import { applyPastedPhrase, phrasePasteTokens } from "@myne/client-core/phrase-cells";
+import { PHRASE_CELL_COUNT } from "../PhraseEntryGrid";
+import { IdentityPhraseEntry } from "../IdentityPhraseEntry";
 import { BetaTermsConsent } from "./BetaTermsConsent";
 import { HELPER_STYLE, LABEL_STYLE } from "../settings/panel-styles";
 import { useBetaTermsGate } from "../../hooks/useBetaTermsGate";
@@ -332,34 +332,22 @@ export function PersonRegisterForm({
           </>
         ) : (
           <>
-            <PhraseEntryGrid
+            <IdentityPhraseEntry
               baseId={`${testIdPrefix}-phrase-grid`}
-              label={t("identityHome.registerPhraseLabel")}
               cells={words}
+              onChange={setWords}
+              onEdit={() => setFailure(null)}
               disabled={busy}
               gridTestId={tid("phrase-grid")}
               cellTestId={(index) =>
                 index === 0 ? tid("phrase") : `${tid("phrase")}-cell-${index + 1}`
               }
-              onCellChange={(index) => (event) => {
-                setFailure(null);
-                setWords((cells) =>
-                  cells.map((cell, cellIndex) =>
-                    cellIndex === index ? event.target.value.replace(/\s+/g, "") : cell,
-                  ),
-                );
-              }}
-              onCellPaste={() => (event) => {
-                const tokens = phrasePasteTokens(event.clipboardData.getData("text"));
-                if (tokens.length < 2) return;
-                event.preventDefault();
-                setFailure(null);
-                setWords((cells) => applyPastedPhrase(cells, tokens));
-              }}
+              error={message}
+              errorTestId={tid("error")}
             />
           </>
         )}
-        {message !== null ? (
+        {step === "server" && message !== null ? (
           <p
             role="alert"
             data-testid={tid("error")}

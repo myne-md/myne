@@ -169,4 +169,18 @@ describe("UnlockFlow member password fallback", () => {
     const error = await screen.findByTestId("unlock-member-error");
     expect(error.textContent).toContain("unlock.unlockFailedGeneric");
   });
+  it("masks the PIN again after revealing the member password", async () => {
+    renderUnlock();
+    await screen.findByTestId("unlock-member-input");
+    fireEvent.click(await screen.findByTestId("unlock-member-use-password"));
+    const passwordInput = await screen.findByTestId("unlock-member-input");
+    fireEvent.click(screen.getByLabelText("password.input.show"));
+    expect(passwordInput.getAttribute("type")).toBe("text");
+
+    fireEvent.click(screen.getByTestId("unlock-member-use-fast"));
+    const pinInput = await screen.findByTestId("unlock-member-input");
+    expect(pinInput.getAttribute("type")).toBe("password");
+    expect(screen.getByLabelText("password.input.show")).toBeTruthy();
+  });
+
 });
