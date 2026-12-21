@@ -7,7 +7,7 @@
 // the parsing rules.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { GROUP_COLOR_PALETTE } from "../../src/notes/graphColorGroups";
 
 const state = vi.hoisted(() => ({ settings: {} as Record<string, string> }));
@@ -49,6 +49,26 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the calendar registry", () => {
+  it("opens the add-calendar form in a dialog", () => {
+    render(<CalendarSettings />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByTestId("settings.calendar.add-open"));
+    expect(screen.getByRole("dialog")).toBe(
+      screen.getByTestId("settings.calendar.add-dialog"),
+    );
+  });
+
+  it("cancels the add-calendar dialog without writing", () => {
+    render(<CalendarSettings />);
+    fireEvent.click(screen.getByTestId("settings.calendar.add-open"));
+    fireEvent.change(screen.getByTestId("settings.calendar.new-name"), {
+      target: { value: "Work.2026" },
+    });
+    fireEvent.click(screen.getByTestId("settings.calendar.add-cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(setCalendarSetting).not.toHaveBeenCalled();
+  });
+
   it("creates a new calendar with its colour, zone and the order after the last", async () => {
     render(<CalendarSettings />);
     fireEvent.click(screen.getByTestId("settings.calendar.add-open"));
@@ -81,7 +101,29 @@ describe("the calendar registry", () => {
     });
     fireEvent.click(screen.getByTestId("settings.calendar.add"));
     await waitFor(() => expect(screen.getByText(/no slash/i)).toBeTruthy());
+    expect(
+      within(screen.getByTestId("settings.calendar.add-dialog")).getByText(/no slash/i),
+    ).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBeTruthy();
     expect(setCalendarSetting).not.toHaveBeenCalled();
+  });
+
+  it("keeps a save failure visible inside the add-calendar dialog", async () => {
+    setCalendarSetting.mockRejectedValueOnce(new Error("read-only vault"));
+    render(<CalendarSettings />);
+    fireEvent.click(screen.getByTestId("settings.calendar.add-open"));
+    fireEvent.change(screen.getByTestId("settings.calendar.new-name"), {
+      target: { value: "Work.2026" },
+    });
+    fireEvent.click(screen.getByTestId("settings.calendar.add"));
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("settings.calendar.add-dialog")).getByText(
+          /could not save that setting/i,
+        ),
+      ).toBeTruthy();
+    });
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
   it("writes colour, hidden, order and zone to the registry keys", async () => {
