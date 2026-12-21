@@ -103,14 +103,10 @@ export function InvitesDialog({
   // to be confused (the same reason `IdentityHome` holds one).
   const [accepting, setAccepting] = useState<InviteSummary | null>(null);
   const [joining, setJoining] = useState<InviteSummary | null>(null);
-  // The refusal, and the two states around it (myne-md/myne#911 follow-up). It
-  // asks first because it CANNOT be undone: the server drops the sealed payload,
-  // so the only way back is a fresh invitation from the owner. `declineError`
-  // stays in the confirm dialog rather than replacing the list, which would hide
-  // the invitation the retry acts on.
+  // The refusal (myne-md/myne#911 follow-up). It asks first because it CANNOT
+  // be undone: the server drops the sealed payload, so the only way back is a
+  // fresh invitation from the owner.
   const [declining, setDeclining] = useState<InviteSummary | null>(null);
-  const [declineError, setDeclineError] = useState(false);
-  const [decliningBusy, setDecliningBusy] = useState(false);
   // The register door, for the two lifecycle states that cannot list invitations
   // at all (see the `not-enrolled` arm below).
   const [registerOpen, setRegisterOpen] = useState(false);
@@ -119,19 +115,7 @@ export function InvitesDialog({
     setAccepting(null);
     setJoining(null);
     setDeclining(null);
-    // The two states around the refusal are cleared with it. Leaving `busy` set
-    // would re-open the dialog with its confirm button disabled forever, and a
-    // stale error would greet the next decline before anything was pressed.
-    setDeclineError(false);
-    setDecliningBusy(false);
     onClose();
-  };
-
-  /** Closing the confirm on its own, which is the same reset one step narrower. */
-  const closeDecline = () => {
-    setDeclining(null);
-    setDeclineError(false);
-    setDecliningBusy(false);
   };
 
   const pending = unclaimedInvites(invites);
@@ -220,10 +204,7 @@ export function InvitesDialog({
                   <div style={{ display: "flex", gap: "var(--space-2)" }}>
                     <Button
                       variant="ghost"
-                      onClick={() => {
-                        setDeclineError(false);
-                        setDeclining(invite);
-                      }}
+                      onClick={() => setDeclining(invite)}
                       data-testid="invites.decline"
                     >
                       {t("invites.decline")}
@@ -280,54 +261,15 @@ export function InvitesDialog({
     >
       {body}
       {declining !== null ? (
-        <ModalShell
-          open
-          title={t("invites.declineTitle")}
-          labelId="invites-decline-title"
-          testId="invites.decline-confirm"
-          onClose={closeDecline}
-          width={440}
-        >
-          <p style={HINT_STYLE} data-testid="invites.decline-body">
-            {t("invites.declineBody")}
-          </p>
-          {declineError ? (
-            <p role="alert" style={{ ...HINT_STYLE, color: "var(--danger)" }} data-testid="invites.decline-error">
-              {t("invites.declineFailed")}
-            </p>
-          ) : null}
-          <div style={{ display: "flex", gap: "var(--space-2)" }}>
-            <Button
-              variant="ghost"
-              disabled={decliningBusy}
-              onClick={closeDecline}
-              data-testid="invites.decline-cancel"
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={decliningBusy}
-              onClick={async () => {
-                setDecliningBusy(true);
-                setDeclineError(false);
-                try {
-                  await personDeclineInvite(declining.invite_id_hex);
-                  setDeclining(null);
-                  setDeclineError(false);
-                  onRetry();
-                } catch {
-                  setDeclineError(true);
-                } finally {
-                  setDecliningBusy(false);
-                }
-              }}
-              data-testid="invites.decline-confirm-cta"
-            >
-              {t("invites.declineCta")}
-            </Button>
-          </div>
-        </ModalShell>
+        <DeclineInviteDialog
+          key={declining.invite_id_hex}
+          invite={declining}
+          onClose={() => setDeclining(null)}
+          onDeclined={() => {
+            setDeclining(null);
+            onRetry();
+          }}
+        />
       ) : null}
       <PersonRegisterDialog
         open={registerOpen}
@@ -338,6 +280,70 @@ export function InvitesDialog({
         }}
         onClose={() => setRegisterOpen(false)}
       />
+    </ModalShell>
+  );
+}
+
+export function DeclineInviteDialog({
+  invite,
+  onClose,
+  onDeclined,
+}: {
+  invite: InviteSummary;
+  onClose: () => void;
+  onDeclined: () => void;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const confirm = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await personDeclineInvite(invite.invite_id_hex);
+      onDeclined();
+    } catch {
+      setFailed(true);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      open
+      title={t("invites.declineTitle")}
+      labelId="invites-decline-title"
+      testId="invites.decline-confirm"
+      onClose={onClose}
+      width={440}
+    >
+      <p style={HINT_STYLE} data-testid="invites.decline-body">
+        {t("invites.declineBody")}
+      </p>
+      {failed ? (
+        <p role="alert" style={{ ...HINT_STYLE, color: "var(--danger)" }} data-testid="invites.decline-error">
+          {t("invites.declineFailed")}
+        </p>
+      ) : null}
+      <div style={{ display: "flex", gap: "var(--space-2)" }}>
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={onClose}
+          data-testid="invites.decline-cancel"
+        >
+          {t("common.cancel")}
+        </Button>
+        <Button
+          variant="primary"
+          disabled={busy}
+          onClick={confirm}
+          data-testid="invites.decline-confirm-cta"
+        >
+          {t("invites.declineCta")}
+        </Button>
+      </div>
     </ModalShell>
   );
 }
