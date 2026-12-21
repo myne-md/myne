@@ -42,6 +42,7 @@ vi.mock("../../src/lib/personAccount", () => ({
   personListInvites,
   personAcceptInvite,
   personJoinVault,
+  personDeclineInvite: vi.fn(),
 }));
 
 vi.mock("../../src/lib/invite", () => ({

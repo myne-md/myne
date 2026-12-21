@@ -26,7 +26,6 @@ import { AccountPanel } from "@app/components/settings/AccountPanel";
 import { BrowserExtensionsPanel } from "@app/components/settings/BrowserExtensionsPanel";
 import { AiModelCatalogue } from "@app/components/settings/AiModelCatalogue";
 import { VaultPanel } from "@app/components/settings/VaultPanel";
-import { AiOnboardingSurface } from "@app/components/settings/AiOnboardingSurface";
 import { AiPanel } from "@app/components/settings/AiPanel";
 import { ModelPathButton } from "@app/components/settings/ModelPathButton";
 import { AiProviderConsent } from "@app/components/settings/AiProviderConsent";
@@ -606,26 +605,6 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     render: () => (
       <Frame>
         <BrowserExtensionsPanel />
-      </Frame>
-    ),
-  },
-  {
-    id: "settings/aionboardingsurface/default",
-    group: "settings",
-    surface: "AiOnboardingSurface",
-    state: "default",
-    description:
-      "The first-run AI onboarding surface, shown once per device after the first unlock and fully skippable: what runs on-device, what would leave it, and the doors to enable or defer. The app works with AI off, so look for the decline path to be as plain as the download one.",
-    tags: ["settings", "ai", "onboarding", "first-run", "download", "opt-in", "privacy"],
-    fixture: PREFS_FIXTURE,
-    render: () => (
-      <Frame>
-        <AiOnboardingSurface
-          open
-          onClose={action("onClose")}
-          downloads={false}
-          onOpenProviderSetup={action("onOpenProviderSetup")}
-        />
       </Frame>
     ),
   },
@@ -1249,10 +1228,8 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     tags: ["settings", "ai", "memory", "seed", "card", "zero-state", "offer"],
     fixture: SEED_FIXTURE,
     render: () => {
-      // The card's own device-local gate, set before it mounts. A story that
-      // skipped this would render nothing and assert nothing.
+      // The card's own device-local dismissed gate, cleared before it mounts.
       try {
-        localStorage.setItem("myne.aiOnboardingSeen", "1");
         localStorage.removeItem("myne.seedMemorySeen");
       } catch {
         // Storage unavailable: the story still renders the zero state without

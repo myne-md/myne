@@ -1261,13 +1261,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
    * mounted, and `.m-screen` is `position: relative`, so `inset: 0` covers it.
    */
   const [identityDoorOpen, setIdentityDoorOpen] = useState(false);
-  // First-run AI onboarding (myne-md/myne#805): offered once per device, from the
-  // Settings AI row rather than on unlock (owner, 2026-11-10). It used to open on
-  // the editor's mount, so the second a vault unlocked a sheet about AI covered the
-  // notes; the localStorage flag is still written when the sheet closes, and the row
-  // is what decides whether to offer it (`SettingsSheet`'s `onAiOnboarding`).
-  // Panel the next SettingsSheet opens on; the onboarding's provider button
-  // routes straight to `ai`, the bar entry leaves it `root`.
   const [settingsPanel, setSettingsPanel] = useState<Panel | undefined>(undefined);
   // SY-08 sync status detail sheet (MYND-461 T6), opened from the header glyph.
   // Conflicts sheet (MYND-461 T8), opened from the conflicts count banner.
@@ -5802,7 +5795,6 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
             setSettingsPanel(undefined);
             setIdentityDoorOpen(true);
           }}
-          // Offered over the AI panel, once per device (see the sheet's state above).
         />
       )}
       {/* The identity repair, over the editor (myne-md/myne#1029). Above the
