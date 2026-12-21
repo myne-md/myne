@@ -239,38 +239,36 @@ async fn verified_roster(
     session_person: Option<&protocol::PersonKeyPair>,
     envelope: &protocol::person_invite::SignedGroupRoster,
     account: &[u8; 16],
+    bindings: &crate::plugins::device_binding::DeviceBindingKey<'_>,
 ) -> Option<(
     protocol::person_key::PersonPublicHalf,
     protocol::person_invite::GroupRosterPayload,
 )> {
+    let sync_state = crate::plugins::sync::state::read_sync_state(io, vault_dir)
+        .await
+        .ok();
     let mut candidates = Vec::new();
     if let Some(pair) = session_person {
         candidates.push(pair.public_half());
     }
-    if let Ok(sync_state) = crate::plugins::sync::state::read_sync_state(io, vault_dir).await {
-        if let Some(code) = sync_state.owner_identity_code.as_deref() {
-            if let Ok(decoded) = crate::plugins::sync::invite::decode_person_identity_code(code) {
-                candidates.push(decoded.public);
-            }
+    if let Some(code) = sync_state
+        .as_ref()
+        .and_then(|s| s.owner_identity_code.as_deref())
+    {
+        if let Ok(decoded) = crate::plugins::sync::invite::decode_person_identity_code(code) {
+            candidates.push(decoded.public);
         }
     }
-    // Device-signed rosters (`0731` stage 2) are resolved through the SAME candidate
-    // loop: the attestation is a member's pinned owner device or a verified row, and
-    // both are read where the roster is read rather than re-derived here, so this
-    // attribution path accepts exactly what the verify path accepts.
-    let mut devices: Vec<protocol::device_key::DevicePublicHalf> = Vec::new();
-    if let Ok(sync_state) = crate::plugins::sync::state::read_sync_state(io, vault_dir).await {
-        if let Some(attestation) = sync_state.owner_device.as_ref() {
-            for candidate in &candidates {
-                if attestation.verifies_against(candidate) {
-                    if let Some(half) = attestation.device_public_half() {
-                        devices.push(half);
-                    }
-                }
-            }
-        }
-    }
+    let pinned = sync_state.as_ref().and_then(|s| s.owner_device.as_ref());
     for candidate in candidates {
+        let devices = crate::plugins::sync::roster_trust::device_halves_for_owner(
+            io,
+            vault_dir,
+            Some(bindings),
+            pinned,
+            &candidate,
+        )
+        .await;
         if let Ok(roster) = protocol::person_invite::verify_group_roster(
             protocol::person_invite::RosterTrust {
                 owner_person: &candidate,
@@ -397,8 +395,18 @@ async fn load_verifiers(
         epoch,
         &b2b.signed_roster_envelope,
     )?;
-    let (owner_public, roster) =
-        verified_roster(io, vault_dir, session_person, &envelope, &account).await?;
+    let bindings_key =
+        crate::plugins::device_binding::bindings_key_for_group(group_key, account, epoch);
+    let bindings = bindings_key.borrow();
+    let (owner_public, roster) = verified_roster(
+        io,
+        vault_dir,
+        session_person,
+        &envelope,
+        &account,
+        &bindings,
+    )
+    .await?;
     let names_key = crate::plugins::member_names::names_key_for_group(group_key, account, epoch);
     let names =
         crate::plugins::member_names::read_member_names_in_dir(io, vault_dir, &names_key.borrow())
@@ -970,6 +978,8 @@ mod join_tests {
     const PERSON_ID: [u8; 16] = [0x21; 16];
     /// The member's device: the first hop's key.
     const DEVICE: [u8; 16] = [0x77; 16];
+    const OWNER_DEVICE: [u8; 16] = [0x81; 16];
+    const FORGED_DEVICE: [u8; 16] = [0x82; 16];
 
     /// Who signs the `MYO5` row the fixture seeds, if anyone.
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1245,6 +1255,87 @@ mod join_tests {
             )
             .await
             .expect("write forged bindings");
+        }
+
+        async fn install_device_signed_owner_roster(
+            &self,
+            valid_owner_row: bool,
+            forged_row: bool,
+        ) -> protocol::device_key::DeviceKeyPair {
+            let mut rng = UnwrapErr(crate::rng::OsRng);
+            let device =
+                protocol::device_key::DeviceKeyPair::generate_raw(&[0x31; 32], &[0x32; 32]);
+            let roster = GroupRosterPayload {
+                account_number_hash_hex: hex(&ACCT),
+                group_key_epoch: EPOCH,
+                owner_fingerprint_hex: hex(self.owner.fingerprint()),
+                members: vec![roster_row(&self.owner, GroupRosterRole::Owner, None)],
+            };
+            let signed =
+                protocol::person_invite::sign_group_roster_with_device(&device, &roster, &mut rng)
+                    .expect("sign roster with device");
+            let envelope = protocol::person_invite::seal_group_roster(
+                &GROUP,
+                &ACCT,
+                EPOCH,
+                &[0xE8; protocol::AEAD_NONCE_LEN],
+                &signed,
+            )
+            .expect("seal roster");
+            let meta_path = self.dir.path().join("vault.meta");
+            let meta_bytes = std::fs::read(&meta_path).expect("read meta");
+            let mut b2b = protocol::parse_b2b_tail_any(&meta_bytes).expect("parse B2B tail");
+            b2b.signed_roster_envelope = envelope;
+            std::fs::write(
+                &meta_path,
+                protocol::serialize_vault_meta_ntv6(&b2b).expect("serialize NTV6"),
+            )
+            .expect("write meta");
+
+            let mut map = protocol::DeviceBindingsMap::new();
+            if valid_owner_row {
+                map.insert(
+                    hex(&OWNER_DEVICE),
+                    protocol::sign_device_binding_v2(
+                        &self.owner,
+                        &OWNER_DEVICE,
+                        self.owner.fingerprint(),
+                        1,
+                        false,
+                        &device.public_half(),
+                        &mut rng,
+                    )
+                    .expect("sign owner row"),
+                );
+            }
+            if forged_row {
+                let bad_device =
+                    protocol::device_key::DeviceKeyPair::generate_raw(&[0x41; 32], &[0x42; 32]);
+                map.insert(
+                    hex(&FORGED_DEVICE),
+                    protocol::sign_device_binding_v2(
+                        &self.member_pair,
+                        &FORGED_DEVICE,
+                        self.owner.fingerprint(),
+                        1,
+                        false,
+                        &bad_device.public_half(),
+                        &mut rng,
+                    )
+                    .expect("sign forged row"),
+                );
+            }
+            let resolved =
+                crate::plugins::device_binding::bindings_key_for_group(&GROUP, ACCT, EPOCH);
+            crate::plugins::device_binding::write_device_bindings_in_dir(
+                &StdVaultIo,
+                self.dir.path(),
+                &resolved.borrow(),
+                &map,
+            )
+            .await
+            .expect("write bindings");
+            device
         }
     }
 
@@ -1608,6 +1699,34 @@ mod join_tests {
                 "and the row must not vanish: an empty view here would be indistinguishable \
                  from a vault with no bindings"
             );
+        });
+    }
+
+    #[test]
+    fn owner_device_roster_signed_with_its_verified_binding_row_attributes_and_rejects_forged_row()
+    {
+        block_on(async {
+            let f = Fixture::build(NameRow::Absent).await;
+            f.install_device_signed_owner_roster(true, true).await;
+            let view = view_of(&f, Some(&f.owner), Some(&OWNER_DEVICE)).await;
+            assert_eq!(view.rows.len(), 1);
+            assert_eq!(view.rows[0].device_id_hex, hex(&OWNER_DEVICE));
+            assert_eq!(
+                view.rows[0].person_fingerprint_hex,
+                hex(f.owner.fingerprint())
+            );
+            assert_eq!(view.unverified_device_ids, vec![hex(&FORGED_DEVICE)]);
+        });
+    }
+
+    #[test]
+    fn an_unverified_owner_device_row_is_not_a_roster_signer() {
+        block_on(async {
+            let f = Fixture::build(NameRow::Absent).await;
+            f.install_device_signed_owner_roster(false, true).await;
+            let view = view_of(&f, Some(&f.owner), Some(&FORGED_DEVICE)).await;
+            assert!(view.rows.is_empty());
+            assert_eq!(view.unverified_device_ids, vec![hex(&FORGED_DEVICE)]);
         });
     }
 }
