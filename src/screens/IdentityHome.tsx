@@ -816,7 +816,7 @@ function ForgetIdentityDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
-  const confirm = async () => {
+  const confirmForget = async () => {
     setBusy(true);
     setError(false);
     try {
@@ -872,7 +872,7 @@ function ForgetIdentityDialog({
         <Button
           variant="danger"
           disabled={!ack || busy}
-          onClick={() => void confirm()}
+          onClick={() => void confirmForget()}
           data-testid="identity-home.forget-confirm-cta"
         >
           {t("identityHome.forgetConfirm")}

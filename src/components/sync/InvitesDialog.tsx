@@ -297,7 +297,7 @@ export function DeclineInviteDialog({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const confirm = async () => {
+  const confirmDecline = async () => {
     setBusy(true);
     setFailed(false);
     try {
@@ -338,7 +338,7 @@ export function DeclineInviteDialog({
         <Button
           variant="primary"
           disabled={busy}
-          onClick={confirm}
+          onClick={confirmDecline}
           data-testid="invites.decline-confirm-cta"
         >
           {t("invites.declineCta")}
