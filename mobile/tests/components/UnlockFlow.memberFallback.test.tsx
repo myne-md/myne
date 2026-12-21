@@ -158,4 +158,15 @@ describe("UnlockFlow member password fallback", () => {
     await waitFor(() => expect(onUnlocked).toHaveBeenCalledOnce());
     expect(mocks.unlockWithBiometric).toHaveBeenCalledWith(VAULT_ID);
   });
+
+  it("uses the generic error copy for a member PIN failure", async () => {
+    mocks.memberUnlockStatus.mockResolvedValue({ password: true, fast: "pin" });
+    mocks.unlockWithPin.mockRejectedValue(new Error("bad pin"));
+    renderUnlock();
+    const input = await screen.findByTestId("unlock-member-input");
+    fireEvent.change(input, { target: { value: "123456" } });
+    fireEvent.click(screen.getByTestId("unlock-member-submit"));
+    const error = await screen.findByTestId("unlock-member-error");
+    expect(error.textContent).toContain("unlock.unlockFailedGeneric");
+  });
 });

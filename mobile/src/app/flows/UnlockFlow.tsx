@@ -952,7 +952,11 @@ export function UnlockFlow(props: UnlockFlowProps) {
                   data-testid="unlock-member-error"
                   style={{ marginTop: "var(--space-2)" }}
                 >
-                  <Banner kind="danger">{t("unlock.memberPasswordError")}</Banner>
+                  <Banner kind="danger">
+                    {memberMode === "password"
+                      ? t("unlock.memberPasswordError")
+                      : t("unlock.unlockFailedGeneric")}
+                  </Banner>
                 </div>
               )}
               <p data-testid="unlock-member-hint" style={MEMBER_NOTE_STYLE}>
