@@ -9,7 +9,7 @@
 // registry helpers; new writes always land on `calendars.<name>.*`. Rename and
 // delete are deliberately absent from this PR.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isLegalSegment } from "@myne/dialect/folderPath";
 import { AnchoredPanel } from "../primitives/AnchoredPanel";
@@ -17,6 +17,7 @@ import { Button } from "../primitives/Button";
 import { ColorSwatchPicker } from "../primitives/ColorSwatchPicker";
 import { IconButton } from "../primitives/IconButton";
 import { Input } from "../primitives/Input";
+import { ModalShell } from "../primitives/ModalShell";
 import { Select } from "../primitives/Select";
 import { Switch } from "../primitives/Switch";
 import { ControlBlock } from "./ControlBlock";
@@ -223,40 +224,71 @@ function CalendarRow({
 
 function AddCalendar({
   defaultZone,
+  error,
   onAdd,
+  onClearError,
+  onDialogOpenChange,
 }: {
   defaultZone: string;
+  error: string | null;
   onAdd: (name: string, colour: string, zone: string) => Promise<boolean>;
+  onClearError: () => void;
+  onDialogOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [colour, setColour] = useState<string>(GROUP_COLOR_PALETTE[0]!.key);
   const [zone, setZone] = useState(defaultZone);
-  const anchorRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    onDialogOpenChange?.(open);
+    return () => onDialogOpenChange?.(false);
+  }, [open, onDialogOpenChange]);
+
+  const close = () => {
+    setOpen(false);
+    onClearError();
+  };
 
   return (
     <>
-      <span ref={anchorRef} style={{ display: "inline-flex" }}>
-        <IconButton
-          icon="plus"
-          label={t("settings.calendar.addCalendar")}
-          tooltip
-          bordered
-          expanded={open}
-          testId="settings.calendar.add-open"
-          onClick={() => setOpen((current) => !current)}
-        />
-      </span>
-      <AnchoredPanel
+      <IconButton
+        icon="plus"
+        label={t("settings.calendar.addCalendar")}
+        tooltip
+        bordered
+        expanded={open}
+        testId="settings.calendar.add-open"
+        onClick={() => {
+          onClearError();
+          setOpen(true);
+        }}
+      />
+      <ModalShell
         open={open}
-        onClose={() => setOpen(false)}
-        anchorRef={anchorRef}
-        minWidth={280}
-        align="start"
-        testId="settings.calendar.add-menu"
+        title={t("settings.calendar.addCalendar")}
+        onClose={close}
+        labelId="settings-calendar-add-title"
+        closeLabel={t("common.close")}
+        testId="settings.calendar.add-dialog"
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)", padding: "var(--space-2)" }}>
+        <form
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "var(--space-3)",
+            width: "100%",
+          }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onAdd(name, colour, zone).then((added) => {
+              if (!added) return;
+              setName("");
+              setOpen(false);
+            });
+          }}
+        >
           <Input
             aria-label={t("settings.calendar.newNameLabel")}
             placeholder={t("settings.calendar.newNamePlaceholder")}
@@ -276,31 +308,56 @@ function AddCalendar({
             options={zoneOptions(zone)}
             onChange={setZone}
             testId="settings.calendar.new-zone"
+            style={{ width: "100%" }}
           />
-          <Button
-            variant="primary"
-            disabled={name.trim() === ""}
-            data-testid="settings.calendar.add"
-            onClick={() => {
-              void onAdd(name, colour, zone).then((added) => {
-                if (!added) return;
-                setName("");
-                setOpen(false);
-              });
+          {error !== null && (
+            <p
+              role="alert"
+              data-testid="settings.calendar.add-error"
+              style={{ margin: 0, color: "var(--danger)", fontSize: "var(--text-sm)" }}
+            >
+              {error}
+            </p>
+          )}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "flex-end",
+              gap: "var(--space-2)",
             }}
           >
-            {t("settings.calendar.addCalendar")}
-          </Button>
-        </div>
-      </AnchoredPanel>
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="settings.calendar.add-cancel"
+              onClick={close}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={name.trim() === ""}
+              data-testid="settings.calendar.add"
+            >
+              {t("settings.calendar.addCalendar")}
+            </Button>
+          </div>
+        </form>
+      </ModalShell>
     </>
   );
 }
 
-export function CalendarSettings() {
+export function CalendarSettings({
+  onDialogOpenChange,
+}: {
+  onDialogOpenChange?: (open: boolean) => void;
+} = {}) {
   const { t } = useTranslation();
   const { prefs, loaded } = usePrefs();
   const [error, setError] = useState<string | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const settings = prefs.calendar_settings ?? {};
   const anchor = resolveCalendarDayAnchor(settings);
@@ -312,29 +369,35 @@ export function CalendarSettings() {
     calendarOptions.unshift({ value: defaultCalendar, label: defaultCalendar });
   }
 
-  async function write(setting: string, value: string | null): Promise<void> {
-    setError(null);
+  async function write(
+    setting: string,
+    value: string | null,
+    reportError: (message: string | null) => void = setError,
+  ): Promise<boolean> {
+    reportError(null);
     try {
       await setCalendarSetting(setting, value);
+      return true;
     } catch {
-      setError(t("settings.calendar.saveFailed"));
+      reportError(t("settings.calendar.saveFailed"));
+      return false;
     }
   }
 
   async function addCalendar(name: string, colour: string, zone: string): Promise<boolean> {
     const trimmed = name.trim();
     if (trimmed === "" || !isLegalSegment(trimmed)) {
-      setError(t("settings.calendar.invalidName"));
+      setAddError(t("settings.calendar.invalidName"));
       return false;
     }
     if (calendarMeta(settings, trimmed) !== null) {
-      setError(t("settings.calendar.alreadyExists"));
+      setAddError(t("settings.calendar.alreadyExists"));
       return false;
     }
     const order = entries.reduce((last, entry) => Math.max(last, entry.order ?? 0), 0) + 1;
-    await write(registryKey(trimmed, "colour"), colour);
-    await write(registryKey(trimmed, "timezone"), zone);
-    await write(registryKey(trimmed, "order"), String(order));
+    if (!(await write(registryKey(trimmed, "colour"), colour, setAddError))) return false;
+    if (!(await write(registryKey(trimmed, "timezone"), zone, setAddError))) return false;
+    if (!(await write(registryKey(trimmed, "order"), String(order), setAddError))) return false;
     return true;
   }
 
@@ -370,7 +433,15 @@ export function CalendarSettings() {
 
       <ControlBlock
         label={t("settings.calendar.registryLabel")}
-        action={<AddCalendar defaultZone={defaultZone} onAdd={addCalendar} />}
+        action={
+          <AddCalendar
+            defaultZone={defaultZone}
+            error={addError}
+            onAdd={addCalendar}
+            onClearError={() => setAddError(null)}
+            onDialogOpenChange={onDialogOpenChange}
+          />
+        }
         helper={
           loaded && entries.length === 0
             ? t("settings.calendar.registryEmpty")
