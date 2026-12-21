@@ -7,8 +7,8 @@
 // rather than a timer, so the card cannot nag: dismissing it writes one
 // device-local flag and it never returns.
 //
-// The dismissal is `localStorage`, the precedent set by the first-run AI
-// onboarding surface (`src/lib/aiOnboardingSeen.ts`): it carries nothing
+// The dismissal is `localStorage`, the precedent set by the accent colour
+// preference (`src/lib/accentColor.ts`): it carries nothing
 // vault-derived, so device-local at rest is the same trust level as the
 // language preference. It is device-wide rather than per-vault, deliberately:
 // a per-vault key would need a vault identifier in plaintext storage, and the
@@ -20,7 +20,6 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/primitives/Button";
 import { usePrefs } from "../../hooks/usePrefs";
-import { readAiOnboardingSeen } from "../../lib/aiOnboardingSeen";
 import { memoryList } from "../../lib/memory";
 import { SEED_SUGGEST_MIN_NOTES, seedMemoryStatus } from "../../lib/seed-memory";
 import { SeedMemoryWizard } from "../../components/settings/SeedMemoryWizard";
@@ -74,7 +73,7 @@ export function SeedMemoryCard() {
   const [dismissed, setDismissed] = useState(readDismissed);
 
   const check = useCallback(async () => {
-    if (!prefs.ai_enabled || dismissed || !readAiOnboardingSeen()) {
+    if (!prefs.ai_enabled || dismissed) {
       setEligible(false);
       return;
     }

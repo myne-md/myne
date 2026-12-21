@@ -114,11 +114,6 @@ import { ThemeInstallDialog } from "../components/ThemeInstallDialog";
 import { Spinner } from "../components/Spinner";
 import { SnapshotsPanel } from "../notes/components/SnapshotsPanel";
 import { SnapshotFailedIndicator } from "../notes/components/SnapshotFailedIndicator";
-import { AiOnboardingSurface } from "../components/settings/AiOnboardingSurface";
-import {
-  readAiOnboardingSeen,
-  writeAiOnboardingSeen,
-} from "../lib/aiOnboardingSeen";
 import { has } from "../platform/capabilities";
 import { NewNoteFromTemplateModal } from "../components/NewNoteFromTemplateModal";
 import { ViewsManager } from "../components/ViewsManager";
@@ -848,19 +843,6 @@ function EditorChrome({
       setMeetingSidebarSurface(null);
     };
   }, [ctx]);
-  // First-run AI onboarding (myne-md/myne#805): offered once per DEVICE, after
-  // the first successful unlock, gated on a localStorage flag so it covers every
-  // entry path (create/restore/recover/join). Skippable; the app works without
-  // AI. It lives here, in the chrome, because the modal mounts are local to
-  // `EditorChrome`. Initialised from the flag so it opens on the first render
-  // after unlock and closes for the rest of the process.
-  const [aiOnboardingOpen, setAiOnboardingOpen] = useState<boolean>(
-    () => !readAiOnboardingSeen(),
-  );
-  const closeAiOnboarding = useCallback(() => {
-    writeAiOnboardingSeen();
-    setAiOnboardingOpen(false);
-  }, []);
   // The calendar model migration runs once after unlock, in the background: the
   // marker makes a completed vault a no-op and a resumed run finds the notes still
   // missing a field. A failure must never block the editor, so it is caught here.
@@ -2889,23 +2871,6 @@ function EditorChrome({
         onRestored={() => ctx.reloadOpenNote()}
       />
       <SnapshotFailedIndicator />
-      {/* First-run AI onboarding (myne-md/myne#805): offered once per device,
-          after the first successful unlock. Gated on `localAi` as a whole: a
-          host with no AI at all (web, per `decisions/ai/0628`) renders nothing,
-          rather than an opt-in and a Chat card whose provider setup that host
-          cannot open. Desktop offers the download cards; mobile mounts its own
-          copy with `downloads={false}` (opt-in + Chat only). */}
-      {has("localAi") ? (
-        <AiOnboardingSurface
-          open={aiOnboardingOpen}
-          onClose={closeAiOnboarding}
-          downloads={true}
-          onOpenProviderSetup={() => {
-            closeAiOnboarding();
-            settings.open("ai");
-          }}
-        />
-      ) : null}
       <ViewsManager
         open={viewsManagerOpen}
         onClose={() => setViewsManagerOpen(false)}

@@ -5639,21 +5639,7 @@
     "title": "Opsæt AI",
     "intro": "Myne kan foreslå tags og chatte om dem. Intet af det er påkrævet, og du kan slå det til senere fra Indstillinger.",
     "enableLabel": "Slå AI-funktioner til",
-    "tag": {
-      "title": "Auto-tagging",
-      "body": "Download tag-modellen (ca. 337 MB), så Myne kan foreslå tags, mens du skriver."
-    },
-    "chat": {
-      "title": "Chat",
-      "body": "Ingen download. Chat kører mod en model, du selv kører i forvejen, eller en udbyder, du angiver, med et samtykketrin.",
-      "setup": "Opsæt en udbyder"
-    },
-    "download": "Download",
-    "downloading": "Downloader…",
-    "complete": "Klar",
-    "retry": "Prøv igen",
-    "skip": "Spring over",
-    "done": "Færdig"
+    "skip": "Spring over"
   },
   "plainFile": {
     "closePending": {
