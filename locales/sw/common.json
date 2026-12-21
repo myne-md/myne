@@ -5633,21 +5633,7 @@
     "title": "Sanidi AI",
     "intro": "Myne inaweza kupendekeza lebo na kuzungumza kuzihusu. Hakuna kinacholazimika, na unaweza kukiwasha baadaye kutoka Mipangilio.",
     "enableLabel": "Washa vipengele vya AI",
-    "tag": {
-      "title": "Kuweka lebo kiotomatiki",
-      "body": "Pakua modeli ya lebo (takriban 337 MB) ili Myne ipendekeze lebo unapoandika."
-    },
-    "chat": {
-      "title": "Gumzo",
-      "body": "Hakuna kupakua. Gumzo hufanya kazi na modeli unayoendesha mwenyewe au mtoa huduma unayemtaja, kwa hatua ya ridhaa.",
-      "setup": "Sanidi mtoa huduma"
-    },
-    "download": "Pakua",
-    "downloading": "Inapakua…",
-    "complete": "Tayari",
-    "retry": "Jaribu tena",
-    "skip": "Ruka",
-    "done": "Imekamilika"
+    "skip": "Ruka"
   },
   "plainFile": {
     "closePending": {

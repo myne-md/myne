@@ -5633,21 +5633,7 @@
     "title": "设置 AI",
     "intro": "Myne 可以建议标签，并就它们聊天。这些都不是必需的，你随时可以在“设置”中开启。",
     "enableLabel": "开启 AI 功能",
-    "tag": {
-      "title": "自动标签",
-      "body": "下载标签模型（约 337 MB），让 Myne 在你书写时建议标签。"
-    },
-    "chat": {
-      "title": "聊天",
-      "body": "无需下载。聊天由你自己运行的模型或你指定的服务商提供，并会先征求你的同意。",
-      "setup": "设置服务商"
-    },
-    "download": "下载",
-    "downloading": "正在下载…",
-    "complete": "就绪",
-    "retry": "重试",
-    "skip": "跳过",
-    "done": "完成"
+    "skip": "跳过"
   },
   "plainFile": {
     "closePending": {

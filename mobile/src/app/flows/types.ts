@@ -128,23 +128,24 @@ export interface IdentityFlowProps {
 }
 
 /**
- * What a wizard put on this device, and whether it left it OPEN.
+ * What a wizard put on this device, whether it left it OPEN, and whether the
+ * device still owes the approval wait.
  *
- * The presence of a vault id is what tells the shell that this device still owes
- * its approval wait: a freshly installed vault carries a device the owner has to
- * admit, so re-probing would land on an ordinary editor (or the unlock form) with
- * the §6.3 compare never made.
+ * `approvalWait` is explicit because vault presence cannot answer that question:
+ * ACCEPT and member-vault JOIN bind an approved token and use `false` to re-probe
+ * into the unlocked editor; a PERSON join really approves a pending device through
+ * an existing device, so it uses `true` to keep the §6.3 head compare owed even
+ * after approval has landed.
  *
- * `holding` is the second half and it is the flow's fact, not something the shell
- * can infer: an ACCEPT and a member-vault join install the keys with the invite
- * and hand the vault back unlocked, while a PERSON join writes frames and no key
- * at all (`core/src/plugins/sync/person_discovery.rs`), so its vaults arrive
- * locked and the approval wait cannot run against them yet, because the wait's poll
- * claims a token, and the claim needs `root_key`.
+ * `holding` is the flow's fact: accept and join install keys with the invite, while
+ * a person join writes frames and no key (`core/src/plugins/sync/person_discovery.rs`),
+ * so its vaults arrive locked. The marker is written before the probe and the
+ * post-unlock verdict reaches the wait once `root_key` is available to the poll.
  */
 export interface JoinLanding {
   vaultIds: string[];
   holding: "unlocked" | "locked";
+  approvalWait: boolean;
 }
 
 

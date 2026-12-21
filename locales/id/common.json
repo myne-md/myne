@@ -5633,21 +5633,7 @@
     "title": "Siapkan AI",
     "intro": "Myne dapat menyarankan tag dan membicarakannya. Semuanya tidak wajib, dan Anda dapat menyalakannya nanti dari Pengaturan.",
     "enableLabel": "Nyalakan fitur AI",
-    "tag": {
-      "title": "Penandaan otomatis",
-      "body": "Unduh model tag (sekitar 337 MB) agar Myne dapat menyarankan tag saat Anda menulis."
-    },
-    "chat": {
-      "title": "Obrolan",
-      "body": "Tanpa unduhan. Obrolan berjalan pada model yang sudah Anda jalankan sendiri atau penyedia yang Anda sebutkan, dengan langkah persetujuan.",
-      "setup": "Siapkan penyedia"
-    },
-    "download": "Unduh",
-    "downloading": "Mengunduh…",
-    "complete": "Siap",
-    "retry": "Coba lagi",
-    "skip": "Lewati",
-    "done": "Selesai"
+    "skip": "Lewati"
   },
   "plainFile": {
     "closePending": {

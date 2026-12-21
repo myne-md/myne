@@ -146,9 +146,12 @@ describe("initialStageFromProbe()", () => {
     });
   });
 
-  it("an Unlocked slot trumps disk → editor", () => {
+  it("an Unlocked slot trumps disk → editor carrying that vault's id", () => {
     const list: VaultListResult = { ok: [] };
-    expect(initialStageFromProbe(list, { active: "Unlocked" })).toEqual({ name: "editor" });
+    expect(initialStageFromProbe(list, { v1: "Unlocked" })).toEqual({
+      name: "editor",
+      vaultId: "v1",
+    });
   });
 });
 

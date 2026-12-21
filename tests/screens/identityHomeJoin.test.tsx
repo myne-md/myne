@@ -42,6 +42,7 @@ vi.mock("../../src/lib/personAccount", () => ({
   personListInvites,
   personAcceptInvite,
   personJoinVault,
+  personDeclineInvite: vi.fn(),
 }));
 
 vi.mock("../../src/lib/invite", () => ({
@@ -262,9 +263,9 @@ describe("IdentityHome second-device join", () => {
     });
     fireEvent.click(screen.getByTestId("identity-home.join.submit"));
 
-    // The id is what the landing needs: a joined vault is pending until another
-    // device approves it, so the device is held on the compare rather than
-    // dropped into a vault that is still empty (`decisions/sync/0767`).
+    // The id tells the landing which unlocked member vault arrived. The join
+    // requires an already-approved membership token, so the app re-probes into
+    // that vault's editor with no device-approval wait.
     await waitFor(() => expect(onAccepted).toHaveBeenCalledWith("vault-1"));
     expect(screen.queryByTestId("name-gate.input")).toBeNull();
     expect(setMyMemberName).not.toHaveBeenCalled();

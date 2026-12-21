@@ -5633,21 +5633,7 @@
     "title": "KI einrichten",
     "intro": "Myne kann Tags vorschlagen und sich mit Ihnen darüber unterhalten. Nichts davon ist erforderlich, und Sie können es später in den Einstellungen einschalten.",
     "enableLabel": "KI-Funktionen einschalten",
-    "tag": {
-      "title": "Automatische Tags",
-      "body": "Laden Sie das Tag-Modell herunter (etwa 337 MB), damit Myne Ihnen beim Schreiben Tags vorschlagen kann."
-    },
-    "chat": {
-      "title": "Chat",
-      "body": "Kein Download. Der Chat läuft gegen ein Modell, das Sie bereits selbst betreiben, oder gegen einen von Ihnen benannten Anbieter, mit einem Zustimmungsschritt.",
-      "setup": "Anbieter einrichten"
-    },
-    "download": "Herunterladen",
-    "downloading": "Wird heruntergeladen…",
-    "complete": "Bereit",
-    "retry": "Erneut versuchen",
-    "skip": "Überspringen",
-    "done": "Fertig"
+    "skip": "Überspringen"
   },
   "plainFile": {
     "closePending": {

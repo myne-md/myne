@@ -548,8 +548,8 @@ export type Action =
   // LEFT this union with `decisions/sync/0767`. Each was the landing of an
   // account-number join: "bootstrapped and unlocked a fresh vault, so go
   // straight to the editor". The join that produced them is gone on every
-  // client. A join now enters `pending-approval` instead, which is a stage the
-  // joining device must SEE, not a landing it skips past.
+  // client. Invitation accepts and joins install unlocked member vaults with
+  // their token and re-probe into the editor; pending-approval stays for a pending device.
   /** picker → restore-backup ("restore an additional vault", SYNC-5 KeepBoth door). */
   | { type: "picker.restore-backup" }
   /**

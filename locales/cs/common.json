@@ -5971,21 +5971,7 @@
     "title": "Nastavit AI",
     "intro": "Myne umí navrhovat štítky a povídat si o nich. Nic z toho není povinné a můžete to zapnout později v Nastavení.",
     "enableLabel": "Zapnout funkce AI",
-    "tag": {
-      "title": "Automatické štítkování",
-      "body": "Stáhněte model pro štítky (asi 337 MB) a Myne vám bude při psaní navrhovat štítky."
-    },
-    "chat": {
-      "title": "Chat",
-      "body": "Nic se nestahuje. Chat běží proti modelu, který už provozujete sami, nebo proti poskytovateli, kterého uvedete, a to po kroku se souhlasem.",
-      "setup": "Nastavit poskytovatele"
-    },
-    "download": "Stáhnout",
-    "downloading": "Stahuje se…",
-    "complete": "Připraveno",
-    "retry": "Zkusit znovu",
-    "skip": "Přeskočit",
-    "done": "Hotovo"
+    "skip": "Přeskočit"
   },
   "plainFile": {
     "closePending": {
