@@ -3144,9 +3144,10 @@ enum MemberUnlockSecret<'a> {
 /// re-fetches its delivered package at the current epoch, verifies it against the
 /// PINNED owner half, re-keys the local content, and re-seals ONLY the slot used
 /// to unlock under the same password / PIN / biometric wrap key, then installs.
-/// The sibling slot (password beside a fast slot, or vice versa) keeps its raw
-/// bytes and its own epoch: when it is used later it detects the same stale epoch
-/// and repairs its own slot, so neither is silently left behind.
+/// The sibling slot (password beside a fast slot, or vice versa) is preserved raw
+/// only at the current epoch and dropped otherwise: an older one could leave its
+/// items key behind the content and fail the re-key when later used, so the user
+/// re-adds the PIN/biometric through the settings surface.
 ///
 /// A WRONG secret stays a wrong-secret failure: the store is opened (AEAD) by the
 /// caller BEFORE this function runs, so reaching the stale branch proves the
@@ -6505,11 +6506,11 @@ mod tests {
         });
     }
 
-    // A stale-epoch repair re-seals only the slot used to unlock. The sibling
-    // keeps its own epoch and, when used later, repairs its own slot without
-    // disturbing the already-repaired sibling.
+    // A stale-epoch repair re-seals only the slot used to unlock and drops an
+    // older sibling: carrying it across the rotation could leave its items key
+    // behind the content, so a later unlock with it could not re-key local content.
     #[test]
-    fn rotation_repair_keeps_the_sibling_slot_and_reseals_it_when_used() {
+    fn rotation_repair_drops_a_stale_sibling_slot() {
         crate::test_support::block_on(async {
             let tmp =
                 crate::test_support::ScopedTempDir::new("member-rotation-sibling").expect("tmp");
@@ -6562,7 +6563,7 @@ mod tests {
             .expect("pin epoch 1");
 
             // Simulate the PIN unlock's stale-epoch repair: only the PIN slot is
-            // re-sealed at epoch 2, the password slot is copied raw.
+            // re-sealed at epoch 2, and the older password slot is dropped.
             crate::plugins::sync::member_unlock_store::write_member_unlock_provider(
                 &io,
                 root,
@@ -6580,7 +6581,7 @@ mod tests {
             )
             .await
             .expect("repair pin");
-            let password_cred =
+            assert!(
                 crate::plugins::sync::member_unlock_store::read_member_unlock_password(
                     &io,
                     root,
@@ -6589,17 +6590,24 @@ mod tests {
                     password,
                 )
                 .await
-                .expect("password opens at its old epoch");
-            assert_eq!(password_cred.group_key_epoch, 1);
-            assert_eq!(*password_cred.items_key, old_items);
+                .is_none(),
+                "the stale sibling is dropped rather than carried across the rotation"
+            );
+            let pin_cred =
+                crate::plugins::sync::member_unlock_store::read_member_unlock_with_wrap_key(
+                    &io, root, &vault_id, &pin_wrap,
+                )
+                .await
+                .expect("pin opens");
+            assert_eq!(pin_cred.group_key_epoch, 2);
+            assert_eq!(*pin_cred.items_key, new_items);
             assert_eq!(
                 crate::plugins::sync::member_unlock_store::member_unlock_store_epoch(&io, root)
                     .await,
                 Some(2)
             );
 
-            // Using the password slot detects its stale epoch and repairs only
-            // itself; the PIN slot is copied raw and stays at epoch 2.
+            // Re-adding the password at the current epoch copies the PIN raw.
             crate::plugins::sync::member_unlock_store::write_member_unlock_password(
                 &io,
                 root,
@@ -6615,15 +6623,27 @@ mod tests {
                 &pair,
             )
             .await
-            .expect("repair password");
-            let pin_cred =
+            .expect("add password at epoch 2");
+            assert!(
                 crate::plugins::sync::member_unlock_store::read_member_unlock_with_wrap_key(
                     &io, root, &vault_id, &pin_wrap,
                 )
                 .await
-                .expect("pin opens");
-            assert_eq!(pin_cred.group_key_epoch, 2);
-            assert_eq!(*pin_cred.items_key, new_items);
+                .is_some(),
+                "same-epoch PIN slot stays after adding the password"
+            );
+            let password_cred =
+                crate::plugins::sync::member_unlock_store::read_member_unlock_password(
+                    &io,
+                    root,
+                    &vault_id,
+                    &crate::test_support::FAST_TEST_KDF,
+                    password,
+                )
+                .await
+                .expect("password opens");
+            assert_eq!(password_cred.group_key_epoch, 2);
+            assert_eq!(*password_cred.items_key, new_items);
         });
     }
 
