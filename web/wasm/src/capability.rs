@@ -820,7 +820,7 @@ const PER_COMMAND: &[(&str, Class)] = &[
     ),
     ("plugin:sync|sync_member_unlock_status", Class::Unsupported),
     (
-        "plugin:sync|sync_person_clear_member_unlock",
+        "plugin:sync|sync_person_clear_member_fast_unlock",
         Class::Unsupported,
     ),
     ("plugin:sync|sync_person_lock", Class::Unsupported),

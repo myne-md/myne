@@ -45,7 +45,7 @@ permissions = [
     "allow-sync-person-unlock-member-vault-with-pin",
     "allow-sync-person-unlock-member-vault-with-biometric",
     "allow-sync-member-unlock-status",
-    "allow-sync-person-clear-member-unlock",
+    "allow-sync-person-clear-member-fast-unlock",
     "allow-sync-list-roster",
     "allow-sync-person-unlock",
     "allow-sync-person-setup",
@@ -257,7 +257,7 @@ commands.allow = ["sync_member_join_vault"]
 
 [[permission]]
 identifier = "allow-sync-person-set-member-password"
-description = "Allow invoking sync:sync_person_set_member_password (B2B: while an unlocked member vault holds the person session, seal its group + items keys and person keypair into the device-local vault.member-unlock store under a member-chosen password, so the member vault re-unlocks without the recovery phrase). Password crosses IPC once; no key material does."
+description = "Allow invoking sync:sync_person_set_member_password (B2B: while an unlocked member vault holds the person session, seal its group + items keys and person keypair into the persistent password slot of the device-local vault.member-unlock store, keeping any existing PIN/biometric fast slot). Password crosses IPC once; no key material does."
 commands.allow = ["sync_person_set_member_password"]
 
 [[permission]]
@@ -267,7 +267,7 @@ commands.allow = ["sync_person_unlock_member_vault_with_password"]
 
 [[permission]]
 identifier = "allow-sync-person-set-member-pin"
-description = "Allow invoking sync:sync_person_set_member_pin (B2B: seal the same member vault credential under a PIN via the quick-unlock PIN provider). PIN crosses IPC once; no key material does."
+description = "Allow invoking sync:sync_person_set_member_pin (B2B: seal the same member vault credential in the fast slot under a PIN via the quick-unlock PIN provider, replacing any biometric fast slot and keeping the password slot). PIN crosses IPC once; no key material does."
 commands.allow = ["sync_person_set_member_pin"]
 
 [[permission]]
@@ -277,7 +277,7 @@ commands.allow = ["sync_person_set_member_biometric"]
 
 [[permission]]
 identifier = "allow-sync-person-unlock-member-vault-with-pin"
-description = "Allow invoking sync:sync_person_unlock_member_vault_with_pin (B2B: re-unlock a member vault from its device-local PIN; a wrong PIN burns an attempt and the fifth wipes the credential)."
+description = "Allow invoking sync:sync_person_unlock_member_vault_with_pin (B2B: re-unlock a member vault from its device-local PIN; a wrong PIN burns an attempt and the fifth wipes only the fast slot when a password slot exists)."
 commands.allow = ["sync_person_unlock_member_vault_with_pin"]
 
 [[permission]]
@@ -287,13 +287,13 @@ commands.allow = ["sync_person_unlock_member_vault_with_biometric"]
 
 [[permission]]
 identifier = "allow-sync-member-unlock-status"
-description = "Allow invoking sync:sync_member_unlock_status (read-only: the member vault's configured fast-unlock method, password / pin / biometric / null, so the Unlock surface offers the right credential)."
+description = "Allow invoking sync:sync_member_unlock_status (read-only: whether the member vault has a persistent password slot and which optional fast method pin / biometric / null is configured, so the Settings and Unlock surfaces offer both)."
 commands.allow = ["sync_member_unlock_status"]
 
 [[permission]]
-identifier = "allow-sync-person-clear-member-unlock"
-description = "Allow invoking sync:sync_person_clear_member_unlock (B2B: remove the device-local member fast-unlock credential for the active vault)."
-commands.allow = ["sync_person_clear_member_unlock"]
+identifier = "allow-sync-person-clear-member-fast-unlock"
+description = "Allow invoking sync:sync_person_clear_member_fast_unlock (B2B: turn off the optional PIN/biometric fast slot for the active member vault while keeping the persistent device password)."
+commands.allow = ["sync_person_clear_member_fast_unlock"]
 
 [[permission]]
 identifier = "allow-sync-list-roster"

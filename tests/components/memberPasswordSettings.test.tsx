@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 //
-// The Privacy-side reminder for a member with no fast credential
-// (myne-md/myne#851 task 9, story 22). Shown only while NO method exists, dismissible,
-// and it writes nothing: a member who joined before the password step shipped can
-// still open their vault with the phrase, so this asks rather than blocks.
+// Settings -> Vault -> Shared vault unlock: the persistent device password plus
+// the optional PIN/biometric fast slot, the reminder for a member with no
+// credential, and the safe fast-slot turn-off that keeps the password. There is
+// no credential-wide Remove action.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -12,6 +12,8 @@ const activeVaultId = vi.hoisted(() => vi.fn());
 const memberVaultStatus = vi.hoisted(() => vi.fn());
 const memberUnlockStatus = vi.hoisted(() => vi.fn());
 const setMemberPassword = vi.hoisted(() => vi.fn());
+const setMemberPin = vi.hoisted(() => vi.fn());
+const clearMemberFastUnlock = vi.hoisted(() => vi.fn());
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -25,9 +27,9 @@ vi.mock("../../src/lib/personAccount", () => ({
   memberVaultStatus,
   memberUnlockStatus,
   setMemberPassword,
-  setMemberPin: vi.fn(),
+  setMemberPin,
   setMemberBiometric: vi.fn(),
-  clearMemberUnlock: vi.fn(),
+  clearMemberFastUnlock,
 }));
 
 vi.mock("../../src/platform/capabilities", () => ({
@@ -47,21 +49,24 @@ afterEach(() => {
   memberVaultStatus.mockReset();
   memberUnlockStatus.mockReset();
   setMemberPassword.mockReset();
+  setMemberPin.mockReset();
+  clearMemberFastUnlock.mockReset();
 });
 
 const reminder = () => screen.queryByTestId("settings.member-password-reminder");
 
 describe("MemberPasswordSettings reminder", () => {
-  it("reminds a member with no fast credential, and stops once one exists", async () => {
+  it("reminds a member with no credential, and stops once one exists", async () => {
     activeVaultId.mockResolvedValue("vault-1");
     memberVaultStatus.mockResolvedValue(true);
-    memberUnlockStatus.mockResolvedValue(null);
+    memberUnlockStatus.mockResolvedValue({ password: false, fast: null });
     const { unmount } = render(<MemberPasswordSettings />);
     expect(await screen.findByTestId("settings.member-password-reminder")).toBeTruthy();
+    expect(screen.queryByTestId("settings.member-password-to-pin")).toBeNull();
+    expect(screen.queryByTestId("settings.member-password-biometric")).toBeNull();
     unmount();
 
-    // Any method at all means the member is not stuck on the phrase.
-    memberUnlockStatus.mockResolvedValue("password");
+    memberUnlockStatus.mockResolvedValue({ password: true, fast: null });
     render(<MemberPasswordSettings />);
     await waitFor(() =>
       expect(screen.getByTestId("settings.member-password-status").textContent).toContain(
@@ -74,10 +79,7 @@ describe("MemberPasswordSettings reminder", () => {
   it("does not flash the reminder before the status probe resolves", async () => {
     activeVaultId.mockResolvedValue("vault-1");
     memberVaultStatus.mockResolvedValue(true);
-    // The probe is a promise that has not settled: `configured === null` is its value
-    // before the answer arrives, and it must not read as "no method", or the reminder
-    // appears on a vault that does have one.
-    let settle: (method: "password" | null) => void = () => {};
+    let settle: (method: { password: boolean; fast: "pin" | null }) => void = () => {};
     memberUnlockStatus.mockReturnValue(
       new Promise((resolve) => {
         settle = resolve;
@@ -87,7 +89,7 @@ describe("MemberPasswordSettings reminder", () => {
     await waitFor(() => expect(memberUnlockStatus).toHaveBeenCalled());
     expect(reminder()).toBeNull();
 
-    settle("password");
+    settle({ password: true, fast: null });
     await waitFor(() =>
       expect(screen.getByTestId("settings.member-password-status").textContent).toContain(
         "settings.memberPassword.helperConfigured",
@@ -99,14 +101,36 @@ describe("MemberPasswordSettings reminder", () => {
   it("dismisses without writing anything", async () => {
     activeVaultId.mockResolvedValue("vault-1");
     memberVaultStatus.mockResolvedValue(true);
-    memberUnlockStatus.mockResolvedValue(null);
+    memberUnlockStatus.mockResolvedValue({ password: false, fast: null });
     render(<MemberPasswordSettings />);
 
     fireEvent.click(await screen.findByTestId("settings.member-password-reminder-dismiss"));
     expect(reminder()).toBeNull();
     expect(setMemberPassword).not.toHaveBeenCalled();
-    // The row that SETS one is untouched: dismissing the ask is not losing the way.
     expect(screen.getByTestId("settings.member-password-set")).toBeTruthy();
+  });
+
+  it("keeps a legacy fast-only store on its fast method and offers only password Set", async () => {
+    activeVaultId.mockResolvedValue("vault-1");
+    memberVaultStatus.mockResolvedValue(true);
+    memberUnlockStatus.mockResolvedValue({ password: false, fast: "pin" });
+    render(<MemberPasswordSettings />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("settings.member-password-status").textContent).toContain(
+        "settings.memberPassword.helperConfigured",
+      ),
+    );
+    expect(screen.getByTestId("settings.member-password-legacy").textContent).toContain(
+      "settings.memberPassword.setPasswordFirst",
+    );
+    expect(screen.getByTestId("settings.member-password-set").textContent).toBe(
+      "settings.memberPassword.set",
+    );
+    expect(screen.queryByTestId("settings.member-password-to-pin")).toBeNull();
+    expect(screen.queryByTestId("settings.member-password-biometric")).toBeNull();
+    expect(screen.queryByTestId("settings.member-password-fast-off")).toBeNull();
+    expect(reminder()).toBeNull();
   });
 
   it("says nothing at all on a vault that is not a member vault", async () => {
@@ -116,5 +140,51 @@ describe("MemberPasswordSettings reminder", () => {
     await waitFor(() => expect(memberVaultStatus).toHaveBeenCalled());
     expect(container.firstChild).toBeNull();
     expect(reminder()).toBeNull();
+  });
+});
+
+describe("MemberPasswordSettings slots", () => {
+  it("exposes both slots, turns the fast slot off, and never offers a credential-wide Remove", async () => {
+    activeVaultId.mockResolvedValue("vault-1");
+    memberVaultStatus.mockResolvedValue(true);
+    memberUnlockStatus.mockResolvedValue({ password: true, fast: "pin" });
+    clearMemberFastUnlock.mockResolvedValue(undefined);
+    render(<MemberPasswordSettings />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("settings.member-password-status").textContent).toContain(
+        "settings.memberPassword.helperConfiguredBoth",
+      ),
+    );
+    expect(screen.queryByTestId("settings.member-password-remove")).toBeNull();
+    const fastOff = screen.getByTestId("settings.member-password-fast-off");
+    fireEvent.click(fastOff);
+    await waitFor(() => expect(clearMemberFastUnlock).toHaveBeenCalledOnce());
+    expect(setMemberPassword).not.toHaveBeenCalled();
+  });
+
+  it("sets the password and sets a PIN without removing the password", async () => {
+    activeVaultId.mockResolvedValue("vault-1");
+    memberVaultStatus.mockResolvedValue(true);
+    memberUnlockStatus.mockResolvedValue({ password: true, fast: null });
+    setMemberPassword.mockResolvedValue(undefined);
+    setMemberPin.mockResolvedValue(undefined);
+    render(<MemberPasswordSettings />);
+
+    fireEvent.click(await screen.findByTestId("settings.member-password-set"));
+    fireEvent.change(screen.getByTestId("settings.member-password-input"), {
+      target: { value: "correct horse battery" },
+    });
+    fireEvent.click(screen.getByTestId("settings.member-password-save"));
+    await waitFor(() =>
+      expect(setMemberPassword).toHaveBeenCalledWith("correct horse battery"),
+    );
+
+    fireEvent.click(await screen.findByTestId("settings.member-password-to-pin"));
+    fireEvent.change(screen.getByTestId("settings.member-pin-input"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByTestId("settings.member-pin-save"));
+    await waitFor(() => expect(setMemberPin).toHaveBeenCalledWith("123456"));
   });
 });

@@ -106,7 +106,7 @@ export interface SettingsIndexEntry {
    * per-build capability.** `capability` is a static descriptor the seam-contract
    * tests rest on, and `developerGated` is a runtime user toggle; neither can say
    * "this vault is shared with other people". The shared-vault-unlock row in
-   * Privacy renders only while a B2B member vault is open
+   * Settings -> Vault renders only while a B2B member vault is open
    * (`MemberPasswordSettings` returns `null` for a single-account vault), so on a
    * vault that is not shared the entry navigated to an anchor that was never
    * rendered: the exact failure `capability` exists to prevent, wearing a
@@ -219,6 +219,27 @@ export const WRITABILITY_DEVICE_LOCAL: AgentRefused = {
  */
 export const WRITABILITY_WRITABLE: AgentWritability = { verdict: "writable" };
 
+function testidEntry(fields: {
+  id: string;
+  panelId: PanelId;
+  topic: SettingsTopicId;
+  testid: string;
+  titleKey: string;
+  descriptionKey: string;
+  keywordsKey?: string;
+}): SettingsIndexEntry {
+  return {
+    id: fields.id,
+    agentWritability: WRITABILITY_NONE,
+    panelId: fields.panelId,
+    topic: fields.topic,
+    testid: fields.testid,
+    titleKey: fields.titleKey,
+    descriptionKey: fields.descriptionKey,
+    ...(fields.keywordsKey === undefined ? {} : { keywordsKey: fields.keywordsKey }),
+  };
+}
+
 // Ordered by rail order (account → … → about → ai), and within a panel by the
 // order the settings appear in the panel. Keeping this aligned with the panels
 // makes the additive `data-setting-anchor` pass in Task 4 a straight read-down.
@@ -299,6 +320,25 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsIndexEntry[] = [
     titleKey: "settings.vault.changePasswordHeading",
     descriptionKey: "settings.vault.changePasswordHelper",
     keywordsKey: "settings.search.keywords.changePassword",
+  },
+  // Shared vault unlock lives in Settings -> Vault beside the owner password
+  // control (myne-md/myne#31). Two gates answer different questions:
+  // `capability: memberSharing` keeps it off a client where the feature does not
+  // exist at all, and `memberVaultGated` keeps it off a single-account vault on
+  // a client that has the feature. The row itself renders only while a B2B
+  // member vault is the ACTIVE vault (`MemberPasswordSettings` returns `null`
+  // otherwise), so the entry carries both gates.
+  {
+    id: "vault.member-password",
+    agentWritability: WRITABILITY_NONE,
+    capability: "memberSharing",
+    memberVaultGated: true,
+    panelId: "vault",
+    topic: "vault",
+    testid: "settings.member-password",
+    titleKey: "settings.memberPassword.title",
+    descriptionKey: "settings.memberPassword.helperNotConfigured",
+    keywordsKey: "settings.search.keywords.memberPassword",
   },
   {
     id: "vault.danger-zone",
@@ -383,27 +423,6 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsIndexEntry[] = [
     titleKey: "settings.quickUnlock.title",
     descriptionKey: "settings.quickUnlock.searchHelper",
     keywordsKey: "settings.search.keywords.quickUnlock",
-  },
-  // Shared vault password (myne-md/myne#711). Two gates, and they answer
-  // different questions: `capability: memberSharing` keeps it off a client where
-  // the feature does not exist at all, and `memberVaultGated` keeps it off a
-  // single-account vault on a client that has the feature. The row itself
-  // renders only while a B2B member vault is the ACTIVE vault
-  // (`MemberPasswordSettings` returns `null` otherwise), so an entry carrying
-  // only the capability would still navigate to an anchor that was never
-  // rendered on the ordinary desktop vault. That was the defect this field
-  // fixes.
-  {
-    id: "privacy.member-password",
-    agentWritability: WRITABILITY_NONE,
-    capability: "memberSharing",
-    memberVaultGated: true,
-    panelId: "privacy",
-    topic: "locking",
-    testid: "settings.member-password",
-    titleKey: "settings.memberPassword.title",
-    descriptionKey: "settings.memberPassword.helperNotConfigured",
-    keywordsKey: "settings.search.keywords.memberPassword",
   },
   // CLI terminal access (MYND-490), in the CLI panel since
   // `decisions/ui/0678`, inside the Connections panel since myne-md/myne#1077.
@@ -788,33 +807,30 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsIndexEntry[] = [
     descriptionKey: "settings.archive.helper",
     keywordsKey: "settings.search.keywords.archive",
   },
-  {
+  testidEntry({
     id: "editor.views",
-    agentWritability: WRITABILITY_NONE,
     panelId: "editor",
     topic: "features",
     testid: "settings.views-enabled",
     titleKey: "settings.views.label",
     descriptionKey: "settings.views.helper",
-  },
-  {
+  }),
+  testidEntry({
     id: "editor.task-chip-color",
-    agentWritability: WRITABILITY_NONE,
     panelId: "editor",
     topic: "tasks",
     testid: "settings.editor.taskChipColor",
     titleKey: "settings.editor.taskChipColor.label",
     descriptionKey: "settings.editor.taskChipColor.help",
-  },
-  {
+  }),
+  testidEntry({
     id: "editor.task-chip-icon-only",
-    agentWritability: WRITABILITY_NONE,
     panelId: "editor",
     topic: "tasks",
     testid: "settings.editor.taskChipIconOnly",
     titleKey: "settings.editor.taskChipIconOnly.label",
     descriptionKey: "settings.editor.taskChipIconOnly.help",
-  },
+  }),
 
   // ── Files ──────────────────────────────────────────────────────────────────
   {
@@ -894,15 +910,14 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsIndexEntry[] = [
     descriptionKey: "settings.appearance.themeHelper",
     keywordsKey: "settings.search.keywords.theme",
   },
-  {
+  testidEntry({
     id: "appearance.accent",
-    agentWritability: WRITABILITY_NONE,
     panelId: "appearance",
     topic: "display",
     testid: "settings.accent-color",
     titleKey: "settings.appearance.accentLabel",
     descriptionKey: "settings.appearance.accentHelper",
-  },
+  }),
   {
     // myne-md/myne#1074: the home surface's one setting, which moved OFF the
     // board and into this panel, so Settings search is now the only way to find

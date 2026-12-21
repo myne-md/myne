@@ -307,7 +307,7 @@ const CAPABILITY_BACKING = {
     "plugin:sync|sync_person_unlock_member_vault_with_pin",
     "plugin:sync|sync_person_unlock_member_vault_with_biometric",
     "plugin:sync|sync_member_unlock_status",
-    "plugin:sync|sync_person_clear_member_unlock",
+    "plugin:sync|sync_person_clear_member_fast_unlock",
     "plugin:sync|sync_person_create_invite",
     "plugin:sync|sync_start_b2b_migration",
     "plugin:sync|sync_list_roster",

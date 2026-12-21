@@ -2228,7 +2228,8 @@ pub struct AcceptedInviteView {
 /// (`None`, meaning a busy slot or a changed session) is a retryable `Transport`,
 /// not a lockout. A second copy of that ordering is a second place for it to
 /// drift. `vault.member-key` is not written at all since myne-md/myne#938 task
-/// 12: a member's one way in is the password.
+/// 12: a member's persistent way in is the device password, with at most one
+/// optional PIN/biometric fast slot beside it.
 #[allow(clippy::too_many_arguments)]
 #[cfg(not(target_arch = "wasm32"))]
 async fn materialize_member_vault(
@@ -2278,8 +2279,9 @@ async fn materialize_member_vault(
     }
 
     // `vault.member-key` (the phrase-sealed sibling) is NOT written: since
-    // myne-md/myne#938 task 12 a member has exactly one way in and it is the
-    // password, so the fast credential below is the only store. Keeping both
+    // myne-md/myne#938 task 12 a member's persistent way in is the device
+    // password, with an optional fast slot, so the credential below is the only
+    // store. Keeping both
     // would leave a phrase-reachable copy of the group key on disk next to a
     // password-gated one, which is the second path this task retires.
 
@@ -2569,8 +2571,8 @@ pub async fn accept_invite_from_host(
 ///
 /// Split out of [`accept_invite_from_host`] because every input is a value the accept
 /// has already derived, so this half is testable without a server: the seal is the one
-/// [`crate::plugins::sync::member_unlock_store::write_member_unlock_password`] writes for the Privacy
-/// screen and the unlock path, with the accept-time `group_key` / `items_key` /
+/// [`crate::plugins::sync::member_unlock_store::write_member_unlock_password`] writes for the Vault
+/// settings screen and the unlock path, with the accept-time `group_key` / `items_key` /
 /// `items_key_id` / epoch / `person_id` and the same person keypair. There is exactly
 /// one credential format, so "the password set during accept opens the vault next
 /// session" is true by construction rather than by two agreeing code paths.
@@ -3104,6 +3106,23 @@ async fn member_seal_material(
     })
 }
 
+/// A new fast slot is only an optional layer over the persistent device
+/// password. Refuse the setter when the store has no password slot, so a
+/// no-credential or legacy fast-only member cannot create a fast-only v2 store.
+async fn require_member_password_slot(
+    io: &dyn VaultIo,
+    vault_dir: &std::path::Path,
+) -> Result<(), SyncDeviceError> {
+    if crate::plugins::sync::member_unlock_store::member_unlock_status(io, vault_dir)
+        .await
+        .password
+    {
+        Ok(())
+    } else {
+        Err(SyncDeviceError::BadRequest)
+    }
+}
+
 /// The secret a member-unlock credential is (re)sealed under. Carried into
 /// [`install_member_unlock_credential`] so a stale-epoch credential can be
 /// re-sealed under the SAME secret without the caller re-deriving it
@@ -3123,10 +3142,15 @@ enum MemberUnlockSecret<'a> {
 /// A stale `group_key_epoch`: the credential is a generation behind after an
 /// owner group-key rotation: is repaired rather than refused: the member
 /// re-fetches its delivered package at the current epoch, verifies it against the
-/// PINNED owner half, re-keys the local content, and re-seals this store under
-/// the SAME password / PIN / biometric wrap key, then installs. Before this the
-/// only recovery was the 24-word phrase, so a member who had set a fast
-/// credential was locked out of it by any rotation.
+/// PINNED owner half, re-keys the local content, and re-seals ONLY the slot used
+/// to unlock under the same password / PIN / biometric wrap key, then installs.
+/// A sibling slot is preserved raw only at the current epoch: an older or
+/// unknown-epoch one could leave its items key behind the content and fail the
+/// re-key when later used. The writers are asymmetric: a password repair drops a
+/// stale fast sibling (the user re-adds PIN/biometric in Settings), while a
+/// fast-slot repair refuses (error) when the password sibling is stale or
+/// unknown-epoch, requiring a password unlock repair, so a fast slot never exists
+/// without its persistent password.
 ///
 /// A WRONG secret stays a wrong-secret failure: the store is opened (AEAD) by the
 /// caller BEFORE this function runs, so reaching the stale branch proves the
@@ -3272,6 +3296,14 @@ async fn install_member_unlock_credential(
         )
         .await
         .ok_or(SyncDeviceError::Transport)?;
+    // A successful unlock (password, PIN or biometric) resets the device-local
+    // wrong-PIN counter.
+    write_member_attempts(
+        io,
+        &vault_root.join(MEMBER_ATTEMPT_FILE),
+        &crate::plugins::quick_unlock::attempt::AttemptState::fresh(),
+    )
+    .await;
     Ok(())
 }
 
@@ -3332,6 +3364,35 @@ async fn wipe_member_unlock(
     let _ = erase_member_device_secret_with(io, vault_dir, keychain).await;
 }
 
+/// The fifth wrong PIN wipes only the fragile fast slot when a persistent
+/// password slot exists, so password unlock keeps working. A fast-only store
+/// (including a v1 PIN/biometric file with no password) keeps the full wipe.
+async fn wipe_member_pin_fast_or_all(
+    io: &dyn VaultIo,
+    vault_dir: &std::path::Path,
+    vault_id: crate::vault_id::VaultId,
+) {
+    let status =
+        crate::plugins::sync::member_unlock_store::member_unlock_status(io, vault_dir).await;
+    if status.password {
+        let _ = crate::plugins::sync::member_unlock_store::clear_member_unlock_fast_slot(
+            io,
+            vault_dir,
+            vault_id.as_uuid().as_bytes(),
+        )
+        .await;
+        let _ = io.remove_file(&vault_dir.join(MEMBER_ATTEMPT_FILE)).await;
+        erase_member_device_secret(io, vault_dir).await;
+    } else {
+        wipe_member_unlock(
+            io,
+            vault_dir,
+            crate::plugins::quick_unlock::device_secret::quick_unlock_keychain(),
+        )
+        .await;
+    }
+}
+
 /// [`erase_member_device_secret_with`] over the platform keychain, bounded and
 /// logged the way `vault_delete`'s teardown is: `Unavailable` is the honest
 /// no-op on a platform that never created the item, `Backend` is a secret that
@@ -3377,11 +3438,13 @@ async fn erase_member_device_secret_with(
     device_secret::erase_for_vault(&meta.account_number_hash, id, keychain)
 }
 
-/// **Set (or replace) the device-local member vault password.** Requires the
-/// active vault to be an unlocked member vault whose person session is held: the
-/// store seals exactly the material the phrase path installs (`group_key`,
-/// `items_key`, and the person keypair), so it can only be written while that
-/// material is available. The recovery phrase stays the portable fallback.
+/// **Set (or replace) the persistent device-local member vault password.**
+/// Requires the active vault to be an unlocked member vault whose person session
+/// is held: the store seals exactly the material the phrase path installs
+/// (`group_key`, `items_key`, and the person keypair), so it can only be written
+/// while that material is available. An existing PIN/biometric fast slot is kept
+/// beside it only at the current epoch; a stale or unknown-epoch fast sibling is
+/// dropped.
 #[cfg(not(target_arch = "wasm32"))] // member surface: refused on web (myne-md/myne#911 task 13)
 pub async fn set_member_password_from_host(
     host: &dyn HostCtx,
@@ -3407,9 +3470,6 @@ pub async fn set_member_password_from_host(
     )
     .await
     .map_err(|_| SyncDeviceError::Internal)?;
-    // Same rule as the PIN setter: a password credential consumes no Keychain
-    // item, so a biometric one left behind has no owner (myne-md/myne#761).
-    erase_member_device_secret(io, &m.vault_dir).await;
     Ok(())
 }
 
@@ -3431,10 +3491,10 @@ pub async fn sync_person_set_member_password<R: tauri::Runtime>(
     .await
 }
 
-/// **Re-unlock a member vault from its device-local password.** The fast path
-/// that replaces re-typing the recovery phrase every session: it opens the
-/// device-local member-unlock store, installs the member slot AND the person
-/// session (the store bundles the keypair), so sync runs without the phrase.
+/// **Re-unlock a member vault from its device-local password.** It opens the
+/// password slot of the device-local member-unlock store, installs the member
+/// slot AND the person session (the store bundles the keypair), so sync runs
+/// without the phrase.
 #[cfg(not(target_arch = "wasm32"))] // member surface: refused on web (myne-md/myne#911 task 13)
 pub async fn unlock_member_vault_with_password_from_host(
     host: &dyn HostCtx,
@@ -3505,10 +3565,12 @@ pub async fn sync_person_unlock_member_vault_with_password<R: tauri::Runtime>(
     Ok(())
 }
 
-/// **Set (or replace) the device-local member vault PIN.** Reuses the owner
-/// quick-unlock PIN provider (`PinProvider`): it derives a wrap key from the PIN
-/// via the vault's Argon2id parameters, and the same member payload is sealed
-/// under it. Setting a PIN replaces a password or a biometric credential.
+/// **Set (or replace) the device-local member vault PIN fast slot.** Reuses the
+/// owner quick-unlock PIN provider (`PinProvider`): it derives a wrap key from
+/// the PIN via the vault's Argon2id parameters, and the same member payload is
+/// sealed under it. Setting a PIN replaces any biometric fast slot and keeps a
+/// same-epoch persistent password slot raw; it refuses when that password slot is
+/// stale or unknown-epoch so a password unlock must repair it first.
 #[cfg(not(target_arch = "wasm32"))] // member surface: refused on web (myne-md/myne#911 task 13)
 pub async fn set_member_pin_from_host(
     host: &dyn HostCtx,
@@ -3519,6 +3581,7 @@ pub async fn set_member_pin_from_host(
     crate::plugins::quick_unlock::pin::validate_pin(pin)
         .map_err(|_| SyncDeviceError::BadRequest)?;
     let m = member_seal_material(host, io, state).await?;
+    require_member_password_slot(io, &m.vault_dir).await?;
     let provider = crate::plugins::quick_unlock::pin::PinProvider::new(
         Zeroizing::new(pin.to_string()),
         m.account_hash,
@@ -3574,6 +3637,7 @@ pub async fn set_member_biometric_from_host(
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
         let m = member_seal_material(host, io, state).await?;
+        require_member_password_slot(io, &m.vault_dir).await?;
         let provider = crate::plugins::quick_unlock::apple::AppleBiometricProvider::new(
             m.account_hash,
             m.vault_id,
@@ -3622,7 +3686,8 @@ pub async fn sync_person_set_member_biometric<R: tauri::Runtime>(
 }
 
 /// **Re-unlock a member vault from its device-local PIN.** A wrong PIN burns an
-/// attempt; the fifth wipes the credential and the user falls back to the phrase.
+/// attempt; the fifth wipes only the fast slot when a password slot exists, so
+/// the user can fall back to the device password. A fast-only store is wiped.
 #[cfg(not(target_arch = "wasm32"))] // member surface: refused on web (myne-md/myne#911 task 13)
 pub async fn unlock_member_vault_with_pin_from_host(
     host: &dyn HostCtx,
@@ -3652,12 +3717,7 @@ pub async fn unlock_member_vault_with_pin_from_host(
     let attempt_path = vault_dir.join(MEMBER_ATTEMPT_FILE);
     let mut attempts = read_member_attempts(io, &attempt_path).await;
     if attempts.must_wipe() {
-        wipe_member_unlock(
-            io,
-            &vault_dir,
-            crate::plugins::quick_unlock::device_secret::quick_unlock_keychain(),
-        )
-        .await;
+        wipe_member_pin_fast_or_all(io, &vault_dir, vault_id).await;
         return Err(SyncDeviceError::BadRequest);
     }
     let provider = crate::plugins::quick_unlock::pin::PinProvider::new(
@@ -3696,23 +3756,12 @@ pub async fn unlock_member_vault_with_pin_from_host(
                 },
             )
             .await?;
-            write_member_attempts(
-                io,
-                &attempt_path,
-                &crate::plugins::quick_unlock::attempt::AttemptState::fresh(),
-            )
-            .await;
             Ok(())
         }
         None => {
             match attempts.record_failure() {
                 crate::plugins::quick_unlock::attempt::AttemptOutcome::Wipe => {
-                    wipe_member_unlock(
-                        io,
-                        &vault_dir,
-                        crate::plugins::quick_unlock::device_secret::quick_unlock_keychain(),
-                    )
-                    .await;
+                    wipe_member_pin_fast_or_all(io, &vault_dir, vault_id).await;
                 }
                 crate::plugins::quick_unlock::attempt::AttemptOutcome::Allowed { .. } => {
                     write_member_attempts(io, &attempt_path, &attempts).await;
@@ -3853,9 +3902,11 @@ pub async fn sync_person_unlock_member_vault_with_biometric<R: tauri::Runtime>(
     run_member_post_unlock(&host, state.inner(), hooks.inner(), &io, vault_id).await
 }
 
-/// Remove the device-local member fast-unlock credential for the active vault.
+/// Turn off ONLY the optional fast slot for the active member vault, keeping the
+/// persistent device password. Refuses when no password slot exists, so this can
+/// never remove the credential wholesale.
 #[cfg(not(target_arch = "wasm32"))] // member surface: refused on web (myne-md/myne#911 task 13)
-pub async fn clear_member_unlock_from_host(
+pub async fn clear_member_fast_unlock_from_host(
     host: &dyn HostCtx,
     io: &dyn VaultIo,
     state: &VaultRuntimeState,
@@ -3867,22 +3918,27 @@ pub async fn clear_member_unlock_from_host(
     let vault_dir = crate::paths::vault_dir_for_id_from_host_io(host, io, Some(active))
         .await
         .map_err(|_| SyncDeviceError::Internal)?;
-    wipe_member_unlock(
+    let removed = crate::plugins::sync::member_unlock_store::clear_member_unlock_fast_slot(
         io,
         &vault_dir,
-        crate::plugins::quick_unlock::device_secret::quick_unlock_keychain(),
+        active.as_uuid().as_bytes(),
     )
-    .await;
+    .await
+    .map_err(|_| SyncDeviceError::BadRequest)?;
+    if removed {
+        let _ = io.remove_file(&vault_dir.join(MEMBER_ATTEMPT_FILE)).await;
+        erase_member_device_secret(io, &vault_dir).await;
+    }
     Ok(())
 }
 
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
 #[tauri::command]
-pub async fn sync_person_clear_member_unlock<R: tauri::Runtime>(
+pub async fn sync_person_clear_member_fast_unlock<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, VaultRuntimeState>,
 ) -> Result<(), SyncDeviceError> {
-    clear_member_unlock_from_host(
+    clear_member_fast_unlock_from_host(
         &crate::host::tauri_host::TauriHost::new(app.clone()),
         &crate::vault_io::StdVaultIo,
         state.inner(),
@@ -3890,19 +3946,18 @@ pub async fn sync_person_clear_member_unlock<R: tauri::Runtime>(
     .await
 }
 
-/// The configured member-unlock method (`"password"` / `"pin"` / `"biometric"`),
-/// or `null`, so the Unlock surface offers the right credential instead of the
-/// recovery phrase.
+/// Whether the persistent password slot exists and which optional fast method
+/// (`"pin"` / `"biometric"`) is configured, read without any secret.
 #[cfg(not(target_arch = "wasm32"))] // member surface: refused on web (myne-md/myne#911 task 13)
-pub async fn member_unlock_method_from_host(
+pub async fn member_unlock_status_from_host(
     host: &dyn HostCtx,
     io: &dyn VaultIo,
     vault_id: crate::vault_id::VaultId,
-) -> Result<Option<String>, SyncDeviceError> {
+) -> Result<crate::plugins::sync::member_unlock_store::MemberUnlockStatus, SyncDeviceError> {
     let vault_dir = crate::paths::vault_dir_for_id_from_host_io(host, io, Some(vault_id))
         .await
         .map_err(|_| SyncDeviceError::Internal)?;
-    Ok(crate::plugins::sync::member_unlock_store::member_unlock_method(io, &vault_dir).await)
+    Ok(crate::plugins::sync::member_unlock_store::member_unlock_status(io, &vault_dir).await)
 }
 
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
@@ -3910,10 +3965,10 @@ pub async fn member_unlock_method_from_host(
 pub async fn sync_member_unlock_status<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     vault_id_hex: String,
-) -> Result<Option<String>, SyncDeviceError> {
+) -> Result<crate::plugins::sync::member_unlock_store::MemberUnlockStatus, SyncDeviceError> {
     let vault_id =
         crate::vault_id::VaultId::parse(&vault_id_hex).map_err(|_| SyncDeviceError::BadRequest)?;
-    member_unlock_method_from_host(
+    member_unlock_status_from_host(
         &crate::host::tauri_host::TauriHost::new(app.clone()),
         &crate::vault_io::StdVaultIo,
         vault_id,
@@ -3921,8 +3976,8 @@ pub async fn sync_member_unlock_status<R: tauri::Runtime>(
     .await
 }
 
-/// Whether a vault is a member vault (has a device-local member-key store), so
-/// the Unlock surface can ask for the phrase instead of a password.
+/// Whether a vault is a member vault (has a device-local member credential
+/// store), so the Settings and Unlock surfaces can choose the member shape.
 #[cfg(not(target_arch = "wasm32"))] // member surface: refused on web (myne-md/myne#911 task 13)
 pub async fn member_vault_status_from_host(
     host: &dyn HostCtx,
@@ -6208,6 +6263,567 @@ mod tests {
                 )
                 .await
                 .is_none()
+            );
+        });
+    }
+
+    // The fifth wrong PIN drops only the fragile fast slot when the persistent
+    // password slot exists, so password unlock keeps working. A fast-only store
+    // keeps the full wipe.
+    #[test]
+    fn five_wrong_pins_wipe_only_the_fast_slot_when_a_password_exists() {
+        crate::test_support::block_on(async {
+            let tmp = crate::test_support::ScopedTempDir::new("member-pin-cap").expect("temp dir");
+            let host = crate::host::test_host::TestHost::new(tmp.path());
+            let io = crate::vault_io::StdVaultIo;
+            let state = VaultRuntimeState::default();
+            let vault_id = crate::vault_id::VaultId::mint();
+            let account_hash = [0x5cu8; 16];
+            let items_key_id = [0x73u8; 16];
+            let person_id = [0x74u8; 16];
+            let group_key = [0x71u8; 32];
+            let items_key = [0x72u8; 32];
+            let pair = protocol::PersonKeyPair::generate_raw(&[0x21; 64], &[0x22; 32], &[0x23; 32]);
+            let password = "correct horse battery staple";
+            let b2b = test_b2b_meta(account_hash);
+            let meta = protocol::serialize_vault_meta_ntv6(&b2b).expect("serialize NTV6");
+            let vault_dir = crate::paths::vault_root_for_id_from_base(
+                &host.app_data_dir().expect("data dir"),
+                vault_id,
+            );
+            io.create_dir_all(&vault_dir).await.expect("vault dir");
+            io.write(
+                &vault_dir.join("vault.meta"),
+                &meta,
+                crate::vault_io::WriteOpts::default(),
+            )
+            .await
+            .expect("vault.meta");
+
+            crate::plugins::sync::member_unlock_store::write_member_unlock_password(
+                &io,
+                &vault_dir,
+                vault_id.as_uuid().as_bytes(),
+                &account_hash,
+                b2b.group_key_epoch,
+                &items_key_id,
+                &person_id,
+                &crate::test_support::FAST_TEST_KDF,
+                password,
+                &group_key,
+                &items_key,
+                &pair,
+            )
+            .await
+            .expect("password slot");
+            crate::plugins::sync::member_unlock_store::write_member_unlock_provider(
+                &io,
+                &vault_dir,
+                vault_id.as_uuid().as_bytes(),
+                &account_hash,
+                crate::plugins::sync::member_unlock_store::METHOD_PIN,
+                &[0xBCu8; 16],
+                &[0xDEu8; 32],
+                b2b.group_key_epoch,
+                &items_key_id,
+                &person_id,
+                &group_key,
+                &items_key,
+                &pair,
+            )
+            .await
+            .expect("pin slot");
+
+            for _ in 0..5 {
+                assert!(unlock_member_vault_with_pin_from_host(
+                    &host, &io, &state, vault_id, "111111"
+                )
+                .await
+                .is_err());
+            }
+            assert_eq!(
+                crate::plugins::sync::member_unlock_store::member_unlock_status(&io, &vault_dir)
+                    .await,
+                crate::plugins::sync::member_unlock_store::MemberUnlockStatus {
+                    password: true,
+                    fast: None,
+                },
+                "the password slot survives the PIN cap"
+            );
+            unlock_member_vault_with_password_from_host(&host, &io, &state, vault_id, password)
+                .await
+                .expect("password unlock keeps working after the fifth wrong PIN");
+        });
+    }
+
+    #[test]
+    fn five_wrong_pins_wiped_a_fast_only_store_entirely() {
+        crate::test_support::block_on(async {
+            let tmp =
+                crate::test_support::ScopedTempDir::new("member-pin-cap-fast-only").expect("tmp");
+            let host = crate::host::test_host::TestHost::new(tmp.path());
+            let io = crate::vault_io::StdVaultIo;
+            let state = VaultRuntimeState::default();
+            let vault_id = crate::vault_id::VaultId::mint();
+            let account_hash = [0x5du8; 16];
+            let b2b = test_b2b_meta(account_hash);
+            let meta = protocol::serialize_vault_meta_ntv6(&b2b).expect("serialize NTV6");
+            let vault_dir = crate::paths::vault_root_for_id_from_base(
+                &host.app_data_dir().expect("data dir"),
+                vault_id,
+            );
+            io.create_dir_all(&vault_dir).await.expect("vault dir");
+            io.write(
+                &vault_dir.join("vault.meta"),
+                &meta,
+                crate::vault_io::WriteOpts::default(),
+            )
+            .await
+            .expect("vault.meta");
+            let pair = protocol::PersonKeyPair::generate_raw(&[0x21; 64], &[0x22; 32], &[0x23; 32]);
+            crate::plugins::sync::member_unlock_store::write_member_unlock_provider(
+                &io,
+                &vault_dir,
+                vault_id.as_uuid().as_bytes(),
+                &account_hash,
+                crate::plugins::sync::member_unlock_store::METHOD_PIN,
+                &[0xBCu8; 16],
+                &[0xDEu8; 32],
+                b2b.group_key_epoch,
+                &[0x73u8; 16],
+                &[0x74u8; 16],
+                &[0x71u8; 32],
+                &[0x72u8; 32],
+                &pair,
+            )
+            .await
+            .expect("pin slot");
+            for _ in 0..5 {
+                assert!(unlock_member_vault_with_pin_from_host(
+                    &host, &io, &state, vault_id, "111111"
+                )
+                .await
+                .is_err());
+            }
+            assert_eq!(
+                crate::plugins::sync::member_unlock_store::member_unlock_status(&io, &vault_dir)
+                    .await,
+                crate::plugins::sync::member_unlock_store::MemberUnlockStatus::default(),
+                "with no password slot the fifth wrong PIN wipes everything"
+            );
+            assert!(io
+                .read(
+                    &vault_dir
+                        .join(crate::plugins::sync::member_unlock_store::MEMBER_UNLOCK_STORE_FILE)
+                )
+                .await
+                .is_err());
+        });
+    }
+
+    // A successful password unlock resets the device-local wrong-PIN counter.
+    #[test]
+    fn a_successful_password_unlock_resets_the_wrong_pin_counter() {
+        crate::test_support::block_on(async {
+            let tmp =
+                crate::test_support::ScopedTempDir::new("member-pin-reset").expect("temp dir");
+            let host = crate::host::test_host::TestHost::new(tmp.path());
+            let io = crate::vault_io::StdVaultIo;
+            let state = VaultRuntimeState::default();
+            let vault_id = crate::vault_id::VaultId::mint();
+            let account_hash = [0x5eu8; 16];
+            let b2b = test_b2b_meta(account_hash);
+            let meta = protocol::serialize_vault_meta_ntv6(&b2b).expect("serialize NTV6");
+            let vault_dir = crate::paths::vault_root_for_id_from_base(
+                &host.app_data_dir().expect("data dir"),
+                vault_id,
+            );
+            io.create_dir_all(&vault_dir).await.expect("vault dir");
+            io.write(
+                &vault_dir.join("vault.meta"),
+                &meta,
+                crate::vault_io::WriteOpts::default(),
+            )
+            .await
+            .expect("vault.meta");
+            let pair = protocol::PersonKeyPair::generate_raw(&[0x21; 64], &[0x22; 32], &[0x23; 32]);
+            let password = "correct horse battery staple";
+            crate::plugins::sync::member_unlock_store::write_member_unlock_password(
+                &io,
+                &vault_dir,
+                vault_id.as_uuid().as_bytes(),
+                &account_hash,
+                b2b.group_key_epoch,
+                &[0x73u8; 16],
+                &[0x74u8; 16],
+                &crate::test_support::FAST_TEST_KDF,
+                password,
+                &[0x71u8; 32],
+                &[0x72u8; 32],
+                &pair,
+            )
+            .await
+            .expect("password slot");
+            crate::plugins::sync::member_unlock_store::write_member_unlock_provider(
+                &io,
+                &vault_dir,
+                vault_id.as_uuid().as_bytes(),
+                &account_hash,
+                crate::plugins::sync::member_unlock_store::METHOD_PIN,
+                &[0xBCu8; 16],
+                &[0xDEu8; 32],
+                b2b.group_key_epoch,
+                &[0x73u8; 16],
+                &[0x74u8; 16],
+                &[0x71u8; 32],
+                &[0x72u8; 32],
+                &pair,
+            )
+            .await
+            .expect("pin slot");
+
+            for _ in 0..4 {
+                assert!(unlock_member_vault_with_pin_from_host(
+                    &host, &io, &state, vault_id, "111111"
+                )
+                .await
+                .is_err());
+            }
+            unlock_member_vault_with_password_from_host(&host, &io, &state, vault_id, password)
+                .await
+                .expect("password unlocks");
+            for _ in 0..4 {
+                assert!(unlock_member_vault_with_pin_from_host(
+                    &host, &io, &state, vault_id, "111111"
+                )
+                .await
+                .is_err());
+            }
+            assert_eq!(
+                crate::plugins::sync::member_unlock_store::member_unlock_status(&io, &vault_dir)
+                    .await,
+                crate::plugins::sync::member_unlock_store::MemberUnlockStatus {
+                    password: true,
+                    fast: Some(crate::plugins::sync::member_unlock_store::METHOD_PIN.to_string()),
+                },
+                "the counter reset on success, so only four new failures have accrued"
+            );
+        });
+    }
+
+    // A stale-epoch repair re-seals only the slot used to unlock. The writers are
+    // asymmetric: a PIN repair refuses while the password sibling is stale (only a
+    // password unlock may repair it), while a password repair drops a stale PIN
+    // sibling. Once both are current, each rewrite copies the other slot raw.
+    #[test]
+    fn rotation_repair_applies_the_password_fast_asymmetry() {
+        crate::test_support::block_on(async {
+            let tmp =
+                crate::test_support::ScopedTempDir::new("member-rotation-sibling").expect("tmp");
+            let io = crate::vault_io::StdVaultIo;
+            let root = tmp.path();
+            let store_path =
+                root.join(crate::plugins::sync::member_unlock_store::MEMBER_UNLOCK_STORE_FILE);
+            let vault_id = [0x16u8; 16];
+            let account_hash = [0x27u8; 16];
+            let items_key_id = [0x38u8; 16];
+            let person_id = [0x49u8; 16];
+            let old_group = [0x5bu8; 32];
+            let old_items = [0x6cu8; 32];
+            let new_group = [0x5cu8; 32];
+            let new_items = [0x6du8; 32];
+            let pair = protocol::PersonKeyPair::generate_raw(&[0x21; 64], &[0x22; 32], &[0x23; 32]);
+            let password = "correct horse battery staple";
+            let pin_wrap = [0xDEu8; 32];
+            let read_store = || {
+                serde_json::from_slice::<serde_json::Value>(
+                    &std::fs::read(&store_path).expect("read store"),
+                )
+                .expect("parse store")
+            };
+
+            crate::plugins::sync::member_unlock_store::write_member_unlock_password(
+                &io,
+                root,
+                &vault_id,
+                &account_hash,
+                1,
+                &items_key_id,
+                &person_id,
+                &crate::test_support::FAST_TEST_KDF,
+                password,
+                &old_group,
+                &old_items,
+                &pair,
+            )
+            .await
+            .expect("password epoch 1");
+            crate::plugins::sync::member_unlock_store::write_member_unlock_provider(
+                &io,
+                root,
+                &vault_id,
+                &account_hash,
+                crate::plugins::sync::member_unlock_store::METHOD_PIN,
+                &[0xBCu8; 16],
+                &pin_wrap,
+                1,
+                &items_key_id,
+                &person_id,
+                &old_group,
+                &old_items,
+                &pair,
+            )
+            .await
+            .expect("pin epoch 1");
+
+            // Simulate the PIN unlock's stale-epoch repair: it must refuse while
+            // the password sibling is still at epoch 1, leaving the store intact.
+            assert!(
+                crate::plugins::sync::member_unlock_store::write_member_unlock_provider(
+                    &io,
+                    root,
+                    &vault_id,
+                    &account_hash,
+                    crate::plugins::sync::member_unlock_store::METHOD_PIN,
+                    &[0xBCu8; 16],
+                    &pin_wrap,
+                    2,
+                    &items_key_id,
+                    &person_id,
+                    &new_group,
+                    &new_items,
+                    &pair,
+                )
+                .await
+                .is_err(),
+                "a fast repair must refuse while the password sibling is stale"
+            );
+            let still_stale =
+                crate::plugins::sync::member_unlock_store::read_member_unlock_password(
+                    &io,
+                    root,
+                    &vault_id,
+                    &crate::test_support::FAST_TEST_KDF,
+                    password,
+                )
+                .await
+                .expect("password still opens at epoch 1");
+            assert_eq!(still_stale.group_key_epoch, 1);
+            assert_eq!(*still_stale.items_key, old_items);
+            assert_eq!(
+                crate::plugins::sync::member_unlock_store::member_unlock_store_epoch(&io, root)
+                    .await,
+                Some(1)
+            );
+
+            // The password repair at epoch 2 succeeds and drops the stale PIN.
+            crate::plugins::sync::member_unlock_store::write_member_unlock_password(
+                &io,
+                root,
+                &vault_id,
+                &account_hash,
+                2,
+                &items_key_id,
+                &person_id,
+                &crate::test_support::FAST_TEST_KDF,
+                password,
+                &new_group,
+                &new_items,
+                &pair,
+            )
+            .await
+            .expect("repair password at epoch 2");
+            assert!(
+                read_store().get("fast").is_none(),
+                "the stale PIN sibling is dropped by the password repair"
+            );
+            assert_eq!(
+                crate::plugins::sync::member_unlock_store::member_unlock_store_epoch(&io, root)
+                    .await,
+                Some(2)
+            );
+
+            // Re-adding the PIN at epoch 2 succeeds and copies the password raw.
+            let password_before = read_store()["password"].clone();
+            crate::plugins::sync::member_unlock_store::write_member_unlock_provider(
+                &io,
+                root,
+                &vault_id,
+                &account_hash,
+                crate::plugins::sync::member_unlock_store::METHOD_PIN,
+                &[0xBCu8; 16],
+                &pin_wrap,
+                2,
+                &items_key_id,
+                &person_id,
+                &new_group,
+                &new_items,
+                &pair,
+            )
+            .await
+            .expect("add PIN at epoch 2");
+            let after_pin = read_store();
+            assert_eq!(
+                after_pin["password"], password_before,
+                "the current-epoch PIN write copies the password slot raw"
+            );
+
+            // A same-epoch password repair copies the already-current PIN raw.
+            let fast_before = after_pin["fast"].clone();
+            crate::plugins::sync::member_unlock_store::write_member_unlock_password(
+                &io,
+                root,
+                &vault_id,
+                &account_hash,
+                2,
+                &items_key_id,
+                &person_id,
+                &crate::test_support::FAST_TEST_KDF,
+                password,
+                &new_group,
+                &new_items,
+                &pair,
+            )
+            .await
+            .expect("repair password at epoch 2 again");
+            assert_eq!(
+                read_store()["fast"],
+                fast_before,
+                "the current-epoch password repair copies the PIN slot raw"
+            );
+            let pin_cred =
+                crate::plugins::sync::member_unlock_store::read_member_unlock_with_wrap_key(
+                    &io, root, &vault_id, &pin_wrap,
+                )
+                .await
+                .expect("pin opens");
+            assert_eq!(pin_cred.group_key_epoch, 2);
+            assert_eq!(*pin_cred.items_key, new_items);
+            let password_cred =
+                crate::plugins::sync::member_unlock_store::read_member_unlock_password(
+                    &io,
+                    root,
+                    &vault_id,
+                    &crate::test_support::FAST_TEST_KDF,
+                    password,
+                )
+                .await
+                .expect("password opens");
+            assert_eq!(password_cred.group_key_epoch, 2);
+            assert_eq!(*password_cred.items_key, new_items);
+        });
+    }
+
+    // A new PIN/biometric fast slot is only an optional layer over the persistent
+    // device password: both setters refuse a fast-only store, and once a password
+    // slot exists the PIN setter works and the shared guard is satisfied.
+    #[test]
+    fn pin_and_biometric_setters_require_a_password_slot() {
+        crate::test_support::block_on(async {
+            let tmp = crate::test_support::ScopedTempDir::new("member-fast-requires-password")
+                .expect("temp dir");
+            let host = crate::host::test_host::TestHost::new(tmp.path());
+            let io = crate::vault_io::StdVaultIo;
+            let state = VaultRuntimeState::default();
+            let vault_id = crate::vault_id::VaultId::mint();
+            let account_hash = [0x5fu8; 16];
+            let items_key_id = [0x73u8; 16];
+            let person_id = [0x74u8; 16];
+            let group_key = [0x71u8; 32];
+            let items_key = [0x72u8; 32];
+            let password = "correct horse battery staple";
+            let pair = protocol::PersonKeyPair::generate_raw(&[0x21; 64], &[0x22; 32], &[0x23; 32]);
+            let b2b = test_b2b_meta(account_hash);
+            let meta = protocol::serialize_vault_meta_ntv6(&b2b).expect("serialize NTV6");
+            let vault_dir = crate::paths::vault_root_for_id_from_base(
+                &host.app_data_dir().expect("data dir"),
+                vault_id,
+            );
+            io.create_dir_all(&vault_dir).await.expect("vault dir");
+            io.write(
+                &vault_dir.join("vault.meta"),
+                &meta,
+                crate::vault_io::WriteOpts::default(),
+            )
+            .await
+            .expect("vault.meta");
+
+            // Store-level writer still accepts a legacy fast-only file.
+            crate::plugins::sync::member_unlock_store::write_member_unlock_provider(
+                &io,
+                &vault_dir,
+                vault_id.as_uuid().as_bytes(),
+                &account_hash,
+                crate::plugins::sync::member_unlock_store::METHOD_PIN,
+                &[0xBCu8; 16],
+                &[0xDEu8; 32],
+                b2b.group_key_epoch,
+                &items_key_id,
+                &person_id,
+                &group_key,
+                &items_key,
+                &pair,
+            )
+            .await
+            .expect("fast-only store");
+
+            state
+                .set_unlocked(
+                    vault_id,
+                    crate::plugins::vault_unlock::state::UnlockedVault::member(
+                        zeroize::Zeroizing::new(group_key),
+                        zeroize::Zeroizing::new(items_key),
+                        items_key_id,
+                        0,
+                        [0u8; 32],
+                    ),
+                )
+                .await;
+            state
+                .set_person_identity_and_id(pair.clone(), person_id)
+                .await;
+
+            assert_eq!(
+                set_member_pin_from_host(&host, &io, &state, "654321")
+                    .await
+                    .unwrap_err(),
+                SyncDeviceError::BadRequest
+            );
+            assert_eq!(
+                set_member_biometric_from_host(&host, &io, &state)
+                    .await
+                    .unwrap_err(),
+                SyncDeviceError::BadRequest
+            );
+
+            set_member_password_from_host(&host, &io, &state, password)
+                .await
+                .expect("password slot added");
+            require_member_password_slot(&io, &vault_dir)
+                .await
+                .expect("password slot satisfies both fast setters");
+            set_member_pin_from_host(&host, &io, &state, "654321")
+                .await
+                .expect("PIN setter succeeds once the password slot exists");
+            assert_eq!(
+                crate::plugins::sync::member_unlock_store::member_unlock_status(&io, &vault_dir)
+                    .await,
+                crate::plugins::sync::member_unlock_store::MemberUnlockStatus {
+                    password: true,
+                    fast: Some(crate::plugins::sync::member_unlock_store::METHOD_PIN.to_string()),
+                }
+            );
+            assert!(
+                crate::plugins::sync::member_unlock_store::read_member_unlock_password(
+                    &io,
+                    &vault_dir,
+                    vault_id.as_uuid().as_bytes(),
+                    &crate::test_support::FAST_TEST_KDF,
+                    password,
+                )
+                .await
+                .is_some(),
+                "adding the PIN kept the password slot"
             );
         });
     }

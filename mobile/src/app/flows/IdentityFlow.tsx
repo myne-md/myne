@@ -1469,9 +1469,10 @@ export function IdentityFlow({
    * Claim the invite and materialize the member vault on this device.
    *
    * The password is REQUIRED (myne-md/myne#851 task 7): it is written as this
-   * device's `vault.member-unlock` credential as part of installing the session,
-   * so a member vault accepted without one could only ever be opened by retyping
-   * the recovery phrase. The copy says plainly that it is not the owner's.
+   * device's persistent `vault.member-unlock` password as part of installing the
+   * session, so a member vault accepted without one could only ever be reopened
+   * with a fresh invite from the owner. The copy says plainly that it is not the
+   * owner's.
    *
    * It lands on the NAME step rather than on `onAccepted` (task 15): the vault is
    * already on disk and unlocked at this point, and the name step is what the owner
