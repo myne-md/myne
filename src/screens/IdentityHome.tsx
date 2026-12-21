@@ -208,16 +208,9 @@ interface IdentityHomeProps {
    *  number names my account", and a number nobody can see answers nothing. */
   accountNumber: string | null;
   onCreateVault: () => void;
-  /** Called after an invite is accepted and a shared vault is unlocked, so the
-   *  app re-probes into the editor. */
-  /**
-   * An invitation was accepted and a vault arrived on this device.
-   *
-   * `vaultId` is that vault. The caller holds the device on the approval wait
-   * with it: a freshly accepted member vault is PENDING until an existing device
-   * compares the head fingerprint (`sync-protocol.md` §6.3), and the vault is
-   * empty until then.
-   */
+  /** An invitation was accepted or a claimed invite joined, installing an
+   *  unlocked member vault. `vaultId` identifies that vault; the app re-probes
+   *  into its editor because membership and its token are already bound. */
   onAccepted: (vaultId?: string) => void;
   /** Called after this device's identity is forgotten, so the app re-probes to
    *  the Welcome screen (myne-md/myne#782). */
@@ -294,7 +287,7 @@ export function IdentityHome({
   // the accept left it, openable and unnamed, which is story 7's "not a lockout".
   const [nameGateOpen, setNameGateOpen] = useState(false);
   // The vault the accept just installed, held across the name gate so the
-  // landing can route it to the approval wait instead of the editor.
+  // completion callback reports which vault arrived before re-probing into it.
   const acceptedVaultId = useRef<string | null>(null);
   // Registration (myne-md/myne#911). The host owns one boolean; the dialog owns
   // the phrase, the address, the admission code and the beta-terms gate, so two

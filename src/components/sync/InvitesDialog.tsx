@@ -46,8 +46,8 @@ interface InvitesDialogProps {
   onClose: () => void;
   /** Retry the list after a failed read. */
   onRetry: () => void;
-  /** An invitation was accepted or a shared vault was installed here. */
-  /** `vaultId` is the vault the accept just installed, when the caller can use it. */
+  /** An invitation was accepted or a claimed invite joined. `vaultId` identifies
+   *  the unlocked member vault; the caller re-probes into its editor. */
   onAccepted: (vaultId?: string) => void;
 }
 

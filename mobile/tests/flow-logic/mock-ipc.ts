@@ -2351,9 +2351,9 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         if (config.acceptInviteError) throw config.acceptInviteError;
         acceptedVaultId = String(args?.vaultId ?? "accepted-vault");
         // The command's contract is `AcceptedInviteView`, not unit: both clients read
-        // `vault_id` off it to address the approval wait the device now owes, so a
-        // `null` here is a mock that cannot hold the shape the app expects and reads
-        // as "the vault could not be added".
+        // `vault_id` off it to include the installed member vault in the landing, so
+        // a `null` here is a mock that cannot hold the shape the app expects and
+        // reads as "the vault could not be added".
         return {
           vault_id: acceptedVaultId,
           vault_account_hash_hex: String(args?.vaultAccountHashHex ?? "ab".repeat(32)),
@@ -2378,10 +2378,10 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         (window as unknown as { __joinVaultArgs?: unknown }).__joinVaultArgs = args;
         if (config.memberJoinError) throw config.memberJoinError;
         // Same stateful shape as the accept: the command materializes and unlocks
-        // the slot host-side. A distinct id, so a spec asserting the wait mounted
-        // cannot be answered by a vault the accept put there. The view is the
-        // command's real contract (`AcceptedInviteView`); returning `null` here made
-        // every spec read a TypeError as a refusal.
+        // the slot host-side. A distinct id keeps the join's vault distinct from the
+        // vault the accept installed. The view is the command's real contract
+        // (`AcceptedInviteView`); returning `null` here made every spec read a
+        // TypeError as a refusal.
         acceptedVaultId = "joined-device-vault";
         return {
           vault_id: acceptedVaultId,

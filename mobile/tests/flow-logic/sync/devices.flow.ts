@@ -102,15 +102,11 @@ test.describe("device names", () => {
   });
 
   // The desktop suite's twin of the head-baseline case ("writes nothing before this
-  // device has adopted a vault head") cannot be expressed here, and the reason is
-  // the product rather than the harness: `awaitingApprovalVerdict` uses that same
-  // null head as its discriminator, so a device with no baseline boots to
-  // `PendingApproval`, where this panel does not exist. On DESKTOP the two do not
-  // coincide (a local-only vault lands in the editor with no head by design, so the
-  // panel is reachable and the gate fires), which is why the null case lives in
-  // `tests/components/DeviceManagementPanel.selfName.test.tsx`. The gate that has to
-  // hold in every client whichever surface you come from is the backend's, and it is
-  // tested there: `core::plugins::prefs::commands::tests::self_name_*`.
+  // device has adopted a vault head") lives at the component tier because neither
+  // client routes a token-holding `idle` vault to `PendingApproval` merely for a
+  // null head. Mobile still routes a genuinely `pending` device through the wait;
+  // the backend gate that has to hold whichever surface you come from is tested at
+  // `core::plugins::prefs::commands::tests::self_name_*`.
   test("never names a pending device, which is still unverified", async ({ page }) => {
     await installMockIpc(page, {
       syncStatus: { state: "idle" },
@@ -242,17 +238,18 @@ test.describe("device names", () => {
   // appears once the new device finishes its first sync" on screen for good.
   test("the compare polls for the code instead of reading it once", async ({ page }) => {
     await installMockIpc(page, {
-      syncStatus: { state: "idle" },
+      // A genuinely pending device (identity present, token absent) is what routes
+      // the post-unlock verdict to the wait. `idle` holds a token and now stays in
+      // the editor even without a head baseline.
+      syncStatus: { state: "pending" },
       // Nothing adopted yet, then a head lands. A one-shot read shows the
       // pending copy forever; a poll reaches the code.
       headFingerprint: [null, null, "TYRS-N318"],
     });
 
-    // Boot straight to the wait: this device's OWN baseline is what the shell reads
-    // on entry to the editor (`awaitingApprovalVerdict`), and a null baseline is the
-    // honest answer to "has this device adopted a head", so it is routed to the
-    // compare before Settings is reachable. That routing is `decisions/sync/0767`'s
-    // half of the ceremony, and the pending copy is what it must not get stuck on.
+    // Boot straight to the wait: `sync_status` answers `pending`, so the shell's
+    // post-unlock verdict routes to the compare before Settings is reachable. The
+    // pending copy is what the compare's poll must not get stuck on.
     await page.goto("/");
     await expect(page.getByTestId("sync.join.verify")).toBeVisible();
     await expect(page.getByTestId("sync.join.sas-fingerprint")).toHaveText("TYRS-N318", {
@@ -275,11 +272,9 @@ test.describe("device names", () => {
       // entry of the queue below and leaves the compare with nothing to observe
       // (myne-md/myne#973). The fixture's subject is the head, not the name.
       deviceNames: { [NAMED]: "Work phone" },
-      // Three values, not two: the FIRST read is the shell's own baseline check on
-      // entry (a non-null baseline is what keeps this device in the editor instead
-      // of routing it to the wait), and the panel's compare then watches the head
-      // move. With two, the hook's first read was already the last value and no
-      // change was ever observable inside it.
+      // Three values keep a read before and after the head move observable for the
+      // panel's compare. With two, the hook's first read was already the last value
+      // and no change was ever visible inside it.
       headFingerprint: ["TYRS-N318", "TYRS-N318", "P8WX-2ND4"],
     });
     await openDevices(page);
