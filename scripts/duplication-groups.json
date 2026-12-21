@@ -1203,7 +1203,6 @@
       "renderListItem",
       "renderTable",
       "rowStyle",
-      "setCell",
       "subscribe"
     ]
   }

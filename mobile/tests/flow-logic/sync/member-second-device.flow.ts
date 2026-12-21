@@ -215,7 +215,7 @@ test.describe("member second device (myne-md/myne#852 task 7)", () => {
     expect(acceptArgs).toBeUndefined();
   });
 
-  test("a refused join says its own thing and stays on the form", async ({ page }) => {
+  test("a refused join says its own thing, stays on the form and clears the typed words", async ({ page }) => {
     await installMockIpc(page, {
       freshDevice: true,
       personStatus: ENROLLED,
@@ -250,18 +250,19 @@ test.describe("member second device (myne-md/myne#852 task 7)", () => {
     );
 
     // Recoverable by reading rather than by re-filling: the form is still there, and
-    // the phrase is still in its cells one step back.
+    // the refused phrase is cleared from its cells one step back.
     await expect(page.getByTestId("identity-flow.join.submit")).toBeVisible();
     await expect(page.getByTestId("identity-flow.name-input")).toHaveCount(0);
     await expect(settingsControl(page)).toHaveCount(0);
 
-    // The phrase survived the refusal, so the retry costs a password and not 24
-    // words. Asserted on a cell rather than on the model, because the reset that
-    // would lose it is a render-path change and this is where it would show. The
-    // cells are on step 1, so the wizard has to be walked back to read them.
+    // The refused phrase is cleared from the cells rather than kept, so nothing
+    // mounted holds a credential that was just refused. Asserted on cells rather
+    // than on the model, because the reset that would lose it is a render-path
+    // change and this is where it would show. The cells are on step 1, so the
+    // wizard has to be walked back to read them.
     await page.getByTestId("identity-flow.join-step-back").click();
-    await expect(page.getByTestId("identity-flow.join-phrase")).toHaveValue(PHRASE[0]);
-    await expect(page.getByTestId("identity-flow.join-phrase-cell-24")).toHaveValue(PHRASE[23]);
+    await expect(page.getByTestId("identity-flow.join-phrase")).toHaveValue("");
+    await expect(page.getByTestId("identity-flow.join-phrase-cell-24")).toHaveValue("");
   });
 
   test("the join wizard steps in order, and Back preserves the phrase", async ({ page }) => {
