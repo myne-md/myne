@@ -564,6 +564,7 @@ function StageSwitch() {
                 setIdentityOpen(false);
                 dispatch({ type: "create-vault.start" });
               }}
+              allowForgetIdentity
               // An invite was accepted, this device named itself, and the member
               // vault is on disk and unlocked with its membership token bound. The
               // landing re-probes into its editor, with no device-approval wait.

@@ -4908,9 +4908,6 @@
       "shareConfirmBody": "Invitarea cuiva transformă acest seif într-unul partajat: primește o cheie de grup, iar persoanele pe care le inviți îi deschid conținutul cu ea. Această schimbare este permanentă și nu există cale de întoarcere la un seif cu un singur utilizator. Continuă pentru a alege pe cine să inviți.",
       "shareConfirmCta": "Partajează și invită",
       "shareFailed": "Partajarea acestui seif nu a putut fi începută.",
-      "identityForgetCheckbox": "Înțeleg că această identitate va fi eliminată de pe acest dispozitiv.",
-      "identityForgetConfirm": "Uită identitatea",
-      "identityForgetError": "Identitatea nu a putut fi uitată. Încearcă din nou.",
       "invitationDeclined": "Refuzată"
     },
     "deviceBindings": {
@@ -5726,9 +5723,6 @@
     "recoverIntro": "Fraza de recuperare a identității",
     "recovered": "Identitatea a fost recuperată.",
     "errorAlreadyHeld": "Acest dispozitiv deține deja o identitate. Recupereaz-o cu fraza ei de recuperare sau uită-o și creează una nouă.",
-    "forgetConfirm": "Uită și creează una nouă",
-    "forgetCta": "Uită această identitate și creează una nouă",
-    "forgetWarning": "Aceasta șterge identitatea deținută pe acest dispozitiv. Dacă nu ai notat fraza ei de recuperare de 24 de cuvinte, ea este pierdută: acest dispozitiv va pierde accesul la orice seif pe care îl deține sau în care a fost adăugată, până când o recuperezi cu acea frază. Continuă doar dacă ești sigur.",
     "heldIntro": "Acest dispozitiv deține deja o identitate. Recupereaz-o cu fraza ei de 24 de cuvinte de mai jos.",
     "typeBackLead": "Introdu aceste patru cuvinte din fraza de identitate pe care tocmai ai salvat-o.",
     "typeBackMismatch": "Nu se potrivește cu cuvântul #{{pos}}.",
@@ -6164,7 +6158,6 @@
   },
   "identityForget": {
     "body": "Aceasta elimină identitatea doar de pe acest dispozitiv. Contul de pe server și orice seif pe care îl deține sau la care s-a alăturat rămân neatinse, iar identitatea poate fi recuperată cu fraza ei de 24 de cuvinte pe alt dispozitiv.",
-    "savedPhraseTail": "Dacă nu ai salvat acea frază, acest dispozitiv nu o va putea recupera.",
-    "rosterTail": "Invitațiile și acțiunile asupra listei de membri pe acest dispozitiv vor avea nevoie din nou de ea deblocată."
+    "savedPhraseTail": "Dacă nu ai salvat acea frază, acest dispozitiv nu o va putea recupera."
   }
 }

@@ -4756,9 +4756,6 @@
       "shareConfirmBody": "Ha meghívsz valakit, ez a széf megosztottá válik: kap egy csoportkulcsot, és akiket meghívsz, azzal nyitják meg a tartalmát. Ez a változás végleges, és nincs út vissza az egyfelhasználós széfhez. Folytasd, hogy kiválaszd, kit hívj meg.",
       "shareConfirmCta": "Megosztás és meghívás",
       "shareFailed": "Nem sikerült elkezdeni ennek a széfnek a megosztását.",
-      "identityForgetCheckbox": "Megértem, hogy ez az identitás el lesz távolítva erről az eszközről.",
-      "identityForgetConfirm": "Identitás elfelejtése",
-      "identityForgetError": "Nem sikerült elfelejteni az identitást. Próbáld újra.",
       "invitationDeclined": "Elutasítva"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "Az identitás helyreállító mondata",
     "recovered": "Identitás visszaállítva.",
     "errorAlreadyHeld": "Ez az eszköz már tárol egy identitást. Állítsd helyre a helyreállító mondatával, vagy felejtsd el, és hozz létre egy újat.",
-    "forgetConfirm": "Elfelejtem, és újat hozok létre",
-    "forgetCta": "Az identitás elfelejtése és új létrehozása",
-    "forgetWarning": "Ez törli az ezen az eszközön tárolt identitást. Ha nem írtad le a 24 szavas helyreállító mondatát, az elvész: ez az eszköz elveszíti a hozzáférést minden általa birtokolt vagy csatlakozott széfhez, amíg azzal a mondattal helyre nem állítod. Csak akkor folytasd, ha biztos vagy benne.",
     "heldIntro": "Ez az eszköz már tárol egy identitást. Állítsd helyre lentebb a 24 szavas mondatával.",
     "typeBackLead": "Írd be ezt a négy szót az imént elmentett identitásmondatból.",
     "typeBackMismatch": "Ez nem egyezik a(z) {{pos}}. szóval.",
@@ -5993,7 +5987,6 @@
   },
   "identityForget": {
     "body": "Ez csak ezen az eszközön távolítja el az identitást. A szerverfiók és minden széf, amelyet birtokol vagy amelyhez csatlakozott, érintetlen marad, és az identitást egy másik eszközön a 24 szavas mondatával állíthatod vissza.",
-    "savedPhraseTail": "Ha nem mentetted el azt a mondatot, ez az eszköz nem tudja visszaállítani.",
-    "rosterTail": "A meghívásokhoz és a taglista műveleteihez ezen az eszközön újra fel kell nyitni."
+    "savedPhraseTail": "Ha nem mentetted el azt a mondatot, ez az eszköz nem tudja visszaállítani."
   }
 }

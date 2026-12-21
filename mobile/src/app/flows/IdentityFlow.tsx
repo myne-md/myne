@@ -19,12 +19,12 @@ import {
   Lead,
   FooterBar,
   Button,
+  Checkbox,
   MonoField,
   MonoBox,
   PhraseEntryGrid,
   TextField,
   RecoveryGrid,
-  Checkbox,
   Banner,
   Spinner,
   BlockingOverlay,
@@ -390,6 +390,7 @@ export function IdentityFlow({
   onCancel,
   onAccepted,
   onCreateVault,
+  allowForgetIdentity = false,
   fromQr,
   fromPersonQr,
   initialStep,
@@ -668,8 +669,8 @@ export function IdentityFlow({
   const [joinPassword, setJoinPassword] = useState("");
   const [joinConfirmPassword, setJoinConfirmPassword] = useState("");
   const [joining, setJoining] = useState(false);
-  // The join's own banner. The home step renders the shared `error` in its forget
-  // block, so a refusal parked there would follow the user back onto a screen it
+  // The join's own banner. The home step renders the shared `error` in its own
+  // banner, so a refusal parked there would follow the user back onto a screen it
   // does not belong to.
   const [joinError, setJoinError] = useState<string | null>(null);
 
@@ -772,8 +773,8 @@ export function IdentityFlow({
         // 4), and a `reserved` identity IS an identity: it was created offline,
         // it is sealed on disk, and its phrase is the only copy. Landing it on
         // the gate offered to create a second one, and landing it on `held`
-        // offered to forget the one it has (myne-md/myne#780's surface is for a
-        // sealed frame this device CANNOT open, which `state === null` with a
+        // treated the one it has as unopenable (myne-md/myne#780's surface is for
+        // a sealed frame this device CANNOT open, which `state === null` with a
         // seal present is and `reserved` is not).
         if (s.state != null) {
           setIdentityCode(s.identity_code);
@@ -797,8 +798,8 @@ export function IdentityFlow({
             .catch(() => {});
         } else if (s.sealed_keypair_present) {
           // A sealed identity this device cannot open with a fresh phrase
-          // (myne-md/myne#780): offer to forget it rather than loop through a
-          // create that is guaranteed to fail.
+          // (myne-md/myne#780): land on the held notice rather than loop through
+          // a create that is guaranteed to fail.
           setStep("held");
         } else {
           // No identity on this device: leave the door the CALLER opened
@@ -1722,15 +1723,15 @@ export function IdentityFlow({
       <FooterBar style={{ flexDirection: "column", gap: "var(--space-3)" }}>
         {/* `forget` deletes the sealed frame and every vault-bound carrier, and it
             is one tap with no confirmation. That is a fair weight on the first-run
-            door, which is where this screen has always been. It is NOT fair on a
-            repair-door mount reached from a Settings row about sync, so the door
-            offers the exit alone and the destructive verb stays where it was
-            (myne-md/myne#1029 review). */}
-        {repairDoor ? null : (
+            door, which is where this screen has always been, so only a mount that
+            passes `allowForgetIdentity` offers it. Every other mount (the repair
+            door, a scanned code) offers the exit alone and keeps the destructive
+            verb off the screen (myne-md/myne#1029 review). */}
+        {allowForgetIdentity ? (
           <Button variant="danger" onClick={() => void forgetHeld()} disabled={busy} data-testid="identity-flow.held-forget">
             {t("identityFlow.held.forget")}
           </Button>
-        )}
+        ) : null}
         <Button variant="ghost" onClick={onCancel} data-testid="identity-flow.held-cancel">
           {t("common.back")}
         </Button>
@@ -2625,8 +2626,8 @@ export function IdentityFlow({
     // line, a button floating outside every card, a second label with its own
     // paragraph, and a rule before the forget row (owner, 2026-11-10). The structure
     // below is what that screen was trying to say: one action, one card of things
-    // you can share, one card of things people can send you, one status card, and a
-    // destructive row that opens its own confirmation.
+    // you can share, one card of things people can send you, one status card, and,
+    // on the zero-vault door, a destructive row that opens its own confirmation.
     return (
       <Screen>
         <FlowHeader onBack={onCancel} />
@@ -2951,27 +2952,29 @@ export function IdentityFlow({
             </Banner>
           ) : null}
 
-          {/* This device. One destructive row, and it opens a SHEET: the
-              acknowledgement and the destructive button used to expand inside the
-              screen, which pushed the last card around and left a warning sitting on
-              a page nobody had started acting on. The desktop puts the same act in
-              its own dialog (`MemberRosterPanel`'s `identityForget*`). */}
-          <div style={{ marginTop: "var(--space-5)", paddingTop: "var(--space-4)", borderTop: "1px solid var(--line-1)" }}>
-            <ListRow
-              title={t("common.forgetthisidentityonthisdevice")}
-              leading={<Icon name="trash" size={18} color="var(--danger)" />}
-              onClick={() => {
-                setError(null);
-                setForgetOpen(true);
-              }}
-              isLast
-              testID="identity-flow.home-forget-open"
-              style={{ color: "var(--danger)", padding: 0 }}
-            />
-          </div>
+          {/* This device, on the zero-vault mount only. One destructive row, and it
+              opens a SHEET: the acknowledgement and the destructive button used to
+              expand inside the screen, which pushed the last card around and left a
+              warning sitting on a page nobody had started acting on. The desktop
+              puts the same act in its identity home dialog. */}
+          {allowForgetIdentity ? (
+            <div style={{ marginTop: "var(--space-5)", paddingTop: "var(--space-4)", borderTop: "1px solid var(--line-1)" }}>
+              <ListRow
+                title={t("common.forgetthisidentityonthisdevice")}
+                leading={<Icon name="trash" size={18} color="var(--danger)" />}
+                onClick={() => {
+                  setError(null);
+                  setForgetOpen(true);
+                }}
+                isLast
+                testID="identity-flow.home-forget-open"
+                style={{ color: "var(--danger)", padding: 0 }}
+              />
+            </div>
+          ) : null}
         </ScreenScroll>
 
-        {forgetOpen ? (
+        {allowForgetIdentity && forgetOpen ? (
           <Sheet onClose={() => { setForgetOpen(false); setForgetAck(false); }}>
             {(close) => (
               <div data-testid="identity-flow.home-forget-confirm" style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>

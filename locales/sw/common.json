@@ -4756,9 +4756,6 @@
       "shareConfirmBody": "Kumkaribisha mtu huligeuza kasha hili kuwa linaloshirikiwa: linapata ufunguo wa kikundi, na watu unaowakaribisha hufungua maudhui yake kwa ufunguo huo. Mabadiliko haya ni ya kudumu na hakuna njia ya kurudi kwenye kasha la mtumiaji mmoja. Endelea ili kuchagua nani wa kumkaribisha.",
       "shareConfirmCta": "Shiriki na ukaribishe",
       "shareFailed": "Imeshindwa kuanza kushiriki kasha hili.",
-      "identityForgetCheckbox": "Naelewa kuwa utambulisho huu utaondolewa kwenye kifaa hiki.",
-      "identityForgetConfirm": "Sahau utambulisho",
-      "identityForgetError": "Imeshindwa kusahau utambulisho. Jaribu tena.",
       "invitationDeclined": "Imekataliwa"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "Kifungu cha kurejesha utambulisho",
     "recovered": "Utambulisho umerejeshwa.",
     "errorAlreadyHeld": "Kifaa hiki tayari kina utambulisho. Kirejeshe kwa kifungu chake cha urejeshaji, au kisahau na utengeneze kipya.",
-    "forgetConfirm": "Sahau na tengeneza mpya",
-    "forgetCta": "Sahau utambulisho huu na utengeneze mpya",
-    "forgetWarning": "Hii hufuta utambulisho ulio kwenye kifaa hiki. Ikiwa hukuandika kifungu chake cha urejeshaji cha maneno 24, kimepotea: kifaa hiki kitapoteza ufikiaji wa kasha lolote linalomilikiwa nalo au lililojiungwa nalo hadi uirejeshe kwa kifungu hicho. Endelea tu ikiwa una uhakika.",
     "heldIntro": "Kifaa hiki tayari kina utambulisho. Kirejeshe kwa kifungu chake cha maneno 24 hapa chini.",
     "typeBackLead": "Weka maneno haya manne kutoka kwenye kifungu cha utambulisho ulichokihifadhi sasa hivi.",
     "typeBackMismatch": "Hilo halingani na neno #{{pos}}.",
@@ -5993,7 +5987,6 @@
   },
   "identityForget": {
     "body": "Hii huondoa utambulisho kwenye kifaa hiki pekee. Akaunti ya seva na kasha lolote linalomilikiwa au lililojiungwa nayo haliguswi, na unaweza kurejesha utambulisho kwa kifungu chake cha maneno 24 kwenye kifaa kingine.",
-    "savedPhraseTail": "Ikiwa hukuhifadhi kifungu hicho, kifaa hiki hakitoweza kukirejesha.",
-    "rosterTail": "Mialiko na vitendo vya orodha ya wanachama kwenye kifaa hiki vitahitaji ufungue utambulisho tena."
+    "savedPhraseTail": "Ikiwa hukuhifadhi kifungu hicho, kifaa hiki hakitoweza kukirejesha."
   }
 }

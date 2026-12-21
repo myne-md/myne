@@ -4908,9 +4908,6 @@
       "shareConfirmBody": "Convidar alguém transforma este cofre num cofre partilhado: ganha uma chave de grupo, e as pessoas que convidar abrem o seu conteúdo com ela. Esta alteração é permanente e não há forma de voltar a um cofre de um só utilizador. Continue para escolher quem convidar.",
       "shareConfirmCta": "Partilhar e convidar",
       "shareFailed": "Não foi possível começar a partilhar este cofre.",
-      "identityForgetCheckbox": "Compreendo que esta identidade será removida deste dispositivo.",
-      "identityForgetConfirm": "Esquecer a identidade",
-      "identityForgetError": "Não foi possível esquecer a identidade. Tente novamente.",
       "invitationDeclined": "Recusado"
     },
     "deviceBindings": {
@@ -5726,9 +5723,6 @@
     "recoverIntro": "Frase de recuperação da identidade",
     "recovered": "Identidade recuperada.",
     "errorAlreadyHeld": "Este dispositivo já contém uma identidade. Recupere-a com a sua frase de recuperação, ou esqueça-a e crie uma nova.",
-    "forgetConfirm": "Esquecer e criar nova",
-    "forgetCta": "Esquecer esta identidade e criar uma nova",
-    "forgetWarning": "Isto apaga a identidade contida neste dispositivo. Se não anotou a sua frase de recuperação de 24 palavras, ela perdeu-se: este dispositivo vai perder o acesso a qualquer cofre que ela possua ou a que se tenha juntado, até a recuperar com essa frase. Continue apenas se tiver a certeza.",
     "heldIntro": "Este dispositivo já contém uma identidade. Recupere-a abaixo com a sua frase de 24 palavras.",
     "typeBackLead": "Introduza estas quatro palavras da frase de identidade que acabou de guardar.",
     "typeBackMismatch": "Isso não corresponde à palavra n.º {{pos}}.",
@@ -6164,7 +6158,6 @@
   },
   "identityForget": {
     "body": "Isto remove a identidade apenas deste dispositivo. A conta no servidor e qualquer cofre que ela possua ou a que se tenha juntado ficam intactos, e pode recuperar a identidade com a sua frase de 24 palavras noutro dispositivo.",
-    "savedPhraseTail": "Se não guardou essa frase, este dispositivo não conseguirá recuperá-la.",
-    "rosterTail": "Os convites e as ações sobre a lista de membros neste dispositivo vão precisar dela desbloqueada novamente."
+    "savedPhraseTail": "Se não guardou essa frase, este dispositivo não conseguirá recuperá-la."
   }
 }
