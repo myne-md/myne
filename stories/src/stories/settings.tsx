@@ -740,7 +740,7 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     surface: "CalendarSettings",
     state: "with-colours",
     description:
-      "The same block once two calendars carry colours: one row per name with the shared eight-token swatch picker and a remove control, and the add row underneath. Each swatch paints through var(--group-*), so this is the specimen that shows a theme switch repainting the calendar's colours with everything else.",
+      "The same block once two calendars carry colours: one row per name with the shared eight-token swatch picker and a remove control, plus the add button that opens the calendar form in a dialog. Each swatch paints through var(--group-*), so this is the specimen that shows a theme switch repainting the calendar's colours with everything else.",
     tags: ["settings", "editor", "calendar", "colours", "tokens", "theme"],
     fixture: CALENDAR_COLOURS_FIXTURE,
     render: () => (
