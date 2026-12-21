@@ -11,7 +11,7 @@ import {
   type SlotMap,
   type VaultId,
 } from "../lib/stage";
-import { listVaults } from "../lib/vault-list";
+import { activeVaultId, listVaults } from "../lib/vault-list";
 import { probeSlotKind } from "../lib/vault-slot-kind";
 import { lockVault } from "../lib/vault-unlock";
 import { clearApprovalWait, markApprovalWait } from "@myne/client-core/approval-wait";
@@ -40,7 +40,7 @@ import { Spinner } from "../components";
 import { Screen, PhoneColumn } from "../components";
 import { ToastHost } from "../components/ToastHost";
 
-/** Synthetic slotMap key for the active (sole-Unlocked under SYNC-1) slot. */
+/** Structural slotMap key for a non-editor probe, where nothing reads the key. */
 const ACTIVE_SLOT = "active-slot";
 
 /**
@@ -169,8 +169,25 @@ function StageSwitch() {
     }
     try {
       const [vaultList, slot] = await Promise.all([listVaults(), probeSlotKind()]);
-      const slotMap: SlotMap = { [ACTIVE_SLOT]: slot };
-      await enterStage(initialStageFromProbe(vaultList, slotMap));
+      // The resume-editor arm carries the unlocked vault id so the post-unlock
+      // approval verdict can read that vault's marker. The runtime's own
+      // active-vault answer is the authority (#250); if the read fails, the lone
+      // on-disk vault is the only safe fallback, and at several vaults the stage
+      // stays unaddressed rather than guessing one.
+      let unlockedId: VaultId | undefined;
+      if (slot === "Unlocked") {
+        const active = await activeVaultId();
+        unlockedId =
+          active ??
+          ("ok" in vaultList && vaultList.ok.length === 1 ? vaultList.ok[0].id : undefined);
+      }
+      const slotMap: SlotMap = { [unlockedId ?? ACTIVE_SLOT]: slot };
+      const initial = initialStageFromProbe(vaultList, slotMap);
+      // Do not leak the synthetic probe key into the editor's vaultId when the
+      // unlocked id could not be resolved.
+      await enterStage(
+        initial.name === "editor" && unlockedId === undefined ? { name: "editor" } : initial,
+      );
     } catch {
       // Probe transport failure — fail-closed to welcome (the user can still
       // create/restore; a real vault would surface on the next probe).

@@ -33,6 +33,10 @@ test.describe("pending approval, resumed", () => {
       // on disk and unlocks, which is exactly the state the join left behind.
       headFingerprint: [null, "TYRS-N318", "TYRS-N318"],
       syncStatus: { state: "pending" },
+      // The approval landing is what retires `pending`: once this device has
+      // pulled a head, the backend status is no longer pending, so re-entering
+      // the editor after "They match" does not route back into the wait.
+      syncStatusAfterHead: { state: "idle" },
       devicePlatform: "ios",
     });
     await page.goto("/");

@@ -14,6 +14,7 @@
 
 import { test, expect, type Page } from "@playwright/test";
 import { installMockIpc } from "../mock-ipc";
+import { closeSheet } from "../helpers";
 import { ENROLL_PENDING_NOTICE } from "../../../src/lib/load-bearing-copy";
 
 /** Open Settings → Sync: the header gear, then the "Sync" category row. */
@@ -46,8 +47,25 @@ test.describe("the enrol gate in the Sync hub", () => {
   });
 
   test("awaiting approval → the row is withheld and the wait is stated", async ({ page }) => {
-    await installMockIpc(page, { syncStatus: { state: "pending" } });
+    // Boot in `not_enrolled` so the post-unlock approval verdict keeps the editor
+    // mounted (a pending boot would route straight to the wait, taking Settings
+    // with it). Reach pending the way the device does: enroll and come back
+    // pending, then reopen the sheet so the Sync hub reads that status.
+    await installMockIpc(page, {
+      syncStatus: { state: "not_enrolled" },
+      enrollResult: { approved: false },
+    });
     await openSyncSettings(page);
+    await page.getByTestId("sync.settings.add-device").click();
+    await page.getByTestId("sync.enroll.account-input").fill("MY-4K7P-9RH2-JR3T-8XW6-VZ0A");
+    await page.getByTestId("sync.enroll.password-input").fill("correct horse battery staple");
+    await page.getByTestId("sync.enroll.submit").click();
+    await expect(page.getByTestId("sync.enroll.pending")).toBeVisible();
+
+    await closeSheet(page);
+    await page.getByRole("button", { name: "Settings" }).first().click();
+    await page.getByText("Sync", { exact: true }).click();
+    await expect(page.getByTestId("sync.settings")).toBeVisible();
     await expect(page.getByTestId("sync.settings.add-device")).toHaveCount(0);
     // Full-literal equality, never a substring: the sentence is load-bearing
     // copy shared byte-for-byte with the other clients (SYNC-42), and a

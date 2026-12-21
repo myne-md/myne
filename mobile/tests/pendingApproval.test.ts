@@ -30,6 +30,7 @@ vi.mock("../src/platform/core", () => ({
 
 import { clearApprovalWait, isApprovalWait, markApprovalWait } from "@myne/client-core/approval-wait";
 import { awaitingApprovalVerdict } from "../src/lib/pending-approval";
+import { initialStageFromProbe } from "../src/lib/stage";
 
 /** Answer the verdict's one IPC read, or reject it. */
 function answer(status: { state: string } | Error): void {
@@ -103,6 +104,29 @@ describe("awaitingApprovalVerdict", () => {
       markApprovalWait("vault-a");
       answer({ state: "idle" });
       await expect(awaitingApprovalVerdict("vault-b")).resolves.toBe(false);
+    });
+  });
+
+  describe("the resume-editor boot path", () => {
+    it("carries the unlocked vault id, so its marker routes the verdict true", async () => {
+      // A person join whose WebView resumes over a live Unlocked slot reaches
+      // the editor by the boot probe, not by an unlock action. The stage must
+      // still name the unlocked vault or the verdict below receives undefined
+      // and skips the marker. `idle` keeps the fallback false, so the marker is
+      // the only thing that can make this pass.
+      markApprovalWait("vault-a");
+      answer({ state: "idle" });
+      const stage = initialStageFromProbe({ ok: [] }, { "vault-b": "Empty", "vault-a": "Unlocked" });
+      expect(stage).toEqual({ name: "editor", vaultId: "vault-a" });
+      await expect(
+        awaitingApprovalVerdict(stage.name === "editor" ? stage.vaultId : undefined),
+      ).resolves.toBe(true);
+      expect(invoke).not.toHaveBeenCalled();
+    });
+
+    it("picks the minimum unlocked vault id deterministically when several are unlocked", () => {
+      const stage = initialStageFromProbe({ ok: [] }, { "vault-b": "Unlocked", "vault-a": "Unlocked" });
+      expect(stage).toEqual({ name: "editor", vaultId: "vault-a" });
     });
   });
 });

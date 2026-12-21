@@ -33,6 +33,12 @@ export interface MockDevice {
 /** Per-test canned responses for the sync command surface. */
 export interface MockConfig {
   syncStatus?: MockSyncStatus;
+  /** Answer this status once `sync_head_fingerprint` has reported a non-null
+   *  head (the approval landed and this device pulled it). Models a resumed
+   *  pending device whose compare completes: the boot verdict reads `pending`,
+   *  then the approved device is no longer pending when it returns to the
+   *  editor. */
+  syncStatusAfterHead?: MockSyncStatus;
   /** Canned `GET /account/status` projection (MYND-570). Omit for `null` — the
    *  no-route case. `0` ceilings mean unlimited, never a ceiling of zero. */
   accountStatus?: {
@@ -742,6 +748,11 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
     // scenarios read prefs before ever unlocking and gating them would rewrite
     // half this file's fixtures to prove nothing.
     let unlockedThisSession = false;
+    // Live sync status for fixtures that model a transition: `sync_enroll`
+    // changes it to the outcome it just produced (pending or idle), and
+    // `syncStatusAfterHead` flips it once a non-null head has been observed.
+    let liveSyncStatus: MockSyncStatus = config.syncStatus ?? { state: "not_enrolled" };
+    let headAdopted = false;
     // Person-joined vaults arrive LOCKED, so the fixture has to remember that one
     // of them was opened: without it the slot answers "Empty" for the rest of the
     // scenario, and a scenario that re-probes after the unlock passes on a state
@@ -939,6 +950,16 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
             : config.freshDevice || config.lockedVault || config.corruptedVault || config.multiVault
               ? "Empty"
               : "Unlocked",
+      "plugin:vault-unlock|vault_active_id": () =>
+        personJoinedFrames.length > 0
+          ? personJoinedUnlocked
+            ? [...personJoinedFrames].sort()[0] ?? null
+            : null
+          : acceptedVaultId !== null
+            ? acceptedVaultId
+            : config.freshDevice || config.lockedVault || config.corruptedVault || config.multiVault
+              ? null
+              : "flow-vault",
       "plugin:vault-unlock|vault_is_unlocked": () => true,
       "plugin:vault-unlock|report_user_activity": () => null,
       "plugin:vault-unlock|unlock": () => {
@@ -2172,7 +2193,10 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         return null;
       },
       // ── Sync surface (per-test configurable) ──
-      "plugin:sync|sync_status": () => config.syncStatus ?? { state: "not_enrolled" },
+      "plugin:sync|sync_status": () =>
+        config.syncStatusAfterHead && headAdopted
+          ? config.syncStatusAfterHead
+          : liveSyncStatus,
       "plugin:sync|sync_get_endpoint": () =>
         config.endpoint ?? { endpoint_url: null, cert_pin_hex: null, pin_source: null },
       "plugin:sync|sync_set_endpoint": (args) => {
@@ -2226,8 +2250,13 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
       "plugin:sync|sync_reset_local": () => null,
       "plugin:sync|sync_head_fingerprint": () => {
         const fp = config.headFingerprint;
-        if (Array.isArray(fp)) return fp.length > 1 ? fp.shift()! : (fp[0] ?? null);
-        return fp ?? "TYRS-N318";
+        const answer = Array.isArray(fp)
+          ? fp.length > 1
+            ? fp.shift()!
+            : (fp[0] ?? null)
+          : (fp ?? "TYRS-N318");
+        if (answer !== null) headAdopted = true;
+        return answer;
       },
       "plugin:sync|sync_verify_hold_begin": () => null,
       "plugin:sync|sync_verify_hold_end": () => null,
@@ -2411,7 +2440,11 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         // only half this mocked tier can honestly verify.
         (window as unknown as { __enrollArgs?: unknown }).__enrollArgs = args;
         if (config.enrollError) throw config.enrollError;
-        return { approved: false, device_id_hex: DEFAULT_DEVICE_ID, ...config.enrollResult };
+        const result = { approved: false, device_id_hex: DEFAULT_DEVICE_ID, ...config.enrollResult };
+        // Stateful like the real backend: a pending enrollment leaves this
+        // device awaiting approval, an approved one holds its token and synced.
+        liveSyncStatus = result.approved ? { state: "idle" } : { state: "pending" };
+        return result;
       },
       "plugin:sync|sync_join_account": (args) => {
         // Recorded so a spec can assert WHICH credential the form sent and what
