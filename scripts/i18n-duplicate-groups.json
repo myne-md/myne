@@ -272,22 +272,6 @@
     "reason": "Same backend-busy error on quick-unlock and vault creation; one error, two call sites."
   },
   {
-    "value": "I understand this identity will be removed from this device.",
-    "keys": [
-      "identityHome.forgetCheckbox",
-      "sync.memberRoster.identityForgetCheckbox"
-    ],
-    "reason": "Deliberate verbatim sharing: the acknowledgement checkbox gates the same destructive action on the identity home and the member-roster panel, so the sentence a user must understand is one sentence. Two wordings would mean one surface under-warns relative to the other."
-  },
-  {
-    "value": "Could not forget the identity. Try again.",
-    "keys": [
-      "identityHome.forgetError",
-      "sync.memberRoster.identityForgetError"
-    ],
-    "reason": "Deliberate verbatim sharing of a non-distinguishing failure line for the same action on two surfaces; a per-surface rewrite would vary a string whose whole point is to say one thing."
-  },
-  {
     "value": "If this takes longer than 30 seconds, close the window and try again.",
     "keys": [
       "vaultCreation.encrypting.footerHint",

@@ -4754,9 +4754,6 @@
       "shareConfirmBody": "Birini davet etmek bu kasayı paylaşılan bir kasaya dönüştürür: bir grup anahtarı kazanır ve davet ettiğiniz kişiler içeriğini onunla açar. Bu değişiklik kalıcıdır ve tek kullanıcılı bir kasaya dönüş yoktur. Kimi davet edeceğinizi seçmek için devam edin.",
       "shareConfirmCta": "Paylaş ve davet et",
       "shareFailed": "Bu kasanın paylaşımı başlatılamadı.",
-      "identityForgetCheckbox": "Bu kimliğin bu cihazdan kaldırılacağını anlıyorum.",
-      "identityForgetConfirm": "Kimliği unut",
-      "identityForgetError": "Kimlik unutulamadı. Tekrar deneyin.",
       "invitationDeclined": "Reddedildi"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "Kimlik kurtarma ifadesi",
     "recovered": "Kimlik kurtarıldı.",
     "errorAlreadyHeld": "Bu cihaz zaten bir kimlik barındırıyor. Onu kurtarma ifadesiyle kurtarın ya da unutup yeni bir tane oluşturun.",
-    "forgetConfirm": "Unut ve yeni oluştur",
-    "forgetCta": "Bu kimliği unut ve yeni bir tane oluştur",
-    "forgetWarning": "Bu, bu cihazda barındırılan kimliği siler. 24 sözcüklük kurtarma ifadesini yazmadıysanız o gitti: bu cihaz, onu o ifadeyle kurtarana kadar sahip olduğu ya da katıldığı hiçbir kasaya erişimini kaybeder. Yalnızca eminseniz devam edin.",
     "heldIntro": "Bu cihaz zaten bir kimlik barındırıyor. Aşağıda onu 24 sözcüklük ifadesiyle kurtarın.",
     "typeBackLead": "Az önce kaydettiğiniz kimlik ifadesinden şu dört sözcüğü girin.",
     "typeBackMismatch": "Bu, {{pos}}. sözcükle eşleşmiyor.",
@@ -5843,8 +5837,7 @@
   },
   "identityForget": {
     "body": "Bu kimliği yalnızca bu cihazdan kaldırır. Sunucu hesabı ve sahip olduğu ya da katıldığı kasalar etkilenmez; kimliği 24 kelimelik ifadesiyle başka bir cihazda geri alabilirsiniz.",
-    "savedPhraseTail": "Bu ifadeyi kaydetmediyseniz bu cihaz onu geri alamaz.",
-    "rosterTail": "Bu cihazdaki davetler ve kadro işlemleri için kimliğin yeniden kilidinin açılması gerekir."
+    "savedPhraseTail": "Bu ifadeyi kaydetmediyseniz bu cihaz onu geri alamaz."
   },
   "calendar": {
     "view": {

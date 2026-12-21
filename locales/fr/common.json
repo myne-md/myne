@@ -4908,9 +4908,6 @@
       "shareConfirmBody": "Inviter quelqu'un transforme ce coffre en coffre partagé : il obtient une clé de groupe, et les personnes que vous invitez ouvrent son contenu avec elle. Ce changement est définitif et il n'y a aucun retour possible vers un coffre à utilisateur unique. Continuez pour choisir qui inviter.",
       "shareConfirmCta": "Partager et inviter",
       "shareFailed": "Impossible de commencer le partage de ce coffre.",
-      "identityForgetCheckbox": "Je comprends que cette identité sera retirée de cet appareil.",
-      "identityForgetConfirm": "Oublier l'identité",
-      "identityForgetError": "Impossible d'oublier l'identité. Réessayez.",
       "invitationDeclined": "Refusée"
     },
     "deviceBindings": {
@@ -5726,9 +5723,6 @@
     "recoverIntro": "Phrase de récupération de l'identité",
     "recovered": "Identité récupérée.",
     "errorAlreadyHeld": "Cet appareil détient déjà une identité. Récupérez-la avec sa phrase de récupération, ou oubliez-la et créez-en une nouvelle.",
-    "forgetConfirm": "Oublier et en créer une nouvelle",
-    "forgetCta": "Oublier cette identité et en créer une nouvelle",
-    "forgetWarning": "Cela efface l'identité détenue sur cet appareil. Si vous n'avez pas noté sa phrase de récupération de 24 mots, elle est perdue : cet appareil perdra l'accès à tout coffre qu'elle possède ou a rejoint, jusqu'à ce que vous la récupériez avec cette phrase. Ne continuez que si vous êtes sûr.",
     "heldIntro": "Cet appareil détient déjà une identité. Récupérez-la avec sa phrase de 24 mots ci-dessous.",
     "typeBackLead": "Saisissez ces quatre mots de la phrase d'identité que vous venez d'enregistrer.",
     "typeBackMismatch": "Ne correspond pas au mot n°{{pos}}.",
@@ -6164,7 +6158,6 @@
   },
   "identityForget": {
     "body": "Cela ne retire l'identité que de cet appareil. Le compte serveur et tout coffre qu'elle possède ou a rejoint restent intacts, et vous pouvez récupérer l'identité avec sa phrase de 24 mots sur un autre appareil.",
-    "savedPhraseTail": "Si vous n'avez pas enregistré cette phrase, cet appareil ne pourra plus récupérer cette identité.",
-    "rosterTail": "Les invitations et les actions sur la liste des membres demanderont de la déverrouiller de nouveau sur cet appareil."
+    "savedPhraseTail": "Si vous n'avez pas enregistré cette phrase, cet appareil ne pourra plus récupérer cette identité."
   }
 }

@@ -34,7 +34,6 @@ import { Button } from "./primitives/Button";
 import { CHOICE_ACTION_STYLE, ChoiceCard, ChoiceRow } from "./ChoiceList";
 import { Input } from "./primitives/Input";
 import { personSetup, personStatus, type PersonAccountState, type PersonSetupView } from "../lib/personAccount";
-import { personLock } from "../lib/invite";
 import { PhraseEntryGrid, PHRASE_CELL_COUNT } from "./PhraseEntryGrid";
 import { applyPastedPhrase, phrasePasteTokens } from "@myne/client-core/phrase-cells";
 import { SecretDisplayCaveats } from "./SecretDisplayCaveats";
@@ -136,7 +135,6 @@ export function IdentitySetupPanel({
   // shows THAT identity rather than only a recover form (myne-md/myne#792
   // follow-up). Public material; also shown in the member roster when unlocked.
   const [heldCode, setHeldCode] = useState<string | null>(null);
-  const [confirmForget, setConfirmForget] = useState(false);
   // Whether the 24-word recovery grid is open. Closed by default so a person
   // creating their FIRST identity is not met by twenty-four empty fields; a
   // held identity opens it unconditionally, since Recover is its only door.
@@ -215,33 +213,16 @@ export function IdentitySetupPanel({
       setConfirmPositions(view.phrase ? drawConfirmPositions() : null);
       setConfirmInputs({});
       setRecoveryCells(emptyRecoveryCells());
-      setConfirmForget(false);
       setStep("phrase");
     } catch (e) {
       const kind = errorKindOf(e);
       // A stale status probe: the backend still holds an identity. Reveal the
-      // forget path rather than only a generic error.
+      // held notice rather than only a generic error.
       if (kind === "alreadyHeld") setHeldIdentity(true);
       setError(kind);
     } finally {
       setBusy(false);
     }
-  }
-
-  /** Forget the held identity on this device, then create a fresh one. */
-  async function forgetAndCreate() {
-    setConfirmForget(false);
-    setBusy(true);
-    setError(null);
-    try {
-      await personLock(true);
-      setHeldIdentity(false);
-    } catch {
-      setError("generic");
-      setBusy(false);
-      return;
-    }
-    await run();
   }
 
   const testId = (suffix: string) => `${testIdPrefix}.${suffix}`;
@@ -375,9 +356,8 @@ export function IdentitySetupPanel({
         <div style={BODY_STYLE}>
           {heldIdentity ? (
             // A held identity cannot be opened by a freshly generated phrase, so
-            // Create is replaced by the notice + Recover, with an explicit
-            // destructive forget for a user who does not have the phrase. The
-            // public code is shown so "an identity is held" names WHICH one.
+            // Create is replaced by the notice + Recover. The public code is
+            // shown so "an identity is held" names WHICH one.
             <>
               <div
                 data-testid={testId("held")}
@@ -490,54 +470,6 @@ export function IdentitySetupPanel({
               </div>
             </>
           )}
-
-          {heldIdentity ? (
-            confirmForget ? (
-              <div
-                data-testid={testId("forget-confirm")}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "var(--space-2)",
-                  border: "1px solid var(--danger)",
-                  borderRadius: "var(--radius-2)",
-                  padding: "var(--space-3)",
-                }}
-              >
-                <div style={{ fontSize: "var(--text-sm)", color: "var(--fg-2)", lineHeight: 1.6 }}>
-                  {t("identitySetup.forgetWarning")}
-                </div>
-                <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                  <Button
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => setConfirmForget(false)}
-                    data-testid={testId("forget-cancel")}
-                  >
-                    {t("common.keepit")}
-                  </Button>
-                  <div style={{ flex: 1 }} />
-                  <Button
-                    variant="danger"
-                    disabled={busy}
-                    onClick={() => void forgetAndCreate()}
-                    data-testid={testId("forget-confirm-cta")}
-                  >
-                    {t("identitySetup.forgetConfirm")}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => setConfirmForget(true)}
-                data-testid={testId("forget-cta")}
-              >
-                {t("identitySetup.forgetCta")}
-              </Button>
-            )
-          ) : null}
 
           {/* The host's own way out, when it has one, and in the shape every
               other first-run step gives it: `ghost` with the arrow, on the LEFT of

@@ -4756,9 +4756,6 @@
       "shareConfirmBody": "Mengundang seseorang mengubah brankas ini menjadi brankas bersama: brankas ini mendapat kunci grup, dan orang yang Anda undang membuka isinya dengannya. Perubahan ini permanen dan tidak ada jalan kembali ke brankas pengguna tunggal. Lanjutkan untuk memilih siapa yang diundang.",
       "shareConfirmCta": "Bagikan dan undang",
       "shareFailed": "Tidak dapat mulai membagikan brankas ini.",
-      "identityForgetCheckbox": "Saya memahami identitas ini akan dihapus dari perangkat ini.",
-      "identityForgetConfirm": "Lupakan identitas",
-      "identityForgetError": "Identitas tidak dapat dilupakan. Coba lagi.",
       "invitationDeclined": "Ditolak"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "Frasa pemulihan identitas",
     "recovered": "Identitas dipulihkan.",
     "errorAlreadyHeld": "Perangkat ini sudah menyimpan sebuah identitas. Pulihkan dengan frasa pemulihannya, atau lupakan lalu buat yang baru.",
-    "forgetConfirm": "Lupakan dan buat baru",
-    "forgetCta": "Lupakan identitas ini dan buat yang baru",
-    "forgetWarning": "Ini menghapus identitas yang disimpan di perangkat ini. Jika Anda belum menuliskan frasa pemulihan 24 katanya, identitas itu hilang: perangkat ini akan kehilangan akses ke brankas apa pun yang dimiliki atau diikutinya sampai Anda memulihkannya dengan frasa itu. Lanjutkan hanya jika Anda yakin.",
     "heldIntro": "Perangkat ini sudah menyimpan sebuah identitas. Pulihkan dengan frasa 24 katanya di bawah.",
     "typeBackLead": "Masukkan empat kata ini dari frasa identitas yang baru saja Anda simpan.",
     "typeBackMismatch": "Itu tidak cocok dengan kata #{{pos}}.",
@@ -5993,7 +5987,6 @@
   },
   "identityForget": {
     "body": "Ini menghapus identitas dari perangkat ini saja. Akun server dan setiap brankas yang dimilikinya atau yang diikutinya tidak tersentuh, dan Anda dapat memulihkan identitas itu dengan frasa 24 katanya di perangkat lain.",
-    "savedPhraseTail": "Jika Anda belum menyimpan frasa itu, perangkat ini tidak akan dapat memulihkannya.",
-    "rosterTail": "Undangan dan tindakan daftar anggota di perangkat ini akan memerlukannya dibuka kembali."
+    "savedPhraseTail": "Jika Anda belum menyimpan frasa itu, perangkat ini tidak akan dapat memulihkannya."
   }
 }

@@ -5060,9 +5060,6 @@
       "shareConfirmBody": "Zaproszenie kogoś zmienia ten skarbiec we współdzielony: zyskuje on klucz grupowy, a zaproszone osoby otwierają nim jego treść. Zmiana ta jest nieodwracalna i nie ma powrotu do skarbca jednoosobowego. Przejdź dalej, aby wybrać, kogo zaprosić.",
       "shareConfirmCta": "Udostępnij i zaproś",
       "shareFailed": "Nie udało się rozpocząć udostępniania tego skarbca.",
-      "identityForgetCheckbox": "Rozumiem, że ta tożsamość zostanie usunięta z tego urządzenia.",
-      "identityForgetConfirm": "Zapomnij tożsamość",
-      "identityForgetError": "Nie udało się zapomnieć tożsamości. Spróbuj ponownie.",
       "invitationDeclined": "Odrzucone"
     },
     "deviceBindings": {
@@ -5895,9 +5892,6 @@
     "recoverIntro": "Fraza odzyskiwania tożsamości",
     "recovered": "Tożsomość odzyskana.",
     "errorAlreadyHeld": "To urządzenie ma już tożsamość. Odzyskaj ją jej frazą odzyskiwania albo zapomnij ją i utwórz nową.",
-    "forgetConfirm": "Zapomnij i utwórz nową",
-    "forgetCta": "Zapomnij tę tożsamość i utwórz nową",
-    "forgetWarning": "To usuwa tożsamość przechowywaną na tym urządzeniu. Jeśli nie zapisano jej 24-słownej frazy odzyskiwania, przepadnie: to urządzenie straci dostęp do każdego skarbca, który posiada lub do którego dołączyło, dopóki nie odzyskasz tożsamości tą frazą. Kontynuuj tylko wtedy, gdy masz pewność.",
     "heldIntro": "To urządzenie ma już tożsamość. Odzyskaj ją poniżej jej 24-słowną frazą.",
     "typeBackLead": "Wpisz te cztery słowa z zapisanej właśnie frazy tożsamości.",
     "typeBackMismatch": "To nie pasuje do słowa nr {{pos}}.",
@@ -6335,7 +6329,6 @@
   },
   "identityForget": {
     "body": "To usuwa tożsamość tylko z tego urządzenia. Konto na serwerze i każdy skarbiec, który ona posiada lub do którego dołączyła, pozostają nietknięte, a tożsamość możesz odzyskać jej 24-słowną frazą na innym urządzeniu.",
-    "savedPhraseTail": "Jeśli nie zapisałeś tej frazy, to urządzenie nie będzie mogło jej odzyskać.",
-    "rosterTail": "Zaproszenia i działania na liście członków na tym urządzeniu będą wymagały jej ponownego odblokowania."
+    "savedPhraseTail": "Jeśli nie zapisałeś tej frazy, to urządzenie nie będzie mogło jej odzyskać."
   }
 }
