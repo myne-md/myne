@@ -99,10 +99,10 @@ export function SyncEnrollPanel({ onEnrolled }: SyncEnrollPanelProps) {
   }, [outcome, onEnrolled]);
 
   useEffect(() => {
-    if (outcome?.state === "error" && mode === "recovery") {
+    if (outcome?.state === "error") {
       setCells(Array.from({ length: PHRASE_CELL_COUNT }, () => ""));
     }
-  }, [outcome, mode]);
+  }, [outcome]);
 
   const accountFilled = accountNumber.trim().length > 0;
   const credentialFilled = mode === "password" ? password.length > 0 : cells.every((c) => c.length > 0);

@@ -158,10 +158,10 @@ export function EnrollDeviceForm() {
   );
 
   useEffect(() => {
-    if (outcome?.state === "error" && mode === "recovery") {
+    if (outcome?.state === "error") {
       setCells(Array.from({ length: PHRASE_CELL_COUNT }, () => ""));
     }
-  }, [outcome, mode]);
+  }, [outcome]);
 
   // MYND-548: the device's own name. One hook for all four enrollment doors, so
   // they cannot drift.
