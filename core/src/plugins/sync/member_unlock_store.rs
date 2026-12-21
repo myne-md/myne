@@ -33,11 +33,14 @@
 //! the KEK so a store copied to another vault or account does not open.
 //!
 //! v1 files (one method in the envelope) are read unchanged and never rewritten
-//! until an explicit write; every write produces v2. Setting a password keeps an
-//! existing fast slot and setting a PIN or biometric keeps the password slot only
-//! at the SAME group-key epoch: a same-epoch sibling is copied raw, while an older
-//! or unknown-epoch sibling is dropped rather than carried across a rotation (the
-//! user re-adds the PIN/biometric in Settings). The password is the persistent
+//! until an explicit write; every write produces v2. A sibling slot is copied raw
+//! only when both sit at the SAME group-key epoch; an older or unknown-epoch
+//! sibling is never carried across a rotation. The two writers are deliberately
+//! asymmetric: a password write drops a stale fast sibling (the user re-adds the
+//! PIN/biometric in Settings), while a fast write refuses when the existing
+//! password slot is stale or unknown-epoch and requires a password unlock repair,
+//! so a fast slot never exists without its persistent password. A store with no
+//! password slot still accepts a fast slot. The password is the persistent
 //! fallback; the fast slot is optional, so a wrong-PIN cap wipes only the fast slot
 //! when a password slot exists. A member whose gate is missing (never set, or
 //! wiped with no password) re-joins with a fresh invite rather than a phrase unlock.
@@ -403,9 +406,32 @@ fn seal_slot(
     })
 }
 
-/// Keep a sibling slot raw only when the file names this vault/account AND the
-/// sibling's cleartext epoch equals the write's epoch. An older or unknown (v1
-/// pre-field) sibling is dropped fail-safe: it may lag content and fail re-keying.
+fn slot_is_current(slot: &MemberUnlockSlot, group_key_epoch: u64) -> bool {
+    group_key_epoch > 0 && slot.group_key_epoch == Some(group_key_epoch)
+}
+
+async fn matching_envelope(
+    io: &dyn VaultIo,
+    vault_root: &std::path::Path,
+    vault_id: &[u8; 16],
+    account_hash: &[u8; 16],
+) -> Option<StoredEnvelope> {
+    let env = read_envelope(io, vault_root).await?;
+    if env.vault_id_hex == hex_lower(vault_id) && env.account_hash_hex == hex_lower(account_hash) {
+        Some(env)
+    } else {
+        None
+    }
+}
+
+/// Keep a sibling slot raw only when the file names this vault/account, the write
+/// epoch is positive, and the sibling's cleartext epoch equals the write's epoch.
+/// An older or unknown (v1 pre-field) sibling is never carried across a rotation:
+/// it may lag content and fail re-keying. The callers apply the asymmetry: the
+/// password writer drops a stale fast sibling because the password is the
+/// persistent fallback, while the fast writer refuses before calling this when an
+/// existing password sibling would be dropped, so a fast slot can never outlive
+/// its persistent password.
 async fn preserved_slots(
     io: &dyn VaultIo,
     vault_root: &std::path::Path,
@@ -413,17 +439,14 @@ async fn preserved_slots(
     account_hash: &[u8; 16],
     group_key_epoch: u64,
 ) -> (Option<MemberUnlockSlot>, Option<MemberUnlockSlot>) {
-    match read_envelope(io, vault_root).await {
-        Some(env)
-            if env.vault_id_hex == hex_lower(vault_id)
-                && env.account_hash_hex == hex_lower(account_hash) =>
-        {
-            let keep_current = |slot: Option<MemberUnlockSlot>| {
-                slot.filter(|s| group_key_epoch > 0 && s.group_key_epoch == Some(group_key_epoch))
-            };
-            (keep_current(env.password), keep_current(env.fast))
-        }
-        _ => (None, None),
+    match matching_envelope(io, vault_root, vault_id, account_hash).await {
+        Some(env) => (
+            env.password
+                .filter(|slot| slot_is_current(slot, group_key_epoch)),
+            env.fast
+                .filter(|slot| slot_is_current(slot, group_key_epoch)),
+        ),
+        None => (None, None),
     }
 }
 
@@ -502,7 +525,8 @@ pub type MemberUnlockGate = Zeroizing<[u8; 32]>;
 
 /// Seal and write the member credential under a member-chosen **password**.
 /// Best-effort at the caller: the writer is a convenience path. An existing fast
-/// slot is kept raw only when it is at the same epoch.
+/// slot is kept raw only when it is at the same epoch; a stale or unknown-epoch
+/// fast sibling is dropped (the user re-adds the fast method).
 #[allow(clippy::too_many_arguments)]
 pub async fn write_member_unlock_password(
     io: &dyn VaultIo,
@@ -542,7 +566,8 @@ pub async fn write_member_unlock_password(
 /// store. Reusing the stored salt keeps the wrap key, and therefore the
 /// gate-derived profile key, unchanged across a group-key rotation: a fresh salt
 /// would re-key the profile and strand the person-private AI material the member
-/// had already written under the old gate.
+/// had already written under the old gate. As with [`write_member_unlock_password`],
+/// a stale or unknown-epoch fast sibling is dropped.
 #[allow(clippy::too_many_arguments)]
 pub async fn write_member_unlock_password_with_salt(
     io: &dyn VaultIo,
@@ -591,8 +616,11 @@ pub async fn write_member_unlock_password_with_salt(
 
 /// Seal and write the member credential into the fast slot under a
 /// provider-supplied **wrap key** (PIN / biometric). An existing password slot
-/// is kept raw only when it is at the same epoch. `salt` is the provider's
-/// `pin_salt` (all-zero for biometric).
+/// is kept raw only when it is at the same epoch. Refuses (`Err`) without writing
+/// when the store already has a password slot at a different or unknown epoch, so
+/// a fast write can never produce a fast-only store; a password unlock repairs
+/// it. A store with no password slot still accepts a fast slot. `salt` is the
+/// provider's `pin_salt` (all-zero for biometric).
 #[allow(clippy::too_many_arguments)]
 pub async fn write_member_unlock_provider(
     io: &dyn VaultIo,
@@ -622,8 +650,15 @@ pub async fn write_member_unlock_provider(
         pair,
     )?;
     slot.method = Some(method.to_string());
-    let (password, _) =
-        preserved_slots(io, vault_root, vault_id, account_hash, group_key_epoch).await;
+    let password = matching_envelope(io, vault_root, vault_id, account_hash)
+        .await
+        .and_then(|env| env.password);
+    if password
+        .as_ref()
+        .is_some_and(|existing| !slot_is_current(existing, group_key_epoch))
+    {
+        return Err(());
+    }
     write_envelope(
         io,
         vault_root,
@@ -1000,10 +1035,11 @@ mod tests {
         });
     }
 
-    // A v1 slot with no group_key_epoch header has an unknown epoch and cannot be
-    // proven current, so a later write drops it rather than carry a possible lag.
+    // A v1 password slot with no group_key_epoch header has an unknown epoch and
+    // cannot be proven current, so a fast write refuses rather than produce a
+    // fast-only store with the password sibling dropped.
     #[test]
-    fn a_v1_slot_with_unknown_epoch_is_dropped_on_write() {
+    fn a_v1_unknown_epoch_password_store_refuses_a_fast_write() {
         crate::test_support::block_on(async {
             let fx = Fixture::new("member-unlock-v1-unknown-epoch");
             let password = "correct horse battery staple";
@@ -1014,14 +1050,32 @@ mod tests {
                 .remove("group_key_epoch");
             write_json(fx.root(), &v1);
 
-            assert!(fx.read_password(password).await.is_some());
+            assert_eq!(
+                fx.status().await,
+                MemberUnlockStatus {
+                    password: true,
+                    fast: None
+                }
+            );
+            let opened = fx.read_password(password).await.expect("v1 opens");
+            assert_eq!(opened.group_key_epoch, 7);
+
             let pin_salt = [0xBCu8; 16];
             let pin_wrap = [0xDEu8; 32];
-            fx.write_provider(METHOD_PIN, &pin_salt, &pin_wrap, 7)
-                .await
-                .expect("add PIN");
-            assert!(fx.read_password(password).await.is_none());
-            assert!(fx.read_provider(&pin_wrap).await.is_some());
+            assert!(
+                fx.write_provider(METHOD_PIN, &pin_salt, &pin_wrap, 7)
+                    .await
+                    .is_err(),
+                "a fast write must refuse while the existing password epoch is unknown"
+            );
+            assert_eq!(
+                read_json(fx.root()),
+                v1,
+                "the refused write must leave the v1 store untouched"
+            );
+            let opened = fx.read_password(password).await.expect("password opens");
+            assert_eq!(opened.group_key_epoch, 7);
+            assert!(fx.read_provider(&pin_wrap).await.is_none());
         });
     }
 
@@ -1068,61 +1122,123 @@ mod tests {
         });
     }
 
-    // Each slot carries its own cleartext epoch. Repairing one at a rotation
-    // drops an older sibling instead of carrying it across the epoch, while a
-    // same-epoch sibling is still copied raw.
-    #[test]
-    fn each_slot_carries_its_epoch_and_a_repair_drops_a_stale_sibling() {
-        crate::test_support::block_on(async {
-            let mut fx = Fixture::new("member-unlock-epochs");
-            let password = "correct horse battery staple";
-            let old_group = [0x58u8; 32];
-            let old_items = [0x69u8; 32];
-            let new_group = [0x59u8; 32];
-            let new_items = [0x6Au8; 32];
-            let pin_salt = [0xBCu8; 16];
-            let pin_wrap = [0xDEu8; 32];
+    const ROTATION_PASSWORD: &str = "correct horse battery staple";
+    const OLD_GROUP: [u8; 32] = [0x58u8; 32];
+    const OLD_ITEMS: [u8; 32] = [0x69u8; 32];
+    const NEW_GROUP: [u8; 32] = [0x59u8; 32];
+    const NEW_ITEMS: [u8; 32] = [0x6Au8; 32];
 
-            fx.group_key = old_group;
-            fx.items_key = old_items;
-            fx.write_password(1, password)
-                .await
-                .expect("password at epoch 1");
-            fx.write_provider(METHOD_PIN, &pin_salt, &pin_wrap, 1)
+    async fn rotation_fixture_at_epoch_1(name: &str) -> Fixture {
+        let mut fx = Fixture::new(name);
+        fx.group_key = OLD_GROUP;
+        fx.items_key = OLD_ITEMS;
+        fx.write_password(1, ROTATION_PASSWORD)
+            .await
+            .expect("password at epoch 1");
+        fx
+    }
+
+    // Each slot carries its own cleartext epoch. A password write at a new epoch
+    // drops a stale fast sibling instead of carrying it across the rotation.
+    #[test]
+    fn writing_a_password_at_a_new_epoch_drops_a_stale_fast_sibling() {
+        crate::test_support::block_on(async {
+            let mut fx = rotation_fixture_at_epoch_1("member-unlock-password-drops-fast").await;
+            fx.write_provider(METHOD_PIN, &[0xBCu8; 16], &[0xDEu8; 32], 1)
                 .await
                 .expect("pin at epoch 1");
             assert_eq!(member_unlock_store_epoch(&fx.io, fx.root()).await, Some(1));
 
-            fx.group_key = new_group;
-            fx.items_key = new_items;
+            fx.group_key = NEW_GROUP;
+            fx.items_key = NEW_ITEMS;
+            fx.write_password(2, ROTATION_PASSWORD)
+                .await
+                .expect("repair password at epoch 2");
+            assert_eq!(member_unlock_store_epoch(&fx.io, fx.root()).await, Some(2));
+            assert!(
+                read_json(fx.root()).get("fast").is_none(),
+                "the stale fast slot is dropped when the password repairs to epoch 2"
+            );
+            assert_eq!(
+                fx.status().await,
+                MemberUnlockStatus {
+                    password: true,
+                    fast: None
+                }
+            );
+            let repaired_password = fx
+                .read_password(ROTATION_PASSWORD)
+                .await
+                .expect("password opens");
+            assert_eq!(repaired_password.group_key_epoch, 2);
+            assert_eq!(*repaired_password.items_key, NEW_ITEMS);
+        });
+    }
+
+    // A fast write at a new epoch refuses while the existing password sibling is
+    // stale, so no fast-only store is produced. Repairing the password at epoch 2
+    // then lets the PIN write succeed and preserve the password slot raw.
+    #[test]
+    fn a_fast_write_at_a_new_epoch_refuses_while_the_password_is_stale() {
+        crate::test_support::block_on(async {
+            let mut fx = rotation_fixture_at_epoch_1("member-unlock-stale-password").await;
+            let pin_salt = [0xBCu8; 16];
+            let pin_wrap = [0xDEu8; 32];
+            let password_slot_before = read_json(fx.root())["password"].clone();
+
+            fx.group_key = NEW_GROUP;
+            fx.items_key = NEW_ITEMS;
+            assert!(
+                fx.write_provider(METHOD_PIN, &pin_salt, &pin_wrap, 2)
+                    .await
+                    .is_err(),
+                "a PIN write at epoch 2 must refuse while the password is at epoch 1"
+            );
+            let after_refusal = read_json(fx.root());
+            assert_eq!(
+                after_refusal["password"], password_slot_before,
+                "the stale password slot stays untouched after the refusal"
+            );
+            assert!(
+                after_refusal.get("fast").is_none(),
+                "no fast slot is written when the write is refused"
+            );
+            let stale_password = fx
+                .read_password(ROTATION_PASSWORD)
+                .await
+                .expect("password opens");
+            assert_eq!(stale_password.group_key_epoch, 1);
+            assert_eq!(*stale_password.items_key, OLD_ITEMS);
+
+            fx.write_password(2, ROTATION_PASSWORD)
+                .await
+                .expect("repair password at epoch 2");
+            let password_slot_repaired = read_json(fx.root())["password"].clone();
             fx.write_provider(METHOD_PIN, &pin_salt, &pin_wrap, 2)
                 .await
-                .expect("repair pin");
-            assert_eq!(member_unlock_store_epoch(&fx.io, fx.root()).await, Some(2));
-            let repaired_pin = fx.read_provider(&pin_wrap).await.expect("pin opens");
-            assert_eq!(repaired_pin.group_key_epoch, 2);
-            assert_eq!(*repaired_pin.items_key, new_items);
-            assert!(
-                fx.read_password(password).await.is_none(),
-                "the stale password slot is dropped when the PIN repairs to epoch 2"
-            );
-            assert!(
-                read_json(fx.root()).get("password").is_none(),
-                "no stale sibling remains in the envelope"
-            );
-
-            let fast_before = read_json(fx.root())["fast"].clone();
-            fx.write_password(2, password)
-                .await
-                .expect("add password at epoch 2");
-            let after = read_json(fx.root());
+                .expect("PIN at epoch 2 after password repair");
+            let after_pin = read_json(fx.root());
             assert_eq!(
-                after["fast"], fast_before,
-                "writing the password at the PIN's epoch copies the fast slot raw"
+                after_pin["password"], password_slot_repaired,
+                "the epoch-2 PIN write must copy the epoch-2 password slot raw"
             );
-            let repaired_password = fx.read_password(password).await.expect("password opens");
+            assert_eq!(after_pin["fast"]["method"], METHOD_PIN);
+            let pin_cred = fx.read_provider(&pin_wrap).await.expect("pin opens");
+            assert_eq!(pin_cred.group_key_epoch, 2);
+            assert_eq!(*pin_cred.items_key, NEW_ITEMS);
+            let repaired_password = fx
+                .read_password(ROTATION_PASSWORD)
+                .await
+                .expect("password opens");
             assert_eq!(repaired_password.group_key_epoch, 2);
-            assert_eq!(*repaired_password.items_key, new_items);
+            assert_eq!(*repaired_password.items_key, NEW_ITEMS);
+            assert_eq!(
+                fx.status().await,
+                MemberUnlockStatus {
+                    password: true,
+                    fast: Some(METHOD_PIN.to_string())
+                }
+            );
         });
     }
 
