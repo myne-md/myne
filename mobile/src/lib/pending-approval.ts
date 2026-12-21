@@ -1,22 +1,17 @@
-// Is this device enrolled but still awaiting approval? Mobile's half of
-// `src/lib/pending-approval.ts` (myne-md/myne#535), which this client never got.
+// Is this device still awaiting approval? Mobile's half of
+// `src/lib/pending-approval.ts` (myne-md/myne#535).
 //
 // # The defect this exists for, in this client's own terms
 //
-// `sync_join_account` fetches the account's real `vault.meta` and writes it
-// BEFORE the enrolment that comes back pending (`core/src/plugins/sync/
-// enroll.rs`, step 3), so a device nobody has approved yet presents an ordinary
-// container. The waiting screen, its approval poll and the §6.3 fingerprint
-// compare all lived inside `JoinFlow`'s own React state (`step`, `AppShell`'s
-// `joinFrom`), which is the only place on this client a joining device can
-// display its code. Lose that overlay once — the phone reclaims the WebView
-// while the user walks over to the other device, or the pending screen's Cancel
-// is pressed — and boot routing finds one healthy vault on disk and offers the
-// unlock form. The password works, because the meta is the account's real one,
-// the vault opens empty because a pending device holds no token, and the code
-// can never be shown again: the approving device sits on "Verify the new device"
-// with nothing to compare against, and the first background cycle claims the
-// token and adopts a head with the compare silently skipped.
+// A pending device can have a healthy, password-openable vault container before an
+// existing device approves it. The waiting screen, its approval poll and the §6.3
+// fingerprint compare used to live only inside the join flow's React state. Lose
+// that overlay once (the phone reclaims the WebView while the user walks over to
+// the other device, or the pending screen's Cancel is pressed) and boot routing
+// finds one healthy vault on disk and offers the unlock form. The password works,
+// the vault opens, and the code can never be shown again: the approving device sits
+// on "Verify the new device" with nothing to compare against, and the first
+// background cycle adopts a head with the compare silently skipped.
 //
 // That last clause is the half that matters. `threat-model.md` §7 records this
 // eye-compare as the only mitigation for the TOFU bootstrap, and
@@ -25,57 +20,48 @@
 //
 // # Why this client asks the question and desktop does not
 //
-// The shared twin bails out where `localOnlyVault` is present, and its own
-// header gives the reason: on a desktop, awaiting sync approval does not block
-// local use, the vault opens perfectly well, and the Settings sync panel already
-// surfaces the wait. Every word of that is true here EXCEPT the last one: the
-// mobile Settings panel carries only the APPROVER's side of the compare
-// (`SyncSettingsPanels.tsx`, role `"approver"`), so a joining phone that lost
-// the overlay has no surface left that can show its code. Routing it to the wait
-// is therefore not an eviction from a usable vault, it is the only door back to
-// the ceremony — and a still-pending device has no notes to be evicted from,
-// since it cannot pull any.
+// The shared twin bails out where `localOnlyVault` is present, and its own header
+// gives the reason: on a desktop, awaiting sync approval does not block local use,
+// the vault opens perfectly well, and the Settings sync panel already surfaces the
+// wait. Every word of that is true here EXCEPT the last one: the mobile Settings
+// panel carries only the APPROVER's side of the compare
+// (`SyncSettingsPanels.tsx`, role `"approver"`), so a joining phone that lost the
+// overlay has no surface left that can show its code. Routing it to the wait is
+// therefore not an eviction from a usable vault, it is the only door back to the
+// ceremony, and a genuinely pending device has no notes to be evicted from because
+// it cannot pull any.
 //
-// # The three reads, and why none asks the server
+// # The two answers, and why neither asks the server
 //
-// A twin of `src/lib/pending-approval.ts`, and the ORDER is where the two differ:
-// this file answers the join's marker before it reads the baseline, and the desktop
-// one never asks, because it has no marker to answer. The divergence is one-sided and
-// deliberate: mobile's join leaves the vault LOCKED, so the question has to outlive
-// the unlock and is written down (`@myne/client-core/approval-wait`), while desktop's
-// accept lands the vault on the `pending-approval` stage at accept time
-// (`decisions/sync/0767`) and needs to remember nothing. Everything else is shared and
-// kept identical on purpose: `try_claim_token`
-// collapses a refused approval, an unreachable server and a transport that will not
-// build into one `None`, so "the server refused" is not an answer this client can get.
-// Every fact below is device-local, and none can be made to lie by a network
-// that is down.
+// 1. Ask the per-vault `@myne/client-core/approval-wait` marker FIRST. A
+//    person-device join really does approve a pending device through an existing
+//    device, and writes that fact down. The marker answers with no IPC at all,
+//    because it is the only answer known without inference. It also outlives the
+//    unlock: person-join frames arrive locked, so the verdict runs after the user
+//    opens the vault. A head appearing before this read is not a comparison, so
+//    the marker must outrank both a token and a newly adopted head.
+// 2. With no marker, route only when `sync_status` reports `pending`. That state is
+//    identity present plus token absent, which is a genuinely pending device. Every
+//    token-holding status (`idle`, `syncing`, `conflicts`) stays in the editor, even
+//    with no head baseline: an accepted or claimed-invite member vault holds its
+//    membership token already, and a null baseline must not send it back to a wait
+//    for an approval it does not owe. `not_enrolled` and `disabled` are waiting for
+//    nothing as well, and `sync_reset_local` leaves exactly that state.
 //
-// 1. Did a JOIN say this device owes the compare? `@myne/client-core/approval-wait`
-//    is written by the flow that installed the vault and holds the server's own
-//    `pending`/`joined` answer, so it is the only one of the three that is known
-//    without inference. Asked FIRST, because a head is not a comparison.
-// 2. Has this device ever adopted a head? `sync_head_fingerprint` reads the last
-//    recorded head observation, and §6.2 names exactly that as the "has a
-//    persisted baseline" discriminator. Non-null means it synced, so it belongs in
-//    the editor whatever the network is doing.
-// 3. Is this device enrolled at all? `not_enrolled` and `disabled` are not
-//    waiting for anything, and `sync_reset_local` leaves exactly that state, so
-//    routing it to a wait would re-ask a question the user already answered.
+// An earlier version used the head baseline as the discriminator, matching the
+// desktop twin. That was wrong for invitation paths: accepting an invite or joining
+// a claimed invite binds membership and issues a token before any head exists, so a
+// null baseline looked pending even though no device approval remained. Removing the
+// baseline read also removes its failure direction: an IPC failure now answers
+// false rather than routing toward a compare. The conservative trade is deliberate
+// in the other direction too: a wrong true evicts an approved member from a usable
+// vault, while a wrong false leaves them in the editor, where the sync indicator
+// still reports the real state and the manual approval-wait door remains.
 //
-// A failed read counts as no baseline, which routes toward the compare: the
-// compare is the mitigation, so an unreadable answer must not route past it.
-//
-// **Why the marker outranks the baseline (this used to be the other way round).**
-// The baseline is read on the locked-to-unlocked edge, and the sync loop arms its own
-// cycle there too, so a joined vault's first pull could land a head before this
-// verdict ran. Reading the baseline first answered "an approval has been
-// observed" for a device whose compare had never happened, and retired the marker
-// that owed it. That is the exact skip this file exists to prevent, on the one path
-// where the device is a phone nobody can read a code off. The cost of the new order
-// is a wait screen on every unlock until the compare is answered, which is the
-// direction `threat-model.md` §7 can absorb and the direction the marker's own doc
-// already claims.
+// Why not ask the server instead: `try_claim_token` collapses a refused approval,
+// an unreachable server and a transport that will not build into one `None`, so
+// "the server refused" is not an answer this client can get. Every fact above is
+// device-local, and none can be made to lie by a network that is down.
 
 import { invoke } from "../platform/core";
 import { isApprovalWait } from "@myne/client-core/approval-wait";
@@ -85,51 +71,27 @@ import type { SyncStatus } from "./use-sync-status";
 /**
  * Does this device owe the awaiting-approval wait?
  *
- * Asked once on entering the editor stage. Answers `false` on every failure and
- * on every other status, which is the conservative direction in both senses: a
- * wrong `true` sends someone to a wait for an approval they already have, and a
- * wrong `false` leaves them in the editor, where the sync indicator still
- * reports the real state.
- *
- * `vaultId` is optional only for the tests that drive the two reads alone; the
- * shell always passes it. With it, the join's own answer decides FIRST (see
- * `@myne/client-core/approval-wait`): a join that installed a vault wrote that
- * down, and the derived status below is the read that answered `not_enrolled`
- * on a device that had just joined, which is how myne-md/myne#535 shipped a fix
- * that never fired on the phone.
+ * Asked once on entering the editor stage. Answers `false` on every failure and on
+ * every status other than `pending`, which keeps an ordinary accepted or joined
+ * member vault in its editor. The optional `vaultId` addresses the per-vault marker
+ * left by a person-device join; existing no-id callers still route only on an actual
+ * `pending` status. Browser dev has no IPC and answers false so it never logs a
+ * verdict read failure on every boot.
  */
 export async function awaitingApprovalVerdict(vaultId?: string): Promise<boolean> {
-  // Browser dev has no IPC at all; every read below would reject and the
-  // answer would be `false` anyway. Answered here so the dev console stays
-  // quiet rather than logging a verdict read failure on every boot.
   if (!HAS_TAURI) return false;
   try {
-    // The join's own answer first, and BEFORE the baseline read (myne#957
-    // follow-up). A baseline is not a comparison: a joined vault's first pull can
-    // land a head before this verdict runs, because the sync loop arms its own cycle
-    // on the locked-to-unlocked edge, and reading the baseline first therefore
-    // answered "an approval has been observed" for a device whose compare had never
-    // happened and silently retired the marker that owed it. What retires the marker
-    // is a match, a mismatch that un-enrols this device, or a cancel out of the
-    // compare once a code was on screen; a head appearing is none of the three, and
-    // neither is the idle re-lock.
+    // The person join's own answer first, with no IPC. What retires the marker is
+    // a completed compare ("they match"), a local un-enrol, or the wait's own Cancel
+    // once a code was shown; the passage of a head or an idle re-lock is none of
+    // those, so a token or baseline must not bypass this check.
     if (vaultId !== undefined && isApprovalWait(vaultId)) return true;
 
-    let baseline: string | null = null;
-    try {
-      baseline = await invoke<string | null>("plugin:sync|sync_head_fingerprint");
-    } catch {
-      /* stays null: fail toward showing the compare */
-    }
-    if (baseline !== null) {
-      // A baseline with no marker: an approved device (or one that joined before
-      // markers existed). Nothing to retire, since the marker was already absent, and
-      // that is why the check above answered first.
-      return false;
-    }
-
+    // No baseline read: a token-holding member vault with no adopted head is still
+    // approved and belongs in its editor. Only an absent token while identity is
+    // present is a genuine device approval wait.
     const status = await invoke<SyncStatus>("plugin:sync|sync_status");
-    return status.state !== "not_enrolled" && status.state !== "disabled";
+    return status.state === "pending";
   } catch (raw) {
     if (import.meta.env.DEV) {
       // eslint-disable-next-line no-console

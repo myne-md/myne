@@ -141,13 +141,11 @@ test.describe("member's own-device QR (myne-md/myne)", () => {
     // The command was handed the vault the CODE named, which is the whole point of
     // carrying the hash: a wizard opened for the right-looking vault but addressed
     // at another one would be indistinguishable on screen.
-    // The join installed the vault and handed the shell its id, so the device lands
-    // on the APPROVAL WAIT rather than the editor: a vault that arrived by
-    // invitation is a device the owner has not admitted yet, and the wait is where
-    // the §6.3 compare lives (`decisions/sync/0767`). Landing in the editor here
-    // would be the defect that decision fixes.
-    await expect(page.getByTestId("sync.join.verify")).toBeVisible();
-    await expect(page.getByTestId("sync.join.sas-fingerprint")).toHaveText("TYRS-N318");
+    // The claimed-invite join installed the unlocked member vault with its
+    // membership token already bound, so it lands directly in the editor and owes
+    // no device-approval wait. The §6.3 compare stays on genuine device paths.
+    await expect(page.getByRole("button", { name: "Settings" }).first()).toBeVisible();
+    await expect(page.getByTestId("sync.join.verify")).toHaveCount(0);
     const joinArgs = await page.evaluate(
       () =>
         (window as unknown as { __joinVaultArgs?: Record<string, unknown> }).__joinVaultArgs,
