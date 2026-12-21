@@ -1143,7 +1143,7 @@
     "mobile/src/lib/secret-export.ts": 128,
     "mobile/src/lib/seed.ts": 65,
     "mobile/src/lib/shareImport.ts": 51,
-    "mobile/src/lib/stage.ts": 819,
+    "mobile/src/lib/stage.ts": 828,
     "mobile/src/lib/sync.ts": 166,
     "mobile/src/lib/tags.ts": 32,
     "mobile/src/lib/tasks.ts": 74,

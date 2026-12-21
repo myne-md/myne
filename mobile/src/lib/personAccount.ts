@@ -200,12 +200,10 @@ export interface AcceptedInviteView {
  * Both clients collect it in their own accept form: desktop's `IdentityHome` and
  * the phone's `IdentityFlow` accept step (myne-md/myne#851 task 14).
  *
- * The view is RETURNED because the shell needs the vault's id: a freshly
- * materialized member vault carries a device the owner has to admit, so the phone
- * owes the wait and the §6.3 compare before it is a usable device, and that stage
- * is addressed by vault id. Re-probing could not answer it — the vault is on disk
- * and unlocked either way, which is the whole reason a pending device used to
- * land on an ordinary editor. */
+ * The view is RETURNED because the shell and the desktop caller report the
+ * installed vault's id in their completion landing. Accept binds this device's
+ * membership and issues its token, so the vault lands unlocked in its editor with
+ * no pending device approval. */
 export function personAcceptInvite(
   inviteIdHex: string,
   ownerCode: string,
@@ -240,8 +238,10 @@ export function personAcceptInvite(
  * never had (`decisions/protocol/0606`). `password` is REQUIRED and becomes this
  * device's member-unlock credential; it is not the owner's password.
  *
- * The view is returned for the same reason the accept's is: the vault id is what
- * addresses the approval wait this device owes before it can pull.
+ * The view is returned for the same reason the accept's is: the installed vault's
+ * id travels with the completion landing. The join requires an already-approved
+ * person token and binds the new membership token, so the vault lands unlocked in
+ * its editor without a device-approval wait.
  */
 export function personJoinVault(
   inviteIdHex: string,

@@ -11,7 +11,7 @@ import {
   type SlotMap,
   type VaultId,
 } from "../lib/stage";
-import { listVaults } from "../lib/vault-list";
+import { activeVaultId, listVaults } from "../lib/vault-list";
 import { probeSlotKind } from "../lib/vault-slot-kind";
 import { lockVault } from "../lib/vault-unlock";
 import { clearApprovalWait, markApprovalWait } from "@myne/client-core/approval-wait";
@@ -40,7 +40,7 @@ import { Spinner } from "../components";
 import { Screen, PhoneColumn } from "../components";
 import { ToastHost } from "../components/ToastHost";
 
-/** Synthetic slotMap key for the active (sole-Unlocked under SYNC-1) slot. */
+/** Structural slotMap key for a non-editor probe, where nothing reads the key. */
 const ACTIVE_SLOT = "active-slot";
 
 /**
@@ -169,8 +169,25 @@ function StageSwitch() {
     }
     try {
       const [vaultList, slot] = await Promise.all([listVaults(), probeSlotKind()]);
-      const slotMap: SlotMap = { [ACTIVE_SLOT]: slot };
-      await enterStage(initialStageFromProbe(vaultList, slotMap));
+      // The resume-editor arm carries the unlocked vault id so the post-unlock
+      // approval verdict can read that vault's marker. The runtime's own
+      // active-vault answer is the authority (#250); if the read fails, the lone
+      // on-disk vault is the only safe fallback, and at several vaults the stage
+      // stays unaddressed rather than guessing one.
+      let unlockedId: VaultId | undefined;
+      if (slot === "Unlocked") {
+        const active = await activeVaultId();
+        unlockedId =
+          active ??
+          ("ok" in vaultList && vaultList.ok.length === 1 ? vaultList.ok[0].id : undefined);
+      }
+      const slotMap: SlotMap = { [unlockedId ?? ACTIVE_SLOT]: slot };
+      const initial = initialStageFromProbe(vaultList, slotMap);
+      // Do not leak the synthetic probe key into the editor's vaultId when the
+      // unlocked id could not be resolved.
+      await enterStage(
+        initial.name === "editor" && unlockedId === undefined ? { name: "editor" } : initial,
+      );
     } catch {
       // Probe transport failure — fail-closed to welcome (the user can still
       // create/restore; a real vault would surface on the next probe).
@@ -211,44 +228,26 @@ function StageSwitch() {
   /**
    * Where an identity-flow accept or join lands.
    *
-   * The landing is the flow's answer, not a guess: it names the vaults the wizard
-   * put on this device, and whether it left them OPEN.
+   * The landing says explicitly whether this device owes an approval wait. Invite
+   * accept and claimed-invite join do not: they install an unlocked member vault
+   * whose membership token is already bound, so they only re-probe into its editor.
    *
-   * WITH vaults, this device owes its §6.3 compare: a freshly installed vault
-   * carries a device the owner still has to admit, so re-probing would land on an
-   * ordinary editor (or the unlock form) with the compare never made, and the
-   * approving device would sit on "this code appears once the new device finishes
-   * its first sync" waiting for a cycle this device was never going to run. That was
-   * the reported defect for the accept, and it was still true for the person join
-   * because the flow handed nothing back.
-   *
-   * The wait is only ENTERED when the join left a vault open, because the wait's
-   * poll claims a token and the claim needs `root_key` (see `JoinLanding`). A locked
-   * joining vault (every person join) is OWED the wait rather than put in front of
-   * it: the marker is written now, the probe lands on that vault's unlock form, and
-   * the post-unlock verdict (`lib/pending-approval.ts`) routes to the wait as soon
-   * as the vault is open. Entering it against a locked vault is an endless spinner,
-   * which is the one thing this must not do.
-   *
-   * Several vaults are all marked and none is entered: the probe answers the picker,
-   * and whichever one the user opens carries its own marker into the wait.
-   *
-   * A second join on a device that already holds these vaults marks them again. That
-   * costs one screen rather than locking the user out: a vault this device already
-   * synced has a baseline, so its wait shows the code on the first poll instead of a
-   * spinner, and the compare screen now carries a Cancel next to the two answers, so
-   * the non-destructive exit is one tap. Probing every id here to skip them would buy
-   * a saved screen and nothing else.
+   * A person-device join does owe the compare. Its vault frames arrive locked, so
+   * every vault is marked before the probe and the post-unlock verdict routes to the
+   * wait once `root_key` is available. Entering the wait against a locked vault would
+   * leave its token-claim poll unable to make progress. Several vaults are likewise
+   * all marked and the probe answers the picker; each opened vault carries its own
+   * marker into the wait. An unlocked, single-vault wait landing can enter directly.
    */
   const landOnJoinedVaults = useCallback(
     (landing?: JoinLanding) => {
-      if (landing === undefined) {
+      if (landing === undefined || !landing.approvalWait) {
         reprobe();
         return;
       }
-      // Written BEFORE the stage, so a later unlock re-enters the wait instead of
-      // showing an editor (the join's own answer is the only moment this fact is
-      // known without inference).
+      // Written BEFORE the stage or probe, so a later unlock re-enters the wait
+      // instead of showing an editor (the person join's own answer is the only
+      // moment this fact is known without inference).
       for (const vaultId of landing.vaultIds) markApprovalWait(vaultId);
       // `!== 1` rather than `> 1`: a landing with no id cannot be entered, and the
       // probe is the only thing that can decide where to go instead.
@@ -493,10 +492,9 @@ function StageSwitch() {
         <IdentityFlow
           fromQr={identityFromQr}
           onCancel={() => setIdentityFromQr(null)}
-          // The member vault is on disk and unlocked by the time the join wizard
-          // completes. The wait is owed, so the wizard's landing routes there
-          // (`landOnJoinedVaults`); with no vault there is nothing to wait on and
-          // the probe decides where the user lands.
+          // The member vault is on disk and unlocked with an approved membership
+          // token by the time the join wizard completes, so its landing re-probes
+          // into the editor rather than entering the device-approval wait.
           onAccepted={(landing) => {
             setIdentityFromQr(null);
             landOnJoinedVaults(landing);
@@ -566,13 +564,11 @@ function StageSwitch() {
                 setIdentityOpen(false);
                 dispatch({ type: "create-vault.start" });
               }}
-              // An invite was accepted, this device named itself, and the
-              // member vault is on disk and unlocked. The flow hands back the
-              // vaults it installed, and that landing decides the destination: the
-              // approval wait with the §6.3 compare, never a re-probe, because a
-              // freshly installed member vault is a device the owner has not
-              // admitted yet (`landOnJoinedVaults`). The name step withholds this
-              // until a name is saved, so a vault cannot arrive here unnamed.
+              // An invite was accepted, this device named itself, and the member
+              // vault is on disk and unlocked with its membership token bound. The
+              // landing re-probes into its editor, with no device-approval wait.
+              // The name step withholds this until a name is saved, so a vault
+              // cannot arrive here unnamed.
               onAccepted={(landing) => {
                 setIdentityOpen(false);
                 landOnJoinedVaults(landing);
@@ -713,9 +709,10 @@ function StageSwitch() {
 
     case "pending-approval":
       // The wait (#535). Two ways in, one screen: the post-unlock verdict above
-      // (a device that lost its wait), and a join that just installed a vault
-      // (`landOnJoinedVaults`). Never by boot routing: the question needs
-      // `root_key` in the slot, so it is asked after unlock.
+      // (a device that lost its wait), and a landing that explicitly says a genuine
+      // device-approval compare is still owed (`landOnJoinedVaults`). Never by boot
+      // routing: the question needs `root_key` in the slot, so it is asked after
+      // unlock.
       return (
         <PhoneColumn>
           <ApprovalWaitFlow
