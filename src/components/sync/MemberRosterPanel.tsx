@@ -22,7 +22,6 @@ import { writeText as clipboardWriteText } from "../../platform/clipboardManager
 import { usePrefs } from "../../hooks/usePrefs";
 import { useDeviceBindings } from "../../hooks/useDeviceBindings";
 import { Button } from "../primitives/Button";
-import { Checkbox } from "../primitives/Checkbox";
 import { ModalShell } from "../primitives/ModalShell";
 import { IconButton } from "../primitives/IconButton";
 import { VISUALLY_HIDDEN } from "../primitives/visuallyHidden";
@@ -205,12 +204,6 @@ export function MemberRosterPanel({
     },
     [],
   );
-  // Forget this device's person identity (myne-md/myne#782). `lockPerson` is a
-  // session lock; the `true` argument is the off-boarding erase.
-  const [forgetOpen, setForgetOpen] = useState(false);
-  const [forgetAck, setForgetAck] = useState(false);
-  const [forgetBusy, setForgetBusy] = useState(false);
-  const [forgetError, setForgetError] = useState(false);
   // Stable ids for the child dialogs' `aria-labelledby` (they are conditionally
   // rendered, so the ids must not depend on which one is up).
   const shareConfirmLabelId = useId();
@@ -278,21 +271,6 @@ export function MemberRosterPanel({
       setNameError(memberNameErrorKey(e));
     } finally {
       setNameBusy(false);
-    }
-  };
-
-  const forgetIdentity = async () => {
-    setForgetBusy(true);
-    setForgetError(false);
-    try {
-      await lockPerson(true);
-      setPersonIdentityState({ ready: false, ownerCode: null });
-      setForgetOpen(false);
-      setForgetAck(false);
-    } catch {
-      setForgetError(true);
-    } finally {
-      setForgetBusy(false);
     }
   };
 
@@ -468,86 +446,6 @@ export function MemberRosterPanel({
             lockButton
           )}
 
-          {/* Forget this device's identity entirely (myne-md/myne#782): erases
-              the sealed keypair and the device token. Device-local; the server
-              account and any vault it owns or joined are untouched. */}
-          {forgetOpen ? (
-            <div
-              data-testid="member-roster.forget-confirm"
-              style={{
-                marginTop: "var(--space-2)",
-                display: "flex",
-                flexDirection: "column",
-                gap: "var(--space-2)",
-                border: "1px solid var(--danger)",
-                borderRadius: "var(--radius-2)",
-                padding: "var(--space-3)",
-              }}
-            >
-              <p data-testid="member-roster.forget-warning" style={{ ...STATUS_STYLE, margin: 0 }}>
-                {`${t("identityForget.body")} ${t("identityForget.rosterTail")}`}
-              </p>
-              <label
-                style={{
-                  display: "flex",
-                  gap: "var(--space-2)",
-                  alignItems: "center",
-                  fontSize: "var(--text-sm)",
-                  color: "var(--fg-1)",
-                }}
-              >
-                <Checkbox
-                  testId="member-roster.forget-ack"
-                  checked={forgetAck}
-                  onChange={setForgetAck}
-                  ariaLabel={t("sync.memberRoster.identityForgetCheckbox")}
-                />
-              </label>
-              {forgetError ? (
-                <p data-testid="member-roster.forget-error" style={{ ...ERROR_STYLE, margin: 0 }}>
-                  {t("sync.memberRoster.identityForgetError")}
-                </p>
-              ) : null}
-              <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={forgetBusy}
-                  onClick={() => {
-                    setForgetOpen(false);
-                    setForgetAck(false);
-                    setForgetError(false);
-                  }}
-                  data-testid="member-roster.forget-cancel"
-                >
-                  {t("common.keepit")}
-                </Button>
-                <div style={{ flex: 1 }} />
-                <Button
-                  type="button"
-                  variant="danger"
-                  disabled={!forgetAck || forgetBusy}
-                  onClick={() => void forgetIdentity()}
-                  data-testid="member-roster.forget-confirm-cta"
-                >
-                  {t("sync.memberRoster.identityForgetConfirm")}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              style={{ ...ROW_ACTION_STYLE, marginTop: "var(--space-2)", alignSelf: "flex-start" }}
-              onClick={() => {
-                setForgetOpen(true);
-                setForgetError(false);
-              }}
-              data-testid="member-roster.forget-cta"
-            >
-              {t("common.forgetthisidentityonthisdevice")}
-            </Button>
-          )}
         </div>
       </SettingsSection>
       ) : null}

@@ -1788,8 +1788,7 @@ export interface SettingsSheetProps {
   onClose: () => void;
   onLock: () => void;
   onDeleteVaultSuccess: () => void;
-  /** Panel to open on mount. Defaults to `root`. The first-run AI onboarding
-   *  opens `ai` directly (myne-md/myne#805). */
+  /** Panel to open on mount. Defaults to `root`. */
   initialPanel?: Panel;
   /** The Sync panel's manual door onto the approval wait (#535). Passed straight
    *  through to `SyncHubPanel`; see the prop's own note for why it exists beside
@@ -1799,17 +1798,6 @@ export interface SettingsSheetProps {
    *  while a sealed identity is what blocks the cycle, and this opens the phone's
    *  one surface that can perform it. Passed straight through to `SyncHubPanel`. */
   onUnlockIdentity?: () => void;
-  /**
-   * Offer the first-run AI onboarding, ONCE per device — from the AI row, not on
-   * unlock (owner, 2026-11-10).
-   *
-   * It used to open itself when the editor mounted, so the second the vault
-   * unlocked a sheet about a feature the user had not asked for covered their
-   * notes. The row below is the moment the offer has a subject: the reader has just
-   * chosen to look at AI settings, and the sheet explains what turning it on means
-   * before the panel's own consent step. Once the device has seen it, the row opens
-   * the panel alone.
-   */
 }
 
 export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, initialPanel, onShowApprovalCode, onUnlockIdentity }: SettingsSheetProps) {

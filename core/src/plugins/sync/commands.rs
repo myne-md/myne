@@ -767,6 +767,30 @@ async fn derive_person_profile_key(
     Some((profile_id, key))
 }
 
+async fn ensure_forget_identity_has_no_vaults(host: &dyn HostCtx) -> Result<(), SyncDeviceError> {
+    let base = host.app_data_dir().map_err(|_| SyncDeviceError::Internal)?;
+    let io = crate::vault_io::StdVaultIo;
+    // Fail closed: an unreadable `vaults/` directory must refuse the forget, not
+    // read as "no vaults". Only a genuinely absent root is an empty result.
+    let vaults = crate::vault_registry::try_discover_vaults_via_io(&io, &base)
+        .await
+        .map_err(|_| SyncDeviceError::Internal)?;
+    if !vaults.is_empty() {
+        return Err(SyncDeviceError::VaultsPresent);
+    }
+    // A pre-migration (or failed-migration) profile keeps its sole vault in the
+    // legacy `<app_data_dir>/vault/` directory, which discovery does not scan.
+    let legacy = base.join(crate::paths::LEGACY_VAULT_DIR_NAME);
+    if io
+        .is_dir(&legacy)
+        .await
+        .map_err(|_| SyncDeviceError::Internal)?
+    {
+        return Err(SyncDeviceError::VaultsPresent);
+    }
+    Ok(())
+}
+
 /// **Drop the backend-held person identity** (lock-equivalent). The pair
 /// zeroizes as it drops.
 ///
@@ -785,9 +809,10 @@ pub async fn sync_person_lock<R: Runtime>(
     state: State<'_, VaultRuntimeState>,
     forget: Option<bool>,
 ) -> Result<(), SyncDeviceError> {
-    let _ = state.inner().clear_person_session().await;
     if forget.unwrap_or(false) {
         let host = crate::host::tauri_host::TauriHost::new(app.clone());
+        ensure_forget_identity_has_no_vaults(&host).await?;
+        let _ = state.inner().clear_person_session().await;
         // Erase every vault-bound carrier first: leaving one behind would
         // silently re-install the identity at the next owner-vault unlock. A
         // failed erase fails the forget rather than reporting success.
@@ -799,6 +824,7 @@ pub async fn sync_person_lock<R: Runtime>(
         .map_err(|_| SyncDeviceError::Internal)?;
         super::person_account::forget_person_from_host(&host, &crate::vault_io::StdVaultIo).await?;
     } else {
+        let _ = state.inner().clear_person_session().await;
         // An explicit lock must not be silently reversed by the next owner-vault
         // unlock (myne-md/myne#792 review): record it so the carrier install
         // stands down until a real (phrase) unlock.
@@ -3981,6 +4007,456 @@ mod tests {
                 .expect("already-migrated is a success");
             assert_eq!(again.group_key_epoch, 1);
             assert_eq!(again.singletons_migrated, 0);
+        });
+    }
+
+    mod person_born_meta_push {
+        use super::*;
+        use crate::host::test_host::TestHost;
+        use crate::plugins::sync::config::{
+            config_path_from_host, write_config, SyncEndpointConfig,
+        };
+        use crate::plugins::sync::invite::encode_person_identity_code;
+        use crate::plugins::sync::person_auth::{person_auth_path, write_person_auth, PersonAuth};
+        use crate::plugins::sync::state::{
+            mark_vault_meta_dirty, vault_meta_is_dirty, write_sync_state, SyncState,
+        };
+        use crate::plugins::vault_creation::commands::{
+            build_and_serialize_person_vault_meta, build_person_session,
+        };
+        use crate::plugins::vault_creation::state::CreationPerson;
+        use crate::plugins::vault_unlock::state::{fixture_unlocked_with_keys, UnlockedVault};
+        use crate::test_support::{block_on, ScopedTempDir, FAST_TEST_KDF};
+        use crate::vault_io::{StdVaultIo, WriteOpts};
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        use std::path::PathBuf;
+        use std::time::{Duration, Instant};
+        use zeroize::Zeroizing;
+
+        struct RecordedRequest {
+            method: String,
+            path: String,
+            token: Option<String>,
+            body: Vec<u8>,
+        }
+
+        fn read_http_request(sock: &mut TcpStream) -> Option<RecordedRequest> {
+            sock.set_read_timeout(Some(Duration::from_secs(2))).ok();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 2048];
+            let header_end = loop {
+                if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos;
+                }
+                let n = sock.read(&mut buf).ok()?;
+                if n == 0 {
+                    return None;
+                }
+                raw.extend_from_slice(&buf[..n]);
+            };
+            let head = String::from_utf8_lossy(&raw[..header_end]).into_owned();
+            let mut lines = head.lines();
+            let mut request_line = lines.next()?.split_whitespace();
+            let method = request_line.next()?.to_string();
+            let path = request_line.next()?.to_string();
+            let mut content_length = 0usize;
+            let mut token = None;
+            for line in lines {
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        content_length = value.trim().parse().ok()?;
+                    } else if name.eq_ignore_ascii_case("authorization") {
+                        token = value.trim().strip_prefix("Bearer ").map(ToOwned::to_owned);
+                    }
+                }
+            }
+            while raw.len() < header_end + 4 + content_length {
+                let n = sock.read(&mut buf).ok()?;
+                if n == 0 {
+                    return None;
+                }
+                raw.extend_from_slice(&buf[..n]);
+            }
+            let body = raw[header_end + 4..header_end + 4 + content_length].to_vec();
+            Some(RecordedRequest {
+                method,
+                path,
+                token,
+                body,
+            })
+        }
+
+        fn spawn_recording_server(
+            expected: usize,
+        ) -> (String, std::thread::JoinHandle<Vec<RecordedRequest>>) {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            let port = listener.local_addr().expect("local addr").port();
+            listener.set_nonblocking(true).expect("nonblocking");
+            let handle = std::thread::spawn(move || {
+                let mut requests = Vec::new();
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while requests.len() < expected && Instant::now() < deadline {
+                    match listener.accept() {
+                        Ok((mut sock, _)) => {
+                            let _ = sock.set_nonblocking(false);
+                            if let Some(req) = read_http_request(&mut sock) {
+                                requests.push(req);
+                            }
+                            let _ = sock.write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        );
+                            let _ = sock.flush();
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(_) => break,
+                    }
+                }
+                requests
+            });
+            (format!("http://127.0.0.1:{port}"), handle)
+        }
+
+        async fn point_at(host: &TestHost, url: &str) {
+            let io = StdVaultIo;
+            let path = config_path_from_host(host, &io).await.expect("config path");
+            write_config(
+                &io,
+                &path,
+                &SyncEndpointConfig {
+                    endpoint_url: Some(url.to_string()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("write config");
+        }
+
+        async fn seed_meta_push_fixture(
+            tmp: &ScopedTempDir,
+            host: &TestHost,
+            namespace: Option<&str>,
+            owner_token: Option<&str>,
+            person_token: Option<&str>,
+        ) -> (VaultRuntimeState, PathBuf) {
+            let io = StdVaultIo;
+            let id = crate::paths::web_single_vault_id();
+            let root = crate::paths::vault_root_for_id_from_base(&tmp.path().join("data"), id);
+            io.create_dir_all(&root).await.expect("vault dir");
+            io.write(
+                &root.join("vault.meta"),
+                b"NTV8-test-meta",
+                WriteOpts::default(),
+            )
+            .await
+            .expect("write meta");
+            let sync_state = SyncState {
+                namespace_hex: namespace.map(str::to_string),
+                owner_member_token_hex: owner_token.map(str::to_string),
+                owner_member_person_id_hex: Some("cd".repeat(16)),
+                ..Default::default()
+            };
+            write_sync_state(&io, &root, &sync_state)
+                .await
+                .expect("write sync state");
+            if let Some(token) = person_token {
+                let path = person_auth_path(host, &io).await.expect("auth path");
+                write_person_auth(
+                    &io,
+                    &path,
+                    &PersonAuth {
+                        token_hex: token.to_string(),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .expect("write person auth");
+            }
+            let state = VaultRuntimeState::default();
+            state
+                .set_unlocked(id, fixture_unlocked_with_keys(0x11, 0x22, 0x33))
+                .await;
+            (state, root)
+        }
+
+        #[test]
+        fn person_born_immediate_meta_push_uses_owner_membership_token_without_sync_token() {
+            block_on(async {
+                let tmp = ScopedTempDir::new("meta-push-owner").expect("tempdir");
+                let host = TestHost::new(tmp.path());
+                let io = StdVaultIo;
+                let (url, server) = spawn_recording_server(1);
+                point_at(&host, &url).await;
+                let (state, root) = seed_meta_push_fixture(
+                    &tmp,
+                    &host,
+                    Some(&"ab".repeat(16)),
+                    Some("owner-tok"),
+                    Some("person-tok"),
+                )
+                .await;
+                assert!(!io.exists(&root.join("sync-token")).await.unwrap());
+                mark_vault_meta_dirty(&io, &root).await.unwrap();
+
+                assert!(push_vault_meta_now_from_host(&host, &state).await);
+
+                let requests = server.join().expect("server thread");
+                assert_eq!(requests.len(), 1);
+                assert_eq!(requests[0].method, "PUT");
+                assert_eq!(requests[0].path, "/vault.meta");
+                assert_eq!(requests[0].token.as_deref(), Some("owner-tok"));
+                assert_eq!(requests[0].body, b"NTV8-test-meta");
+                assert!(!vault_meta_is_dirty(&io, &root).await);
+            });
+        }
+
+        #[test]
+        fn person_born_immediate_meta_push_falls_back_to_scoped_person_session_token() {
+            block_on(async {
+                let tmp = ScopedTempDir::new("meta-push-person").expect("tempdir");
+                let host = TestHost::new(tmp.path());
+                let io = StdVaultIo;
+                let (url, server) = spawn_recording_server(1);
+                point_at(&host, &url).await;
+                let namespace = "ab".repeat(16);
+                let (state, root) =
+                    seed_meta_push_fixture(&tmp, &host, Some(&namespace), None, Some("person-tok"))
+                        .await;
+                assert!(!io.exists(&root.join("sync-token")).await.unwrap());
+                mark_vault_meta_dirty(&io, &root).await.unwrap();
+
+                assert!(push_vault_meta_now_from_host(&host, &state).await);
+
+                let requests = server.join().expect("server thread");
+                assert_eq!(requests.len(), 1);
+                assert_eq!(requests[0].method, "PUT");
+                assert_eq!(requests[0].path, format!("/vault.meta?account={namespace}"));
+                assert_eq!(requests[0].token.as_deref(), Some("person-tok"));
+                assert_eq!(requests[0].body, b"NTV8-test-meta");
+                assert!(!vault_meta_is_dirty(&io, &root).await);
+            });
+        }
+
+        #[test]
+        fn invite_publishes_updated_meta_before_posting_the_invite() {
+            block_on(async {
+                let tmp = ScopedTempDir::new("invite-publish-order").expect("tempdir");
+                let host = TestHost::new(tmp.path());
+                let io = StdVaultIo;
+                let (url, server) = spawn_recording_server(2);
+                point_at(&host, &url).await;
+
+                let phrase = "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual";
+                let person_id = protocol::kdf::person_id_hash(phrase);
+                let seed =
+                    protocol::kdf::derive_person_identity_seed(phrase, &person_id, &FAST_TEST_KDF)
+                        .expect("identity seed");
+                let seeds = protocol::kdf::expand_person_identity_key_seeds(&seed);
+                let owner =
+                    protocol::PersonKeyPair::generate_raw(&seeds.kem, &seeds.ed25519, &seeds.mldsa);
+                let id = crate::paths::web_single_vault_id();
+                let session = build_person_session(
+                    id,
+                    "invite-test-pw",
+                    FAST_TEST_KDF,
+                    CreationPerson {
+                        pair: owner.clone(),
+                        person_id,
+                        number: protocol::account_number_from_person_id(&person_id),
+                    },
+                )
+                .expect("person session");
+                let (initial_meta, group_key) =
+                    build_and_serialize_person_vault_meta(&session).expect("serialize NTV8");
+                let root = crate::paths::vault_root_for_id_from_base(&tmp.path().join("data"), id);
+                io.create_dir_all(&root).await.expect("vault dir");
+                io.write(
+                    &root.join("vault.meta"),
+                    &initial_meta,
+                    WriteOpts::default(),
+                )
+                .await
+                .expect("write meta");
+                let auth_path = person_auth_path(&host, &io).await.expect("auth path");
+                write_person_auth(
+                    &io,
+                    &auth_path,
+                    &PersonAuth {
+                        person_id_hex: crate::account::person_identity::hex_lower(&person_id),
+                        device_id_hex: "44".repeat(16),
+                        registered: true,
+                        token_hex: "person-tok".to_string(),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .expect("write person auth");
+                let state = VaultRuntimeState::default();
+                state
+                    .set_unlocked(
+                        id,
+                        UnlockedVault::owner(
+                            session.root_key.clone(),
+                            Some(group_key.clone()),
+                            Zeroizing::new([0x42u8; 32]),
+                            [0x43u8; 16],
+                            0,
+                            crate::vault_meta_hash::vault_meta_sha256(&initial_meta),
+                        ),
+                    )
+                    .await;
+                state
+                    .set_person_identity_and_id(owner.clone(), person_id)
+                    .await;
+                write_sync_state(
+                    &io,
+                    &root,
+                    &SyncState {
+                        namespace_hex: Some(protocol::hex::encode_lower(&session.vault_binding)),
+                        owner_member_token_hex: Some("owner-tok".to_string()),
+                        owner_member_person_id_hex: Some(
+                            crate::account::person_identity::hex_lower(&person_id),
+                        ),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .expect("write sync state");
+
+                let recipient_id = [0x66u8; 16];
+                let recipient =
+                    protocol::PersonKeyPair::generate_raw(&[9u8; 64], &[8u8; 32], &[7u8; 32]);
+                let code = encode_person_identity_code(&recipient_id, &recipient.public_half());
+
+                create_invite_from_host(&host, &state, &io, &code, "Shared", 1_700_000_000)
+                    .await
+                    .expect("create invite");
+
+                let requests = server.join().expect("server thread");
+                assert_eq!(requests.len(), 2);
+                assert_eq!(requests[0].method, "PUT");
+                assert_eq!(requests[0].path, "/vault.meta");
+                assert_eq!(requests[0].token.as_deref(), Some("owner-tok"));
+                assert_eq!(requests[1].method, "POST");
+                assert_eq!(requests[1].path, "/b2b/invites");
+                assert_eq!(requests[1].token.as_deref(), Some("owner-tok"));
+
+                let published = std::fs::read(root.join("vault.meta")).expect("read meta");
+                assert_ne!(published, initial_meta);
+                assert_eq!(requests[0].body, published);
+                let b2b = protocol::parse_b2b_tail_any(&published).expect("parse tail");
+                let envelope = protocol::person_invite::open_group_roster(
+                    &group_key,
+                    &b2b.base.account_number_hash,
+                    b2b.group_key_epoch,
+                    &b2b.signed_roster_envelope,
+                )
+                .expect("open roster");
+                let roster = protocol::person_invite::verify_group_roster(
+                    protocol::person_invite::RosterTrust::person_only(&owner.public_half()),
+                    &envelope,
+                    &b2b.base.account_number_hash,
+                )
+                .expect("verify roster");
+                assert!(roster.members.iter().any(|m| m.fingerprint_hex
+                    == crate::account::person_identity::hex_lower(
+                        recipient.public_half().fingerprint()
+                    )));
+            });
+        }
+    }
+    #[test]
+    fn forget_identity_is_allowed_with_no_local_vaults() {
+        block_on(async {
+            let dir = ScopedTempDir::new("forget-no-vaults").expect("tempdir");
+            let host = crate::host::test_host::TestHost::new(dir.path());
+
+            assert_eq!(ensure_forget_identity_has_no_vaults(&host).await, Ok(()));
+        });
+    }
+
+    #[test]
+    fn forget_identity_is_refused_while_a_local_vault_directory_exists() {
+        use crate::host::HostCtx as _;
+        block_on(async {
+            let dir = ScopedTempDir::new("forget-local-vault").expect("tempdir");
+            let host = crate::host::test_host::TestHost::new(dir.path());
+            let root = host
+                .app_data_dir()
+                .expect("app data dir")
+                .join("vaults")
+                .join(crate::vault_id::VaultId::mint().to_string());
+            std::fs::create_dir_all(&root).expect("vault dir");
+
+            assert_eq!(
+                ensure_forget_identity_has_no_vaults(&host).await,
+                Err(SyncDeviceError::VaultsPresent)
+            );
+        });
+    }
+
+    #[test]
+    fn forget_identity_is_refused_for_a_corrupted_vault_directory_without_meta() {
+        use crate::host::HostCtx as _;
+        block_on(async {
+            let dir = ScopedTempDir::new("forget-corrupt-vault").expect("tempdir");
+            let host = crate::host::test_host::TestHost::new(dir.path());
+            let root = host
+                .app_data_dir()
+                .expect("app data dir")
+                .join("vaults")
+                .join(crate::vault_id::VaultId::mint().to_string());
+            std::fs::create_dir_all(&root).expect("vault dir");
+            assert!(!root.join("vault.meta").exists());
+
+            assert_eq!(
+                ensure_forget_identity_has_no_vaults(&host).await,
+                Err(SyncDeviceError::VaultsPresent)
+            );
+        });
+    }
+
+    #[test]
+    fn forget_identity_is_refused_when_only_the_legacy_vault_directory_exists() {
+        use crate::host::HostCtx as _;
+        block_on(async {
+            let dir = ScopedTempDir::new("forget-legacy-vault").expect("tempdir");
+            let host = crate::host::test_host::TestHost::new(dir.path());
+            let legacy = host
+                .app_data_dir()
+                .expect("app data dir")
+                .join(crate::paths::LEGACY_VAULT_DIR_NAME);
+            std::fs::create_dir_all(&legacy).expect("legacy vault dir");
+
+            assert_eq!(
+                ensure_forget_identity_has_no_vaults(&host).await,
+                Err(SyncDeviceError::VaultsPresent)
+            );
+        });
+    }
+
+    #[test]
+    fn forget_identity_is_refused_when_the_vaults_root_cannot_be_listed() {
+        use crate::host::HostCtx as _;
+        block_on(async {
+            let dir = ScopedTempDir::new("forget-unreadable-vaults").expect("tempdir");
+            let host = crate::host::test_host::TestHost::new(dir.path());
+            // A regular file where `vaults/` should be makes `read_dir` fail with
+            // a non-NotFound error; the guard must refuse rather than read the
+            // failed listing as "no vaults".
+            let vaults = host
+                .app_data_dir()
+                .expect("app data dir")
+                .join(crate::paths::VAULTS_DIR_NAME);
+            std::fs::create_dir_all(vaults.parent().expect("data dir")).expect("app data dir");
+            std::fs::write(&vaults, b"not a directory").expect("file at vaults root");
+
+            assert_eq!(
+                ensure_forget_identity_has_no_vaults(&host).await,
+                Err(SyncDeviceError::Internal)
+            );
         });
     }
 }

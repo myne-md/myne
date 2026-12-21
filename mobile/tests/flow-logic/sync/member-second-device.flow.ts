@@ -178,11 +178,12 @@ test.describe("member second device (myne-md/myne#852 task 7)", () => {
     await expect(page.getByTestId("identity-flow.join.submit")).toBeEnabled();
     await page.getByTestId("identity-flow.join.submit").click();
 
-    // The approval wait, and NOT a name step: this person already has a name for
+    // The editor directly, and NOT a name step: this person already has a name for
     // this vault, and the accept's name gate is a gate on a FIRST membership, which
-    // this is not. The wait rather than the editor is the landing a joined vault
-    // owes: the owner has not admitted this device yet (`decisions/sync/0767`).
-    await expect(page.getByTestId("sync.join.verify")).toBeVisible();
+    // this is not. The member join installs the unlocked vault with the already
+    // approved membership token, so no device-approval wait is owed.
+    await expect(settingsControl(page)).toBeVisible();
+    await expect(page.getByTestId("sync.join.verify")).toHaveCount(0);
     await expect(page.getByTestId("identity-flow.name-input")).toHaveCount(0);
 
     // What the command was handed. Read from the recorded arguments rather than

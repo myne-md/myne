@@ -4756,9 +4756,6 @@
       "shareConfirmBody": "Att bjuda in någon gör det här valvet till ett delat valv: det får en gruppnyckel, och personer du bjuder in öppnar dess innehåll med den. Den här ändringen är permanent och det finns ingen väg tillbaka till ett valv för en enda användare. Fortsätt för att välja vem du vill bjuda in.",
       "shareConfirmCta": "Dela och bjud in",
       "shareFailed": "Det gick inte att börja dela det här valvet.",
-      "identityForgetCheckbox": "Jag förstår att den här identiteten tas bort från den här enheten.",
-      "identityForgetConfirm": "Glöm identiteten",
-      "identityForgetError": "Det gick inte att glömma identiteten. Försök igen.",
       "invitationDeclined": "Avvisad"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "Identitetens återställningsfras",
     "recovered": "Identitet återställd.",
     "errorAlreadyHeld": "Den här enheten har redan en identitet. Återställ den med dess återställningsfras, eller glöm den och skapa en ny.",
-    "forgetConfirm": "Glöm och skapa ny",
-    "forgetCta": "Glöm den här identiteten och skapa en ny",
-    "forgetWarning": "Detta raderar identiteten som finns på den här enheten. Om du inte har skrivit ner dess återställningsfras med 24 ord är den borta: den här enheten förlorar åtkomst till alla valv den äger eller har gått med i, tills du återställer den med den frasen. Fortsätt bara om du är säker.",
     "heldIntro": "Den här enheten har redan en identitet. Återställ den med dess fras på 24 ord nedan.",
     "typeBackLead": "Ange de här fyra orden från identitetsfrasen du just sparade.",
     "typeBackMismatch": "Det matchar inte ord #{{pos}}.",
@@ -5639,21 +5633,7 @@
     "title": "Ställ in AI",
     "intro": "Myne kan föreslå taggar och chatta om dem. Inget av det är obligatoriskt, och du kan slå på det senare i Inställningar.",
     "enableLabel": "Slå på AI-funktioner",
-    "tag": {
-      "title": "Automatisk taggning",
-      "body": "Ladda ner taggmodellen (cirka 337 MB) så att Myne kan föreslå taggar medan du skriver."
-    },
-    "chat": {
-      "title": "Chatt",
-      "body": "Ingen nedladdning. Chatten körs mot en modell du redan kör själv eller en leverantör du anger, med ett godkännandesteg.",
-      "setup": "Ställ in en leverantör"
-    },
-    "download": "Ladda ner",
-    "downloading": "Laddar ner…",
-    "complete": "Klar",
-    "retry": "Försök igen",
-    "skip": "Hoppa över",
-    "done": "Klart"
+    "skip": "Hoppa över"
   },
   "plainFile": {
     "closePending": {
@@ -6007,7 +5987,6 @@
   },
   "identityForget": {
     "body": "Det här tar bort identiteten endast från den här enheten. Serverkontot och alla valv den äger eller har gått med i lämnas orörda, och du kan återställa identiteten med dess 24-ordsfras på en annan enhet.",
-    "savedPhraseTail": "Om du inte har sparat frasen kan den här enheten inte återställa den.",
-    "rosterTail": "Inbjudningar och åtgärder i medlemslistan på den här enheten kräver att den låses upp igen."
+    "savedPhraseTail": "Om du inte har sparat frasen kan den här enheten inte återställa den."
   }
 }

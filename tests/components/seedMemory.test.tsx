@@ -27,7 +27,6 @@ const {
   mockMemoryList,
   mockAiEnabled,
   mockAiProvider,
-  mockOnboardingSeen,
 } = vi.hoisted(() => ({
   mockStatus: vi.fn(),
   mockPayload: vi.fn(),
@@ -37,7 +36,6 @@ const {
   mockMemoryList: vi.fn(),
   mockAiEnabled: { value: true },
   mockAiProvider: { value: "openrouter" as string | null },
-  mockOnboardingSeen: vi.fn(() => true),
 }));
 
 vi.mock("../../src/lib/seed-memory", async (importOriginal) => {
@@ -65,10 +63,6 @@ vi.mock("../../src/hooks/usePrefs", () => ({
   usePrefs: () => ({
     prefs: { ai_enabled: mockAiEnabled.value, ai_provider: mockAiProvider.value },
   }),
-}));
-
-vi.mock("../../src/lib/aiOnboardingSeen", () => ({
-  readAiOnboardingSeen: mockOnboardingSeen,
 }));
 
 import {
@@ -118,7 +112,6 @@ beforeEach(() => {
   mockMemoryList.mockResolvedValue({ rows: [], cap: 100 });
   mockAiEnabled.value = true;
   mockAiProvider.value = "openrouter";
-  mockOnboardingSeen.mockReturnValue(true);
   ensureUsableStorage();
   localStorage.clear();
 });

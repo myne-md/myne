@@ -4756,9 +4756,6 @@
       "shareConfirmBody": "邀请他人会将此保险库变为共享保险库：它会获得一个组密钥，你邀请的人用它来打开其内容。此更改是永久性的，无法再回到单人保险库。继续以选择邀请谁。",
       "shareConfirmCta": "共享并邀请",
       "shareFailed": "无法开始共享此保险库。",
-      "identityForgetCheckbox": "我明白此身份将从此设备上移除。",
-      "identityForgetConfirm": "忘记身份",
-      "identityForgetError": "无法忘记该身份。请重试。",
       "invitationDeclined": "已拒绝"
     },
     "deviceBindings": {
@@ -5557,9 +5554,6 @@
     "recoverIntro": "身份恢复短语",
     "recovered": "身份已恢复。",
     "errorAlreadyHeld": "此设备已持有一个身份。请用其恢复短语恢复它，或忘记它并创建一个新的。",
-    "forgetConfirm": "忘记并新建",
-    "forgetCta": "忘记此身份并创建一个新的",
-    "forgetWarning": "这会抹除此设备上持有的身份。如果你尚未写下其 24 个单词的恢复短语，它就会消失：此设备将失去对它拥有或加入的任何保险库的访问权，直到你用该短语恢复它。只有确定时才继续。",
     "heldIntro": "此设备已持有一个身份。请在下方用其 24 个单词的短语恢复它。",
     "typeBackLead": "从你刚刚保存的身份短语中输入这四个单词。",
     "typeBackMismatch": "这与第 {{pos}} 个单词不匹配。",
@@ -5639,21 +5633,7 @@
     "title": "设置 AI",
     "intro": "Myne 可以建议标签，并就它们聊天。这些都不是必需的，你随时可以在“设置”中开启。",
     "enableLabel": "开启 AI 功能",
-    "tag": {
-      "title": "自动标签",
-      "body": "下载标签模型（约 337 MB），让 Myne 在你书写时建议标签。"
-    },
-    "chat": {
-      "title": "聊天",
-      "body": "无需下载。聊天由你自己运行的模型或你指定的服务商提供，并会先征求你的同意。",
-      "setup": "设置服务商"
-    },
-    "download": "下载",
-    "downloading": "正在下载…",
-    "complete": "就绪",
-    "retry": "重试",
-    "skip": "跳过",
-    "done": "完成"
+    "skip": "跳过"
   },
   "plainFile": {
     "closePending": {
@@ -6007,7 +5987,6 @@
   },
   "identityForget": {
     "body": "这只会从此设备移除该身份。服务器上的账户以及它拥有或加入的任何保险库都不受影响，你也可以在另一台设备上用其 24 个单词的短语恢复该身份。",
-    "savedPhraseTail": "如果你尚未保存该短语，此设备将无法恢复它。",
-    "rosterTail": "此设备上的邀请和成员名册操作将需要再次解锁它。"
+    "savedPhraseTail": "如果你尚未保存该短语，此设备将无法恢复它。"
   }
 }

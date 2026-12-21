@@ -188,9 +188,27 @@ pub async fn discover_vaults_via_io(
     io: &dyn crate::vault_io::VaultIo,
     base: &Path,
 ) -> Vec<DiscoveredVault> {
+    try_discover_vaults_via_io(io, base)
+        .await
+        .unwrap_or_default()
+}
+
+/// The **fallible** twin of [`discover_vaults_via_io`].
+///
+/// A genuinely absent `vaults/` directory (`IoFailureKind::NotFound`) still
+/// yields an empty list, but any other listing error is propagated rather than
+/// collapsed into "no vaults". Callers that must not erase state they cannot
+/// see — the forget guard is one — need to tell an empty device apart from an
+/// unreadable directory.
+pub async fn try_discover_vaults_via_io(
+    io: &dyn crate::vault_io::VaultIo,
+    base: &Path,
+) -> crate::vault_io::IoResult<Vec<DiscoveredVault>> {
     let vaults_dir = base.join(VAULTS_DIR_NAME);
-    let Ok(entries) = io.read_dir(&vaults_dir).await else {
-        return Vec::new();
+    let entries = match io.read_dir(&vaults_dir).await {
+        Ok(entries) => entries,
+        Err(crate::io_failure_kind::IoFailureKind::NotFound) => return Ok(Vec::new()),
+        Err(err) => return Err(err),
     };
     let mut found = Vec::new();
     for entry in entries {
@@ -215,7 +233,7 @@ pub async fn discover_vaults_via_io(
     // Deterministic ordering by opaque id, matching the sync walk so the two
     // cannot disagree about the order of the same set.
     found.sort_by_key(|a| a.id);
-    found
+    Ok(found)
 }
 
 /// A discovered `vaults/<id>/` is well-formed when it carries a readable

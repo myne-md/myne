@@ -562,10 +562,8 @@ export const ROSTER = Object.freeze([
     id: "ai.model-download-onboarding",
     title: "AI model download onboarding",
     paths: [
-      "src/components/settings/AiOnboardingSurface.tsx",
       "src/components/settings/AiModelCatalogue.tsx",
       "src/components/settings/ModelPathButton.tsx",
-      "src/lib/aiOnboardingSeen.ts",
       "src/lib/ai-model-download.ts",
     ],
     clients: ["desktop-macos", "desktop-linux", "desktop-windows"],
@@ -578,13 +576,6 @@ export const ROSTER = Object.freeze([
       "e2e/ai-model-surface.e2e.ts",
     ],
     manual: [
-      {
-        see: "On a fresh device, unlock a new vault and confirm the AI screen appears once, that each of the three cards is independent, and that after Skip the app is fully usable and nothing was downloaded. Lock and unlock again, then create, restore and recover a vault on the same device: the screen must not appear a second time.",
-        whyNotAutomated: "The one-time-per-device gate is a localStorage flag and the E2E harness starts from a clean profile each run, so no lane re-launches the app against a populated profile to observe that the screen stays gone. The judgement is temporal across app restarts, which the driver does not model.",
-        clients: ["desktop-macos", "desktop-linux", "desktop-windows"],
-        estimateMin: 10,
-        tier: "standard",
-      },
       {
         see: "Download the embedding model on a real connection and watch it through to Ready, then cancel a second download mid-transfer and confirm no partial model is registered and Retry works. On a slow or flaky connection, confirm a failed transfer is named as a failure and offers Retry rather than a silent no-op. Then open Settings, Developer, AI, Models, and confirm the catalogue table lists every model Myne's own origin serves whether or not it is installed: the downloaded one shows as Installed with its file name beside it, Remove returns it to Not installed and reclaims the disk space, and a model you side-loaded yourself is only forgotten (your own file stays on disk). Look at the table itself: the header row and the two artefact rows must line up on the same columns at the default window width, and the four columns must restack into one line each, with the header gone, once the window is narrow enough that the other settings rows restack.",
         whyNotAutomated: "The E2E lane drives a local fixture origin that answers instantly, so the progress, cancel and flaky-connection states are exercised only against a fixture with no latency. A real transfer over a real network, and a real cancel at an arbitrary byte, are the conditions a human has to create. Column ALIGNMENT is the second half: the harness asserts the catalogue's DOM and its row content, and jsdom reports every box as zero by zero, so whether the four columns actually line up, and whether the narrow-dialog restack reads correctly, is a judgement only a laid-out window can make. What the lane DOES cover is the management row's own surface (`e2e/ai-model-surface.e2e.ts`): the catalogue is inline in the Models topic with no button and no modal, both artefacts are listed with their state, the Download button's wiring is proven by the request the pinned origin receives, and Remove clears the stored path. What is still a human's is the last clause: a file you side-loaded yourself, and that Remove forgets the selection without touching your file.",
