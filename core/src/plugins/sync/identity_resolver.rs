@@ -224,15 +224,15 @@ pub fn resolve_revision_author(index: &IdentityIndex, actor: Option<[u8; 16]>) -
 /// Verify the roster against whichever candidate public half actually signs it, and hand
 /// back that half for the names check that follows.
 ///
-/// Both candidates are tried rather than one being picked from the session's authority,
-/// because verification is the gate and neither candidate is trusted. An OWNER session
-/// holds the owner's half as its own identity; a MEMBER session holds only the out-of-band
-/// identity code pinned at invite accept (`owner_identity_code`), the two cases
-/// `signed_head_ctx` and `sync_list_roster` resolve between them. Choosing by authority
-/// would mean reading a native-only session accessor from this ungated module, and picking
-/// the wrong half fails CLOSED to "no names at all" rather than to an error, so trying both
-/// is both simpler and the arm that cannot silently lose a member's name. A candidate that
-/// did not sign simply fails `verify_group_roster`.
+/// Candidates are tried rather than one being picked from the session's authority,
+/// because verification is the gate and none is trusted. An OWNER session holds the half
+/// as its identity, and an owner COLD START resolves it through its cached
+/// `own_identity_code` like `signed_head_ctx` and `roster_owner_public`; a MEMBER holds only
+/// the out-of-band identity code pinned at invite accept (`owner_identity_code`). Choosing
+/// by authority would mean reading a native-only session accessor from this ungated module,
+/// and picking the wrong half fails CLOSED to "no names at all" rather than to an error, so
+/// trying the candidates is both simpler and the arm that cannot silently lose a member's
+/// name. A candidate that did not sign simply fails `verify_group_roster`.
 async fn verified_roster(
     io: &dyn crate::vault_io::VaultIo,
     vault_dir: &Path,
@@ -254,6 +254,14 @@ async fn verified_roster(
     if let Some(code) = sync_state
         .as_ref()
         .and_then(|s| s.owner_identity_code.as_deref())
+    {
+        if let Ok(decoded) = crate::plugins::sync::invite::decode_person_identity_code(code) {
+            candidates.push(decoded.public);
+        }
+    }
+    if let Some(code) = sync_state
+        .as_ref()
+        .and_then(|s| s.own_identity_code.as_deref())
     {
         if let Ok(decoded) = crate::plugins::sync::invite::decode_person_identity_code(code) {
             candidates.push(decoded.public);
@@ -1417,6 +1425,95 @@ mod join_tests {
 
             let durable = join_durable_attribution(&io, f.dir.path(), None, &GROUP).await;
             assert_eq!(durable.name_for(&hex(&DEVICE)), Some("Ada"));
+        });
+    }
+
+    /// An owner cold start resolves its half from the cached `own_identity_code`.
+    #[test]
+    fn an_owner_cold_start_resolves_a_person_signed_roster_from_its_cached_identity_code() {
+        block_on(async {
+            let f = Fixture::build(NameRow::Member).await;
+            let io = StdVaultIo;
+            let code = crate::plugins::sync::invite::encode_person_identity_code(
+                &[0x99; 16],
+                &f.owner.public_half(),
+            );
+            let sync_state = crate::plugins::sync::state::SyncState {
+                own_identity_code: Some(code),
+                ..Default::default()
+            };
+            crate::plugins::sync::state::write_sync_state(&io, f.dir.path(), &sync_state)
+                .await
+                .expect("write sync state");
+
+            let view = view_of(&f, None, Some(&DEVICE)).await;
+            assert_eq!(
+                view.rows.len(),
+                1,
+                "the owner cold start must resolve its own half and name the member's device"
+            );
+            assert_eq!(
+                view.rows[0].person_fingerprint_hex,
+                f.member_fingerprint_hex
+            );
+            assert!(view.unverified_device_ids.is_empty());
+            let durable = join_durable_attribution(&io, f.dir.path(), None, &GROUP).await;
+            assert_eq!(durable.name_for(&hex(&DEVICE)), Some("Ada"));
+        });
+    }
+
+    /// The device-signed stage-2 roster path resolves on an owner cold start too.
+    #[test]
+    fn an_owner_cold_start_resolves_a_device_signed_roster_from_its_cached_identity_code() {
+        block_on(async {
+            let f = Fixture::build(NameRow::Absent).await;
+            f.install_device_signed_owner_roster(true, true).await;
+            let io = StdVaultIo;
+            let code = crate::plugins::sync::invite::encode_person_identity_code(
+                &[0x99; 16],
+                &f.owner.public_half(),
+            );
+            let sync_state = crate::plugins::sync::state::SyncState {
+                own_identity_code: Some(code),
+                ..Default::default()
+            };
+            crate::plugins::sync::state::write_sync_state(&io, f.dir.path(), &sync_state)
+                .await
+                .expect("write sync state");
+
+            let view = view_of(&f, None, Some(&OWNER_DEVICE)).await;
+            assert_eq!(view.rows.len(), 1);
+            assert_eq!(
+                view.rows[0].person_fingerprint_hex,
+                hex(f.owner.fingerprint())
+            );
+            assert_eq!(view.unverified_device_ids, vec![hex(&FORGED_DEVICE)]);
+        });
+    }
+
+    /// A wrong cached `own_identity_code` fails closed with every claim unverified.
+    #[test]
+    fn an_owner_cold_start_with_a_wrong_cached_identity_code_leaves_claims_unverified() {
+        block_on(async {
+            let f = Fixture::build(NameRow::Member).await;
+            let io = StdVaultIo;
+            let code = crate::plugins::sync::invite::encode_person_identity_code(
+                &[0x99; 16],
+                &f.member_pair.public_half(),
+            );
+            let sync_state = crate::plugins::sync::state::SyncState {
+                own_identity_code: Some(code),
+                ..Default::default()
+            };
+            crate::plugins::sync::state::write_sync_state(&io, f.dir.path(), &sync_state)
+                .await
+                .expect("write sync state");
+
+            let view = view_of(&f, None, Some(&DEVICE)).await;
+            assert!(view.rows.is_empty());
+            assert_eq!(view.unverified_device_ids, vec![hex(&DEVICE)]);
+            let durable = join_durable_attribution(&io, f.dir.path(), None, &GROUP).await;
+            assert!(durable.is_empty());
         });
     }
 
