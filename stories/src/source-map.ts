@@ -117,7 +117,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "HotkeysPanel": { file: "src/components/settings/HotkeysPanel.tsx", line: 184 },
   "Icon": { file: "src/components/primitives/Icon.tsx", line: 71 },
   "IconButton": { file: "src/components/primitives/IconButton.tsx", line: 83 },
-  "IdentityHome": { file: "src/screens/IdentityHome.tsx", line: 256 },
+  "IdentityHome": { file: "src/screens/IdentityHome.tsx", line: 249 },
   "IdentitySetupDialog": { file: "src/components/IdentitySetupDialog.tsx", line: 32 },
   "IdentitySetupPanel": { file: "src/components/IdentitySetupPanel.tsx", line: 114 },
   "ImportPlainFileButton": { file: "src/components/plain/ImportPlainFileButton.tsx", line: 37 },
