@@ -932,6 +932,7 @@ export function UnlockFlow(props: UnlockFlowProps) {
                   : t("unlock.passwordLabel")}
               </FieldLabel>
               <PasswordInput
+                key={memberMode ?? "none"}
                 value={memberMode === "pin" ? memberPin : memberPassword}
                 onChange={memberMode === "pin" ? setMemberPinInput : setMemberPasswordInput}
                 onSubmit={handleMemberUnlock}
@@ -1039,7 +1040,7 @@ export function UnlockFlow(props: UnlockFlowProps) {
             <FieldLabel id="unlock-pin-label" htmlFor="unlock-pin-field">
               {t("unlock.quickUnlock.pinPlaceholder")}
             </FieldLabel>
-            <PasswordInput value={pin} onChange={setPinValue} onSubmit={handlePinUnlock} error={!!pinErr} numeric id="unlock-pin-field" describedBy={pinErr ? "unlock-pin-error" : undefined} ariaLabel={t("unlock.quickUnlock.pinPlaceholder")} testId="unlock-pin" />
+            <PasswordInput key="quick-pin" value={pin} onChange={setPinValue} onSubmit={handlePinUnlock} error={!!pinErr} numeric id="unlock-pin-field" describedBy={pinErr ? "unlock-pin-error" : undefined} ariaLabel={t("unlock.quickUnlock.pinPlaceholder")} testId="unlock-pin" />
             {pinErr && (
               <div id="unlock-pin-error" data-testid="unlock-pin-error" style={{ marginTop: 10 }}>
                 <Banner kind="danger">{pinErr}</Banner>
@@ -1074,7 +1075,7 @@ export function UnlockFlow(props: UnlockFlowProps) {
             <FieldLabel id="unlock-password-label" htmlFor="unlock-password-field">
               {t("unlock.passwordLabel")}
             </FieldLabel>
-            <PasswordInput value={password} onChange={setPw} onSubmit={handleUnlock} error={!!errorBanner} id="unlock-password-field" describedBy={errorBanner ? "unlock-error" : undefined} />
+            <PasswordInput key="owner-password" value={password} onChange={setPw} onSubmit={handleUnlock} error={!!errorBanner} id="unlock-password-field" describedBy={errorBanner ? "unlock-error" : undefined} />
             {errorBanner && (
               <div id="unlock-error" data-testid="unlock-error" style={{ marginTop: 10 }}>
                 <Banner kind="danger">{errorBanner}</Banner>

@@ -4,7 +4,7 @@
 // 24 cells after the failure, while the error banner stays visible.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const invoke = vi.hoisted(() => vi.fn());
 
@@ -66,5 +66,41 @@ describe("EnrollDeviceForm", () => {
       ).toBe(true);
     });
     expect(screen.getByTestId("sync.enroll.error")).toBeTruthy();
+  });
+
+  it("clears the recovery cells when the mode switches away during a failed enrolment", async () => {
+    let rejectEnroll!: (err: unknown) => void;
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "plugin:sync|sync_enroll") {
+        return new Promise((_, reject) => {
+          rejectEnroll = reject;
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+    render(<EnrollDeviceForm />);
+    fireEvent.click(screen.getByTestId("sync.enroll.mode-recovery"));
+    const cells = screen.getAllByTestId("sync.enroll.phrase-cell");
+    cells.forEach((cell, index) => {
+      fireEvent.change(cell, { target: { value: `word${index + 1}` } });
+    });
+    fireEvent.change(screen.getByTestId("sync.enroll.account-input"), {
+      target: { value: "MY-ABCD-EFGH-JKMN-PQRS-TUVW" },
+    });
+    fireEvent.click(screen.getByTestId("sync.enroll.submit"));
+    fireEvent.click(screen.getByTestId("sync.enroll.mode-password"));
+
+    await act(async () => {
+      rejectEnroll({ kind: "BadRequest" });
+    });
+    expect(await screen.findByTestId("sync.enroll.error")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("sync.enroll.mode-recovery"));
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByTestId("sync.enroll.phrase-cell")
+          .every((cell) => (cell as HTMLInputElement).value === ""),
+      ).toBe(true);
+    });
   });
 });
