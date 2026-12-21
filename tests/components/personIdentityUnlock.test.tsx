@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   getPersonIdentityState,
   resetPersonIdentityState,
@@ -106,6 +106,39 @@ describe("PersonIdentityUnlock", () => {
     expect(screen.getAllByLabelText("sync.enroll.wordAria")[0]).toBe(input);
   });
 
+  it("renders the shared title, lead, label, hint and CTA", () => {
+    render(<PersonIdentityUnlock open onOpenChange={() => {}} />);
+    expect(screen.getByText("identityFlow.unlock.title")).toBeTruthy();
+    expect(screen.getByText("identityFlow.unlock.lead")).toBeTruthy();
+    expect(screen.getByText("unlock.identityPhrase.label")).toBeTruthy();
+    expect(screen.getByText("unlock.identityPhrase.hint")).toBeTruthy();
+    expect(screen.getByTestId("sync.panel.identity-unlock.submit").textContent).toBe(
+      "identityFlow.unlock.cta",
+    );
+  });
+
+  it("shows the working label while the unlock is in flight", async () => {
+    let resolveUnlock!: (view: UnlockView) => void;
+    mockUnlock = () =>
+      new Promise<UnlockView>((resolve) => {
+        resolveUnlock = resolve;
+      });
+    render(<PersonIdentityUnlock open onOpenChange={() => {}} />);
+    fillPhrase();
+    fireEvent.click(screen.getByTestId("sync.panel.identity-unlock.submit"));
+    expect(screen.getByTestId("sync.panel.identity-unlock.submit").textContent).toBe(
+      "identityFlow.unlock.working",
+    );
+    await act(async () => {
+      resolveUnlock({
+        fingerprint_hex: "00".repeat(32),
+        person_id_hex: "11".repeat(16),
+        identity_code: "MYNE-PERSON-1:owner",
+      });
+    });
+    await waitFor(() => expect(getPersonIdentityState().ready).toBe(true));
+  });
+
   it("pads its own body, inset like the header", () => {
     // `ModalShell`'s body has no padding, so the grid and the buttons ran flush
     // to the border (myne-md/myne#867, on the user's read).
@@ -140,13 +173,18 @@ describe("PersonIdentityUnlock", () => {
     });
   });
 
-  it("shows the typed error when the phrase does not open an identity", async () => {
+  it("shows the typed error and wipes the cells when the phrase does not open an identity", async () => {
     mockUnlock = () => Promise.reject(new Error("bad phrase"));
     render(<PersonIdentityUnlock open onOpenChange={() => {}} />);
     fillPhrase();
     fireEvent.click(screen.getByTestId("sync.panel.identity-unlock.submit"));
-    await screen.findByTestId("sync.panel.identity-unlock.error");
+    const error = await screen.findByTestId("sync.panel.identity-unlock.error");
+    expect(error.textContent).toBe("identityFlow.unlock.failed");
+    expect(error.getAttribute("role")).toBe("alert");
     expect(getPersonIdentityState().ready).toBe(false);
+    for (const testId of CELL_IDS) {
+      expect((screen.getByTestId(testId) as HTMLInputElement).value).toBe("");
+    }
   });
 
   it("does not publish an unlock that resolves after a session reset", async () => {

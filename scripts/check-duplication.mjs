@@ -221,7 +221,6 @@ export const CLOSURE_NAMES = {
   emit: "an event bus publish, named for its one call",
   field: "a generic form field accessor",
   flush: "a buffer drain, named after what it does to the buffer",
-  handlePaste: "a paste event handler, named by the DOM event it binds",
   handleSubmit: "a form submit handler, named by the DOM event it binds",
   kind: "a discriminant accessor over one enum",
   label: "a display-string local in a render body",

@@ -22,7 +22,7 @@ import {
   Checkbox,
   MonoField,
   MonoBox,
-  PhraseEntryGrid,
+  IdentityPhraseField,
   TextField,
   RecoveryGrid,
   Banner,
@@ -1500,6 +1500,7 @@ export function IdentityFlow({
       setError(null);
       setStep("name");
     } catch (e) {
+      setAcceptWords(Array(PHRASE_WORDS).fill(""));
       // Which failure it was, not only "could not be accepted": the kinds are a
       // shared closed enum and carry no secret (myne-md/myne#794).
       setError(t(acceptInviteErrorKey(e)));
@@ -1544,6 +1545,7 @@ export function IdentityFlow({
       clearJoinSecrets();
       accepted.current(joined.current);
     } catch (e) {
+      setJoinWords(Array(PHRASE_WORDS).fill(""));
       // Which failure it was, not only "could not be added": the kinds are a shared
       // closed enum and carry no secret (myne-md/myne#794). `Transport` is the arm a
       // user will actually hit here, since a group package the owner has not
@@ -1614,6 +1616,7 @@ export function IdentityFlow({
       setIdentityCode(view.identity_code);
       setStep("home");
     } catch {
+      setRecoverWords(Array(PHRASE_WORDS).fill(""));
       setError(t("identityFlow.recover.failed"));
     } finally {
       setBusy(false);
@@ -1957,31 +1960,19 @@ export function IdentityFlow({
       />
       <ScreenScroll style={{ padding: "18px 22px 0" }}>
         <Title>{t("common.registerthisidentity")}</Title>
-        <div style={{ marginTop: "var(--space-4)" }}>
-          <FieldLabel id={registerPhraseLabelId} group>
-            {t("identityHome.registerPhraseLabel")}
-          </FieldLabel>
-        </div>
-        <PhraseEntryGrid
-            cells={registerWords}
-            onCells={(next) => {
-              setError(null);
-              setRegisterWords(next.map((w) => w.replace(/\s+/g, "")));
-            }}
-            layout="field"
-            testIdPrefix="identity-flow.register"
-            cellTestId={(i) =>
-              i === 0 ? "identity-flow.register-cell" : `identity-flow.register-cell-${i + 1}`
-            }
-            cellLabel={(i) => t("sync.enroll.wordAria", { number: i + 1 })}
-            labelledBy={registerPhraseLabelId}
-            style={PHRASE_GRID_STYLE}
-          />
-        {error ? (
-          <Banner kind="warning" style={{ marginTop: "var(--space-4)" }}>
-            {error}
-          </Banner>
-        ) : null}
+        <IdentityPhraseField
+          labelId={registerPhraseLabelId}
+          cells={registerWords}
+          onChange={setRegisterWords}
+          onEdit={() => setError(null)}
+          testIdPrefix="identity-flow.register"
+          cellTestId={(i) =>
+            i === 0 ? "identity-flow.register-cell" : `identity-flow.register-cell-${i + 1}`
+          }
+          layout="field"
+          style={PHRASE_GRID_STYLE}
+          error={error}
+        />
       </ScreenScroll>
       <FooterBar>
         <Button
@@ -2048,31 +2039,19 @@ export function IdentityFlow({
           autoComplete="off"
           mono
         />
-        <div style={{ marginTop: "var(--space-4)" }}>
-          <FieldLabel id={personPhraseLabelId} group>
-            {t("identityFlow.personJoin.phraseLabel")}
-          </FieldLabel>
-        </div>
-        <PhraseEntryGrid
+        <IdentityPhraseField
+          labelId={personPhraseLabelId}
           cells={personWords}
-          onCells={(next) => {
-            setPersonError(null);
-            setPersonWords(next.map((w) => w.replace(/\s+/g, "")));
-          }}
-          layout="field"
+          onChange={setPersonWords}
+          onEdit={() => setPersonError(null)}
           testIdPrefix="identity-flow.person-join"
           cellTestId={(i) =>
             i === 0 ? "identity-flow.person-join-cell" : `identity-flow.person-join-cell-${i + 1}`
           }
-          cellLabel={(i) => t("sync.enroll.wordAria", { number: i + 1 })}
-          labelledBy={personPhraseLabelId}
+          layout="field"
           style={PHRASE_GRID_STYLE}
+          error={personError}
         />
-        {personError ? (
-          <Banner kind="warning" style={{ marginTop: "var(--space-4)" }}>
-            {personError}
-          </Banner>
-        ) : null}
       </ScreenScroll>
       <FooterBar>
         <Button
@@ -2421,12 +2400,9 @@ export function IdentityFlow({
    * The recover step: the 24-word phrase that brings an EXISTING identity onto
    * this device.
    *
-   * It mirrors the join grid deliberately, down to the reused keys — the label
-   * (`identityHome.joinPhraseLabel`), the hint (`sync.enroll.recoveryPhraseHint`),
-   * the per-cell accessible name (`sync.enroll.wordAria`) and the cell testids'
-   * shape. A user typing a phrase on either screen is doing the same thing, and a
-   * second set of near-identical strings is how the two drift into saying
-   * different things about the same words.
+   * It shares the identity-phrase field's label, hint, per-cell accessible name
+   * (`sync.enroll.wordAria`) and cell testid shape. A user typing a phrase on
+   * either screen is doing the same thing, so the field is the same field.
    *
    * There is no `StepProgress` here, and it is not an oversight: this step is one
    * screen with one decision, not a wizard. Adding a one-of-one counter would
@@ -2439,38 +2415,21 @@ export function IdentityFlow({
         <Title>{t("identityFlow.recover.title")}</Title>
         <Lead>{t("identityFlow.recover.lead")}</Lead>
 
-        <div
-          id={recoverPhraseLabelId}
-          data-testid="identity-flow.recover-phrase-label"
-          style={{ marginTop: "var(--space-4)" }}
-        >
-          <FieldLabel>{t("identityHome.joinPhraseLabel")}</FieldLabel>
-        </div>
-        <div style={HINT_STYLE}>{t("sync.enroll.recoveryPhraseHint")}</div>
-        <PhraseEntryGrid
+        <IdentityPhraseField
+          labelId={recoverPhraseLabelId}
+          labelTestId="identity-flow.recover-phrase-label"
           cells={recoverWords}
-          onCells={(next) => {
-            setError(null);
-            setRecoverWords(next.map((w) => w.replace(/\s+/g, "")));
-          }}
+          onChange={setRecoverWords}
+          onEdit={() => setError(null)}
           testIdPrefix="identity-flow.recover-phrase"
           cellTestId={(i) =>
             i === 0 ? "identity-flow.recover-phrase" : `identity-flow.recover-phrase-cell-${i + 1}`
           }
-          cellLabel={(i) => t("sync.enroll.wordAria", { number: i + 1 })}
-          labelledBy={recoverPhraseLabelId}
           style={PHRASE_GRID_STYLE}
+          error={error}
+          errorKind="danger"
+          errorTestID="identity-flow.recover-error"
         />
-
-        {/* The refusal belongs to THIS step, so its banner does. One message for
-            every kind this call can refuse with, because a wrong phrase and a
-            sealed identity this device cannot open arrive as the same kind: see
-            `recoverIdentity`. */}
-        {error ? (
-          <Banner kind="danger" testID="identity-flow.recover-error" style={{ marginTop: "var(--space-4)" }}>
-            {error}
-          </Banner>
-        ) : null}
       </ScreenScroll>
       <FooterBar>
         <Button
@@ -2511,30 +2470,18 @@ export function IdentityFlow({
       <ScreenScroll style={{ padding: "18px 22px 0" }}>
         <Title>{t("identityFlow.unlock.title")}</Title>
         <Lead>{t("identityFlow.unlock.lead")}</Lead>
-        <div style={{ marginTop: "var(--space-4)" }}>
-          <FieldLabel id={unlockPhraseLabelId} group>
-            {t("identityHome.registerPhraseLabel")}
-          </FieldLabel>
-        </div>
-        <PhraseEntryGrid
+        <IdentityPhraseField
+          labelId={unlockPhraseLabelId}
           cells={unlockWords}
-          onCells={(next) => {
-            setError(null);
-            setUnlockWords(next.map((w) => w.replace(/\s+/g, "")));
-          }}
+          onChange={setUnlockWords}
+          onEdit={() => setError(null)}
           testIdPrefix="identity-flow.unlock"
           cellTestId={(i) =>
             i === 0 ? "identity-flow.unlock-cell" : `identity-flow.unlock-cell-${i + 1}`
           }
-          cellLabel={(i) => t("sync.enroll.wordAria", { number: i + 1 })}
-          labelledBy={unlockPhraseLabelId}
           style={PHRASE_GRID_STYLE}
+          error={error}
         />
-        {error ? (
-          <Banner kind="warning" style={{ marginTop: "var(--space-4)" }}>
-            {error}
-          </Banner>
-        ) : null}
       </ScreenScroll>
       <FooterBar>
         <Button
@@ -3111,24 +3058,18 @@ export function IdentityFlow({
               <Title>{t("identityHome.phraseHeading")}</Title>
               <div style={HINT_STYLE}>{t("identityHome.acceptPhraseHint")}</div>
 
-              <div id={phraseLabelId} data-testid="identity-flow.accept-phrase-label" style={{ marginTop: "var(--space-4)" }}>
-                <FieldLabel>{t("identityHome.acceptPhraseLabel")}</FieldLabel>
-              </div>
-              <div style={HINT_STYLE}>{t("sync.enroll.recoveryPhraseHint")}</div>
-              <PhraseEntryGrid
-          cells={acceptWords}
-          onCells={(next) => {
-            setError(null);
-            setAcceptWords(next.map((w) => w.replace(/\s+/g, "")));
-          }}
-          testIdPrefix="identity-flow.accept-phrase"
-          cellTestId={(i) =>
-            i === 0 ? "identity-flow.accept-phrase" : `identity-flow.accept-phrase-cell-${i + 1}`
-          }
-          cellLabel={(i) => t("sync.enroll.wordAria", { number: i + 1 })}
-          labelledBy={phraseLabelId}
-          style={PHRASE_GRID_STYLE}
-        />
+              <IdentityPhraseField
+                labelId={phraseLabelId}
+                labelTestId="identity-flow.accept-phrase-label"
+                cells={acceptWords}
+                onChange={setAcceptWords}
+                onEdit={() => setError(null)}
+                testIdPrefix="identity-flow.accept-phrase"
+                cellTestId={(i) =>
+                  i === 0 ? "identity-flow.accept-phrase" : `identity-flow.accept-phrase-cell-${i + 1}`
+                }
+                style={PHRASE_GRID_STYLE}
+              />
             </>
           ) : (
             <>
@@ -3294,28 +3235,18 @@ export function IdentityFlow({
                 {t("identityHome.joinHint")}
               </div>
 
-              <div
-                id={joinPhraseLabelId}
-                data-testid="identity-flow.join-phrase-label"
-                style={{ marginTop: "var(--space-4)" }}
-              >
-                <FieldLabel>{t("identityHome.joinPhraseLabel")}</FieldLabel>
-              </div>
-              <div style={HINT_STYLE}>{t("sync.enroll.recoveryPhraseHint")}</div>
-              <PhraseEntryGrid
-          cells={joinWords}
-          onCells={(next) => {
-            setJoinError(null);
-            setJoinWords(next.map((w) => w.replace(/\s+/g, "")));
-          }}
-          testIdPrefix="identity-flow.join-phrase"
-          cellTestId={(i) =>
-            i === 0 ? "identity-flow.join-phrase" : `identity-flow.join-phrase-cell-${i + 1}`
-          }
-          cellLabel={(i) => t("sync.enroll.wordAria", { number: i + 1 })}
-          labelledBy={joinPhraseLabelId}
-          style={PHRASE_GRID_STYLE}
-        />
+              <IdentityPhraseField
+                labelId={joinPhraseLabelId}
+                labelTestId="identity-flow.join-phrase-label"
+                cells={joinWords}
+                onChange={setJoinWords}
+                onEdit={() => setJoinError(null)}
+                testIdPrefix="identity-flow.join-phrase"
+                cellTestId={(i) =>
+                  i === 0 ? "identity-flow.join-phrase" : `identity-flow.join-phrase-cell-${i + 1}`
+                }
+                style={PHRASE_GRID_STYLE}
+              />
             </>
           ) : (
             <>

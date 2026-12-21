@@ -110,7 +110,8 @@ const JOIN_COPY_KEYS = [
   "identityHome.claimedHint",
   "identityHome.join",
   "identityHome.joinHint",
-  "identityHome.joinPhraseLabel",
+  "unlock.identityPhrase.label",
+  "unlock.identityPhrase.hint",
   "identityHome.joinPasswordNote",
   "identityHome.joinSubmit",
   "common.masterpassword",
@@ -408,11 +409,28 @@ describe("IdentityFlow second-device join (myne-md/myne#852 task 7)", () => {
     expect(banner.textContent).not.toBe("identityHome.acceptErrorBadRequest");
     expect(onAccepted).not.toHaveBeenCalled();
     // Recoverable by retrying rather than by re-opening: the form is still there, and
-    // one step back the phrase is still in its cells.
+    // one step back the rejected phrase is gone from its cells.
     expect(screen.getByTestId("identity-flow.join.submit")).toBeTruthy();
     fireEvent.click(screen.getByTestId("identity-flow.join-step-back"));
     expect(screen.getByTestId("identity-flow.join-hint")).toBeTruthy();
-    expect(joinCells().map((cell) => cell.value)).toEqual(PHRASE);
+    expect(joinCells().map((cell) => cell.value)).toEqual(Array(24).fill(""));
+  });
+
+  it("clears the join phrase cells on a refused join while keeping the error", async () => {
+    renderFlow();
+    await openJoin();
+    typeJoinPhrase();
+    toJoinPasswordStep();
+    setJoinPassword(PASSWORD);
+
+    personJoinVault.mockRejectedValueOnce({ kind: "BadRequest" });
+    fireEvent.click(submit());
+
+    expect((await screen.findByTestId("identity-flow.join-error")).textContent).toBe(
+      "identityHome.joinErrorBadRequest",
+    );
+    fireEvent.click(screen.getByTestId("identity-flow.join-step-back"));
+    expect(joinCells().map((cell) => cell.value)).toEqual(Array(24).fill(""));
   });
 
   it("gives the already-held refusal its own sentence", async () => {
@@ -573,8 +591,9 @@ describe("IdentityFlow second-device join (myne-md/myne#852 task 7)", () => {
       "identityHome.joinHint",
     );
     expect(screen.getByTestId("identity-flow.join-phrase-label").textContent).toBe(
-      "identityHome.joinPhraseLabel",
+      "unlock.identityPhrase.label",
     );
+    expect(screen.getByText("unlock.identityPhrase.hint")).toBeTruthy();
 
     // Step 2: the password form.
     typeJoinPhrase();
