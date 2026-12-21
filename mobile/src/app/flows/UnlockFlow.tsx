@@ -27,6 +27,7 @@ import {
   personUnlockMemberVaultWithPassword,
   personUnlockMemberVaultWithPin,
   type MemberUnlockMethod,
+  type MemberUnlockStatus,
 } from "../../lib/personAccount";
 import {
   quickUnlockStatus,
@@ -449,19 +450,17 @@ export function UnlockFlow(props: UnlockFlowProps) {
   const [bioSubmitting, setBioSubmitting] = useState(false);
   const bioAutoTried = useRef(false);
 
-  // B2B member vault: the boot surface offers the ONE device-local credential the
-  // vault carries (`vault.member-unlock`, decisions/protocol/0653). There is no
-  // recovery-phrase arm: `vault.member-key` is retired (myne-md/myne#938 task 12,
-  // `0763`), so a device with no credential needs a fresh invite and not a phrase.
-  // Detected once per mount.
+  // B2B member vault: the boot surface offers the persistent device password and
+  // any optional fast slot the vault carries (`vault.member-unlock`,
+  // decisions/protocol/0653). There is no recovery-phrase arm: `vault.member-key`
+  // is retired (myne-md/myne#938 task 12, `0763`), so a device with no credential
+  // needs a fresh invite and not a phrase. Detected once per mount.
   const [member, setMember] = useState(false);
   // `null` means NOT YET KNOWN, and it is a third state on purpose (myne-md/myne#938
-  // review). It used to start at `"none"`, which is the answer for "this device
-  // carries no member credential", so every member device rendered "ask the owner
-  // for a fresh invite" for the length of the probe: a dead end painted over a
-  // device that has a perfectly good password. The probe answers `"none"` on its
-  // own; until it does, nothing is claimed.
-  const [memberMode, setMemberMode] = useState<MemberUnlockMode | null>(null);
+  // review): until the probe resolves nothing is claimed. A resolved status with
+  // neither slot answers `"none"`, the fresh-invite copy.
+  const [memberStatus, setMemberStatus] = useState<MemberUnlockStatus | null>(null);
+  const [memberUsePassword, setMemberUsePassword] = useState(false);
   const [memberPassword, setMemberPasswordInput] = useState("");
   const [memberPin, setMemberPinInput] = useState("");
   const [memberBusy, setMemberBusy] = useState(false);
@@ -470,14 +469,15 @@ export function UnlockFlow(props: UnlockFlowProps) {
   useEffect(() => {
     if (!HAS_TAURI || initialStatus.kind !== "Exists" || !vaultId) return;
     let cancelled = false;
+    setMemberUsePassword(false);
     void memberVaultStatus(vaultId)
       .then((isMember) => {
         if (cancelled || isMember !== true) return;
         setMember(true);
         void memberUnlockStatus(vaultId)
-          .then((m) => {
+          .then((next) => {
             if (cancelled) return;
-            setMemberMode(m ?? "none");
+            setMemberStatus(next);
           })
           // A failed probe leaves the answer UNKNOWN rather than claiming there is
           // no credential: the same collapse the desktop probe was fixed for, and
@@ -489,6 +489,15 @@ export function UnlockFlow(props: UnlockFlowProps) {
       cancelled = true;
     };
   }, [vaultId, initialStatus.kind]);
+
+  const memberMode: MemberUnlockMode | null =
+    memberStatus === null
+      ? null
+      : memberStatus.fast !== null && !memberUsePassword
+        ? memberStatus.fast
+        : memberStatus.password
+          ? "password"
+          : memberStatus.fast ?? "none";
 
   const canMemberSubmit =
     memberMode === "pin"
@@ -854,6 +863,24 @@ export function UnlockFlow(props: UnlockFlowProps) {
                 : t("unlock.memberSubmit")}
             </Button>
           )}
+          {memberStatus !== null &&
+            memberStatus.password &&
+            memberStatus.fast !== null &&
+            memberMode !== "password" &&
+            memberMode !== "none" && (
+              <TextButton
+                height={40}
+                style={{ marginTop: "var(--space-1)" }}
+                onClick={() => {
+                  setMemberUsePassword(true);
+                  setMemberError(false);
+                  setMemberPinInput("");
+                }}
+                testId="unlock-member-use-password"
+              >
+                {t("unlock.usePasswordInstead")}
+              </TextButton>
+            )}
         </>
       ) : bioMode && qu?.available ? (
         <>

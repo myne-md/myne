@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../primitives/Button";
 import { Input } from "../primitives/Input";
 import { PasswordInput } from "../PasswordInput";
 import { ctaInteraction, ctaStyle } from "../primitives/CenteredCard";
@@ -12,6 +13,7 @@ import {
   personUnlockMemberVaultWithPassword,
   personUnlockMemberVaultWithPin,
   type MemberUnlockMethod,
+  type MemberUnlockStatus,
 } from "../../lib/personAccount";
 import type { VaultId } from "../../lib/stage";
 import { setPersonIdentityState } from "./personIdentityState";
@@ -28,15 +30,17 @@ const MEMBER_FORM: CSSProperties = {
 };
 
 /**
- * The unlock surface for a B2B member vault. A member vault carries ONE
- * device-local credential (`vault.member-unlock`, decisions/protocol/0653): a
- * password, a PIN, or a biometric, and this card offers whichever is configured.
+ * The unlock surface for a B2B member vault. A member vault carries a persistent
+ * device-local password and at most one optional PIN/biometric fast slot
+ * (`vault.member-unlock`, decisions/protocol/0653). When both exist this card
+ * offers the fast slot first and a "Use password instead" link; a v1 fast-only
+ * store has no password slot so no fallback link appears.
  *
  * **There is no recovery-phrase arm, and that is deliberate** (myne-md/myne#938
  * task 12, `0763`). `vault.member-key`, the phrase-sealed sibling that made the
- * phrase a second way in, is retired, so a member has exactly one way in. A
- * device with no credential is therefore not "waiting for the phrase": it needs a
- * fresh invite, and the card says so instead of offering a form that would fail.
+ * phrase a second way in, is retired. A device with no credential is therefore
+ * not "waiting for the phrase": it needs a fresh invite, and the card says so
+ * instead of offering a form that would fail.
  *
  * **It is a BODY, not a screen** (Aşama 2b). It used to draw its own
  * `CenteredCard` and be returned EARLY from `Unlock.tsx`, so a member vault got a
@@ -56,8 +60,9 @@ export function MemberVaultUnlockCard({
 }) {
   const { t } = useTranslation();
   // `undefined` = probe in flight (render no credential, so a configured method
-  // never flashes the wrong form); `null` = no credential on this device at all.
-  const [method, setMethod] = useState<MemberUnlockMethod | null | undefined>(undefined);
+  // never flashes the wrong form).
+  const [status, setStatus] = useState<MemberUnlockStatus | undefined>(undefined);
+  const [usePassword, setUsePassword] = useState(false);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [pin, setPin] = useState("");
@@ -66,13 +71,14 @@ export function MemberVaultUnlockCard({
 
   useEffect(() => {
     let cancelled = false;
-    setMethod(undefined);
+    setStatus(undefined);
+    setUsePassword(false);
     void Promise.resolve(memberUnlockStatus(vaultId)).then(
-      (m) => {
-        if (!cancelled) setMethod(m ?? null);
+      (next) => {
+        if (!cancelled) setStatus(next);
       },
       () => {
-        if (!cancelled) setMethod(null);
+        if (!cancelled) setStatus({ password: false, fast: null });
       },
     );
     return () => {
@@ -81,7 +87,19 @@ export function MemberVaultUnlockCard({
   }, [vaultId]);
 
   const surface: "pending" | MemberUnlockMethod | "none" =
-    method === undefined ? "pending" : method === null ? "none" : method;
+    status === undefined
+      ? "pending"
+      : status.fast !== null && !usePassword
+        ? status.fast
+        : status.password
+          ? "password"
+          : status.fast ?? "none";
+  const hasPassword = status?.password === true;
+  const showUsePassword =
+    hasPassword &&
+    surface !== "pending" &&
+    surface !== "none" &&
+    surface !== "password";
   const canSubmit =
     surface === "password"
       ? password.length > 0
@@ -207,6 +225,22 @@ export function MemberVaultUnlockCard({
             {surface === "biometric" ? t("unlock.memberBiometricSubmit") : t("unlock.memberSubmit")}
           </button>
         )}
+        {showUsePassword ? (
+          <Button
+            type="button"
+            variant="ghost"
+            data-testid="unlock.member-use-password"
+            disabled={busy}
+            onClick={() => {
+              setError(false);
+              setPin("");
+              setUsePassword(true);
+            }}
+            style={{ alignSelf: "flex-start" }}
+          >
+            {t("unlock.usePasswordInstead")}
+          </Button>
+        ) : null}
         {error ? (
           <p data-testid="unlock.member-error" style={{ color: "var(--danger)", fontFamily: "var(--font-sans)" }}>
             {t("unlock.memberPasswordError")}

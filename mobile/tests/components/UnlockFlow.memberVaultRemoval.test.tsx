@@ -99,7 +99,7 @@ const VAULT_ID = "vault-id-hex";
 
 beforeEach(() => {
   memberVaultStatus.mockReset().mockResolvedValue(false);
-  memberUnlockStatus.mockReset().mockResolvedValue(null);
+  memberUnlockStatus.mockReset().mockResolvedValue({ password: false, fast: null });
   quickUnlockStatus.mockReset().mockResolvedValue({ available: false });
   deleteVault.mockReset().mockResolvedValue(undefined);
   soleVaultId.mockReset().mockResolvedValue(VAULT_ID);

@@ -1409,8 +1409,8 @@ export const SETTINGS_STORIES: StoryDescriptor[] = [
     surface: "MemberPasswordSettings",
     state: "default",
     description:
-      "Settings → Privacy → Shared vault unlock: for a member vault, set a device-local fast credential (a password, PIN or biometric) so the vault re-unlocks without retyping the recovery phrase, which stays the portable fallback. Rendered only while a member vault is active.",
-    tags: ["settings", "privacy", "shared-vault", "member", "unlock", "biometric", "recovery-phrase"],
+      "Settings → Vault → Shared vault unlock: for a member vault, the persistent device password that opens the vault plus an optional PIN or Touch ID fast slot layered over it. Turning off the fast slot keeps the password. Rendered only while a member vault is active.",
+    tags: ["settings", "vault", "shared-vault", "member", "unlock", "biometric", "password", "pin"],
     fixture: PREFS_FIXTURE,
     render: () => (
       <Frame>

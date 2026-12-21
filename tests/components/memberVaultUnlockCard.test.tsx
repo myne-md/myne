@@ -35,7 +35,7 @@ beforeEach(() => {
   mocks.unlockWithPin.mockReset();
   mocks.unlockWithBiometric.mockReset();
   mocks.unlockStatus.mockReset();
-  mocks.unlockStatus.mockResolvedValue(null);
+  mocks.unlockStatus.mockResolvedValue({ password: false, fast: null });
   mocks.status.mockReset();
   mocks.setState.mockReset();
 });
@@ -46,20 +46,18 @@ afterEach(() => {
 
 describe("MemberVaultUnlockCard", () => {
   // The phrase arm is GONE (myne-md/myne#938 task 12, `0763`): `vault.member-key`
-  // is retired, so a member has exactly one way in and the surface must not offer
-  // a second. This is the assertion that keeps it gone: a card that grew a phrase
-  // grid back would pass every other test in this file.
+  // is retired, so the surface must not offer a second way in.
   it("offers no recovery-phrase arm at all", async () => {
-    mocks.unlockStatus.mockResolvedValue("password");
+    mocks.unlockStatus.mockResolvedValue({ password: true, fast: null });
     render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={vi.fn()} />);
 
     await screen.findByTestId("unlock.member-password");
     expect(screen.queryByTestId("unlock.member-phrase-grid")).toBeNull();
     expect(screen.queryByTestId("unlock.member-toggle-credential")).toBeNull();
+    expect(screen.queryByTestId("unlock.member-use-password")).toBeNull();
   });
 
   it("says a fresh invite is needed when this device holds no credential", async () => {
-    // `memberUnlockStatus` answers `null`: no `vault.member-unlock` on this device.
     render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={vi.fn()} />);
 
     await waitFor(() =>
@@ -67,17 +65,12 @@ describe("MemberVaultUnlockCard", () => {
     );
     expect(screen.queryByTestId("unlock.member-submit")).toBeNull();
     expect(screen.queryByTestId("unlock.member-password")).toBeNull();
-    // And no HINT either. The hint used to be a ternary chain ending on the
-    // biometric one, so this surface told the user to approve with a fingerprint
-    // directly above the paragraph saying to ask the owner for an invite
-    // (myne-md/myne#938 review). A surface with no control has nothing to hint at.
     expect(screen.queryByTestId("unlock.member-hint")).toBeNull();
+    expect(screen.queryByTestId("unlock.member-use-password")).toBeNull();
   });
 
   it("hints the credential the device actually holds", async () => {
-    // The other half of the same claim, so the assertion above cannot pass by the
-    // hint being absent everywhere: a password device gets the password hint.
-    mocks.unlockStatus.mockResolvedValue("password");
+    mocks.unlockStatus.mockResolvedValue({ password: true, fast: null });
     render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={vi.fn()} />);
 
     const hint = await screen.findByTestId("unlock.member-hint");
@@ -85,7 +78,7 @@ describe("MemberVaultUnlockCard", () => {
   });
 
   it("hydrates identity state from the successful unlock and status probe", async () => {
-    mocks.unlockStatus.mockResolvedValue("password");
+    mocks.unlockStatus.mockResolvedValue({ password: true, fast: null });
     mocks.unlockWithPassword.mockResolvedValue(undefined);
     mocks.status.mockResolvedValue({
       enrolled: true,
@@ -108,7 +101,7 @@ describe("MemberVaultUnlockCard", () => {
   });
 
   it("does not claim readiness when the status probe fails", async () => {
-    mocks.unlockStatus.mockResolvedValue("password");
+    mocks.unlockStatus.mockResolvedValue({ password: true, fast: null });
     mocks.unlockWithPassword.mockResolvedValue(undefined);
     mocks.status.mockRejectedValue(new Error("status unavailable"));
     const onUnlocked = vi.fn();
@@ -123,7 +116,7 @@ describe("MemberVaultUnlockCard", () => {
   });
 
   it("shows an unlock failure without reporting success", async () => {
-    mocks.unlockStatus.mockResolvedValue("password");
+    mocks.unlockStatus.mockResolvedValue({ password: true, fast: null });
     mocks.unlockWithPassword.mockRejectedValue(new Error("bad password"));
     const onUnlocked = vi.fn();
     render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={onUnlocked} />);
@@ -137,8 +130,8 @@ describe("MemberVaultUnlockCard", () => {
     expect(mocks.setState).not.toHaveBeenCalled();
   });
 
-  it("opens on the PIN field when a device PIN is configured", async () => {
-    mocks.unlockStatus.mockResolvedValue("pin");
+  it("opens on the PIN field when a PIN fast slot is configured", async () => {
+    mocks.unlockStatus.mockResolvedValue({ password: false, fast: "pin" });
     mocks.unlockWithPin.mockResolvedValue(undefined);
     mocks.status.mockResolvedValue({ enrolled: true, identity_unlocked: true, identity_code: null });
     const onUnlocked = vi.fn();
@@ -151,5 +144,25 @@ describe("MemberVaultUnlockCard", () => {
     await waitFor(() => expect(onUnlocked).toHaveBeenCalledOnce());
     expect(mocks.unlockWithPin).toHaveBeenCalledWith("vault-1", "123456");
     expect(mocks.unlockWithPassword).not.toHaveBeenCalled();
+    // A v1 fast-only store has no password slot, so there is no fallback link.
+    expect(screen.queryByTestId("unlock.member-use-password")).toBeNull();
+  });
+
+  it("offers the password fallback beside a fast slot and unlocks with it", async () => {
+    mocks.unlockStatus.mockResolvedValue({ password: true, fast: "pin" });
+    mocks.unlockWithPassword.mockResolvedValue(undefined);
+    mocks.status.mockResolvedValue({ enrolled: true, identity_unlocked: true, identity_code: null });
+    const onUnlocked = vi.fn();
+    render(<MemberVaultUnlockCard vaultId="vault-1" onUnlocked={onUnlocked} />);
+
+    await screen.findByTestId("unlock.member-pin");
+    fireEvent.click(screen.getByTestId("unlock.member-use-password"));
+    const input = await screen.findByTestId("unlock.member-password");
+    fireEvent.change(input, { target: { value: "correct horse battery" } });
+    fireEvent.click(screen.getByTestId("unlock.member-submit"));
+
+    await waitFor(() => expect(onUnlocked).toHaveBeenCalledOnce());
+    expect(mocks.unlockWithPassword).toHaveBeenCalledWith("vault-1", "correct horse battery");
+    expect(mocks.unlockWithPin).not.toHaveBeenCalled();
   });
 });

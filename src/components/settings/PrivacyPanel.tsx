@@ -32,7 +32,6 @@ import { SearchableSelect } from "../primitives/SearchableSelect";
 import type { SelectOption } from "../primitives/Select";
 import { Switch } from "../primitives/Switch";
 import { QuickUnlockSettings } from "./QuickUnlockSettings";
-import { MemberPasswordSettings } from "./MemberPasswordSettings";
 import { SettingRow } from "./SettingRow";
 import { SettingsTopicPanel } from "./SettingsTabs";
 import { SettingsSection } from "./SettingsSection";
@@ -479,7 +478,6 @@ export function PrivacyPanel({ onShowToast }: PrivacyPanelProps = {}) {
         }}
       />
       <QuickUnlockSettings />
-      <MemberPasswordSettings />
       </SettingsSection>
       </SettingsTopicPanel>
     </div>

@@ -238,7 +238,7 @@ export function personAcceptInvite(
  *
  * `phrase` is this person's OWN recovery phrase, never a vault password a member
  * never had (`decisions/protocol/0606`). `password` is REQUIRED and becomes this
- * device's member-unlock credential; it is not the owner's password.
+ * device's persistent member-unlock password; it is not the owner's password.
  *
  * The view is returned for the same reason the accept's is: the vault id is what
  * addresses the approval wait this device owes before it can pull.
@@ -266,35 +266,45 @@ export function memberVaultStatus(vaultId: string): Promise<boolean> {
   return invoke<boolean>("plugin:sync|sync_member_vault_status", { vaultId });
 }
 
-/** The configured member-vault fast-unlock method, or null. */
+/** The device-local member-vault unlock method. */
 export type MemberUnlockMethod = "password" | "pin" | "biometric";
 
-/** The configured member-vault fast-unlock method, or null. */
-export function memberUnlockStatus(vaultIdHex: string): Promise<MemberUnlockMethod | null> {
-  return invoke<MemberUnlockMethod | null>("plugin:sync|sync_member_unlock_status", {
+/** The optional fast method layered over the persistent device password. */
+export type MemberFastUnlockMethod = "pin" | "biometric";
+
+/** Whether the persistent device password exists and which fast method is set. */
+export interface MemberUnlockStatus {
+  password: boolean;
+  fast: MemberFastUnlockMethod | null;
+}
+
+/** Whether the persistent device password exists and which optional fast method
+ *  is configured, so the Settings and Unlock surfaces can offer both. */
+export function memberUnlockStatus(vaultIdHex: string): Promise<MemberUnlockStatus> {
+  return invoke<MemberUnlockStatus>("plugin:sync|sync_member_unlock_status", {
     vaultIdHex,
   });
 }
 
-/** Set (or replace) the device-local member vault password. Active member vault
- *  + held person session required; the phrase remains the portable fallback. */
+/** Set (or replace) the persistent device-local member vault password. Active
+ *  member vault + held person session required; any existing fast slot stays. */
 export function setMemberPassword(password: string): Promise<void> {
   return invoke<void>("plugin:sync|sync_person_set_member_password", { password });
 }
 
-/** Set (or replace) the device-local member vault PIN (replaces other methods). */
+/** Set (or replace) the device-local member vault PIN fast slot (replaces any biometric fast method, keeps the password). */
 export function setMemberPin(pin: string): Promise<void> {
   return invoke<void>("plugin:sync|sync_person_set_member_pin", { pin });
 }
 
-/** Set (or replace) the member vault biometric credential (Apple only). */
+/** Set (or replace) the member vault biometric fast slot (Apple only, replaces any PIN, keeps the password). */
 export function setMemberBiometric(): Promise<void> {
   return invoke<void>("plugin:sync|sync_person_set_member_biometric");
 }
 
-/** Remove the device-local member fast-unlock credential for the active vault. */
-export function clearMemberUnlock(): Promise<void> {
-  return invoke<void>("plugin:sync|sync_person_clear_member_unlock");
+/** Turn off the optional member fast-unlock slot for the active vault, keeping the persistent device password. */
+export function clearMemberFastUnlock(): Promise<void> {
+  return invoke<void>("plugin:sync|sync_person_clear_member_fast_unlock");
 }
 
 /** Re-unlock a member vault from its device-local password. */
