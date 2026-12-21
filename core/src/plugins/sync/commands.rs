@@ -769,13 +769,26 @@ async fn derive_person_profile_key(
 
 async fn ensure_forget_identity_has_no_vaults(host: &dyn HostCtx) -> Result<(), SyncDeviceError> {
     let base = host.app_data_dir().map_err(|_| SyncDeviceError::Internal)?;
-    let vaults =
-        crate::vault_registry::discover_vaults_via_io(&crate::vault_io::StdVaultIo, &base).await;
-    if vaults.is_empty() {
-        Ok(())
-    } else {
-        Err(SyncDeviceError::VaultsPresent)
+    let io = crate::vault_io::StdVaultIo;
+    // Fail closed: an unreadable `vaults/` directory must refuse the forget, not
+    // read as "no vaults". Only a genuinely absent root is an empty result.
+    let vaults = crate::vault_registry::try_discover_vaults_via_io(&io, &base)
+        .await
+        .map_err(|_| SyncDeviceError::Internal)?;
+    if !vaults.is_empty() {
+        return Err(SyncDeviceError::VaultsPresent);
     }
+    // A pre-migration (or failed-migration) profile keeps its sole vault in the
+    // legacy `<app_data_dir>/vault/` directory, which discovery does not scan.
+    let legacy = base.join(crate::paths::LEGACY_VAULT_DIR_NAME);
+    if io
+        .is_dir(&legacy)
+        .await
+        .map_err(|_| SyncDeviceError::Internal)?
+    {
+        return Err(SyncDeviceError::VaultsPresent);
+    }
+    Ok(())
 }
 
 /// **Drop the backend-held person identity** (lock-equivalent). The pair
@@ -4044,6 +4057,48 @@ mod tests {
             assert_eq!(
                 ensure_forget_identity_has_no_vaults(&host).await,
                 Err(SyncDeviceError::VaultsPresent)
+            );
+        });
+    }
+
+    #[test]
+    fn forget_identity_is_refused_when_only_the_legacy_vault_directory_exists() {
+        use crate::host::HostCtx as _;
+        block_on(async {
+            let dir = ScopedTempDir::new("forget-legacy-vault").expect("tempdir");
+            let host = crate::host::test_host::TestHost::new(dir.path());
+            let legacy = host
+                .app_data_dir()
+                .expect("app data dir")
+                .join(crate::paths::LEGACY_VAULT_DIR_NAME);
+            std::fs::create_dir_all(&legacy).expect("legacy vault dir");
+
+            assert_eq!(
+                ensure_forget_identity_has_no_vaults(&host).await,
+                Err(SyncDeviceError::VaultsPresent)
+            );
+        });
+    }
+
+    #[test]
+    fn forget_identity_is_refused_when_the_vaults_root_cannot_be_listed() {
+        use crate::host::HostCtx as _;
+        block_on(async {
+            let dir = ScopedTempDir::new("forget-unreadable-vaults").expect("tempdir");
+            let host = crate::host::test_host::TestHost::new(dir.path());
+            // A regular file where `vaults/` should be makes `read_dir` fail with
+            // a non-NotFound error; the guard must refuse rather than read the
+            // failed listing as "no vaults".
+            let vaults = host
+                .app_data_dir()
+                .expect("app data dir")
+                .join(crate::paths::VAULTS_DIR_NAME);
+            std::fs::create_dir_all(vaults.parent().expect("data dir")).expect("app data dir");
+            std::fs::write(&vaults, b"not a directory").expect("file at vaults root");
+
+            assert_eq!(
+                ensure_forget_identity_has_no_vaults(&host).await,
+                Err(SyncDeviceError::Internal)
             );
         });
     }
