@@ -5977,21 +5977,7 @@
     "title": "Skonfiguruj AI",
     "intro": "Myne może proponować tagi i rozmawiać o nich. Nic z tego nie jest wymagane, a możesz to włączyć później w Ustawieniach.",
     "enableLabel": "Włącz funkcje AI",
-    "tag": {
-      "title": "Automatyczne tagowanie",
-      "body": "Pobierz model tagów (około 337 MB), aby Myne proponowało tagi podczas pisania."
-    },
-    "chat": {
-      "title": "Czat",
-      "body": "Bez pobierania. Czat działa na modelu, który już samodzielnie uruchamiasz, albo u wskazanego przez Ciebie dostawcy, z krokiem zgody.",
-      "setup": "Skonfiguruj dostawcę"
-    },
-    "download": "Pobierz",
-    "downloading": "Pobieranie…",
-    "complete": "Gotowe",
-    "retry": "Ponów",
-    "skip": "Pomiń",
-    "done": "Gotowe"
+    "skip": "Pomiń"
   },
   "plainFile": {
     "closePending": {

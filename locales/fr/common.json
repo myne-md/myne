@@ -5808,21 +5808,7 @@
     "title": "Configurer l'IA",
     "intro": "Myne peut suggérer des étiquettes et discuter à leur sujet. Rien de tout cela n'est obligatoire, et vous pouvez l'activer plus tard depuis les Paramètres.",
     "enableLabel": "Activer les fonctionnalités IA",
-    "tag": {
-      "title": "Étiquetage automatique",
-      "body": "Téléchargez le modèle d'étiquettes (environ 337 Mo) pour que Myne suggère des étiquettes pendant que vous écrivez."
-    },
-    "chat": {
-      "title": "Chat",
-      "body": "Aucun téléchargement. Le chat utilise un modèle que vous exécutez déjà vous-même ou un fournisseur que vous désignez, avec une étape de consentement.",
-      "setup": "Configurer un fournisseur"
-    },
-    "download": "Télécharger",
-    "downloading": "Téléchargement…",
-    "complete": "Prêt",
-    "retry": "Réessayer",
-    "skip": "Ignorer",
-    "done": "Terminé"
+    "skip": "Ignorer"
   },
   "plainFile": {
     "closePending": {
