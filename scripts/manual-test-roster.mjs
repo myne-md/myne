@@ -8000,6 +8000,7 @@ export const ROSTER = Object.freeze([
       "e2e/collab-convergence.e2e.ts",
       "e2e/collab-presence.e2e.ts",
       "e2e/collab-leak-budget.e2e.ts",
+      "e2e/collab-person-share.e2e.ts",
       "e2e-web/collab-web-seam.e2e.ts",
     ],
     manual: [

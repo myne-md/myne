@@ -39,8 +39,10 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AWARENESS_GRACE_MS,
+  AWARENESS_PRUNE_INTERVAL_MS,
   awarenessNotePeers,
   awarenessOnDrop,
+  awarenessPrune,
   awarenessSweep,
   awarenessUpsert,
   getAwarenessSnapshot,
@@ -76,10 +78,16 @@ export function installAwarenessChannel(): () => void {
   let unlistenUpdate: UnlistenFn | null = null;
   let unlistenDrop: UnlistenFn | null = null;
   let sweepTimer: ReturnType<typeof setTimeout> | null = null;
+  // Presence TTL: a frame-less peer stops heartbeating when it leaves the note,
+  // so prune rows whose last-seen is older than PRESENCE_TTL_MS periodically.
+  const pruneTimer = setInterval(() => {
+    if (disposed) return;
+    setAwareness((s) => awarenessPrune(s, Date.now()));
+  }, AWARENESS_PRUNE_INTERVAL_MS);
 
   void listen<PresenceUpdate>(PRESENCE_EVENT, (event) => {
     if (disposed) return;
-    setAwareness((s) => awarenessUpsert(s, event.payload));
+    setAwareness((s) => awarenessUpsert(s, event.payload, Date.now()));
   }).then((fn) => {
     if (disposed) fn();
     else unlistenUpdate = fn;
@@ -102,6 +110,7 @@ export function installAwarenessChannel(): () => void {
     if (unlistenUpdate !== null) unlistenUpdate();
     if (unlistenDrop !== null) unlistenDrop();
     if (sweepTimer !== null) clearTimeout(sweepTimer);
+    clearInterval(pruneTimer);
   };
 }
 

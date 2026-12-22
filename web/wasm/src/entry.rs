@@ -248,8 +248,9 @@ pub fn sync_signal(kind: &str) {
     crate::sync_loop::signal(kind);
 }
 
-/// `{"endpoint","token"}` JSON for the poke stream, or `None` when sync is not
-/// usable yet (no endpoint configured, or this device is not enrolled).
+/// `{"endpoint","token","account"?}` JSON for the poke stream, or `None` when
+/// sync is not usable yet (no endpoint configured, or this device is not
+/// enrolled). `account` is the published vault namespace on a person-born vault.
 ///
 /// The awareness reader shares this export rather than adding a second target
 /// lookup (task 4, acceptance criterion 4): the token already crosses into JS on
@@ -264,13 +265,18 @@ pub async fn sync_poke_target() -> Option<String> {
 ///
 /// `payload` is the SSE `data:` payload verbatim, with the prefix stripped by
 /// the reader; this side stores it opaque and never parses it (`crate::awareness`
-/// is the transport's read-side seam, user story 8). The up-path POST is driven
-/// from `sync_tick`, so there is no matching "send" export: the editor bridge,
-/// which WILL produce frames, is Rust inside this same wasm instance and calls
-/// `crate::awareness::push_outgoing` directly rather than crossing back to JS.
+/// is the transport's read-side seam, user story 8).
 #[wasm_bindgen]
 pub fn sync_awareness_deliver(payload: String) {
     crate::awareness::deliver(payload.into_bytes());
+}
+
+/// Flush queued awareness frames on the dedicated ~100 ms cadence (issue #49
+/// item 6). The Worker's 1 s `sync_tick` no longer drives awareness; this export
+/// respects the coalescer floor internally.
+#[wasm_bindgen]
+pub async fn sync_awareness_flush() {
+    crate::awareness::flush_now().await;
 }
 
 /// One tick of the `Slot::Recovering` deadline (myne-md/myne#758, audit lead

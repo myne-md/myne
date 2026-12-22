@@ -2,7 +2,7 @@
 // `collab-editor-bridge` task 3), mobile transport bindings.
 //
 // The desktop twin is `src/lib/live.ts`, and this file is deliberately the same
-// five wrappers over the same shared-core commands. A live session is the SINGLE
+// six wrappers over the same shared-core commands. A live session is the SINGLE
 // durable writer for its note while open (`SYNC-33`): these wrappers open it,
 // persist edits through it, and close it. While a session is open the backend
 // REFUSES a stateless `note_update` for the same note with
@@ -18,6 +18,24 @@ import { invoke } from "../platform/core";
 /** Open (or attach to) a live session for `noteId`. Idempotent. */
 export async function liveSessionOpen(noteId: string): Promise<void> {
   return invoke("plugin:live|live_session_open", { noteId });
+}
+
+/**
+ * Apply local splices without writing disk or stamping `updated:`, resolving with
+ * the session markdown after. The guard is the §11.3 expected-base hash checked
+ * against the session's text; `NotOpen` means no session owns the note and
+ * `BaseMismatch` hands the caller to the full-markdown path.
+ */
+export async function liveSessionApplySplices(
+  noteId: string,
+  splices: import("@myne/client-core/live-note").LocalSplice[],
+  opts?: { expectedBaseHashHex?: string },
+): Promise<string> {
+  const args: Record<string, unknown> = { noteId, splices };
+  if (opts?.expectedBaseHashHex !== undefined) {
+    args.expectedBaseHashHex = opts.expectedBaseHashHex;
+  }
+  return invoke("plugin:live|live_session_apply_splices", args);
 }
 
 /**
