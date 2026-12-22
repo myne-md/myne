@@ -21,7 +21,7 @@ import { invoke } from "../platform/core";
 import { evictLiveNote, isLiveNote, patchLiveNote, readLiveNote } from "./liveNote";
 import { normalizeFolderPath } from "../dialect/folderPath";
 import { mutateDeliberateFolders } from "./prefs";
-import { patchDeletedField, patchFolderField, patchTitleField } from "../dialect/surgery";
+import { buildInitialPlaintext, patchDeletedField, patchFolderField, patchTitleField } from "../dialect/surgery";
 import type { NoteCreateError } from "../types/note-create-error";
 import type { NoteReadError } from "../types/note-read-error";
 import type { NoteUpdateError } from "../types/note-update-error";
@@ -79,6 +79,25 @@ export async function noteCreate(
     void mutateDeliberateFolders({ add: [norm] }).catch(() => {});
   }
   return id;
+}
+
+/** The plaintext a brand-new note is created with: a frontmatter block carrying
+ *  an empty `title:`, plus `folder:` when it is created inside one.
+ *
+ *  The mobile twin of desktop `initialNotePlaintext` in
+ *  `src/notes/createNote.ts` (myne-md/myne#653). The title is patched HERE, on
+ *  top of `buildInitialPlaintext`, rather than inside that dialect primitive:
+ *  `buildInitialPlaintext(null) === ""` is load-bearing for `surgery.ts`'s
+ *  state-D folder-delete symmetry, and desktop deliberately keeps the title
+ *  patch at this action layer.
+ *
+ *  Exported so a test can assert the bytes without an IPC round trip. */
+export function initialNotePlaintext(
+  folder: string | null,
+  title: string = "",
+): string {
+  const base = buildInitialPlaintext(normalizeFolderPath(folder));
+  return new TextDecoder().decode(patchTitleField(new TextEncoder().encode(base), title));
 }
 
 /**

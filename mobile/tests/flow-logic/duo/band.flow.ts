@@ -35,6 +35,14 @@ async function bootToEditor(page: Page): Promise<void> {
   await expect(page.getByTestId("editor.top-bar")).toBeVisible();
 }
 
+/** Click the last body line, not `.cm-content`: since myne-md/myne#653 a new
+ *  note carries a Properties widget at the content's centre, so a center-click
+ *  lands in that widget instead of the note body. The widget is a block replace
+ *  rather than a `.cm-line`, so the last line is body by construction. */
+async function clickBodyLine(page: Page): Promise<void> {
+  await page.locator(".cm-content .cm-line").last().click();
+}
+
 test.describe("the unfolded band", () => {
   test("is one column: the note owns the width and no pane mounts", async ({ page }) => {
     test.skip(!inBand(page), "band-only project");
@@ -61,7 +69,7 @@ test.describe("the unfolded band", () => {
   test("puts the list over the note without moving it", async ({ page }) => {
     test.skip(!inBand(page), "band-only project");
     await bootToEditor(page);
-    await page.locator(".cm-content").click();
+    await clickBodyLine(page);
     await page.keyboard.type("drawer survivor");
     const before = await page.locator(".cm-content").boundingBox();
 
@@ -137,7 +145,7 @@ test.describe("the unfolded band", () => {
   test("a control that replaces the buffer writes it first", async ({ page }) => {
     test.skip(!inBand(page), "band-only project");
     await bootToEditor(page);
-    await page.locator(".cm-content").click();
+    await clickBodyLine(page);
     await page.keyboard.type("this must reach disk before it is replaced");
 
     // "+ New note" inside the drawer replaces the open buffer. This client keeps
@@ -170,7 +178,7 @@ test.describe("the unfolded band", () => {
   test("survives a fold with the drawer open instead of losing the list", async ({ page }) => {
     test.skip(!inBand(page), "band-only project");
     await bootToEditor(page);
-    await page.locator(".cm-content").click();
+    await clickBodyLine(page);
     await page.keyboard.type("drawer fold survivor");
     await page.getByTestId("editor.back").click();
     await expect(page.getByTestId("notes.list-drawer")).toBeVisible();
@@ -205,7 +213,7 @@ test.describe("the unfolded band", () => {
   test("keeps the caret when the device folds mid-edit", async ({ page }) => {
     test.skip(!inBand(page), "band-only project");
     await bootToEditor(page);
-    await page.locator(".cm-content").click();
+    await clickBodyLine(page);
     await page.keyboard.type("abc");
     // Caret between "a" and "b".
     await page.keyboard.press("ArrowLeft");
@@ -220,7 +228,7 @@ test.describe("the unfolded band", () => {
     // Typing goes in at the restored caret, with no click and no focus() call:
     // the restore owns the keyboard too. Without it the text reads "Zabc".
     await page.keyboard.type("Z");
-    await expect(page.locator(".cm-content")).toHaveText("aZbc");
+    await expect(page.locator(".cm-content .cm-line").last()).toHaveText("aZbc");
 
     // A SECOND fold, after the caret has moved by typing. The snapshot is
     // re-armed at that move; a strategy that kept replaying the first one would
@@ -231,13 +239,13 @@ test.describe("the unfolded band", () => {
     await page.setViewportSize(unfolded);
     await expect(page.locator("[data-size-class]")).toHaveAttribute("data-size-class", "compactWide");
     await page.keyboard.type("!");
-    await expect(page.locator(".cm-content")).toHaveText("aZbc!");
+    await expect(page.locator(".cm-content .cm-line").last()).toHaveText("aZbc!");
   });
 
   test("keeps the scroll position when the device folds mid-scroll", async ({ page }) => {
     test.skip(!inBand(page), "band-only project");
     await bootToEditor(page);
-    await page.locator(".cm-content").click();
+    await clickBodyLine(page);
     await page.keyboard.insertText(Array.from({ length: 120 }, (_, i) => `line ${i}`).join("\n"));
 
     // The editor pane's own `.m-scroll` wrapper is the scrolling element on

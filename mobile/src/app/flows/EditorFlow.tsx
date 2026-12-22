@@ -14,6 +14,7 @@ import { CMEditor } from "@myne/editor/CMEditor";
 import { typographyStyle } from "@myne/editor/typography";
 import { REVEAL_ATTACHMENT_EVENT } from "@myne/editor/attachments/fileCardActions";
 import { installTaskChipEditor } from "@myne/editor/decorations/task-chip-listener";
+import { TITLE_FIELD_TESTID } from "@myne/editor/decorations/frontmatter";
 import { headingSections } from "@myne/dialect";
 import type { EditorView } from "@codemirror/view";
 import type { ChangeSet } from "@codemirror/state";
@@ -36,7 +37,7 @@ import {
   SHEET_LEAD,
   SHEET_TITLE,
 } from "../../components";
-import { noteList, noteRead, noteReadBatch, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote, sha256Hex } from "../../lib/notes";
+import { noteList, noteRead, noteReadBatch, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote, initialNotePlaintext, sha256Hex } from "../../lib/notes";
 import {
   applyLiveSplices,
   closeLiveNote,
@@ -117,6 +118,7 @@ import {
   isTrashedNote,
   bodyAfterFrontmatter,
   frontmatterBody,
+  frontmatterTitle,
   stampUpdated,
   readNoteFolder,
   moveNoteToFolder,
@@ -146,7 +148,7 @@ import {
   removeFolderFromArchive,
   collectSubtreeNoteIds,
 } from "../../lib/archivedFolders";
-import { buildInitialPlaintext, readUpdatedFromFmBody } from "../../dialect/surgery";
+import { readUpdatedFromFmBody } from "../../dialect/surgery";
 import { formatRelativeTime } from "../../lib/relative-time";
 import { runView, type RunViewContext, type ViewResult } from "@myne/editor/host/notes/queryEngine";
 import { foldDecorationKeys, rewriteFolderPrefix } from "@myne/editor/host/notes/decorationKeys";
@@ -385,6 +387,20 @@ function mapNotesChanged(
     return next;
   });
   return changed ? rows : prev;
+}
+
+/** Whether a brand-new note's staged buffer still has no user content yet.
+ *
+ *  Since myne-md/myne#653 every new note carries its frontmatter block from
+ *  create, so `editorText` is never whitespace-only and raw `trim() === ""`
+ *  stopped recognising an untouched note: tapping + and going straight back,
+ *  backgrounding, or replacing the buffer would persist a frontmatter-only
+ *  Untitled note. Check that the `title:` value is unset and the body after
+ *  the frontmatter is empty instead. A foldered new note discards by the same
+ *  rule as a root one (it already carried `folder:` before this change). */
+function newNoteHasNoUserContent(text: string): boolean {
+  const title = frontmatterTitle(text);
+  return (title === null || title === "") && bodyAfterFrontmatter(text).trim() === "";
 }
 
 /** Next unused "Drawing N" title among existing drawing notes, so an inline
@@ -1090,7 +1106,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       }
       return await applyOpenNoteToIndex(id, raw);
     }
-    if (editorText.trim() !== "" && !newNoteFlushedRef.current) {
+    if (!newNoteHasNoUserContent(editorText) && !newNoteFlushedRef.current) {
       newNoteFlushedRef.current = true;
       // The folder comes off the body being flushed, so a note backgrounded
       // before its first save registers its folder exactly as a saved one does.
@@ -3183,25 +3199,53 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     setView("list");
   }, []);
 
-  // Focusing a note the user just created (defect K43). `newNote` replaces the
-  // buffer and switches to the editor but never focused it, so the keyboard did
-  // not open and the first keystrokes went nowhere: on the one screen whose whole
-  // point is typing immediately. Two frames, because the pane can REMOUNT on the
-  // same tick (a new note replaces the value outright, and the fold/remount path
-  // hands over a fresh view), so a single frame can focus a view that is about to
-  // be discarded. Kept as a ref rather than state so it cannot re-render the flow.
+  // Focusing a note the user just created (defect K43), now at the promoted
+  // title field rather than offset 0 (myne-md/myne#653, desktop parity).
+  //
+  // `newNote` replaces the buffer and switches to the editor but never focused
+  // it, so the keyboard did not open and the first keystrokes went nowhere: on
+  // the one screen whose whole point is typing immediately. Since #653 the
+  // buffer opens with a `title:` frontmatter block, so focusing the CodeMirror
+  // view at offset 0 would put the caret BEFORE the opening `---` and typing
+  // would corrupt the frontmatter. The caret belongs in the Properties widget's
+  // promoted title field, the same field desktop `PaneView`'s `focusedCreateRef`
+  // effect focuses.
+  //
+  // Two frames, because the pane can REMOUNT on the same tick (a new note
+  // replaces the value outright, and the fold/remount path hands over a fresh
+  // view), so a single frame can focus a view that is about to be discarded.
+  // Then retry across frames because the shared `@myne/editor` frontmatter
+  // widget builds the field during its first measure pass. Re-query every
+  // attempt: the widget DOM is rebuilt on decoration changes. If no title field
+  // appears, fall back to the old editor-view focus (drawings and any note
+  // without one keep the K43 behaviour).
   const focusEditorSoon = useCallback(() => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => editorViewRef.current?.focus());
-    });
+    let attempts = 0;
+    const attempt = () => {
+      const field = editorScrollRef.current?.querySelector<HTMLTextAreaElement>(
+        `[data-testid="${TITLE_FIELD_TESTID}"]`,
+      );
+      if (field !== null && field !== undefined) {
+        field.focus();
+        field.select();
+        return;
+      }
+      if (attempts++ < 30) {
+        requestAnimationFrame(attempt);
+        return;
+      }
+      editorViewRef.current?.focus();
+    };
+    requestAnimationFrame(() => requestAnimationFrame(attempt));
   }, []);
 
   const newNote = useCallback(async () => {
     // Flush first: the autosave is a debounce a tap can beat, and this control
     // replaces the buffer outright, so the line typed a moment ago would be gone.
     if (!(await persistOpenBuffer())) return;
-    // Create in the folder you're currently viewing (root → empty body).
-    setEditorText(buildInitialPlaintext(normalizeFolderPath(currentFolder)));
+    // Create in the folder you're currently viewing, with the title frontmatter
+    // block a new note carries since myne-md/myne#653 (root is no longer empty).
+    setEditorText(initialNotePlaintext(currentFolder));
     setEditing({ id: null });
     setEditorError(null);
     setReadingMode(false);
@@ -3332,8 +3376,9 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
 
   async function saveNote() {
     if (!editing) return;
-    // Discard a brand-new empty note rather than persisting an empty blob.
-    if (editing.id === null && editorText.trim() === "") {
+    // Discard a brand-new note with no user content rather than persisting a
+    // frontmatter-only blob.
+    if (editing.id === null && newNoteHasNoUserContent(editorText)) {
       exitEditor();
       return;
     }
@@ -3437,7 +3482,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
    */
   async function persistOpenBuffer(): Promise<boolean> {
     if (editing == null) return true;
-    if (editing.id === null && editorText.trim() === "") return true;
+    if (editing.id === null && newNoteHasNoUserContent(editorText)) return true;
     try {
       const stamped = stampUpdated(editorText);
       if (editing.id === null) {
@@ -3621,7 +3666,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   async function newNoteInFolder(path: string) {
     if (!(await persistOpenBuffer())) return;
     setFolderActions(null);
-    setEditorText(buildInitialPlaintext(normalizeFolderPath(path)));
+    setEditorText(initialNotePlaintext(path));
     setEditing({ id: null });
     setEditorError(null);
     setReadingMode(false);

@@ -14,6 +14,14 @@ async function bootToWorkspace(page: Page): Promise<void> {
   await expect(page.getByTestId("workspace.split")).toBeVisible();
 }
 
+/** Click the last body line, not `.cm-content`: since myne-md/myne#653 a new
+ *  note carries a Properties widget at the content's centre, so a center-click
+ *  lands in that widget instead of the note body. The widget is a block replace
+ *  rather than a `.cm-line`, so the last line is body by construction. */
+async function clickBodyLine(page: Page): Promise<void> {
+  await page.locator(".cm-content .cm-line").last().click();
+}
+
 test.describe("size-class transitions", () => {
   test("narrowing to phone width mid-edit lands on the editor screen, content intact", async ({ page }) => {
     await bootToWorkspace(page);
@@ -21,7 +29,7 @@ test.describe("size-class transitions", () => {
     // Open a fresh note in the detail pane and type into the live editor.
     await page.getByTestId("workspace.empty-detail-new").click();
     await expect(page.locator(".cm-content")).toBeVisible();
-    await page.locator(".cm-content").click();
+    await clickBodyLine(page);
     await page.keyboard.type("tablet rotation survivor");
 
     // iPad Split View ⅓-pane / phone width: compact fallback with the note open
@@ -47,7 +55,7 @@ test.describe("size-class transitions", () => {
   test("landscape ⇄ portrait keeps the split and the open note", async ({ page }) => {
     await bootToWorkspace(page);
     await page.getByTestId("workspace.empty-detail-new").click();
-    await page.locator(".cm-content").click();
+    await clickBodyLine(page);
     await page.keyboard.type("orientation flip");
 
     const vp = page.viewportSize()!;
