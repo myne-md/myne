@@ -67,6 +67,25 @@ pub type LiveSessionKey = (String, String);
 /// durable flush, which is the boundary that reconciles from disk.
 pub const MAX_OUTGOING_CHANGES: usize = 256;
 
+/// Heartbeat period for local presence announcements (15 s). After this much
+/// silence since the last announcement a session re-announces its last presence
+/// as a normal `FrameType::Presence` frame (never a `Join`), so peers refresh
+/// their last-seen timestamp. Counts as an announce: the initial `Join`, an
+/// explicit `set_local_presence`, a re-announce after a peer's `Join`, and a
+/// heartbeat itself all reset the timer, and a device whose cursor keeps moving
+/// already emits announcements and so needs no extra heartbeat traffic.
+///
+/// Matches `PRESENCE_HEARTBEAT_MS` in `src/notes/collab/awarenessStore.ts`.
+pub const PRESENCE_HEARTBEAT_MS: u64 = 15_000;
+
+/// Presence time-to-live for a peer row (30 s, twice the heartbeat interval).
+/// A peer that closes a note stops heartbeating and is pruned by the UI store's
+/// `awarenessPrune` once its last-seen timestamp is this old. There is no
+/// `leave` frame: the wire carries only `join` and `presence`.
+///
+/// Matches `PRESENCE_TTL_MS` in `src/notes/collab/awarenessStore.ts`.
+pub const PRESENCE_TTL_MS: u64 = 30_000;
+
 /// A failure opening, editing, or persisting a live session. A closed enum with
 /// no `String` field, mirroring the notes-plugin error discipline; the IPC mirror
 /// is `collab-editor-bridge` task 3.
@@ -164,9 +183,23 @@ pub struct LiveSession {
     /// by the transport into a presence frame, so peers see this device's caret.
     /// `None` between announcements.
     pending_presence: Option<LocalPresence>,
+    /// This device's LAST known local cursor/selection for this note. Updated by
+    /// every `set_local_presence`, so a heartbeat or re-announce (which has no new
+    /// caret of its own) can repeat it instead of sending an empty position.
+    last_presence: LocalPresence,
     /// Set when this session has just opened/attached, so the next announcement is
     /// a `FrameType::Join` (which makes peers re-announce their presence, `SYNC-29`).
     join_pending: bool,
+    /// Set by a peer's `Join` (so it learns where we are) or by a heartbeat due.
+    /// Coalesces repeated requests into ONE `FrameType::Presence` (join=false)
+    /// carrying `last_presence`; never promotes to a `Join`, so two devices cannot
+    /// ping-pong Joins at each other.
+    reannounce_pending: bool,
+    /// Wall-clock millisecond timestamp of the last presence announcement this
+    /// session handed to the transport, or `None` before the first one. The
+    /// heartbeat check compares against this; every taken announcement (Join,
+    /// explicit presence, peer-Join re-announce, heartbeat) updates it.
+    last_announced_at_ms: Option<u64>,
 }
 
 /// One device's local caret state for a note, pending announcement on the live
@@ -243,9 +276,15 @@ impl LiveSession {
             outgoing_changes_suppressed: false,
             outgoing_change_overflows: 0,
             pending_presence: None,
+            last_presence: LocalPresence {
+                cursor: None,
+                selection: None,
+            },
             // A freshly opened session owes a join announcement, so peers
             // re-announce their presence for this note (`SYNC-29`).
             join_pending: true,
+            reannounce_pending: false,
+            last_announced_at_ms: None,
         })
     }
 
@@ -480,8 +519,29 @@ impl LiveSession {
     /// the next drain (`collab-presence-ui`). The editor calls this on a selection
     /// change; the transport seals it into a presence frame so peers render this
     /// device's caret. Positions are UTF-16 code units from the document start.
+    ///
+    /// Also updates `last_presence`, so a later heartbeat or peer-Join re-announce
+    /// repeats this position rather than sending an empty one.
     pub fn set_local_presence(&mut self, cursor: Option<u32>, selection: Option<(u32, u32)>) {
-        self.pending_presence = Some(LocalPresence { cursor, selection });
+        let presence = LocalPresence { cursor, selection };
+        self.last_presence = presence.clone();
+        self.pending_presence = Some(presence);
+    }
+
+    /// Ask this session to re-announce its last known presence on the next drain
+    /// (`SYNC-29`). Used when a peer joins this note (it needs our caret) and when
+    /// the awareness stream reconnects. Emits a `FrameType::Presence`, never a
+    /// `Join`, and coalesces with any other pending re-announce/heartbeat.
+    pub fn request_reannounce(&mut self) {
+        self.reannounce_pending = true;
+    }
+
+    /// Ask this session to emit a heartbeat (`FrameType::Presence`, join=false)
+    /// carrying `last_presence`. Shares `reannounce_pending` with
+    /// [`request_reannounce`](Self::request_reannounce), so repeated requests
+    /// coalesce into one frame.
+    pub fn request_heartbeat(&mut self) {
+        self.reannounce_pending = true;
     }
 
     /// Ask this session to re-announce itself on the next drain (`SYNC-29`). Called
@@ -493,27 +553,75 @@ impl LiveSession {
         self.join_pending = true;
     }
 
+    /// Whether this session has been silent long enough to owe a heartbeat at
+    /// `now_ms`. Only an already-announced session can be due: before its first
+    /// announcement the initial `join_pending` covers it.
+    #[must_use]
+    pub fn heartbeat_due(&self, now_ms: u64) -> bool {
+        self.last_announced_at_ms
+            .is_some_and(|at| now_ms.saturating_sub(at) >= PRESENCE_HEARTBEAT_MS)
+    }
+
+    /// Request a heartbeat when `PRESENCE_HEARTBEAT_MS` has elapsed since the last
+    /// announcement. Returns `true` when a new request was raised; a request
+    /// already pending is coalesced and returns `false`.
+    pub fn request_heartbeat_if_due(&mut self, now_ms: u64) -> bool {
+        if !self.heartbeat_due(now_ms) || self.reannounce_pending {
+            return false;
+        }
+        self.request_heartbeat();
+        true
+    }
+
     /// Take the pending local presence to announce, if any. Returns
     /// `(join, cursor, selection)`, where `join` is true when this session has not
     /// yet announced itself, so the frame is a `FrameType::Join` that makes peers
-    /// re-announce (`SYNC-29`). A session that owes a join announces even with no
-    /// caret change, so peers learn it is here; otherwise a session with nothing
-    /// pending returns `None`.
-    pub fn take_local_presence(&mut self) -> Option<PendingPresence> {
+    /// re-announce (`SYNC-29`).
+    ///
+    /// Precedence is fixed so the flags cannot drift into two frames:
+    ///  1. initial/reconnect `join_pending` → a `Join` carrying the explicit
+    ///     pending presence when there is one, else `last_presence`;
+    ///  2. an explicit `set_local_presence` → a `Presence`;
+    ///  3. a re-announce/heartbeat request → a `Presence` carrying `last_presence`;
+    ///  4. otherwise `None`.
+    /// Whichever arm wins consumes all pending flags, so repeated requests coalesce
+    /// into one frame and a `Join` never makes us answer with a `Join` of our own.
+    /// Every taken announcement records `now_ms` as the last announcement, which
+    /// is what makes cursor updates flow as heartbeats without extra traffic.
+    pub fn take_local_presence(&mut self, now_ms: u64) -> Option<PendingPresence> {
         let join = core::mem::take(&mut self.join_pending);
-        match self.pending_presence.take() {
-            Some(p) => Some(PendingPresence {
-                join,
+        let explicit = self.pending_presence.take();
+        let reannounce = core::mem::take(&mut self.reannounce_pending);
+        let taken = if join {
+            let p = explicit.unwrap_or_else(|| self.last_presence.clone());
+            Some(PendingPresence {
+                join: true,
                 cursor: p.cursor,
                 selection: p.selection,
-            }),
-            None if join => Some(PendingPresence {
-                join: true,
-                cursor: None,
-                selection: None,
-            }),
-            None => None,
+            })
+        } else if let Some(p) = explicit {
+            Some(PendingPresence {
+                join: false,
+                cursor: p.cursor,
+                selection: p.selection,
+            })
+        } else if reannounce {
+            Some(PendingPresence {
+                join: false,
+                cursor: self.last_presence.cursor,
+                selection: self.last_presence.selection,
+            })
+        } else {
+            None
+        };
+        if let Some(p) = &taken {
+            self.last_presence = LocalPresence {
+                cursor: p.cursor,
+                selection: p.selection,
+            };
+            self.last_announced_at_ms = Some(now_ms);
         }
+        taken
     }
 
     /// Whether this note is a `kind: drawing` note, for which the CodeMirror live

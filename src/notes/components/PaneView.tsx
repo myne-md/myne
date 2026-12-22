@@ -67,8 +67,10 @@ import {
 } from "@myne/editor/live-remote-merge";
 import {
   AWARENESS_GRACE_MS,
+  AWARENESS_PRUNE_INTERVAL_MS,
   awarenessOnDrop,
   awarenessNotePeers,
+  awarenessPrune,
   awarenessSweep,
   awarenessUpsert,
   getAwarenessSnapshot,
@@ -971,9 +973,15 @@ export function PaneView({
     let unlistenUpdate: (() => void) | null = null;
     let unlistenDrop: (() => void) | null = null;
     let sweepTimer: ReturnType<typeof setTimeout> | null = null;
+    // Presence TTL: a peer with no leave frame stops heartbeating when it closes
+    // the note, so prune last-seen rows periodically (a lightweight check, 5 s).
+    const pruneTimer = setInterval(() => {
+      if (disposed) return;
+      setAwareness((s) => awarenessPrune(s, Date.now()));
+    }, AWARENESS_PRUNE_INTERVAL_MS);
     void listen<PresenceUpdate>("sync://awareness", (event) => {
       if (disposed) return;
-      setAwareness((s) => awarenessUpsert(s, event.payload));
+      setAwareness((s) => awarenessUpsert(s, event.payload, Date.now()));
     }).then((fn) => {
       if (disposed) fn();
       else unlistenUpdate = fn;
@@ -1020,6 +1028,7 @@ export function PaneView({
       if (unlistenDrop !== null) unlistenDrop();
       window.removeEventListener(PRESENCE_JUMP_EVENT, onPresenceJump);
       if (sweepTimer !== null) clearTimeout(sweepTimer);
+      clearInterval(pruneTimer);
       // NO `clearAwareness()` here. The store is MODULE-scope, so an unmount clear
       // would wipe the peers a SURVIVING split pane is still rendering (closing one
       // of two panes unmounts only that one). The vault-leaving paths that must drop
