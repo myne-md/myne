@@ -973,13 +973,6 @@
         "copies": 2,
         "verdict": "justified",
         "reason": "The variant-to-label/message/roster tables are parallel lists kept beside the enum on purpose: adding a refusal means naming it in all three places, and a macro or shared table would hide the one place a wrong label reaches the wire. The roster test pins the length."
-      },
-      {
-        "id": "core/src/plugins/mcp/tools.rs",
-        "lines": 18,
-        "copies": 2,
-        "verdict": "justified",
-        "reason": "Per-verb dispatch arms restate the scope/write gate order (`check_existing`, restore point, writer call) so each verb's refusals read at its own arm; folding them behind one helper would move a scope decision out of the arm that documents it. Recorded rather than refactored."
       }
     ],
     "baseline": [

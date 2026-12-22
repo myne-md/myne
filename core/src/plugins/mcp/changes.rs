@@ -205,6 +205,29 @@ pub struct VaultChangesPage {
     pub next_cursor: Option<String>,
 }
 
+/// Whether a request names a session or revision the journal can no longer
+/// answer from. A caller-supplied epoch that differs from the current one is a
+/// stale session on its own, whether or not `since` or a cursor came with it;
+/// the cursor fingerprint is bound to the current epoch separately below.
+fn requires_resync(
+    request: &VaultChangesRequest,
+    epoch: &str,
+    next_revision: u64,
+    oldest: u64,
+    has_entries: bool,
+) -> bool {
+    if let Some(want_epoch) = request.epoch.as_deref() {
+        if want_epoch != epoch {
+            return true;
+        }
+    }
+    match (request.since, request.epoch.as_deref()) {
+        (Some(since), Some(_)) => since > next_revision || (since + 1 < oldest && has_entries),
+        (Some(_), None) => true,
+        _ => false,
+    }
+}
+
 /// Whether a token has the cursor's own `v1.<offset>.<fingerprint>` shape, used
 /// to tell a cursor from a stale session (resync) from malformed input.
 fn well_formed_cursor(token: &str) -> bool {
@@ -246,15 +269,7 @@ pub async fn vault_changes(
     // request from the epoch/window check: it only names an offset in the page
     // the same request would have produced.
     let oldest = entries.first().map(|entry| entry.revision).unwrap_or(1);
-    let resync = match (request.since, request.epoch.as_deref()) {
-        (Some(since), Some(want_epoch)) => {
-            want_epoch != epoch
-                || since > next_revision
-                || (since + 1 < oldest && !entries.is_empty())
-        }
-        (Some(_), None) => true,
-        _ => false,
-    };
+    let resync = requires_resync(&request, &epoch, next_revision, oldest, !entries.is_empty());
     let resync_page = |epoch: String, revision: u64| VaultChangesPage {
         epoch,
         revision,
@@ -271,9 +286,7 @@ pub async fn vault_changes(
     // and is answered as resyncRequired instead of resuming another session's
     // page.
     let mut seed = request.clone();
-    if seed.epoch.is_none() {
-        seed.epoch = Some(epoch.clone());
-    }
+    seed.epoch = Some(epoch.clone());
     let fingerprint = super::cursor::request_fingerprint(&seed);
     let offset = match super::cursor::start_offset(request.cursor.as_deref(), &fingerprint) {
         Ok(offset) => offset,
