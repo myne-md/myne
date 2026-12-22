@@ -19,6 +19,7 @@ import { RootErrorBoundary } from "./components/RootErrorBoundary";
 import { initThemeDeepLinks } from "./lib/themeDeepLink";
 import { initOpenFileDeepLinks } from "./plain/openFileDeepLink";
 import { installGlobalFailureHandlers } from "./lib/global-failure";
+import { installPointerFocusRelease } from "./lib/pointer-focus";
 // The shared token layer (myne-md/myne#478), one source for every design token,
 // consumed by all three clients. FIRST, because the app-shell sheet below and
 // the ornament sheet after it both read the values it supplies.
@@ -55,6 +56,7 @@ void initOpenFileDeepLinks();
 // swallow. Force-navigating on the first stray rejection would throw away work
 // over a failure the app had already recovered from.
 installGlobalFailureHandlers();
+installPointerFocusRelease();
 
 // The ordering guarantee the i18n module used to give transitively: the first
 // painted frame is in the user's language, not in English-then-switched.
