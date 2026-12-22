@@ -14,6 +14,7 @@ import { CMEditor } from "@myne/editor/CMEditor";
 import { typographyStyle } from "@myne/editor/typography";
 import { REVEAL_ATTACHMENT_EVENT } from "@myne/editor/attachments/fileCardActions";
 import { installTaskChipEditor } from "@myne/editor/decorations/task-chip-listener";
+import { TITLE_FIELD_TESTID } from "@myne/editor/decorations/frontmatter";
 import { headingSections } from "@myne/dialect";
 import type { EditorView } from "@codemirror/view";
 import type { ChangeSet } from "@codemirror/state";
@@ -36,7 +37,7 @@ import {
   SHEET_LEAD,
   SHEET_TITLE,
 } from "../../components";
-import { noteList, noteRead, noteReadBatch, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote, sha256Hex } from "../../lib/notes";
+import { noteList, noteRead, noteReadBatch, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote, initialNotePlaintext, sha256Hex } from "../../lib/notes";
 import {
   applyLiveSplices,
   closeLiveNote,
@@ -146,7 +147,7 @@ import {
   removeFolderFromArchive,
   collectSubtreeNoteIds,
 } from "../../lib/archivedFolders";
-import { buildInitialPlaintext, readUpdatedFromFmBody } from "../../dialect/surgery";
+import { readUpdatedFromFmBody } from "../../dialect/surgery";
 import { formatRelativeTime } from "../../lib/relative-time";
 import { runView, type RunViewContext, type ViewResult } from "@myne/editor/host/notes/queryEngine";
 import { foldDecorationKeys, rewriteFolderPrefix } from "@myne/editor/host/notes/decorationKeys";
@@ -385,6 +386,54 @@ function mapNotesChanged(
     return next;
   });
   return changed ? rows : prev;
+}
+
+/** The keys the create path writes onto a brand-new note. Anything else in the
+ *  block (a tag, a property row, a title) came from the user. */
+const NEW_NOTE_SCAFFOLD_KEYS = new Set(["title", "folder"]);
+
+/** Whether a frontmatter body holds nothing beyond that scaffolding: an empty
+ *  `title:` (the create bytes, `title: ""`) and an optional `folder:`.
+ *
+ *  Each top-level field is read with its indented continuation lines, so a
+ *  block-scalar or multi-line value is content. So is a line that is neither a
+ *  scaffold field nor a continuation of one - the direction a discard check has
+ *  to err in, because keeping a note that looks empty is recoverable and
+ *  dropping one that held a tag is not. */
+function frontmatterIsCreateScaffolding(body: string): boolean {
+  const lines = body.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim() === "") continue;
+    if (/^[ \t]/.test(line)) return false;
+    const m = /^([^\s:#][^:]*):(.*)$/.exec(line);
+    if (m === null) return false;
+    const key = m[1].trim();
+    if (!NEW_NOTE_SCAFFOLD_KEYS.has(key)) return false;
+    if (key === "title") {
+      const value = m[2].trim();
+      if (value !== "" && value !== '""' && value !== "''") return false;
+    }
+    const next = lines[i + 1];
+    if (next !== undefined && /^[ \t]/.test(next) && next.trim() !== "") return false;
+  }
+  return true;
+}
+
+/** Whether a brand-new note's staged buffer still has no user content yet.
+ *
+ *  Since myne-md/myne#653 every new note carries its frontmatter block from
+ *  create, so `editorText` is never whitespace-only and raw `trim() === ""`
+ *  stopped recognising an untouched note: tapping + and going straight back,
+ *  backgrounding, or replacing the buffer would persist a frontmatter-only
+ *  Untitled note. The body must be empty AND the frontmatter must hold nothing
+ *  but the create-time scaffolding: a title-only check discarded a new note
+ *  whose only content was a tag added in the Properties widget. */
+function newNoteHasNoUserContent(text: string): boolean {
+  return (
+    bodyAfterFrontmatter(text).trim() === "" &&
+    frontmatterIsCreateScaffolding(frontmatterBody(text))
+  );
 }
 
 /** Next unused "Drawing N" title among existing drawing notes, so an inline
@@ -757,8 +806,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   const loadedTextRef = useRef<{ id: string; text: string } | null>(null);
   /** True when the note's buffer is byte-identical to its last read/written
    *  body - i.e. persisting now would be a pure no-op rewrite. */
-  const editorUnchanged = (id: string) =>
-    loadedTextRef.current?.id === id && loadedTextRef.current.text === editorText;
+  const editorUnchanged = (id: string, text: string = editorText) =>
+    loadedTextRef.current?.id === id && loadedTextRef.current.text === text;
   const editorUnchangedRef = useRef(editorUnchanged);
   editorUnchangedRef.current = editorUnchanged;
 
@@ -1069,11 +1118,11 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     if (!HAS_TAURI || !editing) return true;
     if (editing.id != null) {
       const id = editing.id;
-      const raw = editorText;
+      const raw = liveEditorText();
       // Untouched since load / last write → nothing to persist. Updating the
       // baseline BEFORE the write resolves also collapses the visibilitychange
       // + pagehide double-fire into a single write.
-      if (editorUnchanged(id)) return true;
+      if (editorUnchanged(id, raw)) return true;
       loadedTextRef.current = { id, text: raw };
       // Through `editorSave`, like every other save on this screen (review
       // finding): this is the one write that runs when the OS is about to kill
@@ -1090,13 +1139,14 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       }
       return await applyOpenNoteToIndex(id, raw);
     }
-    if (editorText.trim() !== "" && !newNoteFlushedRef.current) {
+    const raw = liveEditorText();
+    if (!newNoteHasNoUserContent(raw) && !newNoteFlushedRef.current) {
       newNoteFlushedRef.current = true;
       // The folder comes off the body being flushed, so a note backgrounded
       // before its first save registers its folder exactly as a saved one does.
       // It did not, which made the folder's survival depend on whether the user
       // pressed save or the OS took the app away (myne#613 review round 2).
-      const flushed = stampUpdated(editorText);
+      const flushed = stampUpdated(raw);
       try {
         const id = await noteCreate(flushed, readNoteFolder(flushed) || null);
         const applied = await applyOpenNoteToIndex(id, flushed);
@@ -1232,6 +1282,31 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // The element that actually scrolls the note (the pane's `.m-scroll`
   // wrapper). The fold hands the reader's position across a remount through it.
   const editorScrollRef = useRef<HTMLDivElement | null>(null);
+
+  /** The buffer's LIVE text, for every write path that is about to read it.
+   *
+   *  The frontmatter widget inputs commit into the CodeMirror doc on `change`,
+   *  which fires on blur, not per keystroke: a swipe-back or background flush
+   *  with the caret still in the title field read the stale `editorText` and
+   *  persisted the note without the typed title (myne-md/myne#653 review, D8).
+   *  Blurring the focused field commits it synchronously. `false` reads the doc
+   *  WITHOUT blurring, for the autosave cadence: its ceiling timer fires while
+   *  the user may still be typing in the title, and committing there rebuilds
+   *  the Properties widget and drops the caret. */
+  function liveEditorText(commitFocused: boolean = true): string {
+    const scroll = editorScrollRef.current;
+    const active = document.activeElement;
+    if (
+      commitFocused &&
+      scroll !== null &&
+      active instanceof HTMLElement &&
+      (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) &&
+      scroll.contains(active)
+    ) {
+      active.blur();
+    }
+    return editorViewRef.current?.state.doc.toString() ?? editorTextRef.current;
+  }
   // The size class the CURRENT tree was rendered for, and the offsets captured
   // when it changed (caretRestore.ts). `null` means there was nothing to carry.
   const lastSizeClassRef = useRef(sizeClass);
@@ -3183,25 +3258,53 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     setView("list");
   }, []);
 
-  // Focusing a note the user just created (defect K43). `newNote` replaces the
-  // buffer and switches to the editor but never focused it, so the keyboard did
-  // not open and the first keystrokes went nowhere: on the one screen whose whole
-  // point is typing immediately. Two frames, because the pane can REMOUNT on the
-  // same tick (a new note replaces the value outright, and the fold/remount path
-  // hands over a fresh view), so a single frame can focus a view that is about to
-  // be discarded. Kept as a ref rather than state so it cannot re-render the flow.
+  // Focusing a note the user just created (defect K43), now at the promoted
+  // title field rather than offset 0 (myne-md/myne#653, desktop parity).
+  //
+  // `newNote` replaces the buffer and switches to the editor but never focused
+  // it, so the keyboard did not open and the first keystrokes went nowhere: on
+  // the one screen whose whole point is typing immediately. Since #653 the
+  // buffer opens with a `title:` frontmatter block, so focusing the CodeMirror
+  // view at offset 0 would put the caret BEFORE the opening `---` and typing
+  // would corrupt the frontmatter. The caret belongs in the Properties widget's
+  // promoted title field, the same field desktop `PaneView`'s `focusedCreateRef`
+  // effect focuses.
+  //
+  // Two frames, because the pane can REMOUNT on the same tick (a new note
+  // replaces the value outright, and the fold/remount path hands over a fresh
+  // view), so a single frame can focus a view that is about to be discarded.
+  // Then retry across frames because the shared `@myne/editor` frontmatter
+  // widget builds the field during its first measure pass. Re-query every
+  // attempt: the widget DOM is rebuilt on decoration changes. If no title field
+  // appears, fall back to the old editor-view focus (drawings and any note
+  // without one keep the K43 behaviour).
   const focusEditorSoon = useCallback(() => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => editorViewRef.current?.focus());
-    });
+    let attempts = 0;
+    const attempt = () => {
+      const field = editorScrollRef.current?.querySelector<HTMLTextAreaElement>(
+        `[data-testid="${TITLE_FIELD_TESTID}"]`,
+      );
+      if (field !== null && field !== undefined) {
+        field.focus();
+        field.select();
+        return;
+      }
+      if (attempts++ < 30) {
+        requestAnimationFrame(attempt);
+        return;
+      }
+      editorViewRef.current?.focus();
+    };
+    requestAnimationFrame(() => requestAnimationFrame(attempt));
   }, []);
 
   const newNote = useCallback(async () => {
     // Flush first: the autosave is a debounce a tap can beat, and this control
     // replaces the buffer outright, so the line typed a moment ago would be gone.
     if (!(await persistOpenBuffer())) return;
-    // Create in the folder you're currently viewing (root → empty body).
-    setEditorText(buildInitialPlaintext(normalizeFolderPath(currentFolder)));
+    // Create in the folder you're currently viewing, with the title frontmatter
+    // block a new note carries since myne-md/myne#653 (root is no longer empty).
+    setEditorText(initialNotePlaintext(currentFolder));
     setEditing({ id: null });
     setEditorError(null);
     setReadingMode(false);
@@ -3332,21 +3435,23 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
 
   async function saveNote() {
     if (!editing) return;
-    // Discard a brand-new empty note rather than persisting an empty blob.
-    if (editing.id === null && editorText.trim() === "") {
+    const raw = liveEditorText();
+    // Discard a brand-new note with no user content rather than persisting a
+    // frontmatter-only blob.
+    if (editing.id === null && newNoteHasNoUserContent(raw)) {
       exitEditor();
       return;
     }
     // Untouched existing note → exit without rewriting (a save here would burn
     // a fresh nonce + bump `updated:` for zero content change).
-    if (editing.id !== null && editorUnchanged(editing.id)) {
+    if (editing.id !== null && editorUnchanged(editing.id, raw)) {
       exitEditor();
       return;
     }
     setEditorBusy(true);
     setEditorError(null);
     try {
-      const stamped = stampUpdated(editorText);
+      const stamped = stampUpdated(raw);
       // The written body IS the row's new content, so the list and both index
       // feeds are updated from what we just wrote - no read, and nothing
       // proportional to the vault (myne-mobile#41).
@@ -3359,7 +3464,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       } else {
         if (HAS_TAURI) await editorSave(editing.id, stamped);
         else devStore().set(editing.id, stamped);
-        loadedTextRef.current = { id: editing.id, text: editorText };
+        loadedTextRef.current = { id: editing.id, text: raw };
         applyOne(editing.id, stamped);
       }
       exitEditor();
@@ -3435,32 +3540,33 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
    * drawer over a LIVE note, so "the list is only reachable with no editor open"
    * stopped being true (myne-md/myne#918 review, D8).
    */
-  async function persistOpenBuffer(): Promise<boolean> {
+  async function persistOpenBuffer(commitFocused: boolean = true): Promise<boolean> {
     if (editing == null) return true;
-    if (editing.id === null && editorText.trim() === "") return true;
+    const raw = liveEditorText(commitFocused);
+    if (editing.id === null && newNoteHasNoUserContent(raw)) return true;
     try {
-      const stamped = stampUpdated(editorText);
+      const stamped = stampUpdated(raw);
       if (editing.id === null) {
         const newId = HAS_TAURI
           ? await noteCreate(stamped, readNoteFolder(stamped) || null)
           : crypto.randomUUID();
         if (!HAS_TAURI) devStore().set(newId, stamped);
         applyOne(newId, stamped);
-        loadedTextRef.current = { id: newId, text: editorText };
+        loadedTextRef.current = { id: newId, text: raw };
         // Seed the session mirror for a freshly created note, exactly as
         // `openNote` does (defect K09). Without it the drain below runs with no
         // base for the id, takes the RESYNC arm, rebuilds the buffer and reports
         // "This note was updated elsewhere and reloaded" on the first autosave of
         // a note the user just made - in a local-only vault, with no second
         // device and sync switched off.
-        sessionMirrorRef.current = { id: newId, text: editorText };
+        sessionMirrorRef.current = { id: newId, text: raw };
         setEditing({ id: newId });
         return true;
       }
-      if (editorUnchanged(editing.id)) return true;
+      if (editorUnchanged(editing.id, raw)) return true;
       if (HAS_TAURI) await editorSave(editing.id, stamped);
       else devStore().set(editing.id, stamped);
-      loadedTextRef.current = { id: editing.id, text: editorText };
+      loadedTextRef.current = { id: editing.id, text: raw };
       applyOne(editing.id, stamped);
       return true;
     } catch {
@@ -3470,8 +3576,10 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   }
 
   // The writer answers "did it land"; the cadence only needs to know it ran.
+  // `false`: the ceiling timer fires mid-typing, so the autosave reads the live
+  // doc without blurring the title field the user is still in.
   useAutosave(editorText, view === "editor" && editing !== null, () => {
-    void persistOpenBuffer();
+    void persistOpenBuffer(false);
   });
 
   /** A list row's open: persist the open buffer first, and a failed write keeps the
@@ -3621,7 +3729,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   async function newNoteInFolder(path: string) {
     if (!(await persistOpenBuffer())) return;
     setFolderActions(null);
-    setEditorText(buildInitialPlaintext(normalizeFolderPath(path)));
+    setEditorText(initialNotePlaintext(path));
     setEditing({ id: null });
     setEditorError(null);
     setReadingMode(false);
