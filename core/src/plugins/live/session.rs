@@ -99,8 +99,7 @@ pub enum LiveSessionError {
     /// single-`Text` shape.
     #[error("live session document is malformed")]
     Malformed,
-    /// The re-sealed blob would exceed the plaintext cap
-    /// (`protocol::MAX_PLAINTEXT_LEN`).
+    /// The re-sealed blob would exceed the plaintext cap (`protocol::MAX_PLAINTEXT_LEN`).
     #[error("live session plaintext too large")]
     TooLarge,
     /// Entropy failure re-sealing the `NC05` blob.
