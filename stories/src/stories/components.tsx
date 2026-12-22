@@ -1441,7 +1441,7 @@ export const COMPONENT_STORIES: StoryDescriptor[] = [
       why: "it appears on a sync event from the running backend, which the fake host does not emit",
     },
     tags: ["components", "sync", "merge", "hint", "conflict", "unreachable"],
-    render: () => <RemoteMergeHint />,
+    render: () => <RemoteMergeHint noteId="n1" />,
   },
   {
     id: "components/repairresiduebanner/default",

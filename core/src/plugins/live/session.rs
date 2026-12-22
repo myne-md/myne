@@ -584,6 +584,7 @@ impl LiveSession {
     ///  2. an explicit `set_local_presence` → a `Presence`;
     ///  3. a re-announce/heartbeat request → a `Presence` carrying `last_presence`;
     ///  4. otherwise `None`.
+    ///
     /// Whichever arm wins consumes all pending flags, so repeated requests coalesce
     /// into one frame and a `Join` never makes us answer with a `Join` of our own.
     /// Every taken announcement records `now_ms` as the last announcement, which
