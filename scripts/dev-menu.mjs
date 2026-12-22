@@ -51,6 +51,7 @@
 //    a shell can write.
 
 import { execFile, execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -203,6 +204,82 @@ function findServerDir() {
   return null;
 }
 
+function isBuildInput(rel) {
+  if (rel.endsWith("_test.go")) return false;
+  return !rel
+    .split("/")
+    .some(
+      (part) =>
+        part === "testdata" || part === "node_modules" || part.startsWith(".") || part.startsWith("_"),
+    );
+}
+
+function buildInputPaths(dir) {
+  const paths = [];
+  for (const rel of ["go.mod", "go.sum"]) {
+    const file = join(dir, rel);
+    if (existsSync(file) && statSync(file).isFile()) paths.push(rel);
+  }
+  for (const sub of ["cmd", "internal"]) {
+    const root = join(dir, sub);
+    if (!existsSync(root)) continue;
+    for (const entry of readdirSync(root, { recursive: true })) {
+      const rel = `${sub}/${String(entry).split(/[\\/]/).join("/")}`;
+      if (!isBuildInput(rel)) continue;
+      let stat;
+      try {
+        stat = statSync(join(root, String(entry)));
+      } catch {
+        continue;
+      }
+      if (stat.isFile()) paths.push(rel);
+    }
+  }
+  return paths.sort();
+}
+
+function buildInputManifest(dir) {
+  const manifest = {};
+  for (const rel of buildInputPaths(dir)) {
+    const hash = createHash("sha256").update(readFileSync(join(dir, rel))).digest("hex");
+    manifest[rel] = hash;
+  }
+  return manifest;
+}
+
+function readServerManifest(dir) {
+  try {
+    const git = join(dir, ".git");
+    if (!statSync(git).isDirectory()) return null;
+    const manifest = JSON.parse(readFileSync(join(git, "myne-server-build-inputs.json"), "utf8"));
+    if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) return null;
+    if (!Object.values(manifest).every((value) => typeof value === "string")) return null;
+    return manifest;
+  } catch {
+    return null;
+  }
+}
+
+function writeServerManifest(dir, manifest) {
+  try {
+    const git = join(dir, ".git");
+    if (!statSync(git).isDirectory()) return;
+    writeFileSync(join(git, "myne-server-build-inputs.json"), JSON.stringify(manifest, null, 2));
+  } catch {
+    return;
+  }
+}
+
+function changedInputPath(recorded, current) {
+  const paths = [...new Set([...Object.keys(recorded), ...Object.keys(current)])].sort();
+  for (const path of paths) {
+    if (!Object.hasOwn(current, path)) return { path, kind: "removed" };
+    if (!Object.hasOwn(recorded, path)) return { path, kind: "added" };
+    if (recorded[path] !== current[path]) return { path, kind: "changed" };
+  }
+  return null;
+}
+
 async function startSyncServer() {
   const dir = findServerDir();
   if (!dir) {
@@ -233,32 +310,33 @@ async function startSyncServer() {
       warn(`!! could not build myne-server in ${dir}.`);
       return null;
     }
+    writeServerManifest(dir, buildInputManifest(dir));
   } else if (!existsSync(bin)) {
     warn(`!! ${bin} is missing, and no Go toolchain is here to build it.`);
     return null;
   } else {
-    const skip = new Set([".git", ".worktrees", "node_modules"]);
-    const sourceFiles = [join(dir, "go.mod"), join(dir, "go.sum")];
-    for (const sub of ["cmd", "internal"]) {
-      const root = join(dir, sub);
-      if (!existsSync(root)) continue;
-      for (const rel of readdirSync(root, { recursive: true })) {
-        const parts = String(rel).split(/[\\/]/);
-        if (!String(rel).endsWith(".go") || parts.some((part) => skip.has(part))) continue;
-        sourceFiles.push(join(root, String(rel)));
+    const recorded = readServerManifest(dir);
+    if (recorded) {
+      const change = changedInputPath(recorded, buildInputManifest(dir));
+      if (change) {
+        warn(`!! ${bin} is stale: build input ${change.path} was ${change.kind}.`);
+        warn("!! Put Go on PATH (for example a dev shell with Go) and rerun, or delete the");
+        warn("!! binary and rebuild it. Clients will not start against a stale sync server.");
+        throw new Error(`stale myne-server binary at ${bin}`);
       }
-    }
-    let newest = { file: null, mtime: -1 };
-    for (const file of sourceFiles) {
-      if (!existsSync(file)) continue;
-      const mtime = statSync(file).mtimeMs;
-      if (mtime > newest.mtime) newest = { file, mtime };
-    }
-    if (newest.file !== null && newest.mtime > statSync(bin).mtimeMs) {
-      warn(`!! ${bin} is stale: ${newest.file} is newer.`);
-      warn("!! Put Go on PATH (for example a dev shell with Go) and rerun, or delete the");
-      warn("!! binary and rebuild it. Clients will not start against a stale sync server.");
-      throw new Error(`stale myne-server binary at ${bin}`);
+    } else {
+      const sourceFiles = buildInputPaths(dir).map((rel) => join(dir, rel));
+      let newest = { file: null, mtime: -1 };
+      for (const file of sourceFiles) {
+        const mtime = statSync(file).mtimeMs;
+        if (mtime > newest.mtime) newest = { file, mtime };
+      }
+      if (newest.file !== null && newest.mtime > statSync(bin).mtimeMs) {
+        warn(`!! ${bin} is stale: ${newest.file} is newer.`);
+        warn("!! Put Go on PATH (for example a dev shell with Go) and rerun, or delete the");
+        warn("!! binary and rebuild it. Clients will not start against a stale sync server.");
+        throw new Error(`stale myne-server binary at ${bin}`);
+      }
     }
   }
 
