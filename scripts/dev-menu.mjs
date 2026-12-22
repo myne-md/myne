@@ -325,18 +325,10 @@ async function startSyncServer() {
         throw new Error(`stale myne-server binary at ${bin}`);
       }
     } else {
-      const sourceFiles = buildInputPaths(dir).map((rel) => join(dir, rel));
-      let newest = { file: null, mtime: -1 };
-      for (const file of sourceFiles) {
-        const mtime = statSync(file).mtimeMs;
-        if (mtime > newest.mtime) newest = { file, mtime };
-      }
-      if (newest.file !== null && newest.mtime > statSync(bin).mtimeMs) {
-        warn(`!! ${bin} is stale: ${newest.file} is newer.`);
-        warn("!! Put Go on PATH (for example a dev shell with Go) and rerun, or delete the");
-        warn("!! binary and rebuild it. Clients will not start against a stale sync server.");
-        throw new Error(`stale myne-server binary at ${bin}`);
-      }
+      warn(`!! ${bin} has no recorded build-input manifest, so its sources cannot be verified.`);
+      warn("!! Put Go on PATH (for example a dev shell with Go) and rerun once to rebuild it and record its inputs, or delete the binary and rebuild it.");
+      warn("!! Clients will not start against an unverified sync server.");
+      throw new Error(`unverified myne-server binary at ${bin}`);
     }
   }
 
