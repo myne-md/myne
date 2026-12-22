@@ -35,6 +35,11 @@ const PAIRS = [
     rust: ["core/src/plugins/themes/commands.rs", "THEMES_CHANGED_EVENT"],
     ts: ["src/lib/themesSignal.ts", "THEMES_SYNC_APPLIED_EVENT"],
   },
+  {
+    what: "member-names-changed",
+    rust: ["core/src/plugins/member_names/mod.rs", "MEMBER_NAMES_CHANGED_EVENT"],
+    ts: ["src/lib/memberNames.ts", "MEMBER_NAMES_SYNC_APPLIED_EVENT"],
+  },
 ] as const;
 
 /** The string literal a declaration of `name` is initialised with. */
