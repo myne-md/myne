@@ -11045,7 +11045,7 @@ mod crdt_identical_heads_merge {
     const ROOT: [u8; 32] = [0x42; 32];
     const ACCT: [u8; 16] = [0x5c; 16];
     const DEV: [u8; 16] = [0x0a; 16];
-    const IK: [u8; 32] = [0x11; 32];
+    const IK: [u8; 32] = [0x11; 32]; // codeql[rust/hard-coded-cryptographic-value]
     const IKID: [u8; 16] = [0x22; 16];
 
     fn reseal_same_heads(blob: &[u8], id: &[u8; 16]) -> Vec<u8> {

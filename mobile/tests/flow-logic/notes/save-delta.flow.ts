@@ -83,6 +83,9 @@ async function bootToList(page: Page): Promise<void> {
 async function openEditAndLeave(page: Page): Promise<void> {
   await page.locator(`[data-testid="notes.row"][data-note-id="${EDITED_ID}"]`).click();
   await expect(page.getByTestId("editor.top-bar")).toBeVisible();
+  // Let the note-open index sweep (debounced 400ms) finish before dropping
+  // recorded work, so it cannot index the typed body before the save stamps it.
+  await page.waitForTimeout(500);
   await resetFeed(page);
 
   // Click the body LINE rather than `.cm-content`: the live-preview frontmatter

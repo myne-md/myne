@@ -1805,7 +1805,7 @@ fn the_patch_command_refuses_a_stale_base_before_any_write() {
 #[test]
 fn consecutive_local_commits_drain_in_order() {
     let host = TestHost::new("/base");
-    let (ik, ikid, uuid) = ([0x11u8; 32], [0x22u8; 16], [0x33u8; 16]);
+    let (ik, ikid, uuid) = ([0x11u8; 32], [0x22u8; 16], [0x33u8; 16]); // codeql[rust/hard-coded-cryptographic-value]
     let base = encode_note_blob("start\n", &ik, &ikid, &uuid, &[0xAAu8; 16], &host).expect("seal");
     let mut session =
         LiveSession::open_from_blob(&base, "v".into(), "n".into(), uuid, TEST_ACTOR, &ik, &ikid)
@@ -1855,7 +1855,7 @@ fn outgoing_change_overflow_suppresses_until_durable_flush() {
     block_on(async {
         let (mut session, note_id) = session_over("start\n");
         let uuid = *uuid::Uuid::parse_str(&note_id).unwrap().as_bytes();
-        let (ik, ikid) = ([0x11u8; 32], [0x22u8; 16]);
+        let (ik, ikid) = ([0x11u8; 32], [0x22u8; 16]); // codeql[rust/hard-coded-cryptographic-value]
         let tmp = ScopedTempDir::new("live-outgoing-cap").unwrap();
         let notes_dir = tmp.path().join("notes");
         IO.create_dir_all(&notes_dir).await.expect("mkdir");
