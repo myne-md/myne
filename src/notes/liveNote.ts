@@ -17,6 +17,7 @@ import {
   type LiveNoteHost,
 } from "@myne/client-core/live-note";
 import {
+  liveSessionApplySplices,
   liveSessionClose,
   liveSessionOpen,
   liveSessionPatchFrontmatter,
@@ -26,12 +27,17 @@ import {
 } from "../lib/live";
 import { has } from "../platform/capabilities";
 
-export type { LivePatchOptions, LocalSplice } from "@myne/client-core/live-note";
+export type {
+  LivePatchOptions,
+  LiveSpliceOptions,
+  LocalSplice,
+} from "@myne/client-core/live-note";
 
 const policy = createLiveNotePolicy({
   open: liveSessionOpen,
   close: liveSessionClose,
   patch: liveSessionPatchFrontmatter,
+  applySplices: liveSessionApplySplices,
   takeRemoteSplices: liveSessionTakeRemoteSplices,
   // The label rides the wire and no receiver uses it: `awarenessUpsert` discards
   // a frame-supplied name and the peer's label comes from the receiving device's
@@ -76,6 +82,14 @@ export const evictLiveNote = policy.evictLiveNote;
  * replace when the session has moved past it.
  */
 export const patchLiveNote = policy.patchLiveNote;
+
+/**
+ * Apply keystroke-level local splices to the open session in RAM. `false` when
+ * no live session owns the note; `BaseMismatch` reaches the caller for the
+ * full-markdown fallback. Tracked with `patchLiveNote` in `settledPatches` and
+ * `patchEpoch`.
+ */
+export const applyLiveSplices = policy.applyLiveSplices;
 
 /**
  * Resolve once every `patchLiveNote` for `noteId` in flight NOW has settled. The

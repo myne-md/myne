@@ -16,6 +16,9 @@ use base64::Engine as _;
 /// The ~100 ms coalescing window (the ratified awareness floor, `SYNC-5`).
 pub const AWARENESS_COALESCE_MS: u64 = 100;
 
+/// The server's `MaxFramesPerPost`: no POST body may carry more frames than this.
+pub const AWARENESS_MAX_FRAMES_PER_POST: usize = 16;
+
 /// Bound on the outgoing queue; a full queue drops its oldest entry.
 pub const AWARENESS_OUTBOX_CAP: usize = 256;
 
@@ -60,6 +63,22 @@ impl<T> Coalescer<T> {
             Some(start) => now_ms.saturating_sub(start) >= self.window_ms,
             None => false,
         }
+    }
+
+    /// Drain up to `max` items, keeping the window open while items remain so
+    /// the caller can send the rest in additional capped POSTs in the same due
+    /// window. Closes the window once the queue empties.
+    pub fn take_batch_max(&mut self, max: usize) -> Vec<T> {
+        if max == 0 || self.queue.is_empty() {
+            self.window_start = None;
+            return Vec::new();
+        }
+        let take = self.queue.len().min(max);
+        let batch: Vec<T> = self.queue.drain(..take).collect();
+        if self.queue.is_empty() {
+            self.window_start = None;
+        }
+        batch
     }
 
     /// Drain the queue and close the window.
@@ -141,6 +160,20 @@ mod tests {
     fn is_due_needs_an_open_window() {
         let c: Coalescer<u8> = Coalescer::new(100, 4);
         assert!(!c.is_due(u64::MAX), "no window is open before any push");
+    }
+
+    #[test]
+    fn a_limited_take_splits_a_batch_and_keeps_the_window_due_until_drained() {
+        let mut c: Coalescer<u8> = Coalescer::new(100, 64);
+        for i in 0..40u8 {
+            c.push(i, 0);
+        }
+        assert!(c.is_due(100));
+        assert_eq!(c.take_batch_max(AWARENESS_MAX_FRAMES_PER_POST).len(), 16);
+        assert!(c.is_due(100), "more frames remain due in the same window");
+        assert_eq!(c.take_batch_max(AWARENESS_MAX_FRAMES_PER_POST).len(), 16);
+        assert_eq!(c.take_batch_max(AWARENESS_MAX_FRAMES_PER_POST).len(), 8);
+        assert!(!c.is_due(100), "the window closes once fully drained");
     }
 
     #[test]

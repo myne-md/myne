@@ -19,8 +19,6 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::proxy::{self, Route};
-use super::token_store::TokenStore as _;
-use crate::vault_io::VaultIo as _;
 
 /// SSE dead-connection read-timeout: two missed 30 s server heartbeats plus
 /// margin (the server's heartbeat cadence; change them together).
@@ -40,6 +38,8 @@ pub(crate) const SNAPSHOT_REFRESH_TICKS: u32 = 5;
 pub(crate) struct ConnSnapshot {
     pub(crate) url: String,
     pub(crate) token_hex: String,
+    /// Vault namespace (`?account=`) when this is a person-born vault, lowercase hex.
+    pub(crate) account_hex: Option<String>,
 }
 
 pub(crate) fn fingerprint_of(s: &ConnSnapshot) -> u64 {
@@ -47,6 +47,7 @@ pub(crate) fn fingerprint_of(s: &ConnSnapshot) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.url.hash(&mut h);
     s.token_hex.hash(&mut h);
+    s.account_hex.hash(&mut h);
     h.finish()
 }
 
@@ -57,26 +58,6 @@ pub(crate) fn fingerprint_of(s: &ConnSnapshot) -> u64 {
 pub(crate) struct StreamIdentity {
     pub(crate) fingerprint: u64,
     pub(crate) route: Route,
-    /// A fingerprint of the stream's ROOM SET (`0` for a stream with no room
-    /// subscription, e.g. the poke). The room set is part of the connection's
-    /// QUERY, so it is part of the identity: the awareness stream must reconnect
-    /// when a note is opened or closed, or the server keeps fanning out to the
-    /// room set that existed when the socket was opened and a newly opened note
-    /// never receives a frame. Without this the awareness down-stream silently
-    /// delivers nothing after the first note is opened.
-    pub(crate) rooms: u64,
-}
-
-/// Fingerprint a room set for [`StreamIdentity::rooms`]. Order-insensitive is not
-/// needed (the room list is built in the registry's order), but a stable hash is.
-pub(crate) fn rooms_fingerprint(rooms: &[[u8; 16]]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    rooms.len().hash(&mut h);
-    for r in rooms {
-        r.hash(&mut h);
-    }
-    h.finish()
 }
 
 /// The identity a stream for `snap` would have right now, or `None` when no
@@ -84,13 +65,8 @@ pub(crate) fn rooms_fingerprint(rooms: &[[u8; 16]]) -> u64 {
 /// refuses (Tor mode on, tunnel not usable), the fail-closed answer the sync
 /// cycle also gets.
 pub(crate) fn stream_identity(snap: &ConnSnapshot) -> Option<StreamIdentity> {
-    stream_identity_rooms(snap, 0)
-}
-
-/// The identity for a stream subscribing to the rooms fingerprinted by `rooms`.
-pub(crate) fn stream_identity_rooms(snap: &ConnSnapshot, rooms: u64) -> Option<StreamIdentity> {
     let (_, host, _) = super::http_transport::parse_endpoint(&snap.url)?;
-    stream_identity_over_rooms(snap, &proxy::installed_for(&host), rooms)
+    stream_identity_over(snap, &proxy::installed_for(&host))
 }
 
 /// The identity, given the gate, the same gate `build_transport` would consult.
@@ -100,19 +76,9 @@ pub(crate) fn stream_identity_over(
     snap: &ConnSnapshot,
     gate: &proxy::ProxyGate,
 ) -> Option<StreamIdentity> {
-    stream_identity_over_rooms(snap, gate, 0)
-}
-
-/// The identity for a stream that subscribes to `rooms` (the awareness stream).
-pub(crate) fn stream_identity_over_rooms(
-    snap: &ConnSnapshot,
-    gate: &proxy::ProxyGate,
-    rooms: u64,
-) -> Option<StreamIdentity> {
     Some(StreamIdentity {
         fingerprint: fingerprint_of(snap),
         route: gate.route().ok()?,
-        rooms,
     })
 }
 
@@ -151,51 +117,19 @@ pub(crate) async fn gather_snapshot<R: Runtime>(app: &AppHandle<R>) -> Option<Co
     let url = cfg.endpoint_url.clone()?;
     let state = app.try_state::<crate::plugins::vault_unlock::state::VaultRuntimeState>()?;
     let dir = crate::paths::active_vault_root_io(app, state.active_vault_id().await).ok()?;
-    let token = super::token_store::default_store()
-        .read(&crate::vault_io::StdVaultIo, &dir)
-        .await
-        .ok()
-        .flatten();
-    // A person-born vault has no per-vault token, exactly as the cycle says: its
-    // credential is the person token. Without this fallback `None` here reads as
-    // "not enrolled", no listener is spawned, and every cross-device change on a
-    // person-born vault waits for the 30 s poll while the web twin (which got the
-    // same fix) pokes on the same edit (myne-md/myne#911 review).
-    let token_hex = match token {
-        Some(token) => protocol::hex::encode_lower(&token),
-        // Gated the way `cycle.rs` gates the same decision: only a person-born
-        // vault has no per-vault token and a person token that names it. Without
-        // the gate, a legacy or member vault with no stored token (a partial
-        // materialisation, an interrupted enrolment) would open a stream under a
-        // credential that names a different account instead of reporting "not
-        // enrolled" (myne-md/myne#911 review).
-        //
-        // **Asked through `meta_kind::is_person_born`, not against one magic**
-        // (myne-md/myne#938 review). `NTV8` is person-born and has no per-vault
-        // token either, so a `Person`-only test sent every vault created since the
-        // upgrade down the `None` arm below: the vault works, sync is just always
-        // 30 seconds late, which is the failure this whole arm exists to end.
-        None if crate::vault_io::StdVaultIo
-            .read(&dir.join("vault.meta"))
-            .await
-            .ok()
-            .is_some_and(|b| super::meta_kind::is_person_born(&b)) =>
-        {
-            let path = super::person_auth::person_auth_path_for_read(
-                &crate::host::tauri_host::TauriHost::new(app.clone()),
-            )
-            .ok()?;
-            let auth = super::person_auth::read_person_auth(&crate::vault_io::StdVaultIo, &path)
-                .await
-                .ok()??;
-            if auth.token_hex.is_empty() {
-                return None;
-            }
-            auth.token_hex
-        }
-        None => return None,
-    };
-    Some(ConnSnapshot { url, token_hex })
+    // The same resolver the sync cycle uses: person-born vaults take the person
+    // token plus the published namespace (`?account=`), legacy vaults take the
+    // token-store credential with no selector. `None` means the required token is
+    // missing, so no stream should exist yet.
+    let host = crate::host::tauri_host::TauriHost::new(app.clone());
+    let target =
+        super::stream_target::resolve_stream_target(&host, &crate::vault_io::StdVaultIo, &dir)
+            .await?;
+    Some(ConnSnapshot {
+        url,
+        token_hex: target.token_hex,
+        account_hex: target.account_hex,
+    })
 }
 
 pub(crate) struct WorkerHandle {
@@ -351,32 +285,45 @@ mod tests {
         assert!(prev <= BACKOFF_CAP_MS);
     }
 
-    /// `collab-client-transport`: a change in the stream's ROOM SET is a change in
-    /// its identity, so the supervisor tears the SSE down and reconnects with the
-    /// new `?rooms=` query. Without this the socket kept the EMPTY subscription it
-    /// opened with and a newly opened note never received a peer's frame.
+    /// Opening or closing a note must NOT change the stream identity: room
+    /// updates ride the existing connection via POST updates.
     #[test]
-    fn a_room_set_change_is_a_new_stream_identity() {
+    fn a_room_set_change_leaves_the_stream_identity_unchanged() {
         let snap = ConnSnapshot {
             url: "http://127.0.0.1:1".to_string(),
             token_hex: "aa".to_string(),
+            account_hex: None,
         };
-        let a = [0x11u8; 16];
-        let b = [0x22u8; 16];
-        let fp_empty = rooms_fingerprint(&[]);
-        let fp_a = rooms_fingerprint(&[a]);
-        let fp_ab = rooms_fingerprint(&[a, b]);
-        assert_ne!(fp_empty, fp_a);
-        assert_ne!(fp_a, fp_ab);
+        let id = stream_identity(&snap).expect("identity");
+        assert_eq!(decide(Some(id), stream_identity(&snap)), Decision::Idle);
+    }
 
-        let id_empty = stream_identity_rooms(&snap, fp_empty).expect("identity");
-        let id_a = stream_identity_rooms(&snap, fp_a).expect("identity");
-        assert_ne!(id_empty, id_a, "a different room set is a different stream");
+    /// A change in the vault account scope is a different stream, even when the
+    /// endpoint and token did not move, so the supervisor respawns under the new
+    /// `?account=` selector.
+    #[test]
+    fn an_account_scope_change_is_a_new_stream_identity() {
+        let base = ConnSnapshot {
+            url: "http://127.0.0.1:1".to_string(),
+            token_hex: "aa".to_string(),
+            account_hex: None,
+        };
+        let scoped_a = ConnSnapshot {
+            account_hex: Some("01".repeat(16)),
+            ..base.clone()
+        };
+        let scoped_b = ConnSnapshot {
+            account_hex: Some("02".repeat(16)),
+            ..base.clone()
+        };
+        assert_ne!(fingerprint_of(&base), fingerprint_of(&scoped_a));
+        assert_ne!(fingerprint_of(&scoped_a), fingerprint_of(&scoped_b));
+        let id_base = stream_identity(&base).expect("identity");
+        let id_a = stream_identity(&scoped_a).expect("identity");
         assert_eq!(
-            decide(Some(id_empty), Some(id_a)),
+            decide(Some(id_base), Some(id_a)),
             Decision::Teardown,
-            "the room change must tear the stream down so the next tick reconnects"
+            "a scope change must respawn the worker"
         );
-        assert_eq!(decide(Some(id_a), Some(id_a)), Decision::Idle);
     }
 }

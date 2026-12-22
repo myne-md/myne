@@ -28,6 +28,7 @@
 //! plaintext is an ordinary `String`/`Vec<u8>` there too). What the teardown
 //! guarantees is that nothing stays RESIDENT, which is the property that matters.
 
+use std::collections::VecDeque;
 use std::path::Path;
 
 use automerge::transaction::Transactable;
@@ -60,6 +61,11 @@ pub type SealedFlush = (Vec<u8>, Vec<String>, Option<String>);
 /// to one note in one vault; opening the same pair again attaches rather than
 /// opening a second (`LiveSessionRegistry`).
 pub type LiveSessionKey = (String, String);
+
+/// Maximum pending local changes kept for the live channel. A burst past this
+/// drops the whole dependency chain and suppresses live sends until the next
+/// durable flush, which is the boundary that reconciles from disk.
+pub const MAX_OUTGOING_CHANGES: usize = 256;
 
 /// A failure opening, editing, or persisting a live session. A closed enum with
 /// no `String` field, mirroring the notes-plugin error discipline; the IPC mirror
@@ -141,11 +147,18 @@ pub struct LiveSession {
     /// (`sync::device_actor::actor_for_authoring`), which draws one when the device has
     /// no durable id, so there is no "no actor" state left to spell.
     actor: [u8; 16],
-    /// The last LOCAL change not yet announced on the live channel
-    /// (`collab-editor-bridge` task 7, the send half). Captured after a local apply;
-    /// the transport seals it into an awareness frame and POSTs it. A peer change
-    /// (`apply_remote_change`) is NOT captured, announcing it would echo the peer.
-    outgoing_change: Option<Vec<u8>>,
+    /// The LOCAL changes not yet announced on the live channel
+    /// (`collab-editor-bridge` task 7, the send half), in commit order. Captured
+    /// after a local apply; the transport seals each into its own awareness frame
+    /// and POSTs them. A peer change (`apply_remote_change`) is NOT captured,
+    /// announcing it would echo the peer.
+    outgoing_changes: VecDeque<Vec<u8>>,
+    /// Set when `outgoing_changes` overflowed. The queue was cleared rather than
+    /// sending a partial dependency chain, and live sends stay suppressed until
+    /// the next durable flush reconciles the note from disk.
+    outgoing_changes_suppressed: bool,
+    /// How many times this session has overflowed its outgoing-change queue.
+    outgoing_change_overflows: u64,
     /// This device's LOCAL cursor/selection for this note, not yet announced
     /// (`collab-presence-ui`): set by the editor on a selection change and drained
     /// by the transport into a presence frame, so peers see this device's caret.
@@ -226,7 +239,9 @@ impl LiveSession {
             last_durable_heads,
             max_updated,
             actor,
-            outgoing_change: None,
+            outgoing_changes: VecDeque::new(),
+            outgoing_changes_suppressed: false,
+            outgoing_change_overflows: 0,
             pending_presence: None,
             // A freshly opened session owes a join announcement, so peers
             // re-announce their presence for this note (`SYNC-29`).
@@ -283,10 +298,11 @@ impl LiveSession {
     /// clamped to the body span here (`SYNC-14`, task 6), so a frontmatter-touching
     /// range never becomes a live edit even if a caller sent one unclamped.
     ///
-    /// NOTE: the SHIPPED local path is `apply_body_markdown` (a whole re-derived
-    /// note, whose CRDT `update_text` records the minimal splices itself), so this
-    /// entry point has no command caller. It is kept as the crate-side splice
-    /// applier for tests + the transport contract.
+    /// The keystroke-level local path (`live_session_apply_splices`). It records
+    /// the minimal splices in the Automerge document without writing disk or
+    /// stamping `updated:`; the durable boundary remains `apply_body_markdown` and
+    /// the flush. A splice that clamps wholly into the reserved frontmatter is a
+    /// no-op.
     pub fn apply_splices(
         &mut self,
         splices: &[crate::plugins::live::apply_local::LocalSplice],
@@ -294,6 +310,9 @@ impl LiveSession {
     ) -> Result<(), crate::plugins::live::apply_local::ApplyLocalError> {
         let current = self.current_text()?;
         let clamped = crate::plugins::live::body_guard::clamp_to_body(&current, splices);
+        if clamped.is_empty() {
+            return Ok(());
+        }
         crate::plugins::live::apply_local::apply_local_splices(
             &mut self.doc,
             now_millis,
@@ -401,17 +420,51 @@ impl LiveSession {
     }
 
     /// Capture this device's last local change for the live channel's send half.
+    ///
+    /// The queue is bounded (`MAX_OUTGOING_CHANGES`). On overflow the whole queue
+    /// is cleared and further captures are suppressed until the next durable
+    /// flush: sending only the newest suffix after dropping its predecessors would
+    /// hand peers a change chain with missing dependencies. Durable sync
+    /// reconciles the full document from disk after that flush.
     fn capture_local_change(&mut self) {
-        if let Some(c) = self.doc.get_last_local_change() {
-            self.outgoing_change = Some(c.raw_bytes().to_vec());
+        if self.outgoing_changes_suppressed {
+            return;
         }
+        let Some(change) = self.doc.get_last_local_change() else {
+            return;
+        };
+        if self.outgoing_changes.len() >= MAX_OUTGOING_CHANGES {
+            self.outgoing_changes.clear();
+            self.outgoing_changes_suppressed = true;
+            self.outgoing_change_overflows = self.outgoing_change_overflows.saturating_add(1);
+            tracing::warn!(
+                event = "live_change_queue_overflow",
+                cap = MAX_OUTGOING_CHANGES,
+                "local live change queue overflowed; suppressing live sends until the next durable flush"
+            );
+            return;
+        }
+        self.outgoing_changes.push_back(change.raw_bytes().to_vec());
     }
 
-    /// Take the pending local change to announce, if any (`collab-editor-bridge`
-    /// task 7, the send half). `None` when nothing local has been applied since the
+    /// Take every pending local change in commit order (`collab-editor-bridge`
+    /// task 7, the send half). Empty when nothing local has been applied since the
     /// last take.
-    pub fn take_outgoing_change(&mut self) -> Option<Vec<u8>> {
-        self.outgoing_change.take()
+    pub fn take_outgoing_changes(&mut self) -> Vec<Vec<u8>> {
+        self.outgoing_changes.drain(..).collect()
+    }
+
+    /// Whether the outgoing-change queue overflowed and live sends are still
+    /// suppressed until the next durable flush.
+    #[must_use]
+    pub fn outgoing_changes_suppressed(&self) -> bool {
+        self.outgoing_changes_suppressed
+    }
+
+    /// How many times the outgoing-change queue has overflowed in this session.
+    #[must_use]
+    pub fn outgoing_change_overflows(&self) -> u64 {
+        self.outgoing_change_overflows
     }
 
     /// This device's Automerge actor (`SYNC-42`), the frame's `actor_id`.
@@ -545,9 +598,11 @@ impl LiveSession {
         Ok(Some((blob, heads, markdown)))
     }
 
-    /// Record `heads` as durable after a successful write.
+    /// Record `heads` as durable after a successful write, clearing an overflow
+    /// suppression so local live sends resume from the durable boundary.
     pub fn mark_flushed(&mut self, heads: Vec<String>) {
         self.last_durable_heads = heads;
+        self.outgoing_changes_suppressed = false;
     }
 
     /// The `.myn` path this session persists to, under `notes_dir`.

@@ -18,6 +18,7 @@ import {
   type LiveNoteHost,
 } from "@myne/client-core/live-note";
 import {
+  liveSessionApplySplices,
   liveSessionClose,
   liveSessionOpen,
   liveSessionPatchFrontmatter,
@@ -27,7 +28,11 @@ import {
 } from "./live";
 import { has } from "../platform/capabilities";
 
-export type { LivePatchOptions, LocalSplice } from "@myne/client-core/live-note";
+export type {
+  LivePatchOptions,
+  LiveSpliceOptions,
+  LocalSplice,
+} from "@myne/client-core/live-note";
 
 // The transports are wrapped in a call rather than passed as bare values, so each
 // binding has a real call site in production. That is a convention here, not
@@ -39,6 +44,7 @@ const policy = createLiveNotePolicy({
   open: (noteId) => liveSessionOpen(noteId),
   close: (noteId) => liveSessionClose(noteId),
   patch: (noteId, markdown, opts) => liveSessionPatchFrontmatter(noteId, markdown, opts),
+  applySplices: (noteId, splices, opts) => liveSessionApplySplices(noteId, splices, opts),
   takeRemoteSplices: (noteId) => liveSessionTakeRemoteSplices(noteId),
   setPresence: (noteId, cursor, selection, label) =>
     liveSessionSetPresence(noteId, cursor, selection, label),
@@ -79,6 +85,14 @@ export const evictLiveNote = policy.evictLiveNote;
  * replace when the session has moved past it.
  */
 export const patchLiveNote = policy.patchLiveNote;
+
+/**
+ * Apply keystroke-level local splices to the open session in RAM. `false` when
+ * no live session owns the note; `BaseMismatch` reaches the caller for the
+ * full-markdown fallback. Tracked with `patchLiveNote` in `settledPatches` and
+ * `patchEpoch`.
+ */
+export const applyLiveSplices = policy.applyLiveSplices;
 
 /**
  * Resolve once every `patchLiveNote` for `noteId` in flight NOW has settled. The

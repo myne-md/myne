@@ -521,6 +521,7 @@ fn main() {
                 "live",
                 tauri_build::InlinedPlugin::new().commands(&[
                     "live_session_open",
+                    "live_session_apply_splices",
                     "live_session_patch_frontmatter",
                     "live_session_take_remote_splices",
                     "live_session_read",

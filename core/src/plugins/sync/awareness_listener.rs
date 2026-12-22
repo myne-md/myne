@@ -24,24 +24,30 @@
 //! up-path drains the outbox through the shared ~100 ms coalescer
 //! ([`super::awareness_coalesce`]) and `POST`s one batch per window.
 
+use std::collections::BTreeSet;
 use std::io::BufRead;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use super::awareness_coalesce::{encode_batch, Coalescer};
+use super::awareness_coalesce::{encode_batch, Coalescer, AWARENESS_MAX_FRAMES_PER_POST};
 use super::loop_control::FailureClass;
 use super::stream_supervisor::{
     decide, fingerprint_of, gather_snapshot, sleep_interruptible, teardown, Backoff, ChunkedFrames,
-    ConnSnapshot, Decision, StreamIdentity, WorkerHandle, SNAPSHOT_REFRESH_TICKS, SSE_READ_TIMEOUT,
-    SUPERVISOR_TICK_MS,
+    ConnSnapshot, Decision, StreamIdentity, WorkerHandle, SSE_READ_TIMEOUT,
 };
-use super::transport::{HttpMethod, SseOpenError, SseStream, SyncTransport};
+use super::transport::{HttpMethod, NamespacedTransport, SseOpenError, SseStream, SyncTransport};
 
 /// The awareness route.
 pub const AWARENESS_PATH: &str = "/sync/awareness";
+
+/// Awareness supervisor decision/wakeup cadence. The poke supervisor stays 1 s.
+pub(crate) const AWARENESS_TICK_MS: u64 = 100;
+
+/// Wall-clock cadence for refreshing endpoint/token/context files.
+const SNAPSHOT_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Bound on each in-RAM queue (frames are self-contained snapshots; a newer one
 /// supersedes an older, so drop-oldest is not data loss).
@@ -99,6 +105,164 @@ fn post_batch(
     transport
         .request(HttpMethod::Post, AWARENESS_PATH, body, Some(token_hex))
         .map(|r| r.status)
+}
+
+/// Take the next due batch of at most `AWARENESS_MAX_FRAMES_PER_POST` frames.
+/// The coalescer window stays open while later chunks remain due.
+fn take_due_awareness_batch(
+    uplink: &mut Coalescer<([u8; 16], Vec<u8>)>,
+    now_ms: u64,
+) -> Vec<([u8; 16], Vec<u8>)> {
+    if !uplink.is_due(now_ms) {
+        return Vec::new();
+    }
+    uplink.take_batch_max(AWARENESS_MAX_FRAMES_PER_POST)
+}
+
+/// POST one coalesced batch through the vault-scoped transport when this vault
+/// has a published namespace.
+fn post_batch_scoped(
+    transport: &dyn SyncTransport,
+    token_hex: &str,
+    account_hex: Option<&str>,
+    body: &[u8],
+) -> Result<u16, super::transport::TransportError> {
+    match account_hex {
+        Some(account) => {
+            let scoped = NamespacedTransport::new(transport, account);
+            post_batch(&scoped, token_hex, body)
+        }
+        None => post_batch(transport, token_hex, body),
+    }
+}
+
+/// The room-subscription diff sent over `POST /sync/awareness`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct RoomUpdate {
+    pub(crate) subscribe: Vec<[u8; 16]>,
+    pub(crate) unsubscribe: Vec<[u8; 16]>,
+}
+
+impl RoomUpdate {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.subscribe.is_empty() && self.unsubscribe.is_empty()
+    }
+}
+
+/// Compute the subscribe/unsubscribe delta from the desired room set and the
+/// set the live connection last acknowledged. Outputs are sorted for a stable
+/// body and test.
+pub(crate) fn room_update_diff(desired: &[[u8; 16]], applied: &[[u8; 16]]) -> RoomUpdate {
+    let desired_set: BTreeSet<[u8; 16]> = desired.iter().copied().collect();
+    let applied_set: BTreeSet<[u8; 16]> = applied.iter().copied().collect();
+    RoomUpdate {
+        subscribe: desired_set.difference(&applied_set).copied().collect(),
+        unsubscribe: applied_set.difference(&desired_set).copied().collect(),
+    }
+}
+
+/// Build the JSON body for a room update POST. Empty halves are omitted.
+pub(crate) fn encode_room_update(update: &RoomUpdate) -> Vec<u8> {
+    #[derive(serde::Serialize)]
+    struct Body {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        rooms_subscribe: Vec<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        rooms_unsubscribe: Vec<String>,
+    }
+    let hex = |rooms: &[[u8; 16]]| {
+        rooms
+            .iter()
+            .map(|room| protocol::hex::encode_lower(room))
+            .collect::<Vec<_>>()
+    };
+    serde_json::to_vec(&Body {
+        rooms_subscribe: hex(&update.subscribe),
+        rooms_unsubscribe: hex(&update.unsubscribe),
+    })
+    .unwrap_or_default()
+}
+
+/// Parse `streams_updated` from a room-update POST response. Missing or
+/// malformed answers are 0, which means the update must be retried.
+pub(crate) fn parse_streams_updated(body: &[u8]) -> u64 {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return 0;
+    };
+    match value.get("streams_updated") {
+        Some(serde_json::Value::Bool(true)) => 1,
+        Some(other) => other.as_u64().unwrap_or(0),
+        None => 0,
+    }
+}
+
+/// POST a room update through the vault-scoped transport. Returns true only
+/// when the server acknowledged `streams_updated > 0`.
+fn post_room_update_scoped(
+    transport: &dyn SyncTransport,
+    token_hex: &str,
+    account_hex: Option<&str>,
+    update: &RoomUpdate,
+) -> bool {
+    if update.is_empty() {
+        return true;
+    }
+    let body = encode_room_update(update);
+    let response = match account_hex {
+        Some(account) => NamespacedTransport::new(transport, account).request(
+            HttpMethod::Post,
+            AWARENESS_PATH,
+            &body,
+            Some(token_hex),
+        ),
+        None => transport.request(HttpMethod::Post, AWARENESS_PATH, &body, Some(token_hex)),
+    };
+    match response {
+        Ok(r) if r.status == 200 => parse_streams_updated(&r.body) > 0,
+        _ => false,
+    }
+}
+
+/// Desired vs server-applied room sets for the live connection. A reconnect
+/// clears `applied` so the full desired set is re-sent idempotently once the
+/// new stream is up; a failed or unacknowledged POST keeps `dirty` set for the
+/// next supervisor tick/wake.
+#[derive(Default)]
+struct RoomSubscriptions {
+    desired: Vec<[u8; 16]>,
+    applied: Vec<[u8; 16]>,
+    dirty: bool,
+}
+
+impl RoomSubscriptions {
+    fn set_desired(&mut self, rooms: Vec<[u8; 16]>) {
+        if self.desired != rooms {
+            self.desired = rooms;
+            self.dirty = true;
+        }
+    }
+
+    fn mark_reconnected(&mut self) {
+        self.applied.clear();
+        self.dirty = true;
+    }
+
+    fn pending_update(&self) -> RoomUpdate {
+        room_update_diff(&self.desired, &self.applied)
+    }
+
+    fn has_pending_update(&self) -> bool {
+        self.dirty && !self.pending_update().is_empty()
+    }
+
+    fn mark_applied(&mut self) {
+        self.applied = self.desired.clone();
+        self.dirty = false;
+    }
+
+    fn mark_failed(&mut self) {
+        self.dirty = true;
+    }
 }
 
 #[derive(Default)]
@@ -211,7 +375,7 @@ pub struct AwarenessStats {
 /// frames into and the up-path drains outbound frames from. Holds no key: the
 /// frames are opaque to this layer.
 #[derive(Clone, Default)]
-pub struct AwarenessSignal(Arc<Mutex<AwarenessInner>>);
+pub struct AwarenessSignal(Arc<Mutex<AwarenessInner>>, Arc<tokio::sync::Notify>);
 
 fn push_bounded<T>(v: &mut Vec<T>, item: T, cap: usize) {
     if v.len() >= cap {
@@ -225,9 +389,19 @@ impl AwarenessSignal {
         Self::default()
     }
 
+    /// Wake the awareness supervisor so inbound frames route and outbound work
+    /// runs without waiting for the next 100 ms tick.
+    pub fn wake(&self) {
+        self.1.notify_one();
+    }
+
+    pub(crate) fn wake_handle(&self) -> Arc<tokio::sync::Notify> {
+        self.1.clone()
+    }
+
     /// Replace the subscribed room set (the open notes). The worker reads it on
-    /// its next (re)connect; a change tears the stream down and re-opens it,
-    /// because the room set is part of the connection's query.
+    /// its next (re)connect for the GET `?rooms=`; live changes ride POST room
+    /// updates on the existing connection.
     pub fn set_rooms(&self, rooms: Vec<[u8; 16]>) {
         if let Ok(mut g) = self.0.lock() {
             g.rooms = rooms;
@@ -387,6 +561,7 @@ impl AwarenessSignal {
     }
 
     fn push_incoming(&self, payload: Vec<u8>) {
+        let mut queued = false;
         if let Ok(mut g) = self.0.lock() {
             g.received += 1;
             // The identity-free self-echo drop (myne-md/myne#958): a frame carrying a
@@ -397,9 +572,13 @@ impl AwarenessSignal {
             // vacuous by leaving one of those absent.
             if frame_tag(&payload).is_some_and(|tag| g.posted_tags.contains(&tag)) {
                 g.rx_self_echo += 1;
-                return;
+            } else {
+                push_bounded(&mut g.inbox, payload, QUEUE_CAP);
+                queued = true;
             }
-            push_bounded(&mut g.inbox, payload, QUEUE_CAP);
+        }
+        if queued {
+            self.wake();
         }
     }
 
@@ -528,18 +707,27 @@ pub fn spawn_awareness_supervisor<R: Runtime>(app: AppHandle<R>) {
         let mut worker: Option<WorkerHandle> = None;
         let mut parked: Option<u64> = None;
         let mut snapshot: Option<ConnSnapshot> = None;
-        // Awareness routing inputs (`collab-editor-bridge` task 7), cached at the
-        // snapshot cadence: the frame AAD's `account_number_hash` and the group-key
-        // epoch (`None` for an owner vault).
         let mut awareness_ctx: Option<([u8; 16], Option<u64>)> = None;
-        let mut refresh_in = 0u32;
+        let mut next_refresh = Instant::now();
         let mut uplink: Coalescer<([u8; 16], Vec<u8>)> = Coalescer::default();
         let mut post_park_until: u64 = 0;
-        // The last-seen stream generation, for the `SYNC-29` reconnect re-announce.
         let mut last_generation: u64 = 0;
-        let mut ticker = tokio::time::interval(Duration::from_millis(SUPERVISOR_TICK_MS));
+        let mut stream_connected = false;
+        let mut room_subs = RoomSubscriptions::default();
+        let wake = app
+            .try_state::<AwarenessSignal>()
+            .map(|s| s.wake_handle())
+            .unwrap_or_default();
+        let mut ticker = tokio::time::interval(Duration::from_millis(AWARENESS_TICK_MS));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            ticker.tick().await;
+            {
+                let notified = wake.notified();
+                let tick = ticker.tick();
+                futures_util::pin_mut!(notified);
+                futures_util::pin_mut!(tick);
+                let _ = futures_util::future::select(notified, tick).await;
+            }
 
             let signal = app
                 .try_state::<AwarenessSignal>()
@@ -555,7 +743,7 @@ pub fn spawn_awareness_supervisor<R: Runtime>(app: AppHandle<R>) {
                 .map(|s| s.is_suspended())
                 .unwrap_or(false);
 
-            if refresh_in == 0 {
+            if Instant::now() >= next_refresh {
                 snapshot = if unlocked {
                     gather_snapshot(&app).await
                 } else {
@@ -566,14 +754,14 @@ pub fn spawn_awareness_supervisor<R: Runtime>(app: AppHandle<R>) {
                 } else {
                     None
                 };
-                refresh_in = SNAPSHOT_REFRESH_TICKS;
+                next_refresh = Instant::now() + SNAPSHOT_REFRESH_INTERVAL;
             }
-            refresh_in -= 1;
 
             if let Some(w) = &worker {
                 if w.unauth.load(Ordering::Relaxed) {
                     parked = Some(w.identity.fingerprint);
                     teardown(worker.take());
+                    stream_connected = false;
                 }
             }
             let fp = snapshot.as_ref().map(fingerprint_of);
@@ -581,12 +769,9 @@ pub fn spawn_awareness_supervisor<R: Runtime>(app: AppHandle<R>) {
                 parked = None;
             }
 
-            // The OPEN notes' awareness rooms, computed BEFORE the connection
-            // decision (`collab-client-transport`). The room set is part of the
-            // stream's QUERY, so opening or closing a note must give the stream a
-            // NEW identity and force a reconnect. Without this the socket keeps the
-            // server-side subscription it opened with (usually EMPTY, since no note
-            // is open yet), and a newly opened note never receives a peer's frame.
+            // The OPEN notes' awareness rooms. Room changes ride POST updates on
+            // the existing connection (no stream respawn); the worker's GET uses
+            // the current set as its initial subscription on connect.
             let awareness_keys = if unlocked {
                 awareness_keys_from_slot(&app).await
             } else {
@@ -601,16 +786,16 @@ pub fn spawn_awareness_supervisor<R: Runtime>(app: AppHandle<R>) {
                 }
                 _ => Vec::new(),
             };
-            let rooms_fp = super::stream_supervisor::rooms_fingerprint(&rooms);
             if let Some(sig) = &signal {
-                sig.set_rooms(rooms);
+                sig.set_rooms(rooms.clone());
                 sig.set_tier(awareness_keys.as_ref().is_some_and(|k| k.is_group()));
             }
+            room_subs.set_desired(rooms);
 
             let wanted = if unlocked && !suspended && parked.is_none() {
                 snapshot
                     .as_ref()
-                    .and_then(|s| super::stream_supervisor::stream_identity_rooms(s, rooms_fp))
+                    .and_then(super::stream_supervisor::stream_identity)
             } else {
                 None
             };
@@ -624,9 +809,11 @@ pub fn spawn_awareness_supervisor<R: Runtime>(app: AppHandle<R>) {
                         continue;
                     };
                     worker = Some(spawn_worker(snap, identity, sig));
+                    stream_connected = false;
                 }
                 Decision::Teardown => {
                     teardown(worker.take());
+                    stream_connected = false;
                     // The live stream left (401 / route change / suspended). Tell the
                     // presence store to start its grace window rather than clear at
                     // once, so a reconnect does not flicker the cursors away
@@ -637,20 +824,24 @@ pub fn spawn_awareness_supervisor<R: Runtime>(app: AppHandle<R>) {
             }
 
             // `SYNC-29`: an awareness-stream (re)connect re-announces this device.
-            // `AwarenessSignal::on_connect` bumps the generation on every (re)connect,
-            // so a change here means the transport just came back: every open session
-            // must owe a JOIN again, or peers never re-learn a device that had already
-            // announced itself before the drop. Key-less here (the join is sealed by
-            // `seal_local_presence`, which holds the keypair).
+            // The connect generation also re-arms the full desired room set so a
+            // SetToken/POST race cannot leave the new stream without subscriptions.
             if let Some(sig) = &signal {
                 let generation = sig.generation();
                 if generation != last_generation {
                     last_generation = generation;
+                    if worker.is_some() && unlocked && !suspended {
+                        stream_connected = true;
+                        room_subs.mark_reconnected();
+                    }
                     if let Some(reg) = app.try_state::<crate::plugins::live::LiveSessionRegistry>()
                     {
                         reg.mark_all_join_pending();
                     }
                 }
+            }
+            if worker.is_none() {
+                stream_connected = false;
             }
 
             // Route inbound awareness frames and keep the subscribed room set in step
@@ -726,43 +917,83 @@ pub fn spawn_awareness_supervisor<R: Runtime>(app: AppHandle<R>) {
                 }
             }
 
+            // Room subscription updates ride the existing connection: subscribe newly
+            // opened notes, unsubscribe closed ones. A failed/0 acknowledgement stays
+            // dirty for the next tick/wake; the stream itself is never torn down.
+            if stream_connected
+                && worker.is_some()
+                && unlocked
+                && !suspended
+                && room_subs.has_pending_update()
+            {
+                let update = room_subs.pending_update();
+                if let Some(snap) = snapshot.clone() {
+                    let ok = tauri::async_runtime::spawn_blocking(move || {
+                        let Ok(t) = super::http_transport::build_transport(&snap.url) else {
+                            return false;
+                        };
+                        post_room_update_scoped(
+                            &*t,
+                            &snap.token_hex,
+                            snap.account_hex.as_deref(),
+                            &update,
+                        )
+                    })
+                    .await
+                    .unwrap_or(false);
+                    if ok {
+                        room_subs.mark_applied();
+                    } else {
+                        room_subs.mark_failed();
+                    }
+                } else {
+                    room_subs.mark_failed();
+                }
+            }
+
             // Up-path: drain the outbox, coalesce on the ~100 ms window, and POST
-            // one batch per window (SYNC-5). A 429 parks the lane on the RateLimited
+            // batches of at most `AWARENESS_MAX_FRAMES_PER_POST` frames until the
+            // due queue empties (SYNC-5). A 429 parks the lane on the RateLimited
             // cadence, not the transport ladder.
             if let Some(sig) = &signal {
                 let now = now_unix_millis();
                 for pair in sig.take_outgoing() {
                     uplink.push(pair, now);
                 }
-                if now >= post_park_until && uplink.is_due(now) {
-                    let batch = uplink.take_batch();
-                    if !batch.is_empty() {
-                        if let Some(snap) = snapshot.clone() {
-                            let body = encode_batch(&batch);
-                            let body_len = body.len();
-                            let frames = batch.len();
-                            let status = tauri::async_runtime::spawn_blocking(move || {
-                                let Ok(t) = super::http_transport::build_transport(&snap.url)
-                                else {
-                                    return None;
-                                };
-                                post_batch(&*t, &snap.token_hex, &body).ok()
-                            })
-                            .await
+                while now >= post_park_until {
+                    let batch = take_due_awareness_batch(&mut uplink, now);
+                    if batch.is_empty() {
+                        break;
+                    }
+                    let Some(snap) = snapshot.clone() else {
+                        break;
+                    };
+                    let body = encode_batch(&batch);
+                    let body_len = body.len();
+                    let frames = batch.len();
+                    let status = tauri::async_runtime::spawn_blocking(move || {
+                        let Ok(t) = super::http_transport::build_transport(&snap.url) else {
+                            return None;
+                        };
+                        post_batch_scoped(&*t, &snap.token_hex, snap.account_hex.as_deref(), &body)
                             .ok()
-                            .flatten();
-                            if let Some(s) = status {
-                                // Leak-budget readout (`collab-verification` task 3):
-                                // count a batch that reached the server, with its
-                                // frame count and encoded length.
-                                if s == 200 {
-                                    sig.record_batch(frames, body_len, now);
-                                }
-                                if classify_post_status(s) == FailureClass::RateLimited {
-                                    post_park_until = now_unix_millis() + POST_RATE_LIMIT_RETRY_MS;
-                                }
-                            }
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    match status {
+                        Some(200) => {
+                            // Leak-budget readout (`collab-verification` task 3):
+                            // count a batch that reached the server, with its
+                            // frame count and encoded length.
+                            sig.record_batch(frames, body_len, now);
+                            continue;
                         }
+                        Some(s) if classify_post_status(s) == FailureClass::RateLimited => {
+                            post_park_until = now_unix_millis() + POST_RATE_LIMIT_RETRY_MS;
+                            break;
+                        }
+                        _ => break,
                     }
                 }
             }
@@ -799,6 +1030,26 @@ fn worker_main(
     }
 }
 
+fn open_awareness_stream(
+    transport: &dyn SyncTransport,
+    snap: &ConnSnapshot,
+    rooms_query: &str,
+) -> Result<SseStream, SseOpenError> {
+    let path = if rooms_query.is_empty() {
+        AWARENESS_PATH.to_string()
+    } else {
+        format!("{AWARENESS_PATH}?rooms={rooms_query}")
+    };
+    match snap.account_hex.as_deref() {
+        Some(account) => NamespacedTransport::new(transport, account).open_sse(
+            &path,
+            &snap.token_hex,
+            SSE_READ_TIMEOUT,
+        ),
+        None => transport.open_sse(&path, &snap.token_hex, SSE_READ_TIMEOUT),
+    }
+}
+
 fn connect_and_stream(
     snap: &ConnSnapshot,
     stop: &AtomicBool,
@@ -808,16 +1059,11 @@ fn connect_and_stream(
     let Ok(transport) = super::http_transport::build_transport(&snap.url) else {
         return StreamExit::Failed;
     };
-    let path = if signal.rooms_query().is_empty() {
-        AWARENESS_PATH.to_string()
-    } else {
-        format!("{AWARENESS_PATH}?rooms={}", signal.rooms_query())
-    };
     let SseStream {
         reader,
         chunked,
         socket,
-    } = match transport.open_sse(&path, &snap.token_hex, SSE_READ_TIMEOUT) {
+    } = match open_awareness_stream(&*transport, snap, &signal.rooms_query()) {
         Ok(s) => s,
         Err(SseOpenError::Unauthorized) => return StreamExit::Unauthorized,
         Err(_) => return StreamExit::Failed,
@@ -1104,6 +1350,105 @@ mod tests {
     }
 
     #[test]
+    fn scoped_awareness_post_keeps_the_body_and_adds_the_account_selector() {
+        let t = FakeTransport::new();
+        let ns = "aabbccddeeff00112233445566778899";
+        let scoped_path = format!("{AWARENESS_PATH}?account={ns}");
+        t.on(HttpMethod::Post, &scoped_path, 200, b"{}".to_vec());
+        let body = encode_batch(&[([0xABu8; 16], vec![0xDE, 0xAD])]);
+        let status = post_batch_scoped(&t, "deadbeef", Some(ns), &body).expect("post");
+        assert_eq!(status, 200);
+        let seen = t.requests();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].1, scoped_path);
+        assert_eq!(seen[0].2, body, "the opaque body went verbatim");
+        assert_eq!(seen[0].3.as_deref(), Some("deadbeef"));
+    }
+
+    struct RecordingSse {
+        seen: Mutex<Vec<(String, String)>>,
+    }
+
+    impl SyncTransport for RecordingSse {
+        fn request(
+            &self,
+            _: HttpMethod,
+            _: &str,
+            _: &[u8],
+            _: Option<&str>,
+        ) -> Result<
+            super::super::transport::TransportResponse,
+            super::super::transport::TransportError,
+        > {
+            Err(super::super::transport::TransportError::NotConfigured)
+        }
+
+        fn open_sse(
+            &self,
+            path: &str,
+            token: &str,
+            _: Duration,
+        ) -> Result<SseStream, SseOpenError> {
+            self.seen
+                .lock()
+                .unwrap()
+                .push((path.to_string(), token.to_string()));
+            Err(SseOpenError::Unsupported)
+        }
+    }
+
+    #[test]
+    fn awareness_stream_url_joins_rooms_and_account_scope() {
+        let rec = RecordingSse {
+            seen: Mutex::new(Vec::new()),
+        };
+        let ns = "aabbccddeeff00112233445566778899";
+        let scoped = ConnSnapshot {
+            url: "https://sync.example".to_string(),
+            token_hex: "deadbeef".to_string(),
+            account_hex: Some(ns.to_string()),
+        };
+        let legacy = ConnSnapshot {
+            account_hex: None,
+            ..scoped.clone()
+        };
+        let _ = open_awareness_stream(&rec, &scoped, "0102030405060708090a0b0c0d0e0f10");
+        let _ = open_awareness_stream(&rec, &scoped, "");
+        let _ = open_awareness_stream(&rec, &legacy, "");
+        let seen = rec.seen.lock().unwrap();
+        assert_eq!(
+            seen[0].0,
+            format!("{AWARENESS_PATH}?rooms=0102030405060708090a0b0c0d0e0f10&account={ns}")
+        );
+        assert_eq!(seen[0].1, "deadbeef");
+        assert_eq!(seen[1].0, format!("{AWARENESS_PATH}?account={ns}"));
+        assert_eq!(seen[2].0, AWARENESS_PATH);
+    }
+
+    #[test]
+    fn a_40_frame_batch_posts_as_16_16_8() {
+        let t = FakeTransport::new();
+        t.on(HttpMethod::Post, AWARENESS_PATH, 200, b"{}".to_vec());
+        let mut uplink: Coalescer<([u8; 16], Vec<u8>)> = Coalescer::default();
+        let now = 1_000u64;
+        for i in 0..40u8 {
+            uplink.push(([i; 16], vec![i]), 0);
+        }
+        let mut counts = Vec::new();
+        loop {
+            let batch = take_due_awareness_batch(&mut uplink, now);
+            if batch.is_empty() {
+                break;
+            }
+            counts.push(batch.len());
+            let body = encode_batch(&batch);
+            assert_eq!(post_batch(&t, "deadbeef", &body).expect("post"), 200);
+        }
+        assert_eq!(counts, vec![16, 16, 8]);
+        assert_eq!(t.requests().len(), 3);
+    }
+
+    #[test]
     fn the_uplink_coalescer_batches_a_burst_into_one_window() {
         let mut c: Coalescer<([u8; 16], Vec<u8>)> = Coalescer::default();
         c.push(([1u8; 16], vec![1]), 0);
@@ -1111,5 +1456,147 @@ mod tests {
         assert!(!c.is_due(50));
         assert!(c.is_due(AWARENESS_COALESCE_MS));
         assert_eq!(c.take_batch().len(), 2, "one batch carries the burst");
+    }
+}
+
+#[cfg(test)]
+mod p1b_tests {
+    use super::super::transport::FakeTransport;
+    use super::*;
+    use crate::test_support::block_on;
+
+    fn room(byte: u8) -> [u8; 16] {
+        [byte; 16]
+    }
+
+    #[test]
+    fn awareness_tick_is_100ms_and_outbound_still_honours_the_floor() {
+        assert_eq!(AWARENESS_TICK_MS, 100);
+        let mut uplink: Coalescer<([u8; 16], Vec<u8>)> = Coalescer::default();
+        uplink.push((room(1), vec![1]), 0);
+        assert!(take_due_awareness_batch(&mut uplink, 99).is_empty());
+        assert_eq!(take_due_awareness_batch(&mut uplink, 100).len(), 1);
+    }
+
+    #[test]
+    fn a_queued_incoming_frame_wakes_the_supervisor_immediately() {
+        let signal = AwarenessSignal::new();
+        let wake = signal.wake_handle();
+        block_on(async {
+            let frame = {
+                let mut frame = vec![0xABu8; protocol::awareness_frame::AWARENESS_ROOM_ID_LEN];
+                frame.extend_from_slice(&[0x11u8; protocol::AEAD_NONCE_LEN]);
+                frame.push(protocol::awareness_frame::AWARENESS_FRAME_VERSION);
+                frame.extend_from_slice(b"ciphertext");
+                frame
+            };
+            let waiter = tokio::spawn(async move {
+                wake.notified().await;
+            });
+            signal.push_incoming(frame);
+            tokio::time::timeout(Duration::from_millis(250), waiter)
+                .await
+                .expect("wake must not wait for a 1 s tick")
+                .expect("waiter task");
+        });
+        assert_eq!(signal.take_incoming().len(), 1);
+    }
+
+    #[test]
+    fn room_update_diff_builds_subscribe_and_unsubscribe() {
+        let desired = vec![room(1), room(3)];
+        let applied = vec![room(2), room(1)];
+        let update = room_update_diff(&desired, &applied);
+        assert_eq!(update.subscribe, vec![room(3)]);
+        assert_eq!(update.unsubscribe, vec![room(2)]);
+        assert!(!update.is_empty());
+    }
+
+    #[test]
+    fn room_update_body_uses_lower_hex_and_omits_empty_halves() {
+        let update = RoomUpdate {
+            subscribe: vec![room(0xAB)],
+            unsubscribe: vec![],
+        };
+        let body = encode_room_update(&update);
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            value["rooms_subscribe"][0],
+            "abababababababababababababababab"
+        );
+        assert!(value.get("rooms_unsubscribe").is_none());
+        assert_eq!(parse_streams_updated(br#"{"streams_updated":1}"#), 1);
+        assert_eq!(parse_streams_updated(br#"{"streams_updated":0}"#), 0);
+        assert_eq!(parse_streams_updated(b"{}"), 0);
+    }
+
+    #[test]
+    fn room_update_retries_until_streams_updated_is_positive() {
+        let ns = "aabbccddeeff00112233445566778899";
+        let path = format!("{AWARENESS_PATH}?account={ns}");
+        let t = FakeTransport::new();
+        let mut subs = RoomSubscriptions::default();
+        subs.mark_reconnected();
+        subs.set_desired(vec![room(7)]);
+        assert!(subs.has_pending_update());
+        let update = subs.pending_update();
+        assert_eq!(update.subscribe, vec![room(7)]);
+        assert!(update.unsubscribe.is_empty());
+
+        t.on(
+            HttpMethod::Post,
+            &path,
+            200,
+            br#"{"streams_updated":0}"#.to_vec(),
+        );
+        assert!(!post_room_update_scoped(&t, "tok", Some(ns), &update));
+        subs.mark_failed();
+        assert!(
+            subs.has_pending_update(),
+            "a 0 acknowledgement keeps it dirty"
+        );
+
+        t.on(
+            HttpMethod::Post,
+            &path,
+            200,
+            br#"{"streams_updated":1}"#.to_vec(),
+        );
+        assert!(post_room_update_scoped(&t, "tok", Some(ns), &update));
+        let seen = t.requests();
+        assert_eq!(seen[1].1, path, "the room update is account-scoped");
+        assert_eq!(seen[1].3.as_deref(), Some("tok"));
+        let body: serde_json::Value = serde_json::from_slice(&seen[1].2).unwrap();
+        assert_eq!(
+            body["rooms_subscribe"][0],
+            "07070707070707070707070707070707"
+        );
+        subs.mark_applied();
+        assert!(!subs.has_pending_update());
+    }
+
+    #[test]
+    fn reconnect_resends_the_full_desired_room_set() {
+        let mut subs = RoomSubscriptions::default();
+        subs.set_desired(vec![room(1), room(2)]);
+        subs.mark_reconnected();
+        let update = subs.pending_update();
+        assert_eq!(update.subscribe, vec![room(1), room(2)]);
+        assert!(update.unsubscribe.is_empty());
+        subs.mark_applied();
+        assert!(!subs.has_pending_update());
+
+        // A reconnect clears the applied set and re-sends all desired rooms.
+        subs.mark_reconnected();
+        let again = subs.pending_update();
+        assert_eq!(again.subscribe, vec![room(1), room(2)]);
+        assert!(again.unsubscribe.is_empty());
+        subs.mark_applied();
+
+        // Closing one note and opening another becomes unsubscribe + subscribe.
+        subs.set_desired(vec![room(2), room(3)]);
+        let delta = subs.pending_update();
+        assert_eq!(delta.subscribe, vec![room(3)]);
+        assert_eq!(delta.unsubscribe, vec![room(1)]);
     }
 }

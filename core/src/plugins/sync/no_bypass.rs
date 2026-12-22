@@ -122,7 +122,7 @@ const LONG_LIVED_SOCKETS: &[(&str, &str, &[&str], &str)] = &[
      `/sync/awareness` stream), one connection per unlocked enrolled vault, held \
      open for hours",
         &[
-            "stream_identity_over_rooms(snap, &proxy::installed_for(&host), rooms)",
+            "stream_identity_over(snap, &proxy::installed_for(&host))",
             "route: gate.route().ok()?",
         ],
         "The route the gate answers for this endpoint is part of the worker's \
@@ -140,17 +140,17 @@ const LONG_LIVED_SOCKETS: &[(&str, &str, &[&str], &str)] = &[
      unlocked enrolled vault, held open for hours in `connect_and_stream`'s \
      `sock_slot`",
         &[
-            "stream_identity_rooms(s, rooms_fp)",
+            "and_then(super::stream_supervisor::stream_identity)",
             "decide(worker.as_ref().map(|w| w.identity), wanted)",
         ],
         "This file owns its own `spawn_worker`/`connect_and_stream` socket rather than \
      calling the shared supervisor's, so it needs its own row: the identity it \
-     re-decides every tick folds the route gate AND the subscribed room set \
-     (`stream_identity_rooms` resolves `proxy::installed_for`), so a Tor toggle, a \
-     bootstrap completing, a sidecar dying or a note being opened makes the held \
-     stream a DIFFERENT identity and the tick tears it down. Without the gate term \
-     the stream survives the toggle and keeps exposing the source IP while the UI \
-     reports Tor is on.",
+     re-decides every tick uses `stream_identity` (which resolves \
+     `proxy::installed_for`), so a Tor toggle, a bootstrap completing or a sidecar \
+     dying makes the held stream a DIFFERENT identity and the tick tears it down. \
+     Room-set changes do not change identity; they ride POST updates on the same \
+     connection. Without the gate term the stream survives the toggle and keeps \
+     exposing the source IP while the UI reports Tor is on.",
     ),
 ];
 

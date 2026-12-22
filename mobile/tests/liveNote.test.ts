@@ -14,6 +14,13 @@ const liveSessionClose = vi.fn<(noteId: string) => Promise<void>>();
 type PatchOpts = { expectedBaseHashHex?: string; base?: string };
 const liveSessionPatchFrontmatter =
   vi.fn<(noteId: string, markdown: string, opts?: PatchOpts) => Promise<string>>();
+const liveSessionApplySplices = vi.fn<
+  (
+    noteId: string,
+    splices: { from: number; to: number; insert: string }[],
+    opts?: { expectedBaseHashHex?: string },
+  ) => Promise<void>
+>();
 const liveSessionRead = vi.fn<(noteId: string) => Promise<string>>();
 const liveSessionTakeRemoteSplices = vi.fn<(noteId: string) => Promise<never[]>>();
 const liveSessionSetPresence = vi.fn<
@@ -35,6 +42,11 @@ vi.mock("../src/lib/live", () => ({
     markdown: string,
     opts?: PatchOpts,
   ): Promise<string> => liveSessionPatchFrontmatter(noteId, markdown, opts),
+  liveSessionApplySplices: (
+    noteId: string,
+    splices: { from: number; to: number; insert: string }[],
+    opts?: { expectedBaseHashHex?: string },
+  ): Promise<void> => liveSessionApplySplices(noteId, splices, opts),
   liveSessionRead: (noteId: string): Promise<string> => liveSessionRead(noteId),
   liveSessionTakeRemoteSplices: (noteId: string): Promise<never[]> =>
     liveSessionTakeRemoteSplices(noteId),
@@ -47,6 +59,7 @@ vi.mock("../src/lib/live", () => ({
 }));
 
 import {
+  applyLiveSplices,
   closeLiveNote,
   evictLiveNote,
   isLiveNote,
@@ -62,6 +75,7 @@ beforeEach(async () => {
   liveSessionPatchFrontmatter
     .mockReset()
     .mockImplementation(async (_id, markdown) => markdown);
+  liveSessionApplySplices.mockReset().mockResolvedValue(undefined);
   liveSessionRead.mockReset().mockResolvedValue("");
   liveSessionTakeRemoteSplices.mockReset().mockResolvedValue([]);
   liveSessionSetPresence.mockReset().mockResolvedValue(undefined);
@@ -132,6 +146,29 @@ describe("the save funnel at the real module path", () => {
     expect(await patchLiveNote("A", "body")).toBeNull();
     expect(isLiveNote("A")).toBe(false);
   });
+});
+
+describe("applyLiveSplices through the mobile shim", () => {
+  it("routes splices and the base guard through the session binding", async () => {
+    await openLiveNote("A");
+    const splices = [{ from: 0, to: 0, insert: "X" }];
+    expect(
+      await applyLiveSplices("A", splices, { expectedBaseHashHex: "abc" }),
+    ).toBe(true);
+    expect(liveSessionApplySplices).toHaveBeenCalledWith("A", splices, {
+      expectedBaseHashHex: "abc",
+    });
+  });
+
+  it("propagates BaseMismatch and keeps the hold for the fallback", async () => {
+    await openLiveNote("A");
+    liveSessionApplySplices.mockRejectedValueOnce({ kind: "BaseMismatch" });
+    await expect(
+      applyLiveSplices("A", [{ from: 0, to: 0, insert: "X" }], { expectedBaseHashHex: "stale" }),
+    ).rejects.toMatchObject({ kind: "BaseMismatch" });
+    expect(isLiveNote("A")).toBe(true);
+  });
+
 });
 
 describe("evicting through the mobile shim (myne-md/myne#849 review, D7)", () => {

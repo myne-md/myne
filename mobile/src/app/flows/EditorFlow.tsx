@@ -16,6 +16,7 @@ import { REVEAL_ATTACHMENT_EVENT } from "@myne/editor/attachments/fileCardAction
 import { installTaskChipEditor } from "@myne/editor/decorations/task-chip-listener";
 import { headingSections } from "@myne/dialect";
 import type { EditorView } from "@codemirror/view";
+import type { ChangeSet } from "@codemirror/state";
 import { emit, listen } from "../../platform/event";
 import { exportPath } from "../../platform/path";
 import {
@@ -35,17 +36,20 @@ import {
   SHEET_LEAD,
   SHEET_TITLE,
 } from "../../components";
-import { noteList, noteRead, noteReadBatch, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote } from "../../lib/notes";
+import { noteList, noteRead, noteReadBatch, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote, sha256Hex } from "../../lib/notes";
 import {
+  applyLiveSplices,
   closeLiveNote,
   openLiveNote,
   patchEpoch,
+  patchLiveNote,
   readLiveNote,
   reportLivePresence,
   settledPatches,
   takeRemoteSplices,
 } from "../../lib/liveNote";
 import {
+  applyRemoteBufferText,
   applySplicesToText,
   installRemoteMergeDrain,
   type RemoteMergeDrain,
@@ -53,6 +57,7 @@ import {
 import { runLiveResync } from "../../lib/liveResync";
 import { createConflictCopy } from "../../lib/conflictCopy";
 import { remoteDispatchSpec } from "@myne/editor/live-bridge";
+import { LocalSpliceBatcher } from "@myne/editor/live-local-splice";
 import { useAwarenessChannel, useAwarenessForNote, useAwarenessLabelResolution, useAwarenessPeers } from "../../lib/awareness";
 import {
   presenceRevealFor,
@@ -754,6 +759,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
    *  body - i.e. persisting now would be a pure no-op rewrite. */
   const editorUnchanged = (id: string) =>
     loadedTextRef.current?.id === id && loadedTextRef.current.text === editorText;
+  const editorUnchangedRef = useRef(editorUnchanged);
+  editorUnchangedRef.current = editorUnchanged;
 
   // Flush the open note to disk when the app is BACKGROUNDED / hidden. Mobile
   // otherwise persists only on an explicit exit (back / swipe-back / switching
@@ -765,6 +772,10 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // (guarded) to avoid duplicate blobs across repeated backgrounding.
   const newNoteFlushedRef = useRef(false);
   const liveNoteIdRef = useRef<string | null>(null);
+  const localSpliceBatcherRef = useRef<{
+    id: string;
+    batcher: LocalSpliceBatcher;
+  } | null>(null);
   useEffect(() => {
     newNoteFlushedRef.current = false;
     // Live co-editing: the note on screen holds a live session, and leaving it
@@ -776,6 +787,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     const next = editing?.id ?? null;
     if (liveNoteIdRef.current !== next) {
       if (liveNoteIdRef.current !== null) void closeLiveNote(liveNoteIdRef.current);
+      localSpliceBatcherRef.current?.batcher.dispose();
+      localSpliceBatcherRef.current = null;
       // Once the session exists, drain it once: a pull that landed between the
       // editor's read and this open is in the session and raised no merge event.
       if (next !== null) void openLiveNote(next).then(() => drainRef.current?.catchUp(next));
@@ -786,6 +799,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // the close is not conditional on a change of `editing.id`.
   useEffect(() => {
     return () => {
+      localSpliceBatcherRef.current?.batcher.dispose();
+      localSpliceBatcherRef.current = null;
       if (liveNoteIdRef.current !== null) void closeLiveNote(liveNoteIdRef.current);
       liveNoteIdRef.current = null;
     };
@@ -862,6 +877,20 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   const sessionMirrorRef = useRef<{ id: string; text: string } | null>(null);
   const editorTextRef = useRef(editorText);
   editorTextRef.current = editorText;
+  const pendingRemoteCleanRef = useRef(false);
+  const handleRemoteChange = useCallback((next: string) => {
+    const id = liveNoteIdRef.current;
+    const wasClean = pendingRemoteCleanRef.current;
+    pendingRemoteCleanRef.current = false;
+    editorTextRef.current = next;
+    applyRemoteBufferText({
+      noteId: id,
+      wasClean,
+      next,
+      loadedTextRef,
+      setText: setEditorText,
+    });
+  }, []);
   // The text this screen's buffer was derived from, handed to every save of the
   // note on screen so the core three-way merges a save from a stale buffer
   // instead of replacing the session's text with it (myne-md/myne#849 review):
@@ -882,6 +911,41 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     noteUpdate(id, text, undefined, sessionBaseFor(id), () => {
       if (liveNoteIdRef.current === id) sessionMirrorRef.current = { id, text };
     });
+  const localSpliceBatcherFor = useCallback((noteId: string): LocalSpliceBatcher => {
+    const current = localSpliceBatcherRef.current;
+    if (current?.id === noteId) return current.batcher;
+    current?.batcher.dispose();
+    const batcher = new LocalSpliceBatcher({
+      readMirror: () =>
+        sessionMirrorRef.current?.id === noteId ? sessionMirrorRef.current.text : null,
+      writeMirror: (text) => {
+        if (liveNoteIdRef.current === noteId) sessionMirrorRef.current = { id: noteId, text };
+      },
+      hash: sha256Hex,
+      applySplices: (splices, expectedBaseHashHex) =>
+        applyLiveSplices(noteId, splices, { expectedBaseHashHex }),
+      fallback: async (text, base) => {
+        await patchLiveNote(noteId, text, {
+          base,
+          onApplied: () => {
+            if (liveNoteIdRef.current === noteId) {
+              sessionMirrorRef.current = { id: noteId, text };
+            }
+          },
+        });
+      },
+    });
+    localSpliceBatcherRef.current = { id: noteId, batcher };
+    return batcher;
+  }, []);
+  const handleLocalChanges = useCallback(
+    (changes: ChangeSet) => {
+      const id = liveNoteIdRef.current;
+      if (id === null) return;
+      localSpliceBatcherFor(id).push(changes);
+    },
+    [localSpliceBatcherFor],
+  );
   useEffect(() => {
     const drain = installRemoteMergeDrain({
       currentNoteId: () => liveNoteIdRef.current,
@@ -896,14 +960,23 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       },
       buffer: () => editorViewRef.current?.state.doc.toString() ?? editorTextRef.current,
       deliver: (splices) => {
+        const id = liveNoteIdRef.current;
+        const wasClean = id !== null && editorUnchangedRef.current(id);
         const view = editorViewRef.current;
         if (view !== null) {
+          pendingRemoteCleanRef.current = wasClean;
           view.dispatch(remoteDispatchSpec(view.state, splices));
           return;
         }
         const next = applySplicesToText(editorTextRef.current, splices);
         editorTextRef.current = next;
-        setEditorText(next);
+        applyRemoteBufferText({
+          noteId: id,
+          wasClean,
+          next,
+          loadedTextRef,
+          setText: setEditorText,
+        });
       },
       resync: (id) => resyncRef.current(id),
     });
@@ -5454,6 +5527,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
           <CMEditor
             value={editorText}
             onChange={setEditorText}
+            onRemoteChange={handleRemoteChange}
+            onLocalChanges={handleLocalChanges}
             onReady={(view) => {
               editorViewRef.current = view;
               setEditorView(view);

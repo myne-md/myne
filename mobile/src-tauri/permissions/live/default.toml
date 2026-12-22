@@ -4,15 +4,17 @@
 # an `InlinedPlugin`. This mobile capability references it as `live:default`.
 #
 # Ported from the desktop `src-tauri/permissions/live/default.toml`: the SAME
-# six commands, `live_session_read` included, under the same deny-by-default
+# seven commands, `live_session_read` included, under the same deny-by-default
 # shape. The command bodies are the shared `myne-core` code,
 # so this is a registration and not a second policy.
 #
 # Which gate each command actually carries, stated per command because one
-# sentence cannot hold it. The three commands that touch vault content on disk
-# (`live_session_open`, `live_session_patch_frontmatter`, `live_session_close`)
-# are `Slot::Unlocked`-gated: they resolve the vault slot and refuse a locked
-# vault. The other three (`live_session_take_remote_splices`,
+# sentence cannot hold it. The four commands that touch vault content
+# (`live_session_open`, `live_session_apply_splices`,
+# `live_session_patch_frontmatter`, `live_session_close`) are
+# `Slot::Unlocked`-gated: they resolve the vault slot and refuse a locked vault
+# (apply_splices mutates the in-RAM live document only). The other three
+# (`live_session_take_remote_splices`,
 # `live_session_read`, `live_session_set_presence`) hold NO vault authority and
 # no slot check. `take_remote_splices` reads the in-RAM `LiveSessionRegistry` and
 # returns queued body insert text; `read` reads it and returns the open
@@ -34,9 +36,10 @@
 "$schema" = "../../gen/schemas/desktop-schema.json"
 
 [default]
-description = "Default permission set for the live plugin: the collaborative-editor live-session commands (open / patch-frontmatter / take-remote-splices / read / set-presence / close)."
+description = "Default permission set for the live plugin: the collaborative-editor live-session commands (open / apply-splices / patch-frontmatter / take-remote-splices / read / set-presence / close)."
 permissions = [
     "allow-live-session-open",
+    "allow-live-session-apply-splices",
     "allow-live-session-patch-frontmatter",
     "allow-live-session-take-remote-splices",
     "allow-live-session-read",
@@ -48,6 +51,11 @@ permissions = [
 identifier = "allow-live-session-open"
 description = "Allow invoking live:live_session_open (Slot::Unlocked-gated; loads the note's NC05 blob into a live session under the device actor; idempotent, a second open attaches)."
 commands.allow = ["live_session_open"]
+
+[[permission]]
+identifier = "allow-live-session-apply-splices"
+description = "Allow invoking live:live_session_apply_splices (Slot::Unlocked-gated; applies keystroke-level local splices to the open session in RAM, guarded by expected_base_hash_hex when supplied, without writing disk or stamping updated:)."
+commands.allow = ["live_session_apply_splices"]
 
 [[permission]]
 identifier = "allow-live-session-patch-frontmatter"

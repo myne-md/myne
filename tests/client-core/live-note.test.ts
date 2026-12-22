@@ -13,6 +13,7 @@ import {
   createLiveNotePolicy,
   type LiveNoteHost,
   type LivePatchOptions,
+  type LiveSpliceOptions,
   type LocalSplice,
 } from "../../client-core/src/live-note";
 
@@ -32,6 +33,11 @@ function fakeHost(overrides: Partial<LiveNoteHost> = {}): LiveNoteHost & {
     patch: async (noteId: string, markdown: string, opts?: LivePatchOptions) => {
       calls.push(`patch:${noteId}:${markdown}${opts === undefined ? "" : `:${JSON.stringify(opts)}`}`);
       return `session:${markdown}`;
+    },
+    applySplices: async (noteId: string, splices: LocalSplice[], opts?: LiveSpliceOptions) => {
+      calls.push(
+        `apply:${noteId}:${JSON.stringify(splices)}${opts === undefined ? "" : `:${JSON.stringify(opts)}`}`,
+      );
     },
     takeRemoteSplices: async (noteId: string): Promise<LocalSplice[]> => {
       calls.push(`splices:${noteId}`);
@@ -332,6 +338,76 @@ describe("the save funnel's guards (myne-md/myne#849 review, D8)", () => {
       p.patchLiveNote("A", "body", { expectedBaseHashHex: "stale" }),
     ).rejects.toMatchObject({ kind: "BaseMismatch" });
     expect(p.isLiveNote("A")).toBe(true);
+  });
+});
+
+describe("applying local splices (issue #49 item 4)", () => {
+  const SPLICES: LocalSplice[] = [{ from: 1, to: 1, insert: "X" }];
+
+  it("answers false with no open session and does not touch the host", async () => {
+    expect(await policy.applyLiveSplices("A", SPLICES)).toBe(false);
+    expect(host.calls).toHaveLength(0);
+  });
+
+  it("routes through the session and forwards the expected-base guard", async () => {
+    await policy.openLiveNote("A");
+    host.calls.length = 0;
+    expect(
+      await policy.applyLiveSplices("A", SPLICES, { expectedBaseHashHex: "abc" }),
+    ).toBe(true);
+    expect(host.calls).toEqual([
+      `apply:A:${JSON.stringify(SPLICES)}:{"expectedBaseHashHex":"abc"}`,
+    ]);
+  });
+
+  it("is tracked in settledPatches and patchEpoch like a patch", async () => {
+    let release!: () => void;
+    host = fakeHost({
+      applySplices: () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    });
+    policy = createLiveNotePolicy(host);
+    await policy.openLiveNote("A");
+    expect(policy.patchEpoch("A")).toBe(0);
+    const applying = policy.applyLiveSplices("A", SPLICES);
+    expect(policy.patchEpoch("A")).toBe(1);
+    let settled = false;
+    const waiting = policy.settledPatches("A").then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    release();
+    await Promise.all([applying, waiting]);
+    expect(settled).toBe(true);
+  });
+
+  it("propagates BaseMismatch and keeps the hold for the fallback", async () => {
+    const guarded = fakeHost({
+      applySplices: async () => {
+        throw { kind: "BaseMismatch" };
+      },
+    });
+    const p = createLiveNotePolicy(guarded);
+    await p.openLiveNote("A");
+    await expect(
+      p.applyLiveSplices("A", SPLICES, { expectedBaseHashHex: "stale" }),
+    ).rejects.toMatchObject({ kind: "BaseMismatch" });
+    expect(p.isLiveNote("A")).toBe(true);
+  });
+
+  it("releases the hold and answers false when the session is gone", async () => {
+    const gone = fakeHost({
+      applySplices: async () => {
+        throw { kind: "NotOpen" };
+      },
+    });
+    const p = createLiveNotePolicy(gone);
+    await p.openLiveNote("A");
+    expect(await p.applyLiveSplices("A", SPLICES)).toBe(false);
+    expect(p.isLiveNote("A")).toBe(false);
   });
 });
 

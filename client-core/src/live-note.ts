@@ -73,6 +73,11 @@ export interface LocalSplice {
   insert: string;
 }
 
+/** The optional guards a local-splice apply carries. */
+export interface LiveSpliceOptions {
+  expectedBaseHashHex?: string;
+}
+
 /**
  * The client-supplied half of the policy. Each call is the client's transport
  * binding for one live-session command, and each capability answer is the
@@ -89,6 +94,12 @@ export interface LiveNoteHost {
    * from `markdown` whenever `base` made the core merge.
    */
   patch(noteId: string, markdown: string, opts?: LivePatchOptions): Promise<string>;
+  /**
+   * Apply keystroke-level local splices to the open session without writing
+   * disk. Rejects `NotOpen` when no session owns the note and `BaseMismatch`
+   * when `expectedBaseHashHex` does not match the session's current text.
+   */
+  applySplices(noteId: string, splices: LocalSplice[], opts?: LiveSpliceOptions): Promise<void>;
   /** Drain the body splices a sync pull merged into an open session. */
   takeRemoteSplices(noteId: string): Promise<LocalSplice[]>;
   /**
@@ -131,6 +142,18 @@ export interface LiveNotePolicy {
     markdown: string,
     opts?: LivePatchOptions,
   ): Promise<string | null>;
+  /**
+   * Apply keystroke-level splices to the session in RAM. `false` when no live
+   * session owns the note (including a session that vanished as the call ran);
+   * `BaseMismatch` is rethrown for the caller's full-markdown fallback. Tracked
+   * in the same in-flight/epoch bookkeeping as `patchLiveNote`, so a merge drain
+   * never reads this device's own splice apply as a peer change.
+   */
+  applyLiveSplices(
+    noteId: string,
+    splices: LocalSplice[],
+    opts?: LiveSpliceOptions,
+  ): Promise<boolean>;
   takeRemoteSplices(noteId: string): Promise<LocalSplice[]>;
   reportLivePresence(
     noteId: string,
@@ -157,6 +180,16 @@ export function isLiveNotOpen(e: unknown): boolean {
     e !== null &&
     "kind" in e &&
     (e as { kind?: unknown }).kind === "NotOpen"
+  );
+}
+
+/** Whether a live-command rejection is the §11.3 expected-base mismatch. */
+export function isLiveBaseMismatch(e: unknown): boolean {
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    "kind" in e &&
+    (e as { kind?: unknown }).kind === "BaseMismatch"
   );
 }
 
@@ -328,6 +361,61 @@ export function createLiveNotePolicy(host: LiveNoteHost): LiveNotePolicy {
     }
   }
 
+  async function applyLiveSplices(
+    noteId: string,
+    splices: LocalSplice[],
+    opts?: LiveSpliceOptions,
+  ): Promise<boolean> {
+    if (!openCounts.has(noteId)) return false;
+    patchStarts.set(noteId, (patchStarts.get(noteId) ?? 0) + 1);
+    const call = applyThroughSession(noteId, splices, opts);
+    const settled = call.then(
+      () => {},
+      () => {},
+    );
+    let inFlight = patchesInFlight.get(noteId);
+    if (inFlight === undefined) {
+      inFlight = new Set();
+      patchesInFlight.set(noteId, inFlight);
+    }
+    inFlight.add(settled);
+    try {
+      return await call;
+    } finally {
+      inFlight.delete(settled);
+      if (inFlight.size === 0 && patchesInFlight.get(noteId) === inFlight) {
+        patchesInFlight.delete(noteId);
+      }
+    }
+  }
+
+  async function applyThroughSession(
+    noteId: string,
+    splices: LocalSplice[],
+    opts?: LiveSpliceOptions,
+  ): Promise<boolean> {
+    try {
+      await host.applySplices(noteId, splices, opts);
+      return true;
+    } catch (e) {
+      if (!isLiveNotOpen(e)) throw e;
+      const flight = openInFlight.get(noteId);
+      if (flight !== undefined) {
+        await flight.catch(() => {});
+        if (openCounts.has(noteId)) {
+          try {
+            await host.applySplices(noteId, splices, opts);
+            return true;
+          } catch (retry) {
+            if (!isLiveNotOpen(retry)) throw retry;
+          }
+        }
+      }
+      openCounts.delete(noteId);
+      return false;
+    }
+  }
+
   async function settledPatches(noteId: string): Promise<void> {
     const inFlight = patchesInFlight.get(noteId);
     if (inFlight === undefined || inFlight.size === 0) return;
@@ -402,6 +490,7 @@ export function createLiveNotePolicy(host: LiveNoteHost): LiveNotePolicy {
     closeLiveNote,
     evictLiveNote,
     patchLiveNote,
+    applyLiveSplices,
     takeRemoteSplices,
     reportLivePresence,
     settledPatches,
