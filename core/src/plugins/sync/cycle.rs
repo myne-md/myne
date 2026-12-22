@@ -779,7 +779,7 @@ fn remote_apply_events(summary: &super::orchestrator::SyncSummary) -> Vec<&'stat
         events.push(crate::plugins::themes::commands::THEMES_CHANGED_EVENT);
     }
     if summary.member_names_applied_remote {
-        events.push(crate::plugins::member_names::commands::MEMBER_NAMES_CHANGED_EVENT);
+        events.push(crate::plugins::member_names::MEMBER_NAMES_CHANGED_EVENT);
     }
     events
 }
@@ -2400,7 +2400,7 @@ mod tests {
 
     #[test]
     fn a_remote_member_names_apply_owes_the_member_names_changed_event() {
-        use crate::plugins::member_names::commands::MEMBER_NAMES_CHANGED_EVENT;
+        use crate::plugins::member_names::MEMBER_NAMES_CHANGED_EVENT;
 
         assert_eq!(
             remote_apply_events(&super::super::orchestrator::SyncSummary {

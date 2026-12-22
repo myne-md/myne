@@ -5515,6 +5515,7 @@ struct SingletonPhases {
 }
 
 /// Whether a pull-only cycle left a merged singleton that needs a push window.
+#[allow(clippy::too_many_arguments)]
 fn singleton_merge_push_deferred(
     gate: PushGate,
     prefs: &PrefsPhase,
@@ -5523,6 +5524,8 @@ fn singleton_merge_push_deferred(
     member_names: &MemberNamesPhase,
     device_bindings: &DeviceBindingsPhase,
     chats: &ChatsPhase,
+    memory: Option<&MemoryPhase>,
+    personality: Option<&PersonalityPhase>,
 ) -> bool {
     !gate.allows_content()
         && ((prefs.applied_remote && prefs.dirty)
@@ -5530,7 +5533,11 @@ fn singleton_merge_push_deferred(
             || (dictionary.applied_remote && dictionary.dirty)
             || (member_names.applied_remote && member_names.dirty)
             || (device_bindings.applied_remote && device_bindings.dirty)
-            || (chats.applied_remote && chats.dirty))
+            || (chats.applied_remote && chats.dirty)
+            || memory.map(|p| p.applied_remote && p.dirty).unwrap_or(false)
+            || personality
+                .map(|p| p.applied_remote && p.dirty)
+                .unwrap_or(false))
 }
 
 /// Run the five shared-singleton phases, in this order, against one pull page.
@@ -8057,6 +8064,8 @@ async fn sync_cycle_attempt(
         &singletons.member_names,
         &singletons.device_bindings,
         &chats_phase,
+        memory_phase.as_ref(),
+        personality_phase.as_ref(),
     );
 
     // NOTE: `sync-state.json` is persisted by `run_sync_cycle` on success only (so a
