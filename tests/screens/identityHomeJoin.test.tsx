@@ -27,7 +27,11 @@ const listRoster = vi.hoisted(() => vi.fn());
 const setMyMemberName = vi.hoisted(() => vi.fn());
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options && "date" in options ? `${key}:${String(options.date)}` : key,
+    i18n: { language: "en" },
+  }),
   Trans: ({ children }: { children?: React.ReactNode }) => children ?? null,
 }));
 
@@ -158,6 +162,27 @@ describe("IdentityHome second-device join", () => {
     expect(screen.getAllByTestId("identity-home.claimed-row")).toHaveLength(1);
     expect(screen.getAllByTestId("identity-home.accept-open")).toHaveLength(1);
     expect(screen.getAllByTestId("identity-home.join-open")).toHaveLength(1);
+  });
+
+  it("renders note labels and dates and never the raw vault hash", async () => {
+    const noted = {
+      ...CLAIMED,
+      invite_id_hex: "invite-noted",
+      vault_account_hash_hex: "ef".repeat(32),
+      note: { vault_label: "Family vault", created_at: 1_700_000_000 },
+    };
+    personListInvites.mockResolvedValue([UNCLAIMED, noted]);
+    renderHome();
+
+    await screen.findByTestId("identity-home.accept-open");
+    const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+      new Date(noted.note.created_at * 1000),
+    );
+    expect(screen.getByText("Family vault")).toBeTruthy();
+    expect(screen.getByText(`invites.rowInvitedOn:${date}`)).toBeTruthy();
+    expect(screen.getByText("invites.rowFallbackTitle")).toBeTruthy();
+    expect(screen.queryByText(noted.vault_account_hash_hex)).toBeNull();
+    expect(screen.queryByText(UNCLAIMED.vault_account_hash_hex)).toBeNull();
   });
 
   it("asks for the recovery phrase and a device password, and for no owner code", async () => {

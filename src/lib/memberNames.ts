@@ -27,6 +27,10 @@ import type { MemberNamesMap } from "@myne/client-core/types/member-names-map";
 export type { MemberNamesError };
 export type { MemberNameEntry, MemberNamesMap } from "@myne/client-core/types/member-names-map";
 
+/** Tauri event emitted after a REMOTE `vault.member-names` merge lands on disk.
+ *  Keep identical to `MEMBER_NAMES_CHANGED_EVENT` in `core`. */
+export const MEMBER_NAMES_SYNC_APPLIED_EVENT = "myne://member-names-changed";
+
 /** Set the caller's own display name, signed by the caller. Refuses an empty
  *  name and one over the family's byte cap before touching the store. */
 export async function setMyMemberName(name: string): Promise<MemberNamesMap> {

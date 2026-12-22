@@ -74,6 +74,7 @@ import { acceptInviteErrorKey } from "@myne/client-core/accept-invite";
 import { memberJoinVaultErrorKey } from "@myne/client-core/join-member-vault";
 import type { IdentityFlowProps, JoinLanding } from "./types";
 import { FieldLabel } from "@myne/field-label";
+import { inviteRowText } from "@myne/client-core/invite-note";
 
 type Step =
   | "gate"
@@ -224,6 +225,25 @@ function AckRow({
 
 /** Secondary ink for a hint line under a field or section. */
 const HINT_STYLE = { fontSize: "var(--text-sm)", lineHeight: "var(--leading-normal)", color: "var(--fg-3)" } as const;
+
+const INVITE_TEXT_STYLE = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "var(--space-1)",
+  minWidth: 0,
+} as const;
+
+const INVITE_TITLE_STYLE = {
+  fontSize: "var(--text-sm)",
+  fontWeight: "var(--weight-medium)",
+  color: "var(--fg-1)",
+  overflowWrap: "anywhere",
+} as const;
+
+const INVITE_DATE_STYLE = {
+  fontSize: "var(--text-xs)",
+  color: "var(--fg-3)",
+} as const;
 
 /**
  * The invite wizards' step counter (myne-md/myne#871): a row of `total`
@@ -883,7 +903,7 @@ export function IdentityFlow({
     return () => {
       cancelled = true;
     };
-  }, [step, t]);
+  }, [step, t, identityUnlocked]);
 
   // The register step's server row, read when the step opens (2026-10-24): the
   // address this identity would be registered against today, prefilled so the
@@ -2760,7 +2780,9 @@ export function IdentityFlow({
                   {t("common.noinvitationsyet")}
                 </div>
               ) : (
-                pending.map((inv, index) => (
+                pending.map((inv, index) => {
+                  const { title, invitedOn } = inviteRowText(inv, t, i18n?.language);
+                  return (
                   <div
                     key={inv.invite_id_hex}
                     data-testid="identity-flow.invite-row"
@@ -2769,16 +2791,9 @@ export function IdentityFlow({
                       borderTop: index === 0 ? undefined : "1px solid var(--line-1)",
                     }}
                   >
-                    <div
-                      style={{
-                        fontFamily: "var(--font-mono)",
-                        fontSize: "var(--text-xs)",
-                        color: "var(--fg-3)",
-                        wordBreak: "break-all",
-                        userSelect: "all",
-                      }}
-                    >
-                      {inv.vault_account_hash_hex}
+                    <div style={INVITE_TEXT_STYLE}>
+                      <span style={INVITE_TITLE_STYLE}>{title}</span>
+                      {invitedOn ? <span style={INVITE_DATE_STYLE}>{invitedOn}</span> : null}
                     </div>
                     <div style={{ ...HINT_STYLE, marginTop: "var(--space-2)" }}>{t("identityFlow.home.inviteHint")}</div>
                     {/* The action the row was missing (myne-md/myne#851 task
@@ -2796,7 +2811,8 @@ export function IdentityFlow({
                       {t("identityHome.accept")}
                     </Button>
                   </div>
-                ))
+                  );
+                })
               )}
 
               {/* The second device (myne-md/myne#852 task 7). A claimed invite is a
@@ -2812,30 +2828,26 @@ export function IdentityFlow({
                     {t("identityHome.claimedHint")}
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)", marginTop: "var(--space-3)" }}>
-                    {claimed.map((inv) => (
-                      <div key={inv.invite_id_hex} data-testid="identity-flow.claimed-row">
-                        <div
-                          style={{
-                            fontFamily: "var(--font-mono)",
-                            fontSize: "var(--text-xs)",
-                            color: "var(--fg-3)",
-                            wordBreak: "break-all",
-                            userSelect: "all",
-                          }}
-                        >
-                          {inv.vault_account_hash_hex}
+                    {claimed.map((inv) => {
+                      const { title, invitedOn } = inviteRowText(inv, t, i18n?.language);
+                      return (
+                        <div key={inv.invite_id_hex} data-testid="identity-flow.claimed-row">
+                          <div style={INVITE_TEXT_STYLE}>
+                            <span style={INVITE_TITLE_STYLE}>{title}</span>
+                            {invitedOn ? <span style={INVITE_DATE_STYLE}>{invitedOn}</span> : null}
+                          </div>
+                          <Button
+                            variant="secondary"
+                            full={false}
+                            onClick={() => openJoin(inv)}
+                            style={{ marginTop: "var(--space-3)" }}
+                            data-testid="identity-flow.join-open"
+                          >
+                            {t("identityHome.join")}
+                          </Button>
                         </div>
-                        <Button
-                          variant="secondary"
-                          full={false}
-                          onClick={() => openJoin(inv)}
-                          style={{ marginTop: "var(--space-3)" }}
-                          data-testid="identity-flow.join-open"
-                        >
-                          {t("identityHome.join")}
-                        </Button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               ) : null}

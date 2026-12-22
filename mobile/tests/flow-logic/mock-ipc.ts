@@ -118,7 +118,12 @@ export interface MockConfig {
   };
   /** `sync_person_list_invites`: the pending-invite roster the identity home
    *  renders. One row is what puts an `Open` control on screen at all. */
-  personInvites?: Array<{ invite_id_hex: string; vault_account_hash_hex: string; claimed: boolean }>;
+  personInvites?: Array<{
+    invite_id_hex: string;
+    vault_account_hash_hex: string;
+    claimed: boolean;
+    note?: { vault_label: string; created_at: number } | null;
+  }>;
   /** `sync_person_setup` outcome — the identity-only setup behind the gate's
    *  create and recover doors. `phrase: null` in the RESULT is what tells the flow
    *  it recovered (the backend returns a phrase only when it generated one), so a
