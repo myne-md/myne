@@ -701,9 +701,7 @@ export function MemberRosterPanel({
           {members.length > 0 ? inviteButton : null}
           {lastInvite ? (
             <p data-testid="member-roster.invite-result" style={CODE_STYLE}>
-              {t("sync.memberRoster.inviteReady", {
-                fingerprint: lastInvite.member_fingerprint_hex.slice(0, 16),
-              })}
+              {t("sync.memberRoster.inviteSent")}
             </p>
           ) : null}
         </div>
@@ -740,7 +738,7 @@ export function MemberRosterPanel({
                   style={ROW_STYLE}
                 >
                   <span data-testid="member-roster.invitation-recipient" style={CODE_STYLE}>
-                    {inv.recipient_person_id_hex.slice(0, 16)}
+                    {t("sync.memberRoster.invitationPerson")}
                   </span>
                   <span
                     data-testid="member-roster.invitation-status"

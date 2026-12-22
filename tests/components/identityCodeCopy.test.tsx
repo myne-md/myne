@@ -18,7 +18,11 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
 }));
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options && "date" in options ? `${key}:${String(options.date)}` : key,
+    i18n: { language: "en" },
+  }),
 }));
 
 vi.mock("../../src/hooks/usePrefs", () => ({
@@ -301,6 +305,56 @@ describe("identity-code textareas are themed", () => {
       expect(box.style.resize).toBe("vertical");
     });
   }
+});
+
+describe("IdentityHome invite note", () => {
+  it("renders the vault label and date and omits the raw vault hash", async () => {
+    const noted = {
+      invite_id_hex: "invite-note",
+      vault_account_hash_hex: "ef".repeat(32),
+      claimed: false,
+      note: { vault_label: "Lab vault", created_at: 1_700_000_000 },
+    };
+    personListInvitesMock.mockResolvedValue([noted]);
+    render(
+      <IdentityHome
+        identityCode={IDENTITY_CODE}
+        accountNumber={null}
+        onCreateVault={() => {}}
+        onAccepted={() => {}}
+        onForgotten={() => {}}
+        accountState="enrolled"
+        onRegistered={() => {}}
+      />,
+    );
+    await screen.findByTestId("identity-home.invite-row");
+    const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+      new Date(noted.note.created_at * 1000),
+    );
+    expect(screen.getByText("Lab vault")).toBeTruthy();
+    expect(screen.getByText(`invites.rowInvitedOn:${date}`)).toBeTruthy();
+    expect(screen.queryByText(noted.vault_account_hash_hex)).toBeNull();
+  });
+
+  it("falls back to the generic title without a note", async () => {
+    personListInvitesMock.mockResolvedValue([
+      { invite_id_hex: "invite-1", vault_account_hash_hex: "aa".repeat(16), claimed: false },
+    ]);
+    render(
+      <IdentityHome
+        identityCode={IDENTITY_CODE}
+        accountNumber={null}
+        onCreateVault={() => {}}
+        onAccepted={() => {}}
+        onForgotten={() => {}}
+        accountState="enrolled"
+        onRegistered={() => {}}
+      />,
+    );
+    await screen.findByTestId("identity-home.invite-row");
+    expect(screen.getByText("invites.rowFallbackTitle")).toBeTruthy();
+    expect(screen.queryByText("aa".repeat(16))).toBeNull();
+  });
 });
 
 describe("IdentityHome invite phrase", () => {

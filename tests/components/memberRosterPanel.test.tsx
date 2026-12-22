@@ -16,7 +16,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { RosterMemberView } from "../../src/lib/invite";
+import type { InviteCommandView, RosterMemberView } from "../../src/lib/invite";
 import type { DeviceAttributionView } from "../../src/lib/deviceBindings";
 import {
   resetPersonIdentityState,
@@ -89,6 +89,7 @@ let mockVaultInvites: Array<{
   claimed: boolean;
   declined: boolean;
 }> = [];
+let mockLastInvite: InviteCommandView | null = null;
 
 // The roster read's rejection per test (myne-md/myne#932). `kind` is what the
 // panel branches on: `NotOwner` beside a locked identity is the STATE, and
@@ -123,7 +124,7 @@ vi.mock("../../src/hooks/useRoster", () => ({
     reload: rosterMocks.reload,
     lockPerson: vi.fn(() => Promise.resolve()),
     inviting: false,
-    lastInvite: null,
+    lastInvite: mockLastInvite,
     invite: vi.fn(() => Promise.resolve(null)),
     vaultInvites: mockVaultInvites,
     removing: false,
@@ -445,8 +446,40 @@ describe("MemberRosterPanel invitation rows", () => {
         "false:sync.memberRoster.invitationClaimed",
         "true:sync.memberRoster.invitationDeclined",
       ]);
+      // The owner no longer sees a recipient id prefix in the row.
+      expect(
+        screen.getAllByTestId("member-roster.invitation-recipient").map((el) => el.textContent),
+      ).toEqual([
+        "sync.memberRoster.invitationPerson",
+        "sync.memberRoster.invitationPerson",
+        "sync.memberRoster.invitationPerson",
+      ]);
+      for (const id of ["11", "22", "33"]) {
+        expect(screen.queryByText(id.repeat(16))).toBeNull();
+      }
     } finally {
       mockVaultInvites = [];
+      cleanup();
+    }
+  });
+
+  it("reports a sent invitation without the recipient fingerprint slice", () => {
+    mockAuthority = "owner";
+    mockLastInvite = {
+      owner_fingerprint_hex: "aa".repeat(32),
+      member_fingerprint_hex: "ee".repeat(32),
+      owner_ed25519_pk_hex: "bb".repeat(32),
+      owner_mldsa_vk_hex: "cc".repeat(96),
+      invite_wire: "dd",
+    };
+    render(<MemberRosterPanel />);
+    try {
+      expect(screen.getByTestId("member-roster.invite-result").textContent).toBe(
+        "sync.memberRoster.inviteSent",
+      );
+      expect(screen.queryByText("ee".repeat(8))).toBeNull();
+    } finally {
+      mockLastInvite = null;
       cleanup();
     }
   });
