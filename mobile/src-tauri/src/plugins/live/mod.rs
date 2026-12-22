@@ -22,12 +22,13 @@
 //!
 //! ## Capability ACL (deny-by-default)
 //!
-//! `live:default` bundles all six commands into ONE narrow, main-window-only
-//! grant. **Which gate each of the six carries is stated per command**, because
-//! one sentence cannot hold it (myne-md/myne#849 review). The three that touch
-//! vault content on disk (`live_session_open`, `live_session_patch_frontmatter`,
-//! `live_session_close`) are `Slot::Unlocked`-gated inside the shared core, so an
-//! invoke on a locked vault is refused there. The other three
+//! `live:default` bundles all seven commands into ONE narrow, main-window-only
+//! grant. **Which gate each of the seven carries is stated per command**, because
+//! one sentence cannot hold it (myne-md/myne#849 review). The four that touch
+//! vault content (`live_session_open`, `live_session_apply_splices`,
+//! `live_session_patch_frontmatter`, `live_session_close`) are
+//! `Slot::Unlocked`-gated inside the shared core, so an invoke on a locked vault
+//! is refused there. The other three
 //! (`live_session_take_remote_splices`, `live_session_read`,
 //! `live_session_set_presence`) hold NO vault authority and take no slot at all.
 //! `take_remote_splices` and `read` read the in-RAM `LiveSessionRegistry` and
@@ -40,11 +41,11 @@
 //! widens reachability, and for those three it is the teardown hook rather than
 //! the slot that bounds them. `build.rs`'s `InlinedPlugin` command list,
 //! `permissions/live/default.toml`'s `commands.allow` entries and the
-//! `generate_handler!` list below MUST match exactly (all six); a mismatch makes
+//! `generate_handler!` list below MUST match exactly (all seven); a mismatch makes
 //! Tauri **fail closed**, and a command absent from any of the three is inert with
 //! no build, lint or test saying a word.
 //!
-//! The desktop shim (`src-tauri/src/plugins/live/mod.rs`) registers the same six,
+//! The desktop shim (`src-tauri/src/plugins/live/mod.rs`) registers the same seven,
 //! `live_session_read` included.
 //!
 //! See the main repo's `src-tauri/AGENTS.md` "Secret-handling logging discipline"
@@ -59,16 +60,17 @@ pub use myne_core::plugins::live::{commands, state};
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::Runtime;
 
-/// Construct the mobile `live` plugin. THREE of the six commands borrow
+/// Construct the mobile `live` plugin. FOUR of the seven commands borrow
 /// `VaultRuntimeState` + `LiveSessionRegistry` via `tauri::State<...>`; the other
 /// three borrow the registry only (one also the awareness signal), and the module
 /// doc at the top of this file names which is which. Holds no plugin-private state.
-/// All six commands, matching the `build.rs` `InlinedPlugin` +
+/// All seven commands, matching the `build.rs` `InlinedPlugin` +
 /// `permissions/live/default.toml` lists exactly.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::<R>::new("live")
         .invoke_handler(tauri::generate_handler![
             commands::live_session_open,
+            commands::live_session_apply_splices,
             commands::live_session_patch_frontmatter,
             commands::live_session_take_remote_splices,
             commands::live_session_read,

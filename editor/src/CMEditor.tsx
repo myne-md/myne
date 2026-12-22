@@ -12,10 +12,17 @@
 // the swap unchanged.
 
 import { useEffect, useRef, type CSSProperties } from "react";
-import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
+import {
+  EditorSelection,
+  EditorState,
+  type ChangeSet,
+  type Extension,
+  type Transaction,
+} from "@codemirror/state";
 import { unfoldAll } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { diffDoc } from "./doc-diff";
+import { remoteChangeAnnotation } from "./live-bridge";
 import {
   myneExtensions,
   reconfigureAi,
@@ -126,6 +133,14 @@ export type CMEditorProps = {
    *  (mobile, the read-only reading companion) needs no change. */
   valueBase?: string;
   onChange: (next: string) => void;
+  /** A remote-origin document change (merge or peer splice), with the remote
+   *  transaction annotation already stripped of local semantics. */
+  onRemoteChange?: (next: string) => void;
+  /** Local document changes for the live-channel splice path (`item 4`).
+   *  Ref-backed like `onChange`; selection-only transactions do not fire it, and
+   *  a transaction marked remote-origin will be skipped when that annotation
+   *  lands in the next slice. */
+  onLocalChanges?: (changes: ChangeSet) => void;
   onBlur?: () => void;
   /** Selection observer (MYND-339): the concatenated non-empty selection
    *  ranges (joined by `\n`), or `""` when nothing is selected. Fired on every
@@ -314,10 +329,12 @@ export type CMEditorProps = {
 };
 
 export function CMEditor(props: CMEditorProps) {
-  const { value, valueBase, onChange, onBlur, onSelectionChange, onCursorChange, extensions, noteSet, recentNotes, vaultHeadings, vaultBlockAnchors, taskQueryResults, onTaskQueryToggle, onTaskQueryOpen, tagSuggestions, awareness, onAcceptTagSuggestion, onDismissTagSuggestion, onOpenWikilink, scrollAnchor = null, revealLine = null, lineNumbers = false, vimMode = false, keymapOverrides, drawingIo = null, viewMode = "live", readOnly = false, aiEnabled = false, transcriptionEnabled = true, noteId, noteTitle = null, selectionToolbar = true, completionAboveCursor = false, style, onReady, onSwapReady } = props;
+  const { value, valueBase, onChange, onRemoteChange, onLocalChanges, onBlur, onSelectionChange, onCursorChange, extensions, noteSet, recentNotes, vaultHeadings, vaultBlockAnchors, taskQueryResults, onTaskQueryToggle, onTaskQueryOpen, tagSuggestions, awareness, onAcceptTagSuggestion, onDismissTagSuggestion, onOpenWikilink, scrollAnchor = null, revealLine = null, lineNumbers = false, vimMode = false, keymapOverrides, drawingIo = null, viewMode = "live", readOnly = false, aiEnabled = false, transcriptionEnabled = true, noteId, noteTitle = null, selectionToolbar = true, completionAboveCursor = false, style, onReady, onSwapReady } = props;
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
+  const onRemoteChangeRef = useRef(onRemoteChange);
+  const onLocalChangesRef = useRef(onLocalChanges);
   const onBlurRef = useRef(onBlur);
   const onSelectionChangeRef = useRef(onSelectionChange);
   const onCursorChangeRef = useRef(onCursorChange);
@@ -379,6 +396,12 @@ export function CMEditor(props: CMEditorProps) {
     onChangeRef.current = onChange;
   }, [onChange]);
   useEffect(() => {
+    onRemoteChangeRef.current = onRemoteChange;
+  }, [onRemoteChange]);
+  useEffect(() => {
+    onLocalChangesRef.current = onLocalChanges;
+  }, [onLocalChanges]);
+  useEffect(() => {
     onBlurRef.current = onBlur;
   }, [onBlur]);
   useEffect(() => {
@@ -398,20 +421,33 @@ export function CMEditor(props: CMEditorProps) {
     // AND every note state built later via the swap API (`buildState`) come from
     // ONE source - no drift (MYND-534). Both listeners close over refs, so a
     // cached state built earlier never carries a stale callback after a swap.
+    const isRemoteOriginTransaction = (tr: Transaction): boolean =>
+      tr.annotation(remoteChangeAnnotation) === true;
     const updateListener = EditorView.updateListener.of((update) => {
+      const remoteOrigin = update.transactions.some(isRemoteOriginTransaction);
       if (update.docChanged) {
-        onChangeRef.current(update.state.doc.toString());
+        const next = update.state.doc.toString();
+        if (remoteOrigin) {
+          const remote = onRemoteChangeRef.current;
+          if (remote !== undefined) remote(next);
+          else onChangeRef.current(next);
+        } else {
+          onChangeRef.current(next);
+          onLocalChangesRef.current?.(update.changes);
+        }
       }
       if (update.selectionSet || update.docChanged) {
         onSelectionChangeRef.current?.(selectedRangesText(update.state));
-        // Live presence (`collab-presence-ui`): the caret and selection as UTF-16
-        // code units. CM6 positions ARE UTF-16 units, so `main.head` needs no
-        // conversion; the awareness codec uses the same unit.
-        const main = update.state.selection.main;
-        const selection: [number, number] | null = main.empty
-          ? null
-          : [main.anchor, main.head];
-        onCursorChangeRef.current?.(main.head, selection);
+        if (!remoteOrigin) {
+          // Live presence (`collab-presence-ui`): the caret and selection as
+          // UTF-16 code units. CM6 positions ARE UTF-16 units, so `main.head`
+          // needs no conversion; the awareness codec uses the same unit.
+          const main = update.state.selection.main;
+          const selection: [number, number] | null = main.empty
+            ? null
+            : [main.anchor, main.head];
+          onCursorChangeRef.current?.(main.head, selection);
+        }
       }
     });
     const blurHandler = EditorView.domEventHandlers({

@@ -1357,6 +1357,41 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
             }
         }
 
+        "plugin:live|live_session_apply_splices" => {
+            use myne_core::plugins::live::apply_local::LocalSplice;
+            use myne_core::plugins::live::commands::live_session_apply_splices_from_host;
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Args {
+                note_id: String,
+                splices: Vec<LocalSplice>,
+                #[serde(default)]
+                expected_base_hash_hex: Option<String>,
+            }
+            let a: Args = match serde_json::from_value(args) {
+                Ok(a) => a,
+                Err(e) => {
+                    return Outcome::BadArgs {
+                        command: cmd.to_string(),
+                        detail: e.to_string(),
+                    }
+                }
+            };
+            match live_session_apply_splices_from_host(
+                host_ctx(),
+                crate::session::state(),
+                crate::session::live_sessions(),
+                a.note_id,
+                a.splices,
+                a.expected_base_hash_hex,
+            )
+            .await
+            {
+                Ok(()) => Outcome::ok(&()),
+                Err(e) => Outcome::error(&e),
+            }
+        }
+
         "plugin:live|live_session_patch_frontmatter" => {
             use myne_core::plugins::live::commands::live_session_patch_frontmatter_from_host;
             #[derive(serde::Deserialize)]

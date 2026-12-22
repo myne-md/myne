@@ -103,12 +103,9 @@ pub fn subscribed_rooms(
     registry: &LiveSessionRegistry,
     keys: &AwarenessKeypair,
 ) -> Vec<[u8; AWARENESS_ROOM_ID_LEN]> {
-    // SORTED, because the caller fingerprints this list to decide whether the SSE
-    // stream must respawn (`stream_supervisor::rooms_fingerprint`). `live_note_blob_ids`
-    // returns a `HashSet`, so an unsorted map reorders the rooms on every tick even
-    // when the open-note set is unchanged: the fingerprint then changes, `decide`
-    // returns `Teardown`, and the stream respawns roughly every tick once two or more
-    // notes are open.
+    // SORTED, so room subscription diffs sent over POST are deterministic.
+    // `live_note_blob_ids` returns a `HashSet`, so an unsorted map would reorder
+    // the rooms on every tick even when the open-note set is unchanged.
     let mut rooms: Vec<[u8; AWARENESS_ROOM_ID_LEN]> = registry
         .live_note_blob_ids()
         .into_iter()
@@ -207,25 +204,30 @@ pub fn seal_local_changes(
     let mut out = Vec::new();
     for note_uuid in registry.live_note_blob_ids() {
         let note_id = uuid::Uuid::from_bytes(note_uuid).to_string();
-        let taken = registry.with_note_mut(&note_id, |s| (s.take_outgoing_change(), s.actor_id()));
-        let Some((Some(change), actor)) = taken else {
+        let taken = registry.with_note_mut(&note_id, |s| (s.take_outgoing_changes(), s.actor_id()));
+        let Some((changes, actor)) = taken else {
             continue;
         };
+        if changes.is_empty() {
+            continue;
+        }
         let room_id = keys.room_id(&note_uuid);
-        if let Ok(frame) = seal_local_frame(
-            keys,
-            &note_uuid,
-            actor,
-            account_number_hash,
-            epoch,
-            false,
-            0,
-            None,
-            None,
-            None,
-            Some(change),
-        ) {
-            out.push((room_id, frame));
+        for change in changes {
+            if let Ok(frame) = seal_local_frame(
+                keys,
+                &note_uuid,
+                actor,
+                account_number_hash,
+                epoch,
+                false,
+                0,
+                None,
+                None,
+                None,
+                Some(change),
+            ) {
+                out.push((room_id, frame));
+            }
         }
     }
     out

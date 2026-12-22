@@ -636,3 +636,45 @@ fn a_frontmatter_only_peer_change_is_applied_with_an_empty_queue() {
         "---\ntitle: New\n---\nbody\n"
     );
 }
+
+/// Three consecutive local commits produce three change frames in order, not one
+/// collapsed frame.
+#[test]
+fn three_local_changes_seal_as_three_frames() {
+    let reg = LiveSessionRegistry::new();
+    let uuid = [0xAAu8; 16];
+    open_session(&reg, uuid);
+    let keys = owner_keys();
+    let acct = [0x55u8; 16];
+    let note_id = uuid::Uuid::from_bytes(uuid).to_string();
+
+    for i in 0..3usize {
+        reg.with_note_mut(&note_id, |s| {
+            s.apply_splices(
+                &[crate::plugins::live::apply_local::LocalSplice {
+                    from: i,
+                    to: i,
+                    insert: "X".into(),
+                }],
+                (i + 1) as u64,
+            )
+        })
+        .expect("session")
+        .expect("apply");
+    }
+
+    let sealed = seal_local_changes(&reg, &keys, &acct, None);
+    assert_eq!(sealed.len(), 3, "one frame per queued change");
+    for (_, frame) in &sealed {
+        let opened = protocol::awareness_frame::open_awareness_frame(
+            &keys.seal_key(),
+            &keys.room_id(&uuid),
+            &acct,
+            None,
+            frame,
+        )
+        .expect("open");
+        assert!(opened.change.is_some(), "each frame carries a change");
+    }
+    assert!(seal_local_changes(&reg, &keys, &acct, None).is_empty());
+}

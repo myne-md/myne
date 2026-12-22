@@ -1024,6 +1024,18 @@ mod namespaced_tests {
             format!("/sync/pull?cursor=7&account={ns}")
         );
         assert_eq!(
+            NamespacedTransport::scoped("/sync/poke", ns),
+            format!("/sync/poke?account={ns}")
+        );
+        assert_eq!(
+            NamespacedTransport::scoped("/sync/awareness", ns),
+            format!("/sync/awareness?account={ns}")
+        );
+        assert_eq!(
+            NamespacedTransport::scoped("/sync/awareness?rooms=ab", ns),
+            format!("/sync/awareness?rooms=ab&account={ns}")
+        );
+        assert_eq!(
             NamespacedTransport::scoped("/vault.meta", ns),
             format!("/vault.meta?account={ns}")
         );
@@ -1069,6 +1081,26 @@ mod namespaced_tests {
         assert_eq!(seen[0].1, format!("/sync/push?account={ns}"));
         // The bearer is untouched: the namespace names the vault, the token names
         // the credential, and they are two different facts.
+        assert_eq!(seen[0].3.as_deref(), Some("tok"));
+    }
+
+    /// The awareness POST is an ordinary `/sync/*` request: its opaque body
+    /// reaches the server verbatim while only the query gains the selector.
+    #[test]
+    fn the_wrapped_transport_scopes_awareness_post_without_touching_the_body() {
+        let fake = FakeTransport::new();
+        let ns = "aabbccddeeff00112233445566778899";
+        let scoped = format!("/sync/awareness?account={ns}");
+        fake.on(HttpMethod::Post, &scoped, 200, b"{}".to_vec());
+        let wrapped = NamespacedTransport::new(&fake, ns);
+        let body = br#"{"frames":[]}"#;
+        wrapped
+            .request(HttpMethod::Post, "/sync/awareness", body, Some("tok"))
+            .expect("fake answers");
+        let seen = fake.requests();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].1, scoped);
+        assert_eq!(seen[0].2, body);
         assert_eq!(seen[0].3.as_deref(), Some("tok"));
     }
 }

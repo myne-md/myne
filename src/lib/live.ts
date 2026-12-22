@@ -6,9 +6,9 @@
 // While a session is open the backend REFUSES a stateless `note_update` for the
 // same note with `NoteUpdateError::LiveSessionOpen`.
 //
-// A local body edit reaches the session as the WHOLE re-derived markdown
-// (`liveSessionPatchFrontmatter`), and the CRDT layer records it as minimal
-// splices, so there is no client-side splice entry point to keep in step. A
+// A local body edit can reach the session as a whole re-derived markdown
+// (`liveSessionPatchFrontmatter`) or as keystroke-level splices
+// (`liveSessionApplySplices`); both are recorded as minimal CRDT changes. A
 // received peer revision reaches the pane the other way round, as splices the
 // pane dispatches (`liveSessionTakeRemoteSplices`). This module is the transport
 // binding only, no policy lives here.
@@ -18,6 +18,24 @@ import { invoke } from "../platform/core";
 /** Open (or attach to) a live session for `noteId`. Idempotent. */
 export async function liveSessionOpen(noteId: string): Promise<void> {
   return invoke("plugin:live|live_session_open", { noteId });
+}
+
+/**
+ * Apply keystroke-level local splices to the open session without writing disk
+ * or stamping `updated:`. The guard is the §11.3 expected-base hash checked
+ * against the session's current text; `NotOpen` means no session owns the note,
+ * and `BaseMismatch` hands the caller to the full-markdown path.
+ */
+export async function liveSessionApplySplices(
+  noteId: string,
+  splices: LocalSplice[],
+  opts?: { expectedBaseHashHex?: string },
+): Promise<void> {
+  const args: Record<string, unknown> = { noteId, splices };
+  if (opts?.expectedBaseHashHex !== undefined) {
+    args.expectedBaseHashHex = opts.expectedBaseHashHex;
+  }
+  return invoke("plugin:live|live_session_apply_splices", args);
 }
 
 /**

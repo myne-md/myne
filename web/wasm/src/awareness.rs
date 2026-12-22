@@ -39,9 +39,11 @@
 use std::cell::RefCell;
 
 use myne_core::host::HostCtx;
-use myne_core::plugins::sync::awareness_coalesce::{encode_batch, Coalescer};
+use myne_core::plugins::sync::awareness_coalesce::{
+    encode_batch, Coalescer, AWARENESS_MAX_FRAMES_PER_POST,
+};
 use myne_core::plugins::sync::http_transport::build_transport;
-use myne_core::plugins::sync::transport::{HttpMethod, SyncTransport};
+use myne_core::plugins::sync::transport::{HttpMethod, NamespacedTransport, SyncTransport};
 
 /// The awareness route (`server-protocol.md` §3, `SYNC-0`).
 pub const AWARENESS_PATH: &str = "/sync/awareness";
@@ -85,14 +87,15 @@ impl AwarenessOutbox {
         self.coalescer.push((room, frame), now_ms);
     }
 
-    /// The batch body to POST, or `None` when no window is due, the queue is
-    /// empty, or the lane is parked. Draining happens only when a body is
-    /// actually produced, so a parked lane does not lose its queued frames.
+    /// The next batch body to POST (at most `AWARENESS_MAX_FRAMES_PER_POST`
+    /// frames), or `None` when no window is due, the queue is empty, or the lane
+    /// is parked. The window stays due while more frames remain, so the caller
+    /// loops to send the rest as separate capped POSTs.
     pub fn take_due_body(&mut self, now_ms: u64) -> Option<Vec<u8>> {
         if now_ms < self.park_until || !self.coalescer.is_due(now_ms) {
             return None;
         }
-        let batch = self.coalescer.take_batch();
+        let batch = self.coalescer.take_batch_max(AWARENESS_MAX_FRAMES_PER_POST);
         if batch.is_empty() {
             return None;
         }
@@ -168,15 +171,51 @@ pub fn post_batch(transport: &dyn SyncTransport, token_hex: &str, body: &[u8]) -
         .ok()
 }
 
-/// The endpoint and token the up-POST needs, from the same wasm export the down
-/// stream uses (`sync_loop::poke_target`). Parsed here so the flush and the
-/// reader agree on one shape.
-async fn target() -> Option<(String, String)> {
-    let raw = crate::sync_loop::poke_target().await?;
-    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+/// POST one opaque batch with the vault account scope when the target carries one.
+pub fn post_batch_scoped(
+    transport: &dyn SyncTransport,
+    token_hex: &str,
+    account_hex: Option<&str>,
+    body: &[u8],
+) -> Option<u16> {
+    match account_hex {
+        Some(account) => {
+            let scoped = NamespacedTransport::new(transport, account);
+            post_batch(&scoped, token_hex, body)
+        }
+        None => post_batch(transport, token_hex, body),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Target {
+    endpoint: String,
+    token: String,
+    account: Option<String>,
+}
+
+fn parse_target(raw: &str) -> Option<Target> {
+    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
     let endpoint = v.get("endpoint")?.as_str()?.to_string();
     let token = v.get("token")?.as_str()?.to_string();
-    Some((endpoint, token))
+    let account = v
+        .get("account")
+        .and_then(|a| a.as_str())
+        .filter(|a| !a.is_empty())
+        .map(str::to_string);
+    Some(Target {
+        endpoint,
+        token,
+        account,
+    })
+}
+
+/// The endpoint, token and optional account the up-POST needs, from the same
+/// wasm export the down stream uses (`sync_loop::poke_target`). Parsed here so
+/// the flush and the reader agree on one shape.
+async fn target() -> Option<Target> {
+    let raw = crate::sync_loop::poke_target().await?;
+    parse_target(&raw)
 }
 
 /// Drain the outbox through the shared ~100 ms coalescer and POST one batch if a
@@ -187,23 +226,38 @@ async fn target() -> Option<(String, String)> {
 /// under (`SYNC-30`). A no-op when nothing is queued, which is the ordinary
 /// state until the editor bridge produces frames.
 pub async fn flush(now_ms: u64) {
-    let body = OUTBOX.with(|o| o.borrow_mut().take_due_body(now_ms));
-    let Some(body) = body else {
-        return;
-    };
-    let Some((endpoint, token)) = target().await else {
-        return;
-    };
-    let Ok(transport) = build_transport(&endpoint) else {
-        return;
-    };
-    if post_batch(&*transport, &token, &body) == Some(429) {
-        // Re-read the clock: the POST took real time.
-        let until = host()
-            .monotonic_millis()
-            .saturating_add(POST_RATE_LIMIT_RETRY_MS);
-        OUTBOX.with(|o| o.borrow_mut().park_until(until));
+    loop {
+        let body = OUTBOX.with(|o| o.borrow_mut().take_due_body(now_ms));
+        let Some(body) = body else {
+            return;
+        };
+        let Some(target) = target().await else {
+            return;
+        };
+        let Ok(transport) = build_transport(&target.endpoint) else {
+            return;
+        };
+        let status =
+            post_batch_scoped(&*transport, &target.token, target.account.as_deref(), &body);
+        if status == Some(429) {
+            // Re-read the clock: the POST took real time.
+            let until = host()
+                .monotonic_millis()
+                .saturating_add(POST_RATE_LIMIT_RETRY_MS);
+            OUTBOX.with(|o| o.borrow_mut().park_until(until));
+            return;
+        }
+        if status != Some(200) {
+            return;
+        }
     }
+}
+
+/// Flush the outbox at its own ~100 ms cadence, independent of the 1 s sync
+/// scheduler tick. The Worker calls this through `sync_awareness_flush`.
+pub async fn flush_now() {
+    let now_ms = host().monotonic_millis();
+    flush(now_ms).await;
 }
 
 #[cfg(test)]
@@ -276,5 +330,64 @@ mod tests {
         assert_eq!(seen[0].2, body, "the opaque body went verbatim");
         assert!(is_rate_limited(429));
         assert!(!is_rate_limited(200));
+    }
+
+    #[test]
+    fn scoped_post_adds_the_account_selector_and_keeps_the_body() {
+        let t = FakeTransport::new();
+        let ns = "aabbccddeeff00112233445566778899";
+        let scoped_path = format!("{AWARENESS_PATH}?account={ns}");
+        t.on(HttpMethod::Post, &scoped_path, 200, b"{}".to_vec());
+        let mut out = AwarenessOutbox::new();
+        out.push([0xABu8; 16], vec![0xDE, 0xAD], 0);
+        let body = out.take_due_body(AWARENESS_COALESCE_MS).expect("due");
+
+        let status = post_batch_scoped(&t, "deadbeef", Some(ns), &body).expect("post");
+        assert_eq!(status, 200);
+        let seen = t.requests();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].1, scoped_path);
+        assert_eq!(seen[0].2, body, "the opaque body went verbatim");
+        assert_eq!(seen[0].3.as_deref(), Some("deadbeef"));
+    }
+
+    #[test]
+    fn a_40_frame_batch_posts_as_16_16_8() {
+        let t = FakeTransport::new();
+        t.on(HttpMethod::Post, AWARENESS_PATH, 200, b"{}".to_vec());
+        let mut out = AwarenessOutbox::new();
+        for i in 0..40u8 {
+            out.push([i; 16], vec![i], 0);
+        }
+        let mut counts = Vec::new();
+        for _ in 0..3 {
+            let body = out
+                .take_due_body(AWARENESS_COALESCE_MS)
+                .expect("capped batch due");
+            let v: serde_json::Value = serde_json::from_slice(&body).expect("json");
+            counts.push(v["frames"].as_array().expect("frames").len());
+            assert_eq!(post_batch(&t, "deadbeef", &body).expect("post"), 200);
+        }
+        assert_eq!(counts, vec![16, 16, 8]);
+        assert_eq!(t.requests().len(), 3);
+        assert!(out.take_due_body(AWARENESS_COALESCE_MS).is_none());
+    }
+
+    #[test]
+    fn target_parses_optional_account_and_old_shape_still_works() {
+        let scoped = parse_target(
+            // secret-scan:allow — test fixture, not a credential
+            r#"{"endpoint":"https://sync.example","token":"deadbeef","account":"aabbccddeeff00112233445566778899"}"#,
+        )
+        .expect("scoped target");
+        assert_eq!(
+            scoped.account.as_deref(),
+            Some("aabbccddeeff00112233445566778899")
+        );
+
+        let legacy = parse_target(r#"{"endpoint":"https://sync.example","token":"deadbeef"}"#)
+            .expect("legacy target");
+        assert_eq!(legacy.account, None);
+        assert_eq!(legacy.token, "deadbeef");
     }
 }

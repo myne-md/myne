@@ -21,7 +21,14 @@
 // (`SYNC-14`: the managed frontmatter is a reserved, non-spliced region). The
 // pane therefore maps them straight back onto the view's own coordinate space.
 
-import { ChangeSet, type EditorSelection, type EditorState } from "@codemirror/state";
+import { Annotation, ChangeSet, type EditorSelection, type EditorState } from "@codemirror/state";
+
+/**
+ * Marks a transaction as a remote-origin change (a merge or live peer splice).
+ * Consumers use it to avoid treating remote text as a local edit, local splice
+ * or user cursor move.
+ */
+export const remoteChangeAnnotation = Annotation.define<boolean>();
 
 /** One remote edit: replace the UTF-16 range `[from, to)` with `insert`. */
 export interface LocalSplice {
@@ -53,7 +60,15 @@ export function splicesToChanges(splices: readonly LocalSplice[], docLength: num
 export function remoteDispatchSpec(
   state: EditorState,
   splices: readonly LocalSplice[],
-): { changes: ChangeSet; selection: EditorSelection } {
+): {
+  changes: ChangeSet;
+  selection: EditorSelection;
+  annotations: ReturnType<typeof remoteChangeAnnotation.of>[];
+} {
   const changes = splicesToChanges(splices, state.doc.length);
-  return { changes, selection: state.selection.map(changes, 1) };
+  return {
+    changes,
+    selection: state.selection.map(changes, 1),
+    annotations: [remoteChangeAnnotation.of(true)],
+  };
 }

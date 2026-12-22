@@ -1965,6 +1965,11 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         liveNotes.add(String(args.noteId ?? ""));
         return null;
       },
+      "plugin:live|live_session_apply_splices": (args) => {
+        const id = String(args.noteId ?? "");
+        if (!liveNotes.has(id)) throw { kind: "NotOpen" };
+        return null;
+      },
       "plugin:live|live_session_patch_frontmatter": (args) => {
         const id = String(args.noteId ?? "");
         // The core answers `NotOpen` for a note with no session, and reading the
