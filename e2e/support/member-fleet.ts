@@ -18,15 +18,20 @@
 // because they are the reason the step is shaped that way.
 
 import { expect } from "vitest";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { type AppSession } from "./session";
 import { launchDevice, syncConfigSeed } from "./multi-device";
 import {
+  clickByTestId,
   closeSettings,
   ipcOk,
   openSyncConnection,
   openSyncDevices,
+  registerPersonIdentity,
   registerPersonIdentityIn,
   selectSettingsTopic,
+  startFirstRunIdentity,
   unlockToEditor,
   dismissImporterOffer,
 } from "./flows";
@@ -220,12 +225,26 @@ export async function startOwnerIdentity(owner: AppSession, account: string): Pr
  */
 export async function sendInvite(owner: AppSession, memberCode: string): Promise<void> {
   await (await owner.session.byTestId("member-roster.invite-button")).click();
-  // The invite button is a TWO-STEP door on a vault that has not yet gained the group
-  // tier, and gaining it is permanent; a birth-format vault that has never been shared
-  // is exactly that, so the confirmation is deterministic rather than optional.
-  await owner.session.byTestId("member-roster.share-confirm");
-  await (await owner.session.byTestId("member-roster.share-confirm-cta")).click();
-  await owner.session.byTestId("member-roster.invite-modal");
+  // The invite button is a TWO-STEP door only on a vault that has not yet gained the
+  // group tier (the seeded `NTV5` birth format): a person-born `NTV8` vault carries
+  // the group tier and a one-row owner roster from birth, so it opens the invite
+  // form directly. Wait for whichever door this vault actually has.
+  const door = await owner.session.waitUntil(
+    async () => {
+      if ((await owner.session.byTestIdAll("member-roster.share-confirm")).length > 0) {
+        return "confirm" as const;
+      }
+      if ((await owner.session.byTestIdAll("member-roster.invite-modal")).length > 0) {
+        return "modal" as const;
+      }
+      return null;
+    },
+    { label: "the invite door opened (share confirmation or invite form)", timeoutMs: 15_000 },
+  );
+  if (door === "confirm") {
+    await (await owner.session.byTestId("member-roster.share-confirm-cta")).click();
+    await owner.session.byTestId("member-roster.invite-modal");
+  }
   await (await owner.session.byTestId("member-roster.invite-code")).replaceText(memberCode);
   await (await owner.session.byTestId("member-roster.invite-confirm")).click();
   await owner.session.byTestId("member-roster.invitation-row", { timeoutMs: 60_000 });
@@ -336,4 +355,89 @@ export async function launchOwnerDevice(
  *  `createMemberIdentity` and the joining device both expect. */
 export async function launchMemberDevice(index: number, serverUrl: string): Promise<AppSession> {
   return launchDevice(index, { seedConfig: syncConfigSeed(serverUrl) });
+}
+
+/** The owner password for a person-born (NTV8) vault created through the first run. */
+export const PERSON_OWNER_PASSWORD = "Tk9#mQ4!wX7&zR2p-pub8";
+
+/** The creation KDF budget: identity seed + vault creation each derive Argon2id. */
+const PERSON_CREATION_KDF_BUDGET_MS = 180_000;
+
+/** Read <appDataDir>/vaults/<id>/sync-state.json for a person-born vault. */
+export function readPersonVaultSyncState(appDataDir: string): Record<string, unknown> {
+  const vaultsDir = join(appDataDir, "vaults");
+  const ids = readdirSync(vaultsDir, { withFileTypes: true })
+    .filter((d: { isDirectory(): boolean }) => d.isDirectory())
+    .map((d: { name: string }) => d.name);
+  expect(ids).toHaveLength(1);
+  const path = join(vaultsDir, ids[0], "sync-state.json");
+  if (!existsSync(path)) return {};
+  return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+}
+
+/** Wait until the sync cycle records the vault's server namespace (publication). */
+export async function waitForPersonVaultPublished(
+  appDataDir: string,
+  timeoutMs: number,
+): Promise<{ namespace_hex?: unknown; published_at_ms?: unknown }> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const state = readPersonVaultSyncState(appDataDir);
+    if (typeof state.namespace_hex === "string") return state;
+    if (Date.now() > deadline) {
+      throw new Error(
+        `the person-born vault was never published: sync-state.json still has no namespace after ${timeoutMs}ms`,
+      );
+    }
+    await sleep(1_000);
+  }
+}
+
+/**
+ * Create a person identity on the first run and follow it into a person-born
+ * (NTV8) vault, returning the identity phrase the sync half must re-unlock with.
+ */
+export async function createIdentityAndVault(session: Session): Promise<string[]> {
+  await session.byTestId("welcome.root", { timeoutMs: 20_000 });
+  const phrase = await startFirstRunIdentity(session);
+  await session.byTestId("create.briefing", { timeoutMs: 15_000 });
+  const cont = await session.byTestId("create.briefing-continue");
+  const acks = await session.byTestIdAll("create.briefing-ack");
+  for (const ack of acks) {
+    await ack.click();
+  }
+  await session.waitUntil(() => cont.enabled(), {
+    label: "briefing continue enabled",
+    timeoutMs: 10_000,
+  });
+  await cont.click();
+  await (await session.byTestId("create.name-input", { timeoutMs: 15_000 })).sendKeys("Published");
+  await (await session.byTestId("create.name-continue")).click();
+  await (await session.byTestId("create.password-input")).sendKeys(PERSON_OWNER_PASSWORD);
+  await (await session.byTestId("create.confirm-input")).sendKeys(PERSON_OWNER_PASSWORD);
+  await clickByTestId(session, "create.submit", { timeoutMs: 15_000 });
+  await clickByTestId(session, "create.ready-done", { timeoutMs: PERSON_CREATION_KDF_BUDGET_MS });
+  await session.byTestId("editor.root", { timeoutMs: PERSON_CREATION_KDF_BUDGET_MS });
+  await dismissImporterOffer(session);
+  return phrase;
+}
+
+/**
+ * Launch the OWNER's device with a person-born (NTV8) vault: identity first,
+ * vault creation, person registration, automatic publication, and the owner's
+ * out-of-band identity code read off the member roster.
+ */
+export async function launchPersonOwnerDevice(serverUrl: string): Promise<{
+  owner: AppSession;
+  phrase: string[];
+  ownerCode: string;
+}> {
+  const owner = await launchDevice(0, { seedConfig: syncConfigSeed(serverUrl) });
+  const phrase = await createIdentityAndVault(owner.session);
+  await registerPersonIdentity(owner.session, phrase);
+  await waitForPersonVaultPublished(owner.appDataDir, 90_000);
+  await openSyncDevices(owner.session);
+  await owner.session.byTestId("member-roster.person-ready", { timeoutMs: 90_000 });
+  const ownerCode = await readValue(owner.session, "member-roster.owner-code");
+  return { owner, phrase, ownerCode };
 }

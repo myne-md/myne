@@ -44,24 +44,21 @@
 // `tests/components/SyncPanel.identity-block.test.tsx`.
 
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import { scenario } from "./support/scenario";
 import { harnessSupported } from "./support/session";
 import { startSyncServer, syncServerSupported } from "./support/sync-server";
 import { syncConfigSeed, setupTwoSyncedDevices } from "./support/multi-device";
 import {
   clickByTestId,
-  dismissImporterOffer,
   openSettings,
   registerPersonIdentity,
   selectSettingsTopic,
-  startFirstRunIdentity,
 } from "./support/flows";
-
-/** Two Argon2id derivations (identity seed + vault password) per creation. */
-const KDF_BUDGET_MS = 180_000;
-const PASSWORD = "Tk9#mQ4!wX7&zR2p-pub8";
+import {
+  createIdentityAndVault,
+  readPersonVaultSyncState as readSyncState,
+  waitForPersonVaultPublished,
+} from "./support/member-fleet";
 
 const server = syncServerSupported();
 const driver = harnessSupported();
@@ -76,86 +73,6 @@ if (!ready) {
 }
 
 const describePublish = ready ? describe : describe.skip;
-
-/**
- * The single discovered vault's `sync-state.json`, parsed.
- *
- * Tolerant of ABSENCE on purpose: creation writes no sync state at all, so
- * "before publish" is an empty object rather than an error. A reader that threw
- * here would make the failed-publish assertion test the fixture instead.
- */
-function readSyncState(appDataDir: string): Record<string, unknown> {
-  const vaultsDir = join(appDataDir, "vaults");
-  const ids = readdirSync(vaultsDir, { withFileTypes: true })
-    .filter((d: { isDirectory(): boolean }) => d.isDirectory())
-    .map((d: { name: string }) => d.name);
-  expect(ids).toHaveLength(1);
-  const path = join(vaultsDir, ids[0], "sync-state.json");
-  if (!existsSync(path)) return {};
-  return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-}
-
-/**
- * Wait for the CYCLE to publish, and answer the recorded state once it has.
- *
- * No click exists to drive this, so the only honest signal is the durable record:
- * `publish_vault` writes `namespace_hex` and `published_at_ms` in one atomic state
- * write, and nothing else in the product writes a namespace for a person-born
- * vault. The budget covers two poll intervals (30s each) plus the round trip,
- * because the trigger is the loop rather than a press.
- */
-async function waitForPublish(
-  app: Awaited<Parameters<Parameters<typeof scenario>[2]>>[0],
-  timeoutMs: number,
-): Promise<{ namespace_hex?: unknown; published_at_ms?: unknown }> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const state = readSyncState(app.appDataDir);
-    if (typeof state.namespace_hex === "string") return state;
-    if (Date.now() > deadline) {
-      throw new Error(
-        `the vault was never published: sync-state.json still has no namespace after ${timeoutMs}ms`,
-      );
-    }
-    await new Promise((r) => setTimeout(r, 1_000));
-  }
-}
-
-/**
- * Walk the first run to a working editor: identity, then the vault. Returns the
- * identity's 24 words, which the sync half needs: the person keypair is
- * session-scoped (decision 0612), so unlocking the vault a moment later drops it
- * and authoring a signed head asks for the phrase again.
- */
-async function createIdentityAndVault(
-  app: Awaited<Parameters<Parameters<typeof scenario>[2]>>[0],
-): Promise<string[]> {
-  await app.session.byTestId("welcome.root", { timeoutMs: 20_000 });
-  const phrase = await startFirstRunIdentity(app.session);
-  await app.session.byTestId("create.briefing", { timeoutMs: 15_000 });
-  const cont = await app.session.byTestId("create.briefing-continue");
-  const acks = await app.session.byTestIdAll("create.briefing-ack");
-  for (const ack of acks) {
-    await ack.click();
-  }
-  await app.session.waitUntil(() => cont.enabled(), {
-    label: "briefing continue enabled",
-    timeoutMs: 10_000,
-  });
-  await cont.click();
-  await (await app.session.byTestId("create.name-input", { timeoutMs: 15_000 })).sendKeys("Published");
-  await (await app.session.byTestId("create.name-continue")).click();
-  await (await app.session.byTestId("create.password-input")).sendKeys(PASSWORD);
-  await (await app.session.byTestId("create.confirm-input")).sendKeys(PASSWORD);
-  await clickByTestId(app.session, "create.submit", { timeoutMs: 15_000 });
-  await clickByTestId(app.session, "create.ready-done", { timeoutMs: KDF_BUDGET_MS });
-  await app.session.byTestId("editor.root", { timeoutMs: KDF_BUDGET_MS });
-  // A fresh vault opens with the importer offer over the editor, and its backdrop
-  // swallows the click on the Settings gear. Dismissing it is what every suite
-  // that reaches Settings from a created vault does.
-  await dismissImporterOffer(app.session);
-  return phrase;
-}
 
 /**
  * Unlock the identity for this session, through the panel's own inline phrase
@@ -193,7 +110,7 @@ describePublish("a vault publishes itself (myne-md/myne#911 task 8, #974)", () =
         "publish-vault-person",
         { seedConfig: syncConfigSeed(srv.url) },
         async (app) => {
-          const phrase = await createIdentityAndVault(app);
+          const phrase = await createIdentityAndVault(app.session);
 
           // The identity exists on this device; it is not REGISTERED with the
           // server, and a person-born vault can only be published under a
@@ -214,7 +131,7 @@ describePublish("a vault publishes itself (myne-md/myne#911 task 8, #974)", () =
           // DURABLE record on disk, which only a real cycle can write. The budget
           // is two poll intervals (30s each) plus the round trip, because the
           // trigger is the loop rather than a press.
-          const recorded = await waitForPublish(app, 90_000);
+          const recorded = await waitForPersonVaultPublished(app.appDataDir, 90_000);
           expect(recorded.published_at_ms).toBeTypeOf("number");
 
           // The control is GONE, and it is gone for a reason rather than hidden:

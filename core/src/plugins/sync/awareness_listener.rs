@@ -856,6 +856,11 @@ pub fn spawn_awareness_supervisor<R: Runtime>(app: AppHandle<R>) {
                 awareness_keys.as_ref(),
             ) {
                 {
+                    // Heartbeat: any open session silent for PRESENCE_HEARTBEAT_MS
+                    // re-announces its last known presence (a normal Presence frame,
+                    // never a Join). The pending flag coalesces repeated checks.
+                    let heartbeat_now = now_unix_millis();
+                    reg.request_due_heartbeats(heartbeat_now);
                     let incoming = sig.take_incoming();
                     let last_out_room = sig.last_out_room();
                     let drain = crate::plugins::live::awareness::drain_and_route(
@@ -911,6 +916,7 @@ pub fn spawn_awareness_supervisor<R: Runtime>(app: AppHandle<R>) {
                         acct,
                         *epoch,
                         label.as_deref(),
+                        now_unix_millis(),
                     ) {
                         sig.push_outgoing(room, frame);
                     }
