@@ -30,6 +30,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "../../src/App";
 import { RootErrorBoundary } from "../../src/components/RootErrorBoundary";
+import { installPointerFocusRelease } from "../../src/lib/pointer-focus";
 // The shared token layer (myne-md/myne#478). FIRST, before the desktop app-shell
 // sheet this client also compiles, because both that sheet and the ornament one
 // read the values it supplies.
@@ -48,6 +49,7 @@ import { acquireVaultLock, WEB_CONTAINER_ID } from "./vault-lock";
 import { warmWorker } from "./worker/host";
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+installPointerFocusRelease();
 
 // The environment gate runs FIRST, before `App` mounts and therefore before any
 // Worker starts or any derivation is attempted (phase3-web-client task 29).
