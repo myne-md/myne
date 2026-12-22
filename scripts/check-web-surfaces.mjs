@@ -726,6 +726,10 @@ const V = {
     "ported",
     "Window-level `error` / `unhandledrejection` → a bounded code (task 114). Most load-bearing on web: a browser user cannot read a devtools panel back to a maintainer, so a failure outside React render is otherwise invisible.",
   ],
+  "src/lib/pointer-focus.ts": [
+    "ported",
+    "DOM-only input-modality flag: capture pointer and key listeners on `document` mark the root so `tokens.css` suppresses a stale focus ring; runs as written on web and desktop.",
+  ],
   "src/lib/storage-pressure.ts": [
     "ported",
     "Is this failure the storage running out (task 91)? Asks the closed `IoFailureKind`, not a browser-specific check, so a desktop full disk gets the same answer — the OPFS backend already maps `QuotaExceededError` onto `NoSpace` at the seam.",
