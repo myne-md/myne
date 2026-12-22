@@ -51,7 +51,7 @@
 //    a shell can write.
 
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -236,6 +236,30 @@ async function startSyncServer() {
   } else if (!existsSync(bin)) {
     warn(`!! ${bin} is missing, and no Go toolchain is here to build it.`);
     return null;
+  } else {
+    const skip = new Set([".git", ".worktrees", "node_modules"]);
+    const sourceFiles = [join(dir, "go.mod"), join(dir, "go.sum")];
+    for (const sub of ["cmd", "internal"]) {
+      const root = join(dir, sub);
+      if (!existsSync(root)) continue;
+      for (const rel of readdirSync(root, { recursive: true })) {
+        const parts = String(rel).split(/[\\/]/);
+        if (!String(rel).endsWith(".go") || parts.some((part) => skip.has(part))) continue;
+        sourceFiles.push(join(root, String(rel)));
+      }
+    }
+    let newest = { file: null, mtime: -1 };
+    for (const file of sourceFiles) {
+      if (!existsSync(file)) continue;
+      const mtime = statSync(file).mtimeMs;
+      if (mtime > newest.mtime) newest = { file, mtime };
+    }
+    if (newest.file !== null && newest.mtime > statSync(bin).mtimeMs) {
+      warn(`!! ${bin} is stale: ${newest.file} is newer.`);
+      warn("!! Put Go on PATH (for example a dev shell with Go) and rerun, or delete the");
+      warn("!! binary and rebuild it. Clients will not start against a stale sync server.");
+      throw new Error(`stale myne-server binary at ${bin}`);
+    }
   }
 
   // The store is what carries the account, so the PORT is the cheap thing to move.
