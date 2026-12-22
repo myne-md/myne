@@ -39,9 +39,10 @@ interface ReadyStepProps {
    * during the brief window between mount and "Done" click.
    */
   pending?: boolean;
+  expectsPhrase?: boolean;
 }
 
-export function ReadyStep({ onDone, pending = false }: ReadyStepProps) {
+export function ReadyStep({ onDone, pending = false, expectsPhrase = true }: ReadyStepProps) {
   const { t } = useTranslation();
   return (
     <StepLayout align="center">
@@ -71,7 +72,9 @@ export function ReadyStep({ onDone, pending = false }: ReadyStepProps) {
           maxWidth: 380,
         }}
       >
-        {t("vaultCreation.ready.body")}
+        {expectsPhrase
+          ? t("vaultCreation.ready.body")
+          : t("vaultCreation.ready.bodyNoPhrase")}
       </div>
 
       {/* One way forward, and it is the only one: the endpoint of a creation

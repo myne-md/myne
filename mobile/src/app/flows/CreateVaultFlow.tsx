@@ -1012,7 +1012,9 @@ export function CreateVaultFlow({
               which the desktop twin and `scripts/check-i18n.mjs` still own;
               mobile renders the key so a locale can carry it. */}
           <Banner kind="danger" icon={false} style={{ marginTop: 16 }}>
-            {t("common.lostBothSecrets")}
+            {birthPath === "identity"
+              ? t("unlock.passwordOnlyNote")
+              : t("common.lostBothSecrets")}
           </Banner>
           {/* One source for the three statements: the desktop briefing's own keys
               (`vaultCreation.briefing.statements.*`), each with the `why` its row
@@ -1033,16 +1035,20 @@ export function CreateVaultFlow({
                   onToggle={() => setAcks((prev) => ({ ...prev, [id]: prev[id] !== true }))}
                   why={
                     id === "phrase-backup"
-                      ? t(`vaultCreation.briefing.statements.${id}.why`, {
-                          lostBothSecrets: t("common.lostBothSecrets"),
-                        })
+                      ? birthPath === "identity"
+                        ? t("vaultCreation.briefing.statements.phrase-backup.whyNoPhrase")
+                        : t(`vaultCreation.briefing.statements.${id}.why`, {
+                            lostBothSecrets: t("common.lostBothSecrets"),
+                          })
                       : t(`vaultCreation.briefing.statements.${id}.why`)
                   }
                   whyOpen={open}
                   onToggleWhy={() => setWhyOpen((prev) => ({ ...prev, [id]: prev[id] !== true }))}
                   last={index === BRIEFING_STATEMENT_IDS.length - 1}
                 >
-                  {t(`vaultCreation.briefing.statements.${id}.statement`)}
+                  {id === "phrase-backup" && birthPath === "identity"
+                    ? t("vaultCreation.briefing.statements.phrase-backup.statementNoPhrase")
+                    : t(`vaultCreation.briefing.statements.${id}.statement`)}
                 </AckRow>
               );
             })}

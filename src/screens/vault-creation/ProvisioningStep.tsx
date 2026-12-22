@@ -45,7 +45,11 @@ export function ProvisioningStep({ expectsPhrase }: ProvisioningStepProps) {
   const { t } = useTranslation();
   return (
     <BlockingProgressStep
-      heading={t("vaultCreation.provisioning.heading")}
+      heading={
+        expectsPhrase
+          ? t("vaultCreation.provisioning.heading")
+          : t("vaultCreation.provisioning.headingNoPhrase")
+      }
       caption={
         expectsPhrase
           ? t("vaultCreation.provisioning.caption")
