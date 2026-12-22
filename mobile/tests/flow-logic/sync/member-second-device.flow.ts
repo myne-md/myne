@@ -150,7 +150,12 @@ test.describe("member second device (myne-md/myne#852 task 7)", () => {
     // affordance, so before this row existed the phone could list nothing it was
     // allowed to act on and the whole second-device path was unreachable.
     await expect(page.getByTestId("identity-flow.claimed-row")).toBeVisible();
+    // The generic fallback for an invite without a note, never the raw vault hash
+    // (myne-md/myne#45).
     await expect(page.getByTestId("identity-flow.claimed-row")).toContainText(
+      "Vault invitation",
+    );
+    await expect(page.getByTestId("identity-flow.claimed-row")).not.toContainText(
       VAULT_ACCOUNT_HASH.slice(0, 8),
     );
     // …and it is NOT in the accept's list, which is the separation between the

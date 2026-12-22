@@ -22,6 +22,25 @@ export {
   type RemoteSplice,
 } from "@myne/editor/live-remote-merge";
 
+/**
+ * Deliver a remote-origin text update to the mobile screen. A clean pane
+ * re-baselines `loadedTextRef` to the new text so `persistOpenBuffer` sees it
+ * unchanged and does not autosave; a dirty pane keeps the old baseline so the
+ * next save carries both local and remote text.
+ */
+export function applyRemoteBufferText(args: {
+  noteId: string | null;
+  wasClean: boolean;
+  next: string;
+  loadedTextRef: { current: { id: string; text: string } | null };
+  setText: (text: string) => void;
+}): void {
+  args.setText(args.next);
+  if (args.noteId !== null && args.wasClean) {
+    args.loadedTextRef.current = { id: args.noteId, text: args.next };
+  }
+}
+
 /** What the drain needs from the screen; the event subscription is this module's. */
 export type RemoteMergeDeps = Omit<SharedDeps, "listen">;
 

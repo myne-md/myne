@@ -1163,6 +1163,156 @@ pub fn aad_vault_invite() -> Vec<u8> {
     aad
 }
 
+/// Maximum number of characters kept from a vault label in an invite note.
+pub const INVITE_NOTE_LABEL_MAX_CHARS: usize = 128;
+
+/// The AAD bound into a sealed invite note: v0.2 prefix + version + role
+/// `"invite-note"` + the vault's `account_number_hash`.
+///
+/// The distinct role keeps this class separate from `vault-invite-blob`, and the
+/// vault hash binding stops a note from being moved to another vault's invite.
+pub fn aad_invite_note(account_number_hash: &[u8; 16]) -> Vec<u8> {
+    const ROLE_STR_INVITE_NOTE: &[u8] = b"invite-note";
+    let mut aad = Vec::with_capacity(
+        AAD_PREFIX_V0_2.len() + 1 + 2 + ROLE_STR_INVITE_NOTE.len() + account_number_hash.len(),
+    );
+    aad.extend_from_slice(AAD_PREFIX_V0_2);
+    aad.push(PROTOCOL_VERSION_V0_2);
+    crate::aead::push_length_prefixed_u16_be(&mut aad, ROLE_STR_INVITE_NOTE);
+    aad.extend_from_slice(account_number_hash);
+    aad
+}
+
+/// The small sealed invite card: a vault label and creation time, bound to one
+/// vault's account-number hash. It is a label, never a trust anchor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InviteNote {
+    pub account_number_hash_hex: String,
+    pub vault_label: String,
+    pub created_at: u64,
+}
+
+/// Canonical-JSON serialization of an [`InviteNote`].
+pub fn encode_invite_note(note: &InviteNote) -> Result<Vec<u8>, crate::person_key::PersonKeyError> {
+    serde_json::to_vec(note).map_err(|_| crate::person_key::PersonKeyError::AeadFailure)
+}
+
+const INVITE_NOTE_MAX_CREATED_AT: u64 = 253_402_300_799;
+
+/// Strict parser for canonical invite-note plaintext. Unknown fields, extra
+/// whitespace, non-canonical JSON, a malformed account hash and out-of-range
+/// timestamps are rejected.
+pub fn parse_invite_note(bytes: &[u8]) -> Result<InviteNote, crate::person_key::PersonKeyError> {
+    let note: InviteNote = serde_json::from_slice(bytes)
+        .map_err(|_| crate::person_key::PersonKeyError::AeadFailure)?;
+    if serde_json::to_vec(&note).ok().as_deref() != Some(bytes)
+        || !is_lower_hex_of_len(&note.account_number_hash_hex, 16)
+        || note.created_at == 0
+        || note.created_at > INVITE_NOTE_MAX_CREATED_AT
+    {
+        return Err(crate::person_key::PersonKeyError::AeadFailure);
+    }
+    Ok(note)
+}
+
+/// Canonical-JSON wire frame for a sealed invite note.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InviteNoteFrame {
+    ml_kem_ct_hex: String,
+    ed_ephemeral_pk_hex: String,
+    nonce_hex: String,
+    ciphertext_hex: String,
+}
+
+fn encode_invite_note_frame(
+    sealed: &crate::person_key::SealedToMember,
+) -> Result<Vec<u8>, crate::person_key::PersonKeyError> {
+    let frame = InviteNoteFrame {
+        ml_kem_ct_hex: crate::hex::encode_lower(&sealed.ml_kem_ct),
+        ed_ephemeral_pk_hex: crate::hex::encode_lower(&sealed.ed_ephemeral_pk),
+        nonce_hex: crate::hex::encode_lower(&sealed.nonce),
+        ciphertext_hex: crate::hex::encode_lower(&sealed.ciphertext),
+    };
+    serde_json::to_vec(&frame).map_err(|_| crate::person_key::PersonKeyError::AeadFailure)
+}
+
+fn decode_invite_note_frame(
+    bytes: &[u8],
+) -> Result<crate::person_key::SealedToMember, crate::person_key::PersonKeyError> {
+    use crate::person_key::PersonKeyError;
+    let frame: InviteNoteFrame =
+        serde_json::from_slice(bytes).map_err(|_| PersonKeyError::AeadFailure)?;
+    if serde_json::to_vec(&frame).ok().as_deref() != Some(bytes) {
+        return Err(PersonKeyError::AeadFailure);
+    }
+    let ml_kem_ct = crate::hex::decode_lower::<PERSON_CT_LEN>(&frame.ml_kem_ct_hex)
+        .ok_or(PersonKeyError::AeadFailure)?;
+    let ed_ephemeral_pk =
+        crate::hex::decode_lower::<PERSON_ED25519_PK_LEN>(&frame.ed_ephemeral_pk_hex)
+            .ok_or(PersonKeyError::AeadFailure)?;
+    let nonce = crate::hex::decode_lower::<AEAD_NONCE_LEN>(&frame.nonce_hex)
+        .ok_or(PersonKeyError::AeadFailure)?;
+    let ciphertext =
+        crate::hex::decode_lower_vec(&frame.ciphertext_hex).ok_or(PersonKeyError::AeadFailure)?;
+    if ciphertext.len() < 16 {
+        return Err(PersonKeyError::AeadFailure);
+    }
+    Ok(crate::person_key::SealedToMember {
+        ml_kem_ct,
+        ed_ephemeral_pk,
+        nonce,
+        ciphertext,
+    })
+}
+
+/// Seal a small invite note (vault label + creation time) to the recipient's
+/// person public half. The label is truncated to at most
+/// [`INVITE_NOTE_LABEL_MAX_CHARS`] characters on a char boundary.
+pub fn create_invite_note(
+    recipient: &crate::person_key::PersonPublicHalf,
+    account_number_hash: &[u8; 16],
+    vault_label: &str,
+    created_at: u64,
+    rng: &mut (impl rand_core::CryptoRng + ?Sized),
+) -> Result<Vec<u8>, crate::person_key::PersonKeyError> {
+    let vault_label: String = vault_label
+        .chars()
+        .take(INVITE_NOTE_LABEL_MAX_CHARS)
+        .collect();
+    let note = InviteNote {
+        account_number_hash_hex: crate::hex::encode_lower(account_number_hash),
+        vault_label,
+        created_at,
+    };
+    let plaintext = encode_invite_note(&note)?;
+    let sealed = recipient.seal_to_member_with_aad(
+        &plaintext,
+        &aad_invite_note(account_number_hash),
+        rng,
+    )?;
+    encode_invite_note_frame(&sealed)
+}
+
+/// Open a sealed invite note addressed to this person, bound to the expected
+/// vault. Any structural, decryption or vault-binding failure is
+/// [`crate::person_key::PersonKeyError::AeadFailure`].
+pub fn open_invite_note(
+    member: &crate::person_key::PersonKeyPair,
+    bytes: &[u8],
+    expected_account_number_hash: &[u8; 16],
+) -> Result<InviteNote, crate::person_key::PersonKeyError> {
+    use crate::person_key::PersonKeyError;
+    let sealed = decode_invite_note_frame(bytes)?;
+    let plaintext =
+        member.open_sealed_with_aad(&sealed, &aad_invite_note(expected_account_number_hash))?;
+    let note = parse_invite_note(&plaintext)?;
+    if note.account_number_hash_hex != crate::hex::encode_lower(expected_account_number_hash) {
+        return Err(PersonKeyError::AeadFailure);
+    }
+    Ok(note)
+}
+
 /// The signed invite payload (the canonical-JSON inner plaintext).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InvitePayload {
@@ -2707,5 +2857,104 @@ mod tests {
         let mut bad = base();
         bad.members[1].person_id_hex = Some("zz".into());
         assert!(encode_group_roster(&bad).is_none());
+    }
+
+    #[test]
+    fn invite_note_round_trips_and_binds_the_vault() {
+        let member = member_pair();
+        let public = member.public_half();
+        let bytes = create_invite_note(
+            &public,
+            &ACCT,
+            "Shared notes",
+            1_700_000_000,
+            &mut SeededRng(101),
+        )
+        .expect("create note");
+        let note = open_invite_note(&member, &bytes, &ACCT).expect("open note");
+        assert_eq!(note.vault_label, "Shared notes");
+        assert_eq!(note.created_at, 1_700_000_000);
+        assert_eq!(note.account_number_hash_hex, hex_of(&ACCT));
+
+        // A different recipient cannot open it.
+        assert!(open_invite_note(&second_member_pair(), &bytes, &ACCT).is_err());
+
+        // A different vault hash fails both the AAD and the plaintext binding.
+        let other_acct = [0x55u8; 16];
+        assert!(open_invite_note(&member, &bytes, &other_acct).is_err());
+
+        // Tampering the sealed ciphertext fails.
+        let mut sealed = decode_invite_note_frame(&bytes).expect("decode frame");
+        sealed.ciphertext[0] ^= 0x01;
+        let tampered = encode_invite_note_frame(&sealed).expect("encode tampered frame");
+        assert!(open_invite_note(&member, &tampered, &ACCT).is_err());
+
+        // Malformed and foreign JSON envelopes fail.
+        assert!(open_invite_note(&member, b"not json", &ACCT).is_err());
+        assert!(open_invite_note(&member, b"{}", &ACCT).is_err());
+        assert!(open_invite_note(&member, b"{\"note\":\"x\"}", &ACCT).is_err());
+    }
+
+    #[test]
+    fn invite_note_truncates_the_label_on_a_char_boundary() {
+        let member = member_pair();
+        let label = "é".repeat(INVITE_NOTE_LABEL_MAX_CHARS + 7);
+        let bytes = create_invite_note(
+            &member.public_half(),
+            &ACCT,
+            &label,
+            42,
+            &mut SeededRng(102),
+        )
+        .expect("create note");
+        let note = open_invite_note(&member, &bytes, &ACCT).expect("open note");
+        assert_eq!(
+            note.vault_label.chars().count(),
+            INVITE_NOTE_LABEL_MAX_CHARS
+        );
+        assert_eq!(note.vault_label, "é".repeat(INVITE_NOTE_LABEL_MAX_CHARS));
+        assert_eq!(note.created_at, 42);
+
+        let ascii = "a".repeat(INVITE_NOTE_LABEL_MAX_CHARS + 20);
+        let bytes = create_invite_note(
+            &member.public_half(),
+            &ACCT,
+            &ascii,
+            43,
+            &mut SeededRng(103),
+        )
+        .expect("create note");
+        let note = open_invite_note(&member, &bytes, &ACCT).expect("open note");
+        assert_eq!(note.vault_label, "a".repeat(INVITE_NOTE_LABEL_MAX_CHARS));
+    }
+
+    #[test]
+    fn invite_note_rejects_out_of_range_timestamps() {
+        let member = member_pair();
+        for (index, created_at) in [0u64, 253_402_300_800].into_iter().enumerate() {
+            let bytes = create_invite_note(
+                &member.public_half(),
+                &ACCT,
+                "Vault",
+                created_at,
+                &mut SeededRng(110 + index as u64),
+            )
+            .expect("create note");
+            assert!(
+                open_invite_note(&member, &bytes, &ACCT).is_err(),
+                "created_at {created_at} must be rejected"
+            );
+        }
+
+        let boundary = create_invite_note(
+            &member.public_half(),
+            &ACCT,
+            "Vault",
+            253_402_300_799,
+            &mut SeededRng(112),
+        )
+        .expect("create boundary note");
+        let note = open_invite_note(&member, &boundary, &ACCT).expect("boundary opens");
+        assert_eq!(note.created_at, 253_402_300_799);
     }
 }

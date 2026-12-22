@@ -17,7 +17,11 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options && "date" in options ? `${key}:${String(options.date)}` : key,
+    i18n: { language: "en" },
+  }),
 }));
 
 vi.mock("../../src/components/sync/InviteWizard", () => ({
@@ -153,5 +157,23 @@ describe("InvitesDialog", () => {
     renderDialog({ invites: [CLAIMED_INVITE] });
     fireEvent.click(screen.getByTestId("invites.join"));
     expect(screen.getByTestId("stub.join-wizard").textContent).toBe("cc22");
+  });
+
+  it("renders note labels and dates and never the raw vault hash", () => {
+    const noted: InviteSummary = {
+      invite_id_hex: "noted",
+      vault_account_hash_hex: "ef".repeat(32),
+      claimed: false,
+      note: { vault_label: "Lab vault", created_at: 1_700_000_000 },
+    };
+    renderDialog({ invites: [noted, CLAIMED_INVITE] });
+    const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+      new Date(noted.note!.created_at * 1000),
+    );
+    expect(screen.getByText("Lab vault")).toBeTruthy();
+    expect(screen.getByText(`invites.rowInvitedOn:${date}`)).toBeTruthy();
+    expect(screen.getByText("invites.rowFallbackTitle")).toBeTruthy();
+    expect(screen.queryByText(noted.vault_account_hash_hex)).toBeNull();
+    expect(screen.queryByText(CLAIMED_INVITE.vault_account_hash_hex)).toBeNull();
   });
 });

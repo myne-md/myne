@@ -7093,6 +7093,60 @@ async fn sync_cycle_attempt(
                                             });
                                             continue;
                                         }
+                                        let local_heads =
+                                            crate::plugins::notes::crdt::nc05_blob_heads(
+                                                local_ct,
+                                                keys.items_key,
+                                                keys.items_key_id,
+                                                id,
+                                            )
+                                            .ok();
+                                        let remote_heads =
+                                            crate::plugins::notes::crdt::nc05_blob_heads(
+                                                remote,
+                                                keys.items_key,
+                                                keys.items_key_id,
+                                                id,
+                                            )
+                                            .ok();
+                                        let id_str = uuid::Uuid::from_bytes(*id).to_string();
+                                        if merge.resolution == R::Merged
+                                            && local_heads.as_deref()
+                                                == Some(merge.heads.as_slice())
+                                            && remote_heads.as_deref()
+                                                == Some(merge.heads.as_slice())
+                                        {
+                                            // Same change graph on both sides: the remote
+                                            // added NOTHING, its blob only differs by the
+                                            // outer `content_nonce` (a re-serialize). Do
+                                            // not write a fresh merged blob, do not push,
+                                            // and do not raise the "updated from another
+                                            // device" toast. Adopt the server's copy and
+                                            // advance the baseline (version, nonce) the
+                                            // way the remote-tombstone arm below does, so
+                                            // the next cycle sees the note as synced and
+                                            // cannot push-loop.
+                                            io.write(
+                                                &blob_path(notes_dir, id),
+                                                remote,
+                                                crate::vault_io::WriteOpts::default(),
+                                            )
+                                            .await
+                                            .map_err(|_| SyncCycleError::Io)?;
+                                            let adopted_nonce =
+                                                crate::note_nonce::read_myn_content_nonce(remote)
+                                                    .map(|n| hex(&n))
+                                                    .unwrap_or_else(|| hex(remote_nonce));
+                                            state.blobs.insert(
+                                                id_hex.clone(),
+                                                BlobSyncState {
+                                                    version: *server_version,
+                                                    content_nonce_hex: adopted_nonce,
+                                                    doc_heads_hex: merge.heads,
+                                                },
+                                            );
+                                            continue;
+                                        }
                                         // Persist the winning blob locally — for a
                                         // merge it supersedes the divergent local copy
                                         // (no edit lost: the merge contains both); for
@@ -7116,7 +7170,6 @@ async fn sync_cycle_attempt(
                                         // never a deletion: "updated from another
                                         // device" over a note that just disappeared
                                         // is the wrong sentence).
-                                        let id_str = uuid::Uuid::from_bytes(*id).to_string();
                                         pulled_note_ids.push(id_str.clone());
                                         if merge.resolution == R::Merged {
                                             remote_merged_note_ids.push(id_str);

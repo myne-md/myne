@@ -11,9 +11,12 @@ import {
   awarenessDropPeer,
   awarenessNotePeers,
   awarenessOnDrop,
+  awarenessPrune,
   awarenessSweep,
   awarenessUpsert,
   EMPTY_AWARENESS,
+  PRESENCE_HEARTBEAT_MS,
+  PRESENCE_TTL_MS,
   type PresenceUpdate,
 } from "../../../src/notes/collab/awarenessStore";
 
@@ -123,5 +126,58 @@ describe("awareness store", () => {
     let s = awarenessUpsert(EMPTY_AWARENESS, update({}));
     s = awarenessClear();
     expect(s.peersByNote.size).toBe(0);
+  });
+});
+
+describe("presence seenAt and TTL prune", () => {
+  it("keeps the heartbeat and TTL constants aligned with the Rust session", () => {
+    expect(PRESENCE_HEARTBEAT_MS).toBe(15_000);
+    expect(PRESENCE_TTL_MS).toBe(30_000);
+  });
+
+  it("records seenAt on upsert/presence/join and refreshes it on each frame", () => {
+    let s = awarenessUpsert(EMPTY_AWARENESS, update({ actorId: "a", frameType: "join" }), 1000);
+    expect(s.seenByNote?.get("note-1")?.get("a")).toBe(1000);
+    s = awarenessUpsert(s, update({ actorId: "a", frameType: "presence" }), 2000);
+    expect(s.seenByNote?.get("note-1")?.get("a")).toBe(2000);
+    // The timestamp stays out of the Participant shape components compare.
+    expect("seenAt" in (awarenessNotePeers(s, "note-1").get("a") ?? {})).toBe(false);
+  });
+
+  it("prunes peers across every note only once the TTL has elapsed", () => {
+    let s = awarenessUpsert(EMPTY_AWARENESS, update({ actorId: "a" }), 1_000);
+    s = awarenessUpsert(s, update({ actorId: "b" }), 5_000);
+    s = awarenessUpsert(s, update({ noteId: "note-2", actorId: "a" }), 1_000);
+
+    // Inside TTL (one millisecond short): everyone stays.
+    const inside = awarenessPrune(s, 1_000 + PRESENCE_TTL_MS - 1);
+    expect(inside).toBe(s);
+    expect(awarenessNotePeers(inside, "note-1").size).toBe(2);
+
+    // At TTL, "a" expires on both notes while "b" (seen at 5000) survives.
+    const at = awarenessPrune(s, 1_000 + PRESENCE_TTL_MS);
+    expect([...awarenessNotePeers(at, "note-1").keys()]).toEqual(["b"]);
+    expect(awarenessNotePeers(at, "note-2").size).toBe(0);
+    expect(at.seenByNote?.has("note-2")).toBe(false);
+    expect(at.seenByNote?.get("note-1")?.get("a")).toBeUndefined();
+    expect(at.seenByNote?.get("note-1")?.get("b")).toBe(5_000);
+  });
+
+  it("a heartbeat refresh keeps a peer alive past the original TTL", () => {
+    let s = awarenessUpsert(EMPTY_AWARENESS, update({ actorId: "a" }), 1_000);
+    // A re-announce/presence frame at +20 s refreshes seenAt...
+    s = awarenessUpsert(s, update({ actorId: "a" }), 21_000);
+    const pruned = awarenessPrune(s, 31_000);
+    expect(awarenessNotePeers(pruned, "note-1").size).toBe(1);
+    // ...and it drops at 30 s after the refresh, not after the first frame.
+    expect(awarenessNotePeers(awarenessPrune(pruned, 51_000), "note-1").size).toBe(0);
+  });
+
+  it("prune preserves the stream-drop grace state", () => {
+    let s = awarenessUpsert(EMPTY_AWARENESS, update({ actorId: "a" }), 1_000);
+    s = awarenessOnDrop(s, 2_000);
+    const pruned = awarenessPrune(s, 1_000 + PRESENCE_TTL_MS);
+    expect(pruned.droppedAt).toBe(2_000);
+    expect(awarenessNotePeers(pruned, "note-1").size).toBe(0);
   });
 });

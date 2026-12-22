@@ -21,13 +21,34 @@
 // deliberately `info`, never `error`: a merge from your own other device is
 // normal, not a failure (PRODUCT.md honest-not-alarming).
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "../../platform/event";
 import { toast } from "../toast/toastStore";
 
-export function RemoteMergeHint(): null {
+/** Props for the merge hint: the note currently open/selected by the user. */
+export interface RemoteMergeHintProps {
+  /** The open/selected note id, or `null` when no note is open. */
+  noteId: string | null;
+}
+
+/**
+ * The `sync://remote-merged` event payload is the merged note id (`Text(note_id)`
+ * from the Rust sync cycle). Extract it defensively: only a string names a note;
+ * anything else (no payload, wrong shape) cannot be matched to the open note and
+ * yields `null`, which suppresses the toast rather than showing it for every note.
+ */
+function mergedNoteIdFromPayload(payload: unknown): string | null {
+  return typeof payload === "string" && payload.length > 0 ? payload : null;
+}
+
+export function RemoteMergeHint({ noteId }: RemoteMergeHintProps): null {
   const { t } = useTranslation();
+  // Keep the latest open note in a ref so the event subscription does not churn
+  // (re-listen) every time the selection changes; the handler always compares
+  // against the note currently on screen.
+  const noteIdRef = useRef<string | null>(noteId);
+  noteIdRef.current = noteId;
 
   useEffect(() => {
     let cancelled = false;
@@ -35,8 +56,15 @@ export function RemoteMergeHint(): null {
 
     void (async () => {
       try {
-        const handle = await listen("sync://remote-merged", () => {
+        const handle = await listen<unknown>("sync://remote-merged", (event) => {
           if (cancelled) return;
+          const mergedNoteId = mergedNoteIdFromPayload(event.payload);
+          const openNoteId = noteIdRef.current;
+          // Only the note the user is looking at earns a hint. A merge on another
+          // note, a missing payload, or no open note stays silent.
+          if (mergedNoteId === null || openNoteId === null || mergedNoteId !== openNoteId) {
+            return;
+          }
           toast({
             message: t("sync.remoteMergeHint"),
             variant: "info",

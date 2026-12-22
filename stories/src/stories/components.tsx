@@ -1441,7 +1441,7 @@ export const COMPONENT_STORIES: StoryDescriptor[] = [
       why: "it appears on a sync event from the running backend, which the fake host does not emit",
     },
     tags: ["components", "sync", "merge", "hint", "conflict", "unreachable"],
-    render: () => <RemoteMergeHint />,
+    render: () => <RemoteMergeHint noteId="n1" />,
   },
   {
     id: "components/repairresiduebanner/default",
@@ -1915,6 +1915,7 @@ export const COMPONENT_STORIES: StoryDescriptor[] = [
             invite_id_hex: "aa".repeat(16),
             vault_account_hash_hex: "bb".repeat(32),
             claimed: false,
+            note: { vault_label: "Shared research", created_at: 1_700_000_000 },
           },
         ]}
         loading={false}

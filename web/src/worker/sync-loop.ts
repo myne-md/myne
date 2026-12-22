@@ -45,7 +45,7 @@ export interface SyncLoopBindings {
   tick: () => Promise<string>;
   /** Tell the scheduler something happened. */
   signal: (kind: string) => void;
-  /** `{"endpoint","token"}` JSON, or nullish when sync is not usable yet. */
+  /** `{"endpoint","token","account"?}` JSON, or nullish when sync is not usable yet. */
   pokeTarget: () => Promise<string | undefined>;
   /**
    * One received opaque awareness frame (the `data:` payload verbatim, with the
@@ -54,6 +54,8 @@ export interface SyncLoopBindings {
    * the poke stream uses supplies the token and endpoint (`SYNC-13`).
    */
   awarenessFrame: (payload: string) => void;
+  /** Flush queued awareness frames on the dedicated ~100 ms cadence. */
+  awarenessFlush: () => Promise<void>;
 }
 
 let bindings: SyncLoopBindings | null = null;
@@ -66,7 +68,10 @@ let bindings: SyncLoopBindings | null = null;
  * because the scheduler's thresholds are expressed in milliseconds of logical
  * time, and a client that fed it a coarser tick would round every interval up.
  */
-const TICK_MS = 1_000;
+export const TICK_MS = 1_000;
+
+/** Dedicated awareness flush cadence (the native supervisor's 100 ms floor). */
+export const AWARENESS_FLUSH_MS = 100;
 
 /** First reconnect delay after the poke stream drops; doubles to the cap. */
 const POKE_RETRY_START_MS = 2_000;
@@ -109,6 +114,10 @@ export function startSyncLoop(b: SyncLoopBindings): void {
       // logging discipline at the top of `worker.ts`).
     });
   }, TICK_MS);
+  setInterval(() => {
+    // Awareness has its own 100 ms floor; keep it off the 1 s scheduler tick.
+    void b.awarenessFlush().catch(() => {});
+  }, AWARENESS_FLUSH_MS);
   void runPokeStream();
   void runAwarenessStream({
     getTarget: async () => {
@@ -122,23 +131,45 @@ export function startSyncLoop(b: SyncLoopBindings): void {
   });
 }
 
-/** The endpoint and token a stream needs, parsed from `pokeTarget`'s JSON. */
+/** The endpoint, token and optional vault account a stream needs. */
 export interface AwarenessTarget {
   endpoint: string;
   token: string;
+  /** Lowercase-hex vault namespace (`?account=`) on a person-born vault. */
+  account?: string;
 }
 
-/** Parse the `{"endpoint","token"}` JSON, or null if it is not that shape. */
-function parseTarget(raw: string): AwarenessTarget | null {
+/** Parse the `{"endpoint","token","account"?}` JSON, or null if it is not that shape. */
+export function parseTarget(raw: string): AwarenessTarget | null {
   try {
-    const t = JSON.parse(raw) as { endpoint?: unknown; token?: unknown };
+    const t = JSON.parse(raw) as { endpoint?: unknown; token?: unknown; account?: unknown };
     if (typeof t.endpoint === "string" && typeof t.token === "string") {
-      return { endpoint: t.endpoint, token: t.token };
+      const target: AwarenessTarget = { endpoint: t.endpoint, token: t.token };
+      if (typeof t.account === "string" && t.account.length > 0) {
+        target.account = t.account;
+      }
+      return target;
     }
     return null;
   } catch {
     return null;
   }
+}
+
+/** Build a stream URL, carrying the vault account selector when present. */
+function streamUrl(endpoint: string, path: string, account?: string): string {
+  const base = `${endpoint.replace(/\/$/, "")}${path}`;
+  return account ? `${base}?account=${encodeURIComponent(account)}` : base;
+}
+
+/** The `/sync/poke` URL for a parsed target. */
+export function pokeStreamUrl(target: AwarenessTarget): string {
+  return streamUrl(target.endpoint, "/sync/poke", target.account);
+}
+
+/** The `/sync/awareness` URL for a parsed target. */
+export function awarenessStreamUrl(target: AwarenessTarget): string {
+  return streamUrl(target.endpoint, "/sync/awareness", target.account);
 }
 
 /**
@@ -217,16 +248,12 @@ async function openAndDrain(): Promise<boolean> {
   // No endpoint or no token — not enrolled yet, or sync is off. Nothing to
   // connect to; the caller waits and asks again.
   if (!raw) return false;
-  let target: { endpoint: string; token: string };
-  try {
-    target = JSON.parse(raw) as { endpoint: string; token: string };
-  } catch {
-    return false;
-  }
+  const target = parseTarget(raw);
+  if (!target) return false;
 
   let response: Response;
   try {
-    response = await fetch(`${target.endpoint.replace(/\/$/, "")}/sync/poke`, {
+    response = await fetch(pokeStreamUrl(target), {
       headers: {
         Authorization: `Bearer ${target.token}`,
         Accept: "text/event-stream",
@@ -323,7 +350,7 @@ export async function openAwarenessAndDrain(
 ): Promise<boolean> {
   let response: Response;
   try {
-    response = await fetchImpl(`${target.endpoint.replace(/\/$/, "")}/sync/awareness`, {
+    response = await fetchImpl(awarenessStreamUrl(target), {
       headers: {
         Authorization: `Bearer ${target.token}`,
         Accept: "text/event-stream",

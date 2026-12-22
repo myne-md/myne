@@ -88,7 +88,11 @@ vi.mock("../../src/lib/memberNames", async (importOriginal) => ({
 // module body calls `i18n.use(initReactI18next)`, and a mock without it throws on
 // import. Same shape as `tests/hide-vault-names.test.ts`.
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options && "date" in options ? `${key}:${String(options.date)}` : key,
+    i18n: { language: "en" },
+  }),
   initReactI18next: { type: "3rdParty", init: () => {} },
 }));
 
@@ -297,6 +301,31 @@ async function acceptToNameStep(): Promise<void> {
 }
 
 describe("IdentityFlow accept (myne-md/myne#851 task 14)", () => {
+  it("renders a note's vault label and date instead of the raw vault hash", async () => {
+    const noted = {
+      invite_id_hex: INVITE_ID,
+      vault_account_hash_hex: "a".repeat(64),
+      claimed: false,
+      note: { vault_label: "Lab vault", created_at: 1_700_000_000 },
+    };
+    personListInvites.mockResolvedValue([noted]);
+    render(<IdentityFlow onCancel={() => {}} onAccepted={() => {}} />);
+    const row = await screen.findByTestId("identity-flow.invite-row");
+    const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+      new Date(noted.note.created_at * 1000),
+    );
+    expect(row.textContent).toContain("Lab vault");
+    expect(row.textContent).toContain(`invites.rowInvitedOn:${date}`);
+    expect(row.textContent).not.toContain(noted.vault_account_hash_hex);
+  });
+
+  it("falls back to the generic title and hides the vault hash without a note", async () => {
+    render(<IdentityFlow onCancel={() => {}} onAccepted={() => {}} />);
+    const row = await screen.findByTestId("identity-flow.invite-row");
+    expect(row.textContent).toContain("invites.rowFallbackTitle");
+    expect(row.textContent).not.toContain("a".repeat(64));
+  });
+
   it("opens the accept step from a pending invite row", async () => {
     await openAccept();
     // The step is the form; the invite row is behind it.
