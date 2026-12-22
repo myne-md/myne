@@ -16,6 +16,7 @@ import { RestoreBackup } from "./screens/RestoreBackup";
 import { Unlock } from "./screens/Unlock";
 import { VaultPicker } from "./screens/VaultPicker";
 import {
+  expectsVaultPhrase,
   initialStageFromProbe,
   transition,
   type Action,
@@ -48,7 +49,11 @@ import { UpdatingScreen } from "./screens/UpdatingScreen";
 import { InvitesDialog } from "./components/sync/InvitesDialog";
 import { unclaimedInvites } from "./hooks/usePendingInvites";
 import { usePendingInvites } from "./hooks/usePendingInvites";
-import { resetPersonIdentityState, setPersonIdentityState } from "./components/sync/personIdentityState";
+import {
+  resetPersonIdentityState,
+  setPersonIdentityState,
+  usePersonIdentityState,
+} from "./components/sync/personIdentityState";
 import { has } from "./platform/capabilities";
 import { WebReloadNotice } from "./components/WebReloadNotice";
 import { listVaults } from "./lib/vault-list";
@@ -164,6 +169,7 @@ function App() {
   // already holds a person account, show the identity home instead of Welcome.
   // Probe-only state; a failed probe leaves `false` (the pre-B2B Welcome path).
   const [personEnrolled, setPersonEnrolled] = useState(false);
+  const personIdentity = usePersonIdentityState();
   const [personAccountState, setPersonAccountState] = useState<
     "reserved" | "pending" | "enrolled" | null
   >(null);
@@ -862,9 +868,10 @@ function App() {
               // phrase, so it walks two steps, not four. Two sources, both facts
               // rather than guesses: `stage.personBorn` set by the first-run arm
               // (the identity was created one screen ago, before any reprobe), and
-              // the boot probe's `personEnrolled` for the create-another entries,
-              // which land here from an open vault.
-              expectsPhrase={!(stage.personBorn ?? personEnrolled)}
+              // the boot probe's `personEnrolled` or the shared identity store's
+              // `personIdentity` for the create-another entries, which land here
+              // from an open vault.
+              expectsPhrase={expectsVaultPhrase(stage.personBorn, personEnrolled, personIdentity)}
               // Back-from-create is reprobe-based (MYND-219 / SYNC-16):
               // boot routing decides the return surface — welcome at 0
               // vaults, the lone vault's unlock at 1, the picker at ≥2.
