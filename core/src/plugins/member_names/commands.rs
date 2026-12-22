@@ -25,8 +25,6 @@ use crate::vault_io::VaultIo;
 use protocol::MemberNamesMap;
 use std::path::Path;
 
-pub const MEMBER_NAMES_CHANGED_EVENT: &str = "myne://member-names-changed";
-
 /// Resolve the family's keyspace from a live session and `vault.meta`.
 ///
 /// A shared session holds the group key; a pre-B2B one holds only the owner root, and

@@ -53,3 +53,5 @@ pub use commands::{
 
 /// The family's file at the vault root.
 pub const MEMBER_NAMES_FILE: &str = "vault.member-names";
+
+pub const MEMBER_NAMES_CHANGED_EVENT: &str = "myne://member-names-changed";
