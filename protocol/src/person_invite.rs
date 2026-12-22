@@ -1197,14 +1197,18 @@ pub fn encode_invite_note(note: &InviteNote) -> Result<Vec<u8>, crate::person_ke
     serde_json::to_vec(note).map_err(|_| crate::person_key::PersonKeyError::AeadFailure)
 }
 
+const INVITE_NOTE_MAX_CREATED_AT: u64 = 253_402_300_799;
+
 /// Strict parser for canonical invite-note plaintext. Unknown fields, extra
-/// whitespace and non-canonical JSON are rejected by re-encoding and comparing
-/// bytes; a malformed account hash is rejected too.
+/// whitespace, non-canonical JSON, a malformed account hash and out-of-range
+/// timestamps are rejected.
 pub fn parse_invite_note(bytes: &[u8]) -> Result<InviteNote, crate::person_key::PersonKeyError> {
     let note: InviteNote = serde_json::from_slice(bytes)
         .map_err(|_| crate::person_key::PersonKeyError::AeadFailure)?;
     if serde_json::to_vec(&note).ok().as_deref() != Some(bytes)
         || !is_lower_hex_of_len(&note.account_number_hash_hex, 16)
+        || note.created_at == 0
+        || note.created_at > INVITE_NOTE_MAX_CREATED_AT
     {
         return Err(crate::person_key::PersonKeyError::AeadFailure);
     }
@@ -2922,5 +2926,35 @@ mod tests {
         .expect("create note");
         let note = open_invite_note(&member, &bytes, &ACCT).expect("open note");
         assert_eq!(note.vault_label, "a".repeat(INVITE_NOTE_LABEL_MAX_CHARS));
+    }
+
+    #[test]
+    fn invite_note_rejects_out_of_range_timestamps() {
+        let member = member_pair();
+        for (index, created_at) in [0u64, 253_402_300_800].into_iter().enumerate() {
+            let bytes = create_invite_note(
+                &member.public_half(),
+                &ACCT,
+                "Vault",
+                created_at,
+                &mut SeededRng(110 + index as u64),
+            )
+            .expect("create note");
+            assert!(
+                open_invite_note(&member, &bytes, &ACCT).is_err(),
+                "created_at {created_at} must be rejected"
+            );
+        }
+
+        let boundary = create_invite_note(
+            &member.public_half(),
+            &ACCT,
+            "Vault",
+            253_402_300_799,
+            &mut SeededRng(112),
+        )
+        .expect("create boundary note");
+        let note = open_invite_note(&member, &boundary, &ACCT).expect("boundary opens");
+        assert_eq!(note.created_at, 253_402_300_799);
     }
 }

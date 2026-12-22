@@ -1590,7 +1590,7 @@ pub struct InviteSummary {
     pub claimed: bool,
     #[serde(default, skip_serializing)]
     pub note_b64: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_deserializing)]
     pub note: Option<InviteNoteView>,
 }
 #[derive(serde::Deserialize)]
@@ -1698,6 +1698,9 @@ pub async fn sync_person_list_invites<R: tauri::Runtime>(
         &crate::vault_io::StdVaultIo,
     )
     .await?;
+    for invite in &mut invites {
+        invite.note = None;
+    }
     if let Some(identity) = state.clone_person_identity().await {
         attach_invite_notes(&identity, &mut invites);
     }
@@ -5454,6 +5457,29 @@ mod tests {
             body.get("note_b64").is_none(),
             "note_b64 omitted when absent"
         );
+    }
+
+    #[test]
+    fn relay_supplied_plaintext_note_is_ignored_on_deserialize() {
+        let payload = serde_json::json!({
+            "invites": [{
+                "invite_id_hex": "aa".repeat(16),
+                "vault_account_hash_hex": "bb".repeat(16),
+                "claimed": false,
+                "note_b64": "ZHVtbXk=",
+                "note": {
+                    "vault_label": "forged",
+                    "created_at": 1_700_000_000u64
+                }
+            }]
+        });
+        let resp: InvitesResp = serde_json::from_value(payload).expect("parse invites response");
+        assert_eq!(resp.invites.len(), 1);
+        assert!(
+            resp.invites[0].note.is_none(),
+            "a relay-supplied plaintext note must never deserialize into the IPC view"
+        );
+        assert_eq!(resp.invites[0].note_b64.as_deref(), Some("ZHVtbXk="));
     }
 
     #[test]
