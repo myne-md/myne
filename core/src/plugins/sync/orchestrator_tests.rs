@@ -8474,16 +8474,10 @@ mod member_names_phase {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    // A remote copy is pulled and MERGED entry by entry, and the merge is reported
-    // where the WebView can see it: on the cycle summary. The remote row (Bob) and
-    // the local row (Ann) are a concurrent rename of DIFFERENT rows, so both must
-    // survive, and with the flag false the roster would keep drawing the stale name
-    // until something else happened to re-read it.
-    #[test]
-    fn a_pulled_member_name_is_merged_and_reported_at_the_cycle_boundary() {
+    fn remote_member_name_merge_cycle(tag: &str, gate: PushGate) -> SyncSummary {
         use protocol::vault_head::VAULT_HEAD_FORMAT_V2;
 
-        let (dir, notes) = fresh_vault("member-names-cycle");
+        let (dir, notes) = fresh_vault(tag);
         seed_meta(&dir);
 
         let ann = person(0x11, 0x12, 0x13);
@@ -8492,7 +8486,6 @@ mod member_names_phase {
         let bob_id = [0x41; 16];
         write_local(&dir, &one_row(&ann, &ann_id, 1, "Ada"));
 
-        // The server holds only Bob's row, at a version it never shared.
         let remote_bytes = protocol::encode_member_names_blob(
             &names_key(),
             &HASH,
@@ -8502,8 +8495,6 @@ mod member_names_phase {
         .unwrap();
         let names_id = member_names_sync_id(&group_tier()).unwrap();
 
-        // A signed head so the cycle adopts the server's rather than authoring a
-        // genesis (a push route this test does not need).
         let person = person(0x51, 0x52, 0x53);
         let person_public = person.public_half();
         let ctx = SignedHeadCtx::new(Some(person), HASH, vec![person_public]);
@@ -8543,6 +8534,18 @@ mod member_names_phase {
             serde_json::to_vec(&serde_json::json!({ "ciphertext_b64": B64.encode(&remote_bytes) }))
                 .unwrap(),
         );
+        if gate == PushGate::Allowed {
+            t.on(
+                HttpMethod::Post,
+                "/sync/push",
+                200,
+                serde_json::to_vec(&serde_json::json!({
+                    "results": [{ "blob_id_hex": hex(&names_id), "version": 5 }],
+                    "head_id_hex": "ab".repeat(32),
+                }))
+                .unwrap(),
+            );
+        }
 
         let items_key = [0x44u8; 32];
         let items_key_id = [0x55u8; 16];
@@ -8556,7 +8559,7 @@ mod member_names_phase {
             "tok",
             &notes,
             &dir,
-            PushGate::PollOnly,
+            gate,
             MetaVersion::V0_2,
             Some(AttachmentKeys {
                 items_key: &items_key,
@@ -8578,6 +8581,25 @@ mod member_names_phase {
         assert_eq!(merged.get(&hex(&ann_id)).unwrap().name, "Ada");
         assert_eq!(merged.get(&hex(&bob_id)).unwrap().name, "Grace");
         std::fs::remove_dir_all(&dir).ok();
+        summary
+    }
+
+    #[test]
+    fn a_pulled_member_name_is_merged_and_reported_at_the_cycle_boundary() {
+        let summary = remote_member_name_merge_cycle("member-names-cycle", PushGate::PollOnly);
+        assert!(
+            summary.singleton_merge_push_deferred,
+            "a pull-only merge that beats the server must arm the push window"
+        );
+    }
+
+    #[test]
+    fn a_pushed_member_name_merge_is_not_deferred() {
+        let summary = remote_member_name_merge_cycle("member-names-allowed", PushGate::Allowed);
+        assert!(
+            !summary.singleton_merge_push_deferred,
+            "a push cycle sends the merged bytes in-cycle"
+        );
     }
 }
 

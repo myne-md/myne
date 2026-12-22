@@ -169,7 +169,7 @@
     "core/src/plugins/sync/meta_kind.rs": 117,
     "core/src/plugins/sync/mod.rs": 150,
     "core/src/plugins/sync/no_bypass.rs": 198,
-    "core/src/plugins/sync/orchestrator.rs": 2871,
+    "core/src/plugins/sync/orchestrator.rs": 2873,
     "core/src/plugins/sync/orchestrator_tests.rs": 1334,
     "core/src/plugins/sync/person_account.rs": 1528,
     "core/src/plugins/sync/person_ai_store.rs": 127,

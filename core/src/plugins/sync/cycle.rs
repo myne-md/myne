@@ -761,6 +761,9 @@ fn remote_apply_events(summary: &super::orchestrator::SyncSummary) -> Vec<&'stat
         // store the panel no longer agrees with, not a pref that just landed.)
         events.push(crate::plugins::themes::commands::THEMES_CHANGED_EVENT);
     }
+    if summary.member_names_applied_remote {
+        events.push(crate::plugins::member_names::MEMBER_NAMES_CHANGED_EVENT);
+    }
     events
 }
 
@@ -1626,6 +1629,9 @@ async fn finish_cycle(
             for event in remote_apply_events(&summary) {
                 host.emit(event, EventPayload::Unit);
             }
+            if summary.singleton_merge_push_deferred {
+                hooks.bump_local_change();
+            }
             if summary.dictionary_applied_remote {
                 // A remote dictionary change was merged onto disk this cycle
                 // (myne-md/myne#640). The desktop holds the personal/ignore sets
@@ -2358,6 +2364,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_remote_member_names_apply_owes_the_member_names_changed_event() {
+        use crate::plugins::member_names::MEMBER_NAMES_CHANGED_EVENT;
+
+        assert_eq!(
+            remote_apply_events(&super::super::orchestrator::SyncSummary {
+                member_names_applied_remote: true,
+                ..Default::default()
+            }),
+            vec![MEMBER_NAMES_CHANGED_EVENT],
+            "a peer's member-name change is announced to the WebView"
+        );
+    }
+
     /// The party-ness gate on the binding repair, tested for the ONE mistake that would
     /// make it dangerous rather than merely useless: matching a device that is not the
     /// one in the pair. `conflicts` holds the store's 32-char lowercase map keys and
@@ -2743,6 +2763,74 @@ mod tests {
                 PEER,
                 "the deferred pull must flush through the cycle"
             );
+        });
+    }
+
+    async fn bumps_for_finish_cycle(
+        tag: &str,
+        summary: super::super::orchestrator::SyncSummary,
+    ) -> u64 {
+        use crate::hooks::test_hooks::CountingHooks;
+        use crate::plugins::live::state::LiveSessionRegistry;
+        use crate::plugins::vault_unlock::state::{fixture_unlocked_with_keys, test_vault_id};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::Arc;
+        use zeroize::Zeroizing;
+
+        let tmp = ScopedTempDir::new(tag).unwrap();
+        let host = crate::host::test_host::TestHost::new(tmp.path());
+        let vault_root = tmp.path().join("data").join("vault");
+        let notes_dir = vault_root.join("notes");
+        IO.create_dir_all(&notes_dir).await.expect("mkdir notes");
+        let state = VaultRuntimeState::default();
+        state
+            .set_unlocked(
+                test_vault_id(),
+                fixture_unlocked_with_keys(0x33, 0x11, 0x22),
+            )
+            .await;
+        let bumps = Arc::new(AtomicU64::new(0));
+        let hooks: crate::hooks::Hooks = Arc::new(CountingHooks::new(bumps.clone()));
+        let reg = LiveSessionRegistry::new();
+        let tail = CycleTail {
+            dir_for_bindings: vault_root.clone(),
+            dir_for_prefs: vault_root.clone(),
+            notes_dir_for_reindex: notes_dir.clone(),
+            vault_root_for_stamp: vault_root.clone(),
+            live_merge_keys: (Zeroizing::new([0x11u8; 32]), [0x22u8; 16]),
+            cycle_vault_id: Some(test_vault_id()),
+            is_owner: false,
+            upload_blocked: None,
+        };
+        let outcome = finish_cycle(&host, &IO, &state, &hooks, &reg, tail, Ok(Ok(summary))).await;
+        assert!(matches!(outcome, CycleOutcome::Ran(_)));
+        bumps.load(Ordering::Relaxed)
+    }
+
+    #[test]
+    fn a_deferred_singleton_merge_bumps_the_push_counter() {
+        block_on(async {
+            let bumps = bumps_for_finish_cycle(
+                "cycle-singleton-merge-bump",
+                super::super::orchestrator::SyncSummary {
+                    singleton_merge_push_deferred: true,
+                    ..Default::default()
+                },
+            )
+            .await;
+            assert_eq!(bumps, 1, "a deferred singleton merge opens the push window");
+        });
+    }
+
+    #[test]
+    fn an_ordinary_summary_does_not_bump_the_push_counter() {
+        block_on(async {
+            let bumps = bumps_for_finish_cycle(
+                "cycle-no-singleton-merge-bump",
+                super::super::orchestrator::SyncSummary::default(),
+            )
+            .await;
+            assert_eq!(bumps, 0, "an ordinary cycle must not open the push window");
         });
     }
 
