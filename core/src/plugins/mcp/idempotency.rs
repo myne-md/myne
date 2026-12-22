@@ -50,6 +50,11 @@ impl IdempotencyStore {
             .map(|entry| entry.result.clone())
     }
 
+    /// Drop every remembered answer, for a lock or a vault switch.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
     /// Remember one successful answer, evicting the oldest key when full.
     pub fn put(&mut self, connection: &str, verb: &str, key: &str, result: Value, now_ms: u64) {
         self.prune(now_ms);

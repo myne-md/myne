@@ -151,6 +151,8 @@ struct Source {
     views: Vec<ViewRow>,
     /// Saved revisions by note id, for `note_history`.
     history: BTreeMap<String, Vec<super::tools::SnapshotRow>>,
+    /// Snapshot bodies by snapshot id; an absent body falls back to the note's.
+    snapshot_bodies: BTreeMap<String, String>,
     /// Notes embedding an attachment, for `attachment_embeds`.
     embeds: BTreeMap<String, Vec<super::tools::EmbedNote>>,
 }
@@ -179,6 +181,7 @@ impl Source {
             calendar_calls: Mutex::new(Vec::new()),
             views: Vec::new(),
             history: BTreeMap::new(),
+            snapshot_bodies: BTreeMap::new(),
             embeds: BTreeMap::new(),
         }
     }
@@ -307,6 +310,20 @@ impl McpNoteSource for Source {
 
     async fn history(&self, note_id: &str) -> Result<Vec<super::tools::SnapshotRow>, McpToolError> {
         Ok(self.history.get(note_id).cloned().unwrap_or_default())
+    }
+
+    async fn snapshot_body(
+        &self,
+        note_id: &str,
+        snapshot_id: &str,
+    ) -> Result<String, McpToolError> {
+        self.snapshot_bodies
+            .get(snapshot_id)
+            .or_else(|| self.bodies.get(note_id))
+            .cloned()
+            .ok_or_else(|| McpToolError::UnknownSnapshot {
+                snapshot_id: snapshot_id.to_string(),
+            })
     }
 
     async fn attachment_embeds(
@@ -3322,6 +3339,43 @@ fn note_edit_refuses_a_replacement_that_rewrites_the_title() {
         outcome,
         McpCallOutcome::Refused(McpToolError::EditWouldRetitle),
         "a title line change is a rename and must be refused"
+    );
+}
+
+#[test]
+fn note_history_restore_refuses_a_snapshot_that_would_rewrite_the_title() {
+    let id = nid("restore-title");
+    let mut source = Source::new(&[(id.as_str(), Some("Projects"), "the quarterly alpha report")]);
+    source.history.insert(
+        id.clone(),
+        vec![super::tools::SnapshotRow {
+            snapshot_id: "snap-1".into(),
+            captured_at_ms: 10,
+            size_bytes: 20,
+            author: Some("me".into()),
+        }],
+    );
+    source
+        .snapshot_bodies
+        .insert("snap-1".into(), "# Old title\n\nBody.\n".into());
+    let writer = Writer;
+    let arguments = json!({ "note_id": &id, "snapshot_id": "snap-1" });
+    let mut map = grants(&[("claude-desktop", &[])]);
+    map.get_mut("claude-desktop").unwrap().write_folders = vec!["projects/".into()];
+    let outcome = block_on(call_tool(
+        inputs_with_writer(
+            &map,
+            "claude-desktop",
+            "note_history_restore",
+            &arguments,
+            &writer,
+        ),
+        &source,
+    ));
+    assert_eq!(
+        outcome,
+        McpCallOutcome::Refused(McpToolError::EditWouldRetitle),
+        "a snapshot restore is not a route around the title clamp"
     );
 }
 

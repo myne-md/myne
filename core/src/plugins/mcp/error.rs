@@ -562,9 +562,9 @@ impl McpToolError {
                  destination against the write grant."
             }
             McpToolError::EditWouldHide => {
-                "The replacement would add an archive, trash, delete, template or conflict \
-                 marker, which puts the note out of the user's sight: Myne offers no tool that \
-                 hides a note, so this edit was refused."
+                "The replacement would change the note's archive, trash, delete, template or \
+                 conflict state: Myne keeps those transitions on note_trash, note_archive and \
+                 note_template rather than an edit, so it was refused."
             }
             McpToolError::EditWouldRetitle => {
                 "The replacement would change the note's title, and a title is what links in \

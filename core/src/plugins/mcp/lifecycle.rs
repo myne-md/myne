@@ -289,6 +289,22 @@ pub async fn note_history_restore(
             snapshot_id: request.snapshot_id,
         });
     }
+    // A saved revision is not a licence to write around the edit clamps: the
+    // restored body must stay in the same folder, in the same working-set
+    // state and under the same title before anything is restored.
+    let current = source.read_body(&request.note_id).await?;
+    let snapshot = source
+        .snapshot_body(&request.note_id, &request.snapshot_id)
+        .await?;
+    if crate::plugins::agent::frontmatter::edit_moves_note(&current, &snapshot) {
+        return Err(McpToolError::EditWouldMove);
+    }
+    if NoteState::from_body(&snapshot) != NoteState::from_body(&current) {
+        return Err(McpToolError::EditWouldHide);
+    }
+    if super::anchor::edit_retitles_note(&current, &snapshot) {
+        return Err(McpToolError::EditWouldRetitle);
+    }
     take_restore_point(&request.note_id, writer).await?;
     writer
         .restore_snapshot(&request.note_id, &request.snapshot_id)

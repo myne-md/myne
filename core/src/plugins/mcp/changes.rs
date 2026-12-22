@@ -84,6 +84,9 @@ pub fn clear_on_lock() {
     if let Ok(mut audit) = audit().lock() {
         audit.clear();
     }
+    if let Ok(mut idempotency) = super::idempotency::process_store().lock() {
+        idempotency.clear();
+    }
 }
 
 /// Append one note change. `kind` is the coarse `created`/`updated` pair.
@@ -202,6 +205,19 @@ pub struct VaultChangesPage {
     pub next_cursor: Option<String>,
 }
 
+/// Whether a token has the cursor's own `v1.<offset>.<fingerprint>` shape, used
+/// to tell a cursor from a stale session (resync) from malformed input.
+fn well_formed_cursor(token: &str) -> bool {
+    let mut parts = token.split('.');
+    matches!(parts.next(), Some("v1"))
+        && parts
+            .next()
+            .and_then(|part| part.parse::<usize>().ok())
+            .is_some()
+        && parts.next().is_some_and(|part| !part.is_empty())
+        && parts.next().is_none()
+}
+
 /// `vault_changes`: journal entries after `since`, scope-clamped and paged.
 pub async fn vault_changes(
     scope: &ConnectionScope,
@@ -226,35 +242,53 @@ pub async fn vault_changes(
         epoch
     };
     // A cursor from an earlier session, or a `since` older than the retained
-    // window, cannot be served from this journal.
+    // window, cannot be served from this journal. The cursor does not exempt a
+    // request from the epoch/window check: it only names an offset in the page
+    // the same request would have produced.
     let oldest = entries.first().map(|entry| entry.revision).unwrap_or(1);
-    let resync = match (
-        request.since,
-        request.epoch.as_deref(),
-        request.cursor.as_deref(),
-    ) {
-        (_, _, Some(_)) => false,
-        (Some(since), Some(want_epoch), None) => {
+    let resync = match (request.since, request.epoch.as_deref()) {
+        (Some(since), Some(want_epoch)) => {
             want_epoch != epoch
                 || since > next_revision
                 || (since + 1 < oldest && !entries.is_empty())
         }
-        (Some(_), None, None) => true,
+        (Some(_), None) => true,
         _ => false,
     };
+    let resync_page = |epoch: String, revision: u64| VaultChangesPage {
+        epoch,
+        revision,
+        resync_required: true,
+        items: Vec::new(),
+        total_count: 0,
+        next_cursor: None,
+    };
     if resync {
-        return Ok(VaultChangesPage {
-            epoch: epoch.clone(),
-            revision: next_revision,
-            resync_required: true,
-            items: Vec::new(),
-            total_count: 0,
-            next_cursor: None,
-        });
+        return Ok(resync_page(epoch, next_revision));
     }
-    let fingerprint = super::cursor::request_fingerprint(&request);
-    let offset = super::cursor::start_offset(request.cursor.as_deref(), &fingerprint)
-        .map_err(|_| McpToolError::InvalidCursor)?;
+    // Bind the cursor's fingerprint to the session epoch even when the caller
+    // omitted `epoch`: a cursor minted in an earlier session then fails to match
+    // and is answered as resyncRequired instead of resuming another session's
+    // page.
+    let mut seed = request.clone();
+    if seed.epoch.is_none() {
+        seed.epoch = Some(epoch.clone());
+    }
+    let fingerprint = super::cursor::request_fingerprint(&seed);
+    let offset = match super::cursor::start_offset(request.cursor.as_deref(), &fingerprint) {
+        Ok(offset) => offset,
+        Err(()) => {
+            let well_formed = request
+                .cursor
+                .as_deref()
+                .map(well_formed_cursor)
+                .unwrap_or(false);
+            if well_formed {
+                return Ok(resync_page(epoch, next_revision));
+            }
+            return Err(McpToolError::InvalidCursor);
+        }
+    };
     let limit = super::tools::clamped_history_limit(request.limit);
     let since = request.since.unwrap_or(0);
     let records = source.records().await?;

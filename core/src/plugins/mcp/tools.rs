@@ -156,6 +156,18 @@ pub trait McpNoteSource: Send + Sync {
     async fn history(&self, _note_id: &str) -> Result<Vec<SnapshotRow>, McpToolError> {
         Ok(Vec::new())
     }
+    /// One saved revision's plaintext, decrypted for the restore clamps before
+    /// anything is written. A source without a snapshot store answers
+    /// [`McpToolError::UnknownSnapshot`].
+    async fn snapshot_body(
+        &self,
+        _note_id: &str,
+        snapshot_id: &str,
+    ) -> Result<String, McpToolError> {
+        Err(McpToolError::UnknownSnapshot {
+            snapshot_id: snapshot_id.to_string(),
+        })
+    }
     /// The live notes that embed one attachment, from the host's attachment
     /// reference graph. A source without the graph answers an empty list.
     async fn attachment_embeds(
@@ -2517,9 +2529,36 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
                 return McpCallOutcome::Malformed;
             };
             if let Some(key) = retry_key.as_deref() {
-                if let Ok(mut store) = inputs.idempotency.lock() {
-                    if let Some(hit) = store.get(connection, tool.wire(), key, now_ms) {
-                        return McpCallOutcome::Result(call_tool_result(tool, hit));
+                let replay = inputs
+                    .idempotency
+                    .lock()
+                    .ok()
+                    .and_then(|mut store| store.get(connection, tool.wire(), key, now_ms));
+                if let Some(hit) = replay {
+                    // A replay is still an answer about a vault folder: re-check
+                    // the current grant before handing the earlier result back.
+                    let folder_key = crate::folder_key::canonical_input_folder(&request.folder);
+                    if !scope.covers_key(&folder_key) {
+                        return McpCallOutcome::Refused(McpToolError::OutOfScopeFolder {
+                            folder: folder_key,
+                        });
+                    }
+                    match write
+                        .as_ref()
+                        .expect("resolved for a write verb")
+                        .route(&folder_key)
+                    {
+                        super::write_scope::WriteRoute::Apply => {
+                            return McpCallOutcome::Result(call_tool_result(tool, hit));
+                        }
+                        super::write_scope::WriteRoute::Refuse(error) => {
+                            return McpCallOutcome::Refused(error);
+                        }
+                        super::write_scope::WriteRoute::Queue => {
+                            return McpCallOutcome::Refused(McpToolError::OutOfScopeFolder {
+                                folder: folder_key,
+                            });
+                        }
                     }
                 }
             }
@@ -2557,9 +2596,31 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
                 return McpCallOutcome::Malformed;
             };
             if let Some(key) = retry_key.as_deref() {
-                if let Ok(mut store) = inputs.idempotency.lock() {
-                    if let Some(hit) = store.get(connection, tool.wire(), key, now_ms) {
-                        return McpCallOutcome::Result(call_tool_result(tool, hit));
+                let replay = inputs
+                    .idempotency
+                    .lock()
+                    .ok()
+                    .and_then(|mut store| store.get(connection, tool.wire(), key, now_ms));
+                if let Some(hit) = replay {
+                    // Re-check that the note is still visible and writable under
+                    // the current grant before replaying the earlier result.
+                    match super::intent::check_existing(
+                        &scope,
+                        write.as_ref().expect("resolved for a write verb"),
+                        &request.note_id,
+                        source,
+                    )
+                    .await
+                    {
+                        Ok(super::intent::Gate::Writable(_)) => {
+                            return McpCallOutcome::Result(call_tool_result(tool, hit));
+                        }
+                        Ok(super::intent::Gate::Queued(folder)) => {
+                            return McpCallOutcome::Refused(McpToolError::OutOfScopeFolder {
+                                folder,
+                            });
+                        }
+                        Err(error) => return McpCallOutcome::Refused(error),
                     }
                 }
             }

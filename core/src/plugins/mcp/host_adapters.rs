@@ -276,6 +276,30 @@ impl McpNoteSource for VaultNoteSource<'_> {
             .collect())
     }
 
+    async fn snapshot_body(
+        &self,
+        note_id: &str,
+        snapshot_id: &str,
+    ) -> Result<String, McpToolError> {
+        use crate::plugins::snapshots::error::SnapshotError;
+        self.ensure_unlocked().await?;
+        crate::plugins::snapshots::commands::snapshot_preview_from_host(
+            self.host,
+            self.state,
+            note_id.to_string(),
+            snapshot_id.to_string(),
+        )
+        .await
+        .map_err(|error| match error {
+            SnapshotError::InvalidSnapshotId | SnapshotError::SnapshotNotFound => {
+                McpToolError::UnknownSnapshot {
+                    snapshot_id: snapshot_id.to_string(),
+                }
+            }
+            _ => McpToolError::VaultUnavailable,
+        })
+    }
+
     async fn attachment_embeds(&self, attachment_id: &str) -> Result<Vec<EmbedNote>, McpToolError> {
         self.ensure_unlocked().await?;
         let ids = self.refs.referencing_notes(attachment_id);

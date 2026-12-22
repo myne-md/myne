@@ -148,6 +148,14 @@ pub async fn attachment_import(
             &request.content_base64,
         )
         .await?;
+    // A dedup hit reports the row at its existing placement; if that folder is
+    // outside this connection's read scope the answer would hand back metadata
+    // the grant never covered, so the call is refused after the no-op write.
+    if !read.covers_key(&row_key(&row)) {
+        return Err(McpToolError::OutOfScopeFile {
+            attachment_id: row.attachment_id,
+        });
+    }
     Ok(WriteAnswer::Applied(row.into()))
 }
 
