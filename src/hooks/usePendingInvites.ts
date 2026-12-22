@@ -22,6 +22,7 @@
 // the notification row renders only when there is an actual count.
 import { useCallback, useEffect, useState } from "react";
 import { has as hasCapability } from "../platform/capabilities";
+import { usePersonIdentityState } from "../components/sync/personIdentityState";
 import {
   personListInvites,
   personStatus,
@@ -52,6 +53,7 @@ export interface PendingInvites {
  * dispatcher refuses.
  */
 export function usePendingInvites(enabled = true): PendingInvites {
+  const { ready: identityReady } = usePersonIdentityState();
   const [invites, setInvites] = useState<InviteSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [unavailable, setUnavailable] = useState<InvitesUnavailable | null>(null);
@@ -95,7 +97,7 @@ export function usePendingInvites(enabled = true): PendingInvites {
     return () => {
       alive = false;
     };
-  }, [enabled, nonce]);
+  }, [enabled, nonce, identityReady]);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 

@@ -32,7 +32,7 @@ import {
   rememberScroll,
 } from "../scrollMemory";
 import { applyScrollAnchor } from "../scrollAnchorApply";
-import type { EditorState } from "@codemirror/state";
+import type { ChangeSet, EditorState } from "@codemirror/state";
 import { resolveDefaultViewMode, type ViewMode } from "../../editor/view-mode";
 import { headingSections } from "../../dialect";
 
@@ -43,19 +43,23 @@ import { hasAnchor, type WikilinkAnchor } from "../../editor/wikilink/anchor";
 import { noteRead } from "../readNote";
 import { saveNote } from "../saveNote";
 import {
+  applyLiveSplices,
   closeLiveNote,
   isLiveNote,
   openLiveNote,
   patchEpoch,
+  patchLiveNote,
   readLiveNote,
   reportLivePresence,
   settledPatches,
   takeRemoteSplices,
 } from "../liveNote";
+import { sha256Hex } from "../baseHash";
 import { PRESENCE_JUMP_EVENT, presenceRevealFor, type PresenceJumpDetail } from "../collab/presenceJump";
 import { resolveIdentity } from "../../lib/identity";
 import { listen } from "../../platform/event";
 import { remoteDispatchSpec } from "@myne/editor/live-bridge";
+import { LocalSpliceBatcher } from "@myne/editor/live-local-splice";
 import {
   applySplicesToText,
   installRemoteMergeDrain,
@@ -63,8 +67,10 @@ import {
 } from "@myne/editor/live-remote-merge";
 import {
   AWARENESS_GRACE_MS,
+  AWARENESS_PRUNE_INTERVAL_MS,
   awarenessOnDrop,
   awarenessNotePeers,
+  awarenessPrune,
   awarenessSweep,
   awarenessUpsert,
   getAwarenessSnapshot,
@@ -809,6 +815,7 @@ export function PaneView({
   const sessionMirrorRef = useRef<Map<string, string>>(new Map());
   const drainRef = useRef<RemoteMergeDrain | null>(null);
   const resyncRef = useRef<(id: string) => void>(() => {});
+  const handleRemoteChangeRef = useRef<(next: string) => void>(() => {});
   useEffect(() => {
     const drain = installRemoteMergeDrain({
       listen: (event, handler) => listen<string>(event, handler),
@@ -829,10 +836,9 @@ export function PaneView({
           return;
         }
         // No view (a drawing note, or the body still loading): the change goes to
-        // the buffer string, so the next save carries it rather than deleting it.
-        const next = applySplicesToText(contentRef.current, splices);
-        contentRef.current = next;
-        setContent(next);
+        // the buffer string through the same remote handler, so a clean pane
+        // stays clean and a dirty pane carries both texts.
+        handleRemoteChangeRef.current(applySplicesToText(contentRef.current, splices));
       },
       resync: (id) => resyncRef.current(id),
     });
@@ -843,6 +849,44 @@ export function PaneView({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Keystroke-level local splices (issue #49 item 4): accumulate CodeMirror
+  // ChangeSets per open note over the 50 ms window, send one apply at a time,
+  // and fall back to `patchLiveNote` if the session's base moved. Autosave
+  // remains the durable writer and the only `updated:` stamp.
+  const localSpliceBatchersRef = useRef<Map<string, LocalSpliceBatcher>>(new Map());
+  const localSpliceBatcherFor = useCallback((noteId: string): LocalSpliceBatcher => {
+    const existing = localSpliceBatchersRef.current.get(noteId);
+    if (existing !== undefined) return existing;
+    const batcher = new LocalSpliceBatcher({
+      readMirror: () => sessionMirrorRef.current.get(noteId) ?? null,
+      writeMirror: (text) => {
+        sessionMirrorRef.current.set(noteId, text);
+      },
+      readBuffer: () => outlineViewRef.current?.state.doc.toString() ?? contentRef.current,
+      hash: sha256Hex,
+      applySplices: (splices, expectedBaseHashHex) =>
+        applyLiveSplices(noteId, splices, { expectedBaseHashHex }),
+      fallback: async (text, base) => {
+        await patchLiveNote(noteId, text, {
+          base,
+          onApplied: () => {
+            sessionMirrorRef.current.set(noteId, text);
+          },
+        });
+      },
+    });
+    localSpliceBatchersRef.current.set(noteId, batcher);
+    return batcher;
+  }, []);
+  const handleLocalChanges = useCallback(
+    (changes: ChangeSet, baseText: string) => {
+      const id = activeIdRef.current;
+      if (id === null) return;
+      localSpliceBatcherFor(id).push(changes, baseText);
+    },
+    [localSpliceBatcherFor],
+  );
+
   // The awareness store (`collab-presence-ui` task 3): the peers editing THIS pane's
   // note, fed from the live channel (`sync://awareness`) and pushed into the editor.
   // Reset on a note change (awareness for note A never reaches note B); cleared on
@@ -930,9 +974,15 @@ export function PaneView({
     let unlistenUpdate: (() => void) | null = null;
     let unlistenDrop: (() => void) | null = null;
     let sweepTimer: ReturnType<typeof setTimeout> | null = null;
+    // Presence TTL: a peer with no leave frame stops heartbeating when it closes
+    // the note, so prune last-seen rows periodically (a lightweight check, 5 s).
+    const pruneTimer = setInterval(() => {
+      if (disposed) return;
+      setAwareness((s) => awarenessPrune(s, Date.now()));
+    }, AWARENESS_PRUNE_INTERVAL_MS);
     void listen<PresenceUpdate>("sync://awareness", (event) => {
       if (disposed) return;
-      setAwareness((s) => awarenessUpsert(s, event.payload));
+      setAwareness((s) => awarenessUpsert(s, event.payload, Date.now()));
     }).then((fn) => {
       if (disposed) fn();
       else unlistenUpdate = fn;
@@ -979,6 +1029,7 @@ export function PaneView({
       if (unlistenDrop !== null) unlistenDrop();
       window.removeEventListener(PRESENCE_JUMP_EVENT, onPresenceJump);
       if (sweepTimer !== null) clearTimeout(sweepTimer);
+      clearInterval(pruneTimer);
       // NO `clearAwareness()` here. The store is MODULE-scope, so an unmount clear
       // would wipe the peers a SURVIVING split pane is still rendering (closing one
       // of two panes unmounts only that one). The vault-leaving paths that must drop
@@ -1552,6 +1603,13 @@ export function PaneView({
     });
     const cleanup = () => {
       cancelled = true;
+      if (activeId !== null) {
+        const batcher = localSpliceBatchersRef.current.get(activeId);
+        if (batcher !== undefined) {
+          batcher.dispose();
+          localSpliceBatchersRef.current.delete(activeId);
+        }
+      }
       liveSession.release();
     };
     const opened = liveSession.opened;
@@ -1767,6 +1825,11 @@ export function PaneView({
   // render). Read through the ref at fire time.
   const autosaveRef = useRef(autosave);
   autosaveRef.current = autosave;
+  const handleRemoteChange = useCallback((next: string) => {
+    setContent(next);
+    autosaveRef.current.acceptRemoteBody(next);
+  }, [setContent]);
+  handleRemoteChangeRef.current = handleRemoteChange;
   // The pane's live buffer, readable from an async continuation. Written during
   // RENDER for the same reason `useAutosave`'s `latestBodyRef` is: an
   // effect-written mirror is one commit stale exactly while a keystroke's
@@ -2318,6 +2381,8 @@ export function PaneView({
             // authoritative writer, so those still apply unconditionally.
             valueBase={buffer.base}
             onChange={handleUserChange}
+            onRemoteChange={handleRemoteChange}
+            onLocalChanges={handleLocalChanges}
             onBlur={handleBlur}
             onSelectionChange={handleSelectionChange}
             // Live presence (`collab-presence-ui`): report this pane's local caret

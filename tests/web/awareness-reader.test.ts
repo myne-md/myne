@@ -24,12 +24,16 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AWARENESS_RETRY_CAP_MS,
   AWARENESS_RETRY_START_MS,
+  awarenessStreamUrl,
   openAwarenessAndDrain,
+  parseTarget,
+  pokeStreamUrl,
   runAwarenessStream,
   type AwarenessTarget,
 } from "../../web/src/worker/sync-loop";
 
 const TARGET: AwarenessTarget = { endpoint: "https://sync.example", token: "deadbeef" };
+const ACCOUNT = "aabbccddeeff00112233445566778899";
 
 /** A `fetch` that answers one SSE body then reports EOF (the "opened" case). */
 function fetchOnce(body: string): typeof fetch {
@@ -79,11 +83,43 @@ describe("openAwarenessAndDrain, frame handling", () => {
     expect(seen[0].auth).toBe("Bearer deadbeef");
   });
 
+  it("carries the account selector on the awareness GET when the target has one", async () => {
+    const seen: string[] = [];
+    const spy = (async (url: string | URL | Request) => {
+      seen.push(String(url));
+      return new Response("data: {}\n\n", { status: 200 });
+    }) as unknown as typeof fetch;
+
+    await openAwarenessAndDrain({ ...TARGET, account: ACCOUNT }, vi.fn(), spy);
+    expect(seen[0]).toBe(`https://sync.example/sync/awareness?account=${ACCOUNT}`);
+  });
+
   it("returns false when the server answers non-ok (no token, not enrolled)", async () => {
     const sink = vi.fn();
     const opened = await openAwarenessAndDrain(TARGET, sink, fetchNeverOpens());
     expect(opened).toBe(false);
     expect(sink).not.toHaveBeenCalled();
+  });
+});
+
+describe("stream target parsing and URLs", () => {
+  it("parses old targets without account and new targets with one", () => {
+    expect(parseTarget('{"endpoint":"https://sync.example","token":"deadbeef"}')).toEqual(TARGET);
+    expect(
+      parseTarget(`{"endpoint":"https://sync.example","token":"deadbeef","account":"${ACCOUNT}"}`),
+    ).toEqual({ ...TARGET, account: ACCOUNT });
+    expect(parseTarget('{"endpoint":"https://sync.example"}')).toBeNull();
+  });
+
+  it("builds poke and awareness URLs with and without the account selector", () => {
+    expect(pokeStreamUrl(TARGET)).toBe("https://sync.example/sync/poke");
+    expect(pokeStreamUrl({ ...TARGET, account: ACCOUNT })).toBe(
+      `https://sync.example/sync/poke?account=${ACCOUNT}`,
+    );
+    expect(awarenessStreamUrl(TARGET)).toBe("https://sync.example/sync/awareness");
+    expect(awarenessStreamUrl({ ...TARGET, account: ACCOUNT })).toBe(
+      `https://sync.example/sync/awareness?account=${ACCOUNT}`,
+    );
   });
 });
 

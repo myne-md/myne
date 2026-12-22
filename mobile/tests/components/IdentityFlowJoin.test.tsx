@@ -81,7 +81,11 @@ vi.mock("../../src/lib/memberNames", async (importOriginal) => ({
   setMyMemberName,
 }));
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options && "date" in options ? `${key}:${String(options.date)}` : key,
+    i18n: { language: "en" },
+  }),
   initReactI18next: { type: "3rdParty", init: () => {} },
 }));
 
@@ -241,12 +245,36 @@ describe("IdentityFlow second-device join (myne-md/myne#852 task 7)", () => {
 
     // The row exists and offers the add, and the empty state, which is the only
     // thing a claimed-only list used to render, is gone.
-    expect(await screen.findByTestId("identity-flow.claimed-row")).toBeTruthy();
+    const row = await screen.findByTestId("identity-flow.claimed-row");
     expect(screen.getByTestId("identity-flow.join-open")).toBeTruthy();
     expect(screen.queryByTestId("identity-flow.home-empty")).toBeNull();
     // …and a claimed row is NOT offered as an accept, which would re-claim an invite
     // this identity already holds a membership for.
     expect(screen.queryByTestId("identity-flow.invite-open")).toBeNull();
+    // Without a note it shows the generic title and never the raw vault hash.
+    expect(row.textContent).toContain("invites.rowFallbackTitle");
+    expect(row.textContent).not.toContain(CLAIMED_HASH);
+  });
+
+  it("renders note labels and dates and never the raw vault hash", async () => {
+    const noted = {
+      ...CLAIMED,
+      invite_id_hex: "invite-noted",
+      vault_account_hash_hex: "ef".repeat(32),
+      note: { vault_label: "Family vault", created_at: 1_700_000_000 },
+    };
+    personListInvites.mockResolvedValue([PENDING, noted]);
+    renderFlow();
+    await screen.findByTestId("identity-flow.invite-row");
+    await screen.findByTestId("identity-flow.claimed-row");
+    const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+      new Date(noted.note.created_at * 1000),
+    );
+    expect(screen.getByText("Family vault")).toBeTruthy();
+    expect(screen.getByText(`invites.rowInvitedOn:${date}`)).toBeTruthy();
+    expect(screen.getByText("invites.rowFallbackTitle")).toBeTruthy();
+    expect(screen.queryByText(noted.vault_account_hash_hex)).toBeNull();
+    expect(screen.queryByText(PENDING.vault_account_hash_hex)).toBeNull();
   });
 
   it("keeps the two lists apart when both kinds of invite are present", async () => {

@@ -377,6 +377,22 @@ fn doc_text(doc: &AutoCommit) -> Result<String, CrdtNoteOpError> {
     doc.text(&text_id).map_err(|_| CrdtNoteOpError::Malformed)
 }
 
+/// The Automerge document heads of a sealed `NC05` blob (its convergence
+/// marker). Used by the orchestrator merge path to tell a real remote change
+/// (heads moved) from a peer's re-seal of the same change graph (heads equal,
+/// different outer nonce). Decrypts and loads the blob; never mutates it.
+pub fn nc05_blob_heads(
+    blob: &[u8],
+    items_key: &[u8; 32],
+    items_key_id: &[u8; 16],
+    note_uuid: &[u8; 16],
+) -> Result<Vec<String>, CrdtNoteOpError> {
+    let save = decode_crdt_note_blob(blob, note_uuid, items_key, items_key_id)
+        .map_err(|_| CrdtNoteOpError::CannotDecrypt)?;
+    let mut doc = AutoCommit::load(&save).map_err(|_| CrdtNoteOpError::Malformed)?;
+    Ok(doc_heads_hex(&mut doc))
+}
+
 /// For an `NC05` note whose on-disk `content_nonce` changed since last sync,
 /// decide whether it is **genuinely** dirty by comparing Automerge heads — NOT
 /// the `content_nonce`, which a non-deterministic re-save always flips (ASM-5;
@@ -396,10 +412,7 @@ pub fn nc05_convergence(
     items_key_id: &[u8; 16],
     note_uuid: &[u8; 16],
 ) -> Result<(bool, Vec<String>), CrdtNoteOpError> {
-    let save = decode_crdt_note_blob(local_blob, note_uuid, items_key, items_key_id)
-        .map_err(|_| CrdtNoteOpError::CannotDecrypt)?;
-    let mut doc = AutoCommit::load(&save).map_err(|_| CrdtNoteOpError::Malformed)?;
-    let heads = doc_heads_hex(&mut doc);
+    let heads = nc05_blob_heads(local_blob, items_key, items_key_id, note_uuid)?;
     let dirty = heads.as_slice() != last_synced_heads;
     Ok((dirty, heads))
 }

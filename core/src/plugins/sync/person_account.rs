@@ -1573,6 +1573,14 @@ pub(crate) async fn refresh_person_auth_public_material(
         .map_err(|_| SyncDeviceError::Internal)
 }
 
+/// The decrypted small invite card shown beside an invite row: a vault label
+/// and creation time. It is a label, never a trust anchor.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct InviteNoteView {
+    pub vault_label: String,
+    pub created_at: u64,
+}
+
 /// One invite addressed to this person, as the home lists it. The payload is
 /// NOT here: only a claim releases it (`server-protocol.md` §3.1a).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -1580,6 +1588,10 @@ pub struct InviteSummary {
     pub invite_id_hex: String,
     pub vault_account_hash_hex: String,
     pub claimed: bool,
+    #[serde(default, skip_serializing)]
+    pub note_b64: Option<String>,
+    #[serde(default, skip_deserializing)]
+    pub note: Option<InviteNoteView>,
 }
 #[derive(serde::Deserialize)]
 struct InvitesResp {
@@ -1636,6 +1648,31 @@ pub async fn person_list_invites_from_host(
     .map_err(|_| SyncDeviceError::Internal)?
 }
 
+/// Decrypt the sealed note carried beside each invite, when the session holds
+/// the unlocked person identity. Any decode, parse or decrypt failure leaves
+/// `note` as `None` and never fails the list; note contents are never logged.
+pub fn attach_invite_notes(identity: &protocol::PersonKeyPair, invites: &mut [InviteSummary]) {
+    use base64::Engine as _;
+    for invite in invites {
+        invite.note = None;
+        let Some(note_b64) = invite.note_b64.as_deref().filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(note_b64) else {
+            continue;
+        };
+        let Some(hash) = super::devices::hex16(&invite.vault_account_hash_hex) else {
+            continue;
+        };
+        if let Ok(note) = protocol::person_invite::open_invite_note(identity, &bytes, &hash) {
+            invite.note = Some(InviteNoteView {
+                vault_label: note.vault_label,
+                created_at: note.created_at,
+            });
+        }
+    }
+}
+
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
 #[tauri::command]
 pub async fn sync_person_status<R: tauri::Runtime>(
@@ -1654,12 +1691,20 @@ pub async fn sync_person_status<R: tauri::Runtime>(
 #[tauri::command]
 pub async fn sync_person_list_invites<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
+    state: tauri::State<'_, VaultRuntimeState>,
 ) -> Result<Vec<InviteSummary>, SyncDeviceError> {
-    person_list_invites_from_host(
+    let mut invites = person_list_invites_from_host(
         &crate::host::tauri_host::TauriHost::new(app.clone()),
         &crate::vault_io::StdVaultIo,
     )
-    .await
+    .await?;
+    for invite in &mut invites {
+        invite.note = None;
+    }
+    if let Some(identity) = state.clone_person_identity().await {
+        attach_invite_notes(&identity, &mut invites);
+    }
+    Ok(invites)
 }
 
 /// The endpoint URL, the precondition every relay call needs.
@@ -1878,15 +1923,23 @@ pub async fn post_sealed_invite(
     owner_token_hex: &str,
     recipient_person_id_hex: &str,
     frame: &[u8],
+    note: Option<&[u8]>,
 ) -> Result<(), SyncDeviceError> {
     let url = endpoint_from_host(host, io).await?;
     let token = owner_token_hex.to_string();
     let recipient = recipient_person_id_hex.to_string();
     let frame = frame.to_vec();
+    let note = note.map(<[u8]>::to_vec);
     crate::task::run_blocking(move || {
         let transport =
             super::http_transport::build_transport(&url).map_err(|_| SyncDeviceError::Transport)?;
-        post_invite_request(transport.as_ref(), &token, &recipient, &frame)
+        post_invite_request(
+            transport.as_ref(),
+            &token,
+            &recipient,
+            &frame,
+            note.as_deref(),
+        )
     })
     .await
     .map_err(|_| SyncDeviceError::Internal)?
@@ -1899,15 +1952,18 @@ pub fn post_invite_request(
     owner_token_hex: &str,
     recipient_person_id_hex: &str,
     frame: &[u8],
+    note: Option<&[u8]>,
 ) -> Result<(), SyncDeviceError> {
-    let payload_b64 = {
-        use base64::Engine as _;
-        base64::engine::general_purpose::STANDARD.encode(frame)
-    };
-    let body = serde_json::json!({
+    use base64::Engine as _;
+    let payload_b64 = base64::engine::general_purpose::STANDARD.encode(frame);
+    let mut body = serde_json::json!({
         "recipient_person_id_hex": recipient_person_id_hex,
         "payload_b64": payload_b64,
     });
+    if let Some(note) = note.filter(|note| !note.is_empty()) {
+        body["note_b64"] =
+            serde_json::Value::String(base64::engine::general_purpose::STANDARD.encode(note));
+    }
     let body = serde_json::to_vec(&body).map_err(|_| SyncDeviceError::Internal)?;
     let resp = transport
         .request(
@@ -4530,7 +4586,7 @@ async fn fetch_server_vault_meta_from_host(
 }
 
 /// The active vault's `account_number_hash`, from its `vault.meta`.
-async fn active_vault_account_hash(
+pub(crate) async fn active_vault_account_hash(
     host: &dyn HostCtx,
     io: &dyn VaultIo,
     state: &VaultRuntimeState,
@@ -5345,7 +5401,7 @@ mod tests {
         t.on(HttpMethod::Post, "/b2b/invites", 200, b"{}".to_vec());
 
         let frame = vec![0x01u8, 0x02, 0x03, 0x04];
-        post_invite_request(&t, "owner-token", &"dd".repeat(16), &frame).expect("post");
+        post_invite_request(&t, "owner-token", &"dd".repeat(16), &frame, None).expect("post");
 
         let reqs = t.requests();
         assert_eq!(reqs.len(), 1);
@@ -5365,8 +5421,120 @@ mod tests {
     fn post_invite_refuses_a_non_200() {
         let t = FakeTransport::new();
         t.on(HttpMethod::Post, "/b2b/invites", 403, b"{}".to_vec());
-        let err = post_invite_request(&t, "owner", &"dd".repeat(16), &[0u8]).unwrap_err();
+        let err = post_invite_request(&t, "owner", &"dd".repeat(16), &[0u8], None).unwrap_err();
         assert_eq!(err, SyncDeviceError::Unauthenticated);
+    }
+
+    #[test]
+    fn post_invite_request_carries_the_sealed_note_only_when_present() {
+        use base64::Engine as _;
+        let t = FakeTransport::new();
+        t.on(HttpMethod::Post, "/b2b/invites", 200, b"{}".to_vec());
+        let note = vec![0xdeu8, 0xad, 0xbe, 0xef];
+        post_invite_request(
+            &t,
+            "owner-token",
+            &"dd".repeat(16),
+            &[0x01, 0x02],
+            Some(&note),
+        )
+        .expect("post with note");
+        let body: serde_json::Value =
+            serde_json::from_slice(&t.requests()[0].2).expect("invite json");
+        let encoded = body["note_b64"].as_str().expect("note_b64 present");
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("note base64");
+        assert_eq!(decoded, note);
+
+        let empty = FakeTransport::new();
+        empty.on(HttpMethod::Post, "/b2b/invites", 200, b"{}".to_vec());
+        post_invite_request(&empty, "owner-token", &"dd".repeat(16), &[0x01, 0x02], None)
+            .expect("post without note");
+        let body: serde_json::Value =
+            serde_json::from_slice(&empty.requests()[0].2).expect("invite json");
+        assert!(
+            body.get("note_b64").is_none(),
+            "note_b64 omitted when absent"
+        );
+    }
+
+    #[test]
+    fn relay_supplied_plaintext_note_is_ignored_on_deserialize() {
+        let payload = serde_json::json!({
+            "invites": [{
+                "invite_id_hex": "aa".repeat(16),
+                "vault_account_hash_hex": "bb".repeat(16),
+                "claimed": false,
+                "note_b64": "ZHVtbXk=",
+                "note": {
+                    "vault_label": "forged",
+                    "created_at": 1_700_000_000u64
+                }
+            }]
+        });
+        let resp: InvitesResp = serde_json::from_value(payload).expect("parse invites response");
+        assert_eq!(resp.invites.len(), 1);
+        assert!(
+            resp.invites[0].note.is_none(),
+            "a relay-supplied plaintext note must never deserialize into the IPC view"
+        );
+        assert_eq!(resp.invites[0].note_b64.as_deref(), Some("ZHVtbXk="));
+    }
+
+    #[test]
+    fn attach_invite_notes_decrypts_matching_notes_and_ignores_bad_ones() {
+        use base64::Engine as _;
+        let pair = protocol::PersonKeyPair::generate_raw(&[1u8; 64], &[2u8; 32], &[3u8; 32]);
+        let public = pair.public_half();
+        let account_hash = [0x77u8; 16];
+        let mut rng = rand_core::UnwrapErr(crate::rng::OsRng);
+        let note = protocol::person_invite::create_invite_note(
+            &public,
+            &account_hash,
+            "Shared notes",
+            1_700_000_000,
+            &mut rng,
+        )
+        .expect("create note");
+        let note_b64 = base64::engine::general_purpose::STANDARD.encode(&note);
+
+        let mut invites = vec![
+            InviteSummary {
+                invite_id_hex: "aa".repeat(16),
+                vault_account_hash_hex: crate::account::person_identity::hex_lower(&account_hash),
+                claimed: false,
+                note_b64: Some(note_b64),
+                note: None,
+            },
+            InviteSummary {
+                invite_id_hex: "bb".repeat(16),
+                vault_account_hash_hex: "99".repeat(16),
+                claimed: false,
+                note_b64: Some(base64::engine::general_purpose::STANDARD.encode(&note)),
+                note: None,
+            },
+            InviteSummary {
+                invite_id_hex: "cc".repeat(16),
+                vault_account_hash_hex: crate::account::person_identity::hex_lower(&account_hash),
+                claimed: false,
+                note_b64: Some("%%% not base64 %%%".to_string()),
+                note: None,
+            },
+        ];
+        attach_invite_notes(&pair, &mut invites);
+        assert_eq!(
+            invites[0].note,
+            Some(InviteNoteView {
+                vault_label: "Shared notes".to_string(),
+                created_at: 1_700_000_000,
+            })
+        );
+        assert!(
+            invites[1].note.is_none(),
+            "wrong vault hash leaves note None"
+        );
+        assert!(invites[2].note.is_none(), "garbage base64 leaves note None");
     }
 
     // Claiming releases the sealed payload with the person token, and the
