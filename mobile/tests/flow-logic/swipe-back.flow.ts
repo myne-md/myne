@@ -16,37 +16,10 @@
 
 import { test, expect, type Page } from "@playwright/test";
 import { installMockIpc } from "./mock-ipc";
+import { swipeBackGesture } from "./helpers";
 
 // TouchEvent/Touch constructors only exist in a touch-enabled context.
 test.use({ hasTouch: true });
-
-/** Dispatch a one-finger horizontal touch sequence on the phone screen
- *  element: touchstart at xs[0], a touchmove per following x, touchend at the
- *  last. Constant y — the recognizer sees a pure horizontal drag. */
-async function swipe(page: Page, xs: number[], y = 300): Promise<void> {
-  await page.evaluate(
-    ([pts, py]) => {
-      const el = document.querySelector(".m-screen");
-      if (!el) throw new Error("no .m-screen on screen");
-      const touch = (x: number) =>
-        new Touch({ identifier: 1, target: el, clientX: x, clientY: py as number });
-      const init = (x: number) => ({
-        touches: [touch(x)],
-        changedTouches: [touch(x)],
-        bubbles: true,
-        cancelable: true,
-      });
-      const p = pts as number[];
-      el.dispatchEvent(new TouchEvent("touchstart", init(p[0])));
-      for (const x of p.slice(1)) el.dispatchEvent(new TouchEvent("touchmove", init(x)));
-      const last = p[p.length - 1];
-      el.dispatchEvent(
-        new TouchEvent("touchend", { touches: [], changedTouches: [touch(last)], bubbles: true, cancelable: true }),
-      );
-    },
-    [xs, y] as const,
-  );
-}
 
 async function bootToEditor(page: Page): Promise<void> {
   await installMockIpc(page, { syncStatus: { state: "idle" } });
@@ -62,7 +35,7 @@ test.describe("compact editor swipe-back", () => {
 
     // Start in the 32px edge strip, travel well past the 32%-width commit
     // threshold (390 × 0.32 ≈ 125px).
-    await swipe(page, [10, 40, 100, 160, 200]);
+    await swipeBackGesture(page, [10, 40, 100, 160, 200]);
 
     await expect(page.getByTestId("workspace.app-header")).toBeVisible();
     await expect(page.getByTestId("editor.top-bar")).toHaveCount(0);
@@ -80,10 +53,13 @@ test.describe("compact editor swipe-back", () => {
 
   test("swipe-back autosaves typed content before popping", async ({ page }) => {
     await bootToEditor(page);
-    await page.locator(".cm-content").click();
+    // The last body line, not the content centre: a new note opens with the
+    // Properties widget above the body (myne-md/myne#653), so a centre click
+    // lands on a widget row instead of the editor text.
+    await page.locator(".cm-content .cm-line").last().click();
     await page.keyboard.type("saved by swipe");
 
-    await swipe(page, [10, 40, 100, 160, 200]);
+    await swipeBackGesture(page, [10, 40, 100, 160, 200]);
 
     await expect(page.getByTestId("workspace.app-header")).toBeVisible();
     await expect
@@ -98,7 +74,7 @@ test.describe("compact editor swipe-back", () => {
 
     // Engages (>12px) but stays under both commit gates (48px flick floor,
     // 125px distance) — must settle back with no navigation.
-    await swipe(page, [10, 28, 40]);
+    await swipeBackGesture(page, [10, 28, 40]);
 
     await expect(page.getByTestId("editor.top-bar")).toBeVisible();
     await expect(page.getByTestId("workspace.app-header")).toHaveCount(0);
@@ -107,7 +83,7 @@ test.describe("compact editor swipe-back", () => {
   test("a drag starting away from the left edge never engages", async ({ page }) => {
     await bootToEditor(page);
 
-    await swipe(page, [200, 240, 300, 360, 390]);
+    await swipeBackGesture(page, [200, 240, 300, 360, 390]);
 
     await expect(page.getByTestId("editor.top-bar")).toBeVisible();
     await expect(page.getByTestId("workspace.app-header")).toHaveCount(0);

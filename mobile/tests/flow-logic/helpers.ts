@@ -14,6 +14,9 @@
 //     binding, so dismissal is a backdrop tap at a coordinate.
 //   • `rootCustomProps` — the CSSOM applier's effect is only observable through
 //     the style attribute's own key list, not a computed value.
+//   • `swipeBackGesture` — the compact editor's swipe-back is a raw touch stream,
+//     and a spec that leaves the editor by that gesture owes the same synthetic
+//     sequence `swipe-back.flow.ts` asserts on.
 //
 // Each was copy-pasted into two or three specs before landing here; they live in
 // this module so the next spec inherits them instead of making a fourth copy.
@@ -35,6 +38,38 @@ export async function expandFolder(page: Page, name: string): Promise<void> {
   const row = folderRow(page, name);
   await row.click();
   await expect(row).toHaveAttribute("data-collapsed", "false");
+}
+
+/**
+ * Dispatch a one-finger horizontal touch sequence on the phone screen element:
+ * touchstart at xs[0], a touchmove per following x, touchend at the last.
+ * Constant y, so the recognizer sees a pure horizontal drag. Requires a
+ * touch-enabled context (`test.use({ hasTouch: true })`), because `Touch` and
+ * `TouchEvent` do not exist without one.
+ */
+export async function swipeBackGesture(page: Page, xs: number[], y = 300): Promise<void> {
+  await page.evaluate(
+    ([pts, py]) => {
+      const el = document.querySelector(".m-screen");
+      if (!el) throw new Error("no .m-screen on screen");
+      const touch = (x: number) =>
+        new Touch({ identifier: 1, target: el, clientX: x, clientY: py as number });
+      const init = (x: number) => ({
+        touches: [touch(x)],
+        changedTouches: [touch(x)],
+        bubbles: true,
+        cancelable: true,
+      });
+      const p = pts as number[];
+      el.dispatchEvent(new TouchEvent("touchstart", init(p[0])));
+      for (const x of p.slice(1)) el.dispatchEvent(new TouchEvent("touchmove", init(x)));
+      const last = p[p.length - 1];
+      el.dispatchEvent(
+        new TouchEvent("touchend", { touches: [], changedTouches: [touch(last)], bubbles: true, cancelable: true }),
+      );
+    },
+    [xs, y] as const,
+  );
 }
 
 /**

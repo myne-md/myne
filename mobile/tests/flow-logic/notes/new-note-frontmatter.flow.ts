@@ -16,7 +16,7 @@
 
 import { test, expect, type Page } from "@playwright/test";
 import { installMockIpc } from "../mock-ipc";
-import { longPress } from "../helpers";
+import { longPress, swipeBackGesture } from "../helpers";
 
 /** Two unrelated notes: `maybeSeedTestData` spreads a demo vault under vite dev
  *  for a vault of one note or fewer, which would muddy the write ledgers. */
@@ -124,5 +124,69 @@ test.describe("a brand-new note carries and focuses its title field", () => {
     const raw = (await noteWrites(page)).at(-1)!;
     expectWellFormedFrontmatter(raw, typed);
     expect(raw).toContain("folder: Projects/");
+  });
+
+  test("a tag added in the Properties widget persists an otherwise empty new note", async ({ page }) => {
+    await installMockIpc(page, { notes: SEED, statefulNoteWrites: true });
+    await page.goto("/");
+    await expect(page.getByTestId("workspace.app-header")).toBeVisible();
+
+    await page.getByTestId("notes.new-note").click();
+    const title = page.getByTestId("editor.frontmatter-title");
+    await expect(title).toBeVisible();
+    await expect(title).toHaveValue("");
+
+    // The tag is the ONLY user content: title stays empty and the body stays
+    // empty. A discard rule that looked at the title alone threw this note away
+    // and took the tag with it.
+    const tagInput = page.getByTestId("editor.frontmatter-tag-input").first();
+    await tagInput.click();
+    await page.keyboard.type("urgent");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("editor.frontmatter-tag")).toContainText("urgent");
+
+    await page.getByTestId("editor.back").click();
+    await expect(page.getByTestId("workspace.app-header")).toBeVisible();
+
+    await expect.poll(async () => (await noteWrites(page)).at(-1) ?? "").toContain("urgent");
+    const raw = (await noteWrites(page)).at(-1)!;
+    const lines = raw.split("\n");
+    expect(lines[0]).toBe("---");
+    const close = lines.indexOf("---", 1);
+    const frontmatter = lines.slice(1, close).join("\n");
+    const body = lines.slice(close + 1).join("\n");
+    expect(frontmatter).toContain("tags:");
+    expect(frontmatter).toContain("urgent");
+    expect(body.trim()).toBe("");
+  });
+});
+
+test.describe("swipe-back with the caret still in the title field", () => {
+  // The swipe dispatches real TouchEvents, which only exist in a touch context.
+  test.use({ hasTouch: true });
+
+  test("a typed title commits on swipe-back without Enter or blur", async ({ page }) => {
+    await installMockIpc(page, { notes: SEED, statefulNoteWrites: true });
+    await page.goto("/");
+    await expect(page.getByTestId("workspace.app-header")).toBeVisible();
+
+    await page.getByTestId("notes.new-note").click();
+    const title = page.getByTestId("editor.frontmatter-title");
+    await expect(title).toBeVisible();
+    await expect(title).toBeFocused();
+
+    const typed = "Typed then swiped";
+    await page.keyboard.type(typed);
+    await expect(title).toHaveValue(typed);
+
+    // No Enter and no blur: the title input commits on `change`, so the write
+    // path has to commit it before it reads the buffer.
+    await swipeBackGesture(page, [10, 40, 100, 160, 200]);
+    await expect(page.getByTestId("workspace.app-header")).toBeVisible();
+
+    await expect
+      .poll(async () => (await noteWrites(page)).at(-1) ?? "")
+      .toContain(`title: ${typed}`);
+    expectWellFormedFrontmatter((await noteWrites(page)).at(-1)!, typed);
   });
 });
