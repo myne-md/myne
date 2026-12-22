@@ -135,6 +135,7 @@ import { isVaultUnlocked, lockVault } from "../lib/vault-unlock";
 import { onExitIntent, setUnsavedGuard } from "../platform/exit-signals";
 import { takeDeepLinkNoteId, useNoteRoute } from "../lib/routing";
 import { takeRequestedNoteOpen } from "../notes/pendingNoteOpen";
+import { readMcpExternalAccess } from "../lib/mcp-access";
 import type { StageVaultStatus, SuspicionReason, VaultId } from "../lib/stage";
 import { createPeriodNote } from "../notes/periodNoteCreate";
 import {
@@ -561,6 +562,38 @@ export function Editor({
 }: EditorProps) {
   const [slotPopulated, setSlotPopulated] = useState<boolean | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Waiting MCP permission requests, shown as a badge on the Settings gear. */
+  const [mcpPending, setMcpPending] = useState(0);
+
+  // The host emits `mcp://requests-changed` whenever the permission queue moves;
+  // the first read picks up rows queued before this mount. A locked vault or a
+  // web build rejects the read and simply shows no badge until a call lands.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    const refresh = () => {
+      void readMcpExternalAccess()
+        .then((view) => {
+          if (!cancelled) setMcpPending(view.writeRequests.length);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    void (async () => {
+      try {
+        const handle = await listen("mcp://requests-changed", refresh);
+        if (cancelled) handle();
+        else unlisten = handle;
+      } catch {
+        // Not inside Tauri (browser dev shim) -> no events.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (unlisten !== undefined) unlisten();
+    };
+  }, []);
+
   const [toast, setToast] = useState<EditorToast | null>(null);
 
   // myne#279 - publish the resolved date/time display settings into the shared
@@ -758,6 +791,7 @@ export function Editor({
           switching={switching}
           detachedNoteId={detachedNoteId}
           settingsOpen={settingsOpen}
+          mcpPending={mcpPending}
           onRestoreBackup={onRestoreBackup}
           setSettingsOpen={setSettingsOpen}
           toast={toast}
@@ -800,6 +834,8 @@ type EditorChromeProps = {
   /** Detached (pop-out) note id, or null in the main window. See `EditorProps`. */
   detachedNoteId: string | null;
   settingsOpen: boolean;
+  /** Waiting MCP permission requests, shown as a badge on the Settings gear. */
+  mcpPending?: number;
   onRestoreBackup: () => void;
   setSettingsOpen: Dispatch<SetStateAction<boolean>>;
   toast: EditorToast | null;
@@ -819,6 +855,7 @@ function EditorChrome({
   switching,
   detachedNoteId,
   settingsOpen,
+  mcpPending = 0,
   onRestoreBackup,
   setSettingsOpen,
   toast,
@@ -2731,6 +2768,7 @@ function EditorChrome({
         </div>
       )}
       <BottomBar
+        mcpPending={mcpPending}
         onOpenSettings={() => settings.open()}
         onShowTags={() => {
           setTagsSeed(null);
@@ -5536,6 +5574,8 @@ interface BottomBarProps {
    *  `lockVault()` and the parent's onLock - wired by `EditorChrome`. */
   onLockFlushed: () => Promise<void>;
   onOpenSettings?: () => void;
+  /** Waiting MCP permission requests, shown as a badge on the Settings gear. */
+  mcpPending?: number;
   /** Open the whole-vault graph (the persistent wedge-first-class affordance,
    *  SYNC-7) - parallel to the settings gear. */
   /** Open the tag browser (persistent affordance, SYNC-7 refinement, MYND-46). */
@@ -5599,6 +5639,7 @@ interface BottomBarProps {
 function BottomBar({
   onLockFlushed,
   onOpenSettings,
+  mcpPending = 0,
   onShowTags,
   onShowViews,
   saveStatus,
@@ -5796,6 +5837,7 @@ function BottomBar({
           data-testid="editor.settings-cta"
           {...interactiveSurface()}
           style={{
+            position: "relative",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -5809,6 +5851,29 @@ function BottomBar({
           }}
         >
           <Icon name="settings" size={12} />
+          {mcpPending > 0 && (
+            <span
+              data-testid="editor.settings-pending"
+              aria-label={t("settings.ai.externalAccess.pendingBadge", { count: mcpPending })}
+              style={{
+                position: "absolute",
+                top: 0,
+                right: 0,
+                minWidth: 12,
+                height: 12,
+                padding: "0 3px",
+                borderRadius: 6,
+                background: "var(--accent)",
+                color: "var(--bg-1)",
+                fontSize: 9,
+                lineHeight: "12px",
+                textAlign: "center",
+                fontWeight: "var(--weight-semibold)",
+              }}
+            >
+              {mcpPending}
+            </span>
+          )}
         </button>
       </Tooltip>
     ),

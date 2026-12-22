@@ -1478,7 +1478,11 @@ async fn finish_cycle(
                         io,
                         &notes_dir_for_reindex,
                         live_registry,
-                        crate::plugins::live::commands::LiveIndexCtx { state, hooks },
+                        crate::plugins::live::commands::LiveIndexCtx {
+                            state,
+                            hooks,
+                            now_ms: host.now_unix_millis(),
+                        },
                         false,
                         &live_merge_keys.0,
                         &live_merge_keys.1,

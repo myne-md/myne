@@ -2006,6 +2006,10 @@ pub(crate) async fn vault_slot_kind_inner(
 /// function; whichever variant it held has its `Zeroizing` fields
 /// wiped in the process.
 pub(crate) async fn lock_with_state(state: &VaultRuntimeState) -> Result<(), VaultUnlockError> {
+    // The MCP door's in-memory journal and audit ring live for one unlock
+    // session only: a lock clears them so a locked vault leaves no note ids or
+    // call history resident, and a later unlock starts at revision one.
+    crate::plugins::mcp::changes::clear_on_lock();
     // TRANSITIONAL (sub-feature 2): param-less `vault_lock` drops the ACTIVE
     // entry (the `Unlocked` vault, else the in-flight `Recovering` one). When
     // no vault is unlocked or recovering, this is an idempotent no-op

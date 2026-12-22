@@ -73,6 +73,11 @@ export interface McpConnectionView {
   /** Folders of the vault the scope covers right now. */
   folderCount: number;
   /**
+   * The non-live states this connection may address, canonical and sorted
+   * (`archive`, `conflict`, `template`, `trash`). Empty means live notes only.
+   */
+  visibleStates: string[];
+  /**
    * One entry per catalog verb, in catalog order. `enabled` is the person's choice
    * and `availableInBuild` is what this build can serve at all, and the two are
    * separate on purpose: a verb this build has no implementation for must render
@@ -115,6 +120,21 @@ export interface McpExternalAccessView {
    * for a connection that does not exist yet.
    */
   toolCatalog: McpToolSwitchView[];
+  /** The last calls this unlock session answered, newest first. Never note text. */
+  audit: McpAuditRow[];
+}
+
+/** One call in the audit list. Mirrors `AuditRow`. */
+export interface McpAuditRow {
+  /** When the call was answered, Unix milliseconds. */
+  atMs: number;
+  connection: string;
+  verb: string;
+  /** The id or folder the caller named, never a title, body or query. */
+  target: string | null;
+  /** `ok`, a refusal reason, or `queued`. */
+  outcome: string;
+  durationMs: number;
 }
 
 /** What a candidate exclusion list would leave readable. Mirrors `McpGrantPreview`. */
@@ -197,6 +217,7 @@ export async function readMcpExternalAccess(): Promise<McpExternalAccessView> {
       staleExcludedFolders: row.staleExcludedFolders ?? [],
       writeFolders: row.writeFolders ?? [],
       writeFollowsRead: row.writeFollowsRead ?? false,
+      visibleStates: row.visibleStates ?? [],
       approvedAt: row.approvedAt ?? 0,
       lastUsedAt: row.lastUsedAt ?? null,
       noteCount: row.noteCount ?? 0,
@@ -226,6 +247,14 @@ export async function readMcpExternalAccess(): Promise<McpExternalAccessView> {
       // A build skew where the host sends no kind: read it as a write request,
       // which is what every row written before the read kind existed means.
       kind: row.kind === "read" ? "read" : "write",
+    })),
+    audit: (wire?.audit ?? []).map((row) => ({
+      atMs: row.atMs ?? 0,
+      connection: row.connection ?? "",
+      verb: row.verb ?? "",
+      target: row.target ?? null,
+      outcome: row.outcome ?? "",
+      durationMs: row.durationMs ?? 0,
     })),
   };
 }

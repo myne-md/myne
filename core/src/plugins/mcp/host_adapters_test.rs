@@ -76,6 +76,9 @@ fn source<'a>(
         search,
         registry: None,
         io: &StdVaultIo,
+        refs: Box::leak(Box::new(
+            crate::plugins::attachments::reconcile::AttachmentRefsState::default(),
+        )),
     }
 }
 
@@ -461,6 +464,15 @@ fn folder_search_filters_the_full_ranking_before_the_palette_cap() {
         .block_on(super::tools::note_search(
             &scope_excluding_private(),
             super::tools::NoteSearchRequest {
+                recursive: false,
+                cursor: None,
+                state: None,
+                tag: None,
+                property: None,
+                task: None,
+                backlink_of: None,
+                heading: None,
+
                 query: "shared".to_string(),
                 folder: Some("Wanted".to_string()),
                 limit: Some(1),
@@ -524,6 +536,9 @@ fn door_call_answers_vault_locked_before_it_touches_prefs() {
                 registry: &registry,
                 io: &StdVaultIo,
                 app_version: "0.19.0-test",
+                refs: Box::leak(Box::new(
+                    crate::plugins::attachments::reconcile::AttachmentRefsState::default(),
+                )),
             },
             super::tools::WireCall {
                 connection: "claude-desktop",
@@ -553,6 +568,7 @@ fn scope_excluding_private() -> super::scope::ConnectionScope {
             write_folders: Vec::new(),
             write_follows_read: false,
             disabled_verbs: Vec::new(),
+            visible_states: Vec::new(),
         },
     );
     super::scope::resolve_scope("claude-desktop", &map)
@@ -619,6 +635,15 @@ fn a_folded_hit_reaches_the_door_when_every_exact_hit_is_clamped_away() {
         let rows = super::tools::note_search(
             &scope,
             super::tools::NoteSearchRequest {
+                recursive: false,
+                cursor: None,
+                state: None,
+                tag: None,
+                property: None,
+                task: None,
+                backlink_of: None,
+                heading: None,
+
                 query: "sirket".to_string(),
                 folder: None,
                 limit: None,
@@ -711,6 +736,7 @@ impl LiveDoorFixture {
             write_folders: Vec::new(),
             write_follows_read: true,
             disabled_verbs: Vec::new(),
+            visible_states: Vec::new(),
         };
         let prefs = PrefsView {
             saved_views: vec![saved_view],
@@ -795,6 +821,9 @@ impl LiveDoorFixture {
                 registry: self.registry.as_ref(),
                 io,
                 app_version: "0.19.0-test",
+                refs: Box::leak(Box::new(
+                    crate::plugins::attachments::reconcile::AttachmentRefsState::default(),
+                )),
             },
             super::tools::WireCall {
                 connection: "claude-desktop",
@@ -1052,6 +1081,9 @@ fn a_live_base_mismatch_reaches_the_mcp_caller_as_note_changed() {
                 registry: fixture.registry.as_ref(),
                 io: &StdVaultIo,
                 app_version: "0.19.0-test",
+                refs: Box::leak(Box::new(
+                    crate::plugins::attachments::reconcile::AttachmentRefsState::default(),
+                )),
             },
             super::tools::WireCall {
                 connection: "claude-desktop",
@@ -1076,7 +1108,7 @@ fn a_live_base_mismatch_reaches_the_mcp_caller_as_note_changed() {
 /// Closes the clean session on the third prefs read: the door's grant read, the
 /// verb's preflight, then the live writer's repeated authority check. The close
 /// therefore lands between the live route's check and its session read/patch.
-struct CloseSessionOnThirdPrefsRead<'a> {
+struct CloseSessionOnSecondPrefsRead<'a> {
     host: &'a TestHost,
     state: &'a VaultRuntimeState,
     registry: &'a crate::plugins::live::LiveSessionRegistry,
@@ -1085,10 +1117,10 @@ struct CloseSessionOnThirdPrefsRead<'a> {
     prefs_reads: AtomicUsize,
 }
 
-impl CloseSessionOnThirdPrefsRead<'_> {
+impl CloseSessionOnSecondPrefsRead<'_> {
     async fn maybe_close(&self, path: &Path) {
         if path.file_name().and_then(|name| name.to_str()) != Some("vault.prefs")
-            || self.prefs_reads.fetch_add(1, Ordering::SeqCst) != 2
+            || self.prefs_reads.fetch_add(1, Ordering::SeqCst) != 1
         {
             return;
         }
@@ -1106,7 +1138,7 @@ impl CloseSessionOnThirdPrefsRead<'_> {
 }
 
 #[async_trait::async_trait]
-impl VaultIo for CloseSessionOnThirdPrefsRead<'_> {
+impl VaultIo for CloseSessionOnSecondPrefsRead<'_> {
     async fn read(&self, path: &Path) -> crate::vault_io::IoResult<Vec<u8>> {
         self.maybe_close(path).await;
         StdVaultIo.read(path).await
@@ -1159,7 +1191,7 @@ fn a_session_closed_before_the_field_patch_falls_back_to_guarded_disk_write() {
     block_on(async {
         let fixture = LiveDoorFixture::new("mcp-door-live-close-race", true).await;
         let hooks = fixture.hooks();
-        let io = CloseSessionOnThirdPrefsRead {
+        let io = CloseSessionOnSecondPrefsRead {
             host: fixture.host.as_ref(),
             state: &fixture.state,
             registry: fixture.registry.as_ref(),

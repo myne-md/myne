@@ -44,7 +44,7 @@ use crate::folder_key::canonical_folder;
 use crate::plugins::agent::frontmatter::folder_of;
 use crate::plugins::agent::tools::SearchHit;
 use crate::plugins::vault_indices::calendar::CalendarRow;
-use crate::plugins::vault_indices::state::NoteRecord;
+use crate::plugins::vault_indices::state::{NoteRecord, PropertyEntry};
 use protocol::McpConnectionGrant;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -150,6 +150,20 @@ pub trait McpNoteSource: Send + Sync {
         to: &str,
         zone: Option<&str>,
     ) -> Result<Vec<CalendarRow>, McpToolError>;
+    /// One note's saved-revision history, newest entry first. A source that cannot
+    /// answer history returns an empty list, which the verb reports as no saved
+    /// revisions rather than as a failure.
+    async fn history(&self, _note_id: &str) -> Result<Vec<SnapshotRow>, McpToolError> {
+        Ok(Vec::new())
+    }
+    /// The live notes that embed one attachment, from the host's attachment
+    /// reference graph. A source without the graph answers an empty list.
+    async fn attachment_embeds(
+        &self,
+        _attachment_id: &str,
+    ) -> Result<Vec<EmbedNote>, McpToolError> {
+        Ok(Vec::new())
+    }
     /// The vault's saved views, as stored.
     async fn views(&self) -> Result<Vec<ViewRow>, McpToolError>;
     /// The facts about ONE note read from the note itself, for the window in which
@@ -173,6 +187,91 @@ pub trait McpNoteSource: Send + Sync {
     }
 }
 
+/// Which part of the vault a note lives in, as the MCP door classifies it.
+///
+/// `Live` is the sidebar's working set. The four non-live states are the ones a
+/// grant can name in `visible_states`; `Hidden` is a tombstoned (`deleted:`) note,
+/// which no grant opens because the surface has no delete and the sync tombstone is
+/// not a product surface. Order matters: the first marker carried wins, mirroring
+/// the working-set predicate's "any marker means not live".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteState {
+    Live,
+    Trash,
+    Archive,
+    Template,
+    Conflict,
+    Hidden,
+}
+
+impl NoteState {
+    /// The wire token a read request names (`live` is the default).
+    pub fn token(self) -> &'static str {
+        match self {
+            NoteState::Live => "live",
+            NoteState::Trash => "trash",
+            NoteState::Archive => "archive",
+            NoteState::Template => "template",
+            NoteState::Conflict => "conflict",
+            NoteState::Hidden => "hidden",
+        }
+    }
+
+    /// Classify an index record, failing closed when the producer's `live` flag
+    /// disagrees with the marker fields this door can read.
+    pub fn from_record(record: &NoteRecord) -> Self {
+        let state = if record.deleted.is_some() {
+            NoteState::Hidden
+        } else if record.trashed.is_some() {
+            NoteState::Trash
+        } else if record.archived.is_some() {
+            NoteState::Archive
+        } else if record.template {
+            NoteState::Template
+        } else if record.conflict {
+            NoteState::Conflict
+        } else {
+            NoteState::Live
+        };
+        // The TS producer's `live` is the authority the sidebar follows. A record
+        // marked not-live without a marker this build knows is answered as Hidden
+        // rather than as Live: the fail-closed direction for a permission field.
+        if !record.live && state == NoteState::Live {
+            NoteState::Hidden
+        } else {
+            state
+        }
+    }
+
+    /// Classify a note body with the same strict marker readers the hidden-note
+    /// guard uses, so a user's non-canonical `trashed: true` is not a state.
+    pub fn from_body(body: &str) -> Self {
+        use crate::plugins::notes::daily_match::{
+            fm_archived_value_strict, fm_conflict_value_strict, fm_deleted_value_strict,
+            fm_template_value_strict, fm_trashed_value_strict,
+        };
+        let Some(frontmatter) =
+            crate::plugins::notes::title_extract::extract_title_slices(body.as_bytes())
+                .frontmatter_bytes
+        else {
+            return NoteState::Live;
+        };
+        if fm_deleted_value_strict(frontmatter).is_some() {
+            NoteState::Hidden
+        } else if fm_trashed_value_strict(frontmatter).is_some() {
+            NoteState::Trash
+        } else if fm_archived_value_strict(frontmatter).is_some() {
+            NoteState::Archive
+        } else if fm_template_value_strict(frontmatter) {
+            NoteState::Template
+        } else if fm_conflict_value_strict(frontmatter) {
+            NoteState::Conflict
+        } else {
+            NoteState::Live
+        }
+    }
+}
+
 /// One note's scope-relevant facts: existence is the `Option`, and these three are
 /// the only things a clamp reads. Deliberately not a [`NoteRecord`] — see
 /// [`McpNoteSource::derived_note`].
@@ -184,9 +283,8 @@ pub struct NoteFacts {
     /// [`NoteRecord`] carries it: raw as written, `None` for the vault root.
     /// [`Self::folder_key`] is the canonical form the clamps read.
     pub folder: Option<String>,
-    /// Whether it is in the person's working set — no `trashed:`, `deleted:`,
-    /// `archived:`, `template:` or `conflict:` marker.
-    pub live: bool,
+    /// Which working-set state the note is in.
+    pub state: NoteState,
 }
 
 impl NoteFacts {
@@ -194,6 +292,11 @@ impl NoteFacts {
     /// compares, and the same value [`folder_key_of`] answers for a record.
     pub fn folder_key(&self) -> String {
         canonical_folder(self.folder.as_deref().unwrap_or(""))
+    }
+
+    /// Whether the note is in the person's working set.
+    pub fn is_live(&self) -> bool {
+        self.state == NoteState::Live
     }
 }
 
@@ -233,7 +336,7 @@ pub(super) fn note_facts_from_body(body: &str) -> Option<NoteFacts> {
     Some(NoteFacts {
         title: crate::plugins::notes::title_extract::resolve_note_title(body.as_bytes()),
         folder,
-        live: crate::plugins::agent::hide::body_is_live(body),
+        state: NoteState::from_body(body),
     })
 }
 
@@ -250,7 +353,7 @@ pub(super) async fn facts_for(
         return Ok(Some(NoteFacts {
             title: record.title.clone(),
             folder: record.folder.clone(),
-            live: record.live,
+            state: NoteState::from_record(record),
         }));
     }
     source.derived_note(note_id).await
@@ -292,6 +395,30 @@ pub(super) async fn facts_for_write(
     source.derived_note(note_id).await
 }
 
+/// One saved revision of a note as `note_history` reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotRow {
+    /// The snapshot's UUIDv7, the handle `note_history_restore` takes.
+    pub snapshot_id: String,
+    /// When the snapshot was captured, Unix milliseconds.
+    pub captured_at_ms: u64,
+    /// The snapshot's sealed blob size in bytes.
+    pub size_bytes: u64,
+    /// The resolved actor or device label the history UI shows, if any.
+    pub author: Option<String>,
+}
+
+/// One live note that embeds an attachment, as `attachment_embeds` reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmbedNote {
+    pub note_id: String,
+    pub title: Option<String>,
+    pub folder: Option<String>,
+    pub folder_key: Option<String>,
+}
+
 /// One file as `attachment_list` hands it over.
 ///
 /// The id is the only handle: there is deliberately no path, because a path is
@@ -307,6 +434,12 @@ pub struct FileRow {
     /// The folder it is filed in, raw (what the user sees), or `None` for the
     /// vault root.
     pub folder: Option<String>,
+    /// The catalog's import-time MIME hint.
+    pub content_type: String,
+    /// The file size in bytes.
+    pub size: u64,
+    /// The catalog's creation stamp, Unix seconds.
+    pub created_at: u64,
 }
 
 /// One saved view as `view_list` hands it over.
@@ -331,23 +464,117 @@ pub struct ViewRow {
     pub write_fields: Vec<String>,
 }
 
+/// The state a read verb asks for. `Live` is the default, and a state the grant
+/// does not name in `visible_states` is refused rather than answered empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReadState {
+    Live,
+    Trash,
+    Archive,
+    Template,
+    Conflict,
+}
+
+impl From<ReadState> for NoteState {
+    fn from(state: ReadState) -> Self {
+        match state {
+            ReadState::Live => NoteState::Live,
+            ReadState::Trash => NoteState::Trash,
+            ReadState::Archive => NoteState::Archive,
+            ReadState::Template => NoteState::Template,
+            ReadState::Conflict => NoteState::Conflict,
+        }
+    }
+}
+
+/// The comparison a property filter applies to a note's typed property.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PropertyOp {
+    #[default]
+    Eq,
+    Ne,
+    Contains,
+    Gt,
+    Lt,
+    Gte,
+    Lte,
+    Exists,
+}
+
+/// One typed-property filter: `note_list`/`note_search` include a note only when
+/// its property `key` matches `op` against `value`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PropertyFilter {
+    pub key: String,
+    #[serde(default)]
+    pub op: PropertyOp,
+    #[serde(default)]
+    pub value: Option<String>,
+}
+
+/// Which tasks make a note match the `task` filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskFilter {
+    Any,
+    Open,
+    Done,
+}
+
+/// The sort key of `note_list`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteListSort {
+    #[default]
+    NoteId,
+    Title,
+    Updated,
+    Folder,
+}
+
+/// The sort direction of `note_list`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SortDirection {
+    #[default]
+    Asc,
+    Desc,
+}
+
 /// `attachment_list`'s arguments.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AttachmentListRequest {
     /// Narrow the listing to one folder. Must be inside the resolved scope.
     #[serde(default)]
     pub folder: Option<String>,
+    /// Include subfolders of `folder` as well as the folder itself.
+    #[serde(default)]
+    pub recursive: bool,
     /// Narrow the listing to files whose name contains this text, case-insensitive.
-    ///
-    /// The narrowing a caller actually wants ("find the file"), rather than the
-    /// paging it would otherwise need: a filename filter answers the question a
-    /// catalogue walk only approaches, and it costs no vault read at all.
     #[serde(default)]
     pub name_contains: Option<String>,
     /// Maximum rows to return, clamped to `1..=`[`MAX_LIST_LIMIT`].
     #[serde(default)]
     pub limit: Option<usize>,
+    /// Opaque nextCursor from the previous call for the same arguments.
+    #[serde(default)]
+    pub cursor: Option<String>,
+}
+
+/// `attachment_embeds`'s arguments.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttachmentEmbedsRequest {
+    /// The attachment whose embedding notes are wanted.
+    pub attachment_id: String,
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub cursor: Option<String>,
 }
 
 /// `attachment_read`'s arguments.
@@ -359,7 +586,7 @@ pub struct AttachmentReadRequest {
 }
 
 /// `calendar_read`'s arguments.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CalendarReadRequest {
     /// First day of the window, `YYYY-MM-DD`.
@@ -377,10 +604,13 @@ pub struct CalendarReadRequest {
     /// host cannot resolve is refused rather than silently defaulted.
     #[serde(default)]
     pub zone: Option<String>,
+    /// Opaque nextCursor from the previous call for the same arguments.
+    #[serde(default)]
+    pub cursor: Option<String>,
 }
 
 /// `note_search`'s arguments.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NoteSearchRequest {
     /// Text to look for.
@@ -388,41 +618,92 @@ pub struct NoteSearchRequest {
     /// Narrow the search to one folder. Must be inside the resolved scope.
     #[serde(default)]
     pub folder: Option<String>,
+    /// Include subfolders of `folder` in the search.
+    #[serde(default)]
+    pub recursive: bool,
     /// Maximum matches to return, clamped to `1..=`[`MAX_SEARCH_LIMIT`].
     #[serde(default)]
     pub limit: Option<usize>,
+    /// Opaque nextCursor from the previous call for the same arguments.
+    #[serde(default)]
+    pub cursor: Option<String>,
+    /// Which note state to search. Default live; non-live states need a grant.
+    #[serde(default)]
+    pub state: Option<ReadState>,
+    /// Only notes carrying this tag (folded match).
+    #[serde(default)]
+    pub tag: Option<String>,
+    /// Only notes whose typed property matches this filter.
+    #[serde(default)]
+    pub property: Option<PropertyFilter>,
+    /// Only notes with a task in the requested completion state.
+    #[serde(default)]
+    pub task: Option<TaskFilter>,
+    /// Only notes linking to this note id.
+    #[serde(default)]
+    pub backlink_of: Option<String>,
+    /// Only notes with a heading whose text contains this value.
+    #[serde(default)]
+    pub heading: Option<String>,
 }
 
 /// `note_read`'s arguments.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NoteReadRequest {
     /// The id of the note to read.
     pub note_id: String,
+    /// Which note state to read from. Default live.
+    #[serde(default)]
+    pub state: Option<ReadState>,
 }
 
-/// `note_list`'s arguments: one folder, one page, and an optional id cursor.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+/// `note_list`'s arguments: one folder, one page, optional filters and sort.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NoteListRequest {
-    /// Narrow to exactly one folder, with no subtree expansion.
+    /// Narrow to one folder, with no subtree expansion unless `recursive`.
     #[serde(default)]
     pub folder: Option<String>,
+    /// Include subfolders of `folder`.
+    #[serde(default)]
+    pub recursive: bool,
     /// Maximum rows, clamped to `1..=500`.
     #[serde(default)]
     pub limit: Option<usize>,
-    /// The last id from the previous page. Rows at or before it are skipped.
+    /// Opaque nextCursor from the previous call for the same arguments.
     #[serde(default)]
     pub cursor: Option<String>,
+    /// Which note state to list. Default live.
+    #[serde(default)]
+    pub state: Option<ReadState>,
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub property: Option<PropertyFilter>,
+    #[serde(default)]
+    pub task: Option<TaskFilter>,
+    #[serde(default)]
+    pub backlink_of: Option<String>,
+    #[serde(default)]
+    pub heading: Option<String>,
+    /// Sort key; default note id ascending.
+    #[serde(default)]
+    pub sort: Option<NoteListSort>,
+    #[serde(default)]
+    pub order: Option<SortDirection>,
 }
 
 /// `note_read_many`'s arguments. The door rejects an empty or over-50 batch as
 /// malformed before reading the vault.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NoteReadManyRequest {
     /// Ids in the order the answer should follow. Any letter case is accepted.
     pub note_ids: Vec<String>,
+    /// Which note state to read from. Default live.
+    #[serde(default)]
+    pub state: Option<ReadState>,
 }
 
 /// One search hit as the caller sees it: where to look, and a bounded taste.
@@ -461,7 +742,7 @@ pub struct ReadNote {
     pub body: String,
 }
 
-/// One live note's metadata in `note_list` order.
+/// One note's metadata in `note_list` order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListedNote {
@@ -471,6 +752,13 @@ pub struct ListedNote {
     pub folder: Option<String>,
     /// Canonical lowercase folder key, or `None` at the vault root.
     pub folder_key: Option<String>,
+    /// The `updated:` frontmatter stamp as Unix milliseconds, when the note
+    /// carries one.
+    pub updated: Option<i64>,
+    /// The note's tag display forms.
+    pub tags: Vec<String>,
+    /// The note's typed frontmatter properties.
+    pub properties: Vec<PropertyEntry>,
 }
 
 /// One page of `note_list`.
@@ -499,6 +787,9 @@ pub struct ReadMany {
     pub items: Vec<ReadNote>,
     pub errors: Vec<ReadManyError>,
     pub truncated: bool,
+    /// The ids left unanswered when the batch was cut by the response-size cap or
+    /// the read budget, in request order, so the caller can ask for them next.
+    pub next_ids: Vec<String>,
 }
 
 /// What `vault_state` answers.
@@ -563,19 +854,21 @@ pub struct VaultState {
 
 /// One bounded answer from a list verb.
 ///
-/// The same three fields for every list verb, because a caller that learns "this was
-/// cut, and there were N" once should not learn it per verb. `totalCount` is exact
-/// for every verb. Search counts all qualifying ranked hits before applying its
-/// result limit (myne-md/myne#83).
+/// The same fields for every list verb, because a caller that learns "this was
+/// cut, there were N, and here is how to continue" once should not learn it per
+/// verb. `totalCount` is exact for every verb. Search counts all qualifying ranked
+/// hits before applying its result limit (myne-md/myne#83).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Page<T> {
     /// The rows this answer carries.
     pub items: Vec<T>,
-    /// Whether rows were left out by the cap or by the read budget.
+    /// Whether rows were left out by the cap, the read budget or the page limit.
     pub truncated: bool,
     /// How many rows were available to this call before it was cut.
     pub total_count: usize,
+    /// The opaque cursor of the next page, when another page exists.
+    pub next_cursor: Option<String>,
 }
 
 /// A page reads as its rows.
@@ -592,18 +885,6 @@ impl<T> std::ops::Deref for Page<T> {
 }
 
 impl<T> Page<T> {
-    /// A page of `items` cut to `limit`, saying whether it was.
-    fn bounded(mut items: Vec<T>, limit: usize) -> Self {
-        let total_count = items.len();
-        let truncated = total_count > limit;
-        items.truncate(limit);
-        Self {
-            items,
-            truncated,
-            total_count,
-        }
-    }
-
     /// The same page narrowed to the read budget that is left.
     ///
     /// The budget is spent AFTER a call has run, so the pre-call check could only
@@ -643,20 +924,206 @@ fn clamped_limit(requested: Option<usize>, default: usize, maximum: usize) -> us
     requested.unwrap_or(default).clamp(1, maximum)
 }
 
+/// The page bound `note_history` uses: the list default with the list ceiling.
+pub fn clamped_history_limit(requested: Option<usize>) -> usize {
+    clamped_limit(requested, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT)
+}
+
+/// The state a read request asked for, refused when the grant does not open it.
+///
+/// Live is always allowed (it is what every grant meant before `visible_states`
+/// existed); any other state must be named in the stored grant. Refused rather
+/// than answered empty because the caller named the state explicitly.
+fn requested_state(
+    scope: &ConnectionScope,
+    requested: Option<ReadState>,
+) -> Result<NoteState, McpToolError> {
+    let state: NoteState = requested.map(NoteState::from).unwrap_or(NoteState::Live);
+    if !scope.allows_state(state) {
+        return Err(McpToolError::StateNotGranted {
+            state: state.token().to_string(),
+        });
+    }
+    Ok(state)
+}
+
+/// Whether a canonical folder key is inside a folder argument, with subtree
+/// expansion when `recursive` is set. The root key `""` is equality-only, as it
+/// is everywhere else in the folder-key module.
+fn folder_matches(folder_key: &str, narrow: Option<&str>, recursive: bool) -> bool {
+    match narrow {
+        None => true,
+        Some(want) => {
+            if folder_key == want {
+                true
+            } else if recursive {
+                if want.is_empty() {
+                    true
+                } else {
+                    folder_key.starts_with(want)
+                }
+            } else {
+                false
+            }
+        }
+    }
+}
+
+/// Fold a filter string the way tags, headings and property keys compare: NFD,
+/// combining marks dropped, lower-cased, Turkish dotless/dotted i folded to `i`.
+/// One helper for the three text filters so they cannot disagree.
+fn fold_filter_text(value: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let mut out = String::with_capacity(value.len());
+    for ch in value
+        .nfd()
+        .filter(|ch| !unicode_normalization::char::is_combining_mark(*ch))
+    {
+        match ch {
+            'ı' | 'İ' | 'I' => out.push('i'),
+            other => out.extend(other.to_lowercase()),
+        }
+    }
+    out
+}
+
+/// The structured filters shared by `note_list` and `note_search`.
+#[derive(Default, Clone, Copy)]
+struct NoteFilters<'a> {
+    tag: Option<&'a str>,
+    property: Option<&'a PropertyFilter>,
+    task: Option<TaskFilter>,
+    backlink_of: Option<&'a str>,
+    heading: Option<&'a str>,
+}
+
+impl<'a> NoteFilters<'a> {
+    fn is_empty(&self) -> bool {
+        self.tag.is_none()
+            && self.property.is_none()
+            && self.task.is_none()
+            && self.backlink_of.is_none()
+            && self.heading.is_none()
+    }
+
+    /// Whether a record passes every requested filter.
+    fn matches(&self, records: &BTreeMap<String, NoteRecord>, record: &NoteRecord) -> bool {
+        if let Some(tag) = self.tag {
+            let needle = fold_filter_text(tag.trim().trim_start_matches('#'));
+            if needle.is_empty()
+                || !record.tags.iter().any(|entry| {
+                    entry.folded == needle
+                        || fold_filter_text(&entry.folded) == needle
+                        || fold_filter_text(&entry.display) == needle
+                })
+            {
+                return false;
+            }
+        }
+        if let Some(filter) = self.property {
+            if !property_matches(record, filter) {
+                return false;
+            }
+        }
+        if let Some(task) = self.task {
+            let matched = match task {
+                TaskFilter::Any => !record.tasks.is_empty(),
+                TaskFilter::Open => record.tasks.iter().any(|task| !task.completed),
+                TaskFilter::Done => record.tasks.iter().any(|task| task.completed),
+            };
+            if !matched {
+                return false;
+            }
+        }
+        if let Some(target_id) = self.backlink_of {
+            let target_key = records
+                .get(target_id)
+                .and_then(|target| target.title_key.as_deref());
+            let Some(target_key) = target_key else {
+                return false;
+            };
+            if !record.edges.iter().any(|edge| edge.title_key == target_key) {
+                return false;
+            }
+        }
+        if let Some(heading) = self.heading {
+            let needle = fold_filter_text(heading);
+            if needle.is_empty()
+                || !record
+                    .headings
+                    .iter()
+                    .any(|entry| fold_filter_text(&entry.text).contains(&needle))
+            {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+fn property_matches(record: &NoteRecord, filter: &PropertyFilter) -> bool {
+    let key = fold_filter_text(filter.key.trim());
+    let Some(property) = record
+        .properties
+        .iter()
+        .find(|entry| fold_filter_text(entry.key.trim()) == key)
+    else {
+        return false;
+    };
+    if filter.op == PropertyOp::Exists {
+        return true;
+    }
+    let Some(want) = filter.value.as_deref() else {
+        return false;
+    };
+    let candidates: Vec<&str> = if let Some(value) = property.value.as_deref() {
+        vec![value]
+    } else if let Some(elements) = property.elements.as_deref() {
+        elements
+            .iter()
+            .map(|element| element.value.as_str())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    match filter.op {
+        PropertyOp::Exists => true,
+        PropertyOp::Eq => candidates
+            .iter()
+            .any(|candidate| fold_filter_text(candidate) == fold_filter_text(want)),
+        PropertyOp::Ne => candidates
+            .iter()
+            .all(|candidate| fold_filter_text(candidate) != fold_filter_text(want)),
+        PropertyOp::Contains => candidates
+            .iter()
+            .any(|candidate| fold_filter_text(candidate).contains(&fold_filter_text(want))),
+        PropertyOp::Gt | PropertyOp::Lt | PropertyOp::Gte | PropertyOp::Lte => candidates
+            .iter()
+            .any(|candidate| compare_property(candidate, want, filter.op)),
+    }
+}
+
+fn compare_property(left: &str, right: &str, op: PropertyOp) -> bool {
+    use std::cmp::Ordering;
+    let ordering = match (left.trim().parse::<f64>(), right.trim().parse::<f64>()) {
+        (Ok(a), Ok(b)) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
+        _ => left.cmp(right),
+    };
+    match op {
+        PropertyOp::Gt => ordering == Ordering::Greater,
+        PropertyOp::Lt => ordering == Ordering::Less,
+        PropertyOp::Gte => ordering != Ordering::Less,
+        PropertyOp::Lte => ordering != Ordering::Greater,
+        _ => false,
+    }
+}
+
 /// Tool 1: search inside the scope.
 ///
 /// Filtering happens AFTER ranking, so the index stays scope-blind and there is
-/// exactly one place the clamp lives. `limit` is applied to the clamped result,
-/// so the caller gets what it asked for rather than a silently short list.
-///
-/// **The folded pass is retried when the exact pass has nothing the caller may
-/// see** (myne-md/myne#170). The index ends its answer at the first non-empty
-/// exact pass, which is wrong HERE, on the one caller that discards hits
-/// afterwards: a single trashed note holding the literal `sirket` would end the
-/// query, be dropped by the liveness clamp below, and leave the caller with zero
-/// rows while a live `şirket` note sits in the vault. So the door asks for the two
-/// passes itself and chooses from where ELIGIBILITY is known. A live, in-scope
-/// exact hit still ends the query and is never widened.
+/// exactly one place the clamp lives. The state, folder, filter and cursor rules
+/// are applied to the ranked list before any body is read; only the returned page
+/// pays for a decryption and an excerpt.
 pub async fn note_search(
     scope: &ConnectionScope,
     request: NoteSearchRequest,
@@ -678,31 +1145,38 @@ pub async fn note_search(
             });
         }
     }
+    let state = requested_state(scope, request.state)?;
+    let fingerprint = super::cursor::request_fingerprint(&request);
+    let offset = super::cursor::start_offset(request.cursor.as_deref(), &fingerprint)
+        .map_err(|_| McpToolError::InvalidCursor)?;
     let narrow = request.folder.as_deref().map(canonical_folder);
+    let recursive = request.recursive;
     let limit = clamped_limit(request.limit, DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT);
+    let filters = NoteFilters {
+        tag: request.tag.as_deref(),
+        property: request.property.as_ref(),
+        task: request.task,
+        backlink_of: request.backlink_of.as_deref(),
+        heading: request.heading.as_deref(),
+    };
 
     let records = source.records().await?;
-    // Ask for the whole ranked pass. Folder, scope and liveness are properties
-    // only this door can judge, so a global cap applied before `qualifying_hits`
-    // would both hide eligible rows and make totalCount depend on unrelated
-    // folders. Only the rows actually returned pay for a body read and excerpt.
+    // Ask for the whole ranked pass. Folder, scope, state and filters are
+    // properties only this door can judge, so a global cap applied before
+    // `qualifying_hits` would both hide eligible rows and make totalCount depend
+    // on unrelated folders.
     let ranked_limit = usize::MAX;
-    // Two passes over the ranked set, and the split is what makes `totalCount`
-    // exact and cheap. The first pass answers "does this hit qualify" from the
-    // record map and the scope, which costs a lookup; the second reads bodies and
-    // builds rows, which costs a decryption.
     let mut qualifying = qualifying_hits(
         source.search_exact(query, ranked_limit).await?,
         &records,
         source,
         scope,
         narrow.as_deref(),
+        recursive,
+        state,
+        &filters,
     )
     .await;
-    // Nothing exact the caller may see. Only now is the folded pass worth asking
-    // for, and that decision belongs here, where liveness, the grant and the folder
-    // argument are known, rather than in an index that cannot tell a discarded hit
-    // from a live one.
     if qualifying.is_empty() {
         qualifying = qualifying_hits(
             source.search_folded(query, ranked_limit).await?,
@@ -710,17 +1184,19 @@ pub async fn note_search(
             source,
             scope,
             narrow.as_deref(),
+            recursive,
+            state,
+            &filters,
         )
         .await;
     }
 
-    let mut rows = Vec::with_capacity(qualifying.len().min(limit));
-    let mut taken = 0usize;
-    for (hit, facts) in &qualifying {
-        if rows.len() == limit {
-            break;
-        }
-        taken += 1;
+    let total_count = qualifying.len();
+    let start = offset.min(total_count);
+    let window_end = (start + limit).min(total_count);
+    let mut rows = Vec::with_capacity(window_end - start);
+    let attempted = window_end - start;
+    for (hit, facts) in &qualifying[start..window_end] {
         let body = match source.read_body(&hit.note_id).await {
             Ok(body) => body,
             // Deleted between the snapshot and the read: drop the hit rather
@@ -736,71 +1212,78 @@ pub async fn note_search(
             excerpt: excerpt(&body, &hit.matched_terms),
         });
     }
-    // A hit whose body vanished mid-search is in neither count: it is not a row and
-    // it is not available, so the total stays a statement about this answer.
-    let total_count = rows.len() + qualifying.len().saturating_sub(taken);
-    let truncated = qualifying.len() > taken;
+    // A hit whose body vanished mid-search is in neither count: it is not a row
+    // and it is not available, so the total stays a statement about this answer.
+    let total_count = rows.len() + total_count.saturating_sub(start + attempted);
+    let truncated = window_end < qualifying.len();
+    let next_cursor =
+        (window_end < qualifying.len()).then(|| super::cursor::encode(&fingerprint, window_end));
     Ok(Page {
         items: rows,
         truncated,
         total_count,
+        next_cursor,
     })
 }
 
 /// The ranked hits the caller may be given a row for.
 ///
 /// One function because both passes of [`note_search`] apply the SAME rule: a hit
-/// qualifies when its facts can be placed, it is live, the grant covers its folder,
-/// and it matches the folder argument when there is one.
+/// qualifies when its facts can be placed, it is in the requested state, the grant
+/// covers its folder, it is inside the folder argument, and it passes the filters.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one call, the request's own fields"
+)]
 async fn qualifying_hits(
     ranked: Vec<SearchHit>,
     records: &BTreeMap<String, NoteRecord>,
     source: &dyn McpNoteSource,
     scope: &ConnectionScope,
     narrow: Option<&str>,
+    recursive: bool,
+    state: NoteState,
+    filters: &NoteFilters<'_>,
 ) -> Vec<(SearchHit, NoteFacts)> {
     let mut qualifying = Vec::new();
     for hit in ranked {
-        // Fail closed on an id neither the snapshot nor the note itself can
-        // place: an id with no known folder cannot be proven inside the scope, so
-        // it is dropped rather than handed back with an unknown provenance. The
-        // note itself is asked for the ids the snapshot has not caught up with,
-        // which is how a note this door created is findable by the next search.
-        // Dropped rather than propagated, like a note deleted mid-search: a note
-        // whose own bytes cannot be read is not a row.
         let Some(facts) = facts_for(records, source, &hit.note_id)
             .await
             .unwrap_or(None)
         else {
             continue;
         };
-        // The liveness rule every note surface in the app applies, at the one
-        // place a ranked hit becomes a row. A trashed, tombstoned, archived,
-        // template or conflict note is not part of the working set, so it is
-        // EXCLUDED here rather than refused — the set-addressed half of the same
-        // rule `note_read` applies to the one note it was asked for. The index
-        // carries these notes (its producer indexes every `.myn`), so without
-        // this a caller could search a note the sidebar would not show.
-        if !facts.live {
+        if facts.state != state {
             continue;
         }
         let key = facts.folder_key();
         if !scope.covers_key(&key) {
             continue;
         }
-        if narrow.is_some_and(|narrow| key != narrow) {
+        if !folder_matches(&key, narrow, recursive) {
             continue;
+        }
+        // The structured filters read fields only the index carries, so a note
+        // the index has not caught up with cannot be proven to pass them.
+        if !filters.is_empty() {
+            let Some(record) = records.get(&hit.note_id) else {
+                continue;
+            };
+            if !filters.matches(records, record) {
+                continue;
+            }
         }
         qualifying.push((hit, facts));
     }
     qualifying
 }
 
-/// List live note metadata by ascending note id, without reading a body.
+/// List note metadata in the requested order, without reading a body.
 ///
-/// The full matching count is computed before the cursor and page bound. A cursor
-/// is exclusive, so a client that walks `nextCursor` sees every row once and no
-/// row twice. Records are already id-ordered in the source's `BTreeMap`.
+/// The full matching count is computed before the cursor and page bound. One
+/// opaque cursor rule serves every sort: the token encodes the offset it stands
+/// for and is bound to the request's filters and sort key, so changing any of
+/// them refuses the cursor instead of resuming a different list.
 pub async fn note_list(
     scope: &ConnectionScope,
     request: NoteListRequest,
@@ -819,40 +1302,69 @@ pub async fn note_list(
             Some(key)
         }
     };
+    let state = requested_state(scope, request.state)?;
+    let fingerprint = super::cursor::request_fingerprint(&request);
+    let offset = super::cursor::start_offset(request.cursor.as_deref(), &fingerprint)
+        .map_err(|_| McpToolError::InvalidCursor)?;
     let limit = clamped_limit(request.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
+    let filters = NoteFilters {
+        tag: request.tag.as_deref(),
+        property: request.property.as_ref(),
+        task: request.task,
+        backlink_of: request.backlink_of.as_deref(),
+        heading: request.heading.as_deref(),
+    };
     let records = source.records().await?;
-    let matching: Vec<(&String, &NoteRecord)> = records
+    let mut matching: Vec<(&String, &NoteRecord)> = records
         .iter()
-        .filter(|(_, record)| record.live)
+        .filter(|(_, record)| NoteState::from_record(record) == state)
         .filter(|(_, record)| scope.covers_key(&folder_key_of(record)))
         .filter(|(_, record)| {
-            narrow
-                .as_ref()
-                .is_none_or(|key| folder_key_of(record) == *key)
+            folder_matches(&folder_key_of(record), narrow.as_deref(), request.recursive)
         })
+        .filter(|(_, record)| filters.is_empty() || filters.matches(&records, record))
         .collect();
+    let sort = request.sort.unwrap_or_default();
+    let descending = request.order.unwrap_or_default() == SortDirection::Desc;
+    matching.sort_by(|(id_a, a), (id_b, b)| {
+        let primary = match sort {
+            NoteListSort::NoteId => id_a.cmp(id_b),
+            NoteListSort::Title => a
+                .title
+                .as_deref()
+                .unwrap_or("")
+                .to_lowercase()
+                .cmp(&b.title.as_deref().unwrap_or("").to_lowercase()),
+            NoteListSort::Updated => a
+                .updated
+                .unwrap_or(i64::MIN)
+                .cmp(&b.updated.unwrap_or(i64::MIN)),
+            NoteListSort::Folder => folder_key_of(a).cmp(&folder_key_of(b)),
+        };
+        let ordered = if descending {
+            primary.reverse()
+        } else {
+            primary
+        };
+        ordered.then_with(|| id_a.cmp(id_b))
+    });
     let total_count = matching.len();
-    let remaining: Vec<(&String, &NoteRecord)> = match request.cursor.as_deref() {
-        Some(cursor) => matching
-            .into_iter()
-            .skip_while(|(note_id, _)| note_id.as_str() <= cursor)
-            .collect(),
-        None => matching,
-    };
-    let page_len = remaining.len().min(limit);
-    let items: Vec<ListedNote> = remaining
+    let start = offset.min(total_count);
+    let page_end = (start + limit).min(total_count);
+    let items: Vec<ListedNote> = matching[start..page_end]
         .iter()
-        .take(page_len)
         .map(|(note_id, record)| ListedNote {
             note_id: (*note_id).clone(),
             title: record.title.clone(),
             folder: record.folder.clone(),
             folder_key: Some(folder_key_of(record)).filter(|key| !key.is_empty()),
+            updated: record.updated,
+            tags: record.tags.iter().map(|tag| tag.display.clone()).collect(),
+            properties: record.properties.clone(),
         })
         .collect();
-    let next_cursor = (remaining.len() > page_len)
-        .then(|| items.last().map(|row| row.note_id.clone()))
-        .flatten();
+    let next_cursor =
+        (page_end < total_count).then(|| super::cursor::encode(&fingerprint, page_end));
     Ok(NoteListPage {
         items,
         total_count,
@@ -874,27 +1386,21 @@ pub async fn note_read(
     source: &dyn McpNoteSource,
 ) -> Result<ReadNote, McpToolError> {
     scope.require_granted()?;
+    let wanted_state = requested_state(scope, request.state)?;
     // Already canonical: `call_tool` normalised and validated every by-id argument
     // before the vault was touched, so an id that is not a note id never reaches
     // this function and no empty string is answered as a missing note.
     let note_id = request.note_id.as_str();
     let records = source.records().await?;
-    // The index first, the note itself second: a note written outside the editor
-    // (by this door, by `myne new`, by a sync pull) is on disk before the
-    // WebView has indexed it, and answering `unknown_note` about a note the
-    // caller just created made the write verbs useless in sequence.
     let Some(facts) = facts_for(&records, source, note_id).await? else {
         return Err(McpToolError::UnknownNote {
             note_id: note_id.to_string(),
         });
     };
-    // Liveness BEFORE scope, and answered as [`McpToolError::UnknownNote`]
-    // rather than as `out_of_scope`: a trashed, tombstoned or template note is
-    // not a note the user is working with, so it must be indistinguishable from
-    // one that does not exist. That is the exact pair the CLI door collapses for
-    // the same case (`ShowOutcome::NotFound`), and naming it here instead would
-    // tell a caller that a note it may not read nevertheless exists.
-    if !facts.live {
+    // The state before the scope: a note in a state the request did not name (or
+    // the grant does not open) is indistinguishable from one that does not exist,
+    // the same rule every read surface applies to a hidden note.
+    if facts.state != wanted_state {
         return Err(McpToolError::UnknownNote {
             note_id: note_id.to_string(),
         });
@@ -907,6 +1413,13 @@ pub async fn note_read(
     let body = source.read_body(note_id).await?;
     if !scope.covers_key(&folder_of(&body)) {
         return Err(McpToolError::OutOfScopeNote {
+            note_id: note_id.to_string(),
+        });
+    }
+    // The index can lag a state change; the body is the authority for the state
+    // the caller asked to read, as it is for the folder.
+    if NoteState::from_body(&body) != wanted_state {
+        return Err(McpToolError::UnknownNote {
             note_id: note_id.to_string(),
         });
     }
@@ -928,14 +1441,19 @@ pub async fn note_read_many(
     source: &dyn McpNoteSource,
 ) -> Result<ReadMany, McpToolError> {
     scope.require_granted()?;
+    let state = requested_state(scope, request.state)?;
     let mut seen = BTreeSet::new();
     let mut items = Vec::new();
     let mut errors = Vec::new();
+    let mut next_ids = Vec::new();
     let mut bytes = 0usize;
     let mut truncated = false;
-    for raw in request.note_ids {
+    // Canonicalised up front so the unread tail after a size cut is still a list
+    // of usable ids rather than raw spellings.
+    let raw_ids = request.note_ids;
+    for (index, raw) in raw_ids.iter().enumerate() {
         let lowered = raw.trim().to_ascii_lowercase();
-        let canonical = match canonical_note_id(&raw) {
+        let canonical = match canonical_note_id(raw) {
             Ok(id) => id,
             Err(error) => {
                 errors.push(ReadManyError {
@@ -952,6 +1470,14 @@ pub async fn note_read_many(
             scope,
             NoteReadRequest {
                 note_id: canonical.clone(),
+                state: Some(match state {
+                    NoteState::Live => ReadState::Live,
+                    NoteState::Trash => ReadState::Trash,
+                    NoteState::Archive => ReadState::Archive,
+                    NoteState::Template => ReadState::Template,
+                    NoteState::Conflict => ReadState::Conflict,
+                    NoteState::Hidden => ReadState::Live,
+                }),
             },
             source,
         )
@@ -963,6 +1489,10 @@ pub async fn note_read_many(
                     .unwrap_or(usize::MAX);
                 if item_bytes > MAX_READ_MANY_RESPONSE_BYTES.saturating_sub(bytes) {
                     truncated = true;
+                    next_ids.push(canonical);
+                    for tail in &raw_ids[index + 1..] {
+                        next_ids.push(tail.trim().to_ascii_lowercase());
+                    }
                     break;
                 }
                 bytes += item_bytes;
@@ -978,6 +1508,7 @@ pub async fn note_read_many(
         items,
         errors,
         truncated,
+        next_ids,
     })
 }
 
@@ -989,7 +1520,10 @@ fn narrow_read_many(mut answer: ReadMany, allowed: Option<u32>) -> ReadMany {
     };
     let allowed = allowed as usize;
     if answer.items.len() > allowed {
-        answer.items.truncate(allowed);
+        let cut: Vec<ReadNote> = answer.items.drain(allowed..).collect();
+        for note in cut.into_iter().rev() {
+            answer.next_ids.insert(0, note.note_id);
+        }
         answer.truncated = true;
     }
     answer
@@ -1026,6 +1560,9 @@ pub async fn attachment_list(
             Some(key)
         }
     };
+    let fingerprint = super::cursor::request_fingerprint(&request);
+    let offset = super::cursor::start_offset(request.cursor.as_deref(), &fingerprint)
+        .map_err(|_| McpToolError::InvalidCursor)?;
     // Case-insensitive so a caller does not have to guess how a file was named, and
     // an empty or whitespace-only filter narrows nothing rather than matching only
     // unnamed files.
@@ -1035,13 +1572,13 @@ pub async fn attachment_list(
         .map(|needle| needle.trim().to_lowercase())
         .filter(|needle| !needle.is_empty());
     let limit = clamped_limit(request.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
-    let rows: Vec<FileRow> = source
+    let mut rows: Vec<FileRow> = source
         .files()
         .await?
         .into_iter()
         .filter(|file| {
             let key = canonical_folder(file.folder.as_deref().unwrap_or(""));
-            scope.covers_key(&key) && narrow.as_ref().is_none_or(|want| &key == want)
+            scope.covers_key(&key) && folder_matches(&key, narrow.as_deref(), request.recursive)
         })
         .filter(|file| {
             wanted.as_ref().is_none_or(|needle| {
@@ -1051,7 +1588,85 @@ pub async fn attachment_list(
             })
         })
         .collect();
-    Ok(Page::bounded(rows, limit))
+    rows.sort_by(|a, b| a.attachment_id.cmp(&b.attachment_id));
+    let total_count = rows.len();
+    let start = offset.min(total_count);
+    let page_end = (start + limit).min(total_count);
+    let items = rows.drain(start..page_end).collect();
+    let next_cursor =
+        (page_end < total_count).then(|| super::cursor::encode(&fingerprint, page_end));
+    Ok(Page {
+        items,
+        truncated: page_end < total_count,
+        total_count,
+        next_cursor,
+    })
+}
+
+/// `attachment_embeds`: the live, in-scope notes that embed one attachment.
+///
+/// The attachment is resolved through the catalog first, so an unknown or
+/// out-of-scope id is refused the same way `attachment_read` refuses it rather
+/// than answered with no embeddings. A note outside the read scope or outside the
+/// live working set is dropped from the answer — the set-addressed rule the list
+/// verbs apply.
+pub async fn attachment_embeds(
+    scope: &ConnectionScope,
+    request: AttachmentEmbedsRequest,
+    source: &dyn McpNoteSource,
+) -> Result<Page<EmbedNote>, McpToolError> {
+    scope.require_granted()?;
+    let entry = source
+        .files()
+        .await?
+        .into_iter()
+        .find(|file| file.attachment_id == request.attachment_id)
+        .ok_or_else(|| McpToolError::UnknownFile {
+            attachment_id: request.attachment_id.clone(),
+        })?;
+    let key = canonical_folder(entry.folder.as_deref().unwrap_or(""));
+    if !scope.covers_key(&key) {
+        return Err(McpToolError::OutOfScopeFile {
+            attachment_id: request.attachment_id,
+        });
+    }
+    let fingerprint = super::cursor::request_fingerprint(&request);
+    let offset = super::cursor::start_offset(request.cursor.as_deref(), &fingerprint)
+        .map_err(|_| McpToolError::InvalidCursor)?;
+    let limit = clamped_limit(request.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
+    let records = source.records().await?;
+    let mut notes: Vec<EmbedNote> = source
+        .attachment_embeds(&request.attachment_id)
+        .await?
+        .into_iter()
+        .filter(|note| {
+            note.folder_key.is_none()
+                || note
+                    .folder_key
+                    .as_deref()
+                    .is_some_and(|k| scope.covers_key(k))
+        })
+        .filter(|note| note.folder_key.is_some() || scope.covers_key(""))
+        .filter(|note| {
+            records
+                .get(&note.note_id)
+                .is_some_and(|record| record.live && scope.covers_key(&folder_key_of(record)))
+        })
+        .collect();
+    notes.sort_by(|a, b| a.note_id.cmp(&b.note_id));
+    notes.dedup_by(|a, b| a.note_id == b.note_id);
+    let total_count = notes.len();
+    let start = offset.min(total_count);
+    let page_end = (start + limit).min(total_count);
+    let items = notes.drain(start..page_end).collect();
+    let next_cursor =
+        (page_end < total_count).then(|| super::cursor::encode(&fingerprint, page_end));
+    Ok(Page {
+        items,
+        truncated: page_end < total_count,
+        total_count,
+        next_cursor,
+    })
 }
 
 /// `attachment_read`: one file's extracted text, clamped before the read.
@@ -1103,6 +1718,9 @@ pub async fn calendar_read(
             });
         }
     }
+    let fingerprint = super::cursor::request_fingerprint(&request);
+    let offset = super::cursor::start_offset(request.cursor.as_deref(), &fingerprint)
+        .map_err(|_| McpToolError::InvalidCursor)?;
     let limit = clamped_limit(request.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
     let rows = source
         .calendar(&request.from, &request.to, request.zone.as_deref())
@@ -1116,7 +1734,22 @@ pub async fn calendar_read(
                 .is_some_and(|record| scope.covers_key(&folder_key_of(record)))
         })
         .collect();
-    Ok(Page::bounded(rows, limit))
+    let total_count = rows.len();
+    let start = offset.min(total_count);
+    let page_end = (start + limit).min(total_count);
+    let items: Vec<CalendarRow> = rows
+        .into_iter()
+        .skip(start)
+        .take(page_end - start)
+        .collect();
+    let next_cursor =
+        (page_end < total_count).then(|| super::cursor::encode(&fingerprint, page_end));
+    Ok(Page {
+        items,
+        truncated: page_end < total_count,
+        total_count,
+        next_cursor,
+    })
 }
 
 /// `view_list`: the vault's saved views, as stored.
@@ -1135,11 +1768,12 @@ pub async fn view_list(
 
 pub async fn vault_list(
     scope: &ConnectionScope,
+    existing: &BTreeSet<String>,
     source: &dyn McpNoteSource,
 ) -> Result<Vec<FolderCount>, McpToolError> {
     scope.require_granted()?;
     let records = source.records().await?;
-    Ok(scope.folder_counts(&records))
+    Ok(scope.folder_counts(&records, existing))
 }
 
 /// Tool 4: what the scope covers, and the state the call itself proves.
@@ -1225,9 +1859,22 @@ pub enum ToolName {
     /// The four reads that joined in myne-md/myne#1077. Every one of them is a
     /// read: the surface still has no delete, no path argument and no fetch.
     AttachmentList,
+    AttachmentEmbeds,
     AttachmentRead,
     CalendarRead,
     ViewList,
+    NoteTrash,
+    NoteRestore,
+    NoteArchive,
+    NoteUnarchive,
+    NoteTemplate,
+    NoteUntemplate,
+    NoteHistory,
+    NoteHistoryRestore,
+    AttachmentImport,
+    AttachmentRename,
+    AttachmentMove,
+    VaultChanges,
 }
 
 impl ToolName {
@@ -1254,9 +1901,22 @@ impl ToolName {
             "note_edit" => Some(Self::NoteEdit),
             "note_move" => Some(Self::NoteMove),
             "attachment_list" => Some(Self::AttachmentList),
+            "attachment_embeds" => Some(Self::AttachmentEmbeds),
             "attachment_read" => Some(Self::AttachmentRead),
             "calendar_read" => Some(Self::CalendarRead),
             "view_list" => Some(Self::ViewList),
+            "note_trash" => Some(Self::NoteTrash),
+            "note_restore" => Some(Self::NoteRestore),
+            "note_archive" => Some(Self::NoteArchive),
+            "note_unarchive" => Some(Self::NoteUnarchive),
+            "note_template" => Some(Self::NoteTemplate),
+            "note_untemplate" => Some(Self::NoteUntemplate),
+            "note_history" => Some(Self::NoteHistory),
+            "note_history_restore" => Some(Self::NoteHistoryRestore),
+            "attachment_import" => Some(Self::AttachmentImport),
+            "attachment_rename" => Some(Self::AttachmentRename),
+            "attachment_move" => Some(Self::AttachmentMove),
+            "vault_changes" => Some(Self::VaultChanges),
             _ => None,
         }
     }
@@ -1274,6 +1934,16 @@ impl ToolName {
                 | Self::NoteSetField
                 | Self::NoteEdit
                 | Self::NoteMove
+                | Self::NoteTrash
+                | Self::NoteRestore
+                | Self::NoteArchive
+                | Self::NoteUnarchive
+                | Self::NoteTemplate
+                | Self::NoteUntemplate
+                | Self::NoteHistoryRestore
+                | Self::AttachmentImport
+                | Self::AttachmentRename
+                | Self::AttachmentMove
         )
     }
 
@@ -1293,7 +1963,9 @@ impl ToolName {
                 | Self::NoteReadMany
                 | Self::NoteList
                 | Self::AttachmentRead
+                | Self::AttachmentEmbeds
                 | Self::CalendarRead
+                | Self::VaultChanges
         )
     }
 
@@ -1312,9 +1984,22 @@ impl ToolName {
             Self::NoteEdit => "note_edit",
             Self::NoteMove => "note_move",
             Self::AttachmentList => "attachment_list",
+            Self::AttachmentEmbeds => "attachment_embeds",
             Self::AttachmentRead => "attachment_read",
             Self::CalendarRead => "calendar_read",
             Self::ViewList => "view_list",
+            Self::NoteTrash => "note_trash",
+            Self::NoteRestore => "note_restore",
+            Self::NoteArchive => "note_archive",
+            Self::NoteUnarchive => "note_unarchive",
+            Self::NoteTemplate => "note_template",
+            Self::NoteUntemplate => "note_untemplate",
+            Self::NoteHistory => "note_history",
+            Self::NoteHistoryRestore => "note_history_restore",
+            Self::AttachmentImport => "attachment_import",
+            Self::AttachmentRename => "attachment_rename",
+            Self::AttachmentMove => "attachment_move",
+            Self::VaultChanges => "vault_changes",
         }
     }
 }
@@ -1410,9 +2095,7 @@ pub struct CallInputs<'a> {
     /// instead of sharing the process's spending with every other test in this file.
     /// Production passes [`super::budget::process_ledger`].
     pub budget: &'a std::sync::Mutex<super::budget::BudgetLedger>,
-    /// The host's monotonic clock in milliseconds, read once per call by the
-    /// caller. `core/` may not touch a clock directly: the task/clock seam guard
-    /// holds that, and an `Instant` compiles for wasm32 and panics there.
+    /// The public clock the host read once for this call, in milliseconds.
     pub now_ms: u64,
     /// The application's own version, supplied by the app rather than read here.
     ///
@@ -1420,6 +2103,9 @@ pub struct CallInputs<'a> {
     /// says `0.1.0` however old the app that links it is, so a constant here would
     /// be a plausible lie on the one surface whose purpose is catching version skew.
     pub app_version: &'a str,
+    /// Per-connection idempotency answers for `note_create` / `note_append`, kept
+    /// in process memory. Supplied rather than reached for so a test owns its own.
+    pub idempotency: &'a std::sync::Mutex<super::idempotency::IdempotencyStore>,
 }
 
 /// One decoded call, kept typed so the dispatch below cannot re-parse.
@@ -1436,9 +2122,20 @@ enum Parsed {
     Edit(super::anchor::NoteEditRequest),
     Move(super::anchor::NoteMoveRequest),
     Files(AttachmentListRequest),
+    Embeds(AttachmentEmbedsRequest),
     FileText(AttachmentReadRequest),
     Calendar(CalendarReadRequest),
     Views,
+    Transition(
+        super::lifecycle::Transition,
+        super::lifecycle::NoteTransitionRequest,
+    ),
+    History(super::lifecycle::NoteHistoryRequest),
+    HistoryRestore(super::lifecycle::NoteHistoryRestoreRequest),
+    FileImport(super::attachments_ops::AttachmentImportRequest),
+    FileRename(super::attachments_ops::AttachmentRenameRequest),
+    FileMove(super::attachments_ops::AttachmentMoveRequest),
+    Changes(super::changes::VaultChangesRequest),
 }
 
 /// `vault_list` and `vault_state` take no arguments; an object with anything in
@@ -1487,6 +2184,9 @@ fn parse_arguments(tool: ToolName, arguments: &Value) -> Option<Parsed> {
         ToolName::AttachmentList => serde_json::from_value(arguments.clone())
             .ok()
             .map(Parsed::Files),
+        ToolName::AttachmentEmbeds => serde_json::from_value(arguments.clone())
+            .ok()
+            .map(Parsed::Embeds),
         ToolName::AttachmentRead => serde_json::from_value(arguments.clone())
             .ok()
             .map(Parsed::FileText),
@@ -1496,7 +2196,43 @@ fn parse_arguments(tool: ToolName, arguments: &Value) -> Option<Parsed> {
         ToolName::ViewList => serde_json::from_value::<NoArguments>(arguments.clone())
             .ok()
             .map(|_| Parsed::Views),
+        ToolName::NoteTrash => parse_transition(arguments, super::lifecycle::Transition::Trash),
+        ToolName::NoteRestore => parse_transition(arguments, super::lifecycle::Transition::Restore),
+        ToolName::NoteArchive => parse_transition(arguments, super::lifecycle::Transition::Archive),
+        ToolName::NoteUnarchive => {
+            parse_transition(arguments, super::lifecycle::Transition::Unarchive)
+        }
+        ToolName::NoteTemplate => {
+            parse_transition(arguments, super::lifecycle::Transition::Template)
+        }
+        ToolName::NoteUntemplate => {
+            parse_transition(arguments, super::lifecycle::Transition::Untemplate)
+        }
+        ToolName::NoteHistory => serde_json::from_value(arguments.clone())
+            .ok()
+            .map(Parsed::History),
+        ToolName::NoteHistoryRestore => serde_json::from_value(arguments.clone())
+            .ok()
+            .map(Parsed::HistoryRestore),
+        ToolName::AttachmentImport => serde_json::from_value(arguments.clone())
+            .ok()
+            .map(Parsed::FileImport),
+        ToolName::AttachmentRename => serde_json::from_value(arguments.clone())
+            .ok()
+            .map(Parsed::FileRename),
+        ToolName::AttachmentMove => serde_json::from_value(arguments.clone())
+            .ok()
+            .map(Parsed::FileMove),
+        ToolName::VaultChanges => serde_json::from_value(arguments.clone())
+            .ok()
+            .map(Parsed::Changes),
     }
+}
+
+fn parse_transition(arguments: &Value, transition: super::lifecycle::Transition) -> Option<Parsed> {
+    serde_json::from_value(arguments.clone())
+        .ok()
+        .map(|request| Parsed::Transition(transition, request))
 }
 
 /// The one place a caller's note id becomes canonical.
@@ -1532,15 +2268,21 @@ fn canonicalise_note_ids(parsed: Parsed) -> Result<Parsed, McpToolError> {
             request.note_id = canonical_note_id(&request.note_id)?;
             Parsed::Read(request)
         }
-        Parsed::NoteList(mut request) => {
-            if let Some(cursor) = request.cursor {
-                request.cursor = Some(canonical_note_id(&cursor)?);
-            }
-            Parsed::NoteList(request)
-        }
         // A batch keeps its ids for its own per-item canonicalization: one bad
         // value must become one error row, not discard the other 49 reads.
         Parsed::ReadMany(request) => Parsed::ReadMany(request),
+        Parsed::Search(mut request) => {
+            if let Some(backlink) = request.backlink_of.take() {
+                request.backlink_of = Some(canonical_note_id(&backlink)?);
+            }
+            Parsed::Search(request)
+        }
+        Parsed::NoteList(mut request) => {
+            if let Some(backlink) = request.backlink_of.take() {
+                request.backlink_of = Some(canonical_note_id(&backlink)?);
+            }
+            Parsed::NoteList(request)
+        }
         Parsed::Append(mut request) => {
             request.note_id = canonical_note_id(&request.note_id)?;
             Parsed::Append(request)
@@ -1556,6 +2298,18 @@ fn canonicalise_note_ids(parsed: Parsed) -> Result<Parsed, McpToolError> {
         Parsed::Move(mut request) => {
             request.note_id = canonical_note_id(&request.note_id)?;
             Parsed::Move(request)
+        }
+        Parsed::Transition(transition, mut request) => {
+            request.note_id = canonical_note_id(&request.note_id)?;
+            Parsed::Transition(transition, request)
+        }
+        Parsed::History(mut request) => {
+            request.note_id = canonical_note_id(&request.note_id)?;
+            Parsed::History(request)
+        }
+        Parsed::HistoryRestore(mut request) => {
+            request.note_id = canonical_note_id(&request.note_id)?;
+            Parsed::HistoryRestore(request)
         }
         other => other,
     })
@@ -1691,13 +2445,26 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
     // the call has answered (see the check above for why the charge is late).
     let mut notes_taken: u32 = 0;
     let result = match parsed {
-        Parsed::Search(request) => note_search(&scope, request, source).await.map(|page| {
-            // One row is one note here (the search de-duplicates by id), so the
-            // count is the same number either way.
-            let page = narrow(page, budget_left);
-            notes_taken = page.items.len() as u32;
-            to_value(&page)
-        }),
+        Parsed::Search(request) => {
+            let fp = super::cursor::request_fingerprint(&request);
+            let base = super::cursor::start_offset(request.cursor.as_deref(), &fp).unwrap_or(0);
+            note_search(&scope, request, source).await.map(|page| {
+                let mut page = page;
+                if let Some(left) = budget_left {
+                    let before = page.items.len();
+                    page = narrow(page, Some(left));
+                    if page.items.len() < before {
+                        page.truncated = true;
+                        page.next_cursor =
+                            Some(super::cursor::encode(&fp, base + page.items.len()));
+                    }
+                }
+                // One row is one note here (the search de-duplicates by id), so the
+                // count is the same number either way.
+                notes_taken = page.items.len() as u32;
+                to_value(&page)
+            })
+        }
         Parsed::Read(request) => note_read(&scope, request, source).await.map(|note| {
             notes_taken = 1;
             to_value(&note)
@@ -1712,20 +2479,25 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
                 .len() as u32;
             to_value(&answer)
         }),
-        Parsed::NoteList(request) => note_list(&scope, request, source).await.map(|mut page| {
-            if let Some(left) = budget_left {
-                let allowed = left as usize;
-                if page.items.len() > allowed {
-                    page.items.truncate(allowed);
-                    // Resume after what was actually served, not after the page's
-                    // original (clipped) last row.
-                    page.next_cursor = page.items.last().map(|row| row.note_id.clone());
+        Parsed::NoteList(request) => {
+            let fp = super::cursor::request_fingerprint(&request);
+            let base = super::cursor::start_offset(request.cursor.as_deref(), &fp).unwrap_or(0);
+            note_list(&scope, request, source).await.map(|mut page| {
+                if let Some(left) = budget_left {
+                    let allowed = left as usize;
+                    if page.items.len() > allowed {
+                        page.items.truncate(allowed);
+                        // Resume after what was actually served, not after the page's
+                        // original last row.
+                        page.next_cursor =
+                            Some(super::cursor::encode(&fp, base + page.items.len()));
+                    }
                 }
-            }
-            notes_taken = page.items.len() as u32;
-            to_value(&page)
-        }),
-        Parsed::List => vault_list(&scope, source)
+                notes_taken = page.items.len() as u32;
+                to_value(&page)
+            })
+        }
+        Parsed::List => vault_list(&scope, &existing, source)
             .await
             .map(|folders| to_value(&folders)),
         Parsed::State => {
@@ -1740,6 +2512,17 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
         }
         Parsed::Create(request) => {
             let summary = one_line_summary(&request.title);
+            let retry_key = idempotency_key(request.idempotency_key.as_deref());
+            let Some(retry_key) = retry_key else {
+                return McpCallOutcome::Malformed;
+            };
+            if let Some(key) = retry_key.as_deref() {
+                if let Ok(mut store) = inputs.idempotency.lock() {
+                    if let Some(hit) = store.get(connection, tool.wire(), key, now_ms) {
+                        return McpCallOutcome::Result(call_tool_result(tool, hit));
+                    }
+                }
+            }
             match super::intent::note_create(
                 &scope,
                 write.as_ref().expect("resolved for a write verb"),
@@ -1748,7 +2531,15 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
             )
             .await
             {
-                Ok(super::intent::WriteAnswer::Applied(created)) => Ok(to_value(&created)),
+                Ok(super::intent::WriteAnswer::Applied(created)) => {
+                    let structured = to_value(&created);
+                    if let (Ok(value), Some(key)) = (&structured, retry_key.as_deref()) {
+                        if let Ok(mut store) = inputs.idempotency.lock() {
+                            store.put(connection, tool.wire(), key, value.clone(), now_ms);
+                        }
+                    }
+                    Ok(structured)
+                }
                 Ok(super::intent::WriteAnswer::Queued { folder }) => {
                     return McpCallOutcome::QueueProposal {
                         verb: tool.wire(),
@@ -1761,6 +2552,17 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
         }
         Parsed::Append(request) => {
             let summary = one_line_summary(&request.markdown);
+            let retry_key = idempotency_key(request.idempotency_key.as_deref());
+            let Some(retry_key) = retry_key else {
+                return McpCallOutcome::Malformed;
+            };
+            if let Some(key) = retry_key.as_deref() {
+                if let Ok(mut store) = inputs.idempotency.lock() {
+                    if let Some(hit) = store.get(connection, tool.wire(), key, now_ms) {
+                        return McpCallOutcome::Result(call_tool_result(tool, hit));
+                    }
+                }
+            }
             match super::intent::note_append(
                 &scope,
                 write.as_ref().expect("resolved for a write verb"),
@@ -1770,7 +2572,15 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
             )
             .await
             {
-                Ok(super::intent::WriteAnswer::Applied(appended)) => Ok(to_value(&appended)),
+                Ok(super::intent::WriteAnswer::Applied(appended)) => {
+                    let structured = to_value(&appended);
+                    if let (Ok(value), Some(key)) = (&structured, retry_key.as_deref()) {
+                        if let Ok(mut store) = inputs.idempotency.lock() {
+                            store.put(connection, tool.wire(), key, value.clone(), now_ms);
+                        }
+                    }
+                    Ok(structured)
+                }
                 Ok(super::intent::WriteAnswer::Queued { folder }) => {
                     return McpCallOutcome::QueueProposal {
                         verb: tool.wire(),
@@ -1784,7 +2594,16 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
         Parsed::SetField(request) => {
             // The review card's one line: the field and the value, because a
             // proposal a person reads has to say what would be set.
-            let summary = one_line_summary(&format!("{}: {}", request.field, request.value));
+            let shown = if request.clear {
+                format!("{}: (clear)", request.field)
+            } else {
+                format!(
+                    "{}: {}",
+                    request.field,
+                    request.value.as_ref().cloned().unwrap_or(Value::Null)
+                )
+            };
+            let summary = one_line_summary(&shown);
             match super::intent::note_set_field(
                 &scope,
                 write.as_ref().expect("resolved for a write verb"),
@@ -1866,20 +2685,205 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
             notes_taken = 1;
             to_value(&text)
         }),
-        Parsed::Calendar(request) => calendar_read(&scope, request, source).await.map(|page| {
-            let page = narrow(page, budget_left);
-            // DISTINCT notes, not rows: a daily series is one note that the caller
-            // can walk from one id, and charging its 366 occurrences would spend a
-            // window's budget on one lookup (myne-md/myne#83).
-            notes_taken = page
-                .items
-                .iter()
-                .map(|row| row.note_id.as_str())
-                .collect::<BTreeSet<&str>>()
-                .len() as u32;
-            to_value(&page)
-        }),
+        Parsed::Calendar(request) => {
+            let fp = super::cursor::request_fingerprint(&request);
+            let base = super::cursor::start_offset(request.cursor.as_deref(), &fp).unwrap_or(0);
+            calendar_read(&scope, request, source).await.map(|page| {
+                let mut page = page;
+                if let Some(left) = budget_left {
+                    let before = page.items.len();
+                    page = narrow(page, Some(left));
+                    if page.items.len() < before {
+                        page.truncated = true;
+                        page.next_cursor =
+                            Some(super::cursor::encode(&fp, base + page.items.len()));
+                    }
+                }
+                // DISTINCT notes, not rows: a daily series is one note that the caller
+                // can walk from one id, and charging its 366 occurrences would spend a
+                // window's budget on one lookup (myne-md/myne#83).
+                notes_taken = page
+                    .items
+                    .iter()
+                    .map(|row| row.note_id.as_str())
+                    .collect::<BTreeSet<&str>>()
+                    .len() as u32;
+                to_value(&page)
+            })
+        }
         Parsed::Views => view_list(&scope, source).await.map(|rows| to_value(&rows)),
+        Parsed::Transition(transition, request) => {
+            let summary = one_line_summary(match transition {
+                super::lifecycle::Transition::Trash => "trash note",
+                super::lifecycle::Transition::Restore => "restore note",
+                super::lifecycle::Transition::Archive => "archive note",
+                super::lifecycle::Transition::Unarchive => "unarchive note",
+                super::lifecycle::Transition::Template => "mark as template",
+                super::lifecycle::Transition::Untemplate => "remove template mark",
+            });
+            match super::lifecycle::note_transition(
+                &scope,
+                write.as_ref().expect("resolved for a write verb"),
+                request,
+                source,
+                writer.expect("checked above for a write verb"),
+                transition,
+                now_ms,
+            )
+            .await
+            {
+                Ok(super::intent::WriteAnswer::Applied(done)) => Ok(to_value(&done)),
+                Ok(super::intent::WriteAnswer::Queued { folder }) => {
+                    return McpCallOutcome::QueueProposal {
+                        verb: tool.wire(),
+                        folder,
+                        summary,
+                    }
+                }
+                Err(error) => Err(error),
+            }
+        }
+        Parsed::History(request) => super::lifecycle::note_history(&scope, request, source)
+            .await
+            .map(|page| to_value(&page)),
+        Parsed::HistoryRestore(request) => {
+            let summary = one_line_summary("restore a saved revision");
+            match super::lifecycle::note_history_restore(
+                &scope,
+                write.as_ref().expect("resolved for a write verb"),
+                request,
+                source,
+                writer.expect("checked above for a write verb"),
+            )
+            .await
+            {
+                Ok(super::intent::WriteAnswer::Applied(done)) => Ok(to_value(&done)),
+                Ok(super::intent::WriteAnswer::Queued { folder }) => {
+                    return McpCallOutcome::QueueProposal {
+                        verb: tool.wire(),
+                        folder,
+                        summary,
+                    }
+                }
+                Err(error) => Err(error),
+            }
+        }
+        Parsed::Embeds(request) => {
+            let fp = super::cursor::request_fingerprint(&request);
+            let base = super::cursor::start_offset(request.cursor.as_deref(), &fp).unwrap_or(0);
+            attachment_embeds(&scope, request, source)
+                .await
+                .map(|page| {
+                    let mut page = page;
+                    if let Some(left) = budget_left {
+                        let before = page.items.len();
+                        page = narrow(page, Some(left));
+                        if page.items.len() < before {
+                            page.truncated = true;
+                            page.next_cursor =
+                                Some(super::cursor::encode(&fp, base + page.items.len()));
+                        }
+                    }
+                    notes_taken = page
+                        .items
+                        .iter()
+                        .map(|row| row.note_id.as_str())
+                        .collect::<BTreeSet<&str>>()
+                        .len() as u32;
+                    to_value(&page)
+                })
+        }
+        Parsed::FileImport(request) => {
+            let summary = one_line_summary(&format!(
+                "import {}",
+                request.filename.as_deref().unwrap_or("attachment")
+            ));
+            match super::attachments_ops::attachment_import(
+                &scope,
+                write.as_ref().expect("resolved for a write verb"),
+                request,
+                writer.expect("checked above for a write verb"),
+            )
+            .await
+            {
+                Ok(super::intent::WriteAnswer::Applied(done)) => Ok(to_value(&done)),
+                Ok(super::intent::WriteAnswer::Queued { folder }) => {
+                    return McpCallOutcome::QueueProposal {
+                        verb: tool.wire(),
+                        folder,
+                        summary,
+                    }
+                }
+                Err(error) => Err(error),
+            }
+        }
+        Parsed::FileRename(request) => {
+            let summary = one_line_summary(&format!("rename attachment to {}", request.filename));
+            match super::attachments_ops::attachment_rename(
+                &scope,
+                write.as_ref().expect("resolved for a write verb"),
+                request,
+                source,
+                writer.expect("checked above for a write verb"),
+            )
+            .await
+            {
+                Ok(super::intent::WriteAnswer::Applied(done)) => Ok(to_value(&done)),
+                Ok(super::intent::WriteAnswer::Queued { folder }) => {
+                    return McpCallOutcome::QueueProposal {
+                        verb: tool.wire(),
+                        folder,
+                        summary,
+                    }
+                }
+                Err(error) => Err(error),
+            }
+        }
+        Parsed::FileMove(request) => {
+            let summary = one_line_summary(&format!("move attachment to {}", request.folder));
+            match super::attachments_ops::attachment_move(
+                &scope,
+                write.as_ref().expect("resolved for a write verb"),
+                request,
+                source,
+                writer.expect("checked above for a write verb"),
+            )
+            .await
+            {
+                Ok(super::intent::WriteAnswer::Applied(done)) => Ok(to_value(&done)),
+                Ok(super::intent::WriteAnswer::Queued { folder }) => {
+                    return McpCallOutcome::QueueProposal {
+                        verb: tool.wire(),
+                        folder,
+                        summary,
+                    }
+                }
+                Err(error) => Err(error),
+            }
+        }
+        Parsed::Changes(request) => {
+            let fp = super::cursor::request_fingerprint(&request);
+            let base = super::cursor::start_offset(request.cursor.as_deref(), &fp).unwrap_or(0);
+            super::changes::vault_changes(&scope, request, source)
+                .await
+                .map(|mut page| {
+                    if let (Some(left), false) = (budget_left, page.resync_required) {
+                        let allowed = left as usize;
+                        if page.items.len() > allowed {
+                            page.items.truncate(allowed);
+                            page.next_cursor =
+                                Some(super::cursor::encode(&fp, base + page.items.len()));
+                        }
+                    }
+                    notes_taken = page
+                        .items
+                        .iter()
+                        .map(|row| row.note_id.as_str())
+                        .collect::<BTreeSet<&str>>()
+                        .len() as u32;
+                    to_value(&page)
+                })
+        }
     };
     // The budget is charged only for an answer that carried note text. A refusal
     // costs nothing, which is what keeps a client retrying a refused call from
@@ -1903,6 +2907,31 @@ pub async fn call_tool(inputs: CallInputs<'_>, source: &dyn McpNoteSource) -> Mc
         // become a crash in the process that holds the vault keys.
         Ok(Err(())) => McpCallOutcome::Io,
         Err(error) => McpCallOutcome::Refused(error),
+    }
+}
+
+/// The longest idempotency key a call may carry.
+const MAX_IDEMPOTENCY_KEY: usize = 200;
+
+/// Normalise a caller's optional idempotency key.
+///
+/// `None` means no key was sent and the call runs unremembered; an empty or
+/// whitespace-only key is treated the same way. `Some(None)` is the `Err` case:
+/// a key longer than the schema allows makes the call malformed rather than
+/// silently unremembered.
+fn idempotency_key(raw: Option<&str>) -> Option<Option<String>> {
+    match raw {
+        None => Some(None),
+        Some(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                Some(None)
+            } else if trimmed.len() > MAX_IDEMPOTENCY_KEY {
+                None
+            } else {
+                Some(Some(trimmed.to_string()))
+            }
+        }
     }
 }
 
@@ -2179,7 +3208,7 @@ fn bounded_flat(text: &str, lead: &str) -> String {
     out
 }
 
-/// The fifteen verbs the compiled catalog advertises, in catalog order
+/// The twenty-eight verbs the compiled catalog advertises, in catalog order
 /// (`mcp/src/tool_list.rs`), so Settings can render one switch per verb.
 ///
 /// Duplicated here rather than imported because the catalog lives in the shim crate,
@@ -2189,7 +3218,7 @@ fn bounded_flat(text: &str, lead: &str) -> String {
 /// `mcp/src/surface_test.rs` holds all THREE (the catalog, this roster and the
 /// dispatch table) against each other from inside the build, so a verb only one of
 /// them names fails `cargo test -p myne-mcp`.
-pub const CATALOG_VERBS: [&str; 15] = [
+pub const CATALOG_VERBS: [&str; 28] = [
     "note_search",
     "note_read",
     "note_read_many",
@@ -2202,9 +3231,22 @@ pub const CATALOG_VERBS: [&str; 15] = [
     "note_move",
     "note_edit",
     "attachment_list",
+    "attachment_embeds",
     "attachment_read",
     "calendar_read",
     "view_list",
+    "note_trash",
+    "note_restore",
+    "note_archive",
+    "note_unarchive",
+    "note_template",
+    "note_untemplate",
+    "note_history",
+    "note_history_restore",
+    "attachment_import",
+    "attachment_rename",
+    "attachment_move",
+    "vault_changes",
 ];
 
 /// The catalog verbs a person CANNOT switch off, and the one reason a verb earns a

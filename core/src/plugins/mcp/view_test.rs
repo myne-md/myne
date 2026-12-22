@@ -40,6 +40,7 @@ fn grant(excluded: &[&str], last_used_at: Option<u64>) -> McpConnectionGrant {
         write_folders: Vec::new(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -54,6 +55,7 @@ fn legacy_grant(folders: &[&str]) -> McpConnectionGrant {
         write_folders: Vec::new(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
