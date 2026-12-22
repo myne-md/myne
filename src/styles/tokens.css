@@ -417,6 +417,44 @@ a:focus-visible,
   border-radius: var(--radius-2);
 }
 
+/* A pointer press on an already keyboard-focused control can leave
+   `:focus-visible` lingering. The root flag from `src/lib/pointer-focus.ts`
+   suppresses that stale ring everywhere except text entry, so the caret and
+   selection remain visible. */
+:root[data-input-modality="pointer"] button:focus-visible,
+:root[data-input-modality="pointer"] [role="button"]:focus-visible,
+:root[data-input-modality="pointer"] input[type]:not(
+    [type="text"],
+    [type="search"],
+    [type="email"],
+    [type="password"],
+    [type="url"],
+    [type="tel"],
+    [type="number"],
+    [type="date"],
+    [type="datetime-local"],
+    [type="month"],
+    [type="time"],
+    [type="week"],
+    [type=""]
+  ):focus-visible,
+:root[data-input-modality="pointer"] select:focus-visible,
+:root[data-input-modality="pointer"] a:focus-visible,
+:root[data-input-modality="pointer"] [tabindex]:not(
+    textarea,
+    [contenteditable],
+    input
+  ):focus-visible,
+:root[data-input-modality="pointer"] [role="treeitem"]:focus-visible,
+:root[data-input-modality="pointer"] [role="tab"]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+:root[data-input-modality="pointer"] .myne-checkbox:focus-visible .myne-checkbox__box {
+  box-shadow: none !important;
+}
+
 /* -- Forced colours (Windows high contrast) ---------------------------------
    THE FOCUS RING ABOVE DISAPPEARS ENTIRELY under `forced-colors: active`, and
    that is not a degradation — it is a total loss of keyboard focus indication
