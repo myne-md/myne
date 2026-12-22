@@ -24,9 +24,11 @@ async function ackBriefing(page: Page): Promise<void> {
   // Three acknowledgement rows must all be checked before Continue enables. They
   // are found by `data-ack-id` — the shared statement ids — rather than by their
   // text: the copy comes from the same catalogue keys the desktop briefing uses
-  // now, so an English fragment would break on the first translation.
+  // now, so an English fragment would break on the first translation. The row's
+  // checkbox toggle button is clicked explicitly, because the row itself can be
+  // short enough that its centre lands on the Why? toggle or the gap.
   for (const id of ["no-store", "phrase-backup", "no-email"]) {
-    await page.locator(`[data-ack-id="${id}"]`).first().click();
+    await page.locator(`[data-ack-id="${id}"]`).first().locator("button[aria-pressed]").click();
   }
   await page.getByRole("button", { name: "Continue" }).click();
 }
