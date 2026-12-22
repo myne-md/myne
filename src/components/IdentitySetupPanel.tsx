@@ -244,6 +244,8 @@ export function IdentitySetupPanel({
     onCeremonyState?.({ phraseShown, step, challengePassed });
   }, [onCeremonyState, phraseShown, step, challengePassed]);
 
+  const showRecoverBack = !heldIdentity && recoverOpen;
+
   return (
     <>
       {result ? (
@@ -424,7 +426,7 @@ export function IdentitySetupPanel({
                 }
               />
               <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                {!heldIdentity && (
+                {showRecoverBack && (
                   <Button
                     variant="ghost"
                     icon="arrow-left"
@@ -459,7 +461,7 @@ export function IdentitySetupPanel({
               A way OUT of the flow is a step back, not a sentence under the card.
               Omitted inside a modal, whose × and backdrop already do this and
               whose refusal rules the dialog keeps. */}
-          {onCancel ? (
+          {onCancel && !showRecoverBack ? (
             <Button
               variant="ghost"
               icon="arrow-left"
