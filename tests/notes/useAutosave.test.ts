@@ -1232,3 +1232,70 @@ describe("lastSaveFailed, the settled-check a frontmatter writer needs", () => {
     expect(result.current.lastSaveFailed()).toBe(false);
   });
 });
+
+describe("acceptRemoteBody (issue #49 item 7)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("adopts a remote-only edit on a clean pane without scheduling a save", async () => {
+    const saveImpl = vi.fn((_id: string, body: string) => Promise.resolve(body));
+    const { result, rerender } = renderHook(
+      ({ body }: { body: string }) => useAutosave("note-1", body, saveImpl),
+      { initialProps: { body: "v0" } },
+    );
+    act(() => result.current.acceptRemoteBody("v1 remote"));
+    rerender({ body: "v1 remote" });
+    expect(result.current.hasPendingWork()).toBe(false);
+    expect(result.current.status.status).not.toBe("editing");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_IDLE_MS + AUTOSAVE_MAX_MS + 100);
+    });
+    expect(saveImpl).not.toHaveBeenCalled();
+  });
+
+  it("keeps timers and saved baseline while dirty so the next save carries both", async () => {
+    const saveImpl = vi.fn((_id: string, body: string) => Promise.resolve(body));
+    const { result, rerender } = renderHook(
+      ({ body }: { body: string }) => useAutosave("note-1", body, saveImpl),
+      { initialProps: { body: "v0" } },
+    );
+    rerender({ body: "local" });
+    expect(result.current.status).toEqual({ status: "editing" });
+    act(() => result.current.acceptRemoteBody("local + remote"));
+    rerender({ body: "local + remote" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_IDLE_MS);
+    });
+    expect(saveImpl).toHaveBeenCalledWith("note-1", "local + remote", "h:v0");
+  });
+
+  it("does not rebaseline over an in-flight save", async () => {
+    const first = defer();
+    const saveImpl = vi
+      .fn<(id: string, body: string, h?: string) => Promise<string>>()
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementation((_id, body) => Promise.resolve(body));
+    const { result, rerender } = renderHook(
+      ({ body }: { body: string }) => useAutosave("note-1", body, saveImpl),
+      { initialProps: { body: "v0" } },
+    );
+    rerender({ body: "v1" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_IDLE_MS);
+    });
+    expect(result.current.saveInFlight()).toBe(true);
+    act(() => result.current.acceptRemoteBody("v1 remote"));
+    rerender({ body: "v1 remote" });
+    expect(result.current.hasPendingWork()).toBe(true);
+    await act(async () => {
+      first.resolve("v1 stamped");
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_IDLE_MS + 100);
+    });
+    expect(saveImpl.mock.calls.some(([, body]) => body === "v1 remote")).toBe(true);
+  });
+});

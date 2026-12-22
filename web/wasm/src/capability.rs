@@ -472,6 +472,7 @@ pub const DISPATCHED: &[&str] = &[
     // is a web capability (SYNC-31); the absent half is multi-user, which is a
     // person identity, not these commands.
     "plugin:live|live_session_open",
+    "plugin:live|live_session_apply_splices",
     "plugin:live|live_session_patch_frontmatter",
     "plugin:live|live_session_take_remote_splices",
     "plugin:live|live_session_read",

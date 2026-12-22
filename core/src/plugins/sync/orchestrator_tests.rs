@@ -8474,16 +8474,10 @@ mod member_names_phase {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    // A remote copy is pulled and MERGED entry by entry, and the merge is reported
-    // where the WebView can see it: on the cycle summary. The remote row (Bob) and
-    // the local row (Ann) are a concurrent rename of DIFFERENT rows, so both must
-    // survive, and with the flag false the roster would keep drawing the stale name
-    // until something else happened to re-read it.
-    #[test]
-    fn a_pulled_member_name_is_merged_and_reported_at_the_cycle_boundary() {
+    fn remote_member_name_merge_cycle(tag: &str, gate: PushGate) -> SyncSummary {
         use protocol::vault_head::VAULT_HEAD_FORMAT_V2;
 
-        let (dir, notes) = fresh_vault("member-names-cycle");
+        let (dir, notes) = fresh_vault(tag);
         seed_meta(&dir);
 
         let ann = person(0x11, 0x12, 0x13);
@@ -8492,7 +8486,6 @@ mod member_names_phase {
         let bob_id = [0x41; 16];
         write_local(&dir, &one_row(&ann, &ann_id, 1, "Ada"));
 
-        // The server holds only Bob's row, at a version it never shared.
         let remote_bytes = protocol::encode_member_names_blob(
             &names_key(),
             &HASH,
@@ -8502,8 +8495,6 @@ mod member_names_phase {
         .unwrap();
         let names_id = member_names_sync_id(&group_tier()).unwrap();
 
-        // A signed head so the cycle adopts the server's rather than authoring a
-        // genesis (a push route this test does not need).
         let person = person(0x51, 0x52, 0x53);
         let person_public = person.public_half();
         let ctx = SignedHeadCtx::new(Some(person), HASH, vec![person_public]);
@@ -8543,6 +8534,18 @@ mod member_names_phase {
             serde_json::to_vec(&serde_json::json!({ "ciphertext_b64": B64.encode(&remote_bytes) }))
                 .unwrap(),
         );
+        if gate == PushGate::Allowed {
+            t.on(
+                HttpMethod::Post,
+                "/sync/push",
+                200,
+                serde_json::to_vec(&serde_json::json!({
+                    "results": [{ "blob_id_hex": hex(&names_id), "version": 5 }],
+                    "head_id_hex": "ab".repeat(32),
+                }))
+                .unwrap(),
+            );
+        }
 
         let items_key = [0x44u8; 32];
         let items_key_id = [0x55u8; 16];
@@ -8556,7 +8559,7 @@ mod member_names_phase {
             "tok",
             &notes,
             &dir,
-            PushGate::PollOnly,
+            gate,
             MetaVersion::V0_2,
             Some(AttachmentKeys {
                 items_key: &items_key,
@@ -8578,6 +8581,25 @@ mod member_names_phase {
         assert_eq!(merged.get(&hex(&ann_id)).unwrap().name, "Ada");
         assert_eq!(merged.get(&hex(&bob_id)).unwrap().name, "Grace");
         std::fs::remove_dir_all(&dir).ok();
+        summary
+    }
+
+    #[test]
+    fn a_pulled_member_name_is_merged_and_reported_at_the_cycle_boundary() {
+        let summary = remote_member_name_merge_cycle("member-names-cycle", PushGate::PollOnly);
+        assert!(
+            summary.singleton_merge_push_deferred,
+            "a pull-only merge that beats the server must arm the push window"
+        );
+    }
+
+    #[test]
+    fn a_pushed_member_name_merge_is_not_deferred() {
+        let summary = remote_member_name_merge_cycle("member-names-allowed", PushGate::Allowed);
+        assert!(
+            !summary.singleton_merge_push_deferred,
+            "a push cycle sends the merged bytes in-cycle"
+        );
     }
 }
 
@@ -11025,4 +11047,335 @@ fn a_singleton_blob_in_the_notes_directory_is_removed_and_a_note_survives() {
         odd.exists(),
         "a name that is not a note-blob stem is never touched"
     );
+}
+
+// ---- NC05 merge with identical heads: no toast, no push, baseline advances ----
+
+mod crdt_identical_heads_merge {
+    use super::super::*;
+    use super::{
+        blob_path, fresh_vault, meta_json, pull_body_with_head, read_sync_state, run_cycle_att,
+        sealed_head_fragment, v7_id, write_sync_state,
+    };
+    use crate::plugins::notes::crdt;
+    use crate::plugins::sync::state::{BlobSyncState, SyncState};
+    use crate::plugins::sync::transport::{FakeTransport, HttpMethod};
+    use base64::engine::general_purpose::STANDARD as B64;
+    use base64::Engine as _;
+    use std::path::Path;
+
+    const ROOT: [u8; 32] = [0x42; 32];
+    const ACCT: [u8; 16] = [0x5c; 16];
+    const DEV: [u8; 16] = [0x0a; 16];
+    // codeql[rust/hard-coded-cryptographic-value]
+    const IK: [u8; 32] = [0x11; 32];
+    const IKID: [u8; 16] = [0x22; 16];
+
+    fn reseal_same_heads(blob: &[u8], id: &[u8; 16]) -> Vec<u8> {
+        let save = protocol::decode_crdt_note_blob(blob, id, &IK, &IKID).expect("decode");
+        protocol::encode_crdt_note_blob(&IK, &IKID, id, &save).expect("reseal")
+    }
+
+    fn serve_remote(t: &FakeTransport, id: &[u8; 16], bytes: &[u8], version: u64) {
+        t.on(
+            HttpMethod::Get,
+            &format!("/sync/blob?id={}", hex(id)),
+            200,
+            serde_json::json!({ "ciphertext_b64": B64.encode(bytes) })
+                .to_string()
+                .into_bytes(),
+        );
+        let _ = version;
+    }
+
+    fn write_cycle_setup(
+        dir: &Path,
+        notes: &Path,
+        id: &[u8; 16],
+        local: &[u8],
+        baseline_version: u64,
+    ) {
+        crate::atomic_write::atomic_write(&blob_path(notes, id), local, true).unwrap();
+        let mut st = SyncState::default();
+        st.blobs.insert(
+            hex(id),
+            BlobSyncState {
+                version: baseline_version,
+                content_nonce_hex: hex(&[0xee; 24]),
+                doc_heads_hex: Vec::new(),
+            },
+        );
+        write_sync_state(dir, &st).unwrap();
+    }
+
+    fn serve_pull(
+        t: &FakeTransport,
+        id: &[u8; 16],
+        version: u64,
+        remote: &[u8],
+        head: &(String, String),
+    ) {
+        let remote_nonce = crate::note_nonce::read_myn_content_nonce(remote).unwrap();
+        t.on(
+            HttpMethod::Get,
+            "/sync/pull?cursor=0",
+            200,
+            pull_body_with_head(&meta_json(id, version, &remote_nonce), 1, head),
+        );
+        t.on(
+            HttpMethod::Get,
+            "/sync/pull?cursor=1",
+            200,
+            pull_body_with_head("", 1, head),
+        );
+    }
+
+    fn serve_push(t: &FakeTransport, id: &[u8; 16]) {
+        t.on(
+            HttpMethod::Post,
+            "/sync/push",
+            200,
+            format!(
+                "{{\"results\":[{{\"blob_id_hex\":\"{}\",\"version\":3}}],\"head_id_hex\":\"{}\"}}",
+                hex(id),
+                "cd".repeat(32)
+            )
+            .into_bytes(),
+        );
+    }
+
+    /// Two NC05 blobs with identical heads and different nonces: the remote added
+    /// nothing, so the cycle adopts the server copy, advances the baseline, emits no
+    /// remote-merged toast list and pushes nothing; the next cycle stays quiet.
+    #[test]
+    fn identical_heads_different_nonce_is_adopted_silently_and_never_pushed() {
+        let (dir, notes) = fresh_vault("crdt-same-heads");
+        let id = v7_id();
+        let base = crdt::encode_note_blob_at_millis("base\n", &IK, &IKID, &id, &[0x01; 16], 1)
+            .expect("base blob");
+        let local = reseal_same_heads(&base, &id);
+        let remote = reseal_same_heads(&base, &id);
+        let local_heads = crdt::nc05_blob_heads(&local, &IK, &IKID, &id).expect("local heads");
+        let remote_nonce = crate::note_nonce::read_myn_content_nonce(&remote).unwrap();
+        assert_ne!(
+            crate::note_nonce::read_myn_content_nonce(&local).unwrap(),
+            remote_nonce,
+            "the two blobs differ by nonce only"
+        );
+
+        write_cycle_setup(&dir, &notes, &id, &local, 1);
+        let head = sealed_head_fragment(&ROOT, ACCT);
+        let t = FakeTransport::new();
+        serve_pull(&t, &id, 2, &remote, &head);
+        serve_remote(&t, &id, &remote, 2);
+        serve_push(&t, &id);
+
+        let s = run_cycle_att(
+            MetaVersion::V0_1,
+            &t,
+            &ROOT,
+            ACCT,
+            DEV,
+            "tok",
+            &dir,
+            &IK,
+            &IKID,
+        )
+        .expect("cycle");
+        let id_str = uuid::Uuid::from_bytes(id).to_string();
+        assert_eq!(s.pushed, 0, "same-heads merge must not push");
+        assert!(
+            s.remote_merged_note_ids.is_empty(),
+            "same-heads merge must not raise the remote-merged toast: {:?}",
+            s.remote_merged_note_ids
+        );
+        assert!(
+            !s.pulled_note_ids.contains(&id_str),
+            "adopting a same-heads server copy is not a content pull"
+        );
+        assert!(
+            !t.requests()
+                .iter()
+                .any(|r| r.0 == HttpMethod::Post && r.1 == "/sync/push"),
+            "the cycle must not POST a push"
+        );
+
+        let st = read_sync_state(&dir).unwrap();
+        let base_state = st.blobs.get(&hex(&id)).expect("baseline recorded");
+        assert_eq!(
+            base_state.version, 2,
+            "baseline advanced to the server version"
+        );
+        assert_eq!(base_state.content_nonce_hex, hex(&remote_nonce));
+        assert_eq!(base_state.doc_heads_hex, local_heads);
+        assert_eq!(
+            std::fs::read(blob_path(&notes, &id)).unwrap(),
+            remote,
+            "the server's copy is adopted verbatim"
+        );
+
+        // Next cycle: the baseline matches disk and server, so nothing pushes.
+        let before = t.requests().len();
+        let s2 = run_cycle_att(
+            MetaVersion::V0_1,
+            &t,
+            &ROOT,
+            ACCT,
+            DEV,
+            "tok",
+            &dir,
+            &IK,
+            &IKID,
+        )
+        .expect("second cycle");
+        assert_eq!(s2.pushed, 0, "next cycle does not push the adopted copy");
+        assert!(s2.remote_merged_note_ids.is_empty());
+        assert!(
+            !t.requests()[before..]
+                .iter()
+                .any(|r| r.0 == HttpMethod::Post && r.1 == "/sync/push"),
+            "no push on the follow-up cycle"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ancestor_reseal_with_local_edit_preserves_and_pushes_local_text() {
+        let (dir, notes) = fresh_vault("crdt-ancestor-reseal-local-edit");
+        let id = v7_id();
+        let base = crdt::encode_note_blob_at_millis("base\n", &IK, &IKID, &id, &[0x01; 16], 1)
+            .expect("base blob");
+        let remote = reseal_same_heads(&base, &id);
+        let local = crdt::encode_note_edit_at_millis(
+            &base,
+            "base\nLOCAL\n",
+            Some(&[0x01; 16]),
+            &IK,
+            &IKID,
+            &id,
+            2,
+        )
+        .expect("local edit")
+        .blob;
+        let local_heads = crdt::nc05_blob_heads(&local, &IK, &IKID, &id).expect("local heads");
+        let remote_heads = crdt::nc05_blob_heads(&remote, &IK, &IKID, &id).expect("remote heads");
+        let merge =
+            crdt::merge_crdt_note_blobs(&local, &remote, &IK, &IKID, &id).expect("ancestor merge");
+        assert_ne!(local_heads, remote_heads);
+        assert_eq!(merge.resolution, crdt::CrdtMergeResolution::Merged);
+        assert_eq!(merge.heads, local_heads);
+
+        write_cycle_setup(&dir, &notes, &id, &local, 1);
+        let head = sealed_head_fragment(&ROOT, ACCT);
+        let t = FakeTransport::new();
+        serve_pull(&t, &id, 2, &remote, &head);
+        serve_remote(&t, &id, &remote, 2);
+        serve_push(&t, &id);
+
+        let s = run_cycle_att(
+            MetaVersion::V0_1,
+            &t,
+            &ROOT,
+            ACCT,
+            DEV,
+            "tok",
+            &dir,
+            &IK,
+            &IKID,
+        )
+        .expect("cycle");
+        let id_str = uuid::Uuid::from_bytes(id).to_string();
+        assert_eq!(s.remote_merged_note_ids, vec![id_str]);
+        assert_eq!(
+            s.pushed, 1,
+            "a reconciled local edit pushes the merged blob"
+        );
+        let on_disk = std::fs::read(blob_path(&notes, &id)).unwrap();
+        assert_ne!(on_disk, remote, "remote must not overwrite the local edit");
+        let merged = crdt::decode_note_blob(&on_disk, &id, &IK, &IKID).expect("decode merged");
+        assert!(
+            merged.contains("LOCAL"),
+            "local edit survived the ancestor re-seal: {merged:?}"
+        );
+        assert!(
+            t.requests()
+                .iter()
+                .any(|r| r.0 == HttpMethod::Post && r.1 == "/sync/push"),
+            "a preserved local edit is pushed"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A real new remote change (heads differ) keeps the merge/push/toast path.
+    #[test]
+    fn real_new_remote_change_merges_pushes_and_reports_remote_merged() {
+        let (dir, notes) = fresh_vault("crdt-real-merge");
+        let id = v7_id();
+        let base = crdt::encode_note_blob_at_millis("base\n", &IK, &IKID, &id, &[0x01; 16], 1)
+            .expect("base blob");
+        let local = crdt::encode_note_edit_at_millis(
+            &base,
+            "base\nLOCAL\n",
+            Some(&[0x01; 16]),
+            &IK,
+            &IKID,
+            &id,
+            2,
+        )
+        .expect("local edit")
+        .blob;
+        let remote = crdt::encode_note_edit_at_millis(
+            &base,
+            "base\nREMOTE\n",
+            Some(&[0x02; 16]),
+            &IK,
+            &IKID,
+            &id,
+            3,
+        )
+        .expect("remote edit")
+        .blob;
+
+        write_cycle_setup(&dir, &notes, &id, &local, 1);
+        let head = sealed_head_fragment(&ROOT, ACCT);
+        let t = FakeTransport::new();
+        serve_pull(&t, &id, 2, &remote, &head);
+        serve_remote(&t, &id, &remote, 2);
+        serve_push(&t, &id);
+
+        let s = run_cycle_att(
+            MetaVersion::V0_1,
+            &t,
+            &ROOT,
+            ACCT,
+            DEV,
+            "tok",
+            &dir,
+            &IK,
+            &IKID,
+        )
+        .expect("cycle");
+        let id_str = uuid::Uuid::from_bytes(id).to_string();
+        assert_eq!(s.remote_merged_note_ids, vec![id_str]);
+        assert_eq!(s.pushed, 1, "a real merge pushes the merged blob");
+        let merged = crdt::decode_note_blob(
+            &std::fs::read(blob_path(&notes, &id)).unwrap(),
+            &id,
+            &IK,
+            &IKID,
+        )
+        .expect("decode merged");
+        assert!(merged.contains("LOCAL"), "local edit survived: {merged:?}");
+        assert!(
+            merged.contains("REMOTE"),
+            "remote edit survived: {merged:?}"
+        );
+        assert!(
+            t.requests()
+                .iter()
+                .any(|r| r.0 == HttpMethod::Post && r.1 == "/sync/push"),
+            "a real merge posts the merged blob"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

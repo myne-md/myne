@@ -5,6 +5,8 @@
 // path needs the person identity held backend-side (unlocked in the Sync
 // panel's Identity block), so the hook never sends a private seed across IPC.
 import { useCallback, useEffect, useState } from "react";
+import { subscribeToEvents } from "../lib/subscribe";
+import { MEMBER_NAMES_SYNC_APPLIED_EVENT } from "../lib/memberNames";
 import {
   listRoster,
   listVaultInvites,
@@ -165,6 +167,11 @@ export function useRoster(personReady: boolean): RosterHook {
   }, [authority, personReady, shared, tick]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
+
+  useEffect(
+    () => subscribeToEvents([MEMBER_NAMES_SYNC_APPLIED_EVENT], reload),
+    [reload],
+  );
 
   const invite = useCallback(
     (async (...args: Parameters<typeof personCreateInvite>): Promise<InviteCommandView> => {

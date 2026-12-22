@@ -67,7 +67,7 @@ use super::stream_supervisor::{
     Backoff, ChunkedFrames, ConnSnapshot, Decision, StreamIdentity, WorkerHandle,
     SNAPSHOT_REFRESH_TICKS, SSE_READ_TIMEOUT, SUPERVISOR_TICK_MS,
 };
-use super::transport::{SseOpenError, SseStream};
+use super::transport::{NamespacedTransport, SseOpenError, SseStream, SyncTransport};
 
 /// App-managed poke counter: the worker thread bumps it, the sync loop reads it
 /// each tick (`SyncLocalChange` pattern; the `Arc` inner lets the worker hold a
@@ -110,10 +110,60 @@ fn spawn_worker(
 /// Spawn the poke supervisor (wired in both hosts' setup, right after
 /// `spawn_sync_loop`). Owns the worker lifecycle; holds no vault secrets — the
 /// snapshot is `(url, token)`, all device-local transport material.
+/// How long a 401 parks the poke stream before one retry is allowed.
+pub(crate) const UNAUTH_PARK_COOLDOWN_MS: u64 = 15 * 60 * 1_000;
+/// Upper bound of the small decorrelation jitter added to the 401 cooldown.
+pub(crate) const UNAUTH_PARK_JITTER_MS: u64 = 30_000;
+
+/// A parked `(endpoint, token, account)` identity and when it may retry once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct UnauthorizedPark {
+    pub(crate) fingerprint: u64,
+    pub(crate) retry_at_ms: u64,
+}
+
+impl UnauthorizedPark {
+    fn new(fingerprint: u64, now_ms: u64) -> Self {
+        let jitter = if UNAUTH_PARK_JITTER_MS == 0 {
+            0
+        } else {
+            fingerprint % (UNAUTH_PARK_JITTER_MS + 1)
+        };
+        Self {
+            fingerprint,
+            retry_at_ms: now_ms
+                .saturating_add(UNAUTH_PARK_COOLDOWN_MS)
+                .saturating_add(jitter),
+        }
+    }
+}
+
+fn now_unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Whether a park still blocks the same snapshot identity at `now_ms`.
+///
+/// A changed identity un-parks immediately; the same identity is released once
+/// the cooldown elapses so the supervisor can attempt exactly one retry.
+pub(crate) fn parked_blocks_retry(
+    park: Option<UnauthorizedPark>,
+    snapshot_fingerprint: Option<u64>,
+    now_ms: u64,
+) -> bool {
+    match park {
+        Some(park) => snapshot_fingerprint == Some(park.fingerprint) && now_ms < park.retry_at_ms,
+        None => false,
+    }
+}
+
 pub fn spawn_poke_supervisor<R: Runtime>(app: AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
         let mut worker: Option<WorkerHandle> = None;
-        let mut parked: Option<u64> = None;
+        let mut parked: Option<UnauthorizedPark> = None;
         let mut snapshot: Option<ConnSnapshot> = None;
         let mut refresh_in = 0u32;
         let mut ticker = tokio::time::interval(Duration::from_millis(SUPERVISOR_TICK_MS));
@@ -146,19 +196,24 @@ pub fn spawn_poke_supervisor<R: Runtime>(app: AppHandle<R>) {
             // fingerprint alone: a revoked token is revoked over every route.
             if let Some(w) = &worker {
                 if w.unauth.load(Ordering::Relaxed) {
-                    parked = Some(w.identity.fingerprint);
+                    parked = Some(UnauthorizedPark::new(
+                        w.identity.fingerprint,
+                        now_unix_millis(),
+                    ));
                     teardown(worker.take());
                 }
             }
             let fp = snapshot.as_ref().map(fingerprint_of);
-            if parked.is_some() && parked != fp {
+            let now_ms = now_unix_millis();
+            if parked.is_some_and(|p| fp != Some(p.fingerprint) || now_ms >= p.retry_at_ms) {
                 parked = None;
             }
+            let blocked = parked_blocks_retry(parked, fp, now_ms);
 
             // The route term is re-read here, on EVERY tick — it is an
             // in-memory cell, and it is what a Tor toggle moves under a stream
             // that is otherwise healthy enough never to time out.
-            let wanted = if unlocked && !suspended && parked.is_none() {
+            let wanted = if unlocked && !suspended && !blocked {
                 snapshot.as_ref().and_then(stream_identity)
             } else {
                 None
@@ -218,6 +273,20 @@ fn worker_main(
     }
 }
 
+fn open_poke_stream(
+    transport: &dyn SyncTransport,
+    snap: &ConnSnapshot,
+) -> Result<SseStream, SseOpenError> {
+    match snap.account_hex.as_deref() {
+        Some(account) => NamespacedTransport::new(transport, account).open_sse(
+            "/sync/poke",
+            &snap.token_hex,
+            SSE_READ_TIMEOUT,
+        ),
+        None => transport.open_sse("/sync/poke", &snap.token_hex, SSE_READ_TIMEOUT),
+    }
+}
+
 fn connect_and_stream(
     snap: &ConnSnapshot,
     stop: &AtomicBool,
@@ -233,7 +302,7 @@ fn connect_and_stream(
         reader,
         chunked,
         socket,
-    } = match transport.open_sse("/sync/poke", &snap.token_hex, SSE_READ_TIMEOUT) {
+    } = match open_poke_stream(&*transport, snap) {
         Ok(s) => s,
         Err(SseOpenError::Unauthorized) => return StreamExit::Unauthorized,
         Err(_) => return StreamExit::Failed,
@@ -349,6 +418,7 @@ mod tests {
         ConnSnapshot {
             url: url.to_string(),
             token_hex: "deadbeef".into(),
+            account_hex: None,
         }
     }
 
@@ -362,7 +432,6 @@ mod tests {
         let direct = StreamIdentity {
             fingerprint: fingerprint_of(&s),
             route: Route::Direct,
-            rooms: 0,
         };
         let tunneled = StreamIdentity {
             route: Route::Socks5 { socks_port: 9150 },
@@ -389,7 +458,6 @@ mod tests {
         let live = StreamIdentity {
             fingerprint: 1,
             route: Route::Direct,
-            rooms: 0,
         };
         assert_eq!(decide(Some(live), None), Decision::Teardown);
         assert_eq!(decide(None, None), Decision::Idle);
@@ -409,7 +477,6 @@ mod tests {
             Some(StreamIdentity {
                 fingerprint: fingerprint_of(&s),
                 route: Route::Direct,
-                rooms: 0,
             })
         );
         assert_eq!(stream_identity(&snap("not a url")), None);
@@ -534,7 +601,6 @@ mod tests {
             identity: StreamIdentity {
                 fingerprint: 0,
                 route: Route::Direct,
-                rooms: 0,
             },
         }));
         drain.join().expect("drain thread");
@@ -576,7 +642,6 @@ mod tests {
             identity: StreamIdentity {
                 fingerprint: 0,
                 route: Route::Direct,
-                rooms: 0,
             },
         }));
         // The join runs on a blocking thread; a bounded wait keeps the assertion from
@@ -636,6 +701,76 @@ mod tests {
         );
         assert!(got);
         assert_eq!(signal.get(), 1);
+    }
+
+    #[test]
+    fn a_401_park_allows_one_bounded_retry_after_cooldown() {
+        let now = 1_000_000u64;
+        let park = UnauthorizedPark::new(7, now);
+        assert!(
+            park.retry_at_ms >= now + UNAUTH_PARK_COOLDOWN_MS,
+            "retry is never faster than the fixed cooldown"
+        );
+        assert!(
+            park.retry_at_ms <= now + UNAUTH_PARK_COOLDOWN_MS + UNAUTH_PARK_JITTER_MS,
+            "jitter stays small and bounded"
+        );
+        assert!(parked_blocks_retry(Some(park), Some(7), now + 1));
+        assert!(!parked_blocks_retry(Some(park), Some(7), park.retry_at_ms));
+        assert!(
+            !parked_blocks_retry(Some(park), Some(8), now + 1),
+            "a different identity un-parks immediately"
+        );
+    }
+
+    struct RecordingSse {
+        seen: Mutex<Vec<(String, String)>>,
+    }
+
+    impl SyncTransport for RecordingSse {
+        fn request(
+            &self,
+            _: super::super::transport::HttpMethod,
+            _: &str,
+            _: &[u8],
+            _: Option<&str>,
+        ) -> Result<
+            super::super::transport::TransportResponse,
+            super::super::transport::TransportError,
+        > {
+            Err(super::super::transport::TransportError::NotConfigured)
+        }
+
+        fn open_sse(
+            &self,
+            path: &str,
+            token: &str,
+            _: Duration,
+        ) -> Result<SseStream, SseOpenError> {
+            self.seen
+                .lock()
+                .unwrap()
+                .push((path.to_string(), token.to_string()));
+            Err(SseOpenError::Unsupported)
+        }
+    }
+
+    #[test]
+    fn poke_stream_url_carries_the_account_selector_only_when_scoped() {
+        let rec = RecordingSse {
+            seen: Mutex::new(Vec::new()),
+        };
+        let mut scoped = snap("https://sync.example");
+        scoped.account_hex = Some("aabbccddeeff00112233445566778899".to_string());
+        let _ = open_poke_stream(&rec, &scoped);
+        let _ = open_poke_stream(&rec, &snap("https://sync.example"));
+        let seen = rec.seen.lock().unwrap();
+        assert_eq!(
+            seen[0].0,
+            "/sync/poke?account=aabbccddeeff00112233445566778899"
+        );
+        assert_eq!(seen[0].1, "deadbeef");
+        assert_eq!(seen[1].0, "/sync/poke");
     }
 
     // --- loopback: open_sse over the plain-HTTP transport -------------------

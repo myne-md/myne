@@ -216,7 +216,7 @@ commands.allow = ["sync_person_status"]
 
 [[permission]]
 identifier = "allow-sync-person-list-invites"
-description = "Allow invoking sync:sync_person_list_invites (read-only: list the invites addressed to this person account from the sealed relay. Uses the device-scoped person token + endpoint; returns invite ids and vault ids, never a payload)."
+description = "Allow invoking sync:sync_person_list_invites (read-only: list the invites addressed to this person account from the sealed relay. Uses the device-scoped person token + endpoint; returns invite ids and vault ids, and also the decrypted invite note (vault label and creation time) when the person identity is unlocked, never the invite payload)."
 commands.allow = ["sync_person_list_invites"]
 
 [[permission]]

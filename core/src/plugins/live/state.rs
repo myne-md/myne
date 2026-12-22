@@ -148,6 +148,18 @@ impl LiveSessionRegistry {
         }
     }
 
+    /// Ask every open session whose last presence announcement is at least
+    /// `PRESENCE_HEARTBEAT_MS` old (against `now_ms`) to re-announce its last known
+    /// presence as a normal `Presence` frame. Called from the awareness
+    /// supervisor's periodic control; the pending flag coalesces repeated checks
+    /// into one frame.
+    pub fn request_due_heartbeats(&self, now_ms: u64) {
+        let mut guard = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        for s in guard.values_mut() {
+            s.request_heartbeat_if_due(now_ms);
+        }
+    }
+
     /// Queue the body splices a merge moved into `note_id`'s session, for the pane
     /// to drain and dispatch (`collab-editor-bridge` task 7).
     ///

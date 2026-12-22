@@ -14,6 +14,13 @@ const liveSessionPatchFrontmatter = vi.fn<
     opts?: { expectedBaseHashHex?: string; base?: string },
   ) => Promise<string>
 >();
+const liveSessionApplySplices = vi.fn<
+  (
+    noteId: string,
+    splices: { from: number; to: number; insert: string }[],
+    opts?: { expectedBaseHashHex?: string },
+  ) => Promise<string>
+>();
 const liveSessionRead = vi.fn<(noteId: string) => Promise<string>>();
 const liveSessionTakeRemoteSplices = vi.fn<(noteId: string) => Promise<never[]>>();
 const liveSessionSetPresence = vi.fn<
@@ -37,6 +44,11 @@ vi.mock("../../src/lib/live", () => ({
     markdown: string,
     opts?: { expectedBaseHashHex?: string; base?: string },
   ): Promise<string> => liveSessionPatchFrontmatter(noteId, markdown, opts),
+  liveSessionApplySplices: (
+    noteId: string,
+    splices: { from: number; to: number; insert: string }[],
+    opts?: { expectedBaseHashHex?: string },
+  ): Promise<string> => liveSessionApplySplices(noteId, splices, opts),
   liveSessionRead: (noteId: string): Promise<string> => liveSessionRead(noteId),
   liveSessionTakeRemoteSplices: (noteId: string): Promise<never[]> =>
     liveSessionTakeRemoteSplices(noteId),
@@ -49,6 +61,7 @@ vi.mock("../../src/lib/live", () => ({
 }));
 
 import {
+  applyLiveSplices,
   closeLiveNote,
   isLiveNote,
   openLiveNote,
@@ -62,6 +75,7 @@ beforeEach(async () => {
   liveSessionPatchFrontmatter
     .mockReset()
     .mockImplementation(async (_id, markdown) => markdown);
+  liveSessionApplySplices.mockReset().mockResolvedValue("session after apply");
   liveSessionRead.mockReset().mockResolvedValue("session text");
   // Release every hold a prior test left behind.
   for (const id of ["A", "B", "C"]) {
@@ -114,6 +128,34 @@ describe("patchLiveNote (the save funnel)", () => {
     liveSessionPatchFrontmatter.mockRejectedValueOnce({ kind: "NotOpen" });
     expect(await patchLiveNote("A", "body")).toBeNull();
     expect(isLiveNote("A")).toBe(false);
+  });
+});
+
+describe("applyLiveSplices (issue #49 item 4)", () => {
+  it("routes splices and the base guard through the session binding", async () => {
+    await openLiveNote("A");
+    const splices = [{ from: 0, to: 0, insert: "X" }];
+    expect(
+      await applyLiveSplices("A", splices, { expectedBaseHashHex: "abc" }),
+    ).toBe("session after apply");
+    expect(liveSessionApplySplices).toHaveBeenCalledWith("A", splices, {
+      expectedBaseHashHex: "abc",
+    });
+  });
+
+  it("propagates BaseMismatch and keeps the hold for the fallback", async () => {
+    await openLiveNote("A");
+    liveSessionApplySplices.mockRejectedValueOnce({ kind: "BaseMismatch" });
+    await expect(
+      applyLiveSplices("A", [{ from: 0, to: 0, insert: "X" }], { expectedBaseHashHex: "stale" }),
+    ).rejects.toMatchObject({ kind: "BaseMismatch" });
+    expect(isLiveNote("A")).toBe(true);
+  });
+
+
+  it("returns null for a note with no session", async () => {
+    expect(await applyLiveSplices("A", [{ from: 0, to: 0, insert: "X" }])).toBeNull();
+    expect(liveSessionApplySplices).not.toHaveBeenCalled();
   });
 });
 
