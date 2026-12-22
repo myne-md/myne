@@ -47,6 +47,7 @@ import { DeclineInviteDialog } from "../components/sync/InvitesDialog";
 import { PersonRegisterDialog } from "../components/sync/PersonRegisterDialog";
 import { PersonIdentityUnlock } from "../components/sync/PersonIdentityUnlock";
 import { usePersonIdentityState } from "../components/sync/personIdentityState";
+import { inviteRowText } from "@myne/client-core/invite-note";
 
 /** How often the pending-invite list re-polls while the identity home is
  *  mounted and visible. The relay has no push channel for a person account, so
@@ -62,7 +63,10 @@ function sameInvites(previous: InviteSummary[] | null, next: InviteSummary[]): b
   if (previous === null || previous.length !== next.length) return false;
   return previous.every(
     (invite, index) =>
-      invite.invite_id_hex === next[index].invite_id_hex && invite.claimed === next[index].claimed,
+      invite.invite_id_hex === next[index].invite_id_hex &&
+      invite.claimed === next[index].claimed &&
+      invite.note?.vault_label === next[index].note?.vault_label &&
+      invite.note?.created_at === next[index].note?.created_at,
   );
 }
 
@@ -157,14 +161,24 @@ const INVITE_ROW_STYLE: CSSProperties = {
   padding: "var(--space-3)",
 };
 
-const INVITE_HASH_STYLE: CSSProperties = {
-  fontFamily: "var(--font-mono)",
-  fontSize: "var(--text-xs)",
-  color: "var(--fg-3)",
-  wordBreak: "break-all",
-  userSelect: "all",
+const INVITE_TEXT_STYLE: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "var(--space-1)",
   flex: 1,
   minWidth: 0,
+};
+
+const INVITE_TITLE_STYLE: CSSProperties = {
+  fontSize: "var(--text-sm)",
+  fontWeight: "var(--weight-medium)",
+  color: "var(--fg-1)",
+  overflowWrap: "anywhere",
+};
+
+const INVITE_DATE_STYLE: CSSProperties = {
+  fontSize: "var(--text-xs)",
+  color: "var(--fg-3)",
 };
 
 const INVITE_ACTIONS_STYLE: CSSProperties = {
@@ -255,7 +269,7 @@ export function IdentityHome({
   accountState,
   onRegistered,
 }: IdentityHomeProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // Whether this SESSION holds the identity's private half. It decides the one
   // action this screen exists for: a vault born under an identity signs its first
   // member list with that key, so creating one while the identity is sealed needs
@@ -417,7 +431,7 @@ export function IdentityHome({
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [loadInvites, invitesReadable]);
+  }, [loadInvites, invitesReadable, identityReady]);
 
   // Unclaimed and claimed are two different offers, not one list with a filter. An
   // unclaimed invite is an identity that is not a member yet and is accepted with the
@@ -617,55 +631,84 @@ export function IdentityHome({
             </p>
           ) : (
             <div data-testid="identity-home.invites" style={INVITES_STYLE}>
-              {pending.map((inv) => (
-                <div
-                  key={inv.invite_id_hex}
-                  data-testid="identity-home.invite-row"
-                  style={INVITE_ROW_STYLE}
-                >
-                  <span style={INVITE_HASH_STYLE}>{inv.vault_account_hash_hex}</span>
-                  <div style={INVITE_ACTIONS_STYLE}>
-                    <IconButton
-                      icon="x"
-                      label={t("invites.decline")}
-                      bordered
-                      tooltip
-                      testId="identity-home.decline-open"
-                      onClick={() => setDecliningInvite(inv)}
-                    />
-                    <IconButton
-                      icon="check"
-                      label={t("identityHome.accept")}
-                      bordered
-                      tooltip
-                      testId="identity-home.accept-open"
-                      onClick={() => setAcceptingInvite(inv)}
-                    />
-                  </div>
+              {pending.length > 0 ? (
+                <p style={HINT_STYLE} data-testid="identity-home.pending-hint">
+                  {t("invites.pendingHint")}
+                </p>
+              ) : null}
+              {pending.length > 0 && !identityReady ? (
+                <div data-testid="identity-home.invites-locked" style={BLOCK_STYLE}>
+                  <p style={HINT_STYLE}>{t("identityHome.invitesLockedHint")}</p>
+                  <Button
+                    variant="secondary"
+                    onClick={() => setUnlockOpen(true)}
+                    data-testid="identity-home.invites-unlock-open"
+                  >
+                    {t("sync.memberRoster.personUnlockOpen")}
+                  </Button>
                 </div>
-              ))}
+              ) : null}
+              {pending.map((inv) => {
+                const { title, invitedOn } = inviteRowText(inv, t, i18n?.language);
+                return (
+                  <div
+                    key={inv.invite_id_hex}
+                    data-testid="identity-home.invite-row"
+                    style={INVITE_ROW_STYLE}
+                  >
+                    <div style={INVITE_TEXT_STYLE}>
+                      <span style={INVITE_TITLE_STYLE}>{title}</span>
+                      {invitedOn ? <span style={INVITE_DATE_STYLE}>{invitedOn}</span> : null}
+                    </div>
+                    <div style={INVITE_ACTIONS_STYLE}>
+                      <IconButton
+                        icon="x"
+                        label={t("invites.decline")}
+                        bordered
+                        tooltip
+                        testId="identity-home.decline-open"
+                        onClick={() => setDecliningInvite(inv)}
+                      />
+                      <IconButton
+                        icon="check"
+                        label={t("identityHome.accept")}
+                        bordered
+                        tooltip
+                        testId="identity-home.accept-open"
+                        onClick={() => setAcceptingInvite(inv)}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
               {claimed.length > 0 ? (
                 <div data-testid="identity-home.claimed-invites" style={BLOCK_STYLE}>
                   <h3 style={SECTION_HEADING_STYLE}>{t("identityHome.claimedHeading")}</h3>
                   <p style={HINT_STYLE}>{t("identityHome.claimedHint")}</p>
-                  {claimed.map((inv) => (
-                    <div
-                      key={inv.invite_id_hex}
-                      data-testid="identity-home.claimed-row"
-                      style={INVITE_ROW_STYLE}
-                    >
-                      <span style={INVITE_HASH_STYLE}>{inv.vault_account_hash_hex}</span>
-                      <div>
-                        <Button
-                          type="button"
-                          data-testid="identity-home.join-open"
-                          onClick={() => setJoiningInvite(inv)}
-                        >
-                          {t("identityHome.join")}
-                        </Button>
+                  {claimed.map((inv) => {
+                    const { title, invitedOn } = inviteRowText(inv, t, i18n?.language);
+                    return (
+                      <div
+                        key={inv.invite_id_hex}
+                        data-testid="identity-home.claimed-row"
+                        style={INVITE_ROW_STYLE}
+                      >
+                        <div style={INVITE_TEXT_STYLE}>
+                          <span style={INVITE_TITLE_STYLE}>{title}</span>
+                          {invitedOn ? <span style={INVITE_DATE_STYLE}>{invitedOn}</span> : null}
+                        </div>
+                        <div>
+                          <Button
+                            type="button"
+                            data-testid="identity-home.join-open"
+                            onClick={() => setJoiningInvite(inv)}
+                          >
+                            {t("identityHome.join")}
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : null}
             </div>

@@ -102,6 +102,10 @@
       ".clone_person_identity()": {
         "count": 2,
         "reason": "The caller needs the person KEYPAIR itself (to sign, derive or check that one is held); the resolver receives it as an input rather than answering it."
+      },
+      "if let Some(identity) = state.clone_person_identity().await {": {
+        "count": 1,
+        "reason": "The invite list decrypts optional invite notes with the held person KEYPAIR when the session has one; a locked session shows no note, so no head authority decision is involved."
       }
     },
     "core/src/plugins/sync/person_vault_carrier.rs": {
