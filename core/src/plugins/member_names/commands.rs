@@ -25,6 +25,8 @@ use crate::vault_io::VaultIo;
 use protocol::MemberNamesMap;
 use std::path::Path;
 
+pub const MEMBER_NAMES_CHANGED_EVENT: &str = "myne://member-names-changed";
+
 /// Resolve the family's keyspace from a live session and `vault.meta`.
 ///
 /// A shared session holds the group key; a pre-B2B one holds only the owner root, and
@@ -94,6 +96,7 @@ pub async fn member_names_list_with_dir(
 pub async fn member_names_set_mine_with_dir(
     io: &dyn VaultIo,
     state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
     vault_dir: &Path,
     name: &str,
 ) -> Result<MemberNamesMap, MemberNamesError> {
@@ -110,6 +113,7 @@ pub async fn member_names_set_mine_with_dir(
     let mut rng = rand_core::UnwrapErr(crate::rng::OsRng);
     let map =
         set_my_name_in_dir(io, vault_dir, &resolved.borrow(), &writer, &mut rng, name).await?;
+    hooks.bump_local_change();
     Ok(protocol::live_member_names(&map))
 }
 
@@ -117,6 +121,7 @@ pub async fn member_names_set_mine_with_dir(
 pub async fn member_names_clear_mine_with_dir(
     io: &dyn VaultIo,
     state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
     vault_dir: &Path,
 ) -> Result<MemberNamesMap, MemberNamesError> {
     let _guard = write_mutex().lock().await;
@@ -126,6 +131,7 @@ pub async fn member_names_clear_mine_with_dir(
     let writer = writer_for(state, &pair, &person_id).await;
     let mut rng = rand_core::UnwrapErr(crate::rng::OsRng);
     let map = clear_my_name_in_dir(io, vault_dir, &resolved.borrow(), &writer, &mut rng).await?;
+    hooks.bump_local_change();
     Ok(protocol::live_member_names(&map))
 }
 
@@ -174,12 +180,13 @@ pub async fn member_names_list<R: tauri::Runtime>(
 pub async fn member_names_set_mine<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, VaultRuntimeState>,
+    hooks: tauri::State<'_, crate::hooks::Hooks>,
     name: String,
 ) -> Result<MemberNamesMap, MemberNamesError> {
     let host = crate::host::tauri_host::TauriHost::new(app);
     let io = crate::vault_io::StdVaultIo;
     let dir = active_vault_dir(&host, state.inner()).await?;
-    member_names_set_mine_with_dir(&io, state.inner(), &dir, &name).await
+    member_names_set_mine_with_dir(&io, state.inner(), hooks.inner(), &dir, &name).await
 }
 
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
@@ -187,11 +194,12 @@ pub async fn member_names_set_mine<R: tauri::Runtime>(
 pub async fn member_names_clear_mine<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, VaultRuntimeState>,
+    hooks: tauri::State<'_, crate::hooks::Hooks>,
 ) -> Result<MemberNamesMap, MemberNamesError> {
     let host = crate::host::tauri_host::TauriHost::new(app);
     let io = crate::vault_io::StdVaultIo;
     let dir = active_vault_dir(&host, state.inner()).await?;
-    member_names_clear_mine_with_dir(&io, state.inner(), &dir).await
+    member_names_clear_mine_with_dir(&io, state.inner(), hooks.inner(), &dir).await
 }
 
 #[cfg(test)]
@@ -260,16 +268,27 @@ mod tests {
 
             let state = Arc::new(VaultRuntimeState::default());
             let d = dir();
+            let hooks: crate::hooks::Hooks = Arc::new(crate::hooks::NoopHooks);
+            let set_hooks = hooks.clone();
             assert_holds_the_shared_side("member_names_set_mine_with_dir", move || async move {
-                let _ =
-                    super::member_names_set_mine_with_dir(&StdVaultIo, &state, &d, "name").await;
+                let _ = super::member_names_set_mine_with_dir(
+                    &StdVaultIo,
+                    &state,
+                    &set_hooks,
+                    &d,
+                    "name",
+                )
+                .await;
             })
             .await;
 
             let state = Arc::new(VaultRuntimeState::default());
             let d = dir();
+            let clear_hooks = hooks.clone();
             assert_holds_the_shared_side("member_names_clear_mine_with_dir", move || async move {
-                let _ = super::member_names_clear_mine_with_dir(&StdVaultIo, &state, &d).await;
+                let _ =
+                    super::member_names_clear_mine_with_dir(&StdVaultIo, &state, &clear_hooks, &d)
+                        .await;
             })
             .await;
 
@@ -283,6 +302,101 @@ mod tests {
                 },
             )
             .await;
+        });
+    }
+
+    fn seed_ntv6_meta(dir: &std::path::Path) {
+        let base = protocol::VaultMeta {
+            account_number_hash: [0x5c; 16],
+            kdf_params: protocol::DEFAULT_V0_1_KDF_PARAMS,
+            random_salt_password: [1u8; 16],
+            random_salt_recovery: [2u8; 16],
+            nonce_password_wrap: [3u8; 24],
+            enc_root_key_password: [4u8; 64],
+            nonce_recovery_wrap: [5u8; 24],
+            enc_root_key_recovery: [6u8; 64],
+            items_key_id: [7u8; 16],
+            items_key_nonce: [8u8; 24],
+            enc_items_key: [9u8; 64],
+            membership: None,
+            person_binding: None,
+        };
+        let meta = protocol::serialize_vault_meta_ntv6(&protocol::B2bVaultMeta {
+            base,
+            group_key_nonce: [0x0c; 24],
+            enc_group_key: [0x0d; 64],
+            group_key_epoch: 3,
+            signed_roster_envelope: vec![0x0e; 200],
+        })
+        .expect("serialize NTV6");
+        std::fs::write(dir.join("vault.meta"), meta).expect("write vault.meta");
+    }
+
+    async fn unlocked_shared_vault_with_person(
+    ) -> (crate::test_support::ScopedTempDir, VaultRuntimeState) {
+        use crate::plugins::vault_unlock::state::{test_vault_id, UnlockedVault};
+
+        let tmp = crate::test_support::ScopedTempDir::new("member-names-command").unwrap();
+        seed_ntv6_meta(tmp.path());
+        let state = VaultRuntimeState::default();
+        let unlocked = UnlockedVault::member(
+            zeroize::Zeroizing::new([0x77; protocol::AEAD_KEY_LEN]),
+            zeroize::Zeroizing::new([0x99; protocol::AEAD_KEY_LEN]),
+            [1; 16],
+            0,
+            [0xff; 32],
+        );
+        state.set_unlocked(test_vault_id(), unlocked).await;
+        let pair = protocol::PersonKeyPair::generate_raw(&[0x11; 64], &[0x12; 32], &[0x13; 32]);
+        state.set_person_identity_and_id(pair, [0x21; 16]).await;
+        (tmp, state)
+    }
+
+    #[test]
+    fn name_writes_bump_the_push_window_and_refusals_do_not() {
+        use crate::hooks::test_hooks::CountingHooks;
+        use std::sync::atomic::AtomicU64;
+
+        crate::test_support::block_on(async {
+            let (tmp, state) = unlocked_shared_vault_with_person().await;
+            let bumps = Arc::new(AtomicU64::new(0));
+            let hooks: crate::hooks::Hooks = Arc::new(CountingHooks::new(bumps.clone()));
+
+            super::member_names_set_mine_with_dir(&StdVaultIo, &state, &hooks, tmp.path(), "Ada")
+                .await
+                .expect("set name");
+            assert_eq!(
+                bumps.load(Ordering::Relaxed),
+                1,
+                "a successful set bumps once"
+            );
+
+            assert!(
+                super::member_names_set_mine_with_dir(
+                    &StdVaultIo,
+                    &state,
+                    &hooks,
+                    tmp.path(),
+                    "   ",
+                )
+                .await
+                .is_err(),
+                "a blank name is refused"
+            );
+            assert_eq!(
+                bumps.load(Ordering::Relaxed),
+                1,
+                "a refused write must not bump"
+            );
+
+            super::member_names_clear_mine_with_dir(&StdVaultIo, &state, &hooks, tmp.path())
+                .await
+                .expect("clear name");
+            assert_eq!(
+                bumps.load(Ordering::Relaxed),
+                2,
+                "a successful clear bumps once"
+            );
         });
     }
 }
