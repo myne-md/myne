@@ -117,6 +117,10 @@ pub mod orchestrator;
 pub mod poke_listener;
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
 pub mod stream_supervisor;
+// Shared vault-scoped credential/namespace resolver for the sync cycle, the
+// live stream listeners and the web poke target. Ungated so every client can
+// use the same answer.
+pub mod stream_target;
 // How far through materialising a vault this device is (phase3-web-client task 39). Three
 // atomics rather than an event per note or a host threaded through `run_sync_cycle`: the
 // readout must be observable DURING the loop, and the loop deliberately has no host.

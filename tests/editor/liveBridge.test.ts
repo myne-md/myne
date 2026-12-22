@@ -10,7 +10,11 @@
 
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
-import { remoteDispatchSpec, splicesToChanges } from "../../editor/src/live-bridge";
+import {
+  remoteChangeAnnotation,
+  remoteDispatchSpec,
+  splicesToChanges,
+} from "../../editor/src/live-bridge";
 
 describe("splicesToChanges", () => {
   it("builds ONE multi-range ChangeSet from remote splices", () => {
@@ -41,5 +45,12 @@ describe("remoteDispatchSpec", () => {
     expect(next.doc.toString()).toBe("aXbc");
     // assoc = 1: the caret rides after the peer's insertion, not before it.
     expect(next.selection.main.head).toBe(2);
+  });
+
+  it("annotates the remote transaction so consumers distinguish it from local edits", () => {
+    const st = EditorState.create({ doc: "abc" });
+    const spec = remoteDispatchSpec(st, [{ from: 3, to: 3, insert: "!" }]);
+    const tr = st.update(spec);
+    expect(tr.annotation(remoteChangeAnnotation)).toBe(true);
   });
 });

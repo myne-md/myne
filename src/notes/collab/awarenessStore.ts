@@ -24,6 +24,25 @@ import type { IdentityLabel } from "./identityLabel";
  */
 export const AWARENESS_GRACE_MS = 3000;
 
+/**
+ * Presence heartbeat period (15 s), matching the Rust session constant
+ * `PRESENCE_HEARTBEAT_MS` (`core/src/plugins/live/session.rs`). A peer that
+ * stops editing still re-announces its last presence at this cadence, which
+ * refreshes the store's `seenAt`.
+ */
+export const PRESENCE_HEARTBEAT_MS = 15_000;
+
+/**
+ * Presence time-to-live (30 s), matching `PRESENCE_TTL_MS` on the Rust side. A
+ * peer whose last-seen timestamp is at least this old is pruned by
+ * `awarenessPrune`; there is no `leave` frame, so a peer that closes a note
+ * simply stops heartbeating and drops out within this window.
+ */
+export const PRESENCE_TTL_MS = 30_000;
+
+/** How often the mounted surfaces run `awarenessPrune` (5 s), lighter than the TTL. */
+export const AWARENESS_PRUNE_INTERVAL_MS = 5000;
+
 /** One presence frame as the host surfaces it (`AwarenessPresence` on the wire). */
 export interface PresenceUpdate {
   noteId: string;
@@ -46,13 +65,24 @@ export interface AwarenessState {
   peersByNote: ReadonlyMap<string, ReadonlyMap<string, Participant>>;
   /** When the live stream dropped (ms), or `null` while connected. */
   droppedAt: number | null;
+  /**
+   * Internal last-seen timestamps (ms): `noteId -> (actorId -> seenAt)`,
+   * refreshed on every upsert/presence/join. Deliberately kept OUT of the
+   * `Participant` shape components consume so the internal clock never affects
+   * participant equality or rendering; optional so externally seeded states
+   * (tests/stories) remain valid.
+   */
+  seenByNote?: ReadonlyMap<string, ReadonlyMap<string, number>>;
 }
 
 const NO_PEERS: ReadonlyMap<string, Participant> = new Map();
+const NO_SEEN: ReadonlyMap<string, number> = new Map();
+const NO_SEEN_BY_NOTE: ReadonlyMap<string, ReadonlyMap<string, number>> = new Map();
 
 export const EMPTY_AWARENESS: AwarenessState = {
   peersByNote: new Map(),
   droppedAt: null,
+  seenByNote: new Map(),
 };
 
 /** The peers editing `noteId`, read-only. Empty for `null` or an unknown note. */
@@ -111,6 +141,7 @@ function normalizeSelection(selection: unknown): { anchor: number; head: number 
 export function awarenessUpsert(
   state: AwarenessState,
   update: PresenceUpdate,
+  nowMs: number = Date.now(),
 ): AwarenessState {
   const peers = new Map(state.peersByNote.get(update.noteId) ?? NO_PEERS);
   peers.set(update.actorId, {
@@ -123,9 +154,13 @@ export function awarenessUpsert(
     selection: normalizeSelection(update.selection),
     color: colorForParticipant(update.actorId),
   });
+  const seen = new Map(state.seenByNote?.get(update.noteId) ?? NO_SEEN);
+  seen.set(update.actorId, nowMs);
+  const seenByNote = new Map(state.seenByNote ?? NO_SEEN_BY_NOTE);
+  seenByNote.set(update.noteId, seen);
   const peersByNote = new Map(state.peersByNote);
   peersByNote.set(update.noteId, peers);
-  return { ...state, peersByNote, droppedAt: null };
+  return { ...state, peersByNote, seenByNote, droppedAt: null };
 }
 
 /**
@@ -170,14 +205,21 @@ export function awarenessDropPeer(
 ): AwarenessState {
   let changed = false;
   const peersByNote = new Map(state.peersByNote);
+  const seenByNote = new Map(state.seenByNote ?? NO_SEEN_BY_NOTE);
   for (const [note, peers] of peersByNote) {
     if (!peers.has(actorId)) continue;
     const next = new Map(peers);
     next.delete(actorId);
     peersByNote.set(note, next);
     changed = true;
+    const seen = seenByNote.get(note);
+    if (seen !== undefined) {
+      const nextSeen = new Map(seen);
+      nextSeen.delete(actorId);
+      seenByNote.set(note, nextSeen);
+    }
   }
-  return changed ? { ...state, peersByNote } : state;
+  return changed ? { ...state, peersByNote, seenByNote } : state;
 }
 
 /** The live stream dropped: start the grace window. */
@@ -189,7 +231,52 @@ export function awarenessOnDrop(state: AwarenessState, now: number): AwarenessSt
 export function awarenessSweep(state: AwarenessState, now: number): AwarenessState {
   if (state.droppedAt === null) return state;
   if (now - state.droppedAt < AWARENESS_GRACE_MS) return state;
-  return { ...state, peersByNote: new Map(), droppedAt: null };
+  return { ...state, peersByNote: new Map(), seenByNote: new Map(), droppedAt: null };
+}
+
+/**
+ * Remove every peer whose last-seen timestamp is at least `ttlMs` old across
+ * ALL notes. This is the TTL half of presence cleanup (a peer with no `leave`
+ * frame that closed the note and stopped heartbeating); the stream-drop grace
+ * window stays `awarenessSweep`'s job. Returns the SAME state when nothing
+ * expired, so a periodic caller does not churn subscribers. Peers without a
+ * recorded timestamp (externally seeded state) are left alone.
+ */
+export function awarenessPrune(
+  state: AwarenessState,
+  nowMs: number,
+  ttlMs: number = PRESENCE_TTL_MS,
+): AwarenessState {
+  let changed = false;
+  const peersByNote = new Map(state.peersByNote);
+  const seenByNote = new Map(state.seenByNote ?? NO_SEEN_BY_NOTE);
+  for (const [note, peers] of state.peersByNote) {
+    const seen = seenByNote.get(note) ?? NO_SEEN;
+    let nextPeers: Map<string, Participant> | null = null;
+    let nextSeen: Map<string, number> | null = null;
+    for (const [actorId] of peers) {
+      const seenAt = seen.get(actorId);
+      if (seenAt === undefined) continue;
+      if (nowMs - seenAt >= ttlMs) {
+        if (nextPeers === null) nextPeers = new Map(peers);
+        nextPeers.delete(actorId);
+        if (seen.has(actorId)) {
+          if (nextSeen === null) nextSeen = new Map(seen);
+          nextSeen.delete(actorId);
+        }
+        changed = true;
+      }
+    }
+    if (nextPeers === null) continue;
+    if (nextPeers.size === 0) {
+      peersByNote.delete(note);
+      seenByNote.delete(note);
+    } else {
+      peersByNote.set(note, nextPeers);
+      if (nextSeen !== null) seenByNote.set(note, nextSeen);
+    }
+  }
+  return changed ? { ...state, peersByNote, seenByNote } : state;
 }
 
 /** Clear everything on lock / vault leave (the frontend lock-teardown class). */
@@ -219,7 +306,9 @@ export function subscribeAwareness(listener: () => void): () => void {
 export function setAwareness(
   next: AwarenessState | ((prev: AwarenessState) => AwarenessState),
 ): void {
-  storeState = typeof next === "function" ? next(storeState) : next;
+  const nextState = typeof next === "function" ? next(storeState) : next;
+  if (nextState === storeState) return;
+  storeState = nextState;
   for (const l of listeners) l();
 }
 
