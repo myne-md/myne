@@ -175,6 +175,14 @@ const RAF_LOOP_ALLOWLIST = new Map([
       "way — a bounded computation being watched, not an animation.",
   ],
   [
+    "mobile/src/app/flows/EditorFlow.tsx",
+    "Focus-on-create after the promoted title field lands (myne-md/myne#653): it waits " +
+      "for the shared `@myne/editor` Properties widget to build the title field, focuses " +
+      "it and RETURNS. A 30-frame budget bounds the case where the widget never appears, " +
+      "after which it falls back to the editor view, so it terminates either way — a " +
+      "bounded computation being watched, not an animation.",
+  ],
+  [
     "src/notes/components/useDragAutoScroll.ts",
     "Drag auto-scroll: it runs only for the duration of a drag gesture and is cancelled " +
       "by `stop`, which is wired to `dragend` and `drop` on the window as well as to " +
