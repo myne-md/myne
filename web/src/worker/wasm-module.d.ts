@@ -67,18 +67,21 @@ declare module "*/wasm/pkg/myne_web_wasm.js" {
   /** Tell the scheduler something happened (`"local-change"`, `"focus"`, `"poke"`). */
   export function sync_signal(kind: string): void;
 
-  /** `{"endpoint","token"}` JSON for the poke stream, or `undefined` when sync
-   *  is not usable yet (no endpoint, or this device is not enrolled). The
-   *  awareness reader shares this export (live-collab, collab-client-transport
-   *  task 4). */
+  /** `{"endpoint","token","account"?}` JSON for the poke stream, or
+   *  `undefined` when sync is not usable yet (no endpoint, or this device is
+   *  not enrolled). The awareness reader shares this export (live-collab,
+   *  collab-client-transport task 4). */
   export function sync_poke_target(): Promise<string | undefined>;
 
   /**
    * Deliver one opaque awareness frame the Worker read off `/sync/awareness`
    * (the SSE `data:` payload verbatim, prefix stripped). Stored opaque in the
-   * wasm awareness inbox; never parsed. The up-path POST rides `sync_tick`.
+   * wasm awareness inbox; never parsed.
    */
   export function sync_awareness_deliver(payload: string): void;
+
+  /** Flush queued awareness frames at the dedicated ~100 ms cadence. */
+  export function sync_awareness_flush(): Promise<void>;
 
   /**
    * One tick of the `Slot::Recovering` deadline; resolves to whether the recovery

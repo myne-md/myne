@@ -626,6 +626,34 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
     /** Next `note_create` id suffix — 0 reproduces the long-standing constant. */
     /** Notes with an OPEN live session (myne-md/myne#849). */
     const liveNotes = new Set<string>();
+    const liveSessionText = new Map<string, string>();
+    const currentNoteText = (id: string): string =>
+      noteText.get(id) ?? config.noteBodies?.[id] ?? "";
+    const liveBodyStart = (markdown: string): number => {
+      if (!markdown.startsWith("---\n")) return 0;
+      let cursor = 4;
+      while (cursor <= markdown.length) {
+        const nl = markdown.indexOf("\n", cursor);
+        if (nl === -1) return markdown.slice(cursor) === "---" ? markdown.length : 0;
+        if (markdown.slice(cursor, nl) === "---") return nl + 1;
+        cursor = nl + 1;
+      }
+      return 0;
+    };
+    const applyLiveSplices = (
+      markdown: string,
+      splices: Array<{ from: number; to: number; insert: string }>,
+    ): string => {
+      const body = liveBodyStart(markdown);
+      const clamped = splices
+        .filter((s) => s.from >= body || s.to > body)
+        .map((s) => (s.from < body ? { ...s, from: body } : s));
+      let out = markdown;
+      for (const s of [...clamped].sort((a, b) => b.from - a.from)) {
+        out = out.slice(0, s.from) + s.insert + out.slice(s.to);
+      }
+      return out;
+    };
     let mintedNotes = 0;
     // MYND-619 reminder state — STATEFUL for the same reason savedViews is: the
     // switch is only meaningful if a write survives into the next `prefs_read`.
@@ -1967,8 +1995,23 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
       // open-note save through the session, and modelling it would make 44 spec
       // files depend on that rehearsal being exact.
       "plugin:live|live_session_open": (args) => {
-        liveNotes.add(String(args.noteId ?? ""));
+        const id = String(args.noteId ?? "");
+        if (!liveNotes.has(id)) {
+          liveNotes.add(id);
+          liveSessionText.set(id, currentNoteText(id));
+        }
         return null;
+      },
+      "plugin:live|live_session_apply_splices": (args) => {
+        const id = String(args.noteId ?? "");
+        if (!liveNotes.has(id)) throw { kind: "NotOpen" };
+        const current = liveSessionText.get(id) ?? currentNoteText(id);
+        const splices = Array.isArray(args.splices)
+          ? (args.splices as Array<{ from: number; to: number; insert: string }>)
+          : [];
+        const next = applyLiveSplices(current, splices);
+        liveSessionText.set(id, next);
+        return next;
       },
       "plugin:live|live_session_patch_frontmatter": (args) => {
         const id = String(args.noteId ?? "");
@@ -1977,6 +2020,7 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         // recorded a write for a note nothing ever opened would look correct.
         if (!liveNotes.has(id)) throw { kind: "NotOpen" };
         const text = String(args.markdown ?? "");
+        liveSessionText.set(id, text);
         const w = window as unknown as { __noteUpdates?: string[]; __liveSessionPatches?: string[] };
         (w.__liveSessionPatches ??= []).push(text);
         (w.__noteUpdates ??= []).push(text);
@@ -1998,13 +2042,15 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         if (!liveNotes.has(id)) throw { kind: "NotOpen" };
         const w = window as unknown as { __liveSessionReads?: string[] };
         (w.__liveSessionReads ??= []).push(id);
-        return noteText.get(id) ?? config.noteBodies?.[id] ?? "";
+        return liveSessionText.get(id) ?? currentNoteText(id);
       },
       // No peer ever merges into an open session in this tier: there is no sync
       // server and therefore no remote change to splice.
       "plugin:live|live_session_take_remote_splices": () => [],
       "plugin:live|live_session_close": (args) => {
-        liveNotes.delete(String(args.noteId ?? ""));
+        const id = String(args.noteId ?? "");
+        liveNotes.delete(id);
+        liveSessionText.delete(id);
         return null;
       },
       // Best-effort by contract (`live_session_set_presence` is a no-op for a note

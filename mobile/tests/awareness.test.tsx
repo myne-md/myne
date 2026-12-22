@@ -70,9 +70,11 @@ vi.mock("../src/platform/event", () => ({
 
 import {
   AWARENESS_GRACE_MS,
+  AWARENESS_PRUNE_INTERVAL_MS,
   awarenessNotePeers,
   clearAwareness,
   getAwarenessSnapshot,
+  PRESENCE_TTL_MS,
 } from "@myne/awareness-store";
 import { installAwarenessChannel, useAwarenessChannel, useAwarenessForNote } from "../src/lib/awareness";
 
@@ -194,6 +196,58 @@ describe("the stream drop holds for the grace window", () => {
     // The store cleared `droppedAt` on the upsert, so the sweep has nothing to act
     // on and the peer survives.
     expect(result.current?.peers).toHaveLength(1);
+  });
+});
+
+describe("presence TTL pruning runs on the mounted channel", () => {
+  it("keeps a peer inside TTL and prunes it once the pruning tick crosses TTL", async () => {
+    vi.useFakeTimers();
+    const t0 = Date.now();
+    await mountFor("note-a");
+    act(() => seam.fire("sync://awareness", frame("note-a", "actor-1", 4)));
+
+    act(() => {
+      vi.advanceTimersByTime(PRESENCE_TTL_MS - 1);
+    });
+    expect(awarenessNotePeers(getAwarenessSnapshot(), "note-a").size).toBe(1);
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(awarenessNotePeers(getAwarenessSnapshot(), "note-a").size).toBe(0);
+    expect(Date.now()).toBeGreaterThanOrEqual(t0 + PRESENCE_TTL_MS);
+  });
+
+  it("a heartbeat refresh keeps the peer past the original TTL", async () => {
+    vi.useFakeTimers();
+    await mountFor("note-a");
+    act(() => seam.fire("sync://awareness", frame("note-a", "actor-1", 4)));
+
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    act(() => seam.fire("sync://awareness", frame("note-a", "actor-1", 4)));
+    act(() => {
+      vi.advanceTimersByTime(PRESENCE_TTL_MS - 1);
+    });
+    expect(awarenessNotePeers(getAwarenessSnapshot(), "note-a").size).toBe(1);
+    act(() => {
+      vi.advanceTimersByTime(AWARENESS_PRUNE_INTERVAL_MS);
+    });
+    expect(awarenessNotePeers(getAwarenessSnapshot(), "note-a").size).toBe(0);
+  });
+
+  it("clears the prune interval when the channel is disposed", async () => {
+    vi.useFakeTimers();
+    const dispose = installAwarenessChannel();
+    await settleChannel();
+    act(() => seam.fire("sync://awareness", frame("note-a", "actor-1", 4)));
+    dispose();
+    act(() => {
+      vi.advanceTimersByTime(PRESENCE_TTL_MS);
+    });
+    // The interval is gone (and the frame listener too), so nothing else ran.
+    expect(awarenessNotePeers(getAwarenessSnapshot(), "note-a").size).toBe(1);
   });
 });
 

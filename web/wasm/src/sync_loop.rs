@@ -129,9 +129,26 @@ pub fn signal_local_change() {
 /// `"idle"`, `"pull"`, `"push"`, `"pull-and-push"`. Returning it rather than
 /// nothing is what makes the loop observable from a browser test without
 /// exporting the scheduler's internals.
-/// Everything the JS side needs to open the poke stream: the origin and this
-/// device's token, as JSON. `null` when sync is not usable yet (no endpoint, or
-/// no token because this device is not enrolled).
+/// Serialize the JS-facing target shape: `{"endpoint","token"}` plus the
+/// optional lowercase-hex `account` selector on a person-born vault.
+fn target_json(
+    endpoint: String,
+    target: myne_core::plugins::sync::stream_target::StreamTarget,
+) -> Option<String> {
+    let mut value = serde_json::json!({
+        "endpoint": endpoint,
+        "token": target.token_hex,
+    });
+    if let Some(account) = target.account_hex {
+        value["account"] = serde_json::Value::String(account);
+    }
+    serde_json::to_string(&value).ok()
+}
+
+/// Everything the JS side needs to open the poke stream: the origin, this
+/// device's token and, on a person-born vault, the published vault namespace as
+/// `account`, serialized as JSON. `null` when sync is not usable yet (no
+/// endpoint, or no token because this device is not enrolled).
 ///
 /// **Why the token crosses into JS at all**, since that looks like a widening:
 /// it already does, on every single sync request. `web/src/worker/sync-transport.ts`
@@ -142,7 +159,6 @@ pub fn signal_local_change() {
 /// that has already bitten this project once.
 /// See `entry::sync_poke_target`.
 pub async fn poke_target() -> Option<String> {
-    use myne_core::plugins::sync::token_store::TokenStore as _;
     let host = host();
     // The PERSON decorator, for the same reason the cycle takes it: the person
     // credential lives in the Worker's memory, so the plain vault io answers "no
@@ -158,33 +174,9 @@ pub async fn poke_target() -> Option<String> {
     let url = cfg.endpoint_url?;
     let dir = myne_core::paths::active_vault_root_io_from_host(host, state.active_vault_id().await)
         .ok()?;
-    let token = myne_core::plugins::sync::token_store::default_store()
-        .read(io, &dir)
-        .await
-        .ok()
-        .flatten();
-    // A person-born vault has no per-vault token: the person token is the only
-    // credential it has, and the poke stream authenticates with the same one the
-    // cycle uses.
-    let token_hex = match token {
-        Some(token) => protocol::hex::encode_lower(&token),
-        None => {
-            let path =
-                myne_core::plugins::sync::person_auth::person_auth_path_for_read(host).ok()?;
-            let auth = myne_core::plugins::sync::person_auth::read_person_auth(io, &path)
-                .await
-                .ok()??;
-            if auth.token_hex.is_empty() {
-                return None;
-            }
-            auth.token_hex
-        }
-    };
-    serde_json::to_string(&serde_json::json!({
-        "endpoint": url,
-        "token": token_hex,
-    }))
-    .ok()
+    let target =
+        myne_core::plugins::sync::stream_target::resolve_stream_target(host, io, &dir).await?;
+    target_json(url, target)
 }
 
 /// The tick body. See [`signal`] for why only the wrapper is gated.
@@ -195,15 +187,6 @@ pub async fn tick() -> String {
     // Unlock gate. `active_vault_id` is `Some` only for an Unlocked slot, which
     // is the same predicate the desktop loop uses.
     let unlocked = state.active_vault_id().await.is_some();
-
-    // Up-path: drain any queued awareness frames through the shared ~100 ms
-    // coalescer and POST one batch if a window is due, gated on the same unlock
-    // predicate the down-stream reader runs under (`SYNC-30`). A no-op until the
-    // editor bridge queues a frame, which is why it is safe to call on every
-    // tick.
-    if unlocked {
-        crate::awareness::flush(now).await;
-    }
 
     let action = SCHED.with(|s| {
         let mut s = s.borrow_mut();
@@ -324,5 +307,35 @@ mod tests {
         signal("no-such-signal");
         signal("");
         assert_eq!(block_on(tick()), "idle");
+    }
+
+    #[test]
+    fn target_json_includes_account_only_when_scoped() {
+        use myne_core::plugins::sync::stream_target::StreamTarget;
+
+        let scoped = target_json(
+            "https://sync.example".to_string(),
+            StreamTarget {
+                token_hex: "deadbeef".to_string(),
+                account_hex: Some("aabbccddeeff00112233445566778899".to_string()),
+            },
+        )
+        .expect("scoped target JSON");
+        let value: serde_json::Value = serde_json::from_str(&scoped).unwrap();
+        assert_eq!(value["endpoint"], "https://sync.example");
+        assert_eq!(value["token"], "deadbeef");
+        assert_eq!(value["account"], "aabbccddeeff00112233445566778899");
+
+        let legacy = target_json(
+            "https://sync.example".to_string(),
+            StreamTarget {
+                token_hex: "cafebabe".to_string(),
+                account_hex: None,
+            },
+        )
+        .expect("legacy target JSON");
+        let value: serde_json::Value = serde_json::from_str(&legacy).unwrap();
+        assert!(value.get("account").is_none());
+        assert_eq!(value["token"], "cafebabe");
     }
 }

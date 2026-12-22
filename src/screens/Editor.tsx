@@ -3190,7 +3190,7 @@ function EditorChrome({
       {/* ASM-6→B / #422: the calm "updated from another device" hint. Headless -
           it pushes an info toast into the <Toaster> above when the sync cycle
           reports an NC05 note was reconciled by an automatic CRDT merge (#419). */}
-      <RemoteMergeHint />
+      <RemoteMergeHint noteId={selectedId} />
     </div>
   );
 }
