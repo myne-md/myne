@@ -36,6 +36,7 @@ import {
 import type { InvitesUnavailable } from "../../hooks/usePendingInvites";
 import { unclaimedInvites } from "../../hooks/usePendingInvites";
 import { PersonRegisterDialog } from "./PersonRegisterDialog";
+import { inviteRowText } from "@myne/client-core/invite-note";
 
 interface InvitesDialogProps {
   open: boolean;
@@ -81,11 +82,23 @@ const ROW_STYLE: CSSProperties = {
   borderRadius: "var(--radius-2)",
 };
 
-const ID_STYLE: CSSProperties = {
-  fontFamily: "var(--font-mono)",
+const ROW_TEXT_STYLE: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "var(--space-1)",
+  minWidth: 0,
+};
+
+const ROW_TITLE_STYLE: CSSProperties = {
+  fontSize: "var(--text-sm)",
+  fontWeight: "var(--weight-medium)",
+  color: "var(--fg-1)",
+  overflowWrap: "anywhere",
+};
+
+const ROW_DATE_STYLE: CSSProperties = {
   fontSize: "var(--text-xs)",
-  color: "var(--fg-2)",
-  wordBreak: "break-all",
+  color: "var(--fg-3)",
 };
 
 export function InvitesDialog({
@@ -97,7 +110,7 @@ export function InvitesDialog({
   onRetry,
   onAccepted,
 }: InvitesDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // Which wizard is on screen, if any. One invitation at a time: the wizards
   // hold a phrase and an owner code, and a second open row would invite the two
   // to be confused (the same reason `IdentityHome` holds one).
@@ -194,31 +207,37 @@ export function InvitesDialog({
             >
               <h3 style={SECTION_TITLE_STYLE}>{t("invites.pendingHeading")}</h3>
               <p style={HINT_STYLE}>{t("invites.pendingHint")}</p>
-              {pending.map((invite) => (
-                <div
-                  key={invite.invite_id_hex}
-                  style={ROW_STYLE}
-                  data-testid="invites.row"
-                >
-                  <span style={ID_STYLE}>{invite.vault_account_hash_hex}</span>
-                  <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                    <Button
-                      variant="ghost"
-                      onClick={() => setDeclining(invite)}
-                      data-testid="invites.decline"
-                    >
-                      {t("invites.decline")}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      onClick={() => setAccepting(invite)}
-                      data-testid="invites.accept"
-                    >
-                      {t("identityHome.accept")}
-                    </Button>
+              {pending.map((invite) => {
+                const { title, invitedOn } = inviteRowText(invite, t, i18n?.language);
+                return (
+                  <div
+                    key={invite.invite_id_hex}
+                    style={ROW_STYLE}
+                    data-testid="invites.row"
+                  >
+                    <div style={ROW_TEXT_STYLE}>
+                      <span style={ROW_TITLE_STYLE}>{title}</span>
+                      {invitedOn ? <span style={ROW_DATE_STYLE}>{invitedOn}</span> : null}
+                    </div>
+                    <div style={{ display: "flex", gap: "var(--space-2)" }}>
+                      <Button
+                        variant="ghost"
+                        onClick={() => setDeclining(invite)}
+                        data-testid="invites.decline"
+                      >
+                        {t("invites.decline")}
+                      </Button>
+                      <Button
+                        variant="primary"
+                        onClick={() => setAccepting(invite)}
+                        data-testid="invites.accept"
+                      >
+                        {t("identityHome.accept")}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : null}
           {claimed.length > 0 ? (
@@ -228,22 +247,28 @@ export function InvitesDialog({
             >
               <h3 style={SECTION_TITLE_STYLE}>{t("identityHome.claimedHeading")}</h3>
               <p style={HINT_STYLE}>{t("identityHome.claimedHint")}</p>
-              {claimed.map((invite) => (
-                <div
-                  key={invite.invite_id_hex}
-                  style={ROW_STYLE}
-                  data-testid="invites.claimed-row"
-                >
-                  <span style={ID_STYLE}>{invite.vault_account_hash_hex}</span>
-                  <Button
-                    variant="secondary"
-                    onClick={() => setJoining(invite)}
-                    data-testid="invites.join"
+              {claimed.map((invite) => {
+                const { title, invitedOn } = inviteRowText(invite, t, i18n?.language);
+                return (
+                  <div
+                    key={invite.invite_id_hex}
+                    style={ROW_STYLE}
+                    data-testid="invites.claimed-row"
                   >
-                    {t("identityHome.join")}
-                  </Button>
-                </div>
-              ))}
+                    <div style={ROW_TEXT_STYLE}>
+                      <span style={ROW_TITLE_STYLE}>{title}</span>
+                      {invitedOn ? <span style={ROW_DATE_STYLE}>{invitedOn}</span> : null}
+                    </div>
+                    <Button
+                      variant="secondary"
+                      onClick={() => setJoining(invite)}
+                      data-testid="invites.join"
+                    >
+                      {t("identityHome.join")}
+                    </Button>
+                  </div>
+                );
+              })}
             </div>
           ) : null}
         </>
