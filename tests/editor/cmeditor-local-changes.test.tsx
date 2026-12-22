@@ -14,15 +14,15 @@ import "./_conformance";
 afterEach(cleanup);
 
 describe("CMEditor onLocalChanges", () => {
-  it("fires on local doc changes and not on selection-only transactions", () => {
-    const seen: ChangeSet[] = [];
+  it("fires on local doc changes with the base doc and not on selection-only transactions", () => {
+    const seen: { changes: ChangeSet; baseText: string }[] = [];
     let view: EditorView | null = null;
     render(
       <CMEditor
         noteId={null}
         value="body"
         onChange={() => {}}
-        onLocalChanges={(changes) => seen.push(changes)}
+        onLocalChanges={(changes, baseText) => seen.push({ changes, baseText })}
         onReady={(v) => {
           view = v;
         }}
@@ -40,11 +40,18 @@ describe("CMEditor onLocalChanges", () => {
       live.dispatch({ changes: { from: 4, to: 4, insert: "!" } });
     });
     expect(seen).toHaveLength(1);
+    expect(seen[0]!.baseText).toBe("body");
     const splices: { from: number; to: number; insert: string }[] = [];
-    seen[0]!.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    seen[0]!.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
       splices.push({ from: fromA, to: toA, insert: inserted.toString() });
     });
     expect(splices).toEqual([{ from: 4, to: 4, insert: "!" }]);
+
+    act(() => {
+      live.dispatch({ changes: { from: 0, to: 0, insert: "X" } });
+    });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.baseText).toBe("body!");
   });
 });
 

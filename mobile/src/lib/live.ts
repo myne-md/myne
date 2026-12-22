@@ -21,16 +21,16 @@ export async function liveSessionOpen(noteId: string): Promise<void> {
 }
 
 /**
- * Apply keystroke-level local splices to the open session without writing disk
- * or stamping `updated:`. The guard is the §11.3 expected-base hash checked
- * against the session's current text; `NotOpen` means no session owns the note,
- * and `BaseMismatch` hands the caller to the full-markdown path.
+ * Apply local splices without writing disk or stamping `updated:`, resolving with
+ * the session markdown after. The guard is the §11.3 expected-base hash checked
+ * against the session's text; `NotOpen` means no session owns the note and
+ * `BaseMismatch` hands the caller to the full-markdown path.
  */
 export async function liveSessionApplySplices(
   noteId: string,
   splices: import("@myne/client-core/live-note").LocalSplice[],
   opts?: { expectedBaseHashHex?: string },
-): Promise<void> {
+): Promise<string> {
   const args: Record<string, unknown> = { noteId, splices };
   if (opts?.expectedBaseHashHex !== undefined) {
     args.expectedBaseHashHex = opts.expectedBaseHashHex;

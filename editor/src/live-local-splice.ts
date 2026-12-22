@@ -49,13 +49,14 @@ export interface LocalSpliceBatcherDeps {
   readMirror(): string | null;
   /** Advance the mirror to the text the sent splices represent. */
   writeMirror(text: string): void;
+  readBuffer?: () => string | null; // Current editor buffer text for the fallback.
   /** Existing repo SHA-256 helper (lowercase hex). */
   hash(text: string): Promise<string>;
   /**
-   * Policy `applyLiveSplices`: resolves true when applied, false when the
-   * session is gone (`NotOpen`), and throws `BaseMismatch` for the fallback.
+   * Policy `applyLiveSplices`: resolves with the session text after the apply,
+   * or null when the session is gone (`NotOpen`); throws `BaseMismatch`.
    */
-  applySplices(splices: LocalSplice[], expectedBaseHashHex: string): Promise<boolean>;
+  applySplices(splices: LocalSplice[], expectedBaseHashHex: string): Promise<string | null>;
   /**
    * Full-markdown fallback on `BaseMismatch`: call `patchLiveNote` with `base`
    * and advance the mirror in its success callback.
@@ -68,6 +69,7 @@ export interface LocalSpliceBatcherDeps {
 
 export class LocalSpliceBatcher {
   private pending: ChangeSet | null = null;
+  private pendingBase: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight = false;
   private due = false;
@@ -83,9 +85,14 @@ export class LocalSpliceBatcher {
   }
 
   /** Queue a local document change. Selection-only transactions are not sent. */
-  push(changes: ChangeSet): void {
+  push(changes: ChangeSet, baseText?: string): void {
     if (this.disposed || changes.empty) return;
-    this.pending = this.pending === null ? changes : this.pending.compose(changes);
+    if (this.pending === null) {
+      this.pending = changes;
+      this.pendingBase = baseText ?? this.deps.readBuffer?.() ?? this.deps.readMirror();
+    } else {
+      this.pending = this.pending.compose(changes);
+    }
     if (this.timer === null && !this.due) {
       this.timer = this.setTimer(() => {
         this.timer = null;
@@ -114,6 +121,7 @@ export class LocalSpliceBatcher {
       this.timer = null;
     }
     this.pending = null;
+    this.pendingBase = null;
     this.due = false;
   }
 
@@ -126,32 +134,42 @@ export class LocalSpliceBatcher {
 
   private async flushBatch(): Promise<void> {
     const changes = this.pending;
+    const pendingBase = this.pendingBase;
     this.pending = null;
+    this.pendingBase = null;
     this.due = false;
     if (changes === null || changes.empty) return;
-    const base = this.deps.readMirror();
-    if (base === null) return;
-    const splices = changesToLocalSplices(changes);
-    if (splices.length === 0) return;
-    const resultText = applyChangeSetToText(base, changes);
+    const mirror = this.deps.readMirror();
+    if (mirror === null) return;
     this.inFlight = true;
     try {
-      let applied = false;
+      if (pendingBase !== null && mirror !== pendingBase) {
+        const bufferText = this.deps.readBuffer?.() ?? null;
+        if (bufferText === null) return;
+        try {
+          await this.deps.fallback(bufferText, mirror);
+        } catch { // Dropped: autosave retries the durable path.
+        }
+        return;
+      }
+      const splices = changesToLocalSplices(changes);
+      if (splices.length === 0) return;
+      const resultText = applyChangeSetToText(mirror, changes);
       try {
-        const expectedBaseHashHex = await this.deps.hash(base);
+        const expectedBaseHashHex = await this.deps.hash(mirror);
         if (this.disposed) return;
-        applied = await this.deps.applySplices(splices, expectedBaseHashHex);
+        const after = await this.deps.applySplices(splices, expectedBaseHashHex);
+        if (after !== null && !this.disposed) {
+          this.deps.writeMirror(after);
+        }
       } catch (error) {
         if (!isLiveBaseMismatch(error) || this.disposed) return;
         try {
-          await this.deps.fallback(resultText, base);
+          await this.deps.fallback(resultText, mirror);
         } catch {
           // Dropped: autosave retries the durable path.
         }
         return;
-      }
-      if (applied && !this.disposed) {
-        this.deps.writeMirror(resultText);
       }
     } finally {
       this.inFlight = false;

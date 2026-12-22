@@ -19,7 +19,7 @@ const liveSessionApplySplices = vi.fn<
     noteId: string,
     splices: { from: number; to: number; insert: string }[],
     opts?: { expectedBaseHashHex?: string },
-  ) => Promise<void>
+  ) => Promise<string>
 >();
 const liveSessionRead = vi.fn<(noteId: string) => Promise<string>>();
 const liveSessionTakeRemoteSplices = vi.fn<(noteId: string) => Promise<never[]>>();
@@ -48,7 +48,7 @@ vi.mock("../../src/lib/live", () => ({
     noteId: string,
     splices: { from: number; to: number; insert: string }[],
     opts?: { expectedBaseHashHex?: string },
-  ): Promise<void> => liveSessionApplySplices(noteId, splices, opts),
+  ): Promise<string> => liveSessionApplySplices(noteId, splices, opts),
   liveSessionRead: (noteId: string): Promise<string> => liveSessionRead(noteId),
   liveSessionTakeRemoteSplices: (noteId: string): Promise<never[]> =>
     liveSessionTakeRemoteSplices(noteId),
@@ -75,7 +75,7 @@ beforeEach(async () => {
   liveSessionPatchFrontmatter
     .mockReset()
     .mockImplementation(async (_id, markdown) => markdown);
-  liveSessionApplySplices.mockReset().mockResolvedValue(undefined);
+  liveSessionApplySplices.mockReset().mockResolvedValue("session after apply");
   liveSessionRead.mockReset().mockResolvedValue("session text");
   // Release every hold a prior test left behind.
   for (const id of ["A", "B", "C"]) {
@@ -137,7 +137,7 @@ describe("applyLiveSplices (issue #49 item 4)", () => {
     const splices = [{ from: 0, to: 0, insert: "X" }];
     expect(
       await applyLiveSplices("A", splices, { expectedBaseHashHex: "abc" }),
-    ).toBe(true);
+    ).toBe("session after apply");
     expect(liveSessionApplySplices).toHaveBeenCalledWith("A", splices, {
       expectedBaseHashHex: "abc",
     });
@@ -153,8 +153,8 @@ describe("applyLiveSplices (issue #49 item 4)", () => {
   });
 
 
-  it("returns false for a note with no session", async () => {
-    expect(await applyLiveSplices("A", [{ from: 0, to: 0, insert: "X" }])).toBe(false);
+  it("returns null for a note with no session", async () => {
+    expect(await applyLiveSplices("A", [{ from: 0, to: 0, insert: "X" }])).toBeNull();
     expect(liveSessionApplySplices).not.toHaveBeenCalled();
   });
 });

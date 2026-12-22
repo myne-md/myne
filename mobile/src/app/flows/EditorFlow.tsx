@@ -921,6 +921,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       writeMirror: (text) => {
         if (liveNoteIdRef.current === noteId) sessionMirrorRef.current = { id: noteId, text };
       },
+      readBuffer: () => editorViewRef.current?.state.doc.toString() ?? editorTextRef.current,
       hash: sha256Hex,
       applySplices: (splices, expectedBaseHashHex) =>
         applyLiveSplices(noteId, splices, { expectedBaseHashHex }),
@@ -939,10 +940,10 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     return batcher;
   }, []);
   const handleLocalChanges = useCallback(
-    (changes: ChangeSet) => {
+    (changes: ChangeSet, baseText: string) => {
       const id = liveNoteIdRef.current;
       if (id === null) return;
-      localSpliceBatcherFor(id).push(changes);
+      localSpliceBatcherFor(id).push(changes, baseText);
     },
     [localSpliceBatcherFor],
   );

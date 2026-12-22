@@ -862,6 +862,7 @@ export function PaneView({
       writeMirror: (text) => {
         sessionMirrorRef.current.set(noteId, text);
       },
+      readBuffer: () => outlineViewRef.current?.state.doc.toString() ?? contentRef.current,
       hash: sha256Hex,
       applySplices: (splices, expectedBaseHashHex) =>
         applyLiveSplices(noteId, splices, { expectedBaseHashHex }),
@@ -878,10 +879,10 @@ export function PaneView({
     return batcher;
   }, []);
   const handleLocalChanges = useCallback(
-    (changes: ChangeSet) => {
+    (changes: ChangeSet, baseText: string) => {
       const id = activeIdRef.current;
       if (id === null) return;
-      localSpliceBatcherFor(id).push(changes);
+      localSpliceBatcherFor(id).push(changes, baseText);
     },
     [localSpliceBatcherFor],
   );

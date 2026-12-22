@@ -96,10 +96,10 @@ export interface LiveNoteHost {
   patch(noteId: string, markdown: string, opts?: LivePatchOptions): Promise<string>;
   /**
    * Apply keystroke-level local splices to the open session without writing
-   * disk. Rejects `NotOpen` when no session owns the note and `BaseMismatch`
-   * when `expectedBaseHashHex` does not match the session's current text.
+   * disk, resolving with its whole markdown after. Rejects `NotOpen` when no
+   * session owns the note and `BaseMismatch` when the expected-base hash is stale.
    */
-  applySplices(noteId: string, splices: LocalSplice[], opts?: LiveSpliceOptions): Promise<void>;
+  applySplices(noteId: string, splices: LocalSplice[], opts?: LiveSpliceOptions): Promise<string>;
   /** Drain the body splices a sync pull merged into an open session. */
   takeRemoteSplices(noteId: string): Promise<LocalSplice[]>;
   /**
@@ -143,17 +143,17 @@ export interface LiveNotePolicy {
     opts?: LivePatchOptions,
   ): Promise<string | null>;
   /**
-   * Apply keystroke-level splices to the session in RAM. `false` when no live
-   * session owns the note (including a session that vanished as the call ran);
-   * `BaseMismatch` is rethrown for the caller's full-markdown fallback. Tracked
-   * in the same in-flight/epoch bookkeeping as `patchLiveNote`, so a merge drain
-   * never reads this device's own splice apply as a peer change.
+   * Apply keystroke-level splices to the session in RAM, resolving with the
+   * session text after the apply or `null` when no session owns the note;
+   * `BaseMismatch` is rethrown for the caller's fallback. Tracked in the same
+   * in-flight/epoch bookkeeping as `patchLiveNote`, so a merge drain never reads
+   * this device's own splice apply as a peer change.
    */
   applyLiveSplices(
     noteId: string,
     splices: LocalSplice[],
     opts?: LiveSpliceOptions,
-  ): Promise<boolean>;
+  ): Promise<string | null>;
   takeRemoteSplices(noteId: string): Promise<LocalSplice[]>;
   reportLivePresence(
     noteId: string,
@@ -365,8 +365,8 @@ export function createLiveNotePolicy(host: LiveNoteHost): LiveNotePolicy {
     noteId: string,
     splices: LocalSplice[],
     opts?: LiveSpliceOptions,
-  ): Promise<boolean> {
-    if (!openCounts.has(noteId)) return false;
+  ): Promise<string | null> {
+    if (!openCounts.has(noteId)) return null;
     patchStarts.set(noteId, (patchStarts.get(noteId) ?? 0) + 1);
     const call = applyThroughSession(noteId, splices, opts);
     const settled = call.then(
@@ -393,10 +393,9 @@ export function createLiveNotePolicy(host: LiveNoteHost): LiveNotePolicy {
     noteId: string,
     splices: LocalSplice[],
     opts?: LiveSpliceOptions,
-  ): Promise<boolean> {
+  ): Promise<string | null> {
     try {
-      await host.applySplices(noteId, splices, opts);
-      return true;
+      return await host.applySplices(noteId, splices, opts);
     } catch (e) {
       if (!isLiveNotOpen(e)) throw e;
       const flight = openInFlight.get(noteId);
@@ -404,15 +403,14 @@ export function createLiveNotePolicy(host: LiveNoteHost): LiveNotePolicy {
         await flight.catch(() => {});
         if (openCounts.has(noteId)) {
           try {
-            await host.applySplices(noteId, splices, opts);
-            return true;
+            return await host.applySplices(noteId, splices, opts);
           } catch (retry) {
             if (!isLiveNotOpen(retry)) throw retry;
           }
         }
       }
       openCounts.delete(noteId);
-      return false;
+      return null;
     }
   }
 
