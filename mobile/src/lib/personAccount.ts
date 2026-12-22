@@ -171,12 +171,19 @@ export function personLock(forget = false): Promise<void> {
   return invoke<void>("plugin:sync|sync_person_lock", { forget });
 }
 
+/** The decrypted invite note shown beside a row, when the identity is unlocked. */
+export interface InviteNoteView {
+  vault_label: string;
+  created_at: number;
+}
+
 /** One invite addressed to this person. The payload is not here; only a claim
  *  releases it. */
 export interface InviteSummary {
   invite_id_hex: string;
   vault_account_hash_hex: string;
   claimed: boolean;
+  note?: InviteNoteView | null;
 }
 
 export function personListInvites(): Promise<InviteSummary[]> {

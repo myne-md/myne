@@ -1915,6 +1915,7 @@ export const COMPONENT_STORIES: StoryDescriptor[] = [
             invite_id_hex: "aa".repeat(16),
             vault_account_hash_hex: "bb".repeat(32),
             claimed: false,
+            note: { vault_label: "Shared research", created_at: 1_700_000_000 },
           },
         ]}
         loading={false}

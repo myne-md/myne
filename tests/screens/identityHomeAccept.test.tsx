@@ -20,7 +20,11 @@ const listRoster = vi.hoisted(() => vi.fn());
 const setMyMemberName = vi.hoisted(() => vi.fn());
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options && "date" in options ? `${key}:${String(options.date)}` : key,
+    i18n: { language: "en" },
+  }),
   Trans: ({ children }: { children?: React.ReactNode }) => children ?? null,
 }));
 
@@ -987,5 +991,46 @@ describe("IdentityHome pending invite row actions", () => {
     expect(await screen.findByTestId("invites.decline-error")).toBeTruthy();
     expect(screen.getByTestId("invites.decline-confirm")).toBeTruthy();
     expect(personListInvites).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a note's vault label and date instead of the vault hash", async () => {
+    const noted = {
+      invite_id_hex: "invite-note",
+      vault_account_hash_hex: "cc".repeat(32),
+      claimed: false,
+      note: { vault_label: "Shared research", created_at: 1_700_000_000 },
+    };
+    personListInvites.mockResolvedValue([noted]);
+    renderHome();
+    await screen.findByTestId("identity-home.invite-row");
+    const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+      new Date(noted.note.created_at * 1000),
+    );
+    expect(screen.getByText("Shared research")).toBeTruthy();
+    expect(screen.getByText(`invites.rowInvitedOn:${date}`)).toBeTruthy();
+    expect(screen.getByTestId("identity-home.pending-hint").textContent).toBe(
+      "invites.pendingHint",
+    );
+    expect(screen.queryByText(noted.vault_account_hash_hex)).toBeNull();
+  });
+
+  it("falls back to the generic title and hides the vault hash without a note", async () => {
+    personListInvites.mockResolvedValue([INVITE]);
+    renderHome();
+    await screen.findByTestId("identity-home.invite-row");
+    expect(screen.getByText("invites.rowFallbackTitle")).toBeTruthy();
+    expect(screen.queryByText(/invites\.rowInvitedOn/)).toBeNull();
+    expect(screen.queryByText(INVITE.vault_account_hash_hex)).toBeNull();
+  });
+
+  it("offers the unlock door beside pending invites while the identity is locked", async () => {
+    personListInvites.mockResolvedValue([INVITE]);
+    renderHome();
+    const locked = await screen.findByTestId("identity-home.invites-locked");
+    expect(locked.textContent).toContain("identityHome.invitesLockedHint");
+    const button = screen.getByTestId("identity-home.invites-unlock-open");
+    expect(button.textContent).toBe("sync.memberRoster.personUnlockOpen");
+    fireEvent.click(button);
+    expect(await screen.findByTestId("sync.panel.identity-unlock")).toBeTruthy();
   });
 });
