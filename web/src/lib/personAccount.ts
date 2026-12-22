@@ -199,10 +199,16 @@ export async function clearMemberFastUnlock(): Promise<void> {
   throw new Error("member vaults are unavailable on web");
 }
 
+export interface InviteNoteView {
+  vault_label: string;
+  created_at: number;
+}
+
 export interface InviteSummary {
   invite_id_hex: string;
   vault_account_hash_hex: string;
   claimed: boolean;
+  note?: InviteNoteView | null;
 }
 
 export async function personListInvites(): Promise<InviteSummary[]> {

@@ -42,6 +42,7 @@ vi.mock("../src/platform/event", () => ({
 }));
 
 import {
+  applyRemoteBufferText,
   applySplicesToText,
   diffSplices,
   installRemoteMergeDrain,
@@ -428,5 +429,35 @@ describe("rebaseOnto", () => {
   it("counts offsets in UTF-16 units across a non-BMP character", () => {
     const splices = rebaseOnto("a😀b", "a😀cb", "Za😀b");
     expect(applySplicesToText("Za😀b", splices!)).toBe("Za😀cb");
+  });
+});
+
+describe("applyRemoteBufferText (issue #49 item 7)", () => {
+  it("keeps a clean pane baseline at the remote text so persistOpenBuffer sees unchanged", () => {
+    const loadedTextRef = { current: { id: "note-a", text: "old" } };
+    const setText = vi.fn();
+    applyRemoteBufferText({
+      noteId: "note-a",
+      wasClean: true,
+      next: "remote text",
+      loadedTextRef,
+      setText,
+    });
+    expect(setText).toHaveBeenCalledWith("remote text");
+    expect(loadedTextRef.current).toEqual({ id: "note-a", text: "remote text" });
+  });
+
+  it("keeps the old baseline for a dirty pane so autosave saves both texts", () => {
+    const loadedTextRef = { current: { id: "note-a", text: "old" } };
+    const setText = vi.fn();
+    applyRemoteBufferText({
+      noteId: "note-a",
+      wasClean: false,
+      next: "local + remote",
+      loadedTextRef,
+      setText,
+    });
+    expect(setText).toHaveBeenCalledWith("local + remote");
+    expect(loadedTextRef.current).toEqual({ id: "note-a", text: "old" });
   });
 });

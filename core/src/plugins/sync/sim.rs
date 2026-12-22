@@ -3045,6 +3045,7 @@ fn member_second_device_joins_from_the_phrase_alone() {
             &owner_token,
             &member_person_id_hex,
             &frame,
+            None,
         )
         .expect("the owner addresses the invite to the member's person id");
 
@@ -3550,7 +3551,8 @@ fn member_rotation_delivery_reaches_an_offline_member_and_rekeys_local_content()
         )
         .expect("bind owner");
         for (pid, frame) in &seed.invites {
-            post_invite_request(bootstrap.as_ref(), &owner_token, pid, frame).expect("post invite");
+            post_invite_request(bootstrap.as_ref(), &owner_token, pid, frame, None)
+                .expect("post invite");
         }
 
         // The owner's unlocked session, its vault dir and its enrolled sync plane.

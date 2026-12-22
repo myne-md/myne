@@ -714,23 +714,6 @@ fn class_for_missing_authority(
     }
 }
 
-async fn person_token_bytes(
-    io: &dyn crate::vault_io::VaultIo,
-    host: &dyn HostCtx,
-) -> Option<Vec<u8>> {
-    let path = super::person_auth::person_auth_path_for_read(host).ok()?;
-    let auth = super::person_auth::read_person_auth(io, &path)
-        .await
-        .ok()??;
-    if auth.token_hex.is_empty() {
-        return None;
-    }
-    // One lowercase-hex contract (audit T6.10(c)); a hand-rolled copy here was
-    // the third one in the crate.
-    let out = protocol::hex::decode_lower_vec(&auth.token_hex)?;
-    (!out.is_empty()).then_some(out)
-}
-
 /// The person session's 16-byte device id (myne-md/myne#911 task 8).
 ///
 /// A person-born vault has no enrolment record, so this is the only device actor
@@ -777,6 +760,9 @@ fn remote_apply_events(summary: &super::orchestrator::SyncSummary) -> Vec<&'stat
         // field, so it cannot arrive from a peer: what the refresh exposes is a
         // store the panel no longer agrees with, not a pref that just landed.)
         events.push(crate::plugins::themes::commands::THEMES_CHANGED_EVENT);
+    }
+    if summary.member_names_applied_remote {
+        events.push(crate::plugins::member_names::MEMBER_NAMES_CHANGED_EVENT);
     }
     events
 }
@@ -1044,24 +1030,9 @@ async fn prepare_cycle(
     // used to leave a vault that opens, lists and then parks at `NotReady`
     // forever with nothing saying why. §9.3 offset 6 carries the same value in
     // `vault.meta`, so an absent record is read from there.
-    let published_namespace = match st.namespace_hex.as_deref().and_then(hex16) {
-        Some(namespace) => Some(namespace),
-        None => {
-            // **Only a person-wrapped frame answers here.** A legacy vault's
-            // offset-6 bytes are its account hash, which its own credential already
-            // names; reading those as a namespace would switch an enrolled legacy
-            // vault onto a credential it does not have.
-            let root =
-                crate::paths::active_vault_root_io_from_host(host, state.active_vault_id().await)
-                    .ok();
-            match root {
-                Some(root) => {
-                    crate::plugins::sync::person_discovery::person_frame_namespace(io, &root).await
-                }
-                None => None,
-            }
-        }
-    };
+    let published_namespace =
+        super::stream_target::resolve_published_namespace(io, &dir, st.namespace_hex.as_deref())
+            .await;
     // The cycle's identity: the namespace it addresses and the device actor it
     // authors heads under.
     let (account_hash, device_id) = match published_namespace {
@@ -1146,45 +1117,43 @@ async fn prepare_cycle(
                 ));
             }
         };
-    // Token: the stored per-vault token. For an owner's still-pending device,
-    // claim one now if an existing device approved it (re-handshake under the
-    // unlocked root key). A member's per-vault token was stored at invite accept,
-    // so a missing one means the membership is not materialised here.
-    let token = match published_namespace {
-        // No vault account exists to claim a token against, so the person token
-        // is the only credential; without a session the cycle parks exactly as a
-        // pending device does, because nothing it can do would fix that.
-        Some(_) => match person_token_bytes(io, host).await {
-            Some(t) => t,
-            None => return Err(CycleOutcome::NotReady),
-        },
-        None => match super::token_store::default_store().read(io, &dir).await {
-            Ok(Some(t)) => t,
-            _ => match &root_key {
-                Some(root_key) => {
-                    match try_claim_token(
-                        io,
-                        url.clone(),
-                        dir.clone(),
-                        root_key.clone(),
-                        account_hash,
-                        device_id,
-                    )
-                    .await
-                    {
-                        Some(t) => t,
-                        None => return Err(CycleOutcome::NotReady), // still pending approval
-                    }
+    // Token: resolved by the shared stream-target resolver. A person-born vault
+    // has no vault account to claim a token against, so the person token is the
+    // only credential; without a session the cycle parks exactly as a pending
+    // device does. A legacy vault keeps the stored per-vault token, and for an
+    // owner's still-pending device we claim one now if an existing device
+    // approved it (re-handshake under the unlocked root key). A member's
+    // per-vault token was stored at invite accept, so a missing one means the
+    // membership is not materialised here.
+    let token_hex = match super::stream_target::resolve_stream_target_from_namespace(
+        host,
+        io,
+        &dir,
+        published_namespace,
+    )
+    .await
+    {
+        Some(target) => target.token_hex,
+        None if published_namespace.is_some() => return Err(CycleOutcome::NotReady),
+        None => match &root_key {
+            Some(root_key) => {
+                match try_claim_token(
+                    io,
+                    url.clone(),
+                    dir.clone(),
+                    root_key.clone(),
+                    account_hash,
+                    device_id,
+                )
+                .await
+                {
+                    Some(token) => protocol::hex::encode_lower(&token),
+                    None => return Err(CycleOutcome::NotReady), // still pending approval
                 }
-                None => return Err(CycleOutcome::NotReady), // member with no stored token
-            },
+            }
+            None => return Err(CycleOutcome::NotReady), // member with no stored token
         },
     };
-
-    let mut token_hex = String::with_capacity(token.len() * 2);
-    for b in &token {
-        token_hex.push_str(&format!("{b:02x}"));
-    }
     let notes_dir = dir.join("notes");
     // Snapshot the live-session note ids BEFORE the `'static` closure (task 7):
     // the registry itself cannot cross that boundary, but a plain `HashSet` can.
@@ -1659,6 +1628,9 @@ async fn finish_cycle(
             }
             for event in remote_apply_events(&summary) {
                 host.emit(event, EventPayload::Unit);
+            }
+            if summary.singleton_merge_push_deferred {
+                hooks.bump_local_change();
             }
             if summary.dictionary_applied_remote {
                 // A remote dictionary change was merged onto disk this cycle
@@ -2392,6 +2364,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_remote_member_names_apply_owes_the_member_names_changed_event() {
+        use crate::plugins::member_names::MEMBER_NAMES_CHANGED_EVENT;
+
+        assert_eq!(
+            remote_apply_events(&super::super::orchestrator::SyncSummary {
+                member_names_applied_remote: true,
+                ..Default::default()
+            }),
+            vec![MEMBER_NAMES_CHANGED_EVENT],
+            "a peer's member-name change is announced to the WebView"
+        );
+    }
+
     /// The party-ness gate on the binding repair, tested for the ONE mistake that would
     /// make it dangerous rather than merely useless: matching a device that is not the
     /// one in the pair. `conflicts` holds the store's 32-char lowercase map keys and
@@ -2777,6 +2763,74 @@ mod tests {
                 PEER,
                 "the deferred pull must flush through the cycle"
             );
+        });
+    }
+
+    async fn bumps_for_finish_cycle(
+        tag: &str,
+        summary: super::super::orchestrator::SyncSummary,
+    ) -> u64 {
+        use crate::hooks::test_hooks::CountingHooks;
+        use crate::plugins::live::state::LiveSessionRegistry;
+        use crate::plugins::vault_unlock::state::{fixture_unlocked_with_keys, test_vault_id};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::Arc;
+        use zeroize::Zeroizing;
+
+        let tmp = ScopedTempDir::new(tag).unwrap();
+        let host = crate::host::test_host::TestHost::new(tmp.path());
+        let vault_root = tmp.path().join("data").join("vault");
+        let notes_dir = vault_root.join("notes");
+        IO.create_dir_all(&notes_dir).await.expect("mkdir notes");
+        let state = VaultRuntimeState::default();
+        state
+            .set_unlocked(
+                test_vault_id(),
+                fixture_unlocked_with_keys(0x33, 0x11, 0x22),
+            )
+            .await;
+        let bumps = Arc::new(AtomicU64::new(0));
+        let hooks: crate::hooks::Hooks = Arc::new(CountingHooks::new(bumps.clone()));
+        let reg = LiveSessionRegistry::new();
+        let tail = CycleTail {
+            dir_for_bindings: vault_root.clone(),
+            dir_for_prefs: vault_root.clone(),
+            notes_dir_for_reindex: notes_dir.clone(),
+            vault_root_for_stamp: vault_root.clone(),
+            live_merge_keys: (Zeroizing::new([0x11u8; 32]), [0x22u8; 16]),
+            cycle_vault_id: Some(test_vault_id()),
+            is_owner: false,
+            upload_blocked: None,
+        };
+        let outcome = finish_cycle(&host, &IO, &state, &hooks, &reg, tail, Ok(Ok(summary))).await;
+        assert!(matches!(outcome, CycleOutcome::Ran(_)));
+        bumps.load(Ordering::Relaxed)
+    }
+
+    #[test]
+    fn a_deferred_singleton_merge_bumps_the_push_counter() {
+        block_on(async {
+            let bumps = bumps_for_finish_cycle(
+                "cycle-singleton-merge-bump",
+                super::super::orchestrator::SyncSummary {
+                    singleton_merge_push_deferred: true,
+                    ..Default::default()
+                },
+            )
+            .await;
+            assert_eq!(bumps, 1, "a deferred singleton merge opens the push window");
+        });
+    }
+
+    #[test]
+    fn an_ordinary_summary_does_not_bump_the_push_counter() {
+        block_on(async {
+            let bumps = bumps_for_finish_cycle(
+                "cycle-no-singleton-merge-bump",
+                super::super::orchestrator::SyncSummary::default(),
+            )
+            .await;
+            assert_eq!(bumps, 0, "an ordinary cycle must not open the push window");
         });
     }
 

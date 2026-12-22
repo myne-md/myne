@@ -28,6 +28,7 @@
 //! plaintext is an ordinary `String`/`Vec<u8>` there too). What the teardown
 //! guarantees is that nothing stays RESIDENT, which is the property that matters.
 
+use std::collections::VecDeque;
 use std::path::Path;
 
 use automerge::transaction::Transactable;
@@ -61,6 +62,30 @@ pub type SealedFlush = (Vec<u8>, Vec<String>, Option<String>);
 /// opening a second (`LiveSessionRegistry`).
 pub type LiveSessionKey = (String, String);
 
+/// Maximum pending local changes kept for the live channel. A burst past this
+/// drops the whole dependency chain and suppresses live sends until the next
+/// durable flush, which is the boundary that reconciles from disk.
+pub const MAX_OUTGOING_CHANGES: usize = 256;
+
+/// Heartbeat period for local presence announcements (15 s). After this much
+/// silence since the last announcement a session re-announces its last presence
+/// as a normal `FrameType::Presence` frame (never a `Join`), so peers refresh
+/// their last-seen timestamp. Counts as an announce: the initial `Join`, an
+/// explicit `set_local_presence`, a re-announce after a peer's `Join`, and a
+/// heartbeat itself all reset the timer, and a device whose cursor keeps moving
+/// already emits announcements and so needs no extra heartbeat traffic.
+///
+/// Matches `PRESENCE_HEARTBEAT_MS` in `src/notes/collab/awarenessStore.ts`.
+pub const PRESENCE_HEARTBEAT_MS: u64 = 15_000;
+
+/// Presence time-to-live for a peer row (30 s, twice the heartbeat interval).
+/// A peer that closes a note stops heartbeating and is pruned by the UI store's
+/// `awarenessPrune` once its last-seen timestamp is this old. There is no
+/// `leave` frame: the wire carries only `join` and `presence`.
+///
+/// Matches `PRESENCE_TTL_MS` in `src/notes/collab/awarenessStore.ts`.
+pub const PRESENCE_TTL_MS: u64 = 30_000;
+
 /// A failure opening, editing, or persisting a live session. A closed enum with
 /// no `String` field, mirroring the notes-plugin error discipline; the IPC mirror
 /// is `collab-editor-bridge` task 3.
@@ -74,8 +99,7 @@ pub enum LiveSessionError {
     /// single-`Text` shape.
     #[error("live session document is malformed")]
     Malformed,
-    /// The re-sealed blob would exceed the plaintext cap
-    /// (`protocol::MAX_PLAINTEXT_LEN`).
+    /// The re-sealed blob would exceed the plaintext cap (`protocol::MAX_PLAINTEXT_LEN`).
     #[error("live session plaintext too large")]
     TooLarge,
     /// Entropy failure re-sealing the `NC05` blob.
@@ -141,19 +165,40 @@ pub struct LiveSession {
     /// (`sync::device_actor::actor_for_authoring`), which draws one when the device has
     /// no durable id, so there is no "no actor" state left to spell.
     actor: [u8; 16],
-    /// The last LOCAL change not yet announced on the live channel
-    /// (`collab-editor-bridge` task 7, the send half). Captured after a local apply;
-    /// the transport seals it into an awareness frame and POSTs it. A peer change
-    /// (`apply_remote_change`) is NOT captured, announcing it would echo the peer.
-    outgoing_change: Option<Vec<u8>>,
+    /// The LOCAL changes not yet announced on the live channel
+    /// (`collab-editor-bridge` task 7, the send half), in commit order. Captured
+    /// after a local apply; the transport seals each into its own awareness frame
+    /// and POSTs them. A peer change (`apply_remote_change`) is NOT captured,
+    /// announcing it would echo the peer.
+    outgoing_changes: VecDeque<Vec<u8>>,
+    /// Set when `outgoing_changes` overflowed. The queue was cleared rather than
+    /// sending a partial dependency chain, and live sends stay suppressed until
+    /// the next durable flush reconciles the note from disk.
+    outgoing_changes_suppressed: bool,
+    /// How many times this session has overflowed its outgoing-change queue.
+    outgoing_change_overflows: u64,
     /// This device's LOCAL cursor/selection for this note, not yet announced
     /// (`collab-presence-ui`): set by the editor on a selection change and drained
     /// by the transport into a presence frame, so peers see this device's caret.
     /// `None` between announcements.
     pending_presence: Option<LocalPresence>,
+    /// This device's LAST known local cursor/selection for this note. Updated by
+    /// every `set_local_presence`, so a heartbeat or re-announce (which has no new
+    /// caret of its own) can repeat it instead of sending an empty position.
+    last_presence: LocalPresence,
     /// Set when this session has just opened/attached, so the next announcement is
     /// a `FrameType::Join` (which makes peers re-announce their presence, `SYNC-29`).
     join_pending: bool,
+    /// Set by a peer's `Join` (so it learns where we are) or by a heartbeat due.
+    /// Coalesces repeated requests into ONE `FrameType::Presence` (join=false)
+    /// carrying `last_presence`; never promotes to a `Join`, so two devices cannot
+    /// ping-pong Joins at each other.
+    reannounce_pending: bool,
+    /// Wall-clock millisecond timestamp of the last presence announcement this
+    /// session handed to the transport, or `None` before the first one. The
+    /// heartbeat check compares against this; every taken announcement (Join,
+    /// explicit presence, peer-Join re-announce, heartbeat) updates it.
+    last_announced_at_ms: Option<u64>,
 }
 
 /// One device's local caret state for a note, pending announcement on the live
@@ -226,11 +271,19 @@ impl LiveSession {
             last_durable_heads,
             max_updated,
             actor,
-            outgoing_change: None,
+            outgoing_changes: VecDeque::new(),
+            outgoing_changes_suppressed: false,
+            outgoing_change_overflows: 0,
             pending_presence: None,
+            last_presence: LocalPresence {
+                cursor: None,
+                selection: None,
+            },
             // A freshly opened session owes a join announcement, so peers
             // re-announce their presence for this note (`SYNC-29`).
             join_pending: true,
+            reannounce_pending: false,
+            last_announced_at_ms: None,
         })
     }
 
@@ -283,10 +336,11 @@ impl LiveSession {
     /// clamped to the body span here (`SYNC-14`, task 6), so a frontmatter-touching
     /// range never becomes a live edit even if a caller sent one unclamped.
     ///
-    /// NOTE: the SHIPPED local path is `apply_body_markdown` (a whole re-derived
-    /// note, whose CRDT `update_text` records the minimal splices itself), so this
-    /// entry point has no command caller. It is kept as the crate-side splice
-    /// applier for tests + the transport contract.
+    /// The keystroke-level local path (`live_session_apply_splices`). It records
+    /// the minimal splices in the Automerge document without writing disk or
+    /// stamping `updated:`; the durable boundary remains `apply_body_markdown` and
+    /// the flush. A splice that clamps wholly into the reserved frontmatter is a
+    /// no-op.
     pub fn apply_splices(
         &mut self,
         splices: &[crate::plugins::live::apply_local::LocalSplice],
@@ -294,6 +348,9 @@ impl LiveSession {
     ) -> Result<(), crate::plugins::live::apply_local::ApplyLocalError> {
         let current = self.current_text()?;
         let clamped = crate::plugins::live::body_guard::clamp_to_body(&current, splices);
+        if clamped.is_empty() {
+            return Ok(());
+        }
         crate::plugins::live::apply_local::apply_local_splices(
             &mut self.doc,
             now_millis,
@@ -401,17 +458,51 @@ impl LiveSession {
     }
 
     /// Capture this device's last local change for the live channel's send half.
+    ///
+    /// The queue is bounded (`MAX_OUTGOING_CHANGES`). On overflow the whole queue
+    /// is cleared and further captures are suppressed until the next durable
+    /// flush: sending only the newest suffix after dropping its predecessors would
+    /// hand peers a change chain with missing dependencies. Durable sync
+    /// reconciles the full document from disk after that flush.
     fn capture_local_change(&mut self) {
-        if let Some(c) = self.doc.get_last_local_change() {
-            self.outgoing_change = Some(c.raw_bytes().to_vec());
+        if self.outgoing_changes_suppressed {
+            return;
         }
+        let Some(change) = self.doc.get_last_local_change() else {
+            return;
+        };
+        if self.outgoing_changes.len() >= MAX_OUTGOING_CHANGES {
+            self.outgoing_changes.clear();
+            self.outgoing_changes_suppressed = true;
+            self.outgoing_change_overflows = self.outgoing_change_overflows.saturating_add(1);
+            tracing::warn!(
+                event = "live_change_queue_overflow",
+                cap = MAX_OUTGOING_CHANGES,
+                "local live change queue overflowed; suppressing live sends until the next durable flush"
+            );
+            return;
+        }
+        self.outgoing_changes.push_back(change.raw_bytes().to_vec());
     }
 
-    /// Take the pending local change to announce, if any (`collab-editor-bridge`
-    /// task 7, the send half). `None` when nothing local has been applied since the
+    /// Take every pending local change in commit order (`collab-editor-bridge`
+    /// task 7, the send half). Empty when nothing local has been applied since the
     /// last take.
-    pub fn take_outgoing_change(&mut self) -> Option<Vec<u8>> {
-        self.outgoing_change.take()
+    pub fn take_outgoing_changes(&mut self) -> Vec<Vec<u8>> {
+        self.outgoing_changes.drain(..).collect()
+    }
+
+    /// Whether the outgoing-change queue overflowed and live sends are still
+    /// suppressed until the next durable flush.
+    #[must_use]
+    pub fn outgoing_changes_suppressed(&self) -> bool {
+        self.outgoing_changes_suppressed
+    }
+
+    /// How many times the outgoing-change queue has overflowed in this session.
+    #[must_use]
+    pub fn outgoing_change_overflows(&self) -> u64 {
+        self.outgoing_change_overflows
     }
 
     /// This device's Automerge actor (`SYNC-42`), the frame's `actor_id`.
@@ -427,8 +518,29 @@ impl LiveSession {
     /// the next drain (`collab-presence-ui`). The editor calls this on a selection
     /// change; the transport seals it into a presence frame so peers render this
     /// device's caret. Positions are UTF-16 code units from the document start.
+    ///
+    /// Also updates `last_presence`, so a later heartbeat or peer-Join re-announce
+    /// repeats this position rather than sending an empty one.
     pub fn set_local_presence(&mut self, cursor: Option<u32>, selection: Option<(u32, u32)>) {
-        self.pending_presence = Some(LocalPresence { cursor, selection });
+        let presence = LocalPresence { cursor, selection };
+        self.last_presence = presence.clone();
+        self.pending_presence = Some(presence);
+    }
+
+    /// Ask this session to re-announce its last known presence on the next drain
+    /// (`SYNC-29`). Used when a peer joins this note (it needs our caret) and when
+    /// the awareness stream reconnects. Emits a `FrameType::Presence`, never a
+    /// `Join`, and coalesces with any other pending re-announce/heartbeat.
+    pub fn request_reannounce(&mut self) {
+        self.reannounce_pending = true;
+    }
+
+    /// Ask this session to emit a heartbeat (`FrameType::Presence`, join=false)
+    /// carrying `last_presence`. Shares `reannounce_pending` with
+    /// [`request_reannounce`](Self::request_reannounce), so repeated requests
+    /// coalesce into one frame.
+    pub fn request_heartbeat(&mut self) {
+        self.reannounce_pending = true;
     }
 
     /// Ask this session to re-announce itself on the next drain (`SYNC-29`). Called
@@ -440,27 +552,76 @@ impl LiveSession {
         self.join_pending = true;
     }
 
+    /// Whether this session has been silent long enough to owe a heartbeat at
+    /// `now_ms`. Only an already-announced session can be due: before its first
+    /// announcement the initial `join_pending` covers it.
+    #[must_use]
+    pub fn heartbeat_due(&self, now_ms: u64) -> bool {
+        self.last_announced_at_ms
+            .is_some_and(|at| now_ms.saturating_sub(at) >= PRESENCE_HEARTBEAT_MS)
+    }
+
+    /// Request a heartbeat when `PRESENCE_HEARTBEAT_MS` has elapsed since the last
+    /// announcement. Returns `true` when a new request was raised; a request
+    /// already pending is coalesced and returns `false`.
+    pub fn request_heartbeat_if_due(&mut self, now_ms: u64) -> bool {
+        if !self.heartbeat_due(now_ms) || self.reannounce_pending {
+            return false;
+        }
+        self.request_heartbeat();
+        true
+    }
+
     /// Take the pending local presence to announce, if any. Returns
     /// `(join, cursor, selection)`, where `join` is true when this session has not
     /// yet announced itself, so the frame is a `FrameType::Join` that makes peers
-    /// re-announce (`SYNC-29`). A session that owes a join announces even with no
-    /// caret change, so peers learn it is here; otherwise a session with nothing
-    /// pending returns `None`.
-    pub fn take_local_presence(&mut self) -> Option<PendingPresence> {
+    /// re-announce (`SYNC-29`).
+    ///
+    /// Precedence is fixed so the flags cannot drift into two frames:
+    ///  1. initial/reconnect `join_pending` → a `Join` carrying the explicit
+    ///     pending presence when there is one, else `last_presence`;
+    ///  2. an explicit `set_local_presence` → a `Presence`;
+    ///  3. a re-announce/heartbeat request → a `Presence` carrying `last_presence`;
+    ///  4. otherwise `None`.
+    ///
+    /// Whichever arm wins consumes all pending flags, so repeated requests coalesce
+    /// into one frame and a `Join` never makes us answer with a `Join` of our own.
+    /// Every taken announcement records `now_ms` as the last announcement, which
+    /// is what makes cursor updates flow as heartbeats without extra traffic.
+    pub fn take_local_presence(&mut self, now_ms: u64) -> Option<PendingPresence> {
         let join = core::mem::take(&mut self.join_pending);
-        match self.pending_presence.take() {
-            Some(p) => Some(PendingPresence {
-                join,
+        let explicit = self.pending_presence.take();
+        let reannounce = core::mem::take(&mut self.reannounce_pending);
+        let taken = if join {
+            let p = explicit.unwrap_or_else(|| self.last_presence.clone());
+            Some(PendingPresence {
+                join: true,
                 cursor: p.cursor,
                 selection: p.selection,
-            }),
-            None if join => Some(PendingPresence {
-                join: true,
-                cursor: None,
-                selection: None,
-            }),
-            None => None,
+            })
+        } else if let Some(p) = explicit {
+            Some(PendingPresence {
+                join: false,
+                cursor: p.cursor,
+                selection: p.selection,
+            })
+        } else if reannounce {
+            Some(PendingPresence {
+                join: false,
+                cursor: self.last_presence.cursor,
+                selection: self.last_presence.selection,
+            })
+        } else {
+            None
+        };
+        if let Some(p) = &taken {
+            self.last_presence = LocalPresence {
+                cursor: p.cursor,
+                selection: p.selection,
+            };
+            self.last_announced_at_ms = Some(now_ms);
         }
+        taken
     }
 
     /// Whether this note is a `kind: drawing` note, for which the CodeMirror live
@@ -545,9 +706,11 @@ impl LiveSession {
         Ok(Some((blob, heads, markdown)))
     }
 
-    /// Record `heads` as durable after a successful write.
+    /// Record `heads` as durable after a successful write, clearing an overflow
+    /// suppression so local live sends resume from the durable boundary.
     pub fn mark_flushed(&mut self, heads: Vec<String>) {
         self.last_durable_heads = heads;
+        self.outgoing_changes_suppressed = false;
     }
 
     /// The `.myn` path this session persists to, under `notes_dir`.

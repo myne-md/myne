@@ -1401,6 +1401,24 @@ pub async fn create_invite_from_host(
     // cycle, which is the window a member can claim in.
     let _ = push_vault_meta_now_from_host(host, state).await;
 
+    let note = if vault_label.trim().is_empty() {
+        None
+    } else {
+        let account_hash =
+            super::person_account::active_vault_account_hash(host, io, state).await?;
+        let mut rng = rand_core::UnwrapErr(crate::rng::OsRng);
+        Some(
+            protocol::person_invite::create_invite_note(
+                &code.public,
+                &account_hash,
+                vault_label,
+                created_at_secs,
+                &mut rng,
+            )
+            .map_err(|_| SyncDeviceError::BadRequest)?,
+        )
+    };
+
     let frame = super::person_account::hex_to_bytes(&view.invite_wire)
         .ok_or(SyncDeviceError::BadRequest)?;
     super::person_account::post_sealed_invite(
@@ -1409,6 +1427,7 @@ pub async fn create_invite_from_host(
         &owner_token,
         &crate::account::person_identity::hex_lower(&code.person_id),
         &frame,
+        note.as_deref(),
     )
     .await?;
     Ok(view)

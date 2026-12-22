@@ -1054,12 +1054,13 @@ fn a_small_local_edit_records_a_minimal_change_not_a_whole_body_replace() {
         )
         .expect("open");
         // Drop anything the open itself captured, so the next change is the edit.
-        let _ = session.take_outgoing_change();
+        let _ = session.take_outgoing_changes();
 
         let edited = original.replacen("line 0", "LINE 0", 1);
         session.apply_body_markdown(&edited, 1).expect("edit");
         let small = session
-            .take_outgoing_change()
+            .take_outgoing_changes()
+            .pop()
             .expect("a local change is captured")
             .len();
 
@@ -1069,7 +1070,8 @@ fn a_small_local_edit_records_a_minimal_change_not_a_whole_body_replace() {
         let whole = format!("---\nupdated: 2026-08-11T09:00:01Z\n---\n{replaced}");
         session.apply_body_markdown(&whole, 2).expect("rewrite");
         let big = session
-            .take_outgoing_change()
+            .take_outgoing_changes()
+            .pop()
             .expect("the rewrite change is captured")
             .len();
 
@@ -1795,5 +1797,365 @@ fn the_patch_command_refuses_a_stale_base_before_any_write() {
             "{r:?}"
         );
         assert_eq!(session_text(&reg, &id), "body\n");
+    });
+}
+
+/// Three consecutive local commits drain in commit order, and a peer applying
+/// those change bytes in the same order observes the intermediate texts.
+#[test]
+fn consecutive_local_commits_drain_in_order() {
+    let host = TestHost::new("/base");
+    // codeql[rust/hard-coded-cryptographic-value]
+    let (ik, ikid, uuid) = ([0x11u8; 32], [0x22u8; 16], [0x33u8; 16]);
+    let base = encode_note_blob("start\n", &ik, &ikid, &uuid, &[0xAAu8; 16], &host).expect("seal");
+    let mut session =
+        LiveSession::open_from_blob(&base, "v".into(), "n".into(), uuid, TEST_ACTOR, &ik, &ikid)
+            .expect("open");
+    let mut peer = LiveSession::open_from_blob(
+        &base,
+        "v".into(),
+        "n".into(),
+        uuid,
+        [0xBBu8; 16],
+        &ik,
+        &ikid,
+    )
+    .expect("open peer");
+    let _ = session.take_outgoing_changes();
+
+    for (i, ch) in ["A", "B", "C"].into_iter().enumerate() {
+        session
+            .apply_splices(
+                &[crate::plugins::live::apply_local::LocalSplice {
+                    from: 6 + i,
+                    to: 6 + i,
+                    insert: ch.into(),
+                }],
+                (i + 1) as u64,
+            )
+            .expect("apply");
+    }
+    let changes = session.take_outgoing_changes();
+    assert_eq!(changes.len(), 3, "one queued change per local commit");
+    assert!(session.take_outgoing_changes().is_empty(), "drained");
+
+    for (change, expected) in changes.iter().zip(["start\nA", "start\nAB", "start\nABC"]) {
+        peer.apply_remote_change(change).expect("peer applies");
+        assert_eq!(
+            peer.markdown().expect("peer text"),
+            expected,
+            "changes must apply in commit order"
+        );
+    }
+}
+
+/// Overflow clears the whole chain and suppresses live sends until the next
+/// durable flush; the flush itself still writes the complete document.
+#[test]
+fn outgoing_change_overflow_suppresses_until_durable_flush() {
+    block_on(async {
+        let (mut session, note_id) = session_over("start\n");
+        let uuid = *uuid::Uuid::parse_str(&note_id).unwrap().as_bytes();
+        // codeql[rust/hard-coded-cryptographic-value]
+        let (ik, ikid) = ([0x11u8; 32], [0x22u8; 16]);
+        let tmp = ScopedTempDir::new("live-outgoing-cap").unwrap();
+        let notes_dir = tmp.path().join("notes");
+        IO.create_dir_all(&notes_dir).await.expect("mkdir");
+
+        for i in 0..=super::session::MAX_OUTGOING_CHANGES {
+            session
+                .apply_splices(
+                    &[crate::plugins::live::apply_local::LocalSplice {
+                        from: 6 + i,
+                        to: 6 + i,
+                        insert: "x".into(),
+                    }],
+                    (i + 1) as u64,
+                )
+                .expect("apply");
+        }
+        assert!(session.outgoing_changes_suppressed());
+        assert_eq!(session.outgoing_change_overflows(), 1);
+        assert!(
+            session.take_outgoing_changes().is_empty(),
+            "the partial dependency chain is cleared"
+        );
+
+        session
+            .apply_splices(
+                &[crate::plugins::live::apply_local::LocalSplice {
+                    from: 0,
+                    to: 0,
+                    insert: "Y".into(),
+                }],
+                9_000,
+            )
+            .expect("apply while suppressed");
+        assert!(
+            session.take_outgoing_changes().is_empty(),
+            "captures stay suppressed until the durable flush"
+        );
+
+        session
+            .flush(&IO, &notes_dir, &ik, &ikid)
+            .await
+            .expect("durable flush");
+        assert!(
+            !session.outgoing_changes_suppressed(),
+            "the durable flush re-enables live sends"
+        );
+        let on_disk = IO
+            .read(&notes_dir.join(format!("{note_id}.myn")))
+            .await
+            .expect("read");
+        let disk_text = decode_note_blob(&on_disk, &uuid, &ik, &ikid).expect("decode");
+        assert!(
+            disk_text.contains('Y'),
+            "the durable flush still persisted the edit"
+        );
+
+        session
+            .apply_splices(
+                &[crate::plugins::live::apply_local::LocalSplice {
+                    from: 0,
+                    to: 0,
+                    insert: "Z".into(),
+                }],
+                9_100,
+            )
+            .expect("apply after flush");
+        assert_eq!(
+            session.take_outgoing_changes().len(),
+            1,
+            "a post-flush change is captured again"
+        );
+    });
+}
+
+#[test]
+fn apply_splices_command_requires_unlocked_slot_and_open_session() {
+    use super::commands::{live_session_apply_splices_from_host, LiveSessionCommandError};
+    use crate::plugins::live::apply_local::LocalSplice;
+    block_on(async {
+        let host = TestHost::new("/base");
+        let reg = LiveSessionRegistry::new();
+        let (s, id) = session_over("body\n");
+        assert!(reg.insert(s));
+
+        let locked = crate::plugins::vault_unlock::state::VaultRuntimeState::default();
+        let r = live_session_apply_splices_from_host(
+            &host,
+            &locked,
+            &reg,
+            id.clone(),
+            vec![LocalSplice {
+                from: 0,
+                to: 0,
+                insert: "X".into(),
+            }],
+            None,
+        )
+        .await;
+        assert!(
+            matches!(r, Err(LiveSessionCommandError::VaultNotUnlocked)),
+            "{r:?}"
+        );
+        assert_eq!(
+            session_text(&reg, &id),
+            "body\n",
+            "locked call must not mutate"
+        );
+
+        let (state, _) = unlocked_state().await;
+        let empty = LiveSessionRegistry::new();
+        let r =
+            live_session_apply_splices_from_host(&host, &state, &empty, id.clone(), vec![], None)
+                .await;
+        assert!(matches!(r, Err(LiveSessionCommandError::NotOpen)), "{r:?}");
+
+        let r = live_session_apply_splices_from_host(
+            &host,
+            &state,
+            &reg,
+            "not-a-uuid".into(),
+            vec![],
+            None,
+        )
+        .await;
+        assert!(
+            matches!(r, Err(LiveSessionCommandError::InvalidNoteId)),
+            "{r:?}"
+        );
+    });
+}
+
+#[test]
+fn apply_splices_command_guards_base_and_writes_no_files() {
+    use super::commands::{live_session_apply_splices_from_host, LiveSessionCommandError};
+    use crate::plugins::live::apply_local::LocalSplice;
+    block_on(async {
+        let tmp = ScopedTempDir::new("live-apply-no-write").unwrap();
+        let host = TestHost::new(tmp.path());
+        let (state, _) = unlocked_state().await;
+        let reg = LiveSessionRegistry::new();
+        let (s, id) = session_over("body\n");
+        assert!(reg.insert(s));
+
+        let mismatch = live_session_apply_splices_from_host(
+            &host,
+            &state,
+            &reg,
+            id.clone(),
+            vec![LocalSplice {
+                from: 0,
+                to: 0,
+                insert: "X".into(),
+            }],
+            Some(sha_hex("other\n")),
+        )
+        .await;
+        assert!(
+            matches!(mismatch, Err(LiveSessionCommandError::BaseMismatch)),
+            "{mismatch:?}"
+        );
+        assert_eq!(
+            session_text(&reg, &id),
+            "body\n",
+            "mismatch must not mutate"
+        );
+        assert!(reg
+            .with_note_mut(&id, |s| s.take_outgoing_changes())
+            .unwrap()
+            .is_empty());
+
+        let applied = live_session_apply_splices_from_host(
+            &host,
+            &state,
+            &reg,
+            id.clone(),
+            vec![LocalSplice {
+                from: 0,
+                to: 0,
+                insert: "X".into(),
+            }],
+            Some(sha_hex("body\n")),
+        )
+        .await
+        .expect("matching base applies");
+        assert_eq!(applied, "Xbody\n");
+        assert_eq!(session_text(&reg, &id), "Xbody\n");
+        assert!(
+            IO.read_dir(tmp.path())
+                .await
+                .expect("list temp dir")
+                .is_empty(),
+            "apply_splices must not write vault files or flush"
+        );
+    });
+}
+
+#[test]
+fn apply_splices_command_maps_utf16_and_splice_errors() {
+    use super::commands::{live_session_apply_splices_from_host, LiveSessionCommandError};
+    use crate::plugins::live::apply_local::{ApplyLocalError, LocalSplice};
+    block_on(async {
+        let host = TestHost::new("/base");
+        let (state, _) = unlocked_state().await;
+        let reg = LiveSessionRegistry::new();
+        let (s, id) = session_over("a😀b\n");
+        assert!(reg.insert(s));
+
+        let inside = live_session_apply_splices_from_host(
+            &host,
+            &state,
+            &reg,
+            id.clone(),
+            vec![LocalSplice {
+                from: 2,
+                to: 2,
+                insert: "x".into(),
+            }],
+            None,
+        )
+        .await;
+        assert!(
+            matches!(inside, Err(LiveSessionCommandError::NotOnCharBoundary)),
+            "{inside:?}"
+        );
+        assert_eq!(session_text(&reg, &id), "a😀b\n");
+
+        let inverted = live_session_apply_splices_from_host(
+            &host,
+            &state,
+            &reg,
+            id.clone(),
+            vec![LocalSplice {
+                from: 4,
+                to: 3,
+                insert: String::new(),
+            }],
+            None,
+        )
+        .await;
+        assert!(
+            matches!(inverted, Err(LiveSessionCommandError::OutOfBounds)),
+            "{inverted:?}"
+        );
+
+        let applied = live_session_apply_splices_from_host(
+            &host,
+            &state,
+            &reg,
+            id.clone(),
+            vec![LocalSplice {
+                from: 3,
+                to: 3,
+                insert: "X".into(),
+            }],
+            None,
+        )
+        .await
+        .expect("offset after non-BMP emoji applies");
+        assert_eq!(applied, "a😀Xb\n");
+        assert_eq!(session_text(&reg, &id), "a😀Xb\n");
+        assert!(matches!(
+            LiveSessionCommandError::from(ApplyLocalError::Malformed),
+            LiveSessionCommandError::Malformed
+        ));
+    });
+}
+
+#[test]
+fn apply_splices_command_drops_frontmatter_only_splice() {
+    use super::commands::live_session_apply_splices_from_host;
+    use crate::plugins::live::apply_local::LocalSplice;
+    block_on(async {
+        let host = TestHost::new("/base");
+        let (state, _) = unlocked_state().await;
+        let reg = LiveSessionRegistry::new();
+        let original = "---\ntitle: T\n---\nBody\n";
+        let (s, id) = session_over(original);
+        assert!(reg.insert(s));
+
+        let applied = live_session_apply_splices_from_host(
+            &host,
+            &state,
+            &reg,
+            id.clone(),
+            vec![LocalSplice {
+                from: 4,
+                to: 9,
+                insert: "X".into(),
+            }],
+            None,
+        )
+        .await
+        .expect("frontmatter-only splice is a no-op");
+        assert_eq!(applied, original);
+        assert_eq!(session_text(&reg, &id), original);
+        assert!(reg
+            .with_note_mut(&id, |s| s.take_outgoing_changes())
+            .unwrap()
+            .is_empty());
     });
 }

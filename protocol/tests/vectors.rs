@@ -4239,6 +4239,9 @@ fn aad_construction_v0_2_vectors() {
             }
             "aad_person_keypair" => protocol::person_key::aad_person_keypair(),
             "aad_vault_invite" => protocol::person_invite::aad_vault_invite(),
+            "aad_invite_note" => {
+                protocol::person_invite::aad_invite_note(&account_number_hash())
+            }
             "aad_awareness_frame" => {
                 let epoch = case.get("input_group_key_epoch").and_then(|v| v.as_u64());
                 aad_awareness_frame(&account_number_hash(), epoch)
@@ -4324,7 +4327,7 @@ fn aad_construction_v0_2_vectors() {
         pinned_builders.insert(builder_name.to_string());
     }
 
-    let required: [&str; 15] = [
+    let required: [&str; 16] = [
         "aad_password_wrap_v0_2",
         "aad_recovery_wrap_v0_2",
         "aad_vault_items_key_wrap_v0_2",
@@ -4337,6 +4340,7 @@ fn aad_construction_v0_2_vectors() {
         "aad_person_wrap_root_key",
         "aad_person_keypair",
         "aad_vault_invite",
+        "aad_invite_note",
         "aad_awareness_frame",
         "aad_member_names_blob",
         "aad_device_binding_blob",

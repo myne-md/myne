@@ -76,6 +76,9 @@ export type UseAutosaveReturn = {
   /** Adopt an externally-reloaded body as loaded content (not a user edit).
    *  Caller must ensure the buffer is clean first. See the impl docstring. */
   acceptReloadedBody: (reloadedBody: string) => void;
+  /** Adopt a remote-origin live edit. On a clean pane it re-baselines so no
+   *  autosave fires; on a dirty or saving pane the next save carries both. */
+  acceptRemoteBody: (remoteBody: string) => void;
   /** Synchronous "this buffer holds work a caller must not clobber": a save is
    *  in flight, the buffer is dirty, or the live body differs from what the
    *  hook believes is on disk.
@@ -682,6 +685,19 @@ export function useAutosave(
     [clearTimers],
   );
 
+  const acceptRemoteBody = useCallback(
+    (remoteBody: string) => {
+      if (dirtyRef.current || inFlightRef.current !== null) return;
+      clearTimers();
+      hasEditedRef.current = true;
+      latestBodyRef.current = remoteBody;
+      savedBodyRef.current = remoteBody;
+      saveFailedRef.current = false;
+      setStatus({ status: "clean" });
+    },
+    [clearTimers],
+  );
+
   const flushIfDirty = useCallback(
     async (opts?: FlushOptions): Promise<void> => {
       // One-shot: set before firing, cleared once this flush's chain settles. A
@@ -797,6 +813,7 @@ export function useAutosave(
       flushIfDirty,
       flushOutgoing,
       acceptReloadedBody,
+      acceptRemoteBody,
       hasPendingWork,
       lastSaveFailed,
       saveInFlight,
@@ -807,6 +824,7 @@ export function useAutosave(
       flushIfDirty,
       flushOutgoing,
       acceptReloadedBody,
+      acceptRemoteBody,
       hasPendingWork,
       lastSaveFailed,
       saveInFlight,

@@ -103,12 +103,9 @@ pub fn subscribed_rooms(
     registry: &LiveSessionRegistry,
     keys: &AwarenessKeypair,
 ) -> Vec<[u8; AWARENESS_ROOM_ID_LEN]> {
-    // SORTED, because the caller fingerprints this list to decide whether the SSE
-    // stream must respawn (`stream_supervisor::rooms_fingerprint`). `live_note_blob_ids`
-    // returns a `HashSet`, so an unsorted map reorders the rooms on every tick even
-    // when the open-note set is unchanged: the fingerprint then changes, `decide`
-    // returns `Teardown`, and the stream respawns roughly every tick once two or more
-    // notes are open.
+    // SORTED, so room subscription diffs sent over POST are deterministic.
+    // `live_note_blob_ids` returns a `HashSet`, so an unsorted map would reorder
+    // the rooms on every tick even when the open-note set is unchanged.
     let mut rooms: Vec<[u8; AWARENESS_ROOM_ID_LEN]> = registry
         .live_note_blob_ids()
         .into_iter()
@@ -207,25 +204,30 @@ pub fn seal_local_changes(
     let mut out = Vec::new();
     for note_uuid in registry.live_note_blob_ids() {
         let note_id = uuid::Uuid::from_bytes(note_uuid).to_string();
-        let taken = registry.with_note_mut(&note_id, |s| (s.take_outgoing_change(), s.actor_id()));
-        let Some((Some(change), actor)) = taken else {
+        let taken = registry.with_note_mut(&note_id, |s| (s.take_outgoing_changes(), s.actor_id()));
+        let Some((changes, actor)) = taken else {
             continue;
         };
+        if changes.is_empty() {
+            continue;
+        }
         let room_id = keys.room_id(&note_uuid);
-        if let Ok(frame) = seal_local_frame(
-            keys,
-            &note_uuid,
-            actor,
-            account_number_hash,
-            epoch,
-            false,
-            0,
-            None,
-            None,
-            None,
-            Some(change),
-        ) {
-            out.push((room_id, frame));
+        for change in changes {
+            if let Ok(frame) = seal_local_frame(
+                keys,
+                &note_uuid,
+                actor,
+                account_number_hash,
+                epoch,
+                false,
+                0,
+                None,
+                None,
+                None,
+                Some(change),
+            ) {
+                out.push((room_id, frame));
+            }
         }
     }
     out
@@ -233,8 +235,10 @@ pub fn seal_local_changes(
 
 /// Seal every pending LOCAL presence into an awareness frame, keyed by room id, for
 /// the transport to POST (`collab-presence-ui`). Drains each open session's pending
-/// caret/selection and its one-shot join flag; a session with neither is skipped.
-/// The frame's `actor_id` is the device actor (`SYNC-42`).
+/// caret/selection, its one-shot join flag and any peer-Join re-announce or
+/// heartbeat request; a session with none is skipped. `now_ms` is the wall-clock
+/// announcement time recorded on the session so the next heartbeat is measured
+/// from this frame. The frame's `actor_id` is the device actor (`SYNC-42`).
 ///
 /// `label` rides the wire and NO receiver acts on it: the receiving store discards a
 /// frame-supplied name and resolves the peer's label from its own device-binding
@@ -248,11 +252,13 @@ pub fn seal_local_presence(
     account_number_hash: &[u8; 16],
     epoch: Option<u64>,
     label: Option<&str>,
+    now_ms: u64,
 ) -> Vec<([u8; AWARENESS_ROOM_ID_LEN], Vec<u8>)> {
     let mut out = Vec::new();
     for note_uuid in registry.live_note_blob_ids() {
         let note_id = uuid::Uuid::from_bytes(note_uuid).to_string();
-        let taken = registry.with_note_mut(&note_id, |s| (s.take_local_presence(), s.actor_id()));
+        let taken =
+            registry.with_note_mut(&note_id, |s| (s.take_local_presence(now_ms), s.actor_id()));
         let Some((Some(pending), actor)) = taken else {
             continue;
         };
@@ -443,6 +449,15 @@ pub fn route_awareness_frame(
             .is_some_and(|local| local == payload.actor_id);
         if is_echo {
             return Ok(AwarenessRoute::SelfEcho);
+        }
+        // A peer just joined this note's room: re-announce our last known presence
+        // so it learns our caret (`SYNC-29`). Registry-side, as a `Presence` frame
+        // (never a `Join`), so two peers joining each other cannot ping-pong Joins.
+        // Repeated Joins coalesce on the session's single pending flag, and a Join
+        // for a note with no open session or one that failed the self-echo guard
+        // above never reaches this point.
+        if matches!(&payload.frame_type, FrameType::Join) {
+            let _ = registry.with_note_mut(&note_id, |s| s.request_reannounce());
         }
         return Ok(AwarenessRoute::Presence(payload));
     };

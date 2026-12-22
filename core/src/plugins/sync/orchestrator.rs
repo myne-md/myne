@@ -166,6 +166,8 @@ pub struct SyncSummary {
     /// no baseline), and log a repair that repaired nothing, which is the silent freeze
     /// this change exists to end wearing a green tick. Empty means no conflict.
     pub device_bindings_conflict: Vec<String>,
+    /// A pull-only cycle merged a peer's singleton change that still needs a push.
+    pub singleton_merge_push_deferred: bool,
 
     /// Changed-note downloads skipped WITHOUT any local mutation this cycle:
     /// the body was 404/410 (reclaimed, §11.3) or its bytes failed the header
@@ -5512,6 +5514,32 @@ struct SingletonPhases {
     device_bindings: DeviceBindingsPhase,
 }
 
+/// Whether a pull-only cycle left a merged singleton that needs a push window.
+#[allow(clippy::too_many_arguments)]
+fn singleton_merge_push_deferred(
+    gate: PushGate,
+    prefs: &PrefsPhase,
+    themes: &ThemesPhase,
+    dictionary: &DictionaryPhase,
+    member_names: &MemberNamesPhase,
+    device_bindings: &DeviceBindingsPhase,
+    chats: &ChatsPhase,
+    memory: Option<&MemoryPhase>,
+    personality: Option<&PersonalityPhase>,
+) -> bool {
+    !gate.allows_content()
+        && ((prefs.applied_remote && prefs.dirty)
+            || (themes.applied_remote && themes.dirty)
+            || (dictionary.applied_remote && dictionary.dirty)
+            || (member_names.applied_remote && member_names.dirty)
+            || (device_bindings.applied_remote && device_bindings.dirty)
+            || (chats.applied_remote && chats.dirty)
+            || memory.map(|p| p.applied_remote && p.dirty).unwrap_or(false)
+            || personality
+                .map(|p| p.applied_remote && p.dirty)
+                .unwrap_or(false))
+}
+
 /// Run the five shared-singleton phases, in this order, against one pull page.
 ///
 /// The plumbing is all this helper owns: none of the five is head-committed, each finds its
@@ -7065,6 +7093,60 @@ async fn sync_cycle_attempt(
                                             });
                                             continue;
                                         }
+                                        let local_heads =
+                                            crate::plugins::notes::crdt::nc05_blob_heads(
+                                                local_ct,
+                                                keys.items_key,
+                                                keys.items_key_id,
+                                                id,
+                                            )
+                                            .ok();
+                                        let remote_heads =
+                                            crate::plugins::notes::crdt::nc05_blob_heads(
+                                                remote,
+                                                keys.items_key,
+                                                keys.items_key_id,
+                                                id,
+                                            )
+                                            .ok();
+                                        let id_str = uuid::Uuid::from_bytes(*id).to_string();
+                                        if merge.resolution == R::Merged
+                                            && local_heads.as_deref()
+                                                == Some(merge.heads.as_slice())
+                                            && remote_heads.as_deref()
+                                                == Some(merge.heads.as_slice())
+                                        {
+                                            // Same change graph on both sides: the remote
+                                            // added NOTHING, its blob only differs by the
+                                            // outer `content_nonce` (a re-serialize). Do
+                                            // not write a fresh merged blob, do not push,
+                                            // and do not raise the "updated from another
+                                            // device" toast. Adopt the server's copy and
+                                            // advance the baseline (version, nonce) the
+                                            // way the remote-tombstone arm below does, so
+                                            // the next cycle sees the note as synced and
+                                            // cannot push-loop.
+                                            io.write(
+                                                &blob_path(notes_dir, id),
+                                                remote,
+                                                crate::vault_io::WriteOpts::default(),
+                                            )
+                                            .await
+                                            .map_err(|_| SyncCycleError::Io)?;
+                                            let adopted_nonce =
+                                                crate::note_nonce::read_myn_content_nonce(remote)
+                                                    .map(|n| hex(&n))
+                                                    .unwrap_or_else(|| hex(remote_nonce));
+                                            state.blobs.insert(
+                                                id_hex.clone(),
+                                                BlobSyncState {
+                                                    version: *server_version,
+                                                    content_nonce_hex: adopted_nonce,
+                                                    doc_heads_hex: merge.heads,
+                                                },
+                                            );
+                                            continue;
+                                        }
                                         // Persist the winning blob locally — for a
                                         // merge it supersedes the divergent local copy
                                         // (no edit lost: the merge contains both); for
@@ -7088,7 +7170,6 @@ async fn sync_cycle_attempt(
                                         // never a deletion: "updated from another
                                         // device" over a note that just disappeared
                                         // is the wrong sentence).
-                                        let id_str = uuid::Uuid::from_bytes(*id).to_string();
                                         pulled_note_ids.push(id_str.clone());
                                         if merge.resolution == R::Merged {
                                             remote_merged_note_ids.push(id_str);
@@ -8028,6 +8109,18 @@ async fn sync_cycle_attempt(
         final_head_manifest_hash.or_else(|| page.head.as_ref().map(|h| h.head.manifest_hash)),
     );
 
+    let singleton_merge_push_deferred = singleton_merge_push_deferred(
+        gate,
+        &singletons.prefs,
+        &singletons.themes,
+        &singletons.dictionary,
+        &singletons.member_names,
+        &singletons.device_bindings,
+        &chats_phase,
+        memory_phase.as_ref(),
+        personality_phase.as_ref(),
+    );
+
     // NOTE: `sync-state.json` is persisted by `run_sync_cycle` on success only (so a
     // failed 409 retry never leaves a half-advanced cursor on disk). The 410-recovery
     // branch above is the one in-attempt write — a deliberate checkpoint of `cursor=0`.
@@ -8064,6 +8157,7 @@ async fn sync_cycle_attempt(
         member_names_applied_remote: singletons.member_names.applied_remote,
         device_bindings_applied_remote: singletons.device_bindings.applied_remote,
         device_bindings_conflict: singletons.device_bindings.conflict,
+        singleton_merge_push_deferred,
         pull_skipped,
         dropped,
         pulled_note_ids,
