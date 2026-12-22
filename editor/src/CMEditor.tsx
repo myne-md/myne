@@ -136,11 +136,11 @@ export type CMEditorProps = {
   /** A remote-origin document change (merge or peer splice), with the remote
    *  transaction annotation already stripped of local semantics. */
   onRemoteChange?: (next: string) => void;
-  /** Local document changes for the live-channel splice path (`item 4`).
-   *  Ref-backed like `onChange`; selection-only transactions do not fire it, and
-   *  a transaction marked remote-origin will be skipped when that annotation
-   *  lands in the next slice. */
-  onLocalChanges?: (changes: ChangeSet) => void;
+  /** Local document changes for the live-channel splice path (`item 4`), with
+   *  the base document they are measured over. Ref-backed; selection-only
+   *  transactions do not fire it, and a remote-origin transaction will be
+   *  skipped when that annotation lands in the next slice. */
+  onLocalChanges?: (changes: ChangeSet, baseText: string) => void;
   onBlur?: () => void;
   /** Selection observer (MYND-339): the concatenated non-empty selection
    *  ranges (joined by `\n`), or `""` when nothing is selected. Fired on every
@@ -433,7 +433,7 @@ export function CMEditor(props: CMEditorProps) {
           else onChangeRef.current(next);
         } else {
           onChangeRef.current(next);
-          onLocalChangesRef.current?.(update.changes);
+          onLocalChangesRef.current?.(update.changes, update.startState.doc.toString());
         }
       }
       if (update.selectionSet || update.docChanged) {

@@ -84,10 +84,10 @@ export const evictLiveNote = policy.evictLiveNote;
 export const patchLiveNote = policy.patchLiveNote;
 
 /**
- * Apply keystroke-level local splices to the open session in RAM. `false` when
- * no live session owns the note; `BaseMismatch` reaches the caller for the
- * full-markdown fallback. Tracked with `patchLiveNote` in `settledPatches` and
- * `patchEpoch`.
+ * Apply keystroke-level local splices to the open session in RAM, resolving with
+ * the session text after the apply or `null` when no live session owns the note;
+ * `BaseMismatch` reaches the caller for the full-markdown fallback. Tracked with
+ * `patchLiveNote` in `settledPatches` and `patchEpoch`.
  */
 export const applyLiveSplices = policy.applyLiveSplices;
 

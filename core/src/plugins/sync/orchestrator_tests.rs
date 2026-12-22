@@ -11045,7 +11045,8 @@ mod crdt_identical_heads_merge {
     const ROOT: [u8; 32] = [0x42; 32];
     const ACCT: [u8; 16] = [0x5c; 16];
     const DEV: [u8; 16] = [0x0a; 16];
-    const IK: [u8; 32] = [0x11; 32]; // codeql[rust/hard-coded-cryptographic-value]
+    // codeql[rust/hard-coded-cryptographic-value]
+    const IK: [u8; 32] = [0x11; 32];
     const IKID: [u8; 16] = [0x22; 16];
 
     fn reseal_same_heads(blob: &[u8], id: &[u8; 16]) -> Vec<u8> {
@@ -11212,6 +11213,73 @@ mod crdt_identical_heads_merge {
                 .iter()
                 .any(|r| r.0 == HttpMethod::Post && r.1 == "/sync/push"),
             "no push on the follow-up cycle"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ancestor_reseal_with_local_edit_preserves_and_pushes_local_text() {
+        let (dir, notes) = fresh_vault("crdt-ancestor-reseal-local-edit");
+        let id = v7_id();
+        let base = crdt::encode_note_blob_at_millis("base\n", &IK, &IKID, &id, &[0x01; 16], 1)
+            .expect("base blob");
+        let remote = reseal_same_heads(&base, &id);
+        let local = crdt::encode_note_edit_at_millis(
+            &base,
+            "base\nLOCAL\n",
+            Some(&[0x01; 16]),
+            &IK,
+            &IKID,
+            &id,
+            2,
+        )
+        .expect("local edit")
+        .blob;
+        let local_heads = crdt::nc05_blob_heads(&local, &IK, &IKID, &id).expect("local heads");
+        let remote_heads = crdt::nc05_blob_heads(&remote, &IK, &IKID, &id).expect("remote heads");
+        let merge =
+            crdt::merge_crdt_note_blobs(&local, &remote, &IK, &IKID, &id).expect("ancestor merge");
+        assert_ne!(local_heads, remote_heads);
+        assert_eq!(merge.resolution, crdt::CrdtMergeResolution::Merged);
+        assert_eq!(merge.heads, local_heads);
+
+        write_cycle_setup(&dir, &notes, &id, &local, 1);
+        let head = sealed_head_fragment(&ROOT, ACCT);
+        let t = FakeTransport::new();
+        serve_pull(&t, &id, 2, &remote, &head);
+        serve_remote(&t, &id, &remote, 2);
+        serve_push(&t, &id);
+
+        let s = run_cycle_att(
+            MetaVersion::V0_1,
+            &t,
+            &ROOT,
+            ACCT,
+            DEV,
+            "tok",
+            &dir,
+            &IK,
+            &IKID,
+        )
+        .expect("cycle");
+        let id_str = uuid::Uuid::from_bytes(id).to_string();
+        assert_eq!(s.remote_merged_note_ids, vec![id_str]);
+        assert_eq!(
+            s.pushed, 1,
+            "a reconciled local edit pushes the merged blob"
+        );
+        let on_disk = std::fs::read(blob_path(&notes, &id)).unwrap();
+        assert_ne!(on_disk, remote, "remote must not overwrite the local edit");
+        let merged = crdt::decode_note_blob(&on_disk, &id, &IK, &IKID).expect("decode merged");
+        assert!(
+            merged.contains("LOCAL"),
+            "local edit survived the ancestor re-seal: {merged:?}"
+        );
+        assert!(
+            t.requests()
+                .iter()
+                .any(|r| r.0 == HttpMethod::Post && r.1 == "/sync/push"),
+            "a preserved local edit is pushed"
         );
         std::fs::remove_dir_all(&dir).ok();
     }

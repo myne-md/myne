@@ -372,10 +372,10 @@ pub(crate) fn patch_session(
     }
 }
 
-/// Apply keystroke-level local splices to an open session without writing disk or
-/// stamping `updated:` (`collab-editor-bridge` item 4). The vault slot must be
-/// `Unlocked` (vault-content write class); no session is [`NotOpen`], and a stale
-/// `expected_base_hash_hex` is [`BaseMismatch`] with no mutation.
+/// Apply keystroke-level local splices without writing disk or stamping `updated:`
+/// and return the session's whole markdown after (`collab-editor-bridge` item 4).
+/// The vault slot must be `Unlocked` (vault-content write class); no session is
+/// [`NotOpen`], and a stale `expected_base_hash_hex` is [`BaseMismatch`] with no mutation.
 ///
 /// [`NotOpen`]: LiveSessionCommandError::NotOpen
 /// [`BaseMismatch`]: LiveSessionCommandError::BaseMismatch
@@ -386,7 +386,7 @@ pub async fn live_session_apply_splices_from_host(
     note_id: String,
     splices: Vec<LocalSplice>,
     expected_base_hash_hex: Option<String>,
-) -> Result<(), LiveSessionCommandError> {
+) -> Result<String, LiveSessionCommandError> {
     let note_id = NoteId::parse(&note_id).map_err(|_| LiveSessionCommandError::InvalidNoteId)?;
     {
         let slot = state.slot_read_active().await;
@@ -405,7 +405,7 @@ pub async fn live_session_apply_splices_from_host(
             }
         }
         session.apply_splices(&splices, now)?;
-        Ok(())
+        Ok(session.markdown()?)
     });
     match result {
         None => Err(LiveSessionCommandError::NotOpen),
@@ -763,7 +763,7 @@ pub async fn live_session_apply_splices<R: tauri::Runtime>(
     note_id: String,
     splices: Vec<LocalSplice>,
     expected_base_hash_hex: Option<String>,
-) -> Result<(), LiveSessionCommandError> {
+) -> Result<String, LiveSessionCommandError> {
     let result = live_session_apply_splices_from_host(
         &crate::host::tauri_host::TauriHost::new(app),
         state.inner(),

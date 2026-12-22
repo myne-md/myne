@@ -1387,7 +1387,7 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
             )
             .await
             {
-                Ok(()) => Outcome::ok(&()),
+                Ok(text) => Outcome::ok(&text),
                 Err(e) => Outcome::error(&e),
             }
         }

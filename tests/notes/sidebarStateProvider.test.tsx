@@ -93,7 +93,7 @@ vi.mock("../../src/lib/live", () => ({
     liveSessionPatchFrontmatter(...a),
   liveSessionClose: (...a: unknown[]) => liveSessionClose(...a),
   liveSessionSetPresence: vi.fn(),
-  liveSessionApplySplices: vi.fn().mockResolvedValue(undefined),
+  liveSessionApplySplices: vi.fn().mockResolvedValue(""),
   liveSessionTakeRemoteSplices: vi.fn().mockResolvedValue([]),
   liveSessionRead: vi.fn().mockResolvedValue(""),
 }));

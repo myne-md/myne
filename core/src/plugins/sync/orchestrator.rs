@@ -7073,9 +7073,19 @@ async fn sync_cycle_attempt(
                                                 id,
                                             )
                                             .ok();
+                                        let remote_heads =
+                                            crate::plugins::notes::crdt::nc05_blob_heads(
+                                                remote,
+                                                keys.items_key,
+                                                keys.items_key_id,
+                                                id,
+                                            )
+                                            .ok();
                                         let id_str = uuid::Uuid::from_bytes(*id).to_string();
                                         if merge.resolution == R::Merged
                                             && local_heads.as_deref()
+                                                == Some(merge.heads.as_slice())
+                                            && remote_heads.as_deref()
                                                 == Some(merge.heads.as_slice())
                                         {
                                             // Same change graph on both sides: the remote

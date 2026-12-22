@@ -1805,7 +1805,8 @@ fn the_patch_command_refuses_a_stale_base_before_any_write() {
 #[test]
 fn consecutive_local_commits_drain_in_order() {
     let host = TestHost::new("/base");
-    let (ik, ikid, uuid) = ([0x11u8; 32], [0x22u8; 16], [0x33u8; 16]); // codeql[rust/hard-coded-cryptographic-value]
+    // codeql[rust/hard-coded-cryptographic-value]
+    let (ik, ikid, uuid) = ([0x11u8; 32], [0x22u8; 16], [0x33u8; 16]);
     let base = encode_note_blob("start\n", &ik, &ikid, &uuid, &[0xAAu8; 16], &host).expect("seal");
     let mut session =
         LiveSession::open_from_blob(&base, "v".into(), "n".into(), uuid, TEST_ACTOR, &ik, &ikid)
@@ -1855,7 +1856,8 @@ fn outgoing_change_overflow_suppresses_until_durable_flush() {
     block_on(async {
         let (mut session, note_id) = session_over("start\n");
         let uuid = *uuid::Uuid::parse_str(&note_id).unwrap().as_bytes();
-        let (ik, ikid) = ([0x11u8; 32], [0x22u8; 16]); // codeql[rust/hard-coded-cryptographic-value]
+        // codeql[rust/hard-coded-cryptographic-value]
+        let (ik, ikid) = ([0x11u8; 32], [0x22u8; 16]);
         let tmp = ScopedTempDir::new("live-outgoing-cap").unwrap();
         let notes_dir = tmp.path().join("notes");
         IO.create_dir_all(&notes_dir).await.expect("mkdir");
@@ -2038,8 +2040,9 @@ fn apply_splices_command_guards_base_and_writes_no_files() {
             }],
             Some(sha_hex("body\n")),
         )
-        .await;
-        applied.expect("matching base applies");
+        .await
+        .expect("matching base applies");
+        assert_eq!(applied, "Xbody\n");
         assert_eq!(session_text(&reg, &id), "Xbody\n");
         assert!(
             IO.read_dir(tmp.path())
@@ -2099,7 +2102,7 @@ fn apply_splices_command_maps_utf16_and_splice_errors() {
             "{inverted:?}"
         );
 
-        live_session_apply_splices_from_host(
+        let applied = live_session_apply_splices_from_host(
             &host,
             &state,
             &reg,
@@ -2113,6 +2116,7 @@ fn apply_splices_command_maps_utf16_and_splice_errors() {
         )
         .await
         .expect("offset after non-BMP emoji applies");
+        assert_eq!(applied, "a😀Xb\n");
         assert_eq!(session_text(&reg, &id), "a😀Xb\n");
         assert!(matches!(
             LiveSessionCommandError::from(ApplyLocalError::Malformed),
@@ -2133,7 +2137,7 @@ fn apply_splices_command_drops_frontmatter_only_splice() {
         let (s, id) = session_over(original);
         assert!(reg.insert(s));
 
-        live_session_apply_splices_from_host(
+        let applied = live_session_apply_splices_from_host(
             &host,
             &state,
             &reg,
@@ -2147,6 +2151,7 @@ fn apply_splices_command_drops_frontmatter_only_splice() {
         )
         .await
         .expect("frontmatter-only splice is a no-op");
+        assert_eq!(applied, original);
         assert_eq!(session_text(&reg, &id), original);
         assert!(reg
             .with_note_mut(&id, |s| s.take_outgoing_changes())

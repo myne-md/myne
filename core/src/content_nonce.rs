@@ -75,7 +75,8 @@ pub fn content_nonce_at(
     if header[0..4] != *base && !later.iter().any(|m| header[0..4] == **m) {
         return None;
     }
-    let mut nonce = [0u8; AEAD_NONCE_LEN]; // codeql[rust/hard-coded-cryptographic-value]
+    // codeql[rust/hard-coded-cryptographic-value]
+    let mut nonce = [0u8; AEAD_NONCE_LEN];
     nonce.copy_from_slice(&header[offset..end]);
     Some(nonce)
 }
