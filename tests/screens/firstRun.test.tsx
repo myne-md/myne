@@ -98,6 +98,16 @@ describe("FirstRun", () => {
     expect(onIdentityCreated).toHaveBeenCalledTimes(1);
   });
 
+  it("shows one Back while recovery is open", async () => {
+    render(<FirstRun onIdentityCreated={() => {}} onAbandon={() => {}} />);
+    fireEvent.click(await screen.findByTestId("first-run.identity.recover-open"));
+    expect(screen.queryByTestId("first-run.identity.recover-back")).toBeTruthy();
+    expect(screen.queryByTestId("first-run.identity.cancel")).toBeNull();
+    fireEvent.click(screen.getByTestId("first-run.identity.recover-back"));
+    expect(await screen.findByTestId("first-run.identity.create-cta")).toBeTruthy();
+    expect(screen.queryByTestId("first-run.identity.cancel")).toBeTruthy();
+  });
+
   it("leaves without cancelling: abandoning fires the host's exit", async () => {
     const onAbandon = vi.fn();
     render(<FirstRun onIdentityCreated={() => {}} onAbandon={onAbandon} />);
