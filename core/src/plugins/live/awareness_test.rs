@@ -316,7 +316,7 @@ fn a_local_presence_is_sealed_for_the_send_half() {
     reg.with_note_mut(&note_id, |s| s.set_local_presence(Some(7), Some((7, 12))))
         .expect("session");
 
-    let sealed = super::awareness::seal_local_presence(&reg, &keys, &acct, None, Some("Laptop"));
+    let sealed = super::awareness::seal_local_presence(&reg, &keys, &acct, None, Some("Laptop"), 0);
     assert_eq!(sealed.len(), 1, "one frame for the pending presence");
     let (room, frame) = &sealed[0];
     assert_eq!(*room, keys.room_id(&uuid));
@@ -333,12 +333,12 @@ fn a_local_presence_is_sealed_for_the_send_half() {
     assert_eq!(opened.label.as_deref(), Some("Laptop"));
 
     // The join and the caret are both taken, so a second seal is a no-op.
-    assert!(super::awareness::seal_local_presence(&reg, &keys, &acct, None, None).is_empty());
+    assert!(super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 0).is_empty());
 
     // A later caret change announces again, now with no join and no selection.
     reg.with_note_mut(&note_id, |s| s.set_local_presence(Some(3), None))
         .expect("session");
-    let again = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None);
+    let again = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 0);
     assert_eq!(again.len(), 1);
     let opened = protocol::awareness_frame::open_awareness_frame(
         &keys.seal_key(),
@@ -557,7 +557,7 @@ fn a_lifecycle_resume_makes_every_open_session_rejoin() {
     open_session(&reg, uuid);
     let note_id = uuid::Uuid::from_bytes(uuid).to_string();
     let take = |reg: &LiveSessionRegistry| {
-        reg.with_note_mut(&note_id, |s| s.take_local_presence())
+        reg.with_note_mut(&note_id, |s| s.take_local_presence(0))
             .flatten()
     };
     assert!(
@@ -635,4 +635,319 @@ fn a_frontmatter_only_peer_change_is_applied_with_an_empty_queue() {
             .expect("text"),
         "---\ntitle: New\n---\nbody\n"
     );
+}
+
+/// Three consecutive local commits produce three change frames in order, not one
+/// collapsed frame.
+#[test]
+fn three_local_changes_seal_as_three_frames() {
+    let reg = LiveSessionRegistry::new();
+    let uuid = [0xAAu8; 16];
+    open_session(&reg, uuid);
+    let keys = owner_keys();
+    let acct = [0x55u8; 16];
+    let note_id = uuid::Uuid::from_bytes(uuid).to_string();
+
+    for i in 0..3usize {
+        reg.with_note_mut(&note_id, |s| {
+            s.apply_splices(
+                &[crate::plugins::live::apply_local::LocalSplice {
+                    from: i,
+                    to: i,
+                    insert: "X".into(),
+                }],
+                (i + 1) as u64,
+            )
+        })
+        .expect("session")
+        .expect("apply");
+    }
+
+    let sealed = seal_local_changes(&reg, &keys, &acct, None);
+    assert_eq!(sealed.len(), 3, "one frame per queued change");
+    for (_, frame) in &sealed {
+        let opened = protocol::awareness_frame::open_awareness_frame(
+            &keys.seal_key(),
+            &keys.room_id(&uuid),
+            &acct,
+            None,
+            frame,
+        )
+        .expect("open");
+        assert!(opened.change.is_some(), "each frame carries a change");
+    }
+    assert!(seal_local_changes(&reg, &keys, &acct, None).is_empty());
+}
+
+// ---- presence robustness: peer Join re-announce, heartbeat, TTL (item 9) ----
+
+fn open_presence_frame(
+    keys: &AwarenessKeypair,
+    uuid: &[u8; 16],
+    acct: &[u8; 16],
+    frame: &[u8],
+) -> AwarenessPayload {
+    protocol::awareness_frame::open_awareness_frame(
+        &keys.seal_key(),
+        &keys.room_id(uuid),
+        acct,
+        None,
+        frame,
+    )
+    .expect("open")
+}
+
+/// A peer's Join makes the open session re-announce its last known presence ONCE,
+/// as a normal Presence (join=false), and never answers with a Join (no ping-pong).
+#[test]
+fn a_peer_join_reannounces_once_as_a_presence_frame() {
+    let reg = LiveSessionRegistry::new();
+    let uuid = [0xAAu8; 16];
+    open_session_with_actor(&reg, uuid, TEST_ACTOR);
+    let keys = owner_keys();
+    let acct = [0x55u8; 16];
+    let note_id = uuid::Uuid::from_bytes(uuid).to_string();
+
+    // Our own initial Join announces the caret we have.
+    reg.with_note_mut(&note_id, |s| s.set_local_presence(Some(4), Some((4, 8))))
+        .expect("session");
+    let initial = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 1_000);
+    assert_eq!(initial.len(), 1);
+    assert!(open_presence_frame(&keys, &uuid, &acct, &initial[0].1).frame_type == FrameType::Join);
+
+    // A peer joins the room.
+    let join = seal_local_frame(
+        &keys,
+        &uuid,
+        [0xBBu8; 16],
+        &acct,
+        None,
+        true,
+        1,
+        Some(1),
+        None,
+        None,
+        None,
+    )
+    .expect("seal peer join");
+    assert!(matches!(
+        route_incoming_frame(&reg, &keys, &acct, None, &join),
+        Ok(AwarenessRoute::Presence(_))
+    ));
+
+    let replied = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 1_500);
+    assert_eq!(replied.len(), 1, "one re-announce for the peer's Join");
+    let opened = open_presence_frame(&keys, &uuid, &acct, &replied[0].1);
+    assert_eq!(
+        opened.frame_type,
+        FrameType::Presence,
+        "we answer a Join with a Presence, never a Join"
+    );
+    assert_eq!(
+        opened.cursor,
+        Some(4),
+        "the last known local caret is repeated"
+    );
+    assert_eq!(opened.selection, Some((4, 8)));
+    assert!(
+        super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 1_600).is_empty(),
+        "the request is one-shot"
+    );
+}
+
+/// Repeated peer Joins coalesce into a single Presence frame.
+#[test]
+fn two_peer_joins_coalesce_into_one_presence() {
+    let reg = LiveSessionRegistry::new();
+    let uuid = [0xAAu8; 16];
+    open_session_with_actor(&reg, uuid, TEST_ACTOR);
+    let keys = owner_keys();
+    let acct = [0x55u8; 16];
+    let note_id = uuid::Uuid::from_bytes(uuid).to_string();
+
+    // Drain the initial Join first.
+    let _ = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 1_000);
+
+    for seq in 0..2 {
+        let join = seal_local_frame(
+            &keys,
+            &uuid,
+            [0xBBu8; 16],
+            &acct,
+            None,
+            true,
+            seq,
+            Some(1),
+            None,
+            None,
+            None,
+        )
+        .expect("seal peer join");
+        assert!(matches!(
+            route_incoming_frame(&reg, &keys, &acct, None, &join),
+            Ok(AwarenessRoute::Presence(_))
+        ));
+    }
+
+    let replied = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 2_000);
+    assert_eq!(replied.len(), 1, "two Joins coalesce into one frame");
+    assert_eq!(
+        open_presence_frame(&keys, &uuid, &acct, &replied[0].1).frame_type,
+        FrameType::Presence
+    );
+    assert!(reg
+        .with_note_mut(&note_id, |s| s.take_local_presence(2_100))
+        .flatten()
+        .is_none());
+}
+
+/// A self-echo Join and a Join for another note never trigger our re-announce.
+#[test]
+fn self_echo_and_other_note_joins_do_not_reannounce() {
+    let reg = LiveSessionRegistry::new();
+    let uuid = [0xAAu8; 16];
+    open_session_with_actor(&reg, uuid, TEST_ACTOR);
+    let keys = owner_keys();
+    let acct = [0x55u8; 16];
+
+    // Our own Join echoed back by the relay is dropped before any re-announce.
+    let own_join = seal_local_frame(
+        &keys,
+        &uuid,
+        TEST_ACTOR,
+        &acct,
+        None,
+        true,
+        1,
+        Some(1),
+        None,
+        None,
+        None,
+    )
+    .expect("seal own join");
+    assert_eq!(
+        route_incoming_frame(&reg, &keys, &acct, None, &own_join).expect("route"),
+        AwarenessRoute::SelfEcho
+    );
+
+    // A peer's Join in a different note's room matches no open session.
+    let other = [0xCCu8; 16];
+    let other_join = seal_local_frame(
+        &keys,
+        &other,
+        [0xBBu8; 16],
+        &acct,
+        None,
+        true,
+        1,
+        Some(1),
+        None,
+        None,
+        None,
+    )
+    .expect("seal other join");
+    assert_eq!(
+        route_incoming_frame(&reg, &keys, &acct, None, &other_join).expect("route"),
+        AwarenessRoute::NoRoom
+    );
+
+    // Only the session's initial Join is pending; neither join added a re-announce.
+    let first = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 1_000);
+    assert_eq!(first.len(), 1);
+    assert_eq!(
+        open_presence_frame(&keys, &uuid, &acct, &first[0].1).frame_type,
+        FrameType::Join
+    );
+    assert!(
+        super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 1_100).is_empty(),
+        "no session owes a re-announce after a self-echo/other-note Join"
+    );
+}
+
+/// Silence past PRESENCE_HEARTBEAT_MS produces exactly one Presence heartbeat with
+/// the last known caret, and not before the interval elapses.
+#[test]
+fn heartbeat_triggers_once_after_fifteen_seconds_of_silence() {
+    use super::session::PRESENCE_HEARTBEAT_MS;
+    let reg = LiveSessionRegistry::new();
+    let uuid = [0xAAu8; 16];
+    open_session_with_actor(&reg, uuid, TEST_ACTOR);
+    let keys = owner_keys();
+    let acct = [0x55u8; 16];
+    let note_id = uuid::Uuid::from_bytes(uuid).to_string();
+
+    reg.with_note_mut(&note_id, |s| s.set_local_presence(Some(9), None))
+        .expect("session");
+    let _ = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 1_000);
+
+    reg.request_due_heartbeats(1_000 + PRESENCE_HEARTBEAT_MS - 1);
+    assert!(
+        super::awareness::seal_local_presence(
+            &reg,
+            &keys,
+            &acct,
+            None,
+            None,
+            1_000 + PRESENCE_HEARTBEAT_MS - 1
+        )
+        .is_empty(),
+        "no heartbeat before the interval elapses"
+    );
+
+    let due = 1_000 + PRESENCE_HEARTBEAT_MS;
+    reg.request_due_heartbeats(due);
+    let beat = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, due);
+    assert_eq!(beat.len(), 1, "one heartbeat once the interval elapses");
+    let opened = open_presence_frame(&keys, &uuid, &acct, &beat[0].1);
+    assert_eq!(
+        opened.frame_type,
+        FrameType::Presence,
+        "heartbeat is never a Join"
+    );
+    assert_eq!(opened.cursor, Some(9), "the last known caret is carried");
+    assert!(
+        super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, due + 1).is_empty(),
+        "repeated due checks coalesce and the heartbeat is one-shot"
+    );
+}
+
+/// A normal set_local_presence announcement resets the heartbeat timer: cursor
+/// traffic counts as an announce.
+#[test]
+fn normal_presence_resets_the_heartbeat_timer() {
+    use super::session::PRESENCE_HEARTBEAT_MS;
+    let reg = LiveSessionRegistry::new();
+    let uuid = [0xAAu8; 16];
+    open_session_with_actor(&reg, uuid, TEST_ACTOR);
+    let keys = owner_keys();
+    let acct = [0x55u8; 16];
+    let note_id = uuid::Uuid::from_bytes(uuid).to_string();
+
+    let _ = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 1_000);
+
+    // A normal local caret update at 10 s announces and resets the timer.
+    reg.with_note_mut(&note_id, |s| s.set_local_presence(Some(3), None))
+        .expect("session");
+    let announced = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, 10_000);
+    assert_eq!(announced.len(), 1);
+    assert_eq!(
+        open_presence_frame(&keys, &uuid, &acct, &announced[0].1).frame_type,
+        FrameType::Presence
+    );
+
+    // At 1 s + heartbeat we would have been due on the old timer; now we are not.
+    let old_due = 1_000 + PRESENCE_HEARTBEAT_MS;
+    reg.request_due_heartbeats(old_due);
+    assert!(
+        super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, old_due).is_empty(),
+        "the explicit presence reset the heartbeat timer"
+    );
+
+    let new_due = 10_000 + PRESENCE_HEARTBEAT_MS;
+    reg.request_due_heartbeats(new_due);
+    let beat = super::awareness::seal_local_presence(&reg, &keys, &acct, None, None, new_due);
+    assert_eq!(beat.len(), 1);
+    let opened = open_presence_frame(&keys, &uuid, &acct, &beat[0].1);
+    assert_eq!(opened.frame_type, FrameType::Presence);
+    assert_eq!(opened.cursor, Some(3));
 }

@@ -93,7 +93,9 @@ vi.mock("../../src/lib/live", () => ({
     liveSessionPatchFrontmatter(...a),
   liveSessionClose: (...a: unknown[]) => liveSessionClose(...a),
   liveSessionSetPresence: vi.fn(),
+  liveSessionApplySplices: vi.fn().mockResolvedValue(""),
   liveSessionTakeRemoteSplices: vi.fn().mockResolvedValue([]),
+  liveSessionRead: vi.fn().mockResolvedValue(""),
 }));
 vi.mock("../../src/notes/vaultIndices", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/notes/vaultIndices")>();

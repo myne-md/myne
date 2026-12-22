@@ -12,10 +12,10 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 // Capture the handler the component registers for `sync://remote-merged`, so the
 // test can fire the event the sync cycle would emit.
 let capturedEvent: string | null = null;
-let capturedHandler: (() => void) | null = null;
+let capturedHandler: ((event: { payload: unknown }) => void) | null = null;
 const unlisten = vi.fn();
 vi.mock("../../src/platform/event", () => ({
-  listen: vi.fn(async (name: string, handler: () => void) => {
+  listen: vi.fn(async (name: string, handler: (event: { payload: unknown }) => void) => {
     capturedEvent = name;
     capturedHandler = handler;
     return unlisten;
@@ -44,10 +44,10 @@ afterEach(() => {
 
 // The component subscribes in an effect whose body awaits `listen`; flush the
 // microtask so `capturedHandler` is set before the test fires it.
-async function mountAndSettle() {
+async function mountAndSettle(noteId: string | null = "note-a") {
   const utils = render(
     <>
-      <RemoteMergeHint />
+      <RemoteMergeHint noteId={noteId} />
       <Toaster />
     </>,
   );
@@ -57,6 +57,10 @@ async function mountAndSettle() {
   return utils;
 }
 
+function fire(payload: unknown): void {
+  act(() => capturedHandler?.({ payload }));
+}
+
 describe("RemoteMergeHint (#422)", () => {
   it("subscribes to the sync://remote-merged signal", async () => {
     await mountAndSettle();
@@ -64,9 +68,9 @@ describe("RemoteMergeHint (#422)", () => {
     expect(capturedHandler).not.toBeNull();
   });
 
-  it("fires a calm info toast with its own testid on a remote-merged event", async () => {
-    await mountAndSettle();
-    act(() => capturedHandler?.());
+  it("fires a calm info toast when the merged note is the open note", async () => {
+    await mountAndSettle("note-a");
+    fire("note-a");
 
     const toasts = getToasts();
     expect(toasts).toHaveLength(1);
@@ -79,16 +83,50 @@ describe("RemoteMergeHint (#422)", () => {
     expect(screen.getByTestId("sync.remote-merge-hint")).toBeTruthy();
   });
 
+  it("stays silent for a merge on a different note", async () => {
+    await mountAndSettle("note-a");
+    fire("note-b");
+    expect(getToasts()).toHaveLength(0);
+  });
+
+  it("stays silent when no note is open", async () => {
+    await mountAndSettle(null);
+    fire("note-a");
+    expect(getToasts()).toHaveLength(0);
+  });
+
+  it("stays silent when the payload names no note", async () => {
+    await mountAndSettle("note-a");
+    fire(undefined);
+    fire(null);
+    fire({});
+    expect(getToasts()).toHaveLength(0);
+  });
+
   it("fires nothing until a remote-merged event arrives", async () => {
     await mountAndSettle();
     expect(getToasts()).toHaveLength(0);
   });
 
-  it("fires once per applied remote merge (one toast per event)", async () => {
-    await mountAndSettle();
-    act(() => capturedHandler?.());
-    act(() => capturedHandler?.());
+  it("fires once per applied remote merge of the open note", async () => {
+    await mountAndSettle("note-a");
+    fire("note-a");
+    fire("note-a");
     expect(getToasts()).toHaveLength(2);
+  });
+
+  it("tracks the selected note as it changes", async () => {
+    const { rerender } = await mountAndSettle("note-a");
+    rerender(
+      <>
+        <RemoteMergeHint noteId="note-b" />
+        <Toaster />
+      </>,
+    );
+    fire("note-a");
+    expect(getToasts()).toHaveLength(0);
+    fire("note-b");
+    expect(getToasts()).toHaveLength(1);
   });
 
   it("unsubscribes on unmount (no leaked listener)", async () => {

@@ -11,9 +11,10 @@
 //! (`SYNC-33`): [`open`](live_session_open_from_host) loads the durable `NC05`
 //! blob into the registry;
 //! [`patch_frontmatter`](live_session_patch_frontmatter_from_host) persists a
-//! re-derived whole note (a local body edit arrives that way, and the CRDT layer
-//! records it as minimal splices, so there is no separate client-side splice
-//! entry point); [`close`](live_session_close_from_host) flushes and drops it.
+//! re-derived whole note; [`apply_splices`](live_session_apply_splices_from_host)
+//! applies keystroke-level local splices to the in-RAM session without writing
+//! disk or stamping `updated:`; [`close`](live_session_close_from_host) flushes
+//! and drops it.
 //! `note_update` for the same note is refused with `NoteUpdateError::LiveSessionOpen`
 //! meanwhile.
 //!
@@ -24,6 +25,7 @@ use crate::hooks::Hooks;
 use crate::host::HostCtx;
 use crate::io_failure_kind::{from_io_error_kind, IoFailureKind};
 use crate::paths;
+use crate::plugins::live::apply_local::LocalSplice;
 use crate::plugins::live::{LiveSession, LiveSessionError, LiveSessionRegistry};
 use crate::plugins::notes::note_id::NoteId;
 use crate::plugins::vault_unlock::state::{Slot, VaultRuntimeState};
@@ -305,6 +307,30 @@ pub async fn live_session_patch_frontmatter_from_host(
     Ok(after)
 }
 
+/// Parse the optional §11.3 expected-base guard for the live write commands.
+/// A malformed value skips the guard with a canary trace, like `note_update`.
+fn parse_live_expected_base_hash(expected_base_hash_hex: Option<&str>) -> Option<[u8; 32]> {
+    match expected_base_hash_hex {
+        None => None,
+        Some(h) => match crate::plugins::notes::commands::parse_base_hash_hex(h) {
+            Some(v) => Some(v),
+            None => {
+                tracing::error!(
+                    stage = "base_guard",
+                    outcome = "malformed_hash",
+                    "live_session expected_base_hash_hex failed strict parse, guard skipped"
+                );
+                None
+            }
+        },
+    }
+}
+
+fn live_markdown_hash(markdown: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(markdown.as_bytes()).into()
+}
+
 /// The in-RAM half of [`live_session_patch_frontmatter_from_host`]: the
 /// expected-base guard, the stale-buffer merge and the whole-markdown apply,
 /// under ONE hold of the session lock so nothing lands in the session between
@@ -319,29 +345,14 @@ pub(crate) fn patch_session(
     base: Option<&str>,
     now_millis: u64,
 ) -> Result<String, LiveSessionCommandError> {
-    let expected = match expected_base_hash_hex {
-        None => None,
-        Some(h) => match crate::plugins::notes::commands::parse_base_hash_hex(h) {
-            Some(v) => Some(v),
-            None => {
-                tracing::error!(
-                    stage = "base_guard",
-                    outcome = "malformed_hash",
-                    "live_session_patch_frontmatter expected_base_hash_hex failed strict parse, guard skipped"
-                );
-                None
-            }
-        },
-    };
+    let expected = parse_live_expected_base_hash(expected_base_hash_hex);
     // A durable frontmatter patch replaces the whole note text (the caller has
     // already re-derived the managed region, task 6), so it goes through the
     // whole-text update rather than the body-splice path.
     let applied = registry.with_note_mut(note_id_str, |s| {
         let current = s.markdown()?;
         if let Some(expected) = expected {
-            use sha2::{Digest, Sha256};
-            let current_hash: [u8; 32] = Sha256::digest(current.as_bytes()).into();
-            if current_hash != expected {
+            if live_markdown_hash(&current) != expected {
                 return Err(LiveSessionCommandError::BaseMismatch);
             }
         }
@@ -356,6 +367,47 @@ pub(crate) fn patch_session(
         Ok(s.markdown()?)
     });
     match applied {
+        None => Err(LiveSessionCommandError::NotOpen),
+        Some(r) => r,
+    }
+}
+
+/// Apply keystroke-level local splices without writing disk or stamping `updated:`
+/// and return the session's whole markdown after (`collab-editor-bridge` item 4).
+/// The vault slot must be `Unlocked` (vault-content write class); no session is
+/// [`NotOpen`], and a stale `expected_base_hash_hex` is [`BaseMismatch`] with no mutation.
+///
+/// [`NotOpen`]: LiveSessionCommandError::NotOpen
+/// [`BaseMismatch`]: LiveSessionCommandError::BaseMismatch
+pub async fn live_session_apply_splices_from_host(
+    host: &dyn HostCtx,
+    state: &VaultRuntimeState,
+    registry: &LiveSessionRegistry,
+    note_id: String,
+    splices: Vec<LocalSplice>,
+    expected_base_hash_hex: Option<String>,
+) -> Result<String, LiveSessionCommandError> {
+    let note_id = NoteId::parse(&note_id).map_err(|_| LiveSessionCommandError::InvalidNoteId)?;
+    {
+        let slot = state.slot_read_active().await;
+        if !matches!(&*slot, Slot::Unlocked(_)) {
+            return Err(LiveSessionCommandError::VaultNotUnlocked);
+        }
+    }
+    let expected = parse_live_expected_base_hash(expected_base_hash_hex.as_deref());
+    let now = host.now_unix_millis();
+    let note_id_str = note_id.to_string();
+    let result = registry.with_note_mut(&note_id_str, |session| {
+        if let Some(expected) = expected {
+            let current = session.markdown()?;
+            if live_markdown_hash(&current) != expected {
+                return Err(LiveSessionCommandError::BaseMismatch);
+            }
+        }
+        session.apply_splices(&splices, now)?;
+        Ok(session.markdown()?)
+    });
+    match result {
         None => Err(LiveSessionCommandError::NotOpen),
         Some(r) => r,
     }
@@ -703,6 +755,32 @@ pub async fn live_session_patch_frontmatter<R: tauri::Runtime>(
 
 #[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
 #[tauri::command]
+pub async fn live_session_apply_splices<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: tauri::State<'_, VaultRuntimeState>,
+    registry: tauri::State<'_, LiveSessionRegistry>,
+    signal: tauri::State<'_, crate::plugins::sync::awareness_listener::AwarenessSignal>,
+    note_id: String,
+    splices: Vec<LocalSplice>,
+    expected_base_hash_hex: Option<String>,
+) -> Result<String, LiveSessionCommandError> {
+    let result = live_session_apply_splices_from_host(
+        &crate::host::tauri_host::TauriHost::new(app),
+        state.inner(),
+        registry.inner(),
+        note_id,
+        splices,
+        expected_base_hash_hex,
+    )
+    .await;
+    if result.is_ok() {
+        signal.wake();
+    }
+    result
+}
+
+#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
+#[tauri::command]
 pub async fn live_session_close<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, VaultRuntimeState>,
@@ -757,4 +835,5 @@ pub fn live_session_set_presence(
 ) {
     signal.set_local_label(label);
     let _ = registry.with_note_mut(&note_id, |s| s.set_local_presence(cursor, selection));
+    signal.wake();
 }

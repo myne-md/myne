@@ -30,6 +30,7 @@ import init, {
   invoke as wasmInvoke,
   invoke_with_bytes as wasmInvokeWithBytes,
   sync_awareness_deliver,
+  sync_awareness_flush,
   sync_poke_target,
   sync_signal,
   sync_tick,
@@ -260,7 +261,7 @@ async function start(): Promise<void> {
     // It is idempotent and cheap while idle: the timer mostly decides `Idle`,
     // and the poke stream backs off hard when there is no endpoint or no token
     // (the ordinary state of a browser that has not enrolled yet).
-    // The three exports are handed over rather than imported by `sync-loop.ts`:
+    // The wasm exports are handed over rather than imported by `sync-loop.ts`:
     // this file is the ONLY permitted importer of the wasm glue
     // (`check-platform-seam`), because a second import is a second instance and
     // therefore a second copy of `root_key`.
@@ -268,10 +269,12 @@ async function start(): Promise<void> {
       tick: sync_tick,
       signal: sync_signal,
       pokeTarget: sync_poke_target,
-      // The received-frame sink: the awareness reader hands each opaque `data:`
-      // payload to the wasm inbox, and never parses it. The endpoint and token
-      // come through `sync_poke_target` above.
+      // The received-frame sink and its dedicated ~100 ms outbox flush: the
+      // awareness reader hands each opaque `data:` payload to the wasm inbox and
+      // never parses it. The endpoint, token and optional account scope come
+      // through `sync_poke_target` above.
       awarenessFrame: sync_awareness_deliver,
+      awarenessFlush: sync_awareness_flush,
     });
 
     // The `Slot::Recovering` deadline (myne-md/myne#758, audit lead NV09).
