@@ -354,6 +354,16 @@ pub fn run() {
             crash_record::commands::crash_record_state,
             crash_record::commands::crash_record_clear,
         ])
+        // Re-arm the native page-zoom guard on every page load. WebKit
+        // re-derives WKScrollView's zoom range from the main frame on each load,
+        // so a document that lands after `.setup()` gets the same switch applied
+        // as the one present at startup. iOS-only; no-op elsewhere.
+        .on_page_load(|webview, _payload| {
+            #[cfg(target_os = "ios")]
+            ios_chrome::reapply_page_zoom_guard(webview);
+            #[cfg(not(target_os = "ios"))]
+            let _ = webview;
+        })
         .setup(|app| {
             crash_record::install(app.handle());
             // Install the mobile lifecycle hooks the shared `myne-core` command

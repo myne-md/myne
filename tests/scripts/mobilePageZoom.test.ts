@@ -18,10 +18,12 @@ const GOOD_HTML = `<!doctype html>
 
 const GOOD_APP = `if (isPageZoomed(vv.scale)) { setVp({ height: document.documentElement.clientHeight, offsetTop: 0 }); }`;
 
-const GOOD_CHROME = `unsafe fn disable() { let _: () = msg_send![scroll_view, setZoomEnabled: false]; let _: () = msg_send![scroll_view, setBouncesZoom: false]; }
+const GOOD_CHROME = `unsafe fn disable() { let _: () = msg_send![scroll_view, setZoomEnabled: false]; let _: () = msg_send![scroll_view, setBouncesZoom: false]; let _: () = msg_send![scroll_view, setMinimumZoomScale: 1.0f64]; let _: () = msg_send![scroll_view, setMaximumZoomScale: 1.0f64]; }
+pub fn reapply_page_zoom_guard() {}
 pub fn install_page_zoom_guard() {}`;
 
-const GOOD_LIB = `ios_chrome::install_page_zoom_guard(app.handle());`;
+const GOOD_LIB = `ios_chrome::install_page_zoom_guard(app.handle());
+ios_chrome::reapply_page_zoom_guard(webview);`;
 
 const run = (
   overrides: { indexHtml?: string; appTsx?: string; iosChrome?: string; libRs?: string } = {},
@@ -119,5 +121,17 @@ describe("check-mobile-page-zoom", () => {
 
   it("fails when setup stops installing the native zoom guard", () => {
     expect(failuresOf({ libRs: "fn run() {}" })).toContain("install_page_zoom_guard");
+  });
+
+  it("fails when the [1, 1] zoom range clamp or the page-load re-arm is removed", () => {
+    expect(failuresOf({ iosChrome: GOOD_CHROME.replace("setMaximumZoomScale: 1.0f64", "") })).toContain(
+      "zoom range",
+    );
+    expect(failuresOf({ iosChrome: GOOD_CHROME.replace("pub fn reapply_page_zoom_guard", "fn gone") })).toContain(
+      "reapply_page_zoom_guard",
+    );
+    expect(failuresOf({ libRs: "ios_chrome::install_page_zoom_guard(app.handle());" })).toContain(
+      "reapply_page_zoom_guard",
+    );
   });
 });
