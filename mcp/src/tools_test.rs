@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The compiled tool surface, held to the three rules that make it safe to
-//! hand to a model: the set is exactly the fifteen verbs, every schema is
+//! hand to a model: the set is exactly the twenty-eight verbs, every schema is
 //! internally consistent, and nothing in it names a capability outside the
 //! vault.
 
@@ -9,7 +9,7 @@ use crate::tools::catalog;
 /// Written out here on purpose rather than derived from [`catalog`]. A roster
 /// compared against a second copy of itself cannot fail on the drift it exists
 /// for, so the expected set is a literal that a thirteenth verb has to edit.
-const EXPECTED_TOOLS: [&str; 15] = [
+const EXPECTED_TOOLS: [&str; 28] = [
     "note_search",
     "note_read",
     "note_read_many",
@@ -22,9 +22,22 @@ const EXPECTED_TOOLS: [&str; 15] = [
     "note_move",
     "note_edit",
     "attachment_list",
+    "attachment_embeds",
     "attachment_read",
     "calendar_read",
     "view_list",
+    "note_trash",
+    "note_restore",
+    "note_archive",
+    "note_unarchive",
+    "note_template",
+    "note_untemplate",
+    "note_history",
+    "note_history_restore",
+    "attachment_import",
+    "attachment_rename",
+    "attachment_move",
+    "vault_changes",
 ];
 
 /// Vocabulary that would mean a tool reaches outside the vault. The PRD's rule
@@ -64,7 +77,7 @@ fn names() -> Vec<String> {
 }
 
 #[test]
-fn the_catalog_is_exactly_the_fifteen_verbs() {
+fn the_catalog_is_exactly_the_twenty_eight_verbs() {
     let mut found = names();
     found.sort();
     let mut expected = EXPECTED_TOOLS.map(str::to_string).to_vec();
@@ -72,10 +85,9 @@ fn the_catalog_is_exactly_the_fifteen_verbs() {
     assert_eq!(found, expected);
     assert_eq!(
         catalog().len(),
-        15,
-        "fifteen is a ceiling, not a start: a verb is an injection surface and a \
-         scope-enforcement site, so widening the list edits this number and the guard's \
-         roster in the same change"
+        28,
+        "the surface is a closed roster: a verb is an injection surface and a scope-enforcement \
+         site, so widening the list edits this number and the guard's roster in the same change"
     );
 }
 
@@ -202,14 +214,17 @@ fn no_tool_is_declared_twice() {
 
 /// The verbs whose answer is a list rather than an object. Written out, like
 /// [`EXPECTED_TOOLS`]: a roster derived from the thing it checks cannot fail.
-const LIST_SHAPED_TOOLS: [&str; 7] = [
+const LIST_SHAPED_TOOLS: [&str; 10] = [
     "note_search",
     "note_read_many",
     "note_list",
     "vault_list",
     "attachment_list",
+    "attachment_embeds",
     "calendar_read",
     "view_list",
+    "note_history",
+    "vault_changes",
 ];
 
 /// A list answer is nested under `items`, because `structuredContent` must be an

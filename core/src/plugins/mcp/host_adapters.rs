@@ -64,7 +64,8 @@ use crate::vault_io::VaultIo;
 
 use super::error::McpToolError;
 use super::tools::{
-    call_tool, CallInputs, FileRow, McpCallOutcome, McpNoteSource, ViewRow, WireCall,
+    call_tool, CallInputs, EmbedNote, FileRow, McpCallOutcome, McpNoteSource, SnapshotRow, ViewRow,
+    WireCall,
 };
 
 /// The running vault, as the four read tools see it.
@@ -88,6 +89,8 @@ pub struct VaultNoteSource<'a> {
     /// Tests that exercise only the index can leave it `None`.
     pub registry: Option<&'a crate::plugins::live::LiveSessionRegistry>,
     pub io: &'a dyn VaultIo,
+    /// The in-RAM attachment reference graph: which notes embed which files.
+    pub refs: &'a crate::plugins::attachments::reconcile::AttachmentRefsState,
 }
 
 impl VaultNoteSource<'_> {
@@ -232,22 +235,12 @@ impl McpNoteSource for VaultNoteSource<'_> {
 
     async fn files(&self) -> Result<Vec<FileRow>, McpToolError> {
         self.ensure_unlocked().await?;
-        let rows = crate::plugins::attachments::commands::catalog_list_from_host(
+        let catalog = crate::plugins::attachments::commands::catalog_list_from_host(
             self.host, self.io, self.state,
         )
         .await
         .map_err(|_| McpToolError::VaultUnavailable)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| FileRow {
-                attachment_id: row.id,
-                // Empty is the vault root, and the clamp reads `None` that way;
-                // `Some("")` would put an empty folder in front of a caller as if
-                // it were a name.
-                filename: (!row.filename.is_empty()).then_some(row.filename),
-                folder: (!row.folder.is_empty()).then_some(row.folder),
-            })
-            .collect())
+        Ok(catalog.into_iter().map(file_row_from_entry).collect())
     }
 
     async fn file_text(&self, attachment_id: &str) -> Result<Option<String>, McpToolError> {
@@ -260,6 +253,72 @@ impl McpNoteSource for VaultNoteSource<'_> {
         )
         .await
         .map_err(|_| McpToolError::VaultUnavailable)
+    }
+
+    async fn history(&self, note_id: &str) -> Result<Vec<SnapshotRow>, McpToolError> {
+        self.ensure_unlocked().await?;
+        let list = crate::plugins::snapshots::commands::snapshot_list_from_host(
+            self.host,
+            self.state,
+            self.io,
+            note_id.to_string(),
+        )
+        .await
+        .map_err(|_| McpToolError::VaultUnavailable)?;
+        Ok(list
+            .into_iter()
+            .map(|meta| SnapshotRow {
+                snapshot_id: meta.snapshot_uuid,
+                captured_at_ms: meta.captured_at_ms,
+                size_bytes: meta.size_bytes,
+                author: identity_label(&meta.resolved_author),
+            })
+            .collect())
+    }
+
+    async fn snapshot_body(
+        &self,
+        note_id: &str,
+        snapshot_id: &str,
+    ) -> Result<String, McpToolError> {
+        use crate::plugins::snapshots::error::SnapshotError;
+        self.ensure_unlocked().await?;
+        crate::plugins::snapshots::commands::snapshot_preview_from_host(
+            self.host,
+            self.state,
+            note_id.to_string(),
+            snapshot_id.to_string(),
+        )
+        .await
+        .map_err(|error| match error {
+            SnapshotError::InvalidSnapshotId | SnapshotError::SnapshotNotFound => {
+                McpToolError::UnknownSnapshot {
+                    snapshot_id: snapshot_id.to_string(),
+                }
+            }
+            _ => McpToolError::VaultUnavailable,
+        })
+    }
+
+    async fn attachment_embeds(&self, attachment_id: &str) -> Result<Vec<EmbedNote>, McpToolError> {
+        self.ensure_unlocked().await?;
+        let ids = self.refs.referencing_notes(attachment_id);
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let records = self.records().await?;
+        Ok(ids
+            .into_iter()
+            .map(|note_id| {
+                let record = records.get(&note_id);
+                EmbedNote {
+                    title: record.and_then(|record| record.title.clone()),
+                    folder: record.and_then(|record| record.folder.clone()),
+                    folder_key: record.map(super::scope::folder_key_of),
+                    note_id,
+                }
+            })
+            .collect())
     }
 
     async fn calendar(
@@ -389,6 +448,8 @@ pub struct DoorContext<'a> {
     /// version skew between an installed app and a running helper (myne-md/myne#83).
     /// The app supplies it; a test supplies its own.
     pub app_version: &'a str,
+    /// The in-RAM attachment reference graph, for `attachment_embeds`.
+    pub refs: &'a crate::plugins::attachments::reconcile::AttachmentRefsState,
 }
 
 pub async fn door_call(app: DoorContext<'_>, call: WireCall<'_>) -> McpCallOutcome {
@@ -401,6 +462,7 @@ pub async fn door_call(app: DoorContext<'_>, call: WireCall<'_>) -> McpCallOutco
         registry,
         io,
         app_version,
+        refs,
     } = app;
     if !matches!(state.slot_kind_active().await, SlotKind::Unlocked) {
         return McpCallOutcome::VaultLocked;
@@ -425,6 +487,7 @@ pub async fn door_call(app: DoorContext<'_>, call: WireCall<'_>) -> McpCallOutco
         search,
         registry: Some(registry),
         io,
+        refs,
     };
     let writer = VaultNoteWriter {
         host,
@@ -433,6 +496,7 @@ pub async fn door_call(app: DoorContext<'_>, call: WireCall<'_>) -> McpCallOutco
         io,
         registry,
     };
+    let call_started_ms = host.monotonic_millis();
     let outcome = call_tool(
         CallInputs {
             call,
@@ -444,8 +508,9 @@ pub async fn door_call(app: DoorContext<'_>, call: WireCall<'_>) -> McpCallOutco
             // The process's one ledger: the lifetime a budget means is the app's,
             // so it survives a lock and an unlock and ends when the process does.
             budget: super::budget::process_ledger(),
-            now_ms: host.monotonic_millis(),
+            now_ms: call_started_ms,
             app_version,
+            idempotency: super::idempotency::process_store(),
         },
         &source,
     )
@@ -519,6 +584,17 @@ pub async fn door_call(app: DoorContext<'_>, call: WireCall<'_>) -> McpCallOutco
         }
         other => other,
     };
+    // The audit ring: one row per call that ran, with the caller's own id/folder
+    // target and the outcome label — never a query, title, body or summary.
+    let duration_ms = host.monotonic_millis().saturating_sub(call_started_ms);
+    super::changes::record_call(
+        call.connection.trim(),
+        call.tool,
+        call.arguments,
+        &audit_outcome(&outcome),
+        duration_ms,
+        host.now_unix_millis(),
+    );
     // **The Settings row's "last used" is written here, and nowhere else.** The
     // approval records a name and a folder set; nothing else in the tree knows a
     // connection is alive, so a row that never moved would say "not used since
@@ -629,6 +705,50 @@ pub(super) fn set_field_refusal(
         | NoteSetFieldError::PrefsUnreadable
         | NoteSetFieldError::Io { .. }
         | NoteSetFieldError::JoinFailure => McpToolError::VaultUnavailable,
+    }
+}
+
+/// One catalog row as the MCP file verbs hand it over.
+///
+/// Empty filename/folder become `None`: the vault root is a folder key `""`, and
+/// putting an empty string in front of a caller as if it were a name would make
+/// `folder: null` and `folder: ""` mean two things on the wire.
+fn file_row_from_entry(row: crate::plugins::attachments::commands::CatalogEntry) -> FileRow {
+    FileRow {
+        attachment_id: row.id,
+        filename: (!row.filename.is_empty()).then_some(row.filename),
+        folder: (!row.folder.is_empty()).then_some(row.folder),
+        content_type: row.content_type,
+        size: row.size,
+        created_at: row.created_at,
+    }
+}
+
+/// The human label a saved revision's resolved actor carries, if it has one.
+fn identity_label(
+    identity: &crate::plugins::sync::identity_resolver::ResolvedIdentity,
+) -> Option<String> {
+    use crate::plugins::sync::identity_resolver::ResolvedIdentity;
+    match identity {
+        ResolvedIdentity::Device {
+            name: Some(name), ..
+        } => Some(name.clone()),
+        ResolvedIdentity::Device { name: None, code } => Some(format!("Device {code}")),
+        ResolvedIdentity::Person { name } => Some(name.clone()),
+        ResolvedIdentity::Unknown => None,
+    }
+}
+
+/// The outcome label an audit row records.
+fn audit_outcome(outcome: &McpCallOutcome) -> String {
+    match outcome {
+        McpCallOutcome::Result(_) => "ok".to_string(),
+        McpCallOutcome::Refused(error) => error.reason().to_string(),
+        McpCallOutcome::UnknownTool => "unknown_tool".to_string(),
+        McpCallOutcome::QueueProposal { .. } => "queued".to_string(),
+        McpCallOutcome::Malformed => "malformed".to_string(),
+        McpCallOutcome::VaultLocked => "vault_locked".to_string(),
+        McpCallOutcome::Io => "io".to_string(),
     }
 }
 
@@ -996,5 +1116,180 @@ impl super::intent::McpNoteWriter for VaultNoteWriter<'_> {
                 })
             }
         }
+    }
+
+    async fn restore_snapshot(&self, note: &str, snapshot_id: &str) -> Result<(), McpToolError> {
+        use crate::plugins::snapshots::error::SnapshotError;
+        match crate::plugins::snapshots::commands::snapshot_restore_from_host(
+            self.host,
+            self.state,
+            self.hooks,
+            note.to_string(),
+            snapshot_id.to_string(),
+            self.io,
+            Some(self.registry),
+        )
+        .await
+        {
+            Ok(()) => Ok(()),
+            Err(SnapshotError::InvalidSnapshotId) | Err(SnapshotError::SnapshotNotFound) => {
+                Err(McpToolError::UnknownSnapshot {
+                    snapshot_id: snapshot_id.to_string(),
+                })
+            }
+            Err(SnapshotError::LiveSessionOpen) => Err(McpToolError::NoteOpenInEditor {
+                note_id: note.to_string(),
+            }),
+            Err(_) => Err(McpToolError::VaultUnavailable),
+        }
+    }
+
+    async fn import_attachment(
+        &self,
+        folder: &str,
+        filename: Option<&str>,
+        content_base64: &str,
+    ) -> Result<FileRow, McpToolError> {
+        use crate::plugins::attachments::commands::{attachment_import_from_host, ImportSource};
+        use crate::plugins::attachments::error::AttachmentImportError;
+        use protocol::attachments_catalog::AttachmentScope;
+        let imported = attachment_import_from_host(
+            self.host,
+            self.io,
+            self.state,
+            self.hooks,
+            ImportSource::BytesB64 {
+                bytes_b64: content_base64.to_string(),
+                filename: filename.map(str::to_string),
+            },
+            AttachmentScope::Library,
+        )
+        .await
+        .map_err(|error| match error {
+            AttachmentImportError::Oversize { cap_bytes } => McpToolError::AttachmentTooLarge {
+                max_bytes: cap_bytes as u64,
+            },
+            AttachmentImportError::UnsupportedType => McpToolError::InvalidEncoding,
+            _ => McpToolError::VaultUnavailable,
+        })?;
+        // A fresh import may be filed into the granted folder; a dedup hit keeps
+        // the placement it already had (moving an existing file because a later
+        // import named a folder would be a write the grant never covered).
+        let filed_folder = if !folder.is_empty() && !imported.deduplicated {
+            use crate::plugins::attachments::commands::{
+                attachment_set_folders_from_host, AttachmentFolderAssignment,
+            };
+            attachment_set_folders_from_host(
+                self.host,
+                self.io,
+                self.state,
+                self.hooks,
+                vec![AttachmentFolderAssignment {
+                    id: imported.id.clone(),
+                    folder: folder.to_string(),
+                }],
+            )
+            .await
+            .map_err(|_| McpToolError::VaultUnavailable)?;
+            Some(folder.to_string())
+        } else if imported.deduplicated {
+            // A dedup hit kept whatever placement it already had: report that.
+            self.catalog_row(&imported.id)
+                .await?
+                .and_then(|row| row.folder)
+        } else {
+            None
+        };
+        Ok(FileRow {
+            attachment_id: imported.id,
+            filename: (!imported.filename.is_empty()).then_some(imported.filename),
+            folder: filed_folder,
+            content_type: imported.content_type,
+            size: imported.size,
+            created_at: imported.created_at,
+        })
+    }
+
+    async fn rename_attachment(
+        &self,
+        attachment_id: &str,
+        filename: &str,
+    ) -> Result<FileRow, McpToolError> {
+        use crate::plugins::attachments::error::AttachmentRenameError;
+        crate::plugins::attachments::commands::attachment_rename_from_host(
+            self.host,
+            self.io,
+            self.state,
+            self.hooks,
+            attachment_id.to_string(),
+            filename.to_string(),
+        )
+        .await
+        .map_err(|error| match error {
+            AttachmentRenameError::EmptyFilename => McpToolError::InvalidName,
+            AttachmentRenameError::InvalidId | AttachmentRenameError::AttachmentNotFound => {
+                McpToolError::UnknownFile {
+                    attachment_id: attachment_id.to_string(),
+                }
+            }
+            _ => McpToolError::VaultUnavailable,
+        })?;
+        self.catalog_row(attachment_id)
+            .await?
+            .ok_or_else(|| McpToolError::UnknownFile {
+                attachment_id: attachment_id.to_string(),
+            })
+    }
+
+    async fn move_attachment(
+        &self,
+        attachment_id: &str,
+        folder: &str,
+    ) -> Result<FileRow, McpToolError> {
+        use crate::plugins::attachments::commands::{
+            attachment_set_folders_from_host, AttachmentFolderAssignment,
+        };
+        use crate::plugins::attachments::error::AttachmentPlacementError;
+        attachment_set_folders_from_host(
+            self.host,
+            self.io,
+            self.state,
+            self.hooks,
+            vec![AttachmentFolderAssignment {
+                id: attachment_id.to_string(),
+                folder: folder.to_string(),
+            }],
+        )
+        .await
+        .map_err(|error| match error {
+            AttachmentPlacementError::InvalidId | AttachmentPlacementError::AttachmentNotFound => {
+                McpToolError::UnknownFile {
+                    attachment_id: attachment_id.to_string(),
+                }
+            }
+            AttachmentPlacementError::InvalidFolder => McpToolError::OutOfScopeFolder {
+                folder: folder.to_string(),
+            },
+            _ => McpToolError::VaultUnavailable,
+        })?;
+        self.catalog_row(attachment_id)
+            .await?
+            .ok_or_else(|| McpToolError::UnknownFile {
+                attachment_id: attachment_id.to_string(),
+            })
+    }
+}
+
+impl VaultNoteWriter<'_> {
+    async fn catalog_row(&self, attachment_id: &str) -> Result<Option<FileRow>, McpToolError> {
+        let catalog = crate::plugins::attachments::commands::catalog_list_from_host(
+            self.host, self.io, self.state,
+        )
+        .await
+        .map_err(|_| McpToolError::VaultUnavailable)?;
+        Ok(catalog
+            .into_iter()
+            .find(|row| row.id == attachment_id)
+            .map(file_row_from_entry))
     }
 }

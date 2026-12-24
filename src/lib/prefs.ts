@@ -2208,10 +2208,18 @@ export async function setMcpConnectionGrant(
   disabledVerbs: readonly string[] = [],
   /** Follow the read scope for writes, including root and future folders. */
   writeFollowsRead = false,
+  /**
+   * Non-live note states this connection may address (`archive`, `conflict`,
+   * `template`, `trash`). Always sent like `disabledVerbs`: an omitted field
+   * would read on the host as an empty set and silently close the states a
+   * re-approval had opened.
+   */
+  visibleStates: readonly string[] = [],
 ): Promise<boolean> {
   return await writePref<boolean>("plugin:prefs|set_mcp_connection_grant", {
     name,
     disabledVerbs: [...disabledVerbs],
+    visibleStates: [...visibleStates],
     excludedFolders: [...excludedFolders],
 // An ALLOW list, and the opposite sense to the field above: empty here means "write nowhere", while an empty
 // exclusion list means "read everything". Always sent, never omitted: an omitted field would read as "write

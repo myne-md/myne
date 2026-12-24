@@ -127,6 +127,9 @@ pub struct McpConnectionView {
     pub note_count: usize,
     /// Folders of the vault the scope covers right now.
     pub folder_count: usize,
+    /// The non-live states this connection may address, canonical and sorted
+    /// (`archive`, `conflict`, `template`, `trash`). Empty means live notes only.
+    pub visible_states: Vec<String>,
     /// One entry per catalog verb, in catalog order, with the person's choice and
     /// this build's capability kept apart.
     pub tools: Vec<McpToolSwitchView>,
@@ -164,6 +167,11 @@ pub struct McpExternalAccessView {
     /// would be empty on exactly the screen a new user sees. A verb in
     /// `UNSWITCHABLE_VERBS` is left out for the reason `tool_switches` states.
     pub tool_catalog: Vec<McpToolSwitchView>,
+    /// The last calls the door answered this unlock session, newest first: the
+    /// connection, verb, caller-named id or folder, outcome label, duration and
+    /// time — never a query, title, body or summary. In process memory; cleared
+    /// on lock and restart.
+    pub audit: Vec<super::changes::AuditRow>,
 }
 
 /// One queued out-of-scope write, as the card renders it.
@@ -302,6 +310,7 @@ pub fn external_access_view(
                 }
             })
             .collect(),
+        audit: super::changes::audit_rows(),
     }
 }
 
@@ -416,6 +425,19 @@ fn connection_view(
             0
         } else {
             scope.readable_folder_count(existing)
+        },
+        visible_states: if legacy {
+            Vec::new()
+        } else {
+            let mut states: Vec<String> = grant
+                .visible_states
+                .iter()
+                .filter(|state| protocol::VISIBLE_STATE_TOKENS.contains(&state.as_str()))
+                .cloned()
+                .collect();
+            states.sort();
+            states.dedup();
+            states
         },
         tools: tool_switches(&scope),
     }

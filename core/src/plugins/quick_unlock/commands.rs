@@ -651,6 +651,10 @@ pub async fn quick_unlock_with_dir<P: QuickUnlockProvider + Send + 'static>(
                 switched_from,
                 crate::plugins::vault_unlock::state::Slot::Unlocked(_)
             ) {
+                // Quick-unlock replaces the active slot without going through
+                // vault_lock, so the previous session's MCP change journal,
+                // audit ring and idempotency keys are dropped here too.
+                crate::plugins::mcp::changes::clear_on_lock();
                 tracing::info!(
                     event = "vault_locked",
                     from_slot_kind = "unlocked",

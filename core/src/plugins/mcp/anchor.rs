@@ -120,6 +120,13 @@ pub async fn note_edit(
     if crate::plugins::agent::hide::edit_hides_note(&current, &next) {
         return Err(McpToolError::EditWouldHide);
     }
+    // A title change is a rename: links in OTHER notes are keyed by this note's
+    // title, and rewriting them is outside any folder grant. Retitling stays a UI
+    // action; checked after the hide guard so a replacement that both retitles and
+    // adds a marker still answers the hide refusal.
+    if edit_retitles_note(&current, &next) {
+        return Err(McpToolError::EditWouldRetitle);
+    }
     // **The restore point is taken HERE, after the result is known to be a real
     // edit, and immediately before the write.** It used to come first, which meant
     // every refusal that happens after the gate — a missing anchor, an ambiguous
@@ -139,6 +146,16 @@ pub async fn note_edit(
         added_bytes: added,
         folder: folder_key,
     }))
+}
+
+/// Whether an edit changes the title the sidebar and wikilinks resolve.
+///
+/// Uses `resolve_note_title` (frontmatter `title:`, else the first H1) rather
+/// than only the `title:` line, so adding or rewriting the H1 of an untitled
+/// note is caught too. Both sides are compared as resolved strings.
+pub fn edit_retitles_note(before: &str, after: &str) -> bool {
+    use crate::plugins::notes::title_extract::resolve_note_title;
+    resolve_note_title(before.as_bytes()) != resolve_note_title(after.as_bytes())
 }
 
 /// `note_move`: a note and a destination folder, both inside the write grant.
