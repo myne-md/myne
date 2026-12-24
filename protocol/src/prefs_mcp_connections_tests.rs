@@ -27,6 +27,7 @@ fn grant(folders: &[&str], approved_at: u64, last_used_at: Option<u64>) -> McpCo
         write_folders: vec![],
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -49,6 +50,7 @@ fn exclusion_grant(
         write_folders: vec![],
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -71,6 +73,7 @@ fn writable_grant(excluded: &[&str], write: &[&str], approved_at: u64) -> McpCon
             .collect(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -844,6 +847,7 @@ fn verb_grant(excluded: &[&str], disabled: &[&str]) -> McpConnectionGrant {
             .iter()
             .map(|v| alloc::string::String::from(*v))
             .collect(),
+        visible_states: Vec::new(),
     }
 }
 

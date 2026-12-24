@@ -58,15 +58,25 @@
 /// and the closed reasons: a second anchored-edit implementation is where the
 /// exactly-once rule and the frontmatter clamps would quietly diverge.
 pub mod anchor;
+/// Attachment write verbs and the embedding lookup.
+pub mod attachments_ops;
 /// How many notes one connection may take out per window, held in process state
 /// (mcp external access rework, myne-md/myne#1052). The unit is notes rather than
 /// calls, because one search is one call and fifty notes.
 pub mod budget;
+/// The in-memory change journal, audit ring and `vault_changes`.
+pub mod changes;
+/// Opaque offset cursors shared by the paged read verbs.
+pub mod cursor;
 pub mod error;
+/// Per-connection in-memory idempotency keys for `note_create` / `note_append`.
+pub mod idempotency;
 /// The write verbs, as host-validated intents with a restore point taken before
 /// every change. The read tools clamp and answer; these decide, queue or refuse,
 /// and never write without the pre-write bytes having been kept first.
 pub mod intent;
+/// Lifecycle transitions (trash/archive/template) and note history.
+pub mod lifecycle;
 /// What a connection may write, resolved from the same grant through the
 /// opposite model: an allow list of named folders, where the read scope beside it
 /// is a deny list. Kept a separate type on purpose, because a scope carrying both

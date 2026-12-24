@@ -35,6 +35,7 @@ fn grant(excluded: &[&str], write: &[&str]) -> McpConnectionGrant {
         write_folders: write.iter().map(|f| f.to_string()).collect(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 

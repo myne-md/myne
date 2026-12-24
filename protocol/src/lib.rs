@@ -311,7 +311,7 @@ pub use prefs::{
     parse_mcp_write_request, EditorLayout, McpConnectionGrant, McpRequestKind, McpScopeModel,
     McpWriteRequest, PrefsBlobError, PrefsView, ThemeChoice, MAX_PREFS_PLAINTEXT_LEN,
     PREFS_BLOB_ACCOUNT_HASH_LEN, PREFS_BLOB_HEADER_LEN, PREFS_BLOB_MAGIC,
-    PREFS_BLOB_PROTOCOL_VERSION, PREFS_BLOB_RESERVED, PREFS_BLOB_V0_2_MAGIC,
+    PREFS_BLOB_PROTOCOL_VERSION, PREFS_BLOB_RESERVED, PREFS_BLOB_V0_2_MAGIC, VISIBLE_STATE_TOKENS,
 };
 pub use saved_view::{
     canonical_decode_saved_view, canonical_encode_saved_view, canonical_encode_saved_views,

@@ -32,6 +32,7 @@ fn grant(model: McpScopeModel, write_folders: &[&str]) -> protocol::McpConnectio
         write_folders: write_folders.iter().map(|f| f.to_string()).collect(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -338,6 +339,7 @@ fn read_grant(excluded: &[&str]) -> protocol::McpConnectionGrant {
         write_folders: Vec::new(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 

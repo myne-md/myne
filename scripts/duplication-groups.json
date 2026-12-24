@@ -535,7 +535,7 @@
       },
       {
         "id": "core/src/plugins/sync/orchestrator_tests.rs #1",
-        "lines": 67,
+        "lines": 41,
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent."
@@ -752,15 +752,15 @@
       },
       {
         "id": "mcp/src/tool_list.rs #1",
-        "lines": 39,
-        "copies": 2,
+        "lines": 34,
+        "copies": 5,
         "verdict": "justified",
         "reason": "The catalog is a CONSTANT EXPRESSION by design: scripts/check-mcp-tool-surface.mjs refuses format!/concat!/include_str!/env! in this file, because a description a note or the environment could contribute to is the tool-poisoning path the surface exists to close. So the repeated json! envelope cannot be factored into a builder, and what the detector sees is one hand-written literal per verb, which is what makes a verb reviewable in one place. myne-md/myne#1232."
       },
       {
         "id": "mcp/src/tool_list.rs #2",
-        "lines": 38,
-        "copies": 3,
+        "lines": 44,
+        "copies": 2,
         "verdict": "justified",
         "reason": "The catalog is a CONSTANT EXPRESSION by design: scripts/check-mcp-tool-surface.mjs refuses format!/concat!/include_str!/env! in this file, because a description a note or the environment could contribute to is the tool-poisoning path the surface exists to close. So the repeated json! envelope cannot be lifted into a helper or a constant without turning the declaration into something the guard cannot read. The group GREW with the read audit (myne-md/myne#83) and not around it: the three paged verbs carry the same three fields, `items`, `truncated` and `totalCount`, because a caller that learns 'this was cut, and there were N' once must not learn it per verb. #3 is that tail on its own, and it is the same decision as #2 seen at a smaller size."
       },
@@ -773,8 +773,8 @@
       },
       {
         "id": "mcp/src/tool_list.rs #3",
-        "lines": 32,
-        "copies": 3,
+        "lines": 39,
+        "copies": 2,
         "verdict": "justified",
         "reason": "The catalog is a CONSTANT EXPRESSION by design: scripts/check-mcp-tool-surface.mjs refuses format!/concat!/include_str!/env! in this file, because a description a note or the environment could contribute to is the tool-poisoning path the surface exists to close. So the repeated json! envelope cannot be lifted into a helper or a constant without turning the declaration into something the guard cannot read. The group GREW with the read audit (myne-md/myne#83) and not around it: the three paged verbs carry the same three fields, `items`, `truncated` and `totalCount`, because a caller that learns 'this was cut, and there were N' once must not learn it per verb. #3 is that tail on its own, and it is the same decision as #2 seen at a smaller size."
       },
@@ -868,6 +868,111 @@
         "copies": 2,
         "verdict": "justified",
         "reason": "The shared 30-line skeleton is the fixed-window RateLimiter struct, constructor and window-open/count check that both doors use for the same small auditable primitive. Their policies and public outcomes differ: the CLI bridge returns RateDecision::Throttled { retry_after_seconds } derived from the current window so the CLI can emit retry timing, and its SharedRateLimiter carries the live cli_rate_limit_disabled flag the supervisor toggles; the clipper returns a unit RateDecision::Throttled and has no runtime off switch. Collapsing these would force one module's wire decision and disable policy into the other, so the two short copies stay separate while their shared shape is pinned here."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #4",
+        "lines": 40,
+        "copies": 3,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #5",
+        "lines": 30,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #6",
+        "lines": 46,
+        "copies": 4,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #7",
+        "lines": 33,
+        "copies": 3,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #8",
+        "lines": 106,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #9",
+        "lines": 36,
+        "copies": 3,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #10",
+        "lines": 80,
+        "copies": 3,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #11",
+        "lines": 39,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #12",
+        "lines": 31,
+        "copies": 5,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #13",
+        "lines": 48,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #14",
+        "lines": 38,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #15",
+        "lines": 42,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #16",
+        "lines": 31,
+        "copies": 4,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "mcp/src/tool_list.rs #17",
+        "lines": 49,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "Declarative JSON schema literals: every tool declares its own title, annotations, input and output schema, and the constant-expression rule (check-mcp-tool-surface.mjs) forbids format!/concat!/String methods in this file, while a shared builder would make one verb's contract silently rewrite another's. The repeated fragments are the surface contract itself; duplication here is the point rather than a copy that can drift."
+      },
+      {
+        "id": "core/src/plugins/mcp/error.rs",
+        "lines": 12,
+        "copies": 2,
+        "verdict": "justified",
+        "reason": "The variant-to-label/message/roster tables are parallel lists kept beside the enum on purpose: adding a refusal means naming it in all three places, and a macro or shared table would hide the one place a wrong label reaches the wire. The roster test pins the length."
       }
     ],
     "baseline": [

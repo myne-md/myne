@@ -44,6 +44,7 @@ fn grant(excluded: &[&str], write: &[&str]) -> McpConnectionGrant {
         write_folders: write.iter().map(|f| f.to_string()).collect(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -58,6 +59,7 @@ fn legacy_grant(folders: &[&str]) -> McpConnectionGrant {
         write_folders: Vec::new(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -314,6 +316,8 @@ impl McpNoteWriter for Writer {
 
 fn create(folder: &str, title: &str) -> NoteCreateRequest {
     NoteCreateRequest {
+        idempotency_key: None,
+
         folder: folder.to_string(),
         title: title.to_string(),
         body: "Body text.".to_string(),
@@ -322,6 +326,8 @@ fn create(folder: &str, title: &str) -> NoteCreateRequest {
 
 fn append(note_id: &str, markdown: &str) -> NoteAppendRequest {
     NoteAppendRequest {
+        idempotency_key: None,
+
         note_id: note_id.to_string(),
         markdown: markdown.to_string(),
     }
@@ -552,7 +558,8 @@ fn set_field(note_id: &str, view: &str, field: &str, value: &str) -> NoteSetFiel
         note_id: note_id.to_string(),
         view_id: view.to_string(),
         field: field.to_string(),
-        value: value.to_string(),
+        value: Some(serde_json::Value::String(value.to_string())),
+        clear: false,
         expected_value: None,
     }
 }
@@ -596,9 +603,17 @@ fn mcp_intent_set_field_snapshots_before_it_writes() {
         calls[1].starts_with("snapshot:n1"),
         "the restore point must come before the write: {calls:?}"
     );
-    assert_eq!(
-        calls[2], "set_field:n1:view-1:status=done:expected=None",
-        "the view, the field and the absent-field precondition must reach the host: {calls:?}"
+    assert!(
+        calls[2].starts_with("overwrite:n1:"),
+        "the field write is rendered into the note and written through the guarded overwrite: {calls:?}"
+    );
+    let written = writer
+        .written()
+        .expect("the overwrite carried the new body");
+    assert!(written.contains("status: done"), "{written}");
+    assert!(
+        written.contains("Body."),
+        "the body must survive the field write: {written}"
     );
 }
 

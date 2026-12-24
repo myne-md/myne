@@ -140,6 +140,24 @@ pub fn door_refusal_with_retry(
     message: &str,
     retry_after_seconds: Option<u64>,
 ) -> Value {
+    door_refusal_full(kind, message, retry_after_seconds, None)
+}
+
+/// [`door_refusal_with_retry`] plus the door's structured `detail` and the
+/// queued-write signal.
+///
+/// The detail rides into `structuredContent.detail` so a client can branch on
+/// the refusal's structured content (`noteId`, `folder`, `maxBytes`, …) instead
+/// of parsing the sentence. A `write_queued_for_review` refusal additionally
+/// carries `queued: true` and its `folder` at the top of `structuredContent`:
+/// `isError` stays true (the write did NOT land), and the two fields say the
+/// proposal is waiting in Myne's review card.
+pub fn door_refusal_full(
+    kind: &str,
+    message: &str,
+    retry_after_seconds: Option<u64>,
+    detail: Option<&Value>,
+) -> Value {
     let reason = if is_wire_label(kind) {
         kind
     } else {
@@ -151,6 +169,15 @@ pub fn door_refusal_with_retry(
         bounded_relayed_message(message)
     };
     let mut result = tool_error(reason, &text);
+    if let Some(detail) = detail {
+        result["structuredContent"]["detail"] = detail.clone();
+        if reason == "write_queued_for_review" {
+            result["structuredContent"]["queued"] = json!(true);
+            if let Some(folder) = detail.get("folder").and_then(Value::as_str) {
+                result["structuredContent"]["folder"] = json!(folder);
+            }
+        }
+    }
     if reason == "rate_limited" {
         if let Some(seconds) = retry_after_seconds {
             result["structuredContent"]["retryAfterSeconds"] = json!(seconds);

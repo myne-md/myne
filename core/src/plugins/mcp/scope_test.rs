@@ -30,6 +30,7 @@ fn exclusion_grant(excluded: &[&str]) -> McpConnectionGrant {
         write_folders: Vec::new(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -44,6 +45,7 @@ fn legacy_grant(folders: &[&str]) -> McpConnectionGrant {
         write_folders: Vec::new(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -316,7 +318,7 @@ fn folder_counts_are_derived_from_the_index_and_omit_excluded_folders() {
         ("root", None),
     ]);
     let rows: Vec<(Option<String>, usize)> = scope
-        .folder_counts(&records)
+        .folder_counts(&records, &std::collections::BTreeSet::new())
         .iter()
         .map(|row| (row.folder.clone(), row.count))
         .collect();
@@ -336,7 +338,7 @@ fn folder_counts_are_derived_from_the_index_and_omit_excluded_folders() {
     with_trash.insert("hidden".into(), hidden(Some("Projects")));
     assert_eq!(
         scope
-            .folder_counts(&with_trash)
+            .folder_counts(&with_trash, &std::collections::BTreeSet::new())
             .iter()
             .find(|row| row.folder.as_deref() == Some("projects/"))
             .map(|row| row.count),
