@@ -245,6 +245,40 @@ pub struct McpConnectionGrant {
     /// would be a restriction nothing enforces.
     #[serde(default)]
     pub disabled_verbs: Vec<alloc::string::String>,
+    /// The non-live note states this connection may see and touch: a subset of
+    /// [`VISIBLE_STATE_TOKENS`], sorted and deduplicated by the encoder.
+    ///
+    /// **Absent or empty means LIVE notes only**, which is exactly the reading a
+    /// grant written before this member existed must keep. A state named here
+    /// unlocks the read verbs' `state` argument for that state AND lets the write
+    /// verbs address a note sitting in it; the live state never needs an entry.
+    ///
+    /// Omitted from the canonical JSON when empty, so a grant with no state access
+    /// re-encodes byte for byte. The parser REFUSES the member on a legacy
+    /// ([`McpScopeModel::Folders`]) grant for the same reason `disabled_verbs` is
+    /// refused there: a legacy grant serves nothing until it is approved again.
+    #[serde(default)]
+    pub visible_states: Vec<alloc::string::String>,
+}
+
+/// The only state tokens [`McpConnectionGrant::visible_states`] may name.
+///
+/// Closed on purpose: a token this build does not read would widen nothing and
+/// narrow nothing, and a typo silently ignored is a switch that does not work.
+/// `live` is deliberately absent — it needs no grant.
+pub const VISIBLE_STATE_TOKENS: [&str; 4] = ["archive", "conflict", "template", "trash"];
+
+/// Canonical set encoding for [`McpConnectionGrant::visible_states`]: NFC,
+/// sorted, exact-deduplicated, unknown tokens dropped by the encoder.
+fn canonical_visible_states(states: &[alloc::string::String]) -> Vec<alloc::string::String> {
+    let mut v: Vec<alloc::string::String> = states
+        .iter()
+        .map(|s| s.nfc().collect::<alloc::string::String>())
+        .filter(|s| VISIBLE_STATE_TOKENS.contains(&s.as_str()))
+        .collect();
+    v.sort();
+    v.dedup();
+    v
 }
 
 /// One write a connection attempted into a folder it may READ but not WRITE
@@ -378,6 +412,16 @@ pub(super) fn push_mcp_connections_map(
             out.push(b',');
             out.extend_from_slice(b"\"model\":");
             push_json_string(out, token);
+        }
+        // Sorts after `model` (`model` < `visible_states` < `write_folders`) and
+        // omitted when empty, so a grant with no state access stays byte-identical.
+        if !grant.visible_states.is_empty() && matches!(grant.model, McpScopeModel::Exclude) {
+            let states = canonical_visible_states(&grant.visible_states);
+            if !states.is_empty() {
+                out.push(b',');
+                out.extend_from_slice(b"\"visible_states\":");
+                push_ordered_string_array(out, &states);
+            }
         }
         // Last in key order (`model` < `write_folders`) and omitted when empty,
         // which is what makes a grant written before the write scope existed
@@ -709,6 +753,7 @@ pub fn parse_mcp_connection_grant(bytes: &[u8]) -> Option<(McpConnectionGrant, u
     let mut seen_write_folders = false;
     let mut seen_write_follows_read = false;
     let mut seen_disabled_verbs = false;
+    let mut seen_visible_states = false;
     if bytes.get(i) == Some(&b'}') {
         return None;
     }
@@ -776,6 +821,22 @@ pub fn parse_mcp_connection_grant(bytes: &[u8]) -> Option<(McpConnectionGrant, u
                 grant.model = McpScopeModel::from_canonical_token(&token)?;
                 seen_model = true;
             }
+            "visible_states" => {
+                if seen_visible_states {
+                    return None;
+                }
+                let (states, consumed) = parse_json_string_array(&bytes[i..])?;
+                i += consumed;
+                // Closed vocabulary: every token has to be one this build reads.
+                if states
+                    .iter()
+                    .any(|state| !VISIBLE_STATE_TOKENS.contains(&state.as_str()))
+                {
+                    return None;
+                }
+                grant.visible_states = canonical_visible_states(&states);
+                seen_visible_states = true;
+            }
             "write_folders" => {
                 if seen_write_folders {
                     return None;
@@ -818,6 +879,7 @@ pub fn parse_mcp_connection_grant(bytes: &[u8]) -> Option<(McpConnectionGrant, u
                             || seen_write_folders
                             || seen_write_follows_read
                             || seen_disabled_verbs
+                            || seen_visible_states
                         {
                             return None;
                         }

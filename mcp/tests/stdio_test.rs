@@ -11,7 +11,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde_json::{json, Value};
 
-const EXPECTED_TOOLS: [&str; 15] = [
+const EXPECTED_TOOLS: [&str; 28] = [
     "note_search",
     "note_read",
     "note_read_many",
@@ -24,9 +24,22 @@ const EXPECTED_TOOLS: [&str; 15] = [
     "note_move",
     "note_edit",
     "attachment_list",
+    "attachment_embeds",
     "attachment_read",
     "calendar_read",
     "view_list",
+    "note_trash",
+    "note_restore",
+    "note_archive",
+    "note_unarchive",
+    "note_template",
+    "note_untemplate",
+    "note_history",
+    "note_history_restore",
+    "attachment_import",
+    "attachment_rename",
+    "attachment_move",
+    "vault_changes",
 ];
 
 struct Session {

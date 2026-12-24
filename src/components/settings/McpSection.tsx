@@ -349,6 +349,8 @@ interface FlowState {
    *  to forty folders before the tool works teaches them to click through. */
   wholeVault: boolean;
   disabled: string[];
+  /** Non-live states the connection may address: archive, conflict, template, trash. */
+  visibleStates: string[];
 }
 
 export interface McpSectionProps {
@@ -496,6 +498,7 @@ export function McpSection({
       quietExcluded: [],
       wholeVault: true,
       disabled: [],
+      visibleStates: [],
     });
   };
 
@@ -542,6 +545,7 @@ export function McpSection({
       access: wholeVault ? row.grantExcludedFolders : readable,
       quietExcluded: wholeVault ? [] : quietExcluded,
       disabled,
+      visibleStates: row.visibleStates ?? [],
     });
   };
 
@@ -563,13 +567,23 @@ export function McpSection({
     if (name.length === 0) return;
     setBusy(true);
     try {
-      const accepted = await setMcpConnectionGrant(
-        name,
-        excludedFolders,
-        writeFolders,
-        flow.disabled,
-        flow.wholeVault,
-      );
+      const accepted =
+        flow.visibleStates.length > 0
+          ? await setMcpConnectionGrant(
+              name,
+              excludedFolders,
+              writeFolders,
+              flow.disabled,
+              flow.wholeVault,
+              flow.visibleStates,
+            )
+          : await setMcpConnectionGrant(
+              name,
+              excludedFolders,
+              writeFolders,
+              flow.disabled,
+              flow.wholeVault,
+            );
       if (!accepted) {
         onShowToast?.(t("settings.ai.externalAccess.grantFailed"));
         return;
@@ -1187,6 +1201,43 @@ export function McpSection({
                 </p>
               </div>
 
+              <div style={{ marginTop: "var(--space-3)" }} data-testid="settings.mcp-states">
+                <p style={LABEL_STYLE}>{t("settings.ai.externalAccess.statesLabel")}</p>
+                <p style={HELPER_STYLE}>{t("settings.ai.externalAccess.statesHelper")}</p>
+                <div style={TOOL_LIST_STYLE}>
+                  {(["archive", "conflict", "template", "trash"] as const).map((state) => {
+                    const checked = flow.visibleStates.includes(state);
+                    return (
+                      <div
+                        key={state}
+                        style={TOOL_ROW_STYLE}
+                        data-testid="settings.mcp-state"
+                        data-state={state}
+                      >
+                        <span style={{ ...HELPER_STYLE, margin: 0 }}>
+                          {t(`settings.ai.externalAccess.state.${state}`)}
+                        </span>
+                        <Switch
+                          checked={checked}
+                          disabled={busy}
+                          onChange={(next) =>
+                            setFlow((current) => {
+                              if (current === null) return current;
+                              const visibleStates = next
+                                ? [...current.visibleStates.filter((s) => s !== state), state]
+                                : current.visibleStates.filter((s) => s !== state);
+                              return { ...current, visibleStates };
+                            })
+                          }
+                          ariaLabel={t(`settings.ai.externalAccess.state.${state}`)}
+                          testId={`settings.mcp-state-${state}`}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
             </div>
           )}
           </ScrollArea>
@@ -1331,8 +1382,41 @@ export function McpSection({
               <p style={HELPER_STYLE} data-testid="settings.mcp-tools-scope">
                 {toolsLine(row, t)}
               </p>
+              {(row.visibleStates ?? []).length > 0 && (
+                <p style={HELPER_STYLE} data-testid="settings.mcp-visible-states">
+                  {t("settings.ai.externalAccess.statesSummary", {
+                    states: (row.visibleStates ?? []).map((state) =>
+                      t(`settings.ai.externalAccess.state.${state}`),
+                    ).join(", "),
+                  })}
+                </p>
+              )}
               <WhenLine row={row} />
             </div>
+          ))}
+        </div>
+      )}
+
+      {enabled && !failed && flow === null && view !== null && (view.audit ?? []).length > 0 && (
+        <div style={BLOCK_STYLE} data-testid="settings.mcp-audit">
+          <p style={LABEL_STYLE}>{t("settings.ai.externalAccess.auditLabel")}</p>
+          <p style={HELPER_STYLE}>{t("settings.ai.externalAccess.auditHelper")}</p>
+          {(view.audit ?? []).slice(0, 20).map((row, index) => (
+            <p
+              key={`${row.atMs}-${index}`}
+              style={HELPER_STYLE}
+              data-testid="settings.mcp-audit-row"
+              data-outcome={row.outcome}
+            >
+              {t("settings.ai.externalAccess.auditLine", {
+                time: new Date(row.atMs).toLocaleTimeString(),
+                connection: row.connection,
+                verb: verbLabel(row.verb, t),
+                target: row.target ?? "—",
+                outcome: row.outcome,
+                ms: row.durationMs,
+              })}
+            </p>
           ))}
         </div>
       )}

@@ -122,7 +122,40 @@ pub enum McpToolError {
     /// so an external caller can branch on it the same way the agent does.
     #[serde(rename = "event_write_refused")]
     EventWriteRefused { reason: String },
-    /// The saved view a field write named is not approved on this device, or it
+    /// The read request named a non-live state the stored grant does not open
+    /// (`visible_states`). Refused rather than answered empty, because the caller
+    /// asked for a specific surface and "your vault has no trashed notes" would be
+    /// a false answer about what the grant allows.
+    #[serde(rename = "state_not_granted")]
+    StateNotGranted { state: String },
+    /// An attachment display filename that is empty once trimmed.
+    #[serde(rename = "invalid_name")]
+    InvalidName,
+    /// The replacement would rewrite the note's `title:` line (or the title an
+    /// edit derives from its first heading), which is a rename: links are keyed by
+    /// title and a rename rewrites the notes that point at this one, which is
+    /// outside any grant. Retitling stays a UI action.
+    #[serde(rename = "edit_would_retitle")]
+    EditWouldRetitle,
+    /// A pagination cursor that does not decode, or decoded for a different
+    /// request shape. Refused rather than silently restarted from row zero.
+    #[serde(rename = "invalid_cursor")]
+    InvalidCursor,
+    /// A `note_set_field` value the frontmatter writer cannot represent: only a
+    /// string, number, boolean or list of those is accepted, or `clear: true` to
+    /// remove the field.
+    #[serde(rename = "invalid_value")]
+    InvalidValue,
+    /// An attachment payload that is not valid base64.
+    #[serde(rename = "invalid_encoding")]
+    InvalidEncoding,
+    /// An attachment payload larger than the MCP import cap (8 MiB raw).
+    #[serde(rename = "attachment_too_large")]
+    AttachmentTooLarge { max_bytes: u64 },
+    /// A snapshot id that is not one of the note's saved revisions.
+    #[serde(rename = "unknown_snapshot")]
+    UnknownSnapshot { snapshot_id: String },
+    /// The save view a field write named is not approved on this device, or it
     /// is approved at a different version than the one stored. Both read the same
     /// way, because nothing approved THIS definition.
     #[serde(rename = "view_not_approved")]
@@ -288,6 +321,14 @@ impl McpToolError {
             McpToolError::CalendarWindowUnreadable => "calendar_window_unreadable",
             McpToolError::CalendarZoneUnreadable => "calendar_zone_unreadable",
             McpToolError::EventWriteRefused { .. } => "event_write_refused",
+            McpToolError::StateNotGranted { .. } => "state_not_granted",
+            McpToolError::EditWouldRetitle => "edit_would_retitle",
+            McpToolError::InvalidCursor => "invalid_cursor",
+            McpToolError::InvalidValue => "invalid_value",
+            McpToolError::InvalidEncoding => "invalid_encoding",
+            McpToolError::InvalidName => "invalid_name",
+            McpToolError::AttachmentTooLarge { .. } => "attachment_too_large",
+            McpToolError::UnknownSnapshot { .. } => "unknown_snapshot",
             McpToolError::ViewNotApproved { .. } => "view_not_approved",
             McpToolError::FieldNotWritable { .. } => "field_not_writable",
             McpToolError::FieldReserved { .. } => "field_reserved",
@@ -521,9 +562,42 @@ impl McpToolError {
                  destination against the write grant."
             }
             McpToolError::EditWouldHide => {
-                "The replacement would add an archive, trash, delete, template or conflict \
-                 marker, which puts the note out of the user's sight: Myne offers no tool that \
-                 hides a note, so this edit was refused."
+                "The replacement would change the note's archive, trash, delete, template or \
+                 conflict state: Myne keeps those transitions on note_trash, note_archive and \
+                 note_template rather than an edit, so it was refused."
+            }
+            McpToolError::EditWouldRetitle => {
+                "The replacement would change the note's title, and a title is what links in \
+                 other notes point at: Myne renames notes in the app, so edit text other than \
+                 the title."
+            }
+            McpToolError::StateNotGranted { .. } => {
+                "Myne will not show notes in that state to this connection: ask the user to enable it \
+                 under Settings, AI, External access, then call this tool again."
+            }
+            McpToolError::InvalidCursor => {
+                "That cursor does not belong to this request, so Myne returned no page: send \
+                 the nextCursor the previous call returned with the same arguments."
+            }
+            McpToolError::InvalidValue => {
+                "Myne cannot store that value as a frontmatter property: send a string, number, \
+                 boolean or flat list, or set clear true, but not both."
+            }
+            McpToolError::InvalidEncoding => {
+                "The attachment payload is not valid base64, so Myne decoded nothing: send the \
+                 file bytes as standard base64 in content_base64."
+            }
+            McpToolError::InvalidName => {
+                "That filename is empty once trimmed, so Myne refused the attachment write: send \
+                 a non-empty display filename."
+            }
+            McpToolError::AttachmentTooLarge { .. } => {
+                "That file is larger than Myne lets an MCP connection import: send a file of \
+                 8 MiB or smaller, or import the larger file in the Myne app."
+            }
+            McpToolError::UnknownSnapshot { .. } => {
+                "That snapshot id is not one of this note's saved revisions: call \
+                 note_history for the note and use one of the snapshot ids it returns."
             }
             McpToolError::UnwritableTitle => {
                 "The title or folder carries a quote, a backslash, a line break or surrounding \
@@ -546,9 +620,9 @@ impl McpToolError {
                  call this tool again."
             }
             McpToolError::WriteQueuedForReview { .. } => {
-                "That folder is readable but not one the user named for writing, so nothing was \
-                 written: Myne queued the change as a proposal in its review card, and the user \
-                 can accept it there."
+                "That folder is readable but not one the user named for writing, so nothing \
+                 was written: Myne queued the change as a proposal in its review card, and \
+                 the client must wait for the user to accept it before calling again."
             }
             McpToolError::VerbDisabled { verb } => {
                 // The verb is a WIRE name the caller already sent, so naming it
@@ -648,6 +722,20 @@ mod tests {
             McpToolError::EmptySource,
             McpToolError::EditWouldMove,
             McpToolError::EditWouldHide,
+            McpToolError::EditWouldRetitle,
+            McpToolError::StateNotGranted {
+                state: "trash".into(),
+            },
+            McpToolError::InvalidCursor,
+            McpToolError::InvalidValue,
+            McpToolError::InvalidEncoding,
+            McpToolError::InvalidName,
+            McpToolError::AttachmentTooLarge {
+                max_bytes: 8 * 1024 * 1024,
+            },
+            McpToolError::UnknownSnapshot {
+                snapshot_id: "01a2".into(),
+            },
             McpToolError::MoveToSameFolder,
             McpToolError::UnwritableTitle,
             McpToolError::RestorePointFailed,
@@ -683,7 +771,7 @@ mod tests {
         // unchecked.
         assert_eq!(
             all().len(),
-            34,
+            42,
             "the roster and the enum disagree: add the new variant to both"
         );
         let mut reasons: Vec<&str> = all().iter().map(McpToolError::reason).collect();

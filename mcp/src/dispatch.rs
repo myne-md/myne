@@ -97,6 +97,7 @@ pub fn execute(transport: &Transport, tool: &str, arguments: Value, connection: 
             kind,
             message,
             retry_after_seconds,
-        }) => errors::door_refusal_with_retry(&kind, &message, retry_after_seconds),
+            detail,
+        }) => errors::door_refusal_full(&kind, &message, retry_after_seconds, detail.as_ref()),
     }
 }
