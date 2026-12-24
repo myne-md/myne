@@ -868,9 +868,8 @@ function App() {
               // phrase, so it walks two steps, not four. Two sources, both facts
               // rather than guesses: `stage.personBorn` set by the first-run arm
               // (the identity was created one screen ago, before any reprobe), and
-              // the boot probe's `personEnrolled` or the shared identity store's
-              // `personIdentity` for the create-another entries, which land here
-              // from an open vault.
+              // the boot probe's `personEnrolled` or the identity store's
+              // `personIdentity` for create-another entries from an open vault.
               expectsPhrase={expectsVaultPhrase(stage.personBorn, personEnrolled, personIdentity)}
               // Back-from-create is reprobe-based (MYND-219 / SYNC-16):
               // boot routing decides the return surface — welcome at 0
