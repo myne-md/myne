@@ -109,7 +109,8 @@ describe("CreateVault passes the mode down", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const app = readFileSync(resolve(process.cwd(), "src/App.tsx"), "utf8");
-    expect(app).toContain("expectsPhrase={!(stage.personBorn ?? personEnrolled)}");
+    expect(app).toContain("expectsVaultPhrase(stage.personBorn, personEnrolled, personIdentity)");
+    expect(app).toContain("usePersonIdentityState()");
     const stage = readFileSync(resolve(process.cwd(), "src/lib/stage.ts"), "utf8");
     // The first-run arm is the one entry that knows, and it is the only one that
     // sets it: the picker and editor "create another" entries land here with an

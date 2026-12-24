@@ -521,7 +521,7 @@ export function CreateVault({
           type: "PROVISION_ERR",
           error: isAppError(e)
             ? mapAppErrorToUserMessage(e)
-            : provisionFailedError(),
+            : provisionFailedError(state.phrase !== null),
         });
       }
     })();
@@ -589,6 +589,7 @@ export function CreateVault({
         <BriefingStep
           onBack={onBack}
           onContinue={() => dispatch({ type: "BRIEFING_ACKED" })}
+          expectsPhrase={expectsPhrase}
         />
       );
     case "name":
@@ -665,7 +666,11 @@ export function CreateVault({
       );
     case "ready":
       return (
-        <ReadyStep onDone={handleAutoUnlock} pending={autoUnlocking} />
+        <ReadyStep
+          onDone={handleAutoUnlock}
+          pending={autoUnlocking}
+          expectsPhrase={expectsPhrase}
+        />
       );
     case "session-lost":
       // SESSION_LOST and PROVISION_ERR are the two paths into this step, and
@@ -696,10 +701,14 @@ export function CreateVault({
  * safe one — the phrase was never displayed, so nothing the user wrote down is
  * about to become silently wrong.
  */
-function provisionFailedError() {
+function provisionFailedError(expectsPhrase: boolean) {
   return {
-    title: i18n.t("vaultCreation.orchestrator.provisionFailed.title"),
-    body: i18n.t("vaultCreation.orchestrator.provisionFailed.body"),
+    title: expectsPhrase
+      ? i18n.t("vaultCreation.orchestrator.provisionFailed.title")
+      : i18n.t("vaultCreation.orchestrator.provisionFailedNoPhrase.title"),
+    body: expectsPhrase
+      ? i18n.t("vaultCreation.orchestrator.provisionFailed.body")
+      : i18n.t("vaultCreation.orchestrator.provisionFailedNoPhrase.body"),
     primaryAction: "restart",
     displayMode: "dedicated",
   } as const;

@@ -47,7 +47,7 @@ interface PasswordStepProps {
   onSubmit: (password: string) => void;
 }
 
-export function PasswordStep({ error, onBack, onSubmit, expectsPhrase }: PasswordStepProps) {
+export function PasswordStep({ error, onBack, onSubmit, expectsPhrase = true }: PasswordStepProps) {
   const { t } = useTranslation();
   return (
     <StepLayout>
@@ -59,7 +59,11 @@ export function PasswordStep({ error, onBack, onSubmit, expectsPhrase }: Passwor
       <StepHeading>{t("vaultCreation.password.heading")}</StepHeading>
 
       <PasswordCreateForm
-        submitLabel={t("vaultCreation.password.submit")}
+        submitLabel={
+          expectsPhrase
+            ? t("vaultCreation.password.submit")
+            : t("vaultCreation.password.submitNoPhrase")
+        }
         onSubmit={onSubmit}
         testIdPrefix="create"
         secondaryAction={{
@@ -84,9 +88,13 @@ export function PasswordStep({ error, onBack, onSubmit, expectsPhrase }: Passwor
               color: "var(--fg-2)",
             }}
           >
-            {t("vaultCreation.password.helperLead")}{" "}
+            {expectsPhrase
+              ? t("vaultCreation.password.helperLead")
+              : t("vaultCreation.password.helperLeadNoPhrase")}{" "}
             <strong style={{ color: "var(--fg-1)", fontWeight: "var(--weight-medium)" }}>
-              {t("common.lostBothSecrets")}
+              {expectsPhrase
+                ? t("common.lostBothSecrets")
+                : t("unlock.passwordOnlyNote")}
             </strong>
           </div>
         }

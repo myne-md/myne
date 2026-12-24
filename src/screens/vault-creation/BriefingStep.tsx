@@ -32,6 +32,7 @@ interface BriefingStepProps {
   onBack: () => void;
   /** All three acknowledged + Continue clicked → dispatch BRIEFING_ACKED. */
   onContinue: () => void;
+  expectsPhrase?: boolean;
 }
 
 interface BriefingStatement {
@@ -50,7 +51,7 @@ interface BriefingStatement {
  *  these ids so a language switch re-renders the labels. */
 const STATEMENT_IDS = ["no-store", "phrase-backup", "no-email"] as const;
 
-export function BriefingStep({ onBack, onContinue }: BriefingStepProps) {
+export function BriefingStep({ onBack, onContinue, expectsPhrase = true }: BriefingStepProps) {
   const { t } = useTranslation();
   const [acked, setAcked] = useState<Record<string, boolean>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -61,17 +62,32 @@ export function BriefingStep({ onBack, onContinue }: BriefingStepProps) {
   // decided that sentence is a catalog key (`common.lostBothSecrets`) rather
   // than an untranslatable constant, so it can be read in the user's language.
   // Its en value is still the byte-identical English the E2E lane pins.
-  const STATEMENTS: readonly BriefingStatement[] = STATEMENT_IDS.map((id) => ({
-    id,
-    statement: t(`vaultCreation.briefing.statements.${id}.statement`),
-    why:
-      id === "phrase-backup"
-        ? t(`vaultCreation.briefing.statements.${id}.why`, {
-            lostBothSecrets: t("common.lostBothSecrets"),
-          })
-        : t(`vaultCreation.briefing.statements.${id}.why`),
-    ackLabel: t(`vaultCreation.briefing.statements.${id}.ackLabel`),
-  }));
+  const STATEMENTS: readonly BriefingStatement[] = STATEMENT_IDS.map((id) => {
+    if (id === "phrase-backup") {
+      if (!expectsPhrase) {
+        return {
+          id,
+          statement: t("vaultCreation.briefing.statements.phrase-backup.statementNoPhrase"),
+          why: t("vaultCreation.briefing.statements.phrase-backup.whyNoPhrase"),
+          ackLabel: t("vaultCreation.briefing.statements.phrase-backup.ackLabelNoPhrase"),
+        };
+      }
+      return {
+        id,
+        statement: t(`vaultCreation.briefing.statements.${id}.statement`),
+        why: t(`vaultCreation.briefing.statements.${id}.why`, {
+          lostBothSecrets: t("common.lostBothSecrets"),
+        }),
+        ackLabel: t(`vaultCreation.briefing.statements.${id}.ackLabel`),
+      };
+    }
+    return {
+      id,
+      statement: t(`vaultCreation.briefing.statements.${id}.statement`),
+      why: t(`vaultCreation.briefing.statements.${id}.why`),
+      ackLabel: t(`vaultCreation.briefing.statements.${id}.ackLabel`),
+    };
+  });
 
   const allAcknowledged = STATEMENTS.every((s) => acked[s.id]);
 

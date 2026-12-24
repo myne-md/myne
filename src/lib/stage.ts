@@ -35,6 +35,16 @@
 import type { IoFailureKind } from "@myne/client-core/types/vault-unlock-error";
 export type { IoFailureKind };
 
+export function expectsVaultPhrase(
+  personBorn: boolean | undefined,
+  personEnrolled: boolean,
+  personIdentity: { ready: boolean; ownerCode: string | null },
+): boolean {
+  return !(
+    personBorn ?? (personEnrolled || personIdentity.ready || personIdentity.ownerCode !== null)
+  );
+}
+
 /**
  * Initial `vault.meta` status carried by the `unlock` stage. Drives
  * whether the Unlock component renders the password form (`Exists`)
