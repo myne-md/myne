@@ -317,6 +317,8 @@ export const myneThemeSpec = {
     fontSize: "var(--text-xs, 10px)",
     fontWeight: "var(--weight-medium)",
     whiteSpace: "nowrap",
+    width: "max-content",
+    maxWidth: "none",
     pointerEvents: "none",
   },
   ".cm-awareness-selection": {
