@@ -144,12 +144,25 @@ export function audit({ indexHtml, appTsx, iosChrome = "", libRs = "" }) {
       "mobile/src-tauri/src/ios_chrome.rs no longer calls setBouncesZoom: false; a pinch can rubber-band the page below fit",
     );
   }
+  if (!/setMinimumZoomScale:\s*1/.test(iosChrome) || !/setMaximumZoomScale:\s*1/.test(iosChrome)) {
+    failures.push(
+      "mobile/src-tauri/src/ios_chrome.rs no longer pins the scrollView zoom range to [1, 1]; a WebKit transaction could re-open pinch zoom",
+    );
+  }
+  if (!/pub fn reapply_page_zoom_guard\b/.test(iosChrome)) {
+    failures.push("mobile/src-tauri/src/ios_chrome.rs lacks reapply_page_zoom_guard");
+  }
   if (!/pub fn install_page_zoom_guard\b/.test(iosChrome)) {
     failures.push("mobile/src-tauri/src/ios_chrome.rs lacks install_page_zoom_guard");
   }
   if (!/ios_chrome::install_page_zoom_guard\s*\(\s*app\.handle\(\)\s*\)/.test(libRs)) {
     failures.push(
       "mobile/src-tauri/src/lib.rs does not call ios_chrome::install_page_zoom_guard(app.handle()) from setup",
+    );
+  }
+  if (!/ios_chrome::reapply_page_zoom_guard\s*\(\s*webview\s*\)/.test(libRs)) {
+    failures.push(
+      "mobile/src-tauri/src/lib.rs does not call ios_chrome::reapply_page_zoom_guard(webview) from the page-load hook",
     );
   }
 

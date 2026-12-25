@@ -507,7 +507,7 @@
     "mobile/src-tauri/src/hooks.rs": 177,
     "mobile/src-tauri/src/ios_chrome.rs": 65,
     "mobile/src-tauri/src/label_keychain_keystore.rs": 20,
-    "mobile/src-tauri/src/lib.rs": 398,
+    "mobile/src-tauri/src/lib.rs": 402,
     "mobile/src-tauri/src/navigation.rs": 207,
     "mobile/src-tauri/src/pdf_export.rs": 205,
     "mobile/src-tauri/src/plugins/agent/commands.rs": 137,
