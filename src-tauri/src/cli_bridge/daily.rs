@@ -439,7 +439,7 @@ pub async fn period_append(
     registry: &myne_core::plugins::live::LiveSessionRegistry,
     period: daily_match::Period,
     line: &str,
-) -> Result<bool, DailyError> {
+) -> Result<(String, bool), DailyError> {
     let (id, used_device_clock) =
         resolve_or_create_period_id(host, state, hooks, io, period).await?;
     let body = match note_read_from_host(host, state, id.clone(), io).await {
@@ -453,8 +453,9 @@ pub async fn period_append(
     }
     new_body.push_str(line);
     new_body.push('\n');
-    match note_update_from_host(host, state, hooks, id, new_body, None, io, registry).await {
-        Ok(()) => Ok(used_device_clock),
+    match note_update_from_host(host, state, hooks, id.clone(), new_body, None, io, registry).await
+    {
+        Ok(()) => Ok((id, used_device_clock)),
         Err(NoteUpdateError::VaultNotUnlocked) => Err(DailyError::VaultLocked),
         // A live co-editing session owns the note: the CLI append cannot be the
         // writer, and the caller sees the same "locked" shape (nothing written).

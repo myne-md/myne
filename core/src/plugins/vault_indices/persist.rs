@@ -154,9 +154,8 @@ pub fn reconcile_delta(
 
 /// What a hydrate installs, decided before anything is touched (myne#207).
 pub struct HydratePlan {
-    /// `Some` installs the loaded snapshot minus the notes deleted since it.
-    /// `None` leaves the live index alone: the snapshot is unusable, and
-    /// emptying a warm index blanks every note list until the sweep ends.
+    /// `Some` installs the loaded snapshot minus the notes deleted since it,
+    /// on a cold index only: a warm index keeps its live records.
     pub install: Option<BTreeMap<String, NoteRecord>>,
     /// Live ids the store must drop before the next persist (myne#207).
     pub remove: Vec<String>,
@@ -165,7 +164,7 @@ pub struct HydratePlan {
 }
 
 /// An unusable load (`None`) is not an empty one: it installs nothing, so the
-/// live index keeps its records and TS rebuilds on top of them.
+/// live index keeps its records. A non-empty `live_ids` never installs either.
 pub fn plan_hydrate(
     loaded: Option<(NonceManifest, BTreeMap<String, NoteRecord>)>,
     on_disk: Option<&NonceManifest>,
@@ -183,6 +182,17 @@ pub fn plan_hydrate(
     match loaded {
         Some((manifest, mut records)) => {
             let delta = reconcile_delta(&manifest, on_disk, &records);
+            if !live_ids.is_empty() {
+                return HydratePlan {
+                    install: None,
+                    remove: live_ids
+                        .iter()
+                        .filter(|id| !on_disk.contains_key(*id))
+                        .cloned()
+                        .collect(),
+                    stale: delta.stale,
+                };
+            }
             // Filter before the install rather than installing then removing.
             for id in &delta.deleted {
                 records.remove(id);
@@ -745,7 +755,7 @@ mod tests {
         assert_eq!(plan.stale, vec!["a".to_string(), "b".to_string()]);
     }
 
-    /// The loaded path installs minus the deleted and stales only changes.
+    /// The cold loaded path installs minus the deleted and stales only changes.
     #[test]
     fn a_loaded_snapshot_installs_minus_deleted_and_stales_only_changes() {
         let mut recs = records();
@@ -753,7 +763,7 @@ mod tests {
         let loaded = (manifest_of(&[("a", 1), ("b", 1), ("c", 1)]), recs);
         // `a` changed, `b` unchanged, `c` deleted, `d` new.
         let on_disk = manifest_of(&[("a", 2), ("b", 1), ("d", 1)]);
-        let live = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        let live: Vec<String> = Vec::new();
 
         let plan = plan_hydrate(Some(loaded), Some(&on_disk), &live);
 
@@ -770,5 +780,39 @@ mod tests {
         );
         assert_eq!(plan.remove, vec!["c".to_string()]);
         assert_eq!(plan.stale, vec!["a".to_string(), "d".to_string()]);
+    }
+
+    #[test]
+    fn a_warm_index_never_installs_the_snapshot() {
+        let mut recs = records();
+        recs.insert("c".to_string(), record_with_property("Gamma"));
+        let loaded = (manifest_of(&[("a", 1), ("b", 1), ("c", 1)]), recs);
+        let on_disk = manifest_of(&[("a", 2), ("b", 1), ("d", 1)]);
+        let live = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+
+        let plan = plan_hydrate(Some(loaded), Some(&on_disk), &live);
+
+        assert!(
+            plan.install.is_none(),
+            "a warm index must not be bulk-replaced by the snapshot"
+        );
+        assert_eq!(plan.remove, vec!["c".to_string()]);
+        assert_eq!(plan.stale, vec!["a".to_string(), "d".to_string()]);
+    }
+
+    #[test]
+    fn a_session_created_note_survives_a_warm_hydrate() {
+        let loaded = (
+            manifest_of(&[("a", 1)]),
+            records().into_iter().take(1).collect(),
+        );
+        let on_disk = manifest_of(&[("a", 1), ("fresh", 1)]);
+        let live = vec!["a".to_string(), "fresh".to_string()];
+
+        let plan = plan_hydrate(Some(loaded), Some(&on_disk), &live);
+
+        assert!(plan.install.is_none());
+        assert!(plan.remove.is_empty());
+        assert!(plan.stale.contains(&"fresh".to_string()));
     }
 }

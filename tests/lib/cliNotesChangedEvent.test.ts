@@ -36,7 +36,7 @@ describe("CLI notes-changed event", () => {
     // Both writers, not one: `daily --append` is the destructive case and
     // `new` is the one whose note simply did not appear until a restart.
     const rust = readFileSync(RUST_SOURCE, "utf8");
-    const emits = rust.match(/self\.notify_notes_changed\(\)/g) ?? [];
+    const emits = rust.match(/self\.notify_notes_changed\(/g) ?? [];
     expect(
       emits.length,
       "both create_note and daily_append must announce their write",

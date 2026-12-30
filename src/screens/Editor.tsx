@@ -195,7 +195,12 @@ import {
   moveBarItem,
   canMoveBarItem,
 } from "../notes/barItemsOrder";
-import { vaultIndicesPersist } from "../notes/vaultIndices";
+import { reindexNote, vaultIndicesPersist } from "../notes/vaultIndices";
+import {
+  createExternalWriteCoalescer,
+  decodeNoteIdPayload,
+  refreshChangedNotes,
+} from "../notes/externalWriteRefresh";
 import { requestRevealViews } from "../notes/views/revealViewsSignal";
 import { useResolverNotes } from "../notes/resolverNotes";
 import type { ResolverNote } from "../notes/resolveWikilink";
@@ -244,7 +249,7 @@ import { settleFrontmatterWrite as settleFrontmatterWriteFor } from "../notes/se
 import { sidebarCommands } from "../notes/sidebarCommands";
 import { setMeetingSidebarSurface } from "../notes/meetingSession";
 import type { SaveStatus as SaveStatusValue } from "../notes/useAutosave";
-import { listen } from "../platform/event";
+import { listen, type Event as TauriEvent } from "../platform/event";
 import { useActivityHeartbeat } from "../hooks/useActivityHeartbeat";
 import { useBackupScheduler } from "../hooks/useBackupScheduler";
 import { BACKUP_SCHEDULE_FAILED_TOAST } from "../lib/load-bearing-copy";
@@ -1491,37 +1496,8 @@ function EditorChrome({
     return () => window.removeEventListener(REVEAL_ATTACHMENT_EVENT, onReveal);
   }, [ws]);
 
-  // MYND-424: the background sync loop emits `sync://changed` after writing
-  // pulled notes to disk. Reload the sidebar + the open note so incoming edits
-  // from another device appear without a manual refresh. Subscribe ONCE (the
-  // ref keeps the handler on the latest selection context); no-op outside Tauri.
   const syncCtxRef = useRef(ctx);
   syncCtxRef.current = ctx;
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const handle = await listen("sync://changed", () => {
-          if (cancelled) return;
-          void noteList()
-            .then((ids) => syncCtxRef.current.refreshAll(ids))
-            .then(() => syncCtxRef.current.reloadOpenNote())
-            .catch(() => {
-              /* the next sync tick / manual refresh catches up */
-            });
-        });
-        if (cancelled) handle();
-        else unlisten = handle;
-      } catch {
-        // Not inside Tauri (browser dev shim) → no sync events.
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (unlisten !== undefined) unlisten();
-    };
-  }, []);
 
   // #258: the `myne` CLI writes into the SAME vault this editor has open, and
   // nothing told the editor. An open pane holds the note's body and base hash
@@ -1535,8 +1511,8 @@ function EditorChrome({
   // recovery, whatever the writer was (the CLI, the agent, a sync pull). The chain
   // is here rather than inlined at each listener so two of them cannot drift into
   // refreshing different things.
-  const refreshAfterExternalWrite = useCallback(() => {
-    void noteList()
+  const refreshAfterExternalWrite = useCallback((): Promise<void> => {
+    return noteList()
       .then((ids) => syncCtxRef.current.refreshAll(ids))
       .then(() => syncCtxRef.current.reloadOpenNote())
       .catch(() => {
@@ -1544,31 +1520,39 @@ function EditorChrome({
       });
   }, []);
 
-  // Same listener shape and same handler as the sync pull above, deliberately:
-  // "someone else wrote to this vault" is one condition, and the CLI is just
-  // another writer. The pane applies its own dirty guard on reload, so this
-  // never clobbers in-flight typing.
+  // The sync pull, CLI/MCP and agent events all share this one handler:
+  // "someone else wrote to this vault" is one condition, and each writer is
+  // just another trigger. The pane applies its own dirty guard on reload, so
+  // this never clobbers in-flight typing.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
+    const coalescer = createExternalWriteCoalescer({
+      onIds: (ids) =>
+        refreshChangedNotes(ids, reindexNote, () =>
+          syncCtxRef.current.reloadOpenNote(),
+        ).catch(() => {}),
+      onFull: () => refreshAfterExternalWrite(),
+    });
     void (async () => {
       try {
-        const handle = await listen(CLI_NOTES_CHANGED_EVENT, () => {
+        const onExternalWrite = (event: TauriEvent<unknown>): void => {
           if (cancelled) return;
-          refreshAfterExternalWrite();
-        });
+          coalescer.push(decodeNoteIdPayload(event.payload));
+        };
+        const handle = await listen("sync://changed", onExternalWrite);
+        const cliHandle = await listen(CLI_NOTES_CHANGED_EVENT, onExternalWrite);
         // The agent is the second writer outside this WebView (myne-md/myne#913):
         // same condition, same refresh, its own event name.
-        const agentHandle = await listen(AGENT_NOTES_CHANGED_EVENT, () => {
-          if (cancelled) return;
-          refreshAfterExternalWrite();
-        });
+        const agentHandle = await listen(AGENT_NOTES_CHANGED_EVENT, onExternalWrite);
         if (cancelled) {
           handle();
+          cliHandle();
           agentHandle();
         } else {
           unlisten = () => {
             handle();
+            cliHandle();
             agentHandle();
           };
         }
@@ -1578,9 +1562,10 @@ function EditorChrome({
     })();
     return () => {
       cancelled = true;
+      coalescer.dispose();
       if (unlisten !== undefined) unlisten();
     };
-  }, []);
+  }, [refreshAfterExternalWrite]);
 
   // The sync loop merges remote vault content onto disk and emits one
   // contentless event per merge (never for the user's own IPC writes, whose own
