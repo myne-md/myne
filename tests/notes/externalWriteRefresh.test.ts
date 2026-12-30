@@ -96,6 +96,77 @@ describe("createExternalWriteCoalescer", () => {
     expect(onIds.mock.calls[1]).toEqual([["b", "c"]]);
   });
 
+  it("drain flushes queued ids immediately without waiting for the window", async () => {
+    vi.useFakeTimers();
+    const onIds = vi.fn();
+    const onFull = vi.fn();
+    const coalescer = createExternalWriteCoalescer({ onIds, onFull });
+    coalescer.push(["a"]);
+
+    await coalescer.drain();
+
+    expect(onIds).toHaveBeenCalledTimes(1);
+    expect(onIds).toHaveBeenCalledWith(["a"]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onIds).toHaveBeenCalledTimes(1);
+  });
+
+  it("drain awaits an in-flight flush and then flushes the queued follow-up", async () => {
+    vi.useFakeTimers();
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const onIds = vi.fn((ids: string[]) => (ids.includes("a") ? gate : undefined));
+    const onFull = vi.fn();
+    const coalescer = createExternalWriteCoalescer({ onIds, onFull });
+
+    coalescer.push(["a"]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onIds).toHaveBeenCalledTimes(1);
+    coalescer.push(["b"]);
+
+    let drained = false;
+    const drainPromise = coalescer.drain().then(() => {
+      drained = true;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+    expect(onIds).toHaveBeenCalledTimes(1);
+
+    release();
+    await drainPromise;
+    expect(onIds).toHaveBeenCalledTimes(2);
+    expect(onIds.mock.calls[1]).toEqual([["b"]]);
+  });
+
+  it("drain with nothing pending resolves without callbacks", async () => {
+    vi.useFakeTimers();
+    const onIds = vi.fn();
+    const onFull = vi.fn();
+    const coalescer = createExternalWriteCoalescer({ onIds, onFull });
+
+    await coalescer.drain();
+
+    expect(onIds).not.toHaveBeenCalled();
+    expect(onFull).not.toHaveBeenCalled();
+  });
+
+  it("a push after drain still flushes on a later window", async () => {
+    vi.useFakeTimers();
+    const onIds = vi.fn();
+    const onFull = vi.fn();
+    const coalescer = createExternalWriteCoalescer({ onIds, onFull });
+    coalescer.push(["a"]);
+    await coalescer.drain();
+
+    coalescer.push(["b"]);
+    expect(onIds).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onIds).toHaveBeenCalledTimes(2);
+    expect(onIds.mock.calls[1]).toEqual([["b"]]);
+  });
+
   it("dispose cancels a pending flush", async () => {
     vi.useFakeTimers();
     const onIds = vi.fn();

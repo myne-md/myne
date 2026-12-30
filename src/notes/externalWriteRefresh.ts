@@ -25,6 +25,7 @@ export type ExternalWriteCoalescerOptions = {
 
 export type ExternalWriteCoalescer = {
   push: (ids: readonly string[]) => void;
+  drain: () => Promise<void>;
   dispose: () => void;
 };
 
@@ -44,33 +45,38 @@ export function createExternalWriteCoalescer(
   let pending = new Set<string>();
   let pendingFull = false;
   let timer: unknown = undefined;
-  let running = false;
+  let active: Promise<void> | undefined = undefined;
+  let draining = false;
   let disposed = false;
 
   const hasPending = (): boolean => pendingFull || pending.size > 0;
 
-  const schedule = (): void => {
-    if (disposed || timer !== undefined) return;
+  const scheduleFlush = (): void => {
+    if (disposed || draining || timer !== undefined || active !== undefined) return;
     timer = setTimer(() => {
       timer = undefined;
-      void run();
+      void startFlush();
     }, windowMs);
   };
 
-  const run = async (): Promise<void> => {
-    if (disposed || running || !hasPending()) return;
-    running = true;
+  const startFlush = (): Promise<void> => {
+    if (active !== undefined) return active;
+    if (disposed || !hasPending()) return Promise.resolve();
     const ids = [...pending];
     const full = pendingFull;
     pending = new Set<string>();
     pendingFull = false;
-    try {
-      if (full) await flush.onFull();
-      else await flush.onIds(ids);
-    } finally {
-      running = false;
-      if (!disposed && hasPending()) schedule();
-    }
+    const run = Promise.resolve().then(async () => {
+      try {
+        if (full) await flush.onFull();
+        else await flush.onIds(ids);
+      } finally {
+        active = undefined;
+        if (!disposed && hasPending()) scheduleFlush();
+      }
+    });
+    active = run;
+    return run;
   };
 
   return {
@@ -78,7 +84,28 @@ export function createExternalWriteCoalescer(
       if (disposed) return;
       if (ids.length === 0) pendingFull = true;
       else for (const id of ids) pending.add(id);
-      if (!running) schedule();
+      scheduleFlush();
+    },
+    async drain(): Promise<void> {
+      if (disposed) return;
+      if (timer !== undefined) {
+        clearTimer(timer);
+        timer = undefined;
+      }
+      draining = true;
+      try {
+        while (!disposed) {
+          if (active !== undefined) {
+            await active;
+            continue;
+          }
+          if (!hasPending()) break;
+          await startFlush();
+        }
+      } finally {
+        draining = false;
+        if (!disposed && hasPending()) scheduleFlush();
+      }
     },
     dispose(): void {
       disposed = true;

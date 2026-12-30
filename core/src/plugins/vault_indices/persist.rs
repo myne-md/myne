@@ -32,7 +32,7 @@ use protocol::{
     VAULT_INDICES_BLOB_ACCOUNT_HASH_LEN,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The full index snapshot persisted inside the `MYI1` blob. `BTreeMap`s give a
 /// deterministic serialization order (postcard is positional, but ordered keys
@@ -183,6 +183,12 @@ pub fn plan_hydrate(
         Some((manifest, mut records)) => {
             let delta = reconcile_delta(&manifest, on_disk, &records);
             if !live_ids.is_empty() {
+                let mut stale: BTreeSet<String> = delta.stale.into_iter().collect();
+                for id in on_disk.keys() {
+                    if !live_ids.contains(id) {
+                        stale.insert(id.clone());
+                    }
+                }
                 return HydratePlan {
                     install: None,
                     remove: live_ids
@@ -190,7 +196,7 @@ pub fn plan_hydrate(
                         .filter(|id| !on_disk.contains_key(*id))
                         .cloned()
                         .collect(),
-                    stale: delta.stale,
+                    stale: stale.into_iter().collect(),
                 };
             }
             // Filter before the install rather than installing then removing.
@@ -798,6 +804,20 @@ mod tests {
         );
         assert_eq!(plan.remove, vec!["c".to_string()]);
         assert_eq!(plan.stale, vec!["a".to_string(), "d".to_string()]);
+    }
+
+    #[test]
+    fn a_warm_hydrate_stales_notes_missing_from_the_live_index() {
+        let loaded = (manifest_of(&[("a", 1), ("b", 1)]), records());
+        let on_disk = manifest_of(&[("a", 1), ("b", 1)]);
+        let live = vec!["a".to_string()];
+
+        let plan = plan_hydrate(Some(loaded), Some(&on_disk), &live);
+
+        assert!(plan.install.is_none());
+        assert!(plan.remove.is_empty());
+        assert!(plan.stale.contains(&"b".to_string()));
+        assert!(!plan.stale.contains(&"a".to_string()));
     }
 
     #[test]

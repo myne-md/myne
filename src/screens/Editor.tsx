@@ -1498,6 +1498,9 @@ function EditorChrome({
 
   const syncCtxRef = useRef(ctx);
   syncCtxRef.current = ctx;
+  const externalWriteDrainRef = useRef<() => Promise<void>>(() =>
+    Promise.resolve(),
+  );
 
   // #258: the `myne` CLI writes into the SAME vault this editor has open, and
   // nothing told the editor. An open pane holds the note's body and base hash
@@ -1534,6 +1537,7 @@ function EditorChrome({
         ).catch(() => {}),
       onFull: () => refreshAfterExternalWrite(),
     });
+    externalWriteDrainRef.current = coalescer.drain;
     void (async () => {
       try {
         const onExternalWrite = (event: TauriEvent<unknown>): void => {
@@ -1562,6 +1566,7 @@ function EditorChrome({
     })();
     return () => {
       cancelled = true;
+      externalWriteDrainRef.current = () => Promise.resolve();
       coalescer.dispose();
       if (unlisten !== undefined) unlisten();
     };
@@ -2055,19 +2060,24 @@ function EditorChrome({
     }
   }, []);
 
-  // The four writers `runFlushChain` runs, in one object rather than one per
-  // call site. Four identical literals is four places for the fifth writer to
-  // be added to three of them, and `runFlushChain` cannot see the omission: its
+  // The five steps `runFlushChain` runs, in one object rather than one per
+  // call site. Five identical literals is five places for the next writer to
+  // be added to four of them, and `runFlushChain` cannot see the omission: its
   // parameter is a complete object either way. What varies between the callers
   // is the REASON, which is the second argument and stays at the call site.
+  const drainExternalWrites = useCallback(
+    () => externalWriteDrainRef.current(),
+    [],
+  );
   const flushSteps = useMemo(
     () => ({
       flushAll,
       persistWorkspace,
+      drainExternalWrites,
       persistVaultIndices,
       flushGraphLayout: flushGraphLayoutNow,
     }),
-    [flushAll, persistWorkspace, persistVaultIndices],
+    [flushAll, persistWorkspace, drainExternalWrites, persistVaultIndices],
   );
 
   // MYND-166 / MYND-308 - mirror the current container into the backend's
