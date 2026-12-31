@@ -956,10 +956,21 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // and the save after that would delete it. At the sent text, the drain diffs the
   // merged-in edit as remote and delivers it. It moves before the save settles,
   // which is what a drain waiting on `settledPatches` relies on.
-  const editorSave = (id: string, text: string): Promise<void> =>
-    noteUpdate(id, text, undefined, sessionBaseFor(id), () => {
+  const editorSave = async (
+    id: string,
+    stamp: boolean,
+    commitFocused = true,
+  ): Promise<{ raw: string; text: string }> => {
+    if (commitFocused) liveEditorText(true);
+    const current = localSpliceBatcherRef.current;
+    if (current?.id === id) await current.batcher.flushNow();
+    const raw = liveEditorText(false);
+    const text = stamp ? stampUpdated(raw) : raw;
+    await noteUpdate(id, text, undefined, sessionBaseFor(id), () => {
       if (liveNoteIdRef.current === id) sessionMirrorRef.current = { id, text };
     });
+    return { raw, text };
+  };
   const localSpliceBatcherFor = useCallback((noteId: string): LocalSpliceBatcher => {
     const current = localSpliceBatcherRef.current;
     if (current?.id === noteId) return current.batcher;
@@ -1130,14 +1141,16 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       // merged into the session and not yet drained would be replaced rather than
       // merged, and the mirror would not move, which makes the next save duplicate
       // the text it flushed.
+      let saved: { raw: string; text: string };
       try {
-        await editorSave(id, stampUpdated(raw));
+        saved = await editorSave(id, true);
       } catch {
         // Failed write: drop the baseline so a later flush/save retries.
         if (loadedTextRef.current?.id === id) loadedTextRef.current = null;
         return false;
       }
-      return await applyOpenNoteToIndex(id, raw);
+      if (loadedTextRef.current?.id === id) loadedTextRef.current = { id, text: saved.raw };
+      return await applyOpenNoteToIndex(id, saved.raw);
     }
     const raw = liveEditorText();
     if (!newNoteHasNoUserContent(raw) && !newNoteFlushedRef.current) {
@@ -3461,9 +3474,12 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
           : crypto.randomUUID();
         if (!HAS_TAURI) devStore().set(id, stamped);
         applyOne(id, stamped);
+      } else if (HAS_TAURI) {
+        const saved = await editorSave(editing.id, true);
+        loadedTextRef.current = { id: editing.id, text: saved.raw };
+        applyOne(editing.id, saved.text);
       } else {
-        if (HAS_TAURI) await editorSave(editing.id, stamped);
-        else devStore().set(editing.id, stamped);
+        devStore().set(editing.id, stamped);
         loadedTextRef.current = { id: editing.id, text: raw };
         applyOne(editing.id, stamped);
       }
@@ -3495,10 +3511,15 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     if (editing?.id != null && !editorUnchanged(editing.id)) {
       try {
         const stamped = stampUpdated(editorText);
-        if (HAS_TAURI) await editorSave(editing.id, stamped);
-        else devStore().set(editing.id, stamped);
-        loadedTextRef.current = { id: editing.id, text: editorText };
-        applyOne(editing.id, stamped);
+        if (HAS_TAURI) {
+          const saved = await editorSave(editing.id, true);
+          loadedTextRef.current = { id: editing.id, text: saved.raw };
+          applyOne(editing.id, saved.text);
+        } else {
+          devStore().set(editing.id, stamped);
+          loadedTextRef.current = { id: editing.id, text: editorText };
+          applyOne(editing.id, stamped);
+        }
       } catch {
         // STAY on the note. `openNote` replaces the buffer and clears the error in
         // the same batch, so navigating here discarded the unsaved text AND hid
@@ -3564,10 +3585,15 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         return true;
       }
       if (editorUnchanged(editing.id, raw)) return true;
-      if (HAS_TAURI) await editorSave(editing.id, stamped);
-      else devStore().set(editing.id, stamped);
-      loadedTextRef.current = { id: editing.id, text: raw };
-      applyOne(editing.id, stamped);
+      if (HAS_TAURI) {
+        const saved = await editorSave(editing.id, true, commitFocused);
+        loadedTextRef.current = { id: editing.id, text: saved.raw };
+        applyOne(editing.id, saved.text);
+      } else {
+        devStore().set(editing.id, stamped);
+        loadedTextRef.current = { id: editing.id, text: raw };
+        applyOne(editing.id, stamped);
+      }
       return true;
     } catch {
       setEditorError(t("editor.flow.saveFailed"));
@@ -3666,8 +3692,12 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     const isOpenNote = id === editing?.id;
     try {
       if (isOpenNote && !editorUnchanged(id)) {
-        if (HAS_TAURI) await editorSave(id, editorText);
-        loadedTextRef.current = { id, text: editorText };
+        if (HAS_TAURI) {
+          const saved = await editorSave(id, false);
+          loadedTextRef.current = { id, text: saved.raw };
+        } else {
+          loadedTextRef.current = { id, text: editorText };
+        }
       }
       await setNoteCover(id, choice);
       if (isOpenNote) {
@@ -3693,9 +3723,13 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     const dest = normalizeFolderPath(moveInput.trim() || null);
     try {
       if (editing?.id === id && !editorUnchanged(id)) {
-        if (HAS_TAURI) await editorSave(id, editorText);
-        else devStore().set(id, editorText);
-        loadedTextRef.current = { id, text: editorText };
+        if (HAS_TAURI) {
+          const saved = await editorSave(id, false);
+          loadedTextRef.current = { id, text: saved.raw };
+        } else {
+          devStore().set(id, editorText);
+          loadedTextRef.current = { id, text: editorText };
+        }
       }
       await moveNoteToFolder(id, dest);
       await refreshOne(id);
@@ -5177,8 +5211,12 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
                   // editor, so an unsaved buffer while browsing it is the
                   // ordinary state rather than an exotic one.
                   if (id === editing?.id && !editorUnchanged(id)) {
-                    if (HAS_TAURI) await editorSave(id, editorText);
-                    loadedTextRef.current = { id, text: editorText };
+                    if (HAS_TAURI) {
+                      const saved = await editorSave(id, false);
+                      loadedTextRef.current = { id, text: saved.raw };
+                    } else {
+                      loadedTextRef.current = { id, text: editorText };
+                    }
                   }
                   if (HAS_TAURI) await unmarkTemplate(id);
                   await refreshOne(id);

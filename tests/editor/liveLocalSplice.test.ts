@@ -223,6 +223,56 @@ describe("LocalSpliceBatcher", () => {
     expect(state.mirror).toBe("abc");
   });
 
+  it("flushNow drains an in-flight apply and a batch pushed during it", async () => {
+    vi.useFakeTimers();
+    const resolvers: ((text: string) => void)[] = [];
+    const { batcher, state, applySplices } = makeBatcher("abc", {
+      applySplices: vi.fn(
+        () =>
+          new Promise<string | null>((resolve) => {
+            resolvers.push(resolve);
+          }),
+      ),
+    });
+    batcher.push(ChangeSet.of({ from: 0, to: 0, insert: "X" }, 3), "abc");
+    const flush = batcher.flushNow();
+    await drainMicrotasks();
+    expect(applySplices).toHaveBeenCalledTimes(1);
+
+    batcher.push(ChangeSet.of({ from: 0, to: 0, insert: "Z" }, 4), "Xabc");
+    let settled = false;
+    const drain = flush.then(() => {
+      settled = true;
+    });
+    await drainMicrotasks();
+    expect(settled).toBe(false);
+
+    resolvers[0]("Xabc");
+    await drainMicrotasks();
+    expect(settled).toBe(false);
+    expect(applySplices).toHaveBeenCalledTimes(2);
+    expect(applySplices).toHaveBeenNthCalledWith(2, [{ from: 0, to: 0, insert: "Z" }], "h:Xabc");
+
+    resolvers[1]("ZXabc");
+    await drain;
+    expect(settled).toBe(true);
+    expect(state.mirror).toBe("ZXabc");
+  });
+
+  it("flushNow applies a debounced pending batch immediately", async () => {
+    vi.useFakeTimers();
+    const { batcher, state, applySplices } = makeBatcher("abc");
+    batcher.push(ChangeSet.of({ from: 0, to: 0, insert: "X" }, 3), "abc");
+    expect(applySplices).not.toHaveBeenCalled();
+
+    await batcher.flushNow();
+    expect(applySplices).toHaveBeenCalledTimes(1);
+    expect(state.mirror).toBe("Xabc");
+
+    await vi.advanceTimersByTimeAsync(LOCAL_SPLICE_DEBOUNCE_MS * 2);
+    expect(applySplices).toHaveBeenCalledTimes(1);
+  });
+
   it("dispose cancels a pending timer without applying", async () => {
     vi.useFakeTimers();
     const { batcher, applySplices } = makeBatcher("abc");

@@ -71,7 +71,7 @@ export class LocalSpliceBatcher {
   private pending: ChangeSet | null = null;
   private pendingBase: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private inFlight = false;
+  private inFlight: Promise<void> | null = null;
   private due = false;
   private disposed = false;
   private readonly debounceMs: number;
@@ -102,15 +102,31 @@ export class LocalSpliceBatcher {
     }
   }
 
-  /** Flush immediately (used by tests and teardown paths that need a barrier). */
-  flushNow(): Promise<void> {
-    if (this.disposed) return Promise.resolve();
+  /** Flush immediately and wait until no pending batch or in-flight apply is left. */
+  async flushNow(): Promise<void> {
+    if (this.disposed) return;
     if (this.timer !== null) {
       this.clearTimer(this.timer);
       this.timer = null;
     }
     this.due = true;
-    return this.maybeFlush();
+    while (!this.disposed) {
+      if (this.inFlight !== null) {
+        await this.inFlight;
+        continue;
+      }
+      if (this.pending !== null) {
+        if (this.timer !== null) {
+          this.clearTimer(this.timer);
+          this.timer = null;
+        }
+        this.due = true;
+        await this.maybeFlush();
+        continue;
+      }
+      this.due = false;
+      break;
+    }
   }
 
   /** Drop any pending batch and cancel its timer (note leave / unmount). */
@@ -126,10 +142,17 @@ export class LocalSpliceBatcher {
   }
 
   private maybeFlush(): Promise<void> {
-    if (this.disposed || this.inFlight || !this.due || this.pending === null) {
+    if (this.disposed || this.inFlight !== null || !this.due || this.pending === null) {
       return Promise.resolve();
     }
-    return this.flushBatch();
+    const run = this.flushBatch().finally(() => {
+      if (this.inFlight === run) this.inFlight = null;
+      if (!this.disposed && this.pending !== null && this.due) {
+        void this.maybeFlush();
+      }
+    });
+    this.inFlight = run;
+    return run;
   }
 
   private async flushBatch(): Promise<void> {
@@ -141,41 +164,33 @@ export class LocalSpliceBatcher {
     if (changes === null || changes.empty) return;
     const mirror = this.deps.readMirror();
     if (mirror === null) return;
-    this.inFlight = true;
-    try {
-      if (pendingBase !== null && mirror !== pendingBase) {
-        const bufferText = this.deps.readBuffer?.() ?? null;
-        if (bufferText === null) return;
-        try {
-          await this.deps.fallback(bufferText, mirror);
-        } catch { // Dropped: autosave retries the durable path.
-        }
-        return;
-      }
-      const splices = changesToLocalSplices(changes);
-      if (splices.length === 0) return;
-      const resultText = applyChangeSetToText(mirror, changes);
+    if (pendingBase !== null && mirror !== pendingBase) {
+      const bufferText = this.deps.readBuffer?.() ?? null;
+      if (bufferText === null) return;
       try {
-        const expectedBaseHashHex = await this.deps.hash(mirror);
-        if (this.disposed) return;
-        const after = await this.deps.applySplices(splices, expectedBaseHashHex);
-        if (after !== null && !this.disposed) {
-          this.deps.writeMirror(after);
-        }
-      } catch (error) {
-        if (!isLiveBaseMismatch(error) || this.disposed) return;
-        try {
-          await this.deps.fallback(resultText, mirror);
-        } catch {
-          // Dropped: autosave retries the durable path.
-        }
-        return;
+        await this.deps.fallback(bufferText, mirror);
+      } catch { // Dropped: autosave retries the durable path.
       }
-    } finally {
-      this.inFlight = false;
-      if (!this.disposed && this.pending !== null && this.due) {
-        void this.maybeFlush();
+      return;
+    }
+    const splices = changesToLocalSplices(changes);
+    if (splices.length === 0) return;
+    const resultText = applyChangeSetToText(mirror, changes);
+    try {
+      const expectedBaseHashHex = await this.deps.hash(mirror);
+      if (this.disposed) return;
+      const after = await this.deps.applySplices(splices, expectedBaseHashHex);
+      if (after !== null && !this.disposed) {
+        this.deps.writeMirror(after);
       }
+    } catch (error) {
+      if (!isLiveBaseMismatch(error) || this.disposed) return;
+      try {
+        await this.deps.fallback(resultText, mirror);
+      } catch {
+        // Dropped: autosave retries the durable path.
+      }
+      return;
     }
   }
 }
