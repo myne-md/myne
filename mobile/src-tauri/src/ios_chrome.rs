@@ -108,6 +108,15 @@ unsafe fn disable_wkwebview_zoom(webview: *mut AnyObject) {
     }
     let _: () = msg_send![scroll_view, setZoomEnabled: false];
     let _: () = msg_send![scroll_view, setBouncesZoom: false];
+    // Second, independent clamp on the public zoom range. Even if a WebKit
+    // transaction re-enables `zoomEnabled`, a [1, 1] range leaves no scale to
+    // pinch to — and a page a transaction already zoomed snaps back to 1.
+    let _: () = msg_send![scroll_view, setMinimumZoomScale: 1.0f64];
+    let _: () = msg_send![scroll_view, setMaximumZoomScale: 1.0f64];
+    let scale: f64 = msg_send![scroll_view, zoomScale];
+    if (scale - 1.0).abs() > 0.0005 {
+        let _: () = msg_send![scroll_view, setZoomScale: 1.0f64 animated: false];
+    }
 }
 
 /// Override `-didMoveToWindow` on WKWebView so the zoom guard is applied to
@@ -128,13 +137,19 @@ fn install_did_move_to_window_override() {
         return;
     }
     unsafe {
+        // WKWebView's class is loaded by the time a web view exists. A call that
+        // lands earlier (setup running before WebKit loads) releases the claim so
+        // the page-load hook retries instead of losing the swizzle for the rest
+        // of the process.
         let Some(cls) = AnyClass::get(c"WKWebView") else {
+            ZOOM_GUARD_INSTALLED.store(false, Ordering::Release);
             return;
         };
         let sel = sel!(didMoveToWindow);
         let cls_ptr: *const AnyClass = cls;
         let method = class_getInstanceMethod(cls_ptr, sel);
         if method.is_null() {
+            ZOOM_GUARD_INSTALLED.store(false, Ordering::Release);
             return;
         }
         if let Some(original) = method_getImplementation(method) {
@@ -151,9 +166,28 @@ fn install_did_move_to_window_override() {
             let method = class_getInstanceMethod(cls_ptr, sel);
             if !method.is_null() {
                 method_setImplementation(method, imp);
+            } else {
+                ZOOM_GUARD_INSTALLED.store(false, Ordering::Release);
+                return;
             }
         }
     }
+}
+
+/// Re-apply the native zoom guard to one live web view. Called from the
+/// page-load hook so a document load that resets WKScrollView's zoom state
+/// (WebKit re-derives min/max scale per main-frame data) puts it back.
+/// Takes the webview by value or reference: the page-load callback hands its
+/// closure the reference itself (`Fn(&Webview<R>, ...)`).
+pub fn reapply_page_zoom_guard<R: tauri::Runtime, W: std::borrow::Borrow<tauri::Webview<R>>>(
+    webview: W,
+) {
+    install_did_move_to_window_override();
+    let webview: &tauri::Webview<R> = webview.borrow();
+    let _ = webview.with_webview(|webview| {
+        let wkwebview = webview.inner() as *mut AnyObject;
+        unsafe { disable_wkwebview_zoom(wkwebview) };
+    });
 }
 
 /// Disable native page zoom for every WKWebView and for the main one already
