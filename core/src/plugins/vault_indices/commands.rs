@@ -968,9 +968,9 @@ pub async fn vault_indices_persist<R: Runtime>(
 
 /// Hydrate the in-RAM index from the encrypted `vault.indices` blob on unlock
 /// (Task 8) — the fast path. Loads + decodes the snapshot, populates the store
-/// with the loaded records (the unchanged-note fast path), drops notes deleted
-/// since the snapshot, and returns the **stale** note ids (changed / new /
-/// never-indexed) for TS to re-read + re-parse + re-apply (Build-B reconcile).
+/// with the loaded records (the unchanged-note fast path) only when the live
+/// index is empty, drops deleted notes, and returns the **stale** note ids
+/// (changed / new / never-indexed) for TS to re-read + re-apply (Build-B).
 /// "Never-indexed" is a second coverage test beside the nonce, so a blob
 /// written before that test existed heals here instead of leaving its note out
 /// of the index forever. Absent / AEAD-fail

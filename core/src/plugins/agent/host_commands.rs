@@ -1452,11 +1452,26 @@ pub async fn apply_from_host<R: Runtime>(
             error_kind = error.kind()
         );
     }
-    if outcome.is_ok() {
+    if let Ok(applied) = &outcome {
         // Emitted from HERE rather than inside the inner function: this is the
         // single point where the whole apply has settled, so the WebView hears one
         // event per run whatever the run did, and hears nothing when it failed.
-        let _ = notify.emit(AGENT_NOTES_CHANGED_EVENT, ());
+        let mut ids: Vec<String> = Vec::new();
+        for id in applied
+            .notes_written
+            .iter()
+            .chain(applied.notes_created.iter())
+        {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        let payload = if ids.is_empty() {
+            crate::host::EventPayload::Unit
+        } else {
+            crate::host::EventPayload::Ids(ids)
+        };
+        let _ = notify.emit(AGENT_NOTES_CHANGED_EVENT, payload);
     }
     outcome
 }
@@ -1730,6 +1745,7 @@ pub async fn undo_from_host<R: Runtime>(
     let registry: Option<&crate::plugins::live::LiveSessionRegistry> = registry.as_deref();
     let host = TauriHost::new(app.clone());
     let mut reverted = 0usize;
+    let mut reverted_ids: Vec<String> = Vec::new();
     let mut failed = Vec::new();
     for (note_id, snapshot_id) in record.restore_points {
         let snapshot_id_for_retry = snapshot_id.clone();
@@ -1744,7 +1760,10 @@ pub async fn undo_from_host<R: Runtime>(
         )
         .await
         {
-            Ok(()) => reverted += 1,
+            Ok(()) => {
+                reverted += 1;
+                reverted_ids.push(note_id);
+            }
             Err(_) => failed.push((note_id, snapshot_id_for_retry)),
         }
     }
@@ -1888,7 +1907,12 @@ pub async fn undo_from_host<R: Runtime>(
     // the open note's content. Emitted on a PARTIAL undo as well, because the
     // notes that did revert are on disk, and once per undo rather than per note
     // for the reason the apply states.
-    let _ = app.emit(AGENT_NOTES_CHANGED_EVENT, ());
+    let payload = if reverted_ids.is_empty() {
+        crate::host::EventPayload::Unit
+    } else {
+        crate::host::EventPayload::Ids(reverted_ids)
+    };
+    let _ = app.emit(AGENT_NOTES_CHANGED_EVENT, payload);
     Ok(AgentUndoResult {
         reverted,
         failed: failed_ids,
