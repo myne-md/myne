@@ -557,7 +557,11 @@ async fn flush_session(
         io,
         &notes_dir,
         registry,
-        LiveIndexCtx { state, hooks },
+        LiveIndexCtx {
+            state,
+            hooks,
+            now_ms: host.now_unix_millis(),
+        },
         true,
         &items_key,
         &items_key_id,
@@ -584,6 +588,9 @@ pub fn live_session_take_remote_splices_from_host(
 pub(crate) struct LiveIndexCtx<'a> {
     pub state: &'a VaultRuntimeState,
     pub hooks: &'a Hooks,
+    /// Unix milliseconds the caller read from its host clock, for the MCP
+    /// change journal entry this flush appends.
+    pub now_ms: u64,
 }
 
 /// Read the open session's whole current markdown (myne-md/myne#849). A live
@@ -662,6 +669,7 @@ pub(crate) async fn flush_live_session_to_dir(
     // not, since `nc05_convergence` adopts its nonce without pushing (myne#212).
     if local_edit {
         index.hooks.bump_local_change();
+        crate::plugins::mcp::changes::record_change(note_id_str, "updated", index.now_ms);
     }
     // Mark the heads durable, then index OUTSIDE the lock: the attachment hook
     // awaits IO, and the registry mutex must never be held across an await.

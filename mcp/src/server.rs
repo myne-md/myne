@@ -404,13 +404,11 @@ fn split_version(version: &str) -> Option<([u64; 3], Option<&str>)> {
         None => (version.trim(), None),
     };
     let mut parts = [0u64; 3];
-    let mut filled = 0;
-    for part in core.split('.') {
+    for (filled, part) in core.split('.').enumerate() {
         if filled == parts.len() {
             return None;
         }
         parts[filled] = part.parse().ok()?;
-        filled += 1;
     }
     Some((parts, pre))
 }

@@ -378,7 +378,7 @@ fn handle_request(lister: &dyn NoteLister, request_body: &[u8]) -> Vec<u8> {
             // the shim relays `kind` verbatim and validates only that it is a
             // wire label.
             McpCallOutcome::Result(result) => encode_ok_result(&result),
-            McpCallOutcome::Refused(error) => encode_err(error.reason(), error.message()),
+            McpCallOutcome::Refused(error) => encode_mcp_refusal(&error),
             // Version skew, not a scope decision: this build does not implement
             // that verb. The same shape `period` uses for a period it does not
             // know, because a newer client must be able to tell skew from a
@@ -513,6 +513,60 @@ fn encode_err(kind: &'static str, message: &'static str) -> Vec<u8> {
         "error": { "kind": kind, "message": message }
     }))
     .expect("static error shape always encodes")
+}
+
+/// A refused MCP call, carrying the refusal's structured `detail` beside its
+/// kind and sentence.
+///
+/// The detail is the same structured content the core already serialises beside
+/// the variant tag (`note_id`, `folder`, `max_bytes`, …), with its keys renamed
+/// to the camelCase the MCP wire uses. The shim relays it into
+/// `structuredContent.detail`, so a client can branch on the data instead of
+/// parsing the sentence — and a queued write carries its `folder` there.
+fn encode_mcp_refusal(error: &myne_core::plugins::mcp::error::McpToolError) -> Vec<u8> {
+    let mut payload = serde_json::json!({
+        "kind": error.reason(),
+        "message": error.message(),
+    });
+    if let Ok(value) = serde_json::to_value(error) {
+        if let Some(detail) = value.get("detail") {
+            if !detail.is_null() {
+                payload["detail"] = camel_case_keys(detail.clone());
+            }
+        }
+    }
+    serde_json::to_vec(&serde_json::json!({ "ok": false, "error": payload }))
+        .expect("refusal shape always encodes")
+}
+
+/// Rename snake_case object keys to camelCase, recursively. Only keys this
+/// module's own refusal structs define reach here, so the rename is exact.
+fn camel_case_keys(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut out = serde_json::Map::with_capacity(map.len());
+            for (key, item) in map {
+                let mut camel = String::with_capacity(key.len());
+                let mut upper_next = false;
+                for ch in key.chars() {
+                    if ch == '_' {
+                        upper_next = true;
+                    } else if upper_next {
+                        camel.extend(ch.to_uppercase());
+                        upper_next = false;
+                    } else {
+                        camel.push(ch);
+                    }
+                }
+                out.insert(camel, camel_case_keys(item));
+            }
+            serde_json::Value::Object(out)
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(camel_case_keys).collect())
+        }
+        other => other,
+    }
 }
 
 fn encode_rate_limited(retry_after_seconds: u64) -> Vec<u8> {
@@ -968,6 +1022,12 @@ mod app_seam {
             else {
                 return McpCallOutcome::Io;
             };
+            let Some(refs) =
+                self.app
+                    .try_state::<myne_core::plugins::attachments::reconcile::AttachmentRefsState>()
+            else {
+                return McpCallOutcome::Io;
+            };
             let host = myne_core::host::tauri_host::TauriHost::new(self.app.clone());
             let io = myne_core::vault_io::StdVaultIo;
             let outcome = tauri::async_runtime::block_on(door_call(
@@ -982,6 +1042,7 @@ mod app_seam {
                     // The APP's version, not core's: this is the field a client
                     // compares against its helper's own.
                     app_version: env!("CARGO_PKG_VERSION"),
+                    refs: refs.inner(),
                 },
                 WireCall {
                     connection: &request.connection,

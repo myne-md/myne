@@ -78,6 +78,8 @@ pub enum DoorAnswer {
         kind: String,
         message: String,
         retry_after_seconds: Option<u64>,
+        /// The refusal's structured detail, when the door sent one.
+        detail: Option<Value>,
     },
 }
 
@@ -235,6 +237,10 @@ fn decode_answer(bytes: &[u8]) -> Option<DoorAnswer> {
                 kind: error.get("kind")?.as_str()?.to_string(),
                 message: error.get("message")?.as_str()?.to_string(),
                 retry_after_seconds: error.get("retryAfterSeconds").and_then(Value::as_u64),
+                detail: error
+                    .get("detail")
+                    .filter(|detail| !detail.is_null())
+                    .cloned(),
             })
         }
     }
@@ -266,6 +272,7 @@ mod tests {
                 kind: "rate_limited".to_string(),
                 message: "slow down".to_string(),
                 retry_after_seconds: None,
+                detail: None,
             })
         );
     }
@@ -280,6 +287,7 @@ mod tests {
                 kind: "rate_limited".to_string(),
                 message: "slow down".to_string(),
                 retry_after_seconds: Some(23),
+                detail: None,
             })
         );
     }

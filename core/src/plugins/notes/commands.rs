@@ -171,6 +171,9 @@ pub async fn note_create_from_host(
         }
         // MYND-424: mark the sync loop dirty so the new note pushes (soft dep).
         hooks.bump_local_change();
+        // The MCP change journal: every note write the vault sees appends its id
+        // here so `vault_changes` reports UI, CLI and agent edits alike.
+        crate::plugins::mcp::changes::record_change(id, "created", host.now_unix_millis());
     }
     result
 }
@@ -1043,6 +1046,11 @@ pub async fn note_update_from_host(
             // MYND-424: mark the sync loop dirty so the coalesced push fires
             // (soft dependency — a no-op when the sync plugin isn't registered).
             hooks.bump_local_change();
+            crate::plugins::mcp::changes::record_change(
+                &note_id,
+                "updated",
+                host.now_unix_millis(),
+            );
             // myne-md/myne#839: a soft-trash or archive takes the note out of
             // the live tree exactly as a permanent delete does, so a detached
             // (pop-out) window holding it must reach the same terminal state.
@@ -1738,6 +1746,7 @@ pub async fn note_set_field_from_host(
         hooks.search_upsert(&note_id, &title, &outcome.plaintext);
     }
     hooks.bump_local_change();
+    crate::plugins::mcp::changes::record_change(&note_id, "updated", host.now_unix_millis());
     Ok(outcome)
 }
 
@@ -2190,7 +2199,8 @@ pub(crate) fn patch_one_field(
         return Err(NoteSetFieldError::FieldChanged);
     }
     super::frontmatter_patch::set_string_field(plaintext, field, new_value).map_err(|e| match e {
-        super::frontmatter_patch::FrontmatterPatchError::InvalidFieldName => {
+        super::frontmatter_patch::FrontmatterPatchError::InvalidFieldName
+        | super::frontmatter_patch::FrontmatterPatchError::UnsupportedValue => {
             NoteSetFieldError::InvalidField
         }
         super::frontmatter_patch::FrontmatterPatchError::NotUtf8 => {

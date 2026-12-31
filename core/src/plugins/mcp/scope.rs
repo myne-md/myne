@@ -68,7 +68,7 @@
 
 use crate::folder_key::{canonical_excluded, canonical_folder};
 use crate::plugins::vault_indices::state::NoteRecord;
-use protocol::{McpConnectionGrant, McpScopeModel};
+use protocol::{McpConnectionGrant, McpScopeModel, VISIBLE_STATE_TOKENS};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -107,6 +107,10 @@ pub struct ConnectionScope {
     /// [`require_granted`](Self::require_granted) rather than in each of the nine
     /// verbs, and so the Settings view reports the set the tools enforce.
     disabled_verbs: BTreeSet<String>,
+    /// The non-live states the grant opens to this connection: a subset of
+    /// [`VISIBLE_STATE_TOKENS`]. Empty means live notes only, which is what every
+    /// grant written before the state switches existed means.
+    visible_states: BTreeSet<String>,
 }
 
 impl ConnectionScope {
@@ -139,6 +143,31 @@ impl ConnectionScope {
     /// The verbs the stored grant has turned off, sorted.
     pub fn disabled_verbs(&self) -> &BTreeSet<String> {
         &self.disabled_verbs
+    }
+
+    /// The non-live states the stored grant opens to this connection, sorted.
+    pub fn visible_states(&self) -> &BTreeSet<String> {
+        &self.visible_states
+    }
+
+    /// Whether a note in `state` may be read or addressed by a write verb.
+    ///
+    /// Live notes need no switch: they are the default working set and the one
+    /// every grant before this member existed covered. Every other state is named
+    /// in the stored grant, and a state the grant does not name is refused as
+    /// `state_not_granted` on a read request or answered as `unknown_note` for a
+    /// note the caller did not name a state for.
+    pub fn allows_state(&self, state: super::tools::NoteState) -> bool {
+        state == super::tools::NoteState::Live || self.visible_states.contains(state.token())
+    }
+
+    /// Whether a note held in `state` exists for this connection at all.
+    ///
+    /// Tombstoned (`deleted:`) notes are never addressable: they are the sync
+    /// delete marker, not a surface the app offers to anyone, and the issue that
+    /// opened this surface kept delete absent by decision.
+    pub fn state_visible(&self, state: super::tools::NoteState) -> bool {
+        state != super::tools::NoteState::Hidden && self.allows_state(state)
     }
 
     /// Whether a verb may not be called on this connection.
@@ -229,8 +258,16 @@ impl ConnectionScope {
     /// Derived from the index rather than from the grant: under a deny list there
     /// is no stored list of readable folders to walk, and inventing one would be
     /// a second answer to "what may this connection see".
-    pub fn folder_counts(&self, records: &BTreeMap<String, NoteRecord>) -> Vec<FolderCount> {
-        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    pub fn folder_counts(
+        &self,
+        records: &BTreeMap<String, NoteRecord>,
+        existing: &BTreeSet<String>,
+    ) -> Vec<FolderCount> {
+        let mut counts: BTreeMap<String, usize> = existing
+            .iter()
+            .filter(|key| self.covers_key(key))
+            .map(|key| (key.clone(), 0usize))
+            .collect();
         for record in records.values() {
             if !record.live {
                 continue;
@@ -270,6 +307,7 @@ impl ConnectionScope {
             // verb switches are a separate question and an approval act writes
             // both, so the preview deliberately models the read scope alone.
             disabled_verbs: BTreeSet::new(),
+            visible_states: BTreeSet::new(),
         }
     }
 
@@ -335,6 +373,7 @@ pub fn resolve_scope_with_quiet(
             legacy: false,
             excluded: BTreeSet::new(),
             disabled_verbs: BTreeSet::new(),
+            visible_states: BTreeSet::new(),
         };
     };
     if matches!(grant.model, McpScopeModel::Folders) {
@@ -344,6 +383,7 @@ pub fn resolve_scope_with_quiet(
             legacy: true,
             excluded: BTreeSet::new(),
             disabled_verbs: BTreeSet::new(),
+            visible_states: BTreeSet::new(),
         };
     }
     let mut excluded: BTreeSet<String> = grant
@@ -365,6 +405,15 @@ pub fn resolve_scope_with_quiet(
             .iter()
             .map(|verb| verb.trim().to_string())
             .filter(|verb| !verb.is_empty())
+            .collect(),
+        // Same rule as the verb set: canonical on the way in, and filtering to
+        // the tokens this build reads keeps a hand-edited prefs blob from widening
+        // the scope with a word that means nothing.
+        visible_states: grant
+            .visible_states
+            .iter()
+            .map(|state| state.trim().to_string())
+            .filter(|state| VISIBLE_STATE_TOKENS.contains(&state.as_str()))
             .collect(),
     }
 }

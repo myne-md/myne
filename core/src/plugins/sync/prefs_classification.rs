@@ -777,6 +777,7 @@ mod tests {
                 write_folders: Vec::new(),
                 write_follows_read: false,
                 disabled_verbs: Vec::new(),
+                visible_states: Vec::new(),
             },
         );
         assert_eq!(
@@ -803,6 +804,7 @@ mod tests {
                 write_folders: Vec::new(),
                 write_follows_read: false,
                 disabled_verbs: Vec::new(),
+                visible_states: Vec::new(),
             },
         );
         let merged = merge_prefs(&local, &PrefsView::default());

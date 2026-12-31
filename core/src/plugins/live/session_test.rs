@@ -223,6 +223,7 @@ fn a_flush_feeds_the_live_indexes_for_every_caller() {
             crate::plugins::live::commands::LiveIndexCtx {
                 state: &fixture.state,
                 hooks: &hooks,
+                now_ms: 0,
             },
             false,
             &fixture.items_key,
@@ -263,6 +264,7 @@ fn a_flush_feeds_the_live_indexes_for_every_caller() {
             crate::plugins::live::commands::LiveIndexCtx {
                 state: &fixture.state,
                 hooks: &hooks,
+                now_ms: 0,
             },
             false,
             &fixture.items_key,
@@ -294,6 +296,7 @@ async fn flush_bump_counts(local_edit: bool) -> (u64, u64) {
         crate::plugins::live::commands::LiveIndexCtx {
             state: &fixture.state,
             hooks: &hooks,
+            now_ms: 0,
         },
         local_edit,
         &fixture.items_key,
@@ -310,6 +313,7 @@ async fn flush_bump_counts(local_edit: bool) -> (u64, u64) {
         crate::plugins::live::commands::LiveIndexCtx {
             state: &fixture.state,
             hooks: &hooks,
+            now_ms: 0,
         },
         local_edit,
         &fixture.items_key,
@@ -633,6 +637,7 @@ fn a_flush_indexes_the_body_that_reached_disk_not_a_later_session_state() {
             crate::plugins::live::commands::LiveIndexCtx {
                 state: &state,
                 hooks: &hooks,
+                now_ms: 0,
             },
             false,
             &ik,
@@ -1267,6 +1272,7 @@ fn a_flushed_tombstone_is_removed_from_search_not_upserted() {
             crate::plugins::live::commands::LiveIndexCtx {
                 state: &state,
                 hooks: &hooks,
+                now_ms: 0,
             },
             false,
             &ik,
@@ -1420,6 +1426,7 @@ fn a_flush_that_outlives_a_lock_does_not_reindex_the_note() {
             crate::plugins::live::commands::LiveIndexCtx {
                 state: &state,
                 hooks: &hooks,
+                now_ms: 0,
             },
             false,
             &ik,

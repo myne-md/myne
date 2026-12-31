@@ -2893,6 +2893,21 @@
         "moreMatches_other": "{{count}} more folders match. Keep typing to narrow it down.",
         "noFolderMatches": "No folder matches.",
         "toolsLabel": "Tools",
+        "statesLabel": "Other states",
+        "statesHelper": "Live notes are always included. Turn on the other states this connection may address; a state left off is refused for it.",
+        "statesSummary": "Also sees: {{states}}.",
+        "state": {
+          "archive": "Archived notes",
+          "conflict": "Conflicted notes",
+          "template": "Templates",
+          "trash": "Trash"
+        },
+        "auditLabel": "Recent calls",
+        "auditHelper": "The last calls this session answered, newest first. Never note text, titles or queries.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} MCP requests waiting",
+        "pendingBadge_one": "{{count}} MCP request waiting",
+        "pendingBadge_other": "{{count}} MCP requests waiting",
         "toolUnavailable": "not in this build",
         "toolsNote": "Reads are budgeted: up to {{count}} notes per {{minutes}} minutes.",
         "approve": "Approve",
@@ -2936,6 +2951,8 @@
         "verb": {
           "note_search": "Search notes",
           "note_read": "Read a note",
+          "note_read_many": "Read several notes",
+          "note_list": "List notes",
           "vault_list": "List folders",
           "vault_state": "Vault summary",
           "note_create": "Create a note",
@@ -2944,9 +2961,22 @@
           "note_move": "Move a note",
           "note_edit": "Edit a note",
           "attachment_list": "List files",
+          "attachment_embeds": "Find notes embedding a file",
           "attachment_read": "Read a file's text",
           "calendar_read": "Read the calendar",
-          "view_list": "List saved views"
+          "view_list": "List saved views",
+          "note_trash": "Trash a note",
+          "note_restore": "Restore a trashed note",
+          "note_archive": "Archive a note",
+          "note_unarchive": "Unarchive a note",
+          "note_template": "Mark as template",
+          "note_untemplate": "Remove template mark",
+          "note_history": "List saved revisions",
+          "note_history_restore": "Restore a saved revision",
+          "attachment_import": "Import a file",
+          "attachment_rename": "Rename a file",
+          "attachment_move": "Move a file",
+          "vault_changes": "Read recent changes"
         },
         "emptyBody": "Approving one is what lets a tool you installed read this vault, minus the folders you leave out.",
         "trademarks": "Myne is not affiliated with, endorsed by or sponsored by any of these tools. Names and logos belong to their respective owners.",
@@ -5526,8 +5556,11 @@
         },
         "phrase-backup": {
           "ackLabel": "I understand nothing else gets me back into this vault.",
+          "ackLabelNoPhrase": "I understand there is no recovery phrase for this vault.",
           "statement": "Keep whatever Myne shows you. Nothing else gets you back in.",
-          "why": "A vault created while your identity is unlocked opens with its password alone: your identity phrase proves who you are on a new device, and it does not open a vault. A vault created on a device with no identity carries a 24-word recovery phrase instead, and then that phrase is the one way back in. {{lostBothSecrets}} Write down whatever this flow shows you and keep it somewhere safe."
+          "statementNoPhrase": "Your password is the only way into this vault.",
+          "why": "A vault created while your identity is unlocked opens with its password alone: your identity phrase proves who you are on a new device, and it does not open a vault. A vault created on a device with no identity carries a 24-word recovery phrase instead, and then that phrase is the one way back in. {{lostBothSecrets}} Write down whatever this flow shows you and keep it somewhere safe.",
+          "whyNoPhrase": "A vault created while your identity is unlocked opens with its password alone. Your identity phrase proves who you are on a new device, and it does not open a vault, so your password is the only way back into this one. Keep it somewhere safe."
         }
       },
       "why": "Why?"
@@ -5588,7 +5621,7 @@
         "title": "Couldn't write to vault folder"
       },
       "personLocked": {
-        "body": "Unlock your identity with its 24 words, then create the vault again. Your identity phrase is the only recovery credential for this vault, so creating it while the identity is locked would leave it unrecoverable.",
+        "body": "Unlock your identity with its 24 words, then create the vault again. It signs the vault's first member list, which is what makes the vault yours, and this device has it sealed for this session.",
         "title": "Unlock your identity first"
       },
       "plaintextTooLarge": {
@@ -5652,12 +5685,18 @@
       "provisionFailed": {
         "body": "We could not reach the sync server, so this browser was left with nothing to open. Your recovery phrase was never shown to you, so there is nothing to write down and nothing to lose. Start again when you are back online.",
         "title": "Your account was not created"
+      },
+      "provisionFailedNoPhrase": {
+        "body": "We could not reach the sync server, so this browser was left with nothing to open. Start again when you are back online.",
+        "title": "Your vault was not created"
       }
     },
     "password": {
       "heading": "Choose a master password",
       "helperLead": "Myne does not store your password or recovery phrase.",
-      "submit": "Generate recovery phrase"
+      "helperLeadNoPhrase": "Myne does not store your password.",
+      "submit": "Generate recovery phrase",
+      "submitNoPhrase": "Create vault"
     },
     "phrase": {
       "clipboardNotCleared": "Your browser will not let Myne clear your clipboard afterwards, so those 24 words stay there until you copy something else. Paste them into your password manager, then copy anything.",
@@ -5674,12 +5713,14 @@
     },
     "provisioning": {
       "heading": "Creating your account",
+      "headingNoPhrase": "Registering your vault",
       "caption": "Registering this vault with the sync server. Your recovery phrase comes next.",
       "captionNoPhrase": "Registering this vault with the sync server. This takes a moment.",
       "footerHint": "This takes a moment. Leave this tab open until it finishes, so it can clean up after itself if something goes wrong."
     },
     "ready": {
       "body": "Your notes are encrypted and stored on this device. Keep your password and recovery kit somewhere safe: they are the only way back in.",
+      "bodyNoPhrase": "Your notes are encrypted and stored on this device. Keep your password somewhere safe: it is the only way back in.",
       "decrypting": "Decrypting…",
       "done": "Open vault",
       "heading": "Your vault is ready"

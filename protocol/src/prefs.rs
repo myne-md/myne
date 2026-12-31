@@ -256,7 +256,7 @@ pub mod mcp;
 
 pub use mcp::{
     canonical_encode_mcp_connection_grant, parse_mcp_connection_grant, parse_mcp_write_request,
-    McpConnectionGrant, McpRequestKind, McpScopeModel, McpWriteRequest,
+    McpConnectionGrant, McpRequestKind, McpScopeModel, McpWriteRequest, VISIBLE_STATE_TOKENS,
 };
 use mcp::{
     parse_optional_mcp_connections_field, parse_optional_mcp_write_requests_field,

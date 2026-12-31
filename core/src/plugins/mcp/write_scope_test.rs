@@ -33,6 +33,7 @@ fn read_only_grant(excluded: &[&str]) -> McpConnectionGrant {
         write_folders: Vec::new(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -47,6 +48,7 @@ fn writable_grant(excluded: &[&str], write: &[&str]) -> McpConnectionGrant {
         write_folders: write.iter().map(|f| f.to_string()).collect(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -62,6 +64,7 @@ fn legacy_grant(folders: &[&str]) -> McpConnectionGrant {
         write_folders: Vec::new(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 

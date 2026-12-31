@@ -12,6 +12,7 @@ import {
   awarenessNotePeers,
   awarenessOnDrop,
   awarenessPrune,
+  awarenessResolveLabel,
   awarenessSweep,
   awarenessUpsert,
   EMPTY_AWARENESS,
@@ -70,6 +71,16 @@ describe("awareness store", () => {
     const s = awarenessUpsert(EMPTY_AWARENESS, update({ actorId: "a", label: "Ada" }));
     expect(awarenessNotePeers(s, "note-1").get("a")?.label).toBeNull();
     expect(awarenessNotePeers(s, "note-1").get("a")?.unAttributed).toBe(true);
+  });
+
+  it("keeps a resolved label when a later frame for the same actor arrives", () => {
+    let s = awarenessUpsert(EMPTY_AWARENESS, update({ actorId: "a", cursor: 1 }));
+    s = awarenessResolveLabel(s, "a", { kind: "text", text: "furkan" });
+    s = awarenessUpsert(s, update({ actorId: "a", cursor: 7, label: "Mallory" }));
+    const peer = awarenessNotePeers(s, "note-1").get("a");
+    expect(peer?.label).toEqual({ kind: "text", text: "furkan" });
+    expect(peer?.unAttributed).toBe(false);
+    expect(peer?.caret).toBe(7);
   });
 
   it("normalizes a positional-array selection and rejects a malformed one", () => {

@@ -6214,9 +6214,42 @@ pub async fn set_mcp_connection_grant_from_host(
     disabled_verbs: Vec<String>,
     io: &dyn crate::vault_io::VaultIo,
 ) -> Result<bool, PrefsWriteError> {
+    set_mcp_connection_grant_with_states_from_host(
+        host,
+        state,
+        hooks,
+        name,
+        excluded_folders,
+        write_folders,
+        write_follows_read,
+        disabled_verbs,
+        Vec::new(),
+        io,
+    )
+    .await
+}
+
+/// The approval write with the non-live states the person opened for this
+/// connection (`visible_states`). Same contract as
+/// [`set_mcp_connection_grant_from_host`]; the older entry point keeps its
+/// signature and writes an empty state set, which is what every grant meant
+/// before the states existed.
+#[allow(clippy::too_many_arguments)]
+pub async fn set_mcp_connection_grant_with_states_from_host(
+    host: &dyn HostCtx,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    name: String,
+    excluded_folders: Vec<String>,
+    write_folders: Vec<String>,
+    write_follows_read: bool,
+    disabled_verbs: Vec<String>,
+    visible_states: Vec<String>,
+    io: &dyn crate::vault_io::VaultIo,
+) -> Result<bool, PrefsWriteError> {
     let dir =
         vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    set_mcp_connection_grant_with_dir_and_follows(
+    let accepted = set_mcp_connection_grant_with_dir_and_follows_states(
         &dir,
         state,
         hooks,
@@ -6225,10 +6258,13 @@ pub async fn set_mcp_connection_grant_from_host(
         write_folders,
         write_follows_read,
         disabled_verbs,
+        visible_states,
         io,
         host,
     )
-    .await
+    .await?;
+    host.emit("mcp://requests-changed", crate::host::EventPayload::Unit);
+    Ok(accepted)
 }
 
 /// Accept and dismiss the queued out-of-scope writes (external-mcp-connection
@@ -6318,8 +6354,9 @@ pub async fn set_mcp_connection_grant<R: Runtime>(
     write_folders: Vec<String>,
     disabled_verbs: Vec<String>,
     write_follows_read: Option<bool>,
+    visible_states: Option<Vec<String>>,
 ) -> Result<bool, PrefsWriteError> {
-    set_mcp_connection_grant_from_host(
+    set_mcp_connection_grant_with_states_from_host(
         &TauriHost::new(app),
         state.inner(),
         hooks.inner(),
@@ -6328,6 +6365,7 @@ pub async fn set_mcp_connection_grant<R: Runtime>(
         write_folders,
         write_follows_read.unwrap_or(false),
         disabled_verbs,
+        visible_states.unwrap_or_default(),
         &crate::vault_io::StdVaultIo,
     )
     .await
@@ -6364,6 +6402,7 @@ pub(crate) async fn set_mcp_connection_grant_with_dir(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(crate) async fn set_mcp_connection_grant_with_dir_and_follows(
     vault_dir: &Path,
     state: &VaultRuntimeState,
@@ -6373,6 +6412,36 @@ pub(crate) async fn set_mcp_connection_grant_with_dir_and_follows(
     write_folders: Vec<String>,
     write_follows_read: bool,
     disabled_verbs: Vec<String>,
+    io: &dyn crate::vault_io::VaultIo,
+    host: &dyn HostCtx,
+) -> Result<bool, PrefsWriteError> {
+    set_mcp_connection_grant_with_dir_and_follows_states(
+        vault_dir,
+        state,
+        hooks,
+        name,
+        excluded_folders,
+        write_folders,
+        write_follows_read,
+        disabled_verbs,
+        Vec::new(),
+        io,
+        host,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn set_mcp_connection_grant_with_dir_and_follows_states(
+    vault_dir: &Path,
+    state: &VaultRuntimeState,
+    hooks: &crate::hooks::Hooks,
+    name: String,
+    excluded_folders: Vec<String>,
+    write_folders: Vec<String>,
+    write_follows_read: bool,
+    disabled_verbs: Vec<String>,
+    visible_states: Vec<String>,
     io: &dyn crate::vault_io::VaultIo,
     host: &dyn HostCtx,
 ) -> Result<bool, PrefsWriteError> {
@@ -6442,6 +6511,18 @@ pub(crate) async fn set_mcp_connection_grant_with_dir_and_follows(
         .collect();
     let disabled_verb_count = disabled_set.len();
     let disabled_verbs: Vec<String> = disabled_set.into_iter().collect();
+    // Non-live states the person opened: closed vocabulary, lower-cased, sorted
+    // and deduped, and an unknown token is refused rather than dropped so a typo
+    // never becomes a silently dead switch.
+    let mut state_set: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for state in visible_states {
+        let token = state.trim().to_ascii_lowercase();
+        if !protocol::VISIBLE_STATE_TOKENS.contains(&token.as_str()) {
+            return Err(PrefsWriteError::InvalidValue);
+        }
+        state_set.insert(token);
+    }
+    let visible_states: Vec<String> = state_set.into_iter().collect();
     let excluded_folders: Vec<String> = excluded_set.into_iter().collect();
     let write_folders: Vec<String> = write_set.into_iter().collect();
     let mut accepted = false;
@@ -6486,6 +6567,7 @@ pub(crate) async fn set_mcp_connection_grant_with_dir_and_follows(
                     // reading every grant written before this member existed has to
                     // keep.
                     disabled_verbs,
+                    visible_states: visible_states.clone(),
                 },
             );
             if mcp_grant_fits(&candidate) {
@@ -6943,7 +7025,7 @@ pub async fn enqueue_mcp_write_request_from_host(
 ) -> Result<bool, PrefsWriteError> {
     let dir =
         vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    enqueue_mcp_write_request_with_dir(
+    let grew = enqueue_mcp_write_request_with_dir(
         &dir,
         state,
         hooks,
@@ -6955,7 +7037,11 @@ pub async fn enqueue_mcp_write_request_from_host(
         io,
         host,
     )
-    .await
+    .await?;
+    if grew {
+        host.emit("mcp://requests-changed", crate::host::EventPayload::Unit);
+    }
+    Ok(grew)
 }
 
 /// Queue a READ request: the client named a folder this connection may not read
@@ -6975,7 +7061,7 @@ pub async fn enqueue_mcp_read_request_from_host(
 ) -> Result<bool, PrefsWriteError> {
     let dir =
         vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    enqueue_mcp_write_request_with_dir(
+    let grew = enqueue_mcp_write_request_with_dir(
         &dir,
         state,
         hooks,
@@ -6987,7 +7073,11 @@ pub async fn enqueue_mcp_read_request_from_host(
         io,
         host,
     )
-    .await
+    .await?;
+    if grew {
+        host.emit("mcp://requests-changed", crate::host::EventPayload::Unit);
+    }
+    Ok(grew)
 }
 
 pub async fn rewrite_mcp_folder_paths_from_host(
@@ -7013,7 +7103,10 @@ pub async fn accept_mcp_write_request_from_host(
 ) -> Result<bool, PrefsWriteError> {
     let dir =
         vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    accept_mcp_write_request_with_dir(&dir, state, hooks, connection, folder, io, host).await
+    let decided =
+        accept_mcp_write_request_with_dir(&dir, state, hooks, connection, folder, io, host).await?;
+    host.emit("mcp://requests-changed", crate::host::EventPayload::Unit);
+    Ok(decided)
 }
 
 pub async fn dismiss_mcp_write_request_from_host(
@@ -7027,7 +7120,11 @@ pub async fn dismiss_mcp_write_request_from_host(
 ) -> Result<bool, PrefsWriteError> {
     let dir =
         vault_dir_from_host(host, state.active_vault_id().await).map_err(PrefsWriteError::from)?;
-    dismiss_mcp_write_request_with_dir(&dir, state, hooks, connection, folder, kind, io, host).await
+    let decided =
+        dismiss_mcp_write_request_with_dir(&dir, state, hooks, connection, folder, kind, io, host)
+            .await?;
+    host.emit("mcp://requests-changed", crate::host::EventPayload::Unit);
+    Ok(decided)
 }
 
 /// Slot::Unlocked-gated revocation of one external MCP connection. Revoking a

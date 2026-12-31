@@ -67,6 +67,10 @@ pub struct NoteCreateRequest {
     pub title: String,
     /// The note's markdown body.
     pub body: String,
+    /// Optional retry key: a second call with the same key for this connection
+    /// returns the first call's answer instead of creating a second note.
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
 }
 
 /// `note_append`'s arguments.
@@ -77,6 +81,10 @@ pub struct NoteAppendRequest {
     pub note_id: String,
     /// Markdown to add at the end.
     pub markdown: String,
+    /// Optional retry key: a second call with the same key for this connection
+    /// returns the first call's answer instead of appending twice.
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
 }
 
 /// `note_set_field`'s arguments, exactly as the compiled catalog declares them.
@@ -88,7 +96,7 @@ pub struct NoteAppendRequest {
 /// that can arrive from another person's file, so the authority to write a
 /// property is the host's. A wire verb with no view would have to invent that
 /// authority, which is why this one carries the id a caller gets from `view_list`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NoteSetFieldRequest {
     /// The note whose field changes.
@@ -99,13 +107,17 @@ pub struct NoteSetFieldRequest {
     /// The frontmatter field to set. Must be a plain key.
     ///
     /// Two names are refused: the five working-set markers (`trashed`, `deleted`,
-    /// `archived`, `template`, `conflict`), because setting one is how a note leaves
-    /// the note list and this surface has no delete; and `folder`, because that is a
-    /// move and `note_move` is the verb that checks both the folder a note leaves and
-    /// the one it lands in.
+    /// `archived`, `template`, `conflict`), which have their own transition verbs;
+    /// and `folder`, because that is a move and `note_move` is the verb that checks
+    /// both the folder a note leaves and the one it lands in.
     pub field: String,
-    /// The value to give the field.
-    pub value: String,
+    /// The JSON value to give the field: string, number, boolean or a flat list of
+    /// those. Absent when `clear` is true.
+    #[serde(default)]
+    pub value: Option<serde_json::Value>,
+    /// Remove the field from the frontmatter instead of setting it.
+    #[serde(default)]
+    pub clear: bool,
     /// The value the caller believes is on disk. Omit it to mean "the field is
     /// absent". A mismatch is refused rather than overwritten, which is how a
     /// concurrent change to the same field is caught without new machinery.
@@ -241,6 +253,39 @@ pub trait McpNoteWriter: Send + Sync {
         expected_value: Option<&str>,
         value: &str,
     ) -> Result<(), McpToolError>;
+    /// Restore one saved revision over the note, through the host's snapshot
+    /// command. The verb has already checked the write scope and taken a restore
+    /// point of the current body.
+    async fn restore_snapshot(&self, _note: &str, _snapshot_id: &str) -> Result<(), McpToolError> {
+        Err(McpToolError::VaultUnavailable)
+    }
+    /// Import one attachment from inline base64 into `folder`, through the same
+    /// ingest pipeline the picker uses. The verb has already checked the write
+    /// scope and the 8 MiB cap.
+    async fn import_attachment(
+        &self,
+        _folder: &str,
+        _filename: Option<&str>,
+        _content_base64: &str,
+    ) -> Result<super::tools::FileRow, McpToolError> {
+        Err(McpToolError::VaultUnavailable)
+    }
+    /// Rename one attachment's display filename.
+    async fn rename_attachment(
+        &self,
+        _attachment_id: &str,
+        _filename: &str,
+    ) -> Result<super::tools::FileRow, McpToolError> {
+        Err(McpToolError::VaultUnavailable)
+    }
+    /// File one attachment into another vault folder.
+    async fn move_attachment(
+        &self,
+        _attachment_id: &str,
+        _folder: &str,
+    ) -> Result<super::tools::FileRow, McpToolError> {
+        Err(McpToolError::VaultUnavailable)
+    }
 }
 
 /// `note_create`: a new note in a folder the connection may write to.
@@ -370,6 +415,16 @@ pub async fn note_set_field(
             field: request.field.clone(),
         });
     }
+    // Exactly one of `value` and `clear`: a call that sends both or neither has
+    // not said which write it wants, and inventing one would be a guess about a
+    // property write. The value is also rendered BEFORE any vault read, so an
+    // unsupported JSON shape costs no restore point.
+    let rendered = match (&request.value, request.clear) {
+        (Some(value), false) => crate::plugins::notes::frontmatter_patch::render_typed_value(value)
+            .ok_or(McpToolError::InvalidValue)?,
+        (None, true) => String::new(),
+        _ => return Err(McpToolError::InvalidValue),
+    };
     let folder_key = match check_existing(read, write, &request.note_id, source).await? {
         Gate::Queued(folder) => return Ok(WriteAnswer::Queued { folder }),
         Gate::Writable(folder) => folder,
@@ -377,22 +432,56 @@ pub async fn note_set_field(
     // **The host's authorisation first, because it is the last thing that can refuse
     // this write without changing anything.** An unapproved view, a field the view
     // does not declare, a reserved marker or a field name the splice cannot write are
-    // all answered here, so none of them costs a restore point. What is left for
-    // `set_field` to refuse — the value precondition, a note a live session took, a
-    // lock — is discovered under the write's own mutex and genuinely cannot be
-    // answered earlier.
+    // all answered here, so none of them costs a restore point.
     writer
         .check_set_field(&request.note_id, &request.view_id, &request.field)
         .await?;
+    let current = source.read_body(&request.note_id).await?;
+    // The value precondition, read from the note itself: omitting it means the
+    // field is ABSENT, which the key answers (`has_field`), because the reader's
+    // None also covers a block scalar and comparing two of those would overwrite
+    // a multi-line property the caller believed absent.
+    let matches = match request.expected_value.as_deref() {
+        None => !crate::plugins::notes::frontmatter_patch::has_field(current.as_bytes(), field),
+        Some(expected) => {
+            crate::plugins::notes::frontmatter_patch::read_string_field(current.as_bytes(), field)
+                .as_deref()
+                .map(crate::plugins::notes::frontmatter_patch::compare_key)
+                .as_deref()
+                == Some(expected)
+        }
+    };
+    if !matches {
+        return Err(McpToolError::NoteChanged {
+            note_id: request.note_id,
+        });
+    }
+    let next = if request.clear {
+        crate::plugins::notes::frontmatter_patch::remove_field(current.as_bytes(), field)
+    } else {
+        crate::plugins::notes::frontmatter_patch::set_raw_field(
+            current.as_bytes(),
+            field,
+            &rendered,
+        )
+    }
+    .map_err(|error| match error {
+        crate::plugins::notes::frontmatter_patch::FrontmatterPatchError::InvalidFieldName => {
+            McpToolError::InvalidField {
+                field: request.field.clone(),
+            }
+        }
+        crate::plugins::notes::frontmatter_patch::FrontmatterPatchError::UnsupportedValue => {
+            McpToolError::InvalidValue
+        }
+        crate::plugins::notes::frontmatter_patch::FrontmatterPatchError::NotUtf8 => {
+            McpToolError::VaultUnavailable
+        }
+    })?;
+    let next = String::from_utf8(next).map_err(|_| McpToolError::VaultUnavailable)?;
     take_restore_point(&request.note_id, writer).await?;
     writer
-        .set_field(
-            &request.note_id,
-            &request.view_id,
-            &request.field,
-            request.expected_value.as_deref(),
-            &request.value,
-        )
+        .overwrite_note(&request.note_id, &next, &base_hash_hex(&current))
         .await?;
     Ok(WriteAnswer::Applied(SetFieldNote {
         note_id: request.note_id,
@@ -436,10 +525,12 @@ pub(super) async fn check_existing(
             note_id: note_id.to_string(),
         });
     };
-    // The liveness rule before the scope, as every read verb applies it: a write gate
-    // that CONFIRMED a hidden note instead would let a client change a note it cannot
-    // read, and the fallback above is what made that reachable for unindexed notes.
-    if !facts.live {
+    // The state gate before the scope, mirroring the read verbs: a write gate
+    // that confirmed a hidden note would let a client change a note it cannot
+    // read. Live notes are always addressable; a non-live note is addressable
+    // only when the grant's `visible_states` names its state, and a tombstoned
+    // note never is.
+    if !read.state_visible(facts.state) {
         return Err(McpToolError::UnknownNote {
             note_id: note_id.to_string(),
         });

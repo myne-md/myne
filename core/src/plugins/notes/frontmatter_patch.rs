@@ -64,6 +64,9 @@ pub enum FrontmatterPatchError {
     /// The frontmatter block is not valid UTF-8. Refused rather than patched
     /// lossily: `from_utf8_lossy` would rewrite bytes the user never touched.
     NotUtf8,
+    /// The JSON value is not one a frontmatter property can hold: only string,
+    /// number, boolean or a flat list of those is representable here.
+    UnsupportedValue,
 }
 
 /// The value of one top-level frontmatter field, NFC-folded, quotes unwrapped
@@ -118,7 +121,25 @@ pub fn set_string_field(
     if !is_plain_key(field) {
         return Err(FrontmatterPatchError::InvalidFieldName);
     }
-    let rendered = format_string_scalar(value);
+    set_raw_field(plaintext, field, &format_string_scalar(value))
+}
+
+/// Replace one top-level field with an ALREADY RENDERED scalar line.
+///
+/// The internal half of [`set_string_field`], exposed for the two callers that
+/// own their rendering: the managed marker writers (`trashed:`, `archived:` and
+/// `template:`) whose canonical shapes are timestamps and the bare literal
+/// `true`, and the typed-property writer whose JSON scalar renders to a bare
+/// number, boolean or flow sequence. The caller is trusted to have shaped the
+/// text; `field` is still validated.
+pub fn set_raw_field(
+    plaintext: &[u8],
+    field: &str,
+    rendered: &str,
+) -> Result<Vec<u8>, FrontmatterPatchError> {
+    if !is_plain_key(field) {
+        return Err(FrontmatterPatchError::InvalidFieldName);
+    }
     let Some(frontmatter) = extract_title_slices(plaintext).frontmatter_bytes else {
         // State A: no block at all. Same shape the TS writer and the agent's
         // folder rewrite both emit, so a note gained by this path is shaped
@@ -136,13 +157,98 @@ pub fn set_string_field(
     let start = frontmatter.as_ptr() as usize - base;
     let end = start + frontmatter.len();
     let inner = core::str::from_utf8(frontmatter).map_err(|_| FrontmatterPatchError::NotUtf8)?;
-    let patched = patch_block(inner, field, &rendered);
+    let patched = patch_block(inner, field, rendered);
 
     let mut out = Vec::with_capacity(plaintext.len() + patched.len() + rendered.len() + 8);
     out.extend_from_slice(&plaintext[..start]);
     out.extend_from_slice(patched.as_bytes());
     out.extend_from_slice(&plaintext[end..]);
     Ok(out)
+}
+
+/// Delete one top-level frontmatter field, collapsing the whole block when the
+/// deleted line was its only field.
+///
+/// Mirrors the TypeScript `deleteField`: the first `field:` line and its logical
+/// continuation lines leave, later duplicates leave too (a duplicated key makes
+/// the YAML reader reject the block), and a block with no non-blank lines left
+/// loses its fences. A note without that key is returned unchanged.
+pub fn remove_field(plaintext: &[u8], field: &str) -> Result<Vec<u8>, FrontmatterPatchError> {
+    if !is_plain_key(field) {
+        return Err(FrontmatterPatchError::InvalidFieldName);
+    }
+    let Some(frontmatter) = extract_title_slices(plaintext).frontmatter_bytes else {
+        return Ok(plaintext.to_vec());
+    };
+    let base = plaintext.as_ptr() as usize;
+    let start = frontmatter.as_ptr() as usize - base;
+    let end = start + frontmatter.len();
+    let inner = core::str::from_utf8(frontmatter).map_err(|_| FrontmatterPatchError::NotUtf8)?;
+    let mut lines: Vec<String> = inner.split('\n').map(str::to_string).collect();
+    let mut found = false;
+    let mut i = 0;
+    while i < lines.len() {
+        if let Some(value_portion) = match_key_line(&lines[i], field) {
+            found = true;
+            let value_end = logical_value_end(&lines, i, value_portion.trim().is_empty());
+            let drop_to = value_end.max(i + 1).min(lines.len());
+            lines.drain(i..drop_to);
+        } else {
+            i += 1;
+        }
+    }
+    if !found {
+        return Ok(plaintext.to_vec());
+    }
+    let has_residual = lines.iter().any(|line| !line.trim().is_empty());
+    if !has_residual {
+        // The block is gone: drop both fences and the closing fence's newline,
+        // leaving the body exactly as it followed the block.
+        let after = if plaintext[end..].starts_with(b"---\n") {
+            end + 4
+        } else if plaintext[end..].starts_with(b"---") {
+            end + 3
+        } else {
+            end
+        };
+        return Ok(plaintext[after..].to_vec());
+    }
+    let patched = lines.join("\n");
+    let mut out = Vec::with_capacity(plaintext.len() - inner.len() + patched.len());
+    out.extend_from_slice(&plaintext[..start]);
+    out.extend_from_slice(patched.as_bytes());
+    out.extend_from_slice(&plaintext[end..]);
+    Ok(out)
+}
+
+/// Render a JSON value the way a typed frontmatter property is written, or
+/// `None` when the value is not one a property can hold.
+///
+/// String → the ordinary quoted-when-needed scalar; number and boolean → their
+/// bare JSON spelling so the YAML reader gives back the same type; a flat array
+/// of those → a YAML flow sequence `[a, b]`. Objects, null and nested arrays are
+/// refused rather than stringified into something the reader would mis-type.
+pub fn render_typed_value(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(text) => Some(format_string_scalar(text)),
+        serde_json::Value::Bool(flag) => Some(if *flag { "true" } else { "false" }.to_string()),
+        serde_json::Value::Number(number) => Some(number.to_string()),
+        serde_json::Value::Array(items) => {
+            let mut rendered = Vec::with_capacity(items.len());
+            for item in items {
+                match item {
+                    serde_json::Value::String(text) => rendered.push(format_string_scalar(text)),
+                    serde_json::Value::Bool(flag) => {
+                        rendered.push(if *flag { "true" } else { "false" }.to_string())
+                    }
+                    serde_json::Value::Number(number) => rendered.push(number.to_string()),
+                    _ => return None,
+                }
+            }
+            Some(format!("[{}]", rendered.join(", ")))
+        }
+        _ => None,
+    }
 }
 
 /// Render `value` the way a string-typed frontmatter value must be written:
@@ -726,5 +832,69 @@ mod tests {
                 "value {value:?} rendered as {rendered:?}",
             );
         }
+    }
+
+    #[test]
+    fn a_typed_value_renders_as_the_type_the_yaml_reader_gives_back() {
+        assert_eq!(
+            render_typed_value(&serde_json::json!("plain")).as_deref(),
+            Some("plain")
+        );
+        assert_eq!(
+            render_typed_value(&serde_json::json!("3")).as_deref(),
+            Some("\"3\"")
+        );
+        assert_eq!(
+            render_typed_value(&serde_json::json!(42)).as_deref(),
+            Some("42")
+        );
+        assert_eq!(
+            render_typed_value(&serde_json::json!(true)).as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            render_typed_value(&serde_json::json!(["a", 2, false])).as_deref(),
+            Some("[a, 2, false]")
+        );
+        assert_eq!(render_typed_value(&serde_json::json!({"k": 1})), None);
+        assert_eq!(render_typed_value(&serde_json::json!([["nested"]])), None);
+        assert_eq!(render_typed_value(&serde_json::json!(null)), None);
+    }
+
+    #[test]
+    fn a_typed_field_round_trips_and_a_clear_removes_it() {
+        let note = b"---\ntitle: N\n---\n\nBody.\n";
+        let with_number = set_raw_field(note, "count", "3").expect("number write");
+        assert_eq!(
+            read_string_field(&with_number, "count").as_deref(),
+            Some("3")
+        );
+        let with_list = set_raw_field(&with_number, "tags", "[a, b]").expect("list write");
+        assert!(String::from_utf8_lossy(&with_list).contains("tags: [a, b]"));
+        let cleared = remove_field(&with_list, "count").expect("clear");
+        let text = String::from_utf8_lossy(&cleared);
+        assert!(!text.contains("count:"), "{text}");
+        assert!(text.contains("title: N"), "{text}");
+        assert!(text.contains("Body."), "{text}");
+    }
+
+    #[test]
+    fn clearing_the_only_field_collapses_the_frontmatter_block() {
+        let note = b"---\ntitle: Only\n---\n\nBody.\n";
+        let cleared = remove_field(note, "title").expect("clear");
+        assert_eq!(String::from_utf8_lossy(&cleared), "\nBody.\n");
+        // A note without the field is returned unchanged.
+        let untouched = remove_field(b"Body.\n", "title").expect("absent field");
+        assert_eq!(&untouched, b"Body.\n");
+    }
+
+    #[test]
+    fn clearing_removes_a_multiline_value_whole() {
+        let note = b"---\ntitle: N\nitems:\n  - a\n  - b\nafter: yes\n---\nBody.\n";
+        let cleared = remove_field(note, "items").expect("clear");
+        let text = String::from_utf8_lossy(&cleared);
+        assert!(!text.contains("- a"), "{text}");
+        assert!(!text.contains("- b"), "{text}");
+        assert!(text.contains("after: yes"), "{text}");
     }
 }

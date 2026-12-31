@@ -82,6 +82,7 @@ fn grant(excluded: &[&str]) -> McpConnectionGrant {
         write_folders: Vec::new(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -97,6 +98,7 @@ fn legacy_grant(folders: &[&str]) -> McpConnectionGrant {
         write_folders: Vec::new(),
         write_follows_read: false,
         disabled_verbs: Vec::new(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -147,6 +149,12 @@ struct Source {
     calendar_calls: Mutex<Vec<(String, String)>>,
     /// The stored views.
     views: Vec<ViewRow>,
+    /// Saved revisions by note id, for `note_history`.
+    history: BTreeMap<String, Vec<super::tools::SnapshotRow>>,
+    /// Snapshot bodies by snapshot id; an absent body falls back to the note's.
+    snapshot_bodies: BTreeMap<String, String>,
+    /// Notes embedding an attachment, for `attachment_embeds`.
+    embeds: BTreeMap<String, Vec<super::tools::EmbedNote>>,
 }
 
 impl Source {
@@ -172,6 +180,9 @@ impl Source {
             calendar_rows: Vec::new(),
             calendar_calls: Mutex::new(Vec::new()),
             views: Vec::new(),
+            history: BTreeMap::new(),
+            snapshot_bodies: BTreeMap::new(),
+            embeds: BTreeMap::new(),
         }
     }
 
@@ -296,10 +307,44 @@ impl McpNoteSource for Source {
     async fn views(&self) -> Result<Vec<ViewRow>, McpToolError> {
         Ok(self.views.clone())
     }
+
+    async fn history(&self, note_id: &str) -> Result<Vec<super::tools::SnapshotRow>, McpToolError> {
+        Ok(self.history.get(note_id).cloned().unwrap_or_default())
+    }
+
+    async fn snapshot_body(
+        &self,
+        note_id: &str,
+        snapshot_id: &str,
+    ) -> Result<String, McpToolError> {
+        self.snapshot_bodies
+            .get(snapshot_id)
+            .or_else(|| self.bodies.get(note_id))
+            .cloned()
+            .ok_or_else(|| McpToolError::UnknownSnapshot {
+                snapshot_id: snapshot_id.to_string(),
+            })
+    }
+
+    async fn attachment_embeds(
+        &self,
+        attachment_id: &str,
+    ) -> Result<Vec<super::tools::EmbedNote>, McpToolError> {
+        Ok(self.embeds.get(attachment_id).cloned().unwrap_or_default())
+    }
 }
 
 fn search(query: &str) -> NoteSearchRequest {
     NoteSearchRequest {
+        recursive: false,
+        cursor: None,
+        state: None,
+        tag: None,
+        property: None,
+        task: None,
+        backlink_of: None,
+        heading: None,
+
         query: query.to_string(),
         folder: None,
         limit: None,
@@ -325,6 +370,8 @@ fn every_tool_refuses_a_connection_with_no_grant() {
         block_on(note_read(
             &none,
             NoteReadRequest {
+                state: None,
+
                 note_id: "a".into()
             },
             &source
@@ -333,7 +380,12 @@ fn every_tool_refuses_a_connection_with_no_grant() {
         McpToolError::NoGrant
     );
     assert_eq!(
-        block_on(vault_list(&none, &source)).unwrap_err(),
+        block_on(vault_list(
+            &none,
+            &std::collections::BTreeSet::new(),
+            &source
+        ))
+        .unwrap_err(),
         McpToolError::NoGrant
     );
     assert_eq!(
@@ -370,6 +422,8 @@ fn read_refuses_a_note_outside_the_scope_with_a_named_cause() {
     let error = block_on(note_read(
         &scope(),
         NoteReadRequest {
+            state: None,
+
             note_id: "secret".into(),
         },
         &source,
@@ -393,6 +447,8 @@ fn read_rechecks_the_folder_from_the_note_itself() {
     let error = block_on(note_read(
         &scope(),
         NoteReadRequest {
+            state: None,
+
             note_id: "moved".into(),
         },
         &source,
@@ -431,7 +487,12 @@ fn list_names_only_the_folders_in_scope_and_carries_no_note_text() {
         ("b", Some("Projects"), "body b"),
         ("secret", Some("Private"), "body c"),
     ]);
-    let rows = block_on(vault_list(&scope(), &source)).unwrap();
+    let rows = block_on(vault_list(
+        &scope(),
+        &std::collections::BTreeSet::new(),
+        &source,
+    ))
+    .unwrap();
     assert_eq!(rows.len(), 1, "the Private folder is not listed at all");
     assert_eq!(rows[0].count, 2);
 
@@ -549,6 +610,15 @@ fn the_result_limit_is_clamped_to_the_ceiling() {
     let rows = block_on(note_search(
         &scope(),
         NoteSearchRequest {
+            recursive: false,
+            cursor: None,
+            state: None,
+            tag: None,
+            property: None,
+            task: None,
+            backlink_of: None,
+            heading: None,
+
             query: "body".into(),
             folder: None,
             limit: Some(10_000),
@@ -572,6 +642,15 @@ fn a_folder_argument_narrows_the_scope_and_cannot_widen_it() {
     let narrowed = block_on(note_search(
         &scope,
         NoteSearchRequest {
+            recursive: false,
+            cursor: None,
+            state: None,
+            tag: None,
+            property: None,
+            task: None,
+            backlink_of: None,
+            heading: None,
+
             query: "body".into(),
             folder: Some("Projects/Deep".into()),
             limit: None,
@@ -590,6 +669,15 @@ fn a_folder_argument_narrows_the_scope_and_cannot_widen_it() {
     let error = block_on(note_search(
         &scope,
         NoteSearchRequest {
+            recursive: false,
+            cursor: None,
+            state: None,
+            tag: None,
+            property: None,
+            task: None,
+            backlink_of: None,
+            heading: None,
+
             query: "body".into(),
             folder: Some("Private".into()),
             limit: None,
@@ -628,6 +716,8 @@ fn a_payload_cannot_carry_a_scope_of_its_own() {
     let error = block_on(note_read(
         &scope(),
         NoteReadRequest {
+            state: None,
+
             note_id: "secret".into(),
         },
         &source,
@@ -654,6 +744,8 @@ fn a_note_created_after_approval_is_readable_without_re_approval() {
     let read = block_on(note_read(
         &scope(),
         NoteReadRequest {
+            state: None,
+
             note_id: "new".into(),
         },
         &source,
@@ -686,6 +778,8 @@ fn an_unknown_note_id_is_not_the_same_refusal_as_an_out_of_scope_one() {
     let unknown = block_on(note_read(
         &scope(),
         NoteReadRequest {
+            state: None,
+
             note_id: "nope".into(),
         },
         &source,
@@ -901,6 +995,15 @@ fn a_search_whose_folder_argument_excludes_the_exact_hits_still_tries_folded() {
     let page = block_on(note_search(
         &scope(),
         NoteSearchRequest {
+            recursive: false,
+            cursor: None,
+            state: None,
+            tag: None,
+            property: None,
+            task: None,
+            backlink_of: None,
+            heading: None,
+
             query: "sirket".to_string(),
             folder: Some("Projects".to_string()),
             limit: None,
@@ -923,6 +1026,8 @@ fn a_read_of_a_trashed_note_is_indistinguishable_from_an_unknown_one() {
     let error = block_on(note_read(
         &scope(),
         NoteReadRequest {
+            state: None,
+
             note_id: "trashed".into(),
         },
         &source,
@@ -989,6 +1094,56 @@ impl super::intent::McpNoteWriter for Writer {
     ) -> Result<(), McpToolError> {
         Ok(())
     }
+
+    async fn restore_snapshot(&self, _note: &str, _snapshot_id: &str) -> Result<(), McpToolError> {
+        Ok(())
+    }
+
+    async fn import_attachment(
+        &self,
+        folder: &str,
+        filename: Option<&str>,
+        _content_base64: &str,
+    ) -> Result<super::tools::FileRow, McpToolError> {
+        Ok(super::tools::FileRow {
+            attachment_id: "aa".into(),
+            filename: Some(filename.unwrap_or("import.bin").to_string()),
+            folder: (!folder.is_empty()).then_some(folder.to_string()),
+            content_type: "application/octet-stream".into(),
+            size: 2,
+            created_at: 1,
+        })
+    }
+
+    async fn rename_attachment(
+        &self,
+        id: &str,
+        filename: &str,
+    ) -> Result<super::tools::FileRow, McpToolError> {
+        Ok(super::tools::FileRow {
+            attachment_id: id.to_string(),
+            filename: Some(filename.to_string()),
+            folder: Some("Projects".into()),
+            content_type: "text/plain".into(),
+            size: 0,
+            created_at: 0,
+        })
+    }
+
+    async fn move_attachment(
+        &self,
+        id: &str,
+        folder: &str,
+    ) -> Result<super::tools::FileRow, McpToolError> {
+        Ok(super::tools::FileRow {
+            attachment_id: id.to_string(),
+            filename: Some("scan.png".into()),
+            folder: (!folder.is_empty()).then_some(folder.to_string()),
+            content_type: "text/plain".into(),
+            size: 0,
+            created_at: 0,
+        })
+    }
 }
 
 /// The same inputs, with a write surface behind them.
@@ -1018,6 +1173,8 @@ fn a_note_the_index_has_not_seen_is_still_readable() {
     let answer = block_on(note_read(
         &scope(),
         NoteReadRequest {
+            state: None,
+
             note_id: "fresh".into(),
         },
         &source,
@@ -1071,6 +1228,8 @@ fn a_note_the_index_has_not_seen_but_the_note_says_is_trashed_is_unknown() {
     let error = block_on(note_read(
         &scope(),
         NoteReadRequest {
+            state: None,
+
             note_id: "gone".into(),
         },
         &source,
@@ -1101,6 +1260,8 @@ fn a_note_the_index_has_not_seen_is_clamped_by_its_own_folder() {
     let error = block_on(note_read(
         &scope(),
         NoteReadRequest {
+            state: None,
+
             note_id: "hidden".into(),
         },
         &source,
@@ -1156,6 +1317,7 @@ fn inputs<'a>(
         // the field exists precisely so the app's version is not confused with this
         // crate's.
         app_version: "0.19.0-test",
+        idempotency: super::idempotency::process_store(),
     }
 }
 
@@ -1453,6 +1615,7 @@ fn grant_with_disabled(excluded: &[&str], disabled: &[&str]) -> McpConnectionGra
         write_folders: Vec::new(),
         write_follows_read: false,
         disabled_verbs: disabled.iter().map(|v| v.to_string()).collect(),
+        visible_states: Vec::new(),
     }
 }
 
@@ -1821,6 +1984,10 @@ fn every_verb_that_takes_a_note_id_normalises_it_and_no_verb_misses_the_rule() {
 
 fn file(id: &str, folder: Option<&str>, name: &str) -> FileRow {
     FileRow {
+        content_type: "text/plain".to_string(),
+        size: 0,
+        created_at: 0,
+
         attachment_id: id.to_string(),
         filename: Some(name.to_string()),
         folder: folder.map(str::to_string),
@@ -1984,6 +2151,8 @@ fn calendar_read_keeps_only_the_events_of_notes_in_scope() {
     let rows = block_on(calendar_read(
         &scope(),
         CalendarReadRequest {
+            cursor: None,
+
             from: "2026-11-01".into(),
             to: "2026-11-30".into(),
             ..Default::default()
@@ -2014,6 +2183,8 @@ fn calendar_read_drops_a_row_whose_note_left_the_index() {
     let rows = block_on(calendar_read(
         &scope(),
         CalendarReadRequest {
+            cursor: None,
+
             from: "2026-11-01".into(),
             to: "2026-11-30".into(),
             ..Default::default()
@@ -2093,6 +2264,10 @@ fn every_read_answer_carries_an_object_in_structured_content() {
     let inside = nid("in");
     let mut source = Source::new(&[(&inside, Some("Projects"), "the quarterly alpha report")]);
     source.files.push(FileRow {
+        content_type: "text/plain".to_string(),
+        size: 0,
+        created_at: 0,
+
         attachment_id: "aa".to_string(),
         filename: Some("scan.png".to_string()),
         folder: Some("Projects".to_string()),
@@ -2201,11 +2376,33 @@ fn every_served_verb_answers_a_call_tool_result_a_client_can_parse() {
     let inside = nid("in");
     let mut source = Source::new(&[(&inside, Some("Projects"), "the quarterly alpha report")]);
     source.files.push(FileRow {
+        content_type: "text/plain".to_string(),
+        size: 0,
+        created_at: 0,
+
         attachment_id: "aa".to_string(),
         filename: Some("scan.png".to_string()),
         folder: Some("Projects".to_string()),
     });
     source.file_texts.insert("aa".into(), "text".into());
+    source.history.insert(
+        inside.clone(),
+        vec![super::tools::SnapshotRow {
+            snapshot_id: "snap-1".into(),
+            captured_at_ms: 1,
+            size_bytes: 10,
+            author: None,
+        }],
+    );
+    source.embeds.insert(
+        "aa".into(),
+        vec![super::tools::EmbedNote {
+            note_id: inside.clone(),
+            title: Some("title".into()),
+            folder: Some("Projects".into()),
+            folder_key: Some("projects/".into()),
+        }],
+    );
     source.views.push(ViewRow {
         view_id: "v1".into(),
         name: "Reading".into(),
@@ -2248,6 +2445,31 @@ fn every_served_verb_answers_a_call_tool_result_a_client_can_parse() {
             json!({ "from": "2030-01-01", "to": "2030-01-31" }),
         ),
         ("view_list", json!({})),
+        ("note_trash", json!({ "note_id": &inside })),
+        ("note_restore", json!({ "note_id": &inside })),
+        ("note_archive", json!({ "note_id": &inside })),
+        ("note_unarchive", json!({ "note_id": &inside })),
+        ("note_template", json!({ "note_id": &inside })),
+        ("note_untemplate", json!({ "note_id": &inside })),
+        ("note_history", json!({ "note_id": &inside })),
+        (
+            "note_history_restore",
+            json!({ "note_id": &inside, "snapshot_id": "snap-1" }),
+        ),
+        (
+            "attachment_import",
+            json!({ "folder": "Projects/", "content_base64": "aGk=" }),
+        ),
+        (
+            "attachment_rename",
+            json!({ "attachment_id": "aa", "filename": "scan.png" }),
+        ),
+        (
+            "attachment_move",
+            json!({ "attachment_id": "aa", "folder": "Projects/" }),
+        ),
+        ("attachment_embeds", json!({ "attachment_id": "aa" })),
+        ("vault_changes", json!({})),
     ];
     // The roster and the cases are the same SET: a verb with no case here would
     // silently lose the assertion. Sorted rather than in catalog order, because the
@@ -2426,6 +2648,8 @@ fn the_calendar_is_capped_and_a_daily_series_still_arrives_in_one_call() {
     let page = block_on(calendar_read(
         &scope(),
         CalendarReadRequest {
+            cursor: None,
+
             from: "2026-01-01".into(),
             to: "2026-12-31".into(),
             ..Default::default()
@@ -2438,6 +2662,8 @@ fn the_calendar_is_capped_and_a_daily_series_still_arrives_in_one_call() {
     let page = block_on(calendar_read(
         &scope(),
         CalendarReadRequest {
+            cursor: None,
+
             from: "2026-01-01".into(),
             to: "2026-12-31".into(),
             limit: Some(366),
@@ -2459,6 +2685,8 @@ fn a_calendar_day_that_does_not_exist_is_refused_as_a_date_not_as_a_window() {
         let error = block_on(calendar_read(
             &scope(),
             CalendarReadRequest {
+                cursor: None,
+
                 from: from.into(),
                 to: to.into(),
                 ..Default::default()
@@ -2596,9 +2824,10 @@ fn note_list_charges_the_budget_and_clips_the_page_to_what_is_left() {
         "the page is clipped to the remaining budget"
     );
     assert_eq!(answer["totalCount"], json!(3));
-    assert_eq!(
-        answer["nextCursor"], items[1]["noteId"],
-        "the next page resumes after the last row actually served"
+    let cursor = answer["nextCursor"].as_str().expect("another page");
+    assert!(
+        cursor.starts_with("v1.2."),
+        "the next page resumes after the last row actually served: {cursor}"
     );
     assert_eq!(ledger.lock().unwrap().remaining("claude-desktop", 0), 0);
 }
@@ -2636,8 +2865,19 @@ fn note_list_excludes_hidden_and_out_of_scope_records_and_filters_one_folder() {
     let page = block_on(note_list(
         &scope(),
         NoteListRequest {
+            recursive: false,
+            limit: None,
+            cursor: None,
+            state: None,
+            tag: None,
+            property: None,
+            task: None,
+            backlink_of: None,
+            heading: None,
+            sort: None,
+            order: None,
+
             folder: Some("Projects".to_string()),
-            ..Default::default()
         },
         &source,
     ))
@@ -2672,6 +2912,17 @@ fn note_list_cursor_pages_have_no_duplicates_or_skips() {
     let first = block_on(note_list(
         &scope(),
         NoteListRequest {
+            recursive: false,
+            cursor: None,
+            state: None,
+            tag: None,
+            property: None,
+            task: None,
+            backlink_of: None,
+            heading: None,
+            sort: None,
+            order: None,
+
             limit: Some(2),
             ..Default::default()
         },
@@ -2688,11 +2939,24 @@ fn note_list_cursor_pages_have_no_duplicates_or_skips() {
         sorted[..2]
     );
     let cursor = first.next_cursor.clone().expect("another page");
-    assert_eq!(cursor, sorted[1]);
+    assert!(
+        cursor.starts_with("v1.2."),
+        "the cursor encodes the offset after the rows served: {cursor}"
+    );
 
     let second = block_on(note_list(
         &scope(),
         NoteListRequest {
+            recursive: false,
+            state: None,
+            tag: None,
+            property: None,
+            task: None,
+            backlink_of: None,
+            heading: None,
+            sort: None,
+            order: None,
+
             limit: Some(2),
             cursor: Some(cursor),
             ..Default::default()
@@ -2712,8 +2976,19 @@ fn note_list_refuses_an_out_of_scope_folder() {
     let error = block_on(note_list(
         &scope(),
         NoteListRequest {
+            recursive: false,
+            limit: None,
+            cursor: None,
+            state: None,
+            tag: None,
+            property: None,
+            task: None,
+            backlink_of: None,
+            heading: None,
+            sort: None,
+            order: None,
+
             folder: Some("Private".to_string()),
-            ..Default::default()
         },
         &source,
     ))
@@ -3036,4 +3311,199 @@ fn kind_name(value: &Value) -> &'static str {
         Value::Array(_) => "an array",
         Value::Object(_) => "an object",
     }
+}
+
+// ── lifecycle, change feed, typed field writes and the retitle refusal ────────
+
+#[test]
+fn note_edit_refuses_a_replacement_that_rewrites_the_title() {
+    let id = nid("title-edit");
+    let source = Source::new(&[(
+        id.as_str(),
+        Some("Projects"),
+        "---\ntitle: Alpha\nfolder: Projects/\n---\n\nBody.\n",
+    )]);
+    let writer = Writer;
+    let arguments = json!({
+        "note_id": &id,
+        "source": "title: Alpha",
+        "replacement": "title: Beta"
+    });
+    let mut map = grants(&[("claude-desktop", &[])]);
+    map.get_mut("claude-desktop").unwrap().write_folders = vec!["projects/".into()];
+    let outcome = block_on(call_tool(
+        inputs_with_writer(&map, "claude-desktop", "note_edit", &arguments, &writer),
+        &source,
+    ));
+    assert_eq!(
+        outcome,
+        McpCallOutcome::Refused(McpToolError::EditWouldRetitle),
+        "a title line change is a rename and must be refused"
+    );
+}
+
+#[test]
+fn note_history_restore_refuses_a_snapshot_that_would_rewrite_the_title() {
+    let id = nid("restore-title");
+    let mut source = Source::new(&[(id.as_str(), Some("Projects"), "the quarterly alpha report")]);
+    source.history.insert(
+        id.clone(),
+        vec![super::tools::SnapshotRow {
+            snapshot_id: "snap-1".into(),
+            captured_at_ms: 10,
+            size_bytes: 20,
+            author: Some("me".into()),
+        }],
+    );
+    source
+        .snapshot_bodies
+        .insert("snap-1".into(), "# Old title\n\nBody.\n".into());
+    let writer = Writer;
+    let arguments = json!({ "note_id": &id, "snapshot_id": "snap-1" });
+    let mut map = grants(&[("claude-desktop", &[])]);
+    map.get_mut("claude-desktop").unwrap().write_folders = vec!["projects/".into()];
+    let outcome = block_on(call_tool(
+        inputs_with_writer(
+            &map,
+            "claude-desktop",
+            "note_history_restore",
+            &arguments,
+            &writer,
+        ),
+        &source,
+    ));
+    assert_eq!(
+        outcome,
+        McpCallOutcome::Refused(McpToolError::EditWouldRetitle),
+        "a snapshot restore is not a route around the title clamp"
+    );
+}
+
+#[test]
+fn note_set_field_writes_a_typed_value_and_clears_a_key() {
+    let id = nid("typed-field");
+    let source = Source::new(&[(
+        id.as_str(),
+        Some("Projects"),
+        "---\nfolder: Projects/\ncount: 1\n---\n\nBody.\n",
+    )]);
+    let writer = Writer;
+    let arguments = json!({
+        "note_id": &id,
+        "view_id": "v1",
+        "field": "count",
+        "value": 2,
+        "expected_value": "1"
+    });
+    let mut map = grants(&[("claude-desktop", &[])]);
+    map.get_mut("claude-desktop").unwrap().write_folders = vec!["projects/".into()];
+    let outcome = block_on(call_tool(
+        inputs_with_writer(
+            &map,
+            "claude-desktop",
+            "note_set_field",
+            &arguments,
+            &writer,
+        ),
+        &source,
+    ));
+    assert!(matches!(outcome, McpCallOutcome::Result(_)), "{outcome:?}");
+
+    let clear = json!({
+        "note_id": &id,
+        "view_id": "v1",
+        "field": "count",
+        "clear": true,
+        "expected_value": "1"
+    });
+    let outcome = block_on(call_tool(
+        inputs_with_writer(&map, "claude-desktop", "note_set_field", &clear, &writer),
+        &source,
+    ));
+    assert!(matches!(outcome, McpCallOutcome::Result(_)), "{outcome:?}");
+}
+
+#[test]
+fn a_note_edit_that_would_only_change_the_body_still_applies() {
+    let id = nid("body-edit");
+    let source = Source::new(&[(
+        id.as_str(),
+        Some("Projects"),
+        "---\ntitle: Alpha\nfolder: Projects/\n---\n\nBody.\n",
+    )]);
+    let writer = Writer;
+    let arguments = json!({
+        "note_id": &id,
+        "source": "Body.",
+        "replacement": "Body changed."
+    });
+    let mut map = grants(&[("claude-desktop", &[])]);
+    map.get_mut("claude-desktop").unwrap().write_folders = vec!["projects/".into()];
+    let outcome = block_on(call_tool(
+        inputs_with_writer(&map, "claude-desktop", "note_edit", &arguments, &writer),
+        &source,
+    ));
+    assert!(matches!(outcome, McpCallOutcome::Result(_)), "{outcome:?}");
+}
+
+#[test]
+fn vault_changes_clamps_to_the_read_scope_and_asks_for_resync_on_a_stale_epoch() {
+    let inside = nid("changes-in");
+    let excluded = nid("changes-out");
+    let source = Source::new(&[
+        (inside.as_str(), Some("Projects"), "body"),
+        (excluded.as_str(), Some("Private"), "secret"),
+    ]);
+    super::changes::clear_on_lock();
+    super::changes::record_change(&inside, "updated", 100);
+    super::changes::record_change(&excluded, "updated", 101);
+
+    let map = grants(&[("claude-desktop", &["Private"])]);
+    let empty = json!({});
+    let call = inputs(&map, "claude-desktop", "vault_changes", &empty);
+    let McpCallOutcome::Result(result) = block_on(call_tool(call, &source)) else {
+        panic!("vault_changes must answer");
+    };
+    let structured = &result["structuredContent"];
+    let items = structured["items"].as_array().expect("items array");
+    assert_eq!(
+        items.len(),
+        1,
+        "the excluded folder must be omitted: {structured}"
+    );
+    assert_eq!(items[0]["noteId"], json!(inside));
+    assert_eq!(items[0]["kind"], json!("updated"));
+    assert_eq!(structured["revision"], json!(2));
+
+    let stale = json!({ "since": 0, "epoch": "older-session" });
+    let call = inputs(&map, "claude-desktop", "vault_changes", &stale);
+    let McpCallOutcome::Result(result) = block_on(call_tool(call, &source)) else {
+        panic!("vault_changes must answer");
+    };
+    assert_eq!(result["structuredContent"]["resyncRequired"], json!(true));
+    assert_eq!(result["structuredContent"]["items"], json!([]));
+}
+
+#[test]
+fn note_create_replays_one_answer_for_the_same_idempotency_key() {
+    let source = Source::new(&[]);
+    let mut map = grants(&[("claude-desktop", &[])]);
+    map.get_mut("claude-desktop").unwrap().write_folders = vec![String::new()];
+    let writer = Writer;
+    let arguments = json!({
+        "folder": "",
+        "title": "Idempotent",
+        "body": "b",
+        "idempotency_key": "retry-key-1"
+    });
+    let first = block_on(call_tool(
+        inputs_with_writer(&map, "claude-desktop", "note_create", &arguments, &writer),
+        &source,
+    ));
+    let second = block_on(call_tool(
+        inputs_with_writer(&map, "claude-desktop", "note_create", &arguments, &writer),
+        &source,
+    ));
+    assert!(matches!(first, McpCallOutcome::Result(_)), "{first:?}");
+    assert_eq!(first, second, "a repeated key must replay the first answer");
 }

@@ -75,13 +75,23 @@ const EXPECTED_TOOLS = [
   "note_set_field",
   "note_move",
   "note_edit",
-  // Four reads joined in myne-md/myne#1077: a file's extracted text, the calendar,
-  // and the saved views. None of them fetches, and none of them takes a path; the
-  // id-only rule below checks the second half structurally.
   "attachment_list",
+  "attachment_embeds",
   "attachment_read",
   "calendar_read",
   "view_list",
+  "note_trash",
+  "note_restore",
+  "note_archive",
+  "note_unarchive",
+  "note_template",
+  "note_untemplate",
+  "note_history",
+  "note_history_restore",
+  "attachment_import",
+  "attachment_rename",
+  "attachment_move",
+  "vault_changes",
 ];
 
 /**
@@ -89,16 +99,9 @@ const EXPECTED_TOOLS = [
  * `outputSchema` beside their `inputSchema`.
  *
  * Every one of these answers with `structuredContent`, so a client that validates
- * against the declared schema can read the answer as fields rather than by eye. The
- * two that were missing it (`note_read`, `vault_state`) were the audit's own finding
- * (myne-md/myne#83): their results carried structured content and declared nothing,
- * so a validating client could not type them at all.
- *
- * Written out here rather than derived, for the reason EXPECTED_TOOLS is: a roster
- * compared against a second copy of itself cannot fail on the drift it exists for.
- * The five WRITE verbs are deliberately absent: their results are typed by
- * myne-md/myne#86, which audits the write surface, and enshrining a guess about
- * their shapes here would be the same defect in the other direction.
+ * against the declared schema can read the answer as fields rather than by eye.
+ * myne-md/myne#56 gave every write verb an `outputSchema` too, so the split
+ * between read and write schemas is gone: the whole surface is typed.
  */
 const STRUCTURED_RESULT_VERBS = [
   "note_search",
@@ -107,10 +110,28 @@ const STRUCTURED_RESULT_VERBS = [
   "note_list",
   "vault_list",
   "vault_state",
+  "note_create",
+  "note_append",
+  "note_set_field",
+  "note_move",
+  "note_edit",
   "attachment_list",
+  "attachment_embeds",
   "attachment_read",
   "calendar_read",
   "view_list",
+  "note_trash",
+  "note_restore",
+  "note_archive",
+  "note_unarchive",
+  "note_template",
+  "note_untemplate",
+  "note_history",
+  "note_history_restore",
+  "attachment_import",
+  "attachment_rename",
+  "attachment_move",
+  "vault_changes",
 ];
 
 /**

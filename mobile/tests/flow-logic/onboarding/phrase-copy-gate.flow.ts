@@ -39,11 +39,12 @@ async function reachKitStep(page: import("@playwright/test").Page): Promise<void
   await createIdentityToHome(page);
   await startVaultFromIdentityHome(page);
 
-  // The briefing's three acknowledgements, clicked through `data-ack-id`: the rows
-  // are labels wrapping a checkbox, and checking the input alone does not enable
-  // Continue. The id is the row's stable name; the copy is localised.
+  // The briefing's three acknowledgements, clicked through `data-ack-id`: the row
+  // is found by its stable id because the copy is localised, and the checkbox
+  // toggle button is clicked explicitly because the row's centre can land on
+  // the Why? toggle or the gap instead.
   for (const id of ["no-store", "phrase-backup", "no-email"]) {
-    await page.locator(`[data-ack-id="${id}"]`).first().click();
+    await page.locator(`[data-ack-id="${id}"]`).first().locator("button[aria-pressed]").click();
   }
   await page.getByRole("button", { name: "Continue" }).click();
 

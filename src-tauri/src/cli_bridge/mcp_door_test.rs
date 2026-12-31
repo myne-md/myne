@@ -200,6 +200,9 @@ impl NoteLister for FixtureDoor {
                 // was built beside as `stale_helper`, so the fixture must report
                 // the app's own version, exactly as dispatch.rs does.
                 app_version: env!("CARGO_PKG_VERSION"),
+                refs: Box::leak(Box::new(
+                    myne_core::plugins::attachments::reconcile::AttachmentRefsState::default(),
+                )),
             },
             WireCall {
                 connection: &request.connection,
@@ -657,7 +660,7 @@ fn a_real_client_searches_inside_the_grant_and_never_outside_it() {
     let reply = session.call(2, "note_search", json!({ "query": "secret" }));
     assert_eq!(
         reply["result"]["structuredContent"],
-        json!({ "items": [], "totalCount": 0, "truncated": false }),
+        json!({ "items": [], "nextCursor": null, "totalCount": 0, "truncated": false }),
         "an out-of-scope hit must not come back: {reply}"
     );
 

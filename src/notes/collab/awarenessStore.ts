@@ -144,12 +144,13 @@ export function awarenessUpsert(
   nowMs: number = Date.now(),
 ): AwarenessState {
   const peers = new Map(state.peersByNote.get(update.noteId) ?? NO_PEERS);
+  const existing = peers.get(update.actorId);
   peers.set(update.actorId, {
     id: update.actorId,
     noteId: update.noteId,
     // NOT `update.label`: the resolver is the one writer (`presenceLabels.ts`).
-    label: null,
-    unAttributed: true,
+    label: existing?.label ?? null,
+    unAttributed: existing?.unAttributed ?? true,
     caret: typeof update.cursor === "number" ? update.cursor : null,
     selection: normalizeSelection(update.selection),
     color: colorForParticipant(update.actorId),
