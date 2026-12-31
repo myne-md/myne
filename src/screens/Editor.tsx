@@ -195,7 +195,12 @@ import {
   moveBarItem,
   canMoveBarItem,
 } from "../notes/barItemsOrder";
-import { vaultIndicesPersist } from "../notes/vaultIndices";
+import { reindexNote, vaultIndicesPersist } from "../notes/vaultIndices";
+import {
+  createExternalWriteCoalescer,
+  decodeNoteIdPayload,
+  refreshChangedNotes,
+} from "../notes/externalWriteRefresh";
 import { requestRevealViews } from "../notes/views/revealViewsSignal";
 import { useResolverNotes } from "../notes/resolverNotes";
 import type { ResolverNote } from "../notes/resolveWikilink";
@@ -244,7 +249,7 @@ import { settleFrontmatterWrite as settleFrontmatterWriteFor } from "../notes/se
 import { sidebarCommands } from "../notes/sidebarCommands";
 import { setMeetingSidebarSurface } from "../notes/meetingSession";
 import type { SaveStatus as SaveStatusValue } from "../notes/useAutosave";
-import { listen } from "../platform/event";
+import { listen, type Event as TauriEvent } from "../platform/event";
 import { useActivityHeartbeat } from "../hooks/useActivityHeartbeat";
 import { useBackupScheduler } from "../hooks/useBackupScheduler";
 import { BACKUP_SCHEDULE_FAILED_TOAST } from "../lib/load-bearing-copy";
@@ -1491,37 +1496,11 @@ function EditorChrome({
     return () => window.removeEventListener(REVEAL_ATTACHMENT_EVENT, onReveal);
   }, [ws]);
 
-  // MYND-424: the background sync loop emits `sync://changed` after writing
-  // pulled notes to disk. Reload the sidebar + the open note so incoming edits
-  // from another device appear without a manual refresh. Subscribe ONCE (the
-  // ref keeps the handler on the latest selection context); no-op outside Tauri.
   const syncCtxRef = useRef(ctx);
   syncCtxRef.current = ctx;
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const handle = await listen("sync://changed", () => {
-          if (cancelled) return;
-          void noteList()
-            .then((ids) => syncCtxRef.current.refreshAll(ids))
-            .then(() => syncCtxRef.current.reloadOpenNote())
-            .catch(() => {
-              /* the next sync tick / manual refresh catches up */
-            });
-        });
-        if (cancelled) handle();
-        else unlisten = handle;
-      } catch {
-        // Not inside Tauri (browser dev shim) → no sync events.
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (unlisten !== undefined) unlisten();
-    };
-  }, []);
+  const externalWriteDrainRef = useRef<() => Promise<void>>(() =>
+    Promise.resolve(),
+  );
 
   // #258: the `myne` CLI writes into the SAME vault this editor has open, and
   // nothing told the editor. An open pane holds the note's body and base hash
@@ -1535,8 +1514,8 @@ function EditorChrome({
   // recovery, whatever the writer was (the CLI, the agent, a sync pull). The chain
   // is here rather than inlined at each listener so two of them cannot drift into
   // refreshing different things.
-  const refreshAfterExternalWrite = useCallback(() => {
-    void noteList()
+  const refreshAfterExternalWrite = useCallback((): Promise<void> => {
+    return noteList()
       .then((ids) => syncCtxRef.current.refreshAll(ids))
       .then(() => syncCtxRef.current.reloadOpenNote())
       .catch(() => {
@@ -1544,31 +1523,40 @@ function EditorChrome({
       });
   }, []);
 
-  // Same listener shape and same handler as the sync pull above, deliberately:
-  // "someone else wrote to this vault" is one condition, and the CLI is just
-  // another writer. The pane applies its own dirty guard on reload, so this
-  // never clobbers in-flight typing.
+  // The sync pull, CLI/MCP and agent events all share this one handler:
+  // "someone else wrote to this vault" is one condition, and each writer is
+  // just another trigger. The pane applies its own dirty guard on reload, so
+  // this never clobbers in-flight typing.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
+    const coalescer = createExternalWriteCoalescer({
+      onIds: (ids) =>
+        refreshChangedNotes(ids, reindexNote, () =>
+          syncCtxRef.current.reloadOpenNote(),
+        ).catch(() => {}),
+      onFull: () => refreshAfterExternalWrite(),
+    });
+    externalWriteDrainRef.current = coalescer.drain;
     void (async () => {
       try {
-        const handle = await listen(CLI_NOTES_CHANGED_EVENT, () => {
+        const onExternalWrite = (event: TauriEvent<unknown>): void => {
           if (cancelled) return;
-          refreshAfterExternalWrite();
-        });
+          coalescer.push(decodeNoteIdPayload(event.payload));
+        };
+        const handle = await listen("sync://changed", onExternalWrite);
+        const cliHandle = await listen(CLI_NOTES_CHANGED_EVENT, onExternalWrite);
         // The agent is the second writer outside this WebView (myne-md/myne#913):
         // same condition, same refresh, its own event name.
-        const agentHandle = await listen(AGENT_NOTES_CHANGED_EVENT, () => {
-          if (cancelled) return;
-          refreshAfterExternalWrite();
-        });
+        const agentHandle = await listen(AGENT_NOTES_CHANGED_EVENT, onExternalWrite);
         if (cancelled) {
           handle();
+          cliHandle();
           agentHandle();
         } else {
           unlisten = () => {
             handle();
+            cliHandle();
             agentHandle();
           };
         }
@@ -1578,9 +1566,11 @@ function EditorChrome({
     })();
     return () => {
       cancelled = true;
+      externalWriteDrainRef.current = () => Promise.resolve();
+      coalescer.dispose();
       if (unlisten !== undefined) unlisten();
     };
-  }, []);
+  }, [refreshAfterExternalWrite]);
 
   // The sync loop merges remote vault content onto disk and emits one
   // contentless event per merge (never for the user's own IPC writes, whose own
@@ -2070,19 +2060,24 @@ function EditorChrome({
     }
   }, []);
 
-  // The four writers `runFlushChain` runs, in one object rather than one per
-  // call site. Four identical literals is four places for the fifth writer to
-  // be added to three of them, and `runFlushChain` cannot see the omission: its
+  // The five steps `runFlushChain` runs, in one object rather than one per
+  // call site. Five identical literals is five places for the next writer to
+  // be added to four of them, and `runFlushChain` cannot see the omission: its
   // parameter is a complete object either way. What varies between the callers
   // is the REASON, which is the second argument and stays at the call site.
+  const drainExternalWrites = useCallback(
+    () => externalWriteDrainRef.current(),
+    [],
+  );
   const flushSteps = useMemo(
     () => ({
       flushAll,
       persistWorkspace,
+      drainExternalWrites,
       persistVaultIndices,
       flushGraphLayout: flushGraphLayoutNow,
     }),
-    [flushAll, persistWorkspace, persistVaultIndices],
+    [flushAll, persistWorkspace, drainExternalWrites, persistVaultIndices],
   );
 
   // MYND-166 / MYND-308 - mirror the current container into the backend's

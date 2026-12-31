@@ -21,8 +21,9 @@
 //   1. `flushAll` — note bodies. The only step whose loss is unrecoverable.
 //   2. `persistWorkspace` — `MYW1`, the pane/tab descriptor. Convenience: losing
 //      it reopens a default layout, not a damaged vault.
-//   3. `persistVaultIndices` — `MYI1`. A rebuildable cache.
-//   4. `flushGraphLayout` — `MYG1`. Likewise.
+//   3. `drainExternalWrites` — settle pending external-write reindexes.
+//   4. `persistVaultIndices` — `MYI1`. A rebuildable cache.
+//   5. `flushGraphLayout` — `MYG1`. Likewise.
 //
 // Desktop already ran them in this order; the web arms match it deliberately so
 // the two clients cannot disagree about what survives a half-finished exit.
@@ -56,12 +57,14 @@
 // So each step is caught individually: one failing step must not take the
 // others down, and *nothing* here may prevent the caller from locking.
 
-/** The four writers, injected so the ordering is testable without an editor. */
+/** The writers, injected so the ordering is testable without an editor. */
 export interface FlushChainSteps {
   /** Note bodies across every pane. The only irrecoverable one. */
   flushAll: () => Promise<void> | void;
   /** `MYW1` pane/tab descriptor. Skipped when hiding — see the header. */
   persistWorkspace: () => Promise<void> | void;
+  /** Pending external-write reindexes, drained before the index persists. */
+  drainExternalWrites: () => Promise<void> | void;
   /** `MYI1` vault indices. Rebuildable. */
   persistVaultIndices: () => Promise<void> | void;
   /** `MYG1` graph-layout cache. Rebuildable. */
@@ -112,6 +115,7 @@ export async function runFlushChain(
 
   await step("flushAll", steps.flushAll);
   if (reason !== "hiding") await step("persistWorkspace", steps.persistWorkspace);
+  await step("drainExternalWrites", steps.drainExternalWrites);
   await step("persistVaultIndices", steps.persistVaultIndices);
   await step("flushGraphLayout", steps.flushGraphLayout);
 

@@ -18,6 +18,7 @@ function steps(log: string[], failing: string[] = []): FlushChainSteps {
   return {
     flushAll: make("flushAll"),
     persistWorkspace: make("persistWorkspace"),
+    drainExternalWrites: make("drainExternalWrites"),
     persistVaultIndices: make("persistVaultIndices"),
     flushGraphLayout: make("flushGraphLayout"),
   };
@@ -34,6 +35,7 @@ describe("flush chain ordering", () => {
     expect(log).toEqual([
       "flushAll",
       "persistWorkspace",
+      "drainExternalWrites",
       "persistVaultIndices",
       "flushGraphLayout",
     ]);
@@ -45,6 +47,7 @@ describe("flush chain ordering", () => {
     expect(log).toEqual([
       "flushAll",
       "persistWorkspace",
+      "drainExternalWrites",
       "persistVaultIndices",
       "flushGraphLayout",
     ]);
@@ -66,7 +69,12 @@ describe("flush chain ordering", () => {
     const log: string[] = [];
     await runFlushChain(steps(log), "hiding");
     expect(log[0]).toBe("flushAll");
-    expect(log).toEqual(["flushAll", "persistVaultIndices", "flushGraphLayout"]);
+    expect(log).toEqual([
+      "flushAll",
+      "drainExternalWrites",
+      "persistVaultIndices",
+      "flushGraphLayout",
+    ]);
   });
 });
 
@@ -82,6 +90,7 @@ describe("failure isolation", () => {
     expect(log).toEqual([
       "flushAll",
       "persistWorkspace",
+      "drainExternalWrites",
       "persistVaultIndices",
       "flushGraphLayout",
     ]);
@@ -91,7 +100,7 @@ describe("failure isolation", () => {
   it("keeps going when a middle step throws", async () => {
     const log: string[] = [];
     const result = await runFlushChain(steps(log, ["persistWorkspace"]), "closing");
-    expect(log).toHaveLength(4);
+    expect(log).toHaveLength(5);
     expect(result.failed).toEqual(["persistWorkspace"]);
   });
 
@@ -100,7 +109,13 @@ describe("failure isolation", () => {
     // Neither may be skipped because a cache write failed, so this function has
     // exactly one exit: a resolved result.
     const log: string[] = [];
-    const all = ["flushAll", "persistWorkspace", "persistVaultIndices", "flushGraphLayout"];
+    const all = [
+      "flushAll",
+      "persistWorkspace",
+      "drainExternalWrites",
+      "persistVaultIndices",
+      "flushGraphLayout",
+    ];
     const result = await runFlushChain(steps(log, all), "lock");
     expect(result.failed).toEqual(all);
     expect(result.ran).toEqual(all);
@@ -117,12 +132,13 @@ describe("failure isolation", () => {
           throw new Error("sync boom");
         },
         persistWorkspace: () => void log.push("persistWorkspace"),
+        drainExternalWrites: () => void log.push("drainExternalWrites"),
         persistVaultIndices: () => void log.push("persistVaultIndices"),
         flushGraphLayout: () => void log.push("flushGraphLayout"),
       },
       "lock",
     );
-    expect(log).toHaveLength(4);
+    expect(log).toHaveLength(5);
     expect(result.failed).toEqual(["flushAll"]);
   });
 
@@ -151,6 +167,7 @@ describe("the chain is awaited, not fired", () => {
           settled.push("flushAll");
         },
         persistWorkspace: () => void settled.push("persistWorkspace"),
+        drainExternalWrites: () => void settled.push("drainExternalWrites"),
         persistVaultIndices: () => void settled.push("persistVaultIndices"),
         flushGraphLayout: () => void settled.push("flushGraphLayout"),
       },

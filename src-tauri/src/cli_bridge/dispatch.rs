@@ -674,6 +674,28 @@ mod app_seam {
         )
     }
 
+    fn changed_note_ids(
+        outcome: &McpCallOutcome,
+        tool: &str,
+        arguments: &serde_json::Value,
+    ) -> Option<Vec<String>> {
+        if !call_wrote_bytes(outcome, tool) {
+            return None;
+        }
+        if let McpCallOutcome::Result(value) = outcome {
+            if let Some(id) = value
+                .pointer("/structuredContent/noteId")
+                .and_then(serde_json::Value::as_str)
+            {
+                return Some(vec![id.to_string()]);
+            }
+        }
+        let fallback = ["noteId", "note_id"]
+            .iter()
+            .find_map(|key| arguments.get(*key).and_then(serde_json::Value::as_str));
+        Some(fallback.map(|id| vec![id.to_string()]).unwrap_or_default())
+    }
+
     impl<R: Runtime> AppNoteLister<R> {
         pub fn new(app: AppHandle<R>) -> Self {
             Self { app }
@@ -694,9 +716,15 @@ mod app_seam {
         ///
         /// Best-effort: a failed emit leaves the editor stale, which is exactly
         /// where it was before, and must never fail the CLI's write.
-        fn notify_notes_changed(&self) {
+        fn notify_notes_changed(&self, ids: Vec<String>) {
+            use myne_core::host::EventPayload;
             use tauri::Emitter;
-            let _ = self.app.emit(super::CLI_NOTES_CHANGED_EVENT, ());
+            let payload = if ids.is_empty() {
+                EventPayload::Unit
+            } else {
+                EventPayload::Ids(ids)
+            };
+            let _ = self.app.emit(super::CLI_NOTES_CHANGED_EVENT, payload);
         }
     }
 
@@ -863,7 +891,7 @@ mod app_seam {
                     .await
                 {
                     Ok(id) => {
-                        self.notify_notes_changed();
+                        self.notify_notes_changed(vec![id.clone()]);
                         NewOutcome::Ok(id)
                     }
                     Err(NoteCreateError::VaultNotUnlocked) => NewOutcome::VaultLocked,
@@ -967,8 +995,8 @@ mod app_seam {
                 line,
             ));
             match result {
-                Ok(used_device_clock) => {
-                    self.notify_notes_changed();
+                Ok((id, used_device_clock)) => {
+                    self.notify_notes_changed(vec![id]);
                     DailyAppendOutcome::Ok(used_device_clock)
                 }
                 Err(DailyError::FolderExcluded) => DailyAppendOutcome::FolderExcluded,
@@ -1058,8 +1086,8 @@ mod app_seam {
             // this is a third writer of one condition rather than a fourth
             // mechanism. Best-effort, like those: a failed emit leaves the editor
             // where it was and must not fail a write that already landed.
-            if call_wrote_bytes(&outcome, &request.tool) {
-                self.notify_notes_changed();
+            if let Some(ids) = changed_note_ids(&outcome, &request.tool, &request.arguments) {
+                self.notify_notes_changed(ids);
             }
             outcome
         }
@@ -1067,7 +1095,7 @@ mod app_seam {
 
     #[cfg(test)]
     mod tests {
-        use super::call_wrote_bytes;
+        use super::{call_wrote_bytes, changed_note_ids};
         use myne_core::plugins::mcp::tools::McpCallOutcome;
         use serde_json::json;
 
@@ -1114,6 +1142,52 @@ mod app_seam {
                 &served(json!({ "isError": false })),
                 "note_delete"
             ));
+        }
+
+        #[test]
+        fn a_served_create_reports_the_note_id_it_wrote() {
+            let outcome = McpCallOutcome::Result(json!({
+                "isError": false,
+                "structuredContent": { "noteId": "n1" }
+            }));
+            assert_eq!(
+                changed_note_ids(&outcome, "note_create", &json!({})),
+                Some(vec!["n1".to_string()])
+            );
+        }
+
+        #[test]
+        fn a_served_write_without_an_id_falls_back_to_the_arguments() {
+            let no_id = McpCallOutcome::Result(json!({ "isError": false }));
+            assert_eq!(
+                changed_note_ids(&no_id, "note_set_field", &json!({})),
+                Some(Vec::new())
+            );
+            assert_eq!(
+                changed_note_ids(&no_id, "note_append", &json!({ "noteId": "n2" })),
+                Some(vec!["n2".to_string()])
+            );
+        }
+
+        #[test]
+        fn a_read_or_refusal_never_reports_changed_ids() {
+            let read = McpCallOutcome::Result(json!({
+                "isError": false,
+                "structuredContent": { "noteId": "n1" }
+            }));
+            assert_eq!(
+                changed_note_ids(&read, "note_read", &json!({ "noteId": "n1" })),
+                None
+            );
+            let refused = McpCallOutcome::Refused(
+                myne_core::plugins::mcp::error::McpToolError::UnknownNote {
+                    note_id: "n1".to_string(),
+                },
+            );
+            assert_eq!(
+                changed_note_ids(&refused, "note_append", &json!({ "noteId": "n1" })),
+                None
+            );
         }
     }
 }
