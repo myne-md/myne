@@ -956,10 +956,13 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // and the save after that would delete it. At the sent text, the drain diffs the
   // merged-in edit as remote and delivers it. It moves before the save settles,
   // which is what a drain waiting on `settledPatches` relies on.
-  const editorSave = (id: string, text: string): Promise<void> =>
-    noteUpdate(id, text, undefined, sessionBaseFor(id), () => {
+  const editorSave = async (id: string, text: string): Promise<void> => {
+    const current = localSpliceBatcherRef.current;
+    if (current?.id === id) await current.batcher.flushNow();
+    await noteUpdate(id, text, undefined, sessionBaseFor(id), () => {
       if (liveNoteIdRef.current === id) sessionMirrorRef.current = { id, text };
     });
+  };
   const localSpliceBatcherFor = useCallback((noteId: string): LocalSpliceBatcher => {
     const current = localSpliceBatcherRef.current;
     if (current?.id === noteId) return current.batcher;

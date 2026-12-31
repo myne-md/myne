@@ -85,6 +85,26 @@ test.describe("editor never writes silently", () => {
     expect(update).toContain("alpha body line");
   });
 
+  test("backgrounding an edited note drains the splice batch before the save", async ({ page }) => {
+    await bootAndOpenNote(page);
+    await page.clock.install();
+    await page.locator(".cm-content").getByText("alpha body line").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" clock marker");
+
+    await firePagehide(page);
+    await page.clock.runFor(60);
+
+    await expect.poll(() => readNoteUpdates(page)).toHaveLength(1);
+    const updates = await readNoteUpdates(page);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toContain("clock marker");
+    expect(updates[0]).not.toContain("updated: 2026-07-01T10:00:00.000Z");
+    const patches = await readSessionPatches(page);
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toContain("clock marker");
+  });
+
   test("an open note's save goes through the LIVE SESSION, not the stateless command", async ({
     page,
   }) => {

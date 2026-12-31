@@ -491,6 +491,9 @@ export interface MockConfig {
   /** Hold the transcribe resolution for this long. The mock is otherwise
    *  instantaneous, which makes the running state unobservable. */
   transcribeDelayMs?: number;
+  /** Hold `live_session_apply_splices` for this long, so specs can keep a
+   *  splice apply in flight while another save runs. */
+  liveSpliceApplyDelayMs?: number;
 }
 
 /** Install the mock IPC as an init script so it runs before the app's first paint. */
@@ -2002,7 +2005,10 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         }
         return null;
       },
-      "plugin:live|live_session_apply_splices": (args) => {
+      "plugin:live|live_session_apply_splices": async (args) => {
+        if (config.liveSpliceApplyDelayMs !== undefined) {
+          await new Promise((resolve) => setTimeout(resolve, config.liveSpliceApplyDelayMs));
+        }
         const id = String(args.noteId ?? "");
         if (!liveNotes.has(id)) throw { kind: "NotOpen" };
         const current = liveSessionText.get(id) ?? currentNoteText(id);
