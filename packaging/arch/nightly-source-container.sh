@@ -10,7 +10,7 @@ COMMIT="${2:?missing commit}"
 pacman -Sy --noconfirm
 pacman -S --needed --noconfirm \
   base-devel git nodejs npm rust webkit2gtk-4.1 gtk3 \
-  libayatana-appindicator librsvg openssl
+  libayatana-appindicator librsvg openssl alsa-lib
 
 npm install -g pnpm@11.8.0
 useradd -m builder
