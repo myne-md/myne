@@ -678,6 +678,48 @@ describe("AiPanel — the local model runtime endpoint row (ai-ollama-local task
     );
   });
 
+  it("serializes overlapping endpoint saves so the last protocol wins", async () => {
+    const url = "http://127.0.0.1:8787/v1";
+    const model = "m";
+    let resolveFirst!: (v: string | null) => void;
+    saveAiEndpoint.mockImplementationOnce(
+      (_u: string, _m: string, _p: AiEndpointProtocol) =>
+        new Promise<string | null>((res) => {
+          resolveFirst = res;
+        }),
+    );
+    render(<AiPanel />);
+    const input = (await screen.findByTestId(
+      "ai.endpoint-input",
+    )) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: url } });
+    fireEvent.change(screen.getByTestId("ai.endpoint-model-input"), {
+      target: { value: model },
+    });
+    fireEvent.blur(input);
+    await waitFor(() => expect(saveAiEndpoint).toHaveBeenCalledTimes(1));
+    expect(saveAiEndpoint).toHaveBeenLastCalledWith(url, model, "ollama");
+
+    await chooseProtocol("openai");
+    expect(
+      screen.getByTestId("ai.endpoint-protocol").getAttribute("data-value"),
+    ).toBe("openai");
+    expect(saveAiEndpoint).toHaveBeenCalledTimes(1);
+
+    resolveFirst(url);
+    await waitFor(() => expect(saveAiEndpoint).toHaveBeenCalledTimes(2));
+    expect(saveAiEndpoint).toHaveBeenNthCalledWith(2, url, model, "openai");
+    fireEvent.click(screen.getByTestId("ai.trust-disclosure-toggle"));
+    await waitFor(() =>
+      expect(screen.getByTestId("ai.trust-disclosure").textContent).toContain(
+        "the local runtime",
+      ),
+    );
+    expect(
+      screen.getByTestId("ai.endpoint-protocol").getAttribute("data-value"),
+    ).toBe("openai");
+  });
+
   it("seeds the Select and trust-card name from a loaded openai endpoint", async () => {
     loadAiEndpoint.mockResolvedValue({
       url: "http://127.0.0.1:8787/v1",

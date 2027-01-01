@@ -4230,7 +4230,7 @@
       "keywords": {
         "accountNumber": "número de cuenta identidad persona soporte relevo copiar",
         "aiAutoTag": "etiquetas automáticas etiquetar sugerir sugerencias auto tag ia ai",
-        "aiEndpoint": "ollama endpoint dirección entorno de ejecución local runtime modelo servidor puerto loopback",
+        "aiEndpoint": "ollama endpoint dirección entorno de ejecución local runtime modelo servidor puerto loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "proveedor remoto nube cloud openrouter ollama clave de api api key credencial consentimiento enviar notas",
         "aiProviderModel": "modelo catálogo lista qué modelo llama qwen gpt elegir modelo proveedor remoto",
         "aiEnable": "ia local activar desactivar habilitar deshabilitar ai llm aprendizaje automático",

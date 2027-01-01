@@ -4092,7 +4092,7 @@
       "keywords": {
         "accountNumber": "tilinumero identiteetti tuki luovutus kopioi",
         "aiAutoTag": "automaattiset tunnisteet tunniste ehdota ehdotukset nimikkeet tekoäly auto tag ai",
-        "aiEndpoint": "ollama päätepiste osoite paikallinen suoritusympäristö malli palvelin portti loopback endpoint",
+        "aiEndpoint": "ollama päätepiste osoite paikallinen suoritusympäristö malli palvelin portti loopback endpoint api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "palveluntarjoaja etä pilvi openrouter ollama api-avain tunnukset suostumus lähetä muistiinpanot provider cloud api key",
         "aiProviderModel": "malli mallit luettelo valikoima llama qwen gpt valitse malli etäpalveluntarjoaja model provider",
         "aiEnable": "paikallinen tekoäly ai päälle pois käyttöön poista käytöstä koneoppiminen llm",

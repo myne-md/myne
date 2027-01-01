@@ -4092,7 +4092,7 @@
       "keywords": {
         "accountNumber": "অ্যাকাউন্ট নম্বর পরিচয় সাপোর্ট হ্যান্ডঅফ কপি",
         "aiAutoTag": "স্বয়ংক্রিয় ট্যাগ পরামর্শ লেবেল ai auto tag",
-        "aiEndpoint": "ollama এন্ডপয়েন্ট ঠিকানা স্থানীয় রানটাইম মডেল সার্ভার পোর্ট loopback",
+        "aiEndpoint": "ollama এন্ডপয়েন্ট ঠিকানা স্থানীয় রানটাইম মডেল সার্ভার পোর্ট loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "প্রোভাইডার দূরবর্তী ক্লাউড openrouter ollama api কী পরিচয়পত্র সম্মতি নোট পাঠানো provider",
         "aiProviderModel": "মডেল তালিকা কোন মডেল llama qwen gpt মডেল বাছাই দূরবর্তী প্রোভাইডার",
         "aiEnable": "স্থানীয় ai চালু বন্ধ সক্রিয় নিষ্ক্রিয় মেশিন লার্নিং",

@@ -4092,7 +4092,7 @@
       "keywords": {
         "accountNumber": "ਖਾਤਾ ਨੰਬਰ ਪਛਾਣ ਸਹਾਇਤਾ ਹੈਂਡਆਫ਼ ਕਾਪੀ",
         "aiAutoTag": "ਆਟੋ ਟੈਗ ਟੈਗ ਸੁਝਾਅ ਸੁਝਾਓ ਲੇਬਲ AI",
-        "aiEndpoint": "ollama ਐਂਡਪੁਆਇੰਟ ਪਤਾ ਲੋਕਲ ਰਨਟਾਈਮ ਮਾਡਲ ਸਰਵਰ ਪੋਰਟ loopback",
+        "aiEndpoint": "ollama ਐਂਡਪੁਆਇੰਟ ਪਤਾ ਲੋਕਲ ਰਨਟਾਈਮ ਮਾਡਲ ਸਰਵਰ ਪੋਰਟ loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "ਪ੍ਰਦਾਤਾ ਰਿਮੋਟ ਕਲਾਊਡ openrouter ollama API ਕੁੰਜੀ ਪ੍ਰਮਾਣ ਸਹਿਮਤੀ ਨੋਟ ਭੇਜੋ",
         "aiProviderModel": "ਮਾਡਲ ਕੈਟਾਲਾਗ ਸੂਚੀ ਕਿਹੜਾ ਮਾਡਲ llama qwen gpt ਮਾਡਲ ਚੁਣੋ ਰਿਮੋਟ ਪ੍ਰਦਾਤਾ",
         "aiEnable": "ਲੋਕਲ AI ਚਾਲੂ ਬੰਦ ਸਮਰੱਥ ਅਸਮਰੱਥ ਮਸ਼ੀਨ ਲਰਨਿੰਗ",

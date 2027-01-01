@@ -4092,7 +4092,7 @@
       "keywords": {
         "accountNumber": "fiókszám személy identitás támogatás átadás másolás",
         "aiAutoTag": "automatikus címkézés címkék javaslat javaslatok címke ai auto tag",
-        "aiEndpoint": "ollama végpont cím helyi futtatókörnyezet modell szerver port endpoint local runtime loopback",
+        "aiEndpoint": "ollama végpont cím helyi futtatókörnyezet modell szerver port endpoint local runtime loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "szolgáltató távoli felhő openrouter ollama api kulcs hitelesítő adat hozzájárulás jegyzetek küldése provider remote cloud api key consent",
         "aiProviderModel": "modell katalógus lista melyik modell llama qwen gpt modellválasztás távoli szolgáltató model list remote provider",
         "aiEnable": "helyi ai be ki bekapcsolás kikapcsolás engedélyezés gépi tanulás local enable",

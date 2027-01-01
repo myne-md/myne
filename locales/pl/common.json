@@ -4368,7 +4368,7 @@
       "keywords": {
         "accountNumber": "numer konta tożsamość wsparcie przekazanie kopiuj",
         "aiAutoTag": "automatyczne tagi tag sugestie sugeruj etykiety ai auto tag suggest",
-        "aiEndpoint": "ollama endpoint adres lokalne środowisko uruchomieniowe model serwer port loopback runtime",
+        "aiEndpoint": "ollama endpoint adres lokalne środowisko uruchomieniowe model serwer port loopback runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "dostawca zdalny chmura openrouter ollama klucz api zgoda wysyłanie notatek provider cloud api key consent",
         "aiProviderModel": "model modele katalog lista który model llama qwen gpt wybierz model zdalny dostawca provider",
         "aiEnable": "ai lokalne sztuczna inteligencja włącz wyłącz uczenie maszynowe local enable disable",

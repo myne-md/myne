@@ -4092,7 +4092,7 @@
       "keywords": {
         "accountNumber": "nambari ya akaunti utambulisho msaada mkabidhi nakili",
         "aiAutoTag": "lebo kiotomatiki lebo pendekeza mapendekezo alama ai",
-        "aiEndpoint": "ollama endpoint anwani kiendeshi cha ndani modeli seva mlango loopback",
+        "aiEndpoint": "ollama endpoint anwani kiendeshi cha ndani modeli seva mlango loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "mtoa huduma wa mbali wingu openrouter ollama cloud api ufunguo kitambulisho idhini tuma madokezo",
         "aiProviderModel": "modeli katalogi orodha modeli ipi llama qwen gpt chagua modeli mtoa huduma wa mbali",
         "aiEnable": "ai ya ndani washa zima wezesha lemaza kujifunza kwa mashine",

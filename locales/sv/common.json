@@ -4092,7 +4092,7 @@
       "keywords": {
         "accountNumber": "kontonummer personidentitet support överlämning kopiera",
         "aiAutoTag": "automatiska taggar tagg föreslå förslag etiketter ai auto tag",
-        "aiEndpoint": "ollama slutpunkt adress lokal körmiljö modellserver port loopback endpoint local runtime",
+        "aiEndpoint": "ollama slutpunkt adress lokal körmiljö modellserver port loopback endpoint local runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "leverantör fjärrleverantör moln openrouter ollama api-nyckel inloggningsuppgift samtycke skicka anteckningar provider remote cloud api key",
         "aiProviderModel": "modell modellkatalog lista vilken modell llama qwen gpt välj modell fjärrleverantör model catalogue remote provider",
         "aiEnable": "lokal ai på av aktivera inaktivera stäng av maskininlärning local machine learning",

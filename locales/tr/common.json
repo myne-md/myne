@@ -4081,7 +4081,7 @@
       "resultsLabel": "Arama sonuçları",
       "keywords": {
         "aiAutoTag": "otomatik etiket etiketler öner öneriler etiketleme yapay zeka auto tag ai",
-        "aiEndpoint": "ollama uç nokta adres yerel çalıştırma ortamı model sunucu bağlantı noktası endpoint runtime port loopback",
+        "aiEndpoint": "ollama uç nokta adres yerel çalıştırma ortamı model sunucu bağlantı noktası endpoint runtime port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "sağlayıcı uzak bulut openrouter ollama api anahtarı kimlik bilgisi onay not gönder provider cloud api key consent",
         "aiProviderModel": "model katalog liste hangi model llama qwen gpt model seç uzak sağlayıcı provider remote",
         "aiEnable": "yapay zeka yerel ai açık kapalı etkinleştir kapat makine öğrenmesi llm",

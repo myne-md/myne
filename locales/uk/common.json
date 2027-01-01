@@ -4368,7 +4368,7 @@
       "keywords": {
         "accountNumber": "номер облікового запису особистість підтримка передача копіювати",
         "aiAutoTag": "автотеги теги пропонувати пропозиції мітки ші ai auto tag suggest",
-        "aiEndpoint": "ollama endpoint адреса кінцева точка локальне середовище виконання модель сервер порт loopback runtime",
+        "aiEndpoint": "ollama endpoint адреса кінцева точка локальне середовище виконання модель сервер порт loopback runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "постачальник віддалений хмара openrouter ollama api ключ облікові дані згода надсилати нотатки provider cloud",
         "aiProviderModel": "модель каталог список яка модель llama qwen gpt вибрати модель віддалений постачальник model provider",
         "aiEnable": "локальний ші штучний інтелект ai увімкнути вимкнути машинне навчання llm",

@@ -4092,7 +4092,7 @@
       "keywords": {
         "accountNumber": "nomor akun identitas orang dukungan penyerahan salin",
         "aiAutoTag": "tag otomatis saran menyarankan label ai auto tag",
-        "aiEndpoint": "ollama endpoint alamat runtime lokal model server port loopback local runtime",
+        "aiEndpoint": "ollama endpoint alamat runtime lokal model server port loopback local runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "penyedia jarak jauh awan cloud openrouter ollama kunci api kredensial persetujuan kirim catatan provider",
         "aiProviderModel": "model katalog daftar model mana llama qwen gpt pilih model penyedia jarak jauh remote provider",
         "aiEnable": "ai lokal hidup mati aktifkan matikan pembelajaran mesin local ai",

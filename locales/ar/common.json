@@ -4644,7 +4644,7 @@
       "keywords": {
         "accountNumber": "رقم الحساب حساب شخص هوية دعم تسليم نسخ account number person identity",
         "aiAutoTag": "وسم تلقائي وسوم اقتراح اقتراحات تسميات ذكاء اصطناعي ai",
-        "aiEndpoint": "ollama نقطة نهاية عنوان بيئة تشغيل محلية نموذج خادم منفذ loopback ai",
+        "aiEndpoint": "ollama نقطة نهاية عنوان بيئة تشغيل محلية نموذج خادم منفذ loopback ai api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "مزوّد بعيد سحابة openrouter ollama api مفتاح بيانات اعتماد موافقة إرسال ملاحظات ai",
         "aiProviderModel": "نموذج فهرس قائمة أي نموذج llama qwen gpt اختيار نموذج مزوّد بعيد ai",
         "aiEnable": "ذكاء اصطناعي محلي تشغيل إيقاف تفعيل تعطيل تعلّم آلي ai",

@@ -4368,7 +4368,7 @@
       "keywords": {
         "accountNumber": "номер аккаунта личность поддержка передача оператору копировать",
         "aiAutoTag": "автотеги теги предлагать предложения метки ии ai",
-        "aiEndpoint": "ollama endpoint адрес локальная среда выполнения модель сервер порт loopback localhost",
+        "aiEndpoint": "ollama endpoint адрес локальная среда выполнения модель сервер порт loopback localhost api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "провайдер удалённый облако облачный openrouter ollama api ключ api-ключ учётные данные согласие отправка заметок",
         "aiProviderModel": "модель каталог список моделей какая модель llama qwen gpt выбрать модель удалённый провайдер",
         "aiEnable": "ии ai локальный включить выключить отключить нейросеть машинное обучение",

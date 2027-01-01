@@ -4092,7 +4092,7 @@
       "keywords": {
         "accountNumber": "اکاؤنٹ نمبر اکاؤنٹ شخص شناخت مدد حوالگی نقل account number person identity",
         "aiAutoTag": "آٹو ٹیگ ٹیگ ٹیگز تجویز تجاویز لیبل ai",
-        "aiEndpoint": "ollama اینڈ پوائنٹ پتہ مقامی رن ٹائم ماڈل سرور پورٹ loopback",
+        "aiEndpoint": "ollama اینڈ پوائنٹ پتہ مقامی رن ٹائم ماڈل سرور پورٹ loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "فراہم کنندہ دور دراز کلاؤڈ openrouter ollama api کلید اسناد رضامندی نوٹس بھیجنا",
         "aiProviderModel": "ماڈل فہرست کیٹلاگ کون سا ماڈل llama qwen gpt ماڈل منتخب دور دراز فراہم کنندہ",
         "aiEnable": "مقامی ai آن بند فعال غیر فعال مشین لرننگ",
