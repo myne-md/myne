@@ -28,17 +28,17 @@ import {
   CALENDAR_ANCHOR_SETTING,
   CALENDAR_COLOUR_PREFIX,
   CALENDAR_REGISTRY_PREFIX,
-  calendarMeta,
-  calendarRegistry,
-  knownCalendars,
+  foldCalendarName,
   resolveCalendarDayAnchor,
   resolveDefaultCalendar,
   resolveDefaultZone,
   setCalendarSetting,
   type CalendarMeta,
 } from "../../lib/prefs";
-import { hiddenSettingFor } from "../../notes/calendar/visibility";
+import { calendarRoster, hiddenSettingFor } from "../../notes/calendar/visibility";
 import { zoneChoices } from "../../lib/timeZones";
+import { vaultIndicesCalendarNames } from "../../notes/vaultIndices";
+import { useIndexNonce } from "../../notes/indexNonce";
 
 /** Every half-hour of the day, `00:00` first. */
 const ANCHOR_CHOICES: ReadonlyArray<string> = Array.from({ length: 48 }, (_, i) => {
@@ -356,18 +356,39 @@ export function CalendarSettings({
 } = {}) {
   const { t } = useTranslation();
   const { prefs, loaded } = usePrefs();
+  const nonce = useIndexNonce();
   const [error, setError] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
+  const [eventNames, setEventNames] = useState<readonly string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void vaultIndicesCalendarNames()
+      .then((names) => {
+        if (cancelled) return;
+        setEventNames(Array.isArray(names) ? names : []);
+      })
+      .catch(() => {
+        if (cancelled) return;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nonce]);
 
   const settings = prefs.calendar_settings ?? {};
   const anchor = resolveCalendarDayAnchor(settings);
-  const entries = calendarRegistry(settings);
+  const entries = calendarRoster(settings, eventNames);
   const defaultCalendar = resolveDefaultCalendar(settings);
   const defaultZone = resolveDefaultZone(settings);
-  const calendarOptions = knownCalendars(settings).map((name) => ({ value: name, label: name }));
-  if (!calendarOptions.some((entry) => entry.value === defaultCalendar)) {
-    calendarOptions.unshift({ value: defaultCalendar, label: defaultCalendar });
-  }
+  const defaultFold = foldCalendarName(defaultCalendar);
+  const defaultEntry = entries.find((entry) => foldCalendarName(entry.name) === defaultFold);
+  const calendarOptions = [
+    ...(defaultEntry ? [defaultEntry.name] : [defaultCalendar]),
+    ...entries
+      .filter((entry) => foldCalendarName(entry.name) !== defaultFold)
+      .map((entry) => entry.name),
+  ].map((name) => ({ value: name, label: name }));
 
   async function write(
     setting: string,
@@ -390,7 +411,8 @@ export function CalendarSettings({
       setAddError(t("settings.calendar.invalidName"));
       return false;
     }
-    if (calendarMeta(settings, trimmed) !== null) {
+    const folded = foldCalendarName(trimmed);
+    if (entries.some((entry) => foldCalendarName(entry.name) === folded)) {
       setAddError(t("settings.calendar.alreadyExists"));
       return false;
     }

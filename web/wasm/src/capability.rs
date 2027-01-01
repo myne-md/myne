@@ -447,6 +447,9 @@ pub const DISPATCHED: &[&str] = &[
     // because the windowed read above answers appearances and a file records a
     // series once. Without this arm the browser export writes nothing.
     "plugin:vault-indices|vault_indices_calendar_series",
+    // myne-md/myne#124: the settings roster's distinct event calendar names, with
+    // no window and no rows.
+    "plugin:vault-indices|vault_indices_calendar_names",
     // myne#216 — the vault-wide heading set behind the wikilink heading picker,
     // moved off a full-vault `note_read` sweep and onto the index. (Spelling the
     // picker's trigger literally here would unbalance the brackets this file's

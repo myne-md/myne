@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! `vault_indices` Tauri command handlers (MYND-31 / A11, Task 1).
-//!
 //! - [`vault_indices_apply`] — Slot::Unlocked-gated upsert of a note's
 //!   index contribution (Task 1: title + folder; later tasks extend the
 //!   payload with wikilink edges + tags). TS calls this per note during
@@ -575,6 +574,26 @@ pub async fn vault_indices_calendar_series(
         legacy_zone,
     )
     .await
+}
+
+pub async fn vault_indices_calendar_names_from_host(
+    runtime: &VaultRuntimeState,
+    indices: &VaultIndicesState,
+) -> Result<Vec<String>, VaultIndicesError> {
+    if runtime.slot_kind_active().await != SlotKind::Unlocked {
+        return Err(VaultIndicesError::SlotNotUnlocked);
+    }
+    Ok(crate::plugins::vault_indices::calendar::names(indices))
+}
+
+/// The settings roster's distinct event calendar names.
+#[cfg(all(feature = "tauri-ipc", not(target_arch = "wasm32")))]
+#[tauri::command]
+pub async fn vault_indices_calendar_names(
+    runtime: State<'_, VaultRuntimeState>,
+    indices: State<'_, VaultIndicesState>,
+) -> Result<Vec<String>, VaultIndicesError> {
+    vault_indices_calendar_names_from_host(runtime.inner(), indices.inner()).await
 }
 
 /// Structurally-isolated ("orphan") note ids — zero in+out raw edges
