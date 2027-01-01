@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Spør AI-en…",
+      "noModel": "Ingen modell er valgt for {{provider}}, så det er ingenting å sende ennå. Velg en i Innstillinger › AI.",
+      "sending": "Sender",
       "scopeLabel": "Arbeider med",
       "scopeCount_one": "{{count}} notat",
       "scopeCount_other": "{{count}} notater",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "Inkludere {{folder}}?",
+      "egressShort": "utenfor enheten til {{provider}}, som Myne ikke driver",
+      "egressLocal": "Disse notatene går til et program som kjører på denne datamaskinen. Myne kan ikke se om det sender dem ut av denne enheten.",
+      "templateTitle": "Inkludere malen {{template}}?",
+      "templateGrant": "AI-en ville kunne lese og endre {{template}}.",
+      "allTemplatesTitle": "Inkludere alle maler?",
+      "allTemplatesGrant_one": "AI-en ville kunne lese og endre {{count}} mal.",
+      "allTemplatesGrant_other": "AI-en ville kunne lese og endre {{count}} maler.",
+      "countsUnavailableTemplates": "AI-en ba om å også lese maler. Hvor mange notater det tilfører, kunne ikke kontrolleres akkurat nå.",
+      "expand": "Vis hva som sendes og hva som blir utenfor",
+      "collapse": "Skjul detaljene",
       "grant_one": "AI-en ville kunne lese og endre {{count}} notat i {{folder}}.",
       "grant_other": "AI-en ville kunne lese og endre {{count}} notater i {{folder}}.",
       "newTotal_one": "Denne kjøringen ville da omfatte {{count}} notat totalt.",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "Gjennomgå endringer",
+      "eventBadge": "Hendelse",
       "statusWaiting": "Venter på godkjenningen din",
       "scopeTotal_one": "{{count}} notat i omfanget",
       "scopeTotal_other": "{{count}} notater i omfanget",
@@ -246,6 +259,8 @@
       "historyLabel": "Historikk",
       "searchClear": "Vis alle samtaler"
     },
+    "title": "Myne-assistenten",
+    "sidebarLabel": "Samtaler",
     "focus": {
       "title": "Agent på notat",
       "openNote": "Åpne notat"
@@ -284,6 +299,20 @@
       "title": "Rydd opp i ubrukte vedlegg",
       "willBeReclaimed": "{{size}} blir frigjort."
     },
+    "folderScope": "Mappe",
+    "folderEmpty": "Denne mappen er tom. Trykk på Last opp for å legge til noe.",
+    "folderDelete": "Slett mappe",
+    "folderDeleteNotEmpty": "Slett mappe (bare en tom)",
+    "folderRename": "Gi mappen nytt navn",
+    "folderDeletePrompt": "Mappen forsvinner. Ingenting annet slettes.",
+    "folderCount_one": "{{count}} fil",
+    "folderCount_other": "{{count}} filer",
+    "moveCount_one": "{{count}} fil",
+    "moveCount_other": "{{count}} filer",
+    "deleteCount_one": "{{count}} fil",
+    "deleteCount_other": "{{count}} filer",
+    "selectedCount_one": "{{count}} valgt",
+    "selectedCount_other": "{{count}} valgte",
     "coverPicker": {
       "dropHint": "Slipp et bilde for å bruke det som omslag.",
       "empty": "Ingen bilder i dette hvelvet ennå. Last opp ett, eller dra et bilde hit.",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "Vedleggshandlinger",
+      "createFolderTitle": "Opprett en mappe her",
+      "folderCreateFailed": "Kunne ikke opprette den mappen. Ingenting ble endret; prøv igjen.",
       "actionsTitle": "Handlinger",
       "checking": "Sjekker…",
       "checkUnusedFailedNotice": "Kunne ikke se etter ubrukte vedlegg. Prøv igjen.",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "Avbryt",
+    "reset": "Tilbakestill",
+    "lostBothSecrets": "Mister du både passordet og gjenopprettingsfrasen, kan notatene dine ikke gjenopprettes. Vi kan ikke hjelpe.",
     "close": "Lukk",
     "dismiss": "Lukk",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "Vis i biblioteket",
+          "sizeGroup": "Størrelse",
+          "alignGroup": "Justering",
           "transcribe": "Transkriber",
           "customSize": "Egendefinert størrelse…",
           "customSizeInvalid": "Skriv inn en bredde i piksler (1-8192) eller en prosentandel (1-100 %).",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "Legg til element…",
+      "managedLabel": {
+        "updated": "Oppdatert"
+      },
+      "removePropertyAriaLabel": "Fjern egenskapen {{key}}",
       "addListItemAriaLabel": "Legg til element i {{key}}",
       "addProperty": "+ Legg til egenskap",
       "propertiesLabel": "Egenskaper",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "Forfallsdato",
         "repeat": "Gjentakelse",
+        "priority": "Prioritet",
         "remind": "Påminnelse"
       },
       "invalidRemind": "Myne kan ikke lese denne datoen, så du får ingen påminnelse.",
@@ -1747,7 +1787,10 @@
       "confirm": "Flytt"
     },
     "sidebar": {
-      "browse": "Bla gjennom"
+      "browse": "Bla gjennom",
+      "customize": "Tilpass sidepanelet",
+      "moveUp": "Flytt opp",
+      "moveDown": "Flytt ned"
     },
     "emptyDetail": {
       "title": "Velg et notat",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "Gjør om",
+      "more": "Mer formatering",
+      "moreTitle": "Sett inn og formater",
       "attachFile": "Legg ved ny fil",
       "photoToNote": "Foto til notat",
       "insertFromLibrary": "Sett inn fra bibliotek",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "Tilbake til notater",
+      "save": "Lagre",
+      "saved": "Lagret",
       "noteDetails": "Notatdetaljer",
       "noteActions": "Notathandlinger"
     },
@@ -1806,7 +1853,8 @@
         "daily": "Dagens notat kunne ikke åpnes.",
         "weekly": "Denne ukens notat kunne ikke åpnes.",
         "monthly": "Denne månedens notat kunne ikke åpnes."
-      }
+      },
+      "templateMissing": "Malen som dette notatet bruker, ble ikke funnet, så et tomt notat ble åpnet. Velg en annen mal i Innstillinger."
     },
     "a11y": {
       "noteBody": "Notatkropp: {{title}}",
@@ -2829,6 +2877,32 @@
     "home": {
       "addCard": "Legg til et kort",
       "arrange": "Ordne",
+      "emptyHint": "Høyreklikk hvor som helst på siden for å legge til en widget.",
+      "pageMenu": "Hjem-alternativer",
+      "addWidget": "Legg til en widget",
+      "openSettings": "Åpne dette ved start…",
+      "resetBoard": "Tilbakestill denne hjemflaten",
+      "resetDone": "Hjemflaten tilbakestilt",
+      "a11y": {
+        "moveHandle": "Flytt {{name}}",
+        "resizeHandle": "Endre størrelsen på {{name}}",
+        "moved": "{{name}} flyttet til posisjon {{position}}",
+        "resized": "{{name}} satt til bredde {{width}}",
+        "resizedHeight": "{{name}} satt til {{rows}} rader høy",
+        "removed": "{{name}} fjernet"
+      },
+      "groups": {
+        "capture": "Skriv",
+        "navigate": "Finn",
+        "time": "Tid",
+        "files": "Filer",
+        "state": "Hvelv",
+        "ai": "Agent"
+      },
+      "cardMenu": {
+        "label": "Widget-alternativer"
+      },
+      "saveFailed": "Kunne ikke lagre hjemflaten. Den siste endringen ble ikke lagret.",
       "arrangeTitle": "Ordne hjemflaten",
       "cards": {
         "agentPrompt": "Spør agenten",
@@ -2859,6 +2933,57 @@
         "savedViews": "Lagrede visninger",
         "savedViewsEmpty": "Ingen lagrede visninger ennå.",
         "statFavorites": "{{count}} stjernemerkede",
+        "startChatGo": "Start",
+        "startChatPlaceholder": "Spør om hvelvet ditt",
+        "recentFilesHint": "Vedlegg, som forhåndsvisninger.",
+        "calendarAgendaHint": "Hendelsene den kommende uken.",
+        "unusedFilesHint": "Vedlegg ingen notater peker på.",
+        "folderCount": "mapper",
+        "unusedFilesAction": "Åpne filbiblioteket",
+        "markdownPlaceholder": "Skriv en linje, eller klikk for å redigere",
+        "startChat": "Start en samtale",
+        "tasksEmpty": "Ingen åpne oppgaver i dette hvelvet.",
+        "recentEmpty": "Ingenting skrevet ennå. Begynn med ett notat; resten kan vente.",
+        "todaysTasksHint": "Åpne oppgaver i hele hvelvet.",
+        "syncNow": "Synkroniser nå",
+        "markdownHint": "Et sitat, en påminnelse, en linje som blir på denne hjemflaten.",
+        "unusedFiles": "Ubrukte filer",
+        "quickCaptureGo": "Fang",
+        "favouritesEmpty": "Ingenting er stjernemerket ennå. Stjernemerk et notat, og det havner her.",
+        "writing": "Dette hvelvet",
+        "recentNotesHint": "Notatene du rørte sist.",
+        "today": "i dag",
+        "syncStatusHint": "Om dette hvelvet når de andre enhetene dine.",
+        "openTaskList": "Åpne oppgavelisten",
+        "filesShort": "filer",
+        "yesterday": "i går",
+        "favoritesHint": "Det du stjernemerket.",
+        "markdown": "Notat til meg selv",
+        "favourites": "Favoritter",
+        "recentChats": "Siste samtaler",
+        "openAgent": "Åpne agenten",
+        "graphLabel": "Lenkegrafen til hvelvet ditt, {{count}} notater",
+        "unavailable": "Dette hvelvet svarte ikke. Ingenting er kjent om det her.",
+        "favoritesShort": "stjernemerkede",
+        "storageHint": "{{count}} vedlegg",
+        "markdownTooLong": "{{bytes}} byte, og denne blokken lagrer {{max}}. Gjør den kortere for å lagre.",
+        "comingUpEmpty": "Ingenting er planlagt den kommende uken.",
+        "syncStatus": "Synkronisering",
+        "graphHint": "Hvordan notatene dine lenker til hverandre.",
+        "quickCapturePlaceholder": "En linje blir til et notat",
+        "templatesAction": "Åpne maler",
+        "noteCount": "notater",
+        "openTaskCount": "åpne oppgaver",
+        "savedViewsHint": "Visningene du lagret.",
+        "templatesHint": "Start fra et notat du har laget før.",
+        "templates": "Maler",
+        "viewsEmpty": "Ingen lagrede visninger ennå.",
+        "comingUp": "På vei",
+        "referenceSetsHint": "Mapper som inneholder filer.",
+        "storage": "Lagring",
+        "notesShort": "notater",
+        "startChatHint": "En linje du skriver her, åpner en samtale med den allerede skrevet.",
+        "manageViews": "Administrer visninger",
         "statNotes": "{{count}} notater",
         "todaysTasks": "Dagens oppgaver",
         "todaysTasksEmpty": "Ingenting forfaller i dag.",
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Utviklingsbygg",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Bygg",
       "buildChannelLabel": "Byggkanal",
       "developerModeHelper": "Viser de avanserte innstillingene Myne holder unna som standard: de der du forlater stien Myne går god for, og verktøyene for viderekomne som de fleste aldri trenger. Å slå det av skjuler dem bare igjen. Det du har slått på, forblir på, og du slår det av der kontrollen for det er.",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Tomt (ingen mal)",
+      "search": {
+        "dailyFolderTitle": "Mappe for dagsnotater",
+        "dailyFolderDescription": "Hvor nye dagsnotater arkiveres.",
+        "dailyFormatTitle": "Tittelformat for dagsnotater",
+        "dailyFormatDescription": "Filnavnmønsteret for dagsnotater, bygget av tegnene for år, måned og dag.",
+        "dailyTemplateTitle": "Mal for dagsnotater",
+        "dailyTemplateDescription": "Malen hvert nye dagsnotat starter fra, eller et tomt notat med datoen som tittel.",
+        "weeklyFolderTitle": "Mappe for ukenotater",
+        "weeklyFolderDescription": "Hvor nye ukenotater arkiveres.",
+        "weeklyFormatTitle": "Tittelformat for ukenotater",
+        "weeklyFormatDescription": "Filnavnmønsteret for ukenotater, bygget av tegnene for ISO-ukeår og ukenummer.",
+        "weeklyTemplateTitle": "Mal for ukenotater",
+        "weeklyTemplateDescription": "Malen hvert nye ukenotat starter fra, eller et tomt notat med datoen som tittel.",
+        "monthlyFolderTitle": "Mappe for månedsnotater",
+        "monthlyFolderDescription": "Hvor nye månedsnotater arkiveres.",
+        "monthlyFormatTitle": "Tittelformat for månedsnotater",
+        "monthlyFormatDescription": "Filnavnmønsteret for månedsnotater, bygget av tegnene for år og måned.",
+        "monthlyTemplateTitle": "Mal for månedsnotater",
+        "monthlyTemplateDescription": "Malen hvert nye månedsnotat starter fra, eller et tomt notat med datoen som tittel."
+      },
       "folderSearchEmpty": "Ingen mapper samsvarer.",
       "folderSearchPlaceholder": "Søk i mapper…",
       "searchEmpty": "Ingen maler samsvarer.",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "Når du slutter å skrive, leser en liten modell på enheten din notatet og foreslår tagger øverst i det. Ingenting legges til før du godtar et forslag, med mindre du slår på raden under.",
+      "endpointLocalRuntimeGeneric": "Det lokale kjøremiljøet",
+      "endpointProtocolHelper": "Ollama har sitt eget API. Velg OpenAI-kompatibel for et lokalt kjøremiljø som betjener /v1/chat/completions, for eksempel en lokal modellserver eller proxy; det må ta imot forespørsler uten API-nøkkel.",
+      "endpointProtocolLabel": "API-protokoll",
+      "endpointProtocolOllama": "Ollama-API",
+      "endpointProtocolOpenAi": "OpenAI-kompatibelt API",
+      "memorySectionLabel": "Agentens hukommelse",
       "autoTagLabel": "Foreslå etiketter automatisk",
       "autoTagUnavailable": "Ingen etikettmodell er installert ennå. Slå bryteren på i Innstillinger, AI, når den er det.",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "modellnavnet slik kjøremiljøet oppgir det",
       "endpointRejected": {
         "malformed": "Det er ikke en adresse Myne kan bruke. Den trenger en protokoll og en eksplisitt port, for eksempel http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne snakker ikke den protokollen.",
         "notLoopback": "Denne adressen må være på denne datamaskinen: localhost, 127.0.0.1 eller ::1. Vil du bruke en leverandør som kjører et annet sted, oppgir du den under Leverandør i stedet.",
         "unsupportedScheme": "Bare http- og https-adresser godtas."
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "Ekstern tilgang",
+        "typeToFind": "Skriv for å finne en mappe.",
+        "moreMatches_one": "{{count}} mappe til passer. Fortsett å skrive for å snevre inn.",
+        "moreMatches_other": "{{count}} mapper til passer. Fortsett å skrive for å snevre inn.",
+        "statesLabel": "Andre tilstander",
+        "statesHelper": "Levende notater er alltid med. Slå på de andre tilstandene denne tilkoblingen kan henvende seg til; en tilstand som er av, avvises for den.",
+        "statesSummary": "Ser også: {{states}}.",
+        "state": {
+          "archive": "Arkiverte notater",
+          "conflict": "Notater i konflikt",
+          "template": "Maler",
+          "trash": "Papirkurv"
+        },
+        "auditLabel": "Siste kall",
+        "auditHelper": "De siste kallene denne økten besvarte, nyeste først. Aldri notattekst, titler eller spørringer.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} MCP-forespørsler venter",
+        "pendingBadge_one": "{{count}} MCP-forespørsel venter",
+        "pendingBadge_other": "{{count}} MCP-forespørsler venter",
+        "requestsReview": "Gjennomgå forespørselen",
+        "requestsQueue_one": "{{count}} til står i kø bak den.",
+        "requestsQueue_other": "{{count}} flere står i kø bak den.",
+        "requestAcceptAll": "Tillat alle",
+        "requestsAccepted_one": "Tillot {{count}} forespørsel.",
+        "requestsAccepted_other": "Tillot {{count}} forespørsler.",
+        "requestsAcceptAllFailed": "Noen forespørsler kunne ikke tillates. Listen er oppdatert.",
+        "writeScopeCount": "Skriver i {{count}} mapper.",
+        "writeWholeVault": "Skriver i hver mappe den kan lese, inkludert hvelvroten og mapper opprettet senere.",
+        "selectFolders": "Velg mapper",
+        "editConnection": "Rediger tilkobling",
+        "pickerNote": "{{count}} mapper valgt. Ferdig bruker dem på denne tillatelsen.",
+        "excludeCount_one": "{{count}} mappe utelatt",
+        "excludeCount_other": "{{count}} mapper utelatt",
         "helperOff": "Av. Ingen AI-verktøy kan nå dette hvelvet gjennom `myne-mcp`.",
         "helperOn": "På så lenge dette hvelvet er låst opp. Myne kan ikke se hva et tilkoblet verktøy gjør med det det leser.",
         "empty": "Ingen tilkobling ennå",
@@ -3792,7 +3977,7 @@
         "approve": "Godkjenn",
         "grantFailed": "Kunne ikke lagre godkjenningen. Ingenting ble endret.",
         "excludeNothing": "Ingenting holdt utenfor",
-        "scopeLineAll": "Hver eksisterende mappe er lesbar og skrivbar med mindre du utelater den nedenfor. En mappe du oppretter senere, er lesbar, men ikke skrivbar før du oppgir den.",
+        "scopeLineAll": "Hver mappe den kan lese, er skrivbar med mindre du utelater den nedenfor, inkludert hvelvroten og mapper du oppretter senere.",
         "writeRestore": "En skriving beholder et gjenopprettingspunkt du kan ta tilbake.",
         "needsReapproval": "Godkjent av en eldre versjon, under den motsatte regelen. Denne builden leser ingenting for den før du godkjenner på nytt.",
         "approveAgain": "Godkjenn på nytt",
@@ -3807,6 +3992,21 @@
         "toolsNote": "Lesing har et budsjett: opptil {{count}} notater per {{minutes}} minutter.",
         "verb": {
           "note_search": "Søk i notater",
+          "note_read_many": "Les flere notater",
+          "note_list": "Liste notater",
+          "attachment_embeds": "Finn notater som bygger inn en fil",
+          "note_trash": "Flytt et notat til papirkurven",
+          "note_restore": "Gjenopprett et notat fra papirkurven",
+          "note_archive": "Arkiver et notat",
+          "note_unarchive": "Ta et notat ut av arkivet",
+          "note_template": "Merk som mal",
+          "note_untemplate": "Fjern malmerket",
+          "note_history": "Liste lagrede versjoner",
+          "note_history_restore": "Gjenopprett en lagret versjon",
+          "attachment_import": "Importer en fil",
+          "attachment_rename": "Gi en fil nytt navn",
+          "attachment_move": "Flytt en fil",
+          "vault_changes": "Les siste endringer",
           "note_read": "Les et notat",
           "vault_list": "List opp mapper",
           "vault_state": "Hvelvsammendrag",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " Å angi en PIN erstatter opplåsing med {{method}}.",
       "useBiometric": "Bruk {{method}}",
       "errorBiometricAuthFailed": "Touch ID kunne ikke settes opp. Sørg for at et fingeravtrykk er registrert i Systeminnstillinger, eller bruk en PIN-kode i stedet.",
+      "errorBiometricAuthFailedLinux": "Fingeravtrykket kunne ikke settes opp. Sørg for at det er registrert et fingeravtrykk for brukeren din, eller bruk en PIN-kode i stedet.",
+      "errorHardwareUnavailableLinux": "Opplåsing med fingeravtrykk er ikke tilgjengelig på dette systemet. Det trenger en fingeravtrykkleser og tjenesten fprintd.",
+      "helperConfiguredFingerprint": "Satt opp via {{method}}. Når du låser opp igjen etter automatisk låsing, hoppes hovedpassordet over for denne økten; etter at Myne avsluttes, kreves hovedpassordet én gang, og deretter virker {{method}} igjen.",
+      "helperNotConfiguredFingerprint": "Lås opp igjen etter automatisk låsing med en PIN-kode eller et fingeravtrykk i stedet for hele hovedpassordet. Dette er en bekvemmelighet oppå det krypterte hvelvet: med en PIN-kode kreves hovedpassordet igjen etter en omstart; et fingeravtrykk virker til Myne avsluttes, og etter en omstart skriver du inn hovedpassordet én gang, og deretter virker fingeravtrykket igjen.",
+      "methodFingerprint": "Fingeravtrykk",
+      "searchHelper": "Lås opp igjen etter automatisk låsing med en PIN-kode eller et fingeravtrykk i stedet for hele hovedpassordet.",
+      "setupHelperLinux": "Opplåsing med fingeravtrykk bruker systemets fingeravtrykkleser via fprintd. Det virker for denne økten: etter at Myne avsluttes, skriver du inn hovedpassordet én gang, og deretter virker fingeravtrykket igjen. PIN-kode fungerer overalt.",
       "biometricAuthFailed": "{{method}} kunne ikke settes opp. Sørg for at det er slått på i enhetsinnstillingene dine, eller bruk en PIN-kode i stedet."
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "Søkeresultater",
       "keywords": {
         "accountNumber": "kontonummer personidentitet støtte overlevering kopier",
+        "periodicWeekly": "periodiske notater periodisk ukenotater uke uker ukedag ukeår mappe mal format",
+        "periodicMonthly": "periodiske notater periodisk månedsnotater måned måneder mappe mal format",
         "aiAutoTag": "automatisk etikett etiketter foreslå forslag merkelapper ai auto tag tags",
         "aiEndpoint": "ollama endepunkt adresse lokalt kjøremiljø modellserver port loopback endpoint runtime model server api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "leverandør ekstern sky openrouter ollama api nøkkel legitimasjon samtykke send notater provider remote cloud api key",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "Datoformat",
+      "zoneDevice": "Denne enheten ({{zone}})",
+      "zoneSearchPlaceholder": "Søk etter en by eller en forskyvning",
       "dateHelper": "Hvordan en dato skrives, overalt der Myne viser en.",
       "dateSystem": "Følg språket",
       "timeLabel": "Tidsformat",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "Påminnelsestid for heldagshendelser",
+      "registryLabel": "Kalendere",
+      "registryHelper": "Farge, synlighet, rekkefølge og tidssone, per kalender.",
+      "registryEmpty": "Ingen kalender ennå.",
+      "addCalendar": "Legg til kalender",
+      "newZoneLabel": "Tidssone",
+      "invalidName": "Ingen skråstrek og ingen prikk til slutt.",
+      "alreadyExists": "Det navnet er tatt.",
+      "visibilityOf": "Vis {{name}}",
+      "moveUp": "Flytt {{name}} opp",
+      "moveDown": "Flytt {{name}} ned",
+      "zoneOf": "Tidssone for {{name}}",
+      "defaultCalendarLabel": "Standardkalender",
+      "defaultCalendarHelper": "Nye hendelser starter her, med mindre de oppgir en annen.",
+      "defaultZoneLabel": "Standardtidssone",
+      "defaultZoneHelper": "Sone en ny kalender arver.",
+      "colourOf": "Farge for {{name}}",
+      "removeColour": "Fjern fargen for {{name}}",
       "anchorHelper": "Hvilket klokkeslett på dagen en påminnelse for en heldagshendelse utløses. En hendelse med klokkeslett teller i stedet tilbake fra sin egen start.",
       "coloursLabel": "Kalenderfarger",
       "coloursHelper": "Hver kalender tegnes i fargen du velger. Fargene kommer fra temaet, så når du bytter tema, males kalenderen også på nytt.",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "Hva assistenten husker",
+      "learnedTitle": "Lært av arbeidet ditt",
+      "learnedCount_one": "{{count}} oppføring",
+      "learnedCount_other": "{{count}} oppføringer",
+      "clearConfirmAction": "Fjern hver oppføring",
+      "showAll": "Vis alle",
+      "showFewer": "Vis færre",
       "helper": "Fakta AI lærte av å jobbe med deg. Den skriver dem selv (høyst én per kjøring); du ser og kan rette hver enkelt. Oppføringer synkroniseres til dine andre enheter og forblir krypterte.",
       "empty": "Oppføringer vises her når assistenten lærer noe under en kjøring.",
       "deleteLabel": "Slett",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "Angi ett så denne enheten kan åpne hvelvet igjen.",
+      "helperConfiguredBoth": "Dette delte hvelvet åpnes med et passord eller {{method}} som er lagret på denne enheten.",
+      "setPasswordFirst": "Angi et passord først. Denne enheten åpnes fortsatt med {{method}}, men passordet kreves før du kan legge til eller erstatte en rask metode.",
+      "turnOffFast": "Slå av rask opplåsing",
       "title": "Opplåsing av delt hvelv",
       "helperConfigured": "Dette delte hvelvet åpnes med {{method}} lagret på denne enheten.",
       "helperNotConfigured": "Angi et passord eller en PIN-kode så denne enheten kan åpne hvelvet igjen. Uten det krever det å åpne det her en ny invitasjon fra eieren.",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "Laster medlemmer…",
+      "inviteSent": "Invitasjon sendt",
+      "invitationPerson": "Invitert person",
       "error": "Kunne ikke lese hvelvmedlemslisten.",
       "hint": "Medlemmer av dette hvelvet. Hver blir med med egen identitet og legitimasjon. Et enhetsantall er en påstand medlemmet har signert, ikke bevis for at de eier maskinen.",
       "empty": "Inviter noen til å dele dette hvelvet. De blir med med sin egen identitet.",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "Senere",
+      "none": "$t(common.nodate)",
       "overdue": "Forfalt",
       "upcoming": "Kommende"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Slett mal {{name}} (flytt til papirkurv)",
+      "createLeftBehind": "Opprettet «{{name}}», men oppføringen i hvelvindeksen kunne ikke skrives. Malen finnes og er åpen nå.",
+      "count_one": "{{count}} mal",
+      "count_other": "{{count}} maler",
       "editTemplateLabel": "Rediger mal {{name}}",
       "emptyBody": "Opprett en mal for å gjenbruke et notatskjelett: et møtenotat, en daglig logg, et lesenotat. Velg en når du lager et nytt notat.",
       "emptyTitle": "Ingen maler ennå",
@@ -4905,6 +5148,7 @@
       "create": "Opprett",
       "createFailed": "Kunne ikke opprette malen. Prøv igjen."
     },
+    "rowActions": "Handlinger for {{title}}",
     "emptyBefore": "Ingen maler ennå. Trykk ",
     "newAction": "Ny",
     "emptyAfter": " for å opprette en gjenbrukbar notatmal, og start deretter notater fra den (og velg en som dagsnotatmal i Innstillinger).",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "Velg et annet hvelv",
+    "subtitleFingerprint": "Bekreft med fingeravtrykket ditt for å fortsette.",
+    "useFingerprintInstead": "Bruk fingeravtrykk i stedet",
     "decrypting": "Dekrypterer…",
     "deleteLink": "Mistet både passord og gjenopprettingsfrase? Slett hvelvet og start på nytt",
     "memberRemoveLink": "Fjern dette hvelvet fra denne enheten",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "Passord",
     "quickUnlock": {
       "failed": "Rask opplåsing mislyktes. Bruk passordet ditt.",
+      "unlockWithFingerprint": "Lås opp med fingeravtrykk",
+      "waitingForFingerprint": "Venter på fingeravtrykk…",
+      "waitingForFingerprintHint": "Berør fingeravtrykksensoren for å låse opp. Skjer det ingenting, bruk passordet ditt i stedet.",
       "pinAriaLabel": "PIN-kode for rask opplåsing",
       "pinPlaceholder": "PIN-kode",
       "unlockWithPin": "Lås opp med PIN-kode",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Jeg forstår at ingenting annet får meg inn i dette hvelvet igjen.",
+          "ackLabelNoPhrase": "Jeg forstår at det ikke finnes noen gjenopprettingsfrase for dette hvelvet.",
+          "statementNoPhrase": "Passordet ditt er den eneste veien inn i dette hvelvet.",
+          "whyNoPhrase": "Et hvelv som opprettes mens identiteten din er låst opp, åpnes bare med passordet sitt. Identitetsfrasen din beviser hvem du er på en ny enhet, og den åpner ikke et hvelv, så passordet ditt er den eneste veien tilbake inn i dette. Oppbevar det et trygt sted.",
           "statement": "Ta vare på det Myne viser deg. Ingenting annet får deg inn igjen.",
           "why": "Et hvelv som opprettes mens identiteten din er låst opp, åpnes bare med passordet sitt: identitetsfrasen din beviser hvem du er på en ny enhet, og den åpner ikke et hvelv. Et hvelv som opprettes på en enhet uten identitet, har i stedet en gjenopprettingsfrase på 24 ord, og da er den frasen den eneste veien tilbake inn. {{lostBothSecrets}} Skriv ned det denne flyten viser deg, og oppbevar det et trygt sted."
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "Oppretter kontoen din",
+      "headingNoPhrase": "Registrerer hvelvet ditt",
       "caption": "Registrerer dette hvelvet hos synkroniseringsserveren. Deretter kommer gjenopprettingsfrasen din.",
       "captionNoPhrase": "Registrerer dette hvelvet med synkroniseringsserveren. Dette tar et øyeblikk.",
       "footerHint": "Dette tar et øyeblikk. La denne fanen være åpen til det er ferdig, så den kan rydde opp etter seg hvis noe går galt."
@@ -5123,7 +5376,7 @@
         "title": "Kunne ikke skrive til hvelvmappen"
       },
       "personLocked": {
-        "body": "Lås opp identiteten din med de 24 ordene, og opprett hvelvet på nytt. Identitetsfrasen din er det eneste gjenopprettingsbeviset for dette hvelvet, så å opprette det mens identiteten er låst ville gjort det ugjenopprettelig.",
+        "body": "Lås opp identiteten din med de 24 ordene, og opprett hvelvet på nytt. Den signerer hvelvets første medlemsliste, som er det som gjør hvelvet til ditt, og denne enheten har den forseglet for denne økten.",
         "title": "Lås opp identiteten først"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "Lukk likevel",
         "title": "Forkaste oppretting av hvelv?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Vi fikk ikke kontakt med synkroniseringsserveren, så denne nettleseren ble stående uten noe å åpne. Start på nytt når du er tilkoblet igjen.",
+        "title": "Hvelvet ditt ble ikke opprettet"
+      },
       "genericError": {
         "title": "Noe gikk galt"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "Velg et hovedpassord",
+      "helperLeadNoPhrase": "Myne lagrer ikke passordet ditt.",
+      "submitNoPhrase": "Opprett hvelv",
       "helperLead": "Myne lagrer ikke passordet eller gjenopprettingsfrasen din.",
       "submit": "Generer gjenopprettingsfrase"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "Notatene dine er kryptert og lagret på denne enheten. Oppbevar passordet og gjenopprettingssettet ditt på et trygt sted: de er den eneste veien tilbake.",
+      "bodyNoPhrase": "Notatene dine er kryptert og lagret på denne enheten. Oppbevar passordet ditt på et trygt sted: det er den eneste veien tilbake.",
       "decrypting": "Dekrypterer…",
       "done": "Åpne hvelvet",
       "heading": "Hvelvet ditt er klart"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "Invitasjoner",
+    "rowFallbackTitle": "Hvelvinvitasjon",
+    "rowInvitedOn": "Invitert {{date}}",
     "loading": "Laster invitasjoner…",
     "empty": "Ingen invitasjoner ennå.",
     "pendingHeading": "Venter på deg",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "Kunne ikke lagre denne visningen. Vennligst prøv igjen.",
+    "deleteConfirm": "Slette denne visningen? Bare det lagrede filteret fjernes.",
     "deleteError": "Kunne ikke slette denne visningen. Vennligst prøv igjen.",
     "editView": "Rediger visning",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "Opprett et hvelv",
+    "invitesLockedHint": "Lås opp identiteten din for å se hvilket hvelv hver invitasjon gjelder.",
     "createVaultLocked": "Lås opp identiteten din for å opprette et hvelv. Den signerer hvelvets første medlemsliste, som er det som gjør hvelvet til ditt, og denne enheten har den forseglet for denne økten.",
     "invitesError": "Kunne ikke laste invitasjoner. Sjekk tilkoblingen og synkroniseringsserveren.",
     "invitesHeading": "Invitasjoner",
@@ -5841,6 +6105,8 @@
     "conflict": "overlapper en annen hendelse",
     "composer": {
       "title": "Ny hendelse",
+      "remindLabel": "Minn meg på",
+      "calendarNew": "Ny kalender…",
       "titleLabel": "Hva er det?",
       "start": "Starter",
       "end": "Slutter (valgfritt)",
@@ -5891,6 +6157,10 @@
     "agendaRange": "De neste {{days}} dagene",
     "prev": "Forrige",
     "next": "Neste",
+    "create": "Legg til hendelse",
+    "viewMenu": "Visning",
+    "exportedSkipped": "Skrev {{count}} hendelser til {{filename}}. {{skipped}} gjentakende hendelser har en regel denne filen ikke kan uttrykke, så de vises én gang.",
+    "axisZones": "{{zone}} · denne enheten: {{device}}",
     "today": "I dag",
     "more": "+{{count}} flere",
     "weekday": {
@@ -5923,7 +6193,14 @@
       "eventTitle": "Hendelsestittel",
       "starts": "Starter",
       "startDate": "Startdato",
+      "timezoneLabel": "Tidssone",
+      "timezoneRequired": "Velg sonen klokken til denne hendelsen går i.",
+      "timezoneUnreadable": "Den sonen kan ikke leses på denne enheten. Velg en annen.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (denne enheten: {{deviceTime}} {{deviceZone}})",
       "startTime": "Starttid, eller hele dagen",
+      "newEvent": "Ny hendelse",
+      "viewTitle": "Hendelse",
+      "now": "Nå",
       "ends": "Slutter",
       "endDate": "Sluttdato, eller la stå tomt for én dag",
       "endTime": "Slutttid",

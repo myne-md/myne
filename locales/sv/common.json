@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Fråga AI:n…",
+      "noModel": "Ingen modell är vald för {{provider}}, så det finns inget att skicka än. Välj en i Inställningar › AI.",
+      "sending": "Skickar",
       "scopeLabel": "Arbetar med",
       "scopeCount_one": "{{count}} anteckning",
       "scopeCount_other": "{{count}} anteckningar",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "Inkludera {{folder}}?",
+      "egressShort": "utanför enheten till {{provider}}, som Myne inte driver",
+      "egressLocal": "De här anteckningarna går till ett program som körs på den här datorn. Myne kan inte se om det skickar dem utanför den här enheten.",
+      "templateTitle": "Inkludera mallen {{template}}?",
+      "templateGrant": "AI:n skulle kunna läsa och ändra {{template}}.",
+      "allTemplatesTitle": "Inkludera alla mallar?",
+      "allTemplatesGrant_one": "AI:n skulle kunna läsa och ändra {{count}} mall.",
+      "allTemplatesGrant_other": "AI:n skulle kunna läsa och ändra {{count}} mallar.",
+      "countsUnavailableTemplates": "AI:n bad om att också läsa mallar. Hur många anteckningar det tillför kunde inte kontrolleras just nu.",
+      "expand": "Visa vad som skickas och vad som stannar utanför",
+      "collapse": "Dölj detaljerna",
       "grant_one": "AI:n skulle kunna läsa och ändra {{count}} anteckning i {{folder}}.",
       "grant_other": "AI:n skulle kunna läsa och ändra {{count}} anteckningar i {{folder}}.",
       "newTotal_one": "Den här körningen skulle då omfatta {{count}} anteckning totalt.",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "Granska ändringar",
+      "eventBadge": "Händelse",
       "statusWaiting": "Väntar på ditt godkännande",
       "scopeTotal_one": "{{count}} anteckning i omfattningen",
       "scopeTotal_other": "{{count}} anteckningar i omfattningen",
@@ -246,6 +259,8 @@
       "historyLabel": "Historik",
       "searchClear": "Visa alla konversationer"
     },
+    "title": "Myne-assistenten",
+    "sidebarLabel": "Chattar",
     "focus": {
       "title": "Agent på anteckning",
       "openNote": "Öppna anteckning"
@@ -284,6 +299,20 @@
       "title": "Rensa oanvända bilagor",
       "willBeReclaimed": "{{size}} frigörs."
     },
+    "folderScope": "Mapp",
+    "folderEmpty": "Den här mappen är tom. Tryck på Ladda upp för att lägga till något.",
+    "folderDelete": "Ta bort mapp",
+    "folderDeleteNotEmpty": "Ta bort mapp (bara en tom)",
+    "folderRename": "Byt namn på mapp",
+    "folderDeletePrompt": "Mappen försvinner. Ingenting annat tas bort.",
+    "folderCount_one": "{{count}} fil",
+    "folderCount_other": "{{count}} filer",
+    "moveCount_one": "{{count}} fil",
+    "moveCount_other": "{{count}} filer",
+    "deleteCount_one": "{{count}} fil",
+    "deleteCount_other": "{{count}} filer",
+    "selectedCount_one": "{{count}} vald",
+    "selectedCount_other": "{{count}} valda",
     "coverPicker": {
       "dropHint": "Släpp en bild för att använda den som omslag.",
       "empty": "Inga bilder i det här valvet ännu. Ladda upp en eller dra hit en bild.",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "Bilageåtgärder",
+      "createFolderTitle": "Skapa en mapp här",
+      "folderCreateFailed": "Kunde inte skapa den mappen. Ingenting ändrades; försök igen.",
       "actionsTitle": "Åtgärder",
       "checking": "Kontrollerar…",
       "checkUnusedFailedNotice": "Kunde inte kontrollera oanvända bilagor. Försök igen.",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "Avbryt",
+    "reset": "Återställ",
+    "lostBothSecrets": "Om du förlorar både ditt lösenord och din återställningsfras går dina anteckningar inte att återställa. Vi kan inte hjälpa.",
     "close": "Stäng",
     "dismiss": "Avfärda",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "Visa i biblioteket",
+          "sizeGroup": "Storlek",
+          "alignGroup": "Justering",
           "transcribe": "Transkribera",
           "customSize": "Anpassad storlek…",
           "customSizeInvalid": "Ange en bredd i pixlar (1-8192) eller en procentandel (1-100 %).",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "Lägg till objekt…",
+      "managedLabel": {
+        "updated": "Uppdaterad"
+      },
+      "removePropertyAriaLabel": "Ta bort egenskapen {{key}}",
       "addListItemAriaLabel": "Lägg till objekt i {{key}}",
       "addProperty": "+ Lägg till egenskap",
       "propertiesLabel": "Egenskaper",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "Förfallodatum",
         "repeat": "Upprepning",
+        "priority": "Prioritet",
         "remind": "Påminnelse"
       },
       "invalidRemind": "Myne kan inte tolka det här datumet, så du får ingen påminnelse.",
@@ -1747,7 +1787,10 @@
       "confirm": "Flytta"
     },
     "sidebar": {
-      "browse": "Bläddra"
+      "browse": "Bläddra",
+      "customize": "Anpassa sidopanelen",
+      "moveUp": "Flytta upp",
+      "moveDown": "Flytta ner"
     },
     "emptyDetail": {
       "title": "Välj en anteckning",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "Gör om",
+      "more": "Mer formatering",
+      "moreTitle": "Infoga och formatera",
       "attachFile": "Bifoga ny fil",
       "photoToNote": "Foto till anteckning",
       "insertFromLibrary": "Infoga från bibliotek",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "Tillbaka till anteckningar",
+      "save": "Spara",
+      "saved": "Sparad",
       "noteDetails": "Anteckningsdetaljer",
       "noteActions": "Anteckningsåtgärder"
     },
@@ -1806,7 +1853,8 @@
         "daily": "Dagens anteckning kunde inte öppnas.",
         "weekly": "Den här veckans anteckning kunde inte öppnas.",
         "monthly": "Den här månadens anteckning kunde inte öppnas."
-      }
+      },
+      "templateMissing": "Mallen som den här anteckningen använder kunde inte hittas, så en tom anteckning öppnades. Välj en annan mall i Inställningar."
     },
     "a11y": {
       "noteBody": "Anteckningskropp: {{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "Här dyker kort upp för senaste anteckningar, dagens uppgifter och de filer du ofta öppnar. Inget är ordnat än.",
       "title": "Hem",
       "arrange": "Ordna",
+      "emptyHint": "Högerklicka var som helst på sidan för att lägga till en widget.",
+      "pageMenu": "Hem-alternativ",
+      "addWidget": "Lägg till en widget",
+      "openSettings": "Öppna det här vid start…",
+      "resetBoard": "Återställ den här hemytan",
+      "resetDone": "Hemytan återställd",
+      "a11y": {
+        "moveHandle": "Flytta {{name}}",
+        "resizeHandle": "Ändra storlek på {{name}}",
+        "moved": "{{name}} flyttad till position {{position}}",
+        "resized": "{{name}} inställd på bredd {{width}}",
+        "resizedHeight": "{{name}} inställd på {{rows}} rader höjd",
+        "removed": "{{name}} borttagen"
+      },
+      "groups": {
+        "capture": "Skriv",
+        "navigate": "Hitta",
+        "time": "Tid",
+        "files": "Filer",
+        "state": "Valv",
+        "ai": "Agent"
+      },
+      "cardMenu": {
+        "label": "Widget-alternativ"
+      },
+      "saveFailed": "Kunde inte spara hemytan. Den senaste ändringen sparades inte.",
       "arrangeTitle": "Ordna din hemyta",
       "addCard": "Lägg till ett kort",
       "removeCard": "Ta bort {{name}}",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "{{count}} fil",
         "fileCount_other": "{{count}} filer",
         "statNotes": "{{count}} anteckningar",
-        "statFavorites": "{{count}} stjärnmärkta"
+        "statFavorites": "{{count}} stjärnmärkta",
+        "startChatGo": "Starta",
+        "startChatPlaceholder": "Fråga om ditt valv",
+        "recentFilesHint": "Bilagor, som förhandsvisningar.",
+        "calendarAgendaHint": "Händelserna den kommande veckan.",
+        "unusedFilesHint": "Bilagor som ingen anteckning pekar på.",
+        "folderCount": "mappar",
+        "unusedFilesAction": "Öppna filbiblioteket",
+        "markdownPlaceholder": "Skriv en rad, eller klicka för att redigera",
+        "startChat": "Starta en chatt",
+        "tasksEmpty": "Inga öppna uppgifter i det här valvet.",
+        "recentEmpty": "Inget skrivet än. Börja med en anteckning; resten kan vänta.",
+        "todaysTasksHint": "Öppna uppgifter i hela valvet.",
+        "syncNow": "Synka nu",
+        "markdownHint": "Ett citat, en påminnelse, en rad som stannar på den här hemytan.",
+        "unusedFiles": "Oanvända filer",
+        "quickCaptureGo": "Registrera",
+        "favouritesEmpty": "Inget är stjärnmärkt än. Stjärnmärk en anteckning så hamnar den här.",
+        "writing": "Det här valvet",
+        "recentNotesHint": "Anteckningarna du rörde senast.",
+        "today": "idag",
+        "syncStatusHint": "Om det här valvet når dina andra enheter.",
+        "openTaskList": "Öppna uppgiftslistan",
+        "filesShort": "filer",
+        "yesterday": "igår",
+        "favoritesHint": "Det du stjärnmärkte.",
+        "markdown": "Anteckning till mig själv",
+        "favourites": "Favoriter",
+        "recentChats": "Senaste chattar",
+        "openAgent": "Öppna agenten",
+        "graphLabel": "Ditt valvs länkgraf, {{count}} anteckningar",
+        "unavailable": "Det här valvet svarade inte. Ingenting är känt om det här.",
+        "favoritesShort": "stjärnmärkta",
+        "storageHint": "{{count}} bilagor",
+        "markdownTooLong": "{{bytes}} byte, och det här blocket lagrar {{max}}. Korta ner det för att spara.",
+        "comingUpEmpty": "Inget är inplanerat den kommande veckan.",
+        "syncStatus": "Synkronisering",
+        "graphHint": "Hur dina anteckningar länkar till varandra.",
+        "quickCapturePlaceholder": "En rad blir en anteckning",
+        "templatesAction": "Öppna mallar",
+        "noteCount": "anteckningar",
+        "openTaskCount": "öppna uppgifter",
+        "savedViewsHint": "Vyerna du sparade.",
+        "templatesHint": "Börja från en anteckning du har gjort tidigare.",
+        "templates": "Mallar",
+        "viewsEmpty": "Inga sparade vyer än.",
+        "comingUp": "På gång",
+        "referenceSetsHint": "Mappar som innehåller filer.",
+        "storage": "Lagring",
+        "notesShort": "anteckningar",
+        "startChatHint": "En rad som du skriver här öppnar en chatt där den redan är skriven.",
+        "manageViews": "Hantera vyer"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Utvecklingsbygge",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Bygge",
       "buildChannelLabel": "Byggkanal",
       "developerModeHelper": "De där du lämnar den väg Myne går i god för, och verktygen för avancerade användare som de flesta aldrig behöver. Att stänga av det döljer dem bara igen. Det du har slagit på förblir påslaget, och du stänger av det med dess egen kontroll.",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Tom (ingen mall)",
+      "search": {
+        "dailyFolderTitle": "Mapp för dagsanteckningar",
+        "dailyFolderDescription": "Var nya dagsanteckningar hamnar.",
+        "dailyFormatTitle": "Rubrikformat för dagsanteckningar",
+        "dailyFormatDescription": "Filnamnsmönstret för dagsanteckningar, uppbyggt av token för år, månad och dag.",
+        "dailyTemplateTitle": "Mall för dagsanteckningar",
+        "dailyTemplateDescription": "Mallen som varje ny dagsanteckning börjar med, eller en tom anteckning med datumet som rubrik.",
+        "weeklyFolderTitle": "Mapp för veckoanteckningar",
+        "weeklyFolderDescription": "Var nya veckoanteckningar hamnar.",
+        "weeklyFormatTitle": "Rubrikformat för veckoanteckningar",
+        "weeklyFormatDescription": "Filnamnsmönstret för veckoanteckningar, uppbyggt av token för ISO-veckoår och veckonummer.",
+        "weeklyTemplateTitle": "Mall för veckoanteckningar",
+        "weeklyTemplateDescription": "Mallen som varje ny veckoanteckning börjar med, eller en tom anteckning med datumet som rubrik.",
+        "monthlyFolderTitle": "Mapp för månadsanteckningar",
+        "monthlyFolderDescription": "Var nya månadsanteckningar hamnar.",
+        "monthlyFormatTitle": "Rubrikformat för månadsanteckningar",
+        "monthlyFormatDescription": "Filnamnsmönstret för månadsanteckningar, uppbyggt av token för år och månad.",
+        "monthlyTemplateTitle": "Mall för månadsanteckningar",
+        "monthlyTemplateDescription": "Mallen som varje ny månadsanteckning börjar med, eller en tom anteckning med datumet som rubrik."
+      },
       "folderSearchEmpty": "Inga mappar matchar.",
       "folderSearchPlaceholder": "Sök mappar…",
       "searchEmpty": "Inga mallar matchar.",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "När du pausar skrivandet läser en liten modell på din enhet anteckningen och föreslår taggar högst upp i den. Inget läggs till förrän du accepterar ett förslag, om du inte slår på raden nedan.",
+      "endpointLocalRuntimeGeneric": "Den lokala körmiljön",
+      "endpointProtocolHelper": "Ollama har ett eget API. Välj OpenAI-kompatibel för en lokal körmiljö som betjänar /v1/chat/completions, till exempel en lokal modellserver eller proxy; den måste ta emot förfrågningar utan API-nyckel.",
+      "endpointProtocolLabel": "API-protokoll",
+      "endpointProtocolOllama": "Ollama-API",
+      "endpointProtocolOpenAi": "OpenAI-kompatibelt API",
+      "memorySectionLabel": "Agentens minne",
       "autoTagLabel": "Föreslå taggar automatiskt",
       "autoTagUnavailable": "Ingen taggmodell är installerad ännu. Slå på reglaget i Inställningar, AI, när den är det.",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "modellnamnet så som körmiljön anger det",
       "endpointRejected": {
         "malformed": "Det är inte en adress som Myne kan använda. Den behöver ett schema och en uttrycklig port, till exempel http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne talar inte det protokollet.",
         "notLoopback": "Den här adressen måste finnas på den här datorn: localhost, 127.0.0.1 eller ::1. För att använda en leverantör som körs någon annanstans anger du den under Leverantör i stället.",
         "unsupportedScheme": "Endast http- och https-adresser accepteras."
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "Extern åtkomst",
+        "typeToFind": "Skriv för att hitta en mapp.",
+        "moreMatches_one": "{{count}} mapp till matchar. Fortsätt skriva för att begränsa.",
+        "moreMatches_other": "{{count}} mappar till matchar. Fortsätt skriva för att begränsa.",
+        "statesLabel": "Andra tillstånd",
+        "statesHelper": "Levande anteckningar ingår alltid. Slå på de andra tillstånd som den här anslutningen får använda; ett tillstånd som är avstängt nekas för den.",
+        "statesSummary": "Ser även: {{states}}.",
+        "state": {
+          "archive": "Arkiverade anteckningar",
+          "conflict": "Anteckningar i konflikt",
+          "template": "Mallar",
+          "trash": "Papperskorg"
+        },
+        "auditLabel": "Senaste anropen",
+        "auditHelper": "De senaste anropen som den här sessionen svarade på, nyaste först. Aldrig anteckningstext, rubriker eller sökningar.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} MCP-förfrågningar väntar",
+        "pendingBadge_one": "{{count}} MCP-förfrågan väntar",
+        "pendingBadge_other": "{{count}} MCP-förfrågningar väntar",
+        "requestsReview": "Granska förfrågan",
+        "requestsQueue_one": "{{count}} till står i kö bakom den.",
+        "requestsQueue_other": "{{count}} till står i kö bakom den.",
+        "requestAcceptAll": "Tillåt alla",
+        "requestsAccepted_one": "Tillät {{count}} förfrågan.",
+        "requestsAccepted_other": "Tillät {{count}} förfrågningar.",
+        "requestsAcceptAllFailed": "Vissa förfrågningar kunde inte tillåtas. Listan har uppdaterats.",
+        "writeScopeCount": "Skriver i {{count}} mappar.",
+        "writeWholeVault": "Skriver i varje mapp den kan läsa, inklusive valvets rot och mappar som skapas senare.",
+        "selectFolders": "Välj mappar",
+        "editConnection": "Redigera anslutning",
+        "pickerNote": "{{count}} mappar valda. Klar tillämpar dem på den här behörigheten.",
+        "excludeCount_one": "{{count}} mapp utelämnad",
+        "excludeCount_other": "{{count}} mappar utelämnade",
         "helperOff": "Av. Inget AI-verktyg når det här valvet genom `myne-mcp`.",
         "helperOn": "På medan det här valvet är upplåst. Myne ser inte vad ett anslutet verktyg gör med det som det läser.",
         "empty": "Ingen anslutning än",
@@ -3793,6 +3978,21 @@
         "grantFailed": "Kunde inte spara godkännandet. Inget ändrades.",
         "verb": {
           "note_search": "Sök anteckningar",
+          "note_read_many": "Läs flera anteckningar",
+          "note_list": "Lista anteckningar",
+          "attachment_embeds": "Hitta anteckningar som bäddar in en fil",
+          "note_trash": "Flytta en anteckning till papperskorgen",
+          "note_restore": "Återställ en anteckning från papperskorgen",
+          "note_archive": "Arkivera en anteckning",
+          "note_unarchive": "Ta en anteckning ur arkivet",
+          "note_template": "Markera som mall",
+          "note_untemplate": "Ta bort mallmarkeringen",
+          "note_history": "Lista sparade versioner",
+          "note_history_restore": "Återställ en sparad version",
+          "attachment_import": "Importera en fil",
+          "attachment_rename": "Byt namn på en fil",
+          "attachment_move": "Flytta en fil",
+          "vault_changes": "Läs senaste ändringar",
           "note_read": "Läs en anteckning",
           "vault_list": "Lista mappar",
           "vault_state": "Valvsammanfattning",
@@ -3810,7 +4010,7 @@
         "trademarks": "Myne är inte knutet till, rekommenderat av eller sponsrat av något av de här verktygen. Namn och logotyper tillhör respektive ägare.",
         "wholeVaultLabel": "Läs och skriv hela valvet",
         "excludeNothing": "Inget utanför",
-        "scopeLineAll": "Varje befintlig mapp är läsbar och skrivbar om du inte lämnar den utanför nedan. En mapp du skapar senare är läsbar, men inte skrivbar förrän du anger den.",
+        "scopeLineAll": "Varje mapp den kan läsa är skrivbar om du inte lämnar den utanför nedan, inklusive valvets rot och mappar du skapar senare.",
         "writeRestore": "En skrivning lämnar en återställningspunkt du kan ta tillbaka.",
         "scopeLine": "Når {{count}} anteckningar i {{folders}} mappar och kan ändra allt i dem.",
         "scopeLine_one": "Når {{count}} anteckning i {{folders}} mappar och kan ändra allt i mapparna du anger.",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " Att ange en PIN-kod ersätter upplåsning med {{method}}.",
       "useBiometric": "Använd {{method}}",
       "errorBiometricAuthFailed": "Touch ID kunde inte ställas in. Se till att ett fingeravtryck är registrerat i Systeminställningar, eller använd en PIN-kod i stället.",
+      "errorBiometricAuthFailedLinux": "Fingeravtrycket kunde inte ställas in. Se till att ett fingeravtryck är registrerat för din användare, eller använd en PIN-kod i stället.",
+      "errorHardwareUnavailableLinux": "Upplåsning med fingeravtryck är inte tillgänglig på det här systemet. Det krävs en fingeravtrycksläsare och tjänsten fprintd.",
+      "helperConfiguredFingerprint": "Konfigurerad via {{method}}. När du låser upp igen efter autolås hoppas huvudlösenordet över för den här sessionen; efter att Myne har avslutats krävs huvudlösenordet en gång och sedan fungerar {{method}} igen.",
+      "helperNotConfiguredFingerprint": "Lås upp igen efter autolås med en PIN-kod eller ett fingeravtryck i stället för det fullständiga huvudlösenordet. Det här är en bekvämlighet ovanpå det krypterade valvet: med en PIN-kod krävs huvudlösenordet igen efter en omstart; ett fingeravtryck fungerar tills Myne avslutas, och efter en omstart anger du huvudlösenordet en gång och sedan fungerar fingeravtrycket igen.",
+      "methodFingerprint": "Fingeravtryck",
+      "searchHelper": "Lås upp igen efter autolås med en PIN-kod eller ett fingeravtryck i stället för det fullständiga huvudlösenordet.",
+      "setupHelperLinux": "Upplåsning med fingeravtryck använder systemets fingeravtrycksläsare via fprintd. Det fungerar för den här sessionen: efter att Myne avslutats anger du ditt huvudlösenord en gång och sedan fungerar fingeravtrycket igen. PIN-kod fungerar överallt.",
       "biometricAuthFailed": "{{method}} kunde inte ställas in. Se till att det är aktiverat i enhetens inställningar, eller använd en PIN-kod i stället."
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "Sökresultat",
       "keywords": {
         "accountNumber": "kontonummer personidentitet support överlämning kopiera",
+        "periodicWeekly": "periodiska anteckningar periodiskt veckoanteckningar vecka veckor veckodag veckoår mapp mall format",
+        "periodicMonthly": "periodiska anteckningar periodiskt månadsanteckningar månad månader mapp mall format",
         "aiAutoTag": "automatiska taggar tagg föreslå förslag etiketter ai auto tag",
         "aiEndpoint": "ollama slutpunkt adress lokal körmiljö modellserver port loopback endpoint local runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "leverantör fjärrleverantör moln openrouter ollama api-nyckel inloggningsuppgift samtycke skicka anteckningar provider remote cloud api key",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "Datumformat",
+      "zoneDevice": "Den här enheten ({{zone}})",
+      "zoneSearchPlaceholder": "Sök en stad eller en förskjutning",
       "dateHelper": "Hur ett datum skrivs, överallt där Myne visar ett.",
       "dateSystem": "Följ språket",
       "timeLabel": "Tidsformat",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "Påminnelsetid för heldagshändelser",
+      "registryLabel": "Kalendrar",
+      "registryHelper": "Färg, synlighet, ordning och tidszon, per kalender.",
+      "registryEmpty": "Ingen kalender än.",
+      "addCalendar": "Lägg till kalender",
+      "newZoneLabel": "Tidszon",
+      "invalidName": "Inget snedstreck och ingen avslutande punkt.",
+      "alreadyExists": "Det namnet är upptaget.",
+      "visibilityOf": "Visa {{name}}",
+      "moveUp": "Flytta {{name}} uppåt",
+      "moveDown": "Flytta {{name}} nedåt",
+      "zoneOf": "Tidszon för {{name}}",
+      "defaultCalendarLabel": "Standardkalender",
+      "defaultCalendarHelper": "Nya händelser börjar här om de inte anger en annan.",
+      "defaultZoneLabel": "Standardtidszon",
+      "defaultZoneHelper": "Zon som en ny kalender ärver.",
+      "colourOf": "Färg för {{name}}",
+      "removeColour": "Ta bort färgen för {{name}}",
       "anchorHelper": "Vilken tid på dygnet en heldagshändelses påminnelse utlöses. En händelse med klockslag räknas i stället bakåt från sin egen start.",
       "coloursLabel": "Kalenderfärger",
       "coloursHelper": "Varje kalender ritas i den färg du väljer. Färgerna kommer från temat, så att byta tema färgar om kalendern också.",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "Vad assistenten minns",
+      "learnedTitle": "Lärt av ditt arbete",
+      "learnedCount_one": "{{count}} post",
+      "learnedCount_other": "{{count}} poster",
+      "clearConfirmAction": "Ta bort varje post",
+      "showAll": "Visa alla",
+      "showFewer": "Visa färre",
       "helper": "Fakta AI:n lärde sig av att arbeta med dig. Den skriver dem själv (högst en per körning); du ser och kan rätta var och en. Poster synkroniseras till dina andra enheter och förblir krypterade.",
       "empty": "Poster visas här när assistenten lär sig något under en körning.",
       "deleteLabel": "Ta bort",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "Ange ett så att den här enheten kan öppna valvet igen.",
+      "helperConfiguredBoth": "Det här delade valvet öppnas med ett lösenord eller {{method}} som lagras på den här enheten.",
+      "setPasswordFirst": "Ange ett lösenord först. Den här enheten öppnas fortfarande med {{method}}, men lösenordet krävs innan du kan lägga till eller ersätta en snabb metod.",
+      "turnOffFast": "Stäng av snabb upplåsning",
       "title": "Upplåsning av delat valv",
       "helperConfigured": "Det här delade valvet öppnas med {{method}} som är lagrat på den här enheten.",
       "helperNotConfigured": "Ange ett lösenord eller en PIN-kod så att den här enheten kan öppna valvet igen. Utan ett sådant krävs en ny inbjudan från ägaren för att öppna det här igen.",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "Läser in medlemmar…",
+      "inviteSent": "Inbjudan skickad",
+      "invitationPerson": "Inbjuden person",
       "error": "Kunde inte läsa valvets medlemslista.",
       "hint": "Medlemmar i det här valvet. Var och en går med sin egen identitet och sina egna inloggningsuppgifter. Ett enhetsantal är ett anspråk som medlemmen har signerat, inte ett bevis på att de äger maskinen.",
       "empty": "Bjud in någon att dela det här valvet. De ansluter med sin egen identitet.",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "Senare",
+      "none": "$t(common.nodate)",
       "overdue": "Försenad",
       "upcoming": "Kommande"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Ta bort mallen {{name}} (flytta till papperskorgen)",
+      "createLeftBehind": "Skapade ”{{name}}”, men dess post i valvindexet kunde inte skrivas. Mallen finns och är öppen nu.",
+      "count_one": "{{count}} mall",
+      "count_other": "{{count}} mallar",
       "editTemplateLabel": "Redigera mallen {{name}}",
       "emptyBody": "Skapa en mall för att återanvända ett anteckningsskelett: en mötesanteckning, en daglig logg, en läsanteckning. Välj en när du skapar en ny anteckning.",
       "emptyTitle": "Inga mallar ännu",
@@ -4905,6 +5148,7 @@
       "create": "Skapa",
       "createFailed": "Det gick inte att skapa mallen. Försök igen."
     },
+    "rowActions": "Åtgärder för {{title}}",
     "emptyBefore": "Inga mallar ännu. Tryck på ",
     "newAction": "Ny",
     "emptyAfter": " för att skapa en återanvändbar anteckningsmall, börja sedan anteckningar från den (och välj en som din mall för dagsanteckningar i Inställningar).",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "Välj ett annat valv",
+    "subtitleFingerprint": "Bekräfta med ditt fingeravtryck för att fortsätta.",
+    "useFingerprintInstead": "Använd fingeravtryck i stället",
     "decrypting": "Dekrypterar…",
     "deleteLink": "Förlorat både lösenord och återställningsfras? Ta bort valvet och börja om",
     "memberRemoveLink": "Ta bort det här valvet från den här enheten",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "Lösenord",
     "quickUnlock": {
       "failed": "Snabb upplåsning misslyckades. Använd ditt lösenord.",
+      "unlockWithFingerprint": "Lås upp med fingeravtryck",
+      "waitingForFingerprint": "Väntar på fingeravtryck…",
+      "waitingForFingerprintHint": "Rör vid fingeravtrycksläsaren för att låsa upp. Om ingenting händer använder du ditt lösenord i stället.",
       "pinAriaLabel": "PIN-kod för snabb upplåsning",
       "pinPlaceholder": "PIN-kod",
       "unlockWithPin": "Lås upp med PIN-kod",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Jag förstår att ingenting annat tar mig tillbaka in i det här valvet.",
+          "ackLabelNoPhrase": "Jag förstår att det inte finns någon återställningsfras för det här valvet.",
+          "statementNoPhrase": "Ditt lösenord är det enda sättet in i det här valvet.",
+          "whyNoPhrase": "Ett valv som skapas medan din identitet är upplåst öppnas med enbart sitt lösenord. Din identitetsfras bevisar vem du är på en ny enhet, och den öppnar inget valv, så ditt lösenord är den enda vägen tillbaka in i det här. Förvara det på ett säkert ställe.",
           "statement": "Spara det Myne visar dig. Ingenting annat tar dig tillbaka in.",
           "why": "Ett valv som skapas medan din identitet är upplåst öppnas med enbart sitt lösenord: din identitetsfras bevisar vem du är på en ny enhet, och den öppnar inget valv. Ett valv som skapas på en enhet utan identitet bär i stället en återställningsfras på 24 ord, och då är den frasen den enda vägen tillbaka in. {{lostBothSecrets}} Skriv ner det som det här flödet visar dig och förvara det på ett säkert ställe."
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "Skapar ditt konto",
+      "headingNoPhrase": "Registrerar ditt valv",
       "caption": "Registrerar det här valvet hos synkservern. Din återställningsfras kommer härnäst.",
       "captionNoPhrase": "Registrerar det här valvet hos synkservern. Det tar en stund.",
       "footerHint": "Det här tar en stund. Låt den här fliken vara öppen tills det är klart, så att den kan städa upp efter sig om något går fel."
@@ -5123,7 +5376,7 @@
         "title": "Kunde inte skriva till valvmappen"
       },
       "personLocked": {
-        "body": "Lås upp din identitet med dess 24 ord och skapa valvet igen. Din identitetsfras är den enda återställningsuppgiften för det här valvet, så att skapa det medan identiteten är låst skulle lämna det oåterställbart.",
+        "body": "Lås upp din identitet med dess 24 ord och skapa valvet igen. Den signerar valvets första medlemslista, vilket gör valvet till ditt, och den här enheten har den förseglad för den här sessionen.",
         "title": "Lås upp din identitet först"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "Stäng ändå",
         "title": "Kassera valvskapandet?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Vi kunde inte nå synkservern, så den här webbläsaren lämnades utan något att öppna. Börja om när du är online igen.",
+        "title": "Ditt valv skapades inte"
+      },
       "genericError": {
         "title": "Något gick fel"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "Välj ett huvudlösenord",
+      "helperLeadNoPhrase": "Myne lagrar inte ditt lösenord.",
+      "submitNoPhrase": "Skapa valv",
       "helperLead": "Myne lagrar inte ditt lösenord eller din återställningsfras.",
       "submit": "Generera återställningsfras"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "Dina anteckningar är krypterade och lagras på den här enheten. Förvara ditt lösenord och ditt återställningspaket på ett säkert ställe: de är det enda sättet tillbaka in.",
+      "bodyNoPhrase": "Dina anteckningar är krypterade och lagras på den här enheten. Förvara ditt lösenord på ett säkert ställe: det är det enda sättet tillbaka in.",
       "decrypting": "Dekrypterar…",
       "done": "Öppna valvet",
       "heading": "Ditt valv är klart"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "Inbjudningar",
+    "rowFallbackTitle": "Valvinbjudan",
+    "rowInvitedOn": "Inbjuden {{date}}",
     "loading": "Läser in inbjudningar…",
     "empty": "Inga inbjudningar ännu.",
     "pendingHeading": "Väntar på dig",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "Det gick inte att spara den här vyn. Försök igen.",
+    "deleteConfirm": "Ta bort den här vyn? Bara det sparade filtret tas bort.",
     "deleteError": "Det gick inte att ta bort den här vyn. Försök igen.",
     "editView": "Redigera vy",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "Skapa ett valv",
+    "invitesLockedHint": "Lås upp din identitet för att se vilket valv varje inbjudan gäller.",
     "createVaultLocked": "Lås upp din identitet för att skapa ett valv. Den signerar valvets första medlemslista, vilket gör valvet till ditt, och den här enheten har den förseglad för den här sessionen.",
     "invitesError": "Kunde inte läsa in inbjudningar. Kontrollera din anslutning och synkroniseringsserver.",
     "invitesHeading": "Inbjudningar",
@@ -5835,6 +6099,10 @@
     "agendaRange": "De kommande {{days}} dagarna",
     "prev": "Föregående",
     "next": "Nästa",
+    "create": "Lägg till händelse",
+    "viewMenu": "Vy",
+    "exportedSkipped": "Skrev {{count}} händelser till {{filename}}. {{skipped}} återkommande händelser bär en regel som den här filen inte kan uttrycka, så de visas en gång.",
+    "axisZones": "{{zone}} · den här enheten: {{device}}",
     "today": "I dag",
     "more": "+{{count}} till",
     "weekday": {
@@ -5867,7 +6135,14 @@
       "eventTitle": "Händelsens rubrik",
       "starts": "Börjar",
       "startDate": "Startdatum",
+      "timezoneLabel": "Tidszon",
+      "timezoneRequired": "Välj den zon som den här händelsens klocka går i.",
+      "timezoneUnreadable": "Den zonen kan inte läsas på den här enheten. Välj en annan.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (den här enheten: {{deviceTime}} {{deviceZone}})",
       "startTime": "Starttid, eller heldag",
+      "newEvent": "Ny händelse",
+      "viewTitle": "Händelse",
+      "now": "Nu",
       "ends": "Slutar",
       "endDate": "Slutdatum, eller lämna tomt för en enda dag",
       "endTime": "Sluttid",
@@ -5960,6 +6235,8 @@
     "conflict": "överlappar en annan händelse",
     "composer": {
       "title": "Ny händelse",
+      "remindLabel": "Påminn mig",
+      "calendarNew": "Ny kalender…",
       "titleLabel": "Vad är det?",
       "start": "Börjar",
       "end": "Slutar (valfritt)",

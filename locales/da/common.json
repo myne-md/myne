@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Spørg AI'en…",
+      "noModel": "Der er ikke valgt nogen model til {{provider}}, så der er intet at sende endnu. Vælg en i Indstillinger › AI.",
+      "sending": "Sender",
       "scopeLabel": "Arbejder på",
       "scopeCount_one": "{{count}} note",
       "scopeCount_other": "{{count}} noter",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "Inkludér {{folder}}?",
+      "egressShort": "uden for enheden til {{provider}}, som Myne ikke driver",
+      "egressLocal": "Disse noter går til et program, der kører på denne computer. Myne kan ikke se, om det sender dem ud af denne enhed.",
+      "templateTitle": "Inkludér skabelonen {{template}}?",
+      "templateGrant": "AI'en ville kunne læse og ændre {{template}}.",
+      "allTemplatesTitle": "Inkludér alle skabeloner?",
+      "allTemplatesGrant_one": "AI'en ville kunne læse og ændre {{count}} skabelon.",
+      "allTemplatesGrant_other": "AI'en ville kunne læse og ændre {{count}} skabeloner.",
+      "countsUnavailableTemplates": "AI'en bad om også at læse skabeloner. Hvor mange noter det tilføjer, kunne ikke kontrolleres lige nu.",
+      "expand": "Vis, hvad der sendes, og hvad der bliver udenfor",
+      "collapse": "Skjul detaljerne",
       "grant_one": "AI'en ville kunne læse og ændre {{count}} note i {{folder}}.",
       "grant_other": "AI'en ville kunne læse og ændre {{count}} noter i {{folder}}.",
       "newTotal_one": "Denne kørsel ville så omfatte {{count}} note i alt.",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "Gennemgå ændringer",
+      "eventBadge": "Begivenhed",
       "statusWaiting": "Venter på din godkendelse",
       "scopeTotal_one": "{{count}} note inden for omfanget",
       "scopeTotal_other": "{{count}} noter inden for omfanget",
@@ -246,6 +259,8 @@
       "historyLabel": "Historik",
       "searchClear": "Vis alle samtaler"
     },
+    "title": "Myne-assistenten",
+    "sidebarLabel": "Samtaler",
     "focus": {
       "title": "Agent på note",
       "openNote": "Åbn note"
@@ -284,6 +299,20 @@
       "title": "Ryd op i ubrugte vedhæftede filer",
       "willBeReclaimed": "{{size}} bliver frigjort."
     },
+    "folderScope": "Mappe",
+    "folderEmpty": "Denne mappe er tom. Tryk på Upload for at tilføje noget.",
+    "folderDelete": "Slet mappe",
+    "folderDeleteNotEmpty": "Slet mappe (kun en tom)",
+    "folderRename": "Omdøb mappe",
+    "folderDeletePrompt": "Mappen forsvinder. Intet andet slettes.",
+    "folderCount_one": "{{count}} fil",
+    "folderCount_other": "{{count}} filer",
+    "moveCount_one": "{{count}} fil",
+    "moveCount_other": "{{count}} filer",
+    "deleteCount_one": "{{count}} fil",
+    "deleteCount_other": "{{count}} filer",
+    "selectedCount_one": "{{count}} valgt",
+    "selectedCount_other": "{{count}} valgte",
     "coverPicker": {
       "dropHint": "Slip et billede for at bruge det som forside.",
       "empty": "Ingen billeder i denne boks endnu. Upload et, eller træk et billede hertil.",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "Handlinger for vedhæftet fil",
+      "createFolderTitle": "Opret en mappe her",
+      "folderCreateFailed": "Kunne ikke oprette den mappe. Intet blev ændret; prøv igen.",
       "actionsTitle": "Handlinger",
       "checking": "Tjekker…",
       "checkUnusedFailedNotice": "Kunne ikke tjekke for ubrugte vedhæftede filer. Prøv igen.",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "Annullér",
+    "reset": "Nulstil",
+    "lostBothSecrets": "Hvis du mister både din adgangskode og din gendannelsessætning, kan dine noter ikke gendannes. Vi kan ikke hjælpe.",
     "close": "Luk",
     "dismiss": "Afvis",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "Vis i biblioteket",
+          "sizeGroup": "Størrelse",
+          "alignGroup": "Justering",
           "transcribe": "Transskribér",
           "customSize": "Brugerdefineret størrelse…",
           "customSizeInvalid": "Angiv en bredde i pixels (1-8192) eller en procentdel (1-100%).",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "Tilføj element…",
+      "managedLabel": {
+        "updated": "Opdateret"
+      },
+      "removePropertyAriaLabel": "Fjern egenskaben {{key}}",
       "addListItemAriaLabel": "Tilføj element til {{key}}",
       "addProperty": "+ Tilføj egenskab",
       "propertiesLabel": "Egenskaber",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "Forfaldsdato",
         "repeat": "Gentagelse",
+        "priority": "Prioritet",
         "remind": "Påmindelse"
       },
       "invalidRemind": "Myne kan ikke læse denne dato, så du får ingen påmindelse.",
@@ -1747,7 +1787,10 @@
       "confirm": "Flyt"
     },
     "sidebar": {
-      "browse": "Gennemse"
+      "browse": "Gennemse",
+      "customize": "Tilpas sidepanelet",
+      "moveUp": "Flyt op",
+      "moveDown": "Flyt ned"
     },
     "emptyDetail": {
       "title": "Vælg en note",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "Gentag",
+      "more": "Mere formatering",
+      "moreTitle": "Indsæt og formatér",
       "attachFile": "Vedhæft ny fil",
       "photoToNote": "Foto til note",
       "insertFromLibrary": "Indsæt fra bibliotek",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "Tilbage til noter",
+      "save": "Gem",
+      "saved": "Gemt",
       "noteDetails": "Notedetaljer",
       "noteActions": "Notehandlinger"
     },
@@ -1806,7 +1853,8 @@
         "daily": "Dagens note kunne ikke åbnes.",
         "weekly": "Denne uges note kunne ikke åbnes.",
         "monthly": "Denne måneds note kunne ikke åbnes."
-      }
+      },
+      "templateMissing": "Skabelonen, som denne note bruger, blev ikke fundet, så en tom note blev åbnet. Vælg en anden skabelon i Indstillinger."
     },
     "a11y": {
       "noteBody": "Notekrop: {{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "Her dukker kort op til seneste noter, dagens opgaver og de filer, du ofte åbner. Der er endnu ikke ordnet noget.",
       "title": "Hjem",
       "arrange": "Arrangér",
+      "emptyHint": "Højreklik hvor som helst på siden for at tilføje en widget.",
+      "pageMenu": "Hjem-indstillinger",
+      "addWidget": "Tilføj en widget",
+      "openSettings": "Åbn dette ved start…",
+      "resetBoard": "Nulstil denne hjemflade",
+      "resetDone": "Hjemfladen nulstillet",
+      "a11y": {
+        "moveHandle": "Flyt {{name}}",
+        "resizeHandle": "Ændr størrelsen på {{name}}",
+        "moved": "{{name}} flyttet til placering {{position}}",
+        "resized": "{{name}} sat til bredde {{width}}",
+        "resizedHeight": "{{name}} sat til {{rows}} rækker høj",
+        "removed": "{{name}} fjernet"
+      },
+      "groups": {
+        "capture": "Skriv",
+        "navigate": "Find",
+        "time": "Tid",
+        "files": "Filer",
+        "state": "Boks",
+        "ai": "Agent"
+      },
+      "cardMenu": {
+        "label": "Widget-indstillinger"
+      },
+      "saveFailed": "Kunne ikke gemme hjemfladen. Den seneste ændring blev ikke gemt.",
       "arrangeTitle": "Arrangér din hjemflade",
       "addCard": "Tilføj et kort",
       "removeCard": "Fjern {{name}}",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "{{count}} fil",
         "fileCount_other": "{{count}} filer",
         "statNotes": "{{count}} noter",
-        "statFavorites": "{{count}} stjernemarkede"
+        "statFavorites": "{{count}} stjernemarkede",
+        "startChatGo": "Start",
+        "startChatPlaceholder": "Spørg om din boks",
+        "recentFilesHint": "Vedhæftede filer, som forhåndsvisninger.",
+        "calendarAgendaHint": "Begivenhederne i den kommende uge.",
+        "unusedFilesHint": "Vedhæftede filer, som ingen note peger på.",
+        "folderCount": "mapper",
+        "unusedFilesAction": "Åbn filbiblioteket",
+        "markdownPlaceholder": "Skriv en linje, eller klik for at redigere",
+        "startChat": "Start en samtale",
+        "tasksEmpty": "Ingen åbne opgaver i denne boks.",
+        "recentEmpty": "Intet skrevet endnu. Begynd med én note; resten kan vente.",
+        "todaysTasksHint": "Åbne opgaver i hele boksen.",
+        "syncNow": "Synkronisér nu",
+        "markdownHint": "Et citat, en påmindelse, en linje der bliver på denne hjemflade.",
+        "unusedFiles": "Ubrugte filer",
+        "quickCaptureGo": "Optag",
+        "favouritesEmpty": "Intet er stjernemarkeret endnu. Stjernemarker en note, og den lander her.",
+        "writing": "Denne boks",
+        "recentNotesHint": "De noter, du rørte ved sidst.",
+        "today": "i dag",
+        "syncStatusHint": "Om denne boks når dine andre enheder.",
+        "openTaskList": "Åbn opgavelisten",
+        "filesShort": "filer",
+        "yesterday": "i går",
+        "favoritesHint": "Det, du stjernemarkerede.",
+        "markdown": "Note til mig selv",
+        "favourites": "Favoritter",
+        "recentChats": "Seneste samtaler",
+        "openAgent": "Åbn agenten",
+        "graphLabel": "Din boks' linkgraf, {{count}} noter",
+        "unavailable": "Denne boks svarede ikke. Intet er kendt om den her.",
+        "favoritesShort": "stjernemarkerede",
+        "storageHint": "{{count}} vedhæftede filer",
+        "markdownTooLong": "{{bytes}} bytes, og denne blok gemmer {{max}}. Gør den kortere for at gemme.",
+        "comingUpEmpty": "Intet er planlagt i den kommende uge.",
+        "syncStatus": "Synkronisering",
+        "graphHint": "Hvordan dine noter linker til hinanden.",
+        "quickCapturePlaceholder": "En linje bliver en note",
+        "templatesAction": "Åbn skabeloner",
+        "noteCount": "noter",
+        "openTaskCount": "åbne opgaver",
+        "savedViewsHint": "De visninger, du gemte.",
+        "templatesHint": "Start fra en note, du har lavet før.",
+        "templates": "Skabeloner",
+        "viewsEmpty": "Ingen gemte visninger endnu.",
+        "comingUp": "På vej",
+        "referenceSetsHint": "Mapper, der indeholder filer.",
+        "storage": "Opbevaring",
+        "notesShort": "noter",
+        "startChatHint": "En linje, du skriver her, åbner en samtale med den allerede skrevet.",
+        "manageViews": "Administrér visninger"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Udviklingsbuild",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Build",
       "buildChannelLabel": "Build-kanal",
       "developerModeHelper": "Viser de avancerede indstillinger, Myne som standard holder af vejen: dem, hvor du forlader den vej, Myne står inde for, og de værktøjer til øvede brugere, som de fleste aldrig får brug for. At slå det fra skjuler dem kun igen. Det, du har slået til, forbliver slået til, og det slås fra dér, hvor dets egen indstilling står.",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Tom (ingen skabelon)",
+      "search": {
+        "dailyFolderTitle": "Mappe til daglige noter",
+        "dailyFolderDescription": "Hvor nye daglige noter arkiveres.",
+        "dailyFormatTitle": "Titelformat for daglige noter",
+        "dailyFormatDescription": "Filnavnsmønstret for daglige noter, bygget af tegnene for år, måned og dag.",
+        "dailyTemplateTitle": "Skabelon til daglige noter",
+        "dailyTemplateDescription": "Skabelonen, som hver ny daglig note starter fra, eller en tom note med datoen som titel.",
+        "weeklyFolderTitle": "Mappe til ugentlige noter",
+        "weeklyFolderDescription": "Hvor nye ugentlige noter arkiveres.",
+        "weeklyFormatTitle": "Titelformat for ugentlige noter",
+        "weeklyFormatDescription": "Filnavnsmønstret for ugentlige noter, bygget af tegnene for ISO-ugeår og ugenummer.",
+        "weeklyTemplateTitle": "Skabelon til ugentlige noter",
+        "weeklyTemplateDescription": "Skabelonen, som hver ny ugentlig note starter fra, eller en tom note med datoen som titel.",
+        "monthlyFolderTitle": "Mappe til månedlige noter",
+        "monthlyFolderDescription": "Hvor nye månedlige noter arkiveres.",
+        "monthlyFormatTitle": "Titelformat for månedlige noter",
+        "monthlyFormatDescription": "Filnavnsmønstret for månedlige noter, bygget af tegnene for år og måned.",
+        "monthlyTemplateTitle": "Skabelon til månedlige noter",
+        "monthlyTemplateDescription": "Skabelonen, som hver ny månedlig note starter fra, eller en tom note med datoen som titel."
+      },
       "folderSearchEmpty": "Ingen mapper matcher.",
       "folderSearchPlaceholder": "Søg i mapper…",
       "searchEmpty": "Ingen skabeloner matcher.",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "Når du holder op med at skrive, læser en lille model på din enhed noten og foreslår tags øverst i den. Intet tilføjes, før du accepterer et forslag, medmindre du slår rækken nedenfor til.",
+      "endpointLocalRuntimeGeneric": "Det lokale miljø",
+      "endpointProtocolHelper": "Ollama har sit eget API. Vælg OpenAI-kompatibel til et lokalt miljø, der betjener /v1/chat/completions, for eksempel en lokal modelserver eller proxy; det skal modtage forespørgsler uden API-nøgle.",
+      "endpointProtocolLabel": "API-protokol",
+      "endpointProtocolOllama": "Ollama-API",
+      "endpointProtocolOpenAi": "OpenAI-kompatibelt API",
+      "memorySectionLabel": "Agentens hukommelse",
       "autoTagLabel": "Foreslå tags automatisk",
       "autoTagUnavailable": "Der er endnu ikke installeret nogen tag-model. Slå kontakten til under Indstillinger, AI, når den er installeret.",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "modelnavnet, sådan som modelmiljøet viser det",
       "endpointRejected": {
         "malformed": "Det er ikke en adresse, Myne kan bruge. Den skal have en protokol og en udtrykkeligt angivet port, for eksempel http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne taler ikke den protokol.",
         "notLoopback": "Denne adresse skal ligge på denne computer: localhost, 127.0.0.1 eller ::1. Vil du bruge en udbyder, der kører et andet sted, skal du i stedet angive den under Ekstern udbyder.",
         "unsupportedScheme": "Kun http- og https-adresser accepteres."
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "Ekstern adgang",
+        "typeToFind": "Skriv for at finde en mappe.",
+        "moreMatches_one": "{{count}} mappe mere matcher. Bliv ved med at skrive for at indsnævre.",
+        "moreMatches_other": "{{count}} mapper mere matcher. Bliv ved med at skrive for at indsnævre.",
+        "statesLabel": "Andre tilstande",
+        "statesHelper": "Levende noter er altid med. Slå de andre tilstande til, som denne forbindelse må henvende sig til; en tilstand, der er slået fra, afvises for den.",
+        "statesSummary": "Ser også: {{states}}.",
+        "state": {
+          "archive": "Arkiverede noter",
+          "conflict": "Noter i konflikt",
+          "template": "Skabeloner",
+          "trash": "Papirkurv"
+        },
+        "auditLabel": "Seneste kald",
+        "auditHelper": "De seneste kald, som denne session besvarede, nyeste først. Aldrig notetekst, titler eller forespørgsler.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} MCP-anmodninger venter",
+        "pendingBadge_one": "{{count}} MCP-anmodning venter",
+        "pendingBadge_other": "{{count}} MCP-anmodninger venter",
+        "requestsReview": "Gennemgå anmodningen",
+        "requestsQueue_one": "{{count}} mere står i kø bag den.",
+        "requestsQueue_other": "{{count}} flere står i kø bag den.",
+        "requestAcceptAll": "Tillad alle",
+        "requestsAccepted_one": "Tillod {{count}} anmodning.",
+        "requestsAccepted_other": "Tillod {{count}} anmodninger.",
+        "requestsAcceptAllFailed": "Nogle anmodninger kunne ikke tillades. Listen er opdateret.",
+        "writeScopeCount": "Skriver i {{count}} mapper.",
+        "writeWholeVault": "Skriver i hver mappe, den kan læse, inklusive boksens rod og mapper oprettet senere.",
+        "selectFolders": "Vælg mapper",
+        "editConnection": "Redigér forbindelse",
+        "pickerNote": "{{count}} mapper valgt. Færdig anvender dem på denne tilladelse.",
+        "excludeCount_one": "{{count}} mappe udeladt",
+        "excludeCount_other": "{{count}} mapper udeladt",
         "helperOff": "Fra. Intet AI-værktøj kan nå denne boks via `myne-mcp`.",
         "helperOn": "Til, mens denne boks er låst op. Myne kan ikke se, hvad et tilsluttet værktøj gør med det, det læser.",
         "empty": "Ingen forbindelse endnu",
@@ -3793,6 +3978,21 @@
         "grantFailed": "Kunne ikke gemme godkendelsen. Intet blev ændret.",
         "verb": {
           "note_search": "Søg i noter",
+          "note_read_many": "Læs flere noter",
+          "note_list": "Vis noter",
+          "attachment_embeds": "Find noter, der indlejrer en fil",
+          "note_trash": "Flyt en note til papirkurven",
+          "note_restore": "Gendan en note fra papirkurven",
+          "note_archive": "Arkivér en note",
+          "note_unarchive": "Tag en note ud af arkivet",
+          "note_template": "Markér som skabelon",
+          "note_untemplate": "Fjern skabelonmærket",
+          "note_history": "Vis gemte versioner",
+          "note_history_restore": "Gendan en gemt version",
+          "attachment_import": "Importér en fil",
+          "attachment_rename": "Omdøb en fil",
+          "attachment_move": "Flyt en fil",
+          "vault_changes": "Læs seneste ændringer",
           "note_read": "Læs en note",
           "vault_list": "Vis mapper",
           "vault_state": "Boksoversigt",
@@ -3810,7 +4010,7 @@
         "trademarks": "Myne er ikke tilknyttet, godkendt af eller sponsoreret af nogen af disse værktøjer. Navne og logoer tilhører deres respektive ejere.",
         "wholeVaultLabel": "Læs og skriv hele boksen",
         "excludeNothing": "Intet holdt udenfor",
-        "scopeLineAll": "Hver eksisterende mappe kan læses og skrives, medmindre du udelader den nedenfor. En mappe, du opretter senere, kan læses, men ikke skrives, før du angiver den.",
+        "scopeLineAll": "Hver mappe, den kan læse, kan skrives, medmindre du udelader den nedenfor, inklusive boksens rod og mapper, du opretter senere.",
         "writeRestore": "En skrivning efterlader et gendannelsespunkt, du kan føre tilbage.",
         "scopeLine": "Kan nå {{count}} noter i {{folders}} mapper og ændre alt i dem.",
         "scopeLine_one": "Kan nå {{count}} note i {{folders}} mapper og ændre alt i de mapper, du angiver.",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " Ved at angive en PIN erstattes oplåsning med {{method}}.",
       "useBiometric": "Brug {{method}}",
       "errorBiometricAuthFailed": "Touch ID kunne ikke opsættes. Sørg for, at et fingeraftryk er registreret i Systemindstillinger, eller brug en PIN i stedet.",
+      "errorBiometricAuthFailedLinux": "Fingeraftrykket kunne ikke opsættes. Sørg for, at der er registreret et fingeraftryk til din bruger, eller brug en PIN-kode i stedet.",
+      "errorHardwareUnavailableLinux": "Oplåsning med fingeraftryk er ikke tilgængelig på dette system. Det kræver en fingeraftrykslæser og tjenesten fprintd.",
+      "helperConfiguredFingerprint": "Konfigureret via {{method}}. Når du låser op igen efter automatisk lås, springes hovedadgangskoden over for denne session; efter Myne lukkes, kræves hovedadgangskoden én gang, og derefter virker {{method}} igen.",
+      "helperNotConfiguredFingerprint": "Lås op igen efter automatisk lås med en PIN-kode eller et fingeraftryk i stedet for den fulde hovedadgangskode. Det er en bekvemmelighed oven på den krypterede boks: med en PIN-kode kræves hovedadgangskoden igen efter en genstart; et fingeraftryk virker, indtil Myne lukkes, og efter en genstart indtaster du hovedadgangskoden én gang, og derefter virker fingeraftrykket igen.",
+      "methodFingerprint": "Fingeraftryk",
+      "searchHelper": "Lås op igen efter automatisk lås med en PIN-kode eller et fingeraftryk i stedet for den fulde hovedadgangskode.",
+      "setupHelperLinux": "Oplåsning med fingeraftryk bruger systemets fingeraftrykslæser via fprintd. Det virker for denne session: efter Myne lukkes, indtaster du din hovedadgangskode én gang, og derefter virker fingeraftrykket igen. PIN-kode virker overalt.",
       "biometricAuthFailed": "{{method}} kunne ikke opsættes. Sørg for, at det er aktiveret i dine enhedsindstillinger, eller brug en PIN i stedet."
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "Søgeresultater",
       "keywords": {
         "accountNumber": "kontonummer personidentitet support overlevering kopi",
+        "periodicWeekly": "periodiske noter periodisk ugentlige noter uge uger ugedag ugeår mappe skabelon format",
+        "periodicMonthly": "periodiske noter periodisk månedlige noter måned måneder mappe skabelon format",
         "aiAutoTag": "automatiske tags tag foreslå forslag mærkater ai auto tag",
         "aiEndpoint": "ollama endpoint adresse lokalt modelmiljø model server port loopback runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "udbyder ekstern sky openrouter ollama cloud api-nøgle legitimation samtykke send noter provider",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "Datoformat",
+      "zoneDevice": "Denne enhed ({{zone}})",
+      "zoneSearchPlaceholder": "Søg en by eller en forskydning",
       "dateHelper": "Hvordan en dato skrives, overalt hvor Myne viser en.",
       "dateSystem": "Følg sproget",
       "timeLabel": "Tidsformat",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "Påmindelsestidspunkt for heldagsbegivenheder",
+      "registryLabel": "Kalendere",
+      "registryHelper": "Farve, synlighed, rækkefølge og tidszone, pr. kalender.",
+      "registryEmpty": "Ingen kalender endnu.",
+      "addCalendar": "Tilføj kalender",
+      "newZoneLabel": "Tidszone",
+      "invalidName": "Ingen skråstreg og ingen prik til sidst.",
+      "alreadyExists": "Det navn er taget.",
+      "visibilityOf": "Vis {{name}}",
+      "moveUp": "Flyt {{name}} op",
+      "moveDown": "Flyt {{name}} ned",
+      "zoneOf": "Tidszone for {{name}}",
+      "defaultCalendarLabel": "Standardkalender",
+      "defaultCalendarHelper": "Nye begivenheder starter her, medmindre de angiver en anden.",
+      "defaultZoneLabel": "Standardtidszone",
+      "defaultZoneHelper": "Zone, som en ny kalender arver.",
+      "colourOf": "Farve til {{name}}",
+      "removeColour": "Fjern farven til {{name}}",
       "anchorHelper": "Hvilket tidspunkt på dagen en heldagsbegivenheds påmindelse udløses. En begivenhed med klokkeslæt tæller i stedet tilbage fra sit eget starttidspunkt.",
       "coloursLabel": "Kalenderfarver",
       "coloursHelper": "Hver kalender tegnes i den farve, du vælger. Farverne kommer fra temaet, så når du skifter tema, farves kalenderen også om.",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "Hvad assistenten husker",
+      "learnedTitle": "Lært af dit arbejde",
+      "learnedCount_one": "{{count}} post",
+      "learnedCount_other": "{{count}} poster",
+      "clearConfirmAction": "Fjern hver post",
+      "showAll": "Vis alle",
+      "showFewer": "Vis færre",
       "helper": "Fakta, AI lærte af at arbejde med dig. Den skriver dem selv (højst én pr. kørsel); du ser og kan rette hver enkelt. Poster synkroniseres til dine andre enheder og forbliver krypterede.",
       "empty": "Poster vises her, når assistenten lærer noget under en kørsel.",
       "deleteLabel": "Slet",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "Angiv en, så denne enhed kan åbne boksen igen.",
+      "helperConfiguredBoth": "Denne delte boks åbnes med en adgangskode eller {{method}} gemt på denne enhed.",
+      "setPasswordFirst": "Angiv en adgangskode først. Denne enhed åbner stadig med {{method}}, men adgangskoden kræves, før du kan tilføje eller erstatte en hurtig metode.",
+      "turnOffFast": "Slå hurtig oplåsning fra",
       "title": "Oplåsning af delt boks",
       "helperConfigured": "Denne delte boks åbnes med {{method}}, der er gemt på denne enhed.",
       "helperNotConfigured": "Angiv en adgangskode eller PIN, så denne enhed kan åbne boksen igen. Uden en kan den kun åbnes her igen med en ny invitation fra boksens ejer.",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "Indlæser medlemmer…",
+      "inviteSent": "Invitation sendt",
+      "invitationPerson": "Inviteret person",
       "error": "Kunne ikke læse boksens medlemsliste.",
       "hint": "Medlemmer af denne boks. Hver tilslutter sig med egen identitet og egne legitimationsoplysninger. Et enhedsantal er en påstand, dens medlem har underskrevet, ikke bevis for, at de ejer maskinen.",
       "empty": "Inviter nogen til at dele denne boks. De slutter sig til med deres egen identitet.",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "Senere",
+      "none": "$t(common.nodate)",
       "overdue": "Overskredet",
       "upcoming": "Kommende"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Slet skabelon {{name}} (flyt til papirkurven)",
+      "createLeftBehind": "Oprettede »{{name}}«, men dens post i boksindekset kunne ikke skrives. Skabelonen findes og er åben nu.",
+      "count_one": "{{count}} skabelon",
+      "count_other": "{{count}} skabeloner",
       "editTemplateLabel": "Redigér skabelon {{name}}",
       "emptyBody": "Opret en skabelon for at genbruge et noteskelet: en mødenote, en daglig log, en læsenote. Vælg en, når du opretter en ny note.",
       "emptyTitle": "Ingen skabeloner endnu",
@@ -4905,6 +5148,7 @@
       "create": "Opret",
       "createFailed": "Kunne ikke oprette skabelonen. Prøv igen."
     },
+    "rowActions": "Handlinger for {{title}}",
     "emptyBefore": "Ingen skabeloner endnu. Tryk på ",
     "newAction": "Ny",
     "emptyAfter": " for at oprette en genanvendelig noteskabelon, og start derefter noter ud fra den (og vælg en som din skabelon til daglige noter under Indstillinger).",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "Vælg en anden boks",
+    "subtitleFingerprint": "Bekræft med dit fingeraftryk for at fortsætte.",
+    "useFingerprintInstead": "Brug fingeraftryk i stedet",
     "decrypting": "Dekrypterer…",
     "deleteLink": "Mistet både adgangskode og gendannelsessætning? Slet boksen og start forfra",
     "memberRemoveLink": "Fjern denne boks fra denne enhed",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "Adgangskode",
     "quickUnlock": {
       "failed": "Hurtig oplåsning mislykkedes. Brug din adgangskode.",
+      "unlockWithFingerprint": "Lås op med fingeraftryk",
+      "waitingForFingerprint": "Venter på fingeraftryk…",
+      "waitingForFingerprintHint": "Rør ved fingeraftrykslæseren for at låse op. Sker der ingenting, så brug din adgangskode i stedet.",
       "pinAriaLabel": "PIN-kode til hurtig oplåsning",
       "pinPlaceholder": "PIN-kode",
       "unlockWithPin": "Lås op med PIN-kode",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Jeg forstår, at intet andet får mig tilbage i denne boks.",
+          "ackLabelNoPhrase": "Jeg forstår, at der ikke er nogen gendannelsessætning til denne boks.",
+          "statementNoPhrase": "Din adgangskode er den eneste vej ind i denne boks.",
+          "whyNoPhrase": "En boks, der oprettes, mens din identitet er låst op, åbnes kun med sin adgangskode. Din identitetssætning beviser, hvem du er på en ny enhed, og den åbner ikke en boks, så din adgangskode er den eneste vej tilbage i denne. Opbevar den et sikkert sted.",
           "statement": "Gem det, Myne viser dig. Intet andet får dig tilbage.",
           "why": "En boks, der oprettes, mens din identitet er låst op, åbnes kun med sin adgangskode: din identitetssætning beviser, hvem du er på en ny enhed, og den åbner ikke en boks. En boks, der oprettes på en enhed uden identitet, har i stedet en gendannelsessætning på 24 ord, og den sætning er så den eneste vej tilbage. {{lostBothSecrets}} Skriv ned, hvad dette forløb viser dig, og opbevar det et sikkert sted."
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "Opretter din konto",
+      "headingNoPhrase": "Registrerer din boks",
       "caption": "Registrerer denne boks hos synkroniseringsserveren. Din gendannelsessætning kommer bagefter.",
       "captionNoPhrase": "Registrerer denne boks hos synkroniseringsserveren. Det tager et øjeblik.",
       "footerHint": "Det tager et øjeblik. Lad denne fane være åben, indtil det er færdigt, så den kan rydde op efter sig selv, hvis noget går galt."
@@ -5123,7 +5376,7 @@
         "title": "Kunne ikke skrive til boksmappen"
       },
       "personLocked": {
-        "body": "Lås din identitet op med dens 24 ord, og opret så boksen igen. Din identitetssætning er det eneste gendannelsesbevis for denne boks, så at oprette den, mens identiteten er låst, ville efterlade den ugendannelig.",
+        "body": "Lås din identitet op med dens 24 ord, og opret så boksen igen. Den underskriver boksens første medlemsliste, som er det, der gør boksen til din, og denne enhed har den forseglet for denne session.",
         "title": "Lås din identitet op først"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "Luk alligevel",
         "title": "Kassér oprettelse af boks?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Vi kunne ikke nå synkroniseringsserveren, så denne browser stod tilbage uden noget at åbne. Start forfra, når du er online igen.",
+        "title": "Din boks blev ikke oprettet"
+      },
       "genericError": {
         "title": "Noget gik galt"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "Vælg en hovedadgangskode",
+      "helperLeadNoPhrase": "Myne gemmer ikke din adgangskode.",
+      "submitNoPhrase": "Opret boks",
       "helperLead": "Myne gemmer ikke din adgangskode eller gendannelsessætning.",
       "submit": "Generér gendannelsessætning"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "Dine noter er krypterede og gemt på denne enhed. Opbevar din adgangskode og dit gendannelsessæt et sikkert sted: de er den eneste vej tilbage.",
+      "bodyNoPhrase": "Dine noter er krypterede og gemt på denne enhed. Opbevar din adgangskode et sikkert sted: den er den eneste vej tilbage.",
       "decrypting": "Dekrypterer…",
       "done": "Åbn boks",
       "heading": "Din boks er klar"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "Invitationer",
+    "rowFallbackTitle": "Boksinvitation",
+    "rowInvitedOn": "Inviteret {{date}}",
     "loading": "Indlæser invitationer…",
     "empty": "Ingen invitationer endnu.",
     "pendingHeading": "Venter på dig",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "Kunne ikke gemme denne visning. Prøv igen.",
+    "deleteConfirm": "Slet denne visning? Kun det gemte filter fjernes.",
     "deleteError": "Kunne ikke slette denne visning. Prøv igen.",
     "editView": "Rediger visning",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "Opret en boks",
+    "invitesLockedHint": "Lås din identitet op for at se, hvilken boks hver invitation gælder.",
     "createVaultLocked": "Lås din identitet op for at oprette en boks. Den underskriver boksens første medlemsliste, som er det, der gør boksen til din, og denne enhed har den forseglet for denne session.",
     "invitesError": "Kunne ikke indlæse invitationer. Tjek din forbindelse og synkroniseringsserver.",
     "invitesHeading": "Invitationer",
@@ -5835,6 +6099,10 @@
     "agendaRange": "De næste {{days}} dage",
     "prev": "Forrige",
     "next": "Næste",
+    "create": "Tilføj begivenhed",
+    "viewMenu": "Visning",
+    "exportedSkipped": "Skrev {{count}} begivenheder til {{filename}}. {{skipped}} tilbagevendende begivenheder har en regel, som denne fil ikke kan udtrykke, så de vises én gang.",
+    "axisZones": "{{zone}} · denne enhed: {{device}}",
     "today": "I dag",
     "more": "+{{count}} mere",
     "weekday": {
@@ -5867,7 +6135,14 @@
       "eventTitle": "Begivenhedens titel",
       "starts": "Starter",
       "startDate": "Startdato",
+      "timezoneLabel": "Tidszone",
+      "timezoneRequired": "Vælg den zone, som denne begivenheds ur går i.",
+      "timezoneUnreadable": "Den zone kan ikke læses på denne enhed. Vælg en anden.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (denne enhed: {{deviceTime}} {{deviceZone}})",
       "startTime": "Starttidspunkt, eller hele dagen",
+      "newEvent": "Ny begivenhed",
+      "viewTitle": "Begivenhed",
+      "now": "Nu",
       "ends": "Slutter",
       "endDate": "Slutdato, eller lad den være tom for en enkelt dag",
       "endTime": "Sluttidspunkt",
@@ -5960,6 +6235,8 @@
     "conflict": "overlapper en anden begivenhed",
     "composer": {
       "title": "Ny begivenhed",
+      "remindLabel": "Påmind mig",
+      "calendarNew": "Ny kalender…",
       "titleLabel": "Hvad er det?",
       "start": "Starter",
       "end": "Slutter (valgfrit)",

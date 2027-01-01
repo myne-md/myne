@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "اسأل AI…",
+      "noModel": "لم يُختر نموذج لـ {{provider}}، لذا لا شيء لإرساله بعد. اختر نموذجًا في الإعدادات › AI.",
+      "sending": "جارٍ الإرسال",
       "scopeLabel": "يعمل على",
       "scopeCount_zero": "{{count}} ملاحظة",
       "scopeCount_one": "{{count}} ملاحظة",
@@ -94,6 +96,20 @@
     },
     "scope": {
       "title": "تضمين {{folder}}؟",
+      "egressShort": "خارج الجهاز إلى {{provider}}، وهو ليس تحت تشغيل Myne",
+      "egressLocal": "تذهب هذه الملاحظات إلى برنامج يعمل على هذا الحاسوب. ولا يستطيع Myne رؤية ما إذا كان يرسلها خارج هذا الجهاز.",
+      "templateTitle": "تضمين القالب {{template}}؟",
+      "templateGrant": "سيتمكن AI من قراءة {{template}} وتغييره.",
+      "allTemplatesTitle": "تضمين كل القوالب؟",
+      "allTemplatesGrant_zero": "سيتمكن AI من قراءة القوالب وتغييرها: {{count}}.",
+      "allTemplatesGrant_one": "سيتمكن AI من قراءة القوالب وتغييرها: {{count}}.",
+      "allTemplatesGrant_two": "سيتمكن AI من قراءة القوالب وتغييرها: {{count}}.",
+      "allTemplatesGrant_few": "سيتمكن AI من قراءة القوالب وتغييرها: {{count}}.",
+      "allTemplatesGrant_many": "سيتمكن AI من قراءة القوالب وتغييرها: {{count}}.",
+      "allTemplatesGrant_other": "سيتمكن AI من قراءة القوالب وتغييرها: {{count}}.",
+      "countsUnavailableTemplates": "طلب AI قراءة القوالب أيضًا. تعذّر الآن التحقق من عدد الملاحظات الذي يضيفه ذلك.",
+      "expand": "عرض ما يُرسل وما يبقى خارجًا",
+      "collapse": "إخفاء التفاصيل",
       "grant_zero": "سيتمكن AI من قراءة وتغيير {{count}} ملاحظة في {{folder}}.",
       "grant_one": "سيتمكن AI من قراءة وتغيير {{count}} ملاحظة في {{folder}}.",
       "grant_two": "سيتمكن AI من قراءة وتغيير {{count}} ملاحظتين في {{folder}}.",
@@ -120,6 +136,7 @@
     },
     "review": {
       "title": "مراجعة التغييرات",
+      "eventBadge": "حدث",
       "statusWaiting": "بانتظار موافقتك",
       "scopeTotal_zero": "{{count}} ملاحظة في النطاق",
       "scopeTotal_one": "{{count}} ملاحظة في النطاق",
@@ -370,6 +387,8 @@
       "historyLabel": "السجل",
       "searchClear": "عرض كل المحادثات"
     },
+    "title": "مساعد Myne",
+    "sidebarLabel": "المحادثات",
     "focus": {
       "title": "الوكيل على الملاحظة",
       "openNote": "فتح الملاحظة"
@@ -458,6 +477,36 @@
       "corpusIncomplete": "أكمل المزامنة أولًا. هذا الجهاز لا يملك كل ملاحظاتك بعد. لم يُحذف أي شيء.",
       "error": "تعذّر التنظيف. قد تكون بعض الملاحظات غير قابلة للقراءة. لم يُحذف أي شيء."
     },
+    "folderScope": "مجلد",
+    "folderEmpty": "هذا المجلد فارغ. انقر «رفع» لإضافة شيء.",
+    "folderDelete": "حذف المجلد",
+    "folderDeleteNotEmpty": "حذف المجلد (الفارغ فقط)",
+    "folderRename": "إعادة تسمية المجلد",
+    "folderDeletePrompt": "يختفي المجلد. ولا يُحذف شيء آخر.",
+    "folderCount_zero": "الملفات: {{count}}",
+    "folderCount_one": "الملفات: {{count}}",
+    "folderCount_two": "الملفات: {{count}}",
+    "folderCount_few": "الملفات: {{count}}",
+    "folderCount_many": "الملفات: {{count}}",
+    "folderCount_other": "الملفات: {{count}}",
+    "moveCount_zero": "الملفات: {{count}}",
+    "moveCount_one": "الملفات: {{count}}",
+    "moveCount_two": "الملفات: {{count}}",
+    "moveCount_few": "الملفات: {{count}}",
+    "moveCount_many": "الملفات: {{count}}",
+    "moveCount_other": "الملفات: {{count}}",
+    "deleteCount_zero": "الملفات: {{count}}",
+    "deleteCount_one": "الملفات: {{count}}",
+    "deleteCount_two": "الملفات: {{count}}",
+    "deleteCount_few": "الملفات: {{count}}",
+    "deleteCount_many": "الملفات: {{count}}",
+    "deleteCount_other": "الملفات: {{count}}",
+    "selectedCount_zero": "المحدد: {{count}}",
+    "selectedCount_one": "المحدد: {{count}}",
+    "selectedCount_two": "المحدد: {{count}}",
+    "selectedCount_few": "المحدد: {{count}}",
+    "selectedCount_many": "المحدد: {{count}}",
+    "selectedCount_other": "المحدد: {{count}}",
     "coverPicker": {
       "dropHint": "أفلت صورة لاستخدامها غلافًا.",
       "empty": "لا توجد صور في هذه الخزنة بعد. ارفع صورة أو اسحب واحدة إلى هنا.",
@@ -488,6 +537,8 @@
       "usedInCount_other": "مستخدم في {{count}} ملاحظة",
       "usedInLoading": "…",
       "actionsAriaLabel": "إجراءات المرفق",
+      "createFolderTitle": "إنشاء مجلد هنا",
+      "folderCreateFailed": "تعذّر إنشاء ذلك المجلد. لم يتغيّر شيء؛ حاول مرة أخرى.",
       "actionsTitle": "إجراءات",
       "checkUnusedFailedNotice": "تعذّر البحث عن المرفقات غير المستخدمة. أعد المحاولة.",
       "corpusIncompleteNotice": "أكمل المزامنة أولًا. هذا الجهاز لا يملك كل ملاحظاتك بعد، لذا لا يمكنه معرفة أي المرفقات غير مستخدم.",
@@ -1060,6 +1111,8 @@
   },
   "common": {
     "cancel": "إلغاء",
+    "reset": "إعادة تعيين",
+    "lostBothSecrets": "إذا فقدت كلمة المرور وعبارة الاسترداد معًا، فلن يمكن استرداد ملاحظاتك. لا نستطيع المساعدة.",
     "close": "إغلاق",
     "dismiss": "تجاهل",
     "prompt": {
@@ -1323,6 +1376,8 @@
         },
         "menu": {
           "reveal": "إظهار في المكتبة",
+          "sizeGroup": "الحجم",
+          "alignGroup": "المحاذاة",
           "transcribe": "تفريغ نصي",
           "customSize": "حجم مخصّص…",
           "customSizeInvalid": "أدخل عرضًا بالبكسل (1-8192) أو نسبة مئوية (1-100%).",
@@ -1731,6 +1786,10 @@
     },
     "frontmatter": {
       "addListItem": "إضافة عنصر…",
+      "managedLabel": {
+        "updated": "آخر تحديث"
+      },
+      "removePropertyAriaLabel": "إزالة خاصية {{key}}",
       "addListItemAriaLabel": "إضافة عنصر إلى {{key}}",
       "addProperty": "+ إضافة خاصية",
       "propertiesLabel": "الخصائص",
@@ -1825,6 +1884,7 @@
       "title": {
         "due": "تاريخ الاستحقاق",
         "repeat": "التكرار",
+        "priority": "الأولوية",
         "remind": "التذكير"
       },
       "invalidRemind": "لا يستطيع Myne قراءة هذا التاريخ، لذا لن يذكّرك.",
@@ -2031,7 +2091,10 @@
       "confirm": "نقل"
     },
     "sidebar": {
-      "browse": "تصفّح"
+      "browse": "تصفّح",
+      "customize": "تخصيص الشريط الجانبي",
+      "moveUp": "نقل لأعلى",
+      "moveDown": "نقل لأسفل"
     },
     "emptyDetail": {
       "title": "اختر ملاحظة",
@@ -2056,6 +2119,8 @@
     },
     "formatBar": {
       "redo": "إعادة",
+      "more": "مزيد من التنسيق",
+      "moreTitle": "إدراج وتنسيق",
       "attachFile": "إرفاق ملف جديد",
       "photoToNote": "صورة إلى ملاحظة",
       "insertFromLibrary": "إدراج من المكتبة",
@@ -2066,6 +2131,8 @@
     },
     "topBar": {
       "backToNotes": "العودة إلى الملاحظات",
+      "save": "حفظ",
+      "saved": "تم الحفظ",
       "noteDetails": "تفاصيل الملاحظة",
       "noteActions": "إجراءات الملاحظة"
     },
@@ -2106,7 +2173,8 @@
         "daily": "تعذّر فتح ملاحظة اليوم.",
         "weekly": "تعذّر فتح ملاحظة هذا الأسبوع.",
         "monthly": "تعذّر فتح ملاحظة هذا الشهر."
-      }
+      },
+      "templateMissing": "تعذّر العثور على القالب الذي تستخدمه هذه الملاحظة، ففُتحت ملاحظة فارغة. اختر قالبًا آخر في الإعدادات."
     },
     "a11y": {
       "noteBody": "نص الملاحظة: {{title}}",
@@ -3283,6 +3351,32 @@
       "emptyBody": "ستظهر هنا بطاقات لأحدث الملاحظات ومهام اليوم والملفات التي تفتحها كثيرًا. لم يُرتَّب شيء بعد.",
       "title": "الرئيسية",
       "arrange": "ترتيب",
+      "emptyHint": "انقر بزر الفأرة الأيمن في أي مكان بالصفحة لإضافة أداة.",
+      "pageMenu": "خيارات الرئيسية",
+      "addWidget": "إضافة أداة",
+      "openSettings": "فتح هذه عند البدء…",
+      "resetBoard": "إعادة تعيين هذا السطح الرئيسي",
+      "resetDone": "أُعيد تعيين السطح الرئيسي",
+      "a11y": {
+        "moveHandle": "نقل {{name}}",
+        "resizeHandle": "تغيير حجم {{name}}",
+        "moved": "نُقل {{name}} إلى الموضع {{position}}",
+        "resized": "ضُبط {{name}} على العرض {{width}}",
+        "resizedHeight": "ضُبط {{name}} على {{rows}} صفوف ارتفاعًا",
+        "removed": "أُزيل {{name}}"
+      },
+      "groups": {
+        "capture": "الكتابة",
+        "navigate": "البحث",
+        "time": "الوقت",
+        "files": "الملفات",
+        "state": "الخزنة",
+        "ai": "الوكيل"
+      },
+      "cardMenu": {
+        "label": "خيارات الأداة"
+      },
+      "saveFailed": "تعذّر حفظ السطح الرئيسي. لم تُحفظ آخر تغييرات.",
       "arrangeTitle": "ترتيب سطحك الرئيسي",
       "addCard": "إضافة بطاقة",
       "removeCard": "إزالة {{name}}",
@@ -3329,7 +3423,58 @@
         "fileCount_many": "الملفات: {{count}}",
         "fileCount_other": "الملفات: {{count}}",
         "statNotes": "{{count}} ملاحظة",
-        "statFavorites": "{{count}} مميزة بنجمة"
+        "statFavorites": "{{count}} مميزة بنجمة",
+        "startChatGo": "ابدأ",
+        "startChatPlaceholder": "اسأل عن خزنتك",
+        "recentFilesHint": "المرفقات، كمعاينات.",
+        "calendarAgendaHint": "أحداث الأسبوع القادم.",
+        "unusedFilesHint": "مرفقات لا تشير إليها أي ملاحظة.",
+        "folderCount": "مجلدات",
+        "unusedFilesAction": "فتح مكتبة الملفات",
+        "markdownPlaceholder": "اكتب سطرًا، أو انقر للتحرير",
+        "startChat": "بدء محادثة",
+        "tasksEmpty": "لا مهام مفتوحة في هذه الخزنة.",
+        "recentEmpty": "لم يُكتب شيء بعد. ابدأ بملاحظة واحدة؛ والباقي يمكنه الانتظار.",
+        "todaysTasksHint": "المهام المفتوحة في أنحاء الخزنة.",
+        "syncNow": "المزامنة الآن",
+        "markdownHint": "اقتباس، تذكير، سطر يبقى على هذا السطح الرئيسي.",
+        "unusedFiles": "ملفات غير مستخدمة",
+        "quickCaptureGo": "التقاط",
+        "favouritesEmpty": "لم يُوسم شيء بنجمة بعد. ميّز ملاحظة بنجمة وستظهر هنا.",
+        "writing": "هذه الخزنة",
+        "recentNotesHint": "الملاحظات التي لمستها آخر مرة.",
+        "today": "اليوم",
+        "syncStatusHint": "هل تصل هذه الخزنة إلى أجهزتك الأخرى.",
+        "openTaskList": "فتح قائمة المهام",
+        "filesShort": "ملفات",
+        "yesterday": "أمس",
+        "favoritesHint": "ما ميّزته بنجمة.",
+        "markdown": "ملاحظة لنفسي",
+        "favourites": "المفضّلة",
+        "recentChats": "أحدث المحادثات",
+        "openAgent": "فتح الوكيل",
+        "graphLabel": "رسم روابط خزنتك، {{count}} ملاحظة",
+        "unavailable": "لم تستجب هذه الخزنة. لا يُعرف عنها شيء هنا.",
+        "favoritesShort": "مميزة بنجمة",
+        "storageHint": "المرفقات: {{count}}",
+        "markdownTooLong": "{{bytes}} بايت، وهذه الكتلة تخزّن {{max}}. اختصرها للحفظ.",
+        "comingUpEmpty": "لا شيء مجدول في الأسبوع القادم.",
+        "syncStatus": "المزامنة",
+        "graphHint": "كيف ترتبط ملاحظاتك ببعضها.",
+        "quickCapturePlaceholder": "سطر يصير ملاحظة",
+        "templatesAction": "فتح القوالب",
+        "noteCount": "ملاحظات",
+        "openTaskCount": "مهام مفتوحة",
+        "savedViewsHint": "العروض التي حفظتها.",
+        "templatesHint": "ابدأ من ملاحظة أنشأتها من قبل.",
+        "templates": "القوالب",
+        "viewsEmpty": "لا عروض محفوظة بعد.",
+        "comingUp": "القادم",
+        "referenceSetsHint": "المجلدات التي تضم ملفات.",
+        "storage": "التخزين",
+        "notesShort": "ملاحظات",
+        "startChatHint": "السطر الذي تكتبه هنا يفتح محادثة يكون فيها مكتوبًا.",
+        "manageViews": "إدارة العروض"
       }
     }
   },
@@ -3565,6 +3710,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "نسخة تطوير",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "النسخة",
       "buildChannelLabel": "قناة الإصدار",
       "developerModeHelper": "تلك التي تغادر فيها المسار الذي يضمنه Myne، وأدوات المستخدم المتمرّس التي لا يحتاجها معظم الناس. إيقافه يخفيها من جديد فحسب. ما فعّلته يبقى مفعّلًا، وموضع إيقافه هو عنصر التحكّم الخاص به.",
@@ -3912,6 +4058,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "فارغة (بدون قالب)",
+      "search": {
+        "dailyFolderTitle": "مجلد الملاحظات اليومية",
+        "dailyFolderDescription": "حيث تُحفظ الملاحظات اليومية الجديدة.",
+        "dailyFormatTitle": "تنسيق عنوان الملاحظات اليومية",
+        "dailyFormatDescription": "نمط اسم الملف للملاحظات اليومية، مبنيّ من رموز السنة والشهر واليوم.",
+        "dailyTemplateTitle": "قالب الملاحظات اليومية",
+        "dailyTemplateDescription": "القالب الذي تبدأ منه كل ملاحظة يومية جديدة، أو ملاحظة فارغة عنوانها التاريخ.",
+        "weeklyFolderTitle": "مجلد الملاحظات الأسبوعية",
+        "weeklyFolderDescription": "حيث تُحفظ الملاحظات الأسبوعية الجديدة.",
+        "weeklyFormatTitle": "تنسيق عنوان الملاحظات الأسبوعية",
+        "weeklyFormatDescription": "نمط اسم الملف للملاحظات الأسبوعية، مبنيّ من رموز سنة الأسبوع ISO ورقم الأسبوع.",
+        "weeklyTemplateTitle": "قالب الملاحظات الأسبوعية",
+        "weeklyTemplateDescription": "القالب الذي تبدأ منه كل ملاحظة أسبوعية جديدة، أو ملاحظة فارغة عنوانها التاريخ.",
+        "monthlyFolderTitle": "مجلد الملاحظات الشهرية",
+        "monthlyFolderDescription": "حيث تُحفظ الملاحظات الشهرية الجديدة.",
+        "monthlyFormatTitle": "تنسيق عنوان الملاحظات الشهرية",
+        "monthlyFormatDescription": "نمط اسم الملف للملاحظات الشهرية، مبنيّ من رموز السنة والشهر.",
+        "monthlyTemplateTitle": "قالب الملاحظات الشهرية",
+        "monthlyTemplateDescription": "القالب الذي تبدأ منه كل ملاحظة شهرية جديدة، أو ملاحظة فارغة عنوانها التاريخ."
+      },
       "folderSearchEmpty": "لا توجد مجلدات مطابقة.",
       "folderSearchPlaceholder": "ابحث في المجلدات…",
       "searchEmpty": "لا توجد قوالب مطابقة.",
@@ -4105,6 +4271,12 @@
     },
     "ai": {
       "autoTagHelper": "عندما توقف عن الكتابة، يقرأ نموذج صغير على جهازك الملاحظة ويقترح وسومًا في أعلىها. لا يُضاف شيء حتى تقبل اقتراحًا، ما لم تفعّل الصف أدناه.",
+      "endpointLocalRuntimeGeneric": "بيئة التشغيل المحلية",
+      "endpointProtocolHelper": "يقدّم Ollama واجهة API خاصة به. اختر «متوافق مع OpenAI» لبيئة تشغيل محلية تقدّم المسار /v1/chat/completions، مثل خادم نماذج أو وسيط محلي؛ ويجب أن يقبل الطلبات بلا مفتاح API.",
+      "endpointProtocolLabel": "بروتوكول API",
+      "endpointProtocolOllama": "واجهة Ollama",
+      "endpointProtocolOpenAi": "واجهة متوافقة مع OpenAI",
+      "memorySectionLabel": "ذاكرة الوكيل",
       "autoTagLabel": "اقتراح الوسوم تلقائيًا",
       "autoTagUnavailable": "لم يُثبَّت أي نموذج وسوم بعد. فعّل المفتاح في الإعدادات، AI، بمجرد تثبيته.",
       "consent": {
@@ -4132,6 +4304,7 @@
       "endpointModelPlaceholder": "اسم النموذج كما تسرده بيئة التشغيل",
       "endpointRejected": {
         "malformed": "هذا ليس عنوانًا يستطيع Myne استخدامه. فهو يحتاج إلى مخطّط ومنفذ صريح، مثل http://127.0.0.1:11434.",
+        "unsupportedProtocol": "لا يتحدث Myne هذا البروتوكول.",
         "notLoopback": "يجب أن يكون هذا العنوان على هذا الحاسوب: localhost أو 127.0.0.1 أو ::1. ولاستخدام مزوّد يعمل في مكان آخر، سمّه تحت “المزوّد” بدلًا من ذلك.",
         "unsupportedScheme": "لا تُقبل إلا عناوين http و https."
       },
@@ -4262,6 +4435,58 @@
       },
       "externalAccess": {
         "label": "الوصول الخارجي",
+        "typeToFind": "اكتب للعثور على مجلد.",
+        "moreMatches_zero": "تطابق مجلدات إضافية: {{count}}. تابع الكتابة لتضييق النطاق.",
+        "moreMatches_one": "تطابق مجلدات إضافية: {{count}}. تابع الكتابة لتضييق النطاق.",
+        "moreMatches_two": "تطابق مجلدات إضافية: {{count}}. تابع الكتابة لتضييق النطاق.",
+        "moreMatches_few": "تطابق مجلدات إضافية: {{count}}. تابع الكتابة لتضييق النطاق.",
+        "moreMatches_many": "تطابق مجلدات إضافية: {{count}}. تابع الكتابة لتضييق النطاق.",
+        "moreMatches_other": "تطابق مجلدات إضافية: {{count}}. تابع الكتابة لتضييق النطاق.",
+        "statesLabel": "حالات أخرى",
+        "statesHelper": "تُضمَّن الملاحظات النشطة دائمًا. فعّل الحالات الأخرى التي يجوز لهذا الاتصال الوصول إليها؛ أما الحالة التي تبقى مطفأة فتُرفض له.",
+        "statesSummary": "يرى أيضًا: {{states}}.",
+        "state": {
+          "archive": "الملاحظات المؤرشفة",
+          "conflict": "الملاحظات المتعارضة",
+          "template": "القوالب",
+          "trash": "المهملات"
+        },
+        "auditLabel": "أحدث الاستدعاءات",
+        "auditHelper": "آخر الاستدعاءات التي ردّت عليها هذه الجلسة، الأحدث أولًا. لا تتضمن قط نص الملاحظات ولا العناوين ولا الاستعلامات.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "طلبات MCP المنتظرة: {{count}}",
+        "pendingBadge_zero": "طلبات MCP المنتظرة: {{count}}",
+        "pendingBadge_one": "طلبات MCP المنتظرة: {{count}}",
+        "pendingBadge_two": "طلبات MCP المنتظرة: {{count}}",
+        "pendingBadge_few": "طلبات MCP المنتظرة: {{count}}",
+        "pendingBadge_many": "طلبات MCP المنتظرة: {{count}}",
+        "pendingBadge_other": "طلبات MCP المنتظرة: {{count}}",
+        "requestsReview": "مراجعة الطلب",
+        "requestsQueue_zero": "في الانتظار خلفه: {{count}}.",
+        "requestsQueue_one": "في الانتظار خلفه: {{count}}.",
+        "requestsQueue_two": "في الانتظار خلفه: {{count}}.",
+        "requestsQueue_few": "في الانتظار خلفه: {{count}}.",
+        "requestsQueue_many": "في الانتظار خلفه: {{count}}.",
+        "requestsQueue_other": "في الانتظار خلفه: {{count}}.",
+        "requestAcceptAll": "السماح للكل",
+        "requestsAccepted_zero": "الطلبات التي سُمح بها: {{count}}.",
+        "requestsAccepted_one": "الطلبات التي سُمح بها: {{count}}.",
+        "requestsAccepted_two": "الطلبات التي سُمح بها: {{count}}.",
+        "requestsAccepted_few": "الطلبات التي سُمح بها: {{count}}.",
+        "requestsAccepted_many": "الطلبات التي سُمح بها: {{count}}.",
+        "requestsAccepted_other": "الطلبات التي سُمح بها: {{count}}.",
+        "requestsAcceptAllFailed": "تعذّرت الموافقة على بعض الطلبات. جُدّدت القائمة.",
+        "writeScopeCount": "يكتب في المجلدات: {{count}}.",
+        "writeWholeVault": "يكتب في كل مجلد يستطيع قراءته، بما في ذلك جذر الخزنة والمجلدات التي تُنشأ لاحقًا.",
+        "selectFolders": "اختيار المجلدات",
+        "editConnection": "تحرير الاتصال",
+        "pickerNote": "المجلدات المختارة: {{count}}. «تم» تطبّقها على هذه الإذن.",
+        "excludeCount_zero": "المجلدات المستبعدة: {{count}}",
+        "excludeCount_one": "المجلدات المستبعدة: {{count}}",
+        "excludeCount_two": "المجلدات المستبعدة: {{count}}",
+        "excludeCount_few": "المجلدات المستبعدة: {{count}}",
+        "excludeCount_many": "المجلدات المستبعدة: {{count}}",
+        "excludeCount_other": "المجلدات المستبعدة: {{count}}",
         "helperOff": "مُعطَّل. لا أداة ذكاء اصطناعي يمكنها الوصول إلى هذه الخزنة عبر myne-mcp.",
         "helperOn": "مفعّل ما دامت هذه الخزنة مفتوحة القفل. ولا يستطيع Myne رؤية ما تفعله أداة متصلة بما تقرأه.",
         "empty": "لا اتصال بعد",
@@ -4325,6 +4550,21 @@
         "readSummary_many": "ترجمة: May read {{count}} notes in {{folders}} folders.",
         "verb": {
           "note_search": "البحث في الملاحظات",
+          "note_read_many": "قراءة عدة ملاحظات",
+          "note_list": "سرد الملاحظات",
+          "attachment_embeds": "العثور على الملاحظات التي تضمّ ملفًا",
+          "note_trash": "نقل ملاحظة إلى المهملات",
+          "note_restore": "استعادة ملاحظة من المهملات",
+          "note_archive": "أرشفة ملاحظة",
+          "note_unarchive": "إلغاء أرشفة ملاحظة",
+          "note_template": "وسم كقالب",
+          "note_untemplate": "إزالة وسم القالب",
+          "note_history": "سرد المراجعات المحفوظة",
+          "note_history_restore": "استعادة مراجعة محفوظة",
+          "attachment_import": "استيراد ملف",
+          "attachment_rename": "إعادة تسمية ملف",
+          "attachment_move": "نقل ملف",
+          "vault_changes": "قراءة التغييرات الأخيرة",
           "note_read": "قراءة ملاحظة",
           "vault_list": "سرد المجلدات",
           "vault_state": "ملخص الخزنة",
@@ -4342,7 +4582,7 @@
         "trademarks": "Myne غير منتسب إلى أي من هذه الأدوات ولا مؤيَّد منها ولا ترعاها. والأسماء والشعارات ملك لأصحابها.",
         "wholeVaultLabel": "قراءة الخزنة بأكملها وكتابتها",
         "excludeNothing": "لا شيء مستثنى",
-        "scopeLineAll": "كل مجلد موجود قابل للقراءة والكتابة ما لم تستبعده أدناه. وأي مجلد تنشئه لاحقًا يكون قابلًا للقراءة، لا للكتابة، حتى تسمّيه.",
+        "scopeLineAll": "كل مجلد يستطيع قراءته قابل للكتابة ما لم تستبعده أدناه، بما في ذلك جذر الخزنة والمجلدات التي تنشئها لاحقًا.",
         "writeRestore": "تحتفظ كل كتابة بنقطة استعادة يمكنك الرجوع عنها.",
         "scopeLine": "يصل إلى {{count}} ملاحظة في {{folders}} مجلدات، ويمكنه تغيير أي شيء فيها.",
         "scopeLine_zero": "يصل إلى {{count}} من الملاحظات في {{folders}} مجلد، ويمكنه تغيير أي شيء في المجلدات التي تسميها.",
@@ -4480,6 +4720,13 @@
       "pinReplacesBiometric": " تعيين رمز PIN يستبدل الفتح بواسطة {{method}}.",
       "useBiometric": "استخدام {{method}}",
       "errorBiometricAuthFailed": "تعذّر إعداد Touch ID. تأكّد من تسجيل بصمة في إعدادات النظام، أو استخدم PIN بدلًا من ذلك.",
+      "errorBiometricAuthFailedLinux": "تعذّر إعداد بصمة الإصبع. تأكّد من تسجيل بصمة لمستخدمك، أو استخدم PIN بدلًا من ذلك.",
+      "errorHardwareUnavailableLinux": "فتح القفل ببصمة الإصبع غير متاح على هذا النظام. يتطلب قارئ بصمات وخدمة fprintd.",
+      "helperConfiguredFingerprint": "أُعِدّ عبر {{method}}. الدخول مجددًا بعد القفل التلقائي يتجاوز كلمة المرور الرئيسية لهذه الجلسة؛ وبعد إغلاق Myne تُطلب كلمة المرور الرئيسية مرة واحدة ثم يعمل {{method}} من جديد.",
+      "helperNotConfiguredFingerprint": "ادخل مجددًا بعد القفل التلقائي برمز PIN أو ببصمة الإصبع بدل كلمة المرور الرئيسية الكاملة. هذا تسهيل فوق الخزنة المشفّرة: فمع رمز PIN تُطلب كلمة المرور الرئيسية من جديد بعد إعادة التشغيل؛ أما بصمة الإصبع فتعمل إلى أن يُغلق Myne، وبعد إعادة التشغيل تُدخل كلمة المرور الرئيسية مرة واحدة ثم تعمل البصمة من جديد.",
+      "methodFingerprint": "بصمة الإصبع",
+      "searchHelper": "ادخل مجددًا بعد القفل التلقائي برمز PIN أو ببصمة الإصبع بدل كلمة المرور الرئيسية الكاملة.",
+      "setupHelperLinux": "يستخدم فتح القفل ببصمة الإصبع قارئ البصمات في النظام عبر fprintd. يعمل لهذه الجلسة: بعد إغلاق Myne تُدخل كلمة المرور الرئيسية مرة واحدة ثم تعمل البصمة من جديد. ورمز PIN يعمل في كل مكان.",
       "biometricAuthFailed": "تعذّر إعداد {{method}}. تأكّد من تفعيله في إعدادات جهازك، أو استخدم PIN بدلًا من ذلك."
     },
     "shell": {
@@ -4643,6 +4890,8 @@
       "resultsLabel": "نتائج البحث",
       "keywords": {
         "accountNumber": "رقم الحساب حساب شخص هوية دعم تسليم نسخ account number person identity",
+        "periodicWeekly": "ملاحظات دورية دوري ملاحظات أسبوعية أسبوع أسابيع يوم الأسبوع سنة-أسبوع مجلد قالب تنسيق",
+        "periodicMonthly": "ملاحظات دورية دوري ملاحظات شهرية شهر أشهر مجلد قالب تنسيق",
         "aiAutoTag": "وسم تلقائي وسوم اقتراح اقتراحات تسميات ذكاء اصطناعي ai",
         "aiEndpoint": "ollama نقطة نهاية عنوان بيئة تشغيل محلية نموذج خادم منفذ loopback ai api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "مزوّد بعيد سحابة openrouter ollama api مفتاح بيانات اعتماد موافقة إرسال ملاحظات ai",
@@ -4727,6 +4976,8 @@
     },
     "dateTime": {
       "dateLabel": "تنسيق التاريخ",
+      "zoneDevice": "هذا الجهاز ({{zone}})",
+      "zoneSearchPlaceholder": "ابحث عن مدينة أو فرق توقيت",
       "dateHelper": "كيف يُكتب التاريخ في كل موضع يعرضه فيه Myne.",
       "dateSystem": "حسب اللغة",
       "timeLabel": "تنسيق الوقت",
@@ -4741,6 +4992,23 @@
     },
     "calendar": {
       "anchorLabel": "وقت تذكير الأحداث اليوم كاملة",
+      "registryLabel": "التقاويم",
+      "registryHelper": "اللون والظهور والترتيب والمنطقة الزمنية، لكل تقويم.",
+      "registryEmpty": "لا تقاويم بعد.",
+      "addCalendar": "إضافة تقويم",
+      "newZoneLabel": "المنطقة الزمنية",
+      "invalidName": "بلا شرطة مائلة وبلا نقطة في النهاية.",
+      "alreadyExists": "هذا الاسم مستخدم.",
+      "visibilityOf": "إظهار {{name}}",
+      "moveUp": "نقل {{name}} لأعلى",
+      "moveDown": "نقل {{name}} لأسفل",
+      "zoneOf": "المنطقة الزمنية لـ {{name}}",
+      "defaultCalendarLabel": "التقويم الافتراضي",
+      "defaultCalendarHelper": "تبدأ الأحداث الجديدة هنا ما لم تسمِّ تقويمًا آخر.",
+      "defaultZoneLabel": "المنطقة الزمنية الافتراضية",
+      "defaultZoneHelper": "المنطقة التي يرثها تقويم جديد.",
+      "colourOf": "لون {{name}}",
+      "removeColour": "إزالة لون {{name}}",
       "anchorHelper": "أي ساعة من اليوم يُطلق فيها تذكير حدث يستمر اليوم كله. أما الحدث الموقوت فيُحسب تذكيره رجوعًا من بدايته.",
       "coloursLabel": "ألوان التقويم",
       "coloursHelper": "يُرسم كل تقويم باللون الذي تختاره. والألوان تأتي من السمة، فتغيير السمة يعيد رسم التقويم أيضًا.",
@@ -4772,6 +5040,16 @@
     },
     "memory": {
       "heading": "ما يتذكره المساعد",
+      "learnedTitle": "تعلّمه من عملك",
+      "learnedCount_zero": "الإدخالات: {{count}}",
+      "learnedCount_one": "الإدخالات: {{count}}",
+      "learnedCount_two": "الإدخالات: {{count}}",
+      "learnedCount_few": "الإدخالات: {{count}}",
+      "learnedCount_many": "الإدخالات: {{count}}",
+      "learnedCount_other": "الإدخالات: {{count}}",
+      "clearConfirmAction": "إزالة كل إدخال",
+      "showAll": "عرض الكل",
+      "showFewer": "عرض أقل",
       "helper": "حقائق تعلمتها الذكاء الاصطناعي من العمل معك. يكتبها بنفسه (بحد أقصى واحدة لكل تشغيلة)؛ تراها ويمكنك تصحيح كل واحدة. تتم مزامنة القيود مع أجهزتك الأخرى وتبقى مشفّرة.",
       "empty": "تظهر المدخلات هنا عندما يتعلّم المساعد شيئًا أثناء تشغيلة.",
       "deleteLabel": "حذف",
@@ -4915,6 +5193,9 @@
     },
     "memberPassword": {
       "reminder": "اضبط واحدًا ليتمكّن هذا الجهاز من فتح الخزنة من جديد.",
+      "helperConfiguredBoth": "تُفتح هذه الخزنة المشتركة بكلمة مرور أو بـ {{method}} مخزّنة على هذا الجهاز.",
+      "setPasswordFirst": "عيّن كلمة مرور أولًا. ما زال هذا الجهاز يُفتح بـ {{method}}، لكن كلمة المرور مطلوبة قبل أن تضيف وسيلة سريعة أو تستبدلها.",
+      "turnOffFast": "إيقاف الفتح السريع",
       "title": "فتح قفل الخزنة المشتركة",
       "helperConfigured": "تُفتح هذه الخزنة المشتركة باستخدام {{method}} على هذا الجهاز.",
       "helperNotConfigured": "اضبط كلمة مرور أو رمز PIN ليتمكّن هذا الجهاز من فتح الخزنة من جديد. وبدونها، تحتاج إعادة فتحها هنا إلى دعوة جديدة من المالك.",
@@ -5303,6 +5584,8 @@
     },
     "memberRoster": {
       "loading": "جارٍ تحميل الأعضاء…",
+      "inviteSent": "أُرسلت الدعوة",
+      "invitationPerson": "الشخص المدعو",
       "error": "تعذر قراءة قائمة الخزنة.",
       "hint": "أعضاء هذه الخزنة. كل واحد ينضمّ بهويته وبيانات اعتماده الخاصة. وعدد الأجهزة مطالبة وقّعها عضوها، لا دليل على أنه يملك الجهاز.",
       "empty": "ادعُ شخصًا لمشاركة هذه الخزنة. ينضمّ بهويته الخاصة.",
@@ -5485,6 +5768,7 @@
     },
     "section": {
       "later": "لاحقًا",
+      "none": "$t(common.nodate)",
       "overdue": "متأخرة",
       "upcoming": "القادمة"
     },
@@ -5509,6 +5793,13 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "حذف القالب {{name}} (نقل إلى المهملات)",
+      "createLeftBehind": "أُنشئ «{{name}}»، لكن تعذّرت كتابة مدخله في فهرس الخزنة. القالب موجود ومفتوح الآن.",
+      "count_zero": "القوالب: {{count}}",
+      "count_one": "القوالب: {{count}}",
+      "count_two": "القوالب: {{count}}",
+      "count_few": "القوالب: {{count}}",
+      "count_many": "القوالب: {{count}}",
+      "count_other": "القوالب: {{count}}",
       "editTemplateLabel": "تحرير القالب {{name}}",
       "emptyBody": "أنشئ قالبًا لإعادة استخدام هيكل ملاحظة: ملاحظة اجتماع، أو سجل يومي، أو ملاحظة قراءة. واختر واحدًا عند إنشاء ملاحظة جديدة.",
       "emptyTitle": "لا توجد قوالب بعد",
@@ -5521,6 +5812,7 @@
       "create": "إنشاء",
       "createFailed": "تعذّر إنشاء القالب. أعد المحاولة."
     },
+    "rowActions": "إجراءات {{title}}",
     "emptyBefore": "لا توجد قوالب بعد. اضغط ",
     "newAction": "جديد",
     "emptyAfter": " لإنشاء قالب ملاحظة قابل لإعادة الاستخدام، ثم ابدأ ملاحظاتك منه (واختر واحدًا قالبًا لملاحظتك اليومية في الإعدادات).",
@@ -5582,6 +5874,8 @@
     "failClosedEyebrow": "تعذّر فتح الخزنة",
     "restoreHint": "الاستعادة من نسخة احتياطية غير متاحة على الهاتف بعد.",
     "backToPicker": "اختيار خزنة أخرى",
+    "subtitleFingerprint": "أكّد ببصمة إصبعك للمتابعة.",
+    "useFingerprintInstead": "استخدام بصمة الإصبع بدلًا من ذلك",
     "decrypting": "جارٍ فك التشفير…",
     "deleteLink": "فقدت كلمة المرور وعبارة الاسترداد معًا؟ احذف الخزنة وابدأ من جديد",
     "memberRemoveLink": "أزل هذه الخزنة من هذا الجهاز",
@@ -5596,6 +5890,9 @@
     "passwordPlaceholder": "كلمة المرور",
     "quickUnlock": {
       "failed": "فشل الفتح السريع. استخدم كلمة المرور.",
+      "unlockWithFingerprint": "الفتح ببصمة الإصبع",
+      "waitingForFingerprint": "جارٍ انتظار بصمة الإصبع…",
+      "waitingForFingerprintHint": "المس مستشعر البصمة لفتح القفل. وإن لم يحدث شيء، فاستخدم كلمة المرور بدلًا من ذلك.",
       "pinAriaLabel": "رمز PIN للفتح السريع",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "الفتح باستخدام PIN",
@@ -5675,6 +5972,9 @@
         },
         "phrase-backup": {
           "ackLabel": "أفهم أن لا شيء آخر يعيدني إلى هذه الخزنة.",
+          "ackLabelNoPhrase": "أفهم أن لا عبارة استرداد لهذه الخزنة.",
+          "statementNoPhrase": "كلمة مرورك هي الطريق الوحيد إلى هذه الخزنة.",
+          "whyNoPhrase": "تُفتح الخزنة التي أُنشئت وهويتك مفتوحة القفل بكلمة مرورها وحدها. عبارة هويتك تثبت من أنت على جهاز جديد، ولا تفتح أي خزنة، لذا كلمة مرورك هي السبيل الوحيد للعودة إلى هذه. احفظها في مكان آمن.",
           "statement": "احتفظ بكل ما يعرضه عليك Myne. لا شيء آخر يعيدك إلى الداخل.",
           "why": "تُفتح الخزنة التي أُنشئت وهويتك مفتوحة القفل بكلمة مرورها وحدها: فعبارة هويتك تثبت من أنت على جهاز جديد، ولا تفتح أي خزنة. أما الخزنة التي أُنشئت على جهاز بلا هوية فتحمل عبارة استرداد من 24 كلمة بدلًا من ذلك، وحينها تكون تلك العبارة هي السبيل الوحيد للعودة. {{lostBothSecrets}} دوّن كل ما يعرضه عليك هذا المسار واحفظه في مكان آمن."
         }
@@ -5697,6 +5997,7 @@
     },
     "provisioning": {
       "heading": "جارٍ إنشاء حسابك",
+      "headingNoPhrase": "جارٍ تسجيل خزنتك",
       "caption": "جارٍ تسجيل هذه الخزنة لدى خادم المزامنة. عبارة الاسترداد تأتي بعد ذلك.",
       "captionNoPhrase": "جارٍ تسجيل هذه الخزنة على خادم المزامنة. هذا يستغرق لحظة.",
       "footerHint": "يستغرق هذا لحظة. اترك هذه التبويبة مفتوحة حتى ينتهي، ليتمكن من تنظيف ما خلّفه إن حدث خطأ ما."
@@ -5743,7 +6044,7 @@
         "title": "تعذّرت الكتابة في مجلد الخزنة"
       },
       "personLocked": {
-        "body": "افتح هويتك بكلماتها الـ24، ثم أنشئ الخزنة مجددًا. عبارة هويتك هي بيانات الاسترداد الوحيدة لهذه الخزنة، لذا إنشاؤها أثناء قفل الهوية يتركها غير قابلة للاسترداد.",
+        "body": "افتح قفل هويتك بكلماتها الـ24، ثم أنشئ الخزنة مجددًا. فهي توقّع أول قائمة أعضاء للخزنة، وهذا ما يجعل الخزنة ملكك، وهذا الجهاز يحتفظ بها مختومة لهذه الجلسة.",
         "title": "افتح هويتك أولًا"
       },
       "sessionExpired": {
@@ -5778,6 +6079,10 @@
         "okLabel": "أغلق على أي حال",
         "title": "التخلي عن إنشاء الخزنة؟"
       },
+      "provisionFailedNoPhrase": {
+        "body": "تعذّر الوصول إلى خادم المزامنة، فلم يبقَ في هذا المتصفح ما يمكن فتحه. ابدأ من جديد عند عودتك إلى الاتصال.",
+        "title": "لم تُنشأ خزنتك"
+      },
       "genericError": {
         "title": "حدث خطأ ما"
       },
@@ -5788,6 +6093,8 @@
     },
     "password": {
       "heading": "اختر كلمة مرور رئيسية",
+      "helperLeadNoPhrase": "لا يخزّن Myne كلمة مرورك.",
+      "submitNoPhrase": "إنشاء الخزنة",
       "helperLead": "لا يخزّن Myne كلمة مرورك ولا عبارة استردادك.",
       "submit": "توليد عبارة الاسترداد"
     },
@@ -5806,6 +6113,7 @@
     },
     "ready": {
       "body": "ملاحظاتك مشفَّرة ومخزّنة على هذا الجهاز. احفظ كلمة مرورك وعدّة الاسترداد في مكان آمن: فهما الطريق الوحيد للعودة إلى الداخل.",
+      "bodyNoPhrase": "ملاحظاتك مشفَّرة ومخزّنة على هذا الجهاز. احفظ كلمة مرورك في مكان آمن: فهي الطريق الوحيد للعودة إلى الداخل.",
       "decrypting": "جارٍ فك التشفير…",
       "done": "فتح الخزنة",
       "heading": "خزنتك جاهزة"
@@ -5916,6 +6224,8 @@
   },
   "invites": {
     "title": "الدعوات",
+    "rowFallbackTitle": "دعوة إلى خزنة",
+    "rowInvitedOn": "دُعيت في {{date}}",
     "loading": "جارٍ تحميل الدعوات…",
     "empty": "لا دعوات بعد.",
     "pendingHeading": "بانتظارك",
@@ -6030,6 +6340,7 @@
   },
   "viewEditor": {
     "saveError": "تعذّر حفظ هذا العرض. أعد المحاولة.",
+    "deleteConfirm": "أنحذف هذا العرض؟ يُزال الفلتر المحفوظ فقط.",
     "deleteError": "تعذّر حذف هذا العرض. أعد المحاولة.",
     "editView": "تحرير العرض",
     "condition": {
@@ -6247,6 +6558,7 @@
   },
   "identityHome": {
     "createVaultCta": "إنشاء خزنة",
+    "invitesLockedHint": "افتح قفل هويتك لترى أي خزنة تخصّ كل دعوة.",
     "createVaultLocked": "افتح هويتك لإنشاء خزنة. فهي توقّع أول قائمة أعضاء للخزنة، وهذا ما يجعل الخزنة لك، وهي مختومة على هذا الجهاز لهذه الجلسة.",
     "invitesError": "تعذر تحميل الدعوات. تحقق من اتصالك وخادم المزامنة.",
     "invitesHeading": "الدعوات",
@@ -6519,6 +6831,10 @@
     "agendaRange": "الأيام {{days}} القادمة",
     "prev": "السابق",
     "next": "التالي",
+    "create": "إضافة حدث",
+    "viewMenu": "العرض",
+    "exportedSkipped": "كُتب {{count}} من الأحداث إلى {{filename}}. هناك {{skipped}} حدثًا متكررًا تحمل قاعدة لا تستطيع هذه الملف التعبير عنها، لذا تظهر مرة واحدة.",
+    "axisZones": "{{zone}} · هذا الجهاز: {{device}}",
     "today": "اليوم",
     "more": "+{{count}} أخرى",
     "weekday": {
@@ -6551,7 +6867,14 @@
       "eventTitle": "عنوان الحدث",
       "starts": "يبدأ",
       "startDate": "تاريخ البداية",
+      "timezoneLabel": "المنطقة الزمنية",
+      "timezoneRequired": "اختر المنطقة التي تعمل فيها ساعة هذا الحدث.",
+      "timezoneUnreadable": "لا يمكن قراءة هذه المنطقة على هذا الجهاز. اختر غيرها.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (هذا الجهاز: {{deviceTime}} {{deviceZone}})",
       "startTime": "وقت البداية، أو اليوم كله",
+      "newEvent": "حدث جديد",
+      "viewTitle": "حدث",
+      "now": "الآن",
       "ends": "ينتهي",
       "endDate": "تاريخ النهاية، أو اتركه فارغًا ليوم واحد",
       "endTime": "وقت النهاية",
@@ -6644,6 +6967,8 @@
     "conflict": "يتقاطع مع حدث آخر",
     "composer": {
       "title": "حدث جديد",
+      "remindLabel": "ذكّرني",
+      "calendarNew": "تقويم جديد…",
       "titleLabel": "ما هو؟",
       "start": "يبدأ",
       "end": "ينتهي (اختياري)",

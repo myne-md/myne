@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Pregunta a la IA…",
+      "noModel": "No hay ningún modelo elegido para {{provider}}, así que aún no hay nada que enviar. Elige uno en Ajustes › IA.",
+      "sending": "Enviando",
       "scopeLabel": "Trabajando en",
       "scopeCount_one": "{{count}} nota",
       "scopeCount_many": "{{count}} notas",
@@ -76,6 +78,17 @@
     },
     "scope": {
       "title": "¿Incluir {{folder}}?",
+      "egressShort": "fuera del dispositivo a {{provider}}, que Myne no gestiona",
+      "egressLocal": "Estas notas van a un programa que se ejecuta en este ordenador. Myne no puede ver si las envía fuera de este dispositivo.",
+      "templateTitle": "¿Incluir la plantilla {{template}}?",
+      "templateGrant": "La IA podría leer y cambiar {{template}}.",
+      "allTemplatesTitle": "¿Incluir todas las plantillas?",
+      "allTemplatesGrant_one": "La IA podría leer y cambiar {{count}} plantilla.",
+      "allTemplatesGrant_many": "La IA podría leer y cambiar {{count}} de plantillas.",
+      "allTemplatesGrant_other": "La IA podría leer y cambiar {{count}} plantillas.",
+      "countsUnavailableTemplates": "La IA pidió leer también las plantillas. Cuántas notas añade eso no se pudo comprobar ahora mismo.",
+      "expand": "Mostrar qué se envía y qué queda fuera",
+      "collapse": "Ocultar los detalles",
       "grant_one": "La IA podría leer y cambiar {{count}} nota en {{folder}}.",
       "grant_many": "La IA podría leer y cambiar {{count}} notas en {{folder}}.",
       "grant_other": "La IA podría leer y cambiar {{count}} notas en {{folder}}.",
@@ -93,6 +106,7 @@
     },
     "review": {
       "title": "Revisar cambios",
+      "eventBadge": "Evento",
       "statusWaiting": "Esperando tu aprobación",
       "scopeTotal_one": "{{count}} nota en el alcance",
       "scopeTotal_many": "{{count}} notas en el alcance",
@@ -277,6 +291,8 @@
       "historyLabel": "Historial",
       "searchClear": "Mostrar todas las conversaciones"
     },
+    "title": "Asistente de Myne",
+    "sidebarLabel": "Conversaciones",
     "focus": {
       "title": "Agente en la nota",
       "openNote": "Abrir nota"
@@ -320,6 +336,24 @@
       "title": "Limpiar adjuntos sin usar",
       "willBeReclaimed": "Se recuperarán {{size}}."
     },
+    "folderScope": "Carpeta",
+    "folderEmpty": "Esta carpeta está vacía. Toca Subir para añadir algo.",
+    "folderDelete": "Eliminar carpeta",
+    "folderDeleteNotEmpty": "Eliminar carpeta (solo si está vacía)",
+    "folderRename": "Renombrar carpeta",
+    "folderDeletePrompt": "La carpeta desaparece. No se elimina nada más.",
+    "folderCount_one": "{{count}} archivo",
+    "folderCount_many": "{{count}} de archivos",
+    "folderCount_other": "{{count}} archivos",
+    "moveCount_one": "{{count}} archivo",
+    "moveCount_many": "{{count}} de archivos",
+    "moveCount_other": "{{count}} archivos",
+    "deleteCount_one": "{{count}} archivo",
+    "deleteCount_many": "{{count}} de archivos",
+    "deleteCount_other": "{{count}} archivos",
+    "selectedCount_one": "{{count}} seleccionado",
+    "selectedCount_many": "{{count}} de seleccionados",
+    "selectedCount_other": "{{count}} seleccionados",
     "coverPicker": {
       "dropHint": "Suelta una imagen para usarla como portada.",
       "empty": "Aún no hay imágenes en esta bóveda. Sube una o arrastra una imagen aquí.",
@@ -340,6 +374,8 @@
     },
     "library": {
       "actionsAriaLabel": "Acciones del adjunto",
+      "createFolderTitle": "Crear una carpeta aquí",
+      "folderCreateFailed": "No se pudo crear esa carpeta. No cambió nada; inténtalo de nuevo.",
       "actionsTitle": "Acciones",
       "checking": "Comprobando…",
       "checkUnusedFailedNotice": "No se pudieron comprobar los adjuntos sin usar. Inténtalo de nuevo.",
@@ -928,6 +964,8 @@
   },
   "common": {
     "cancel": "Cancelar",
+    "reset": "Restablecer",
+    "lostBothSecrets": "Si pierdes tanto la contraseña como la frase de recuperación, tus notas se vuelven irrecuperables. No podemos ayudarte.",
     "close": "Cerrar",
     "dismiss": "Descartar",
     "prompt": {
@@ -1170,6 +1208,8 @@
         },
         "menu": {
           "reveal": "Mostrar en la biblioteca",
+          "sizeGroup": "Tamaño",
+          "alignGroup": "Alineación",
           "transcribe": "Transcribir",
           "customSize": "Tamaño personalizado…",
           "customSizeInvalid": "Introduce un ancho en píxeles (1-8192) o un porcentaje (1-100%).",
@@ -1533,6 +1573,10 @@
     },
     "frontmatter": {
       "addListItem": "Añadir elemento…",
+      "managedLabel": {
+        "updated": "Actualizado"
+      },
+      "removePropertyAriaLabel": "Quitar la propiedad {{key}}",
       "addListItemAriaLabel": "Añadir elemento a {{key}}",
       "addProperty": "+ Añadir propiedad",
       "propertiesLabel": "Propiedades",
@@ -1627,6 +1671,7 @@
       "title": {
         "due": "Fecha de vencimiento",
         "repeat": "Repetición",
+        "priority": "Prioridad",
         "remind": "Recordatorio"
       },
       "invalidRemind": "Myne no puede leer esta fecha, así que no recibirás el recordatorio.",
@@ -1818,7 +1863,10 @@
       "confirm": "Mover"
     },
     "sidebar": {
-      "browse": "Explorar"
+      "browse": "Explorar",
+      "customize": "Personalizar la barra lateral",
+      "moveUp": "Subir",
+      "moveDown": "Bajar"
     },
     "emptyDetail": {
       "title": "Selecciona una nota",
@@ -1837,6 +1885,8 @@
     },
     "formatBar": {
       "redo": "Rehacer",
+      "more": "Más formato",
+      "moreTitle": "Insertar y dar formato",
       "attachFile": "Adjuntar archivo nuevo",
       "photoToNote": "Foto a nota",
       "insertFromLibrary": "Insertar desde la biblioteca",
@@ -1847,6 +1897,8 @@
     },
     "topBar": {
       "backToNotes": "Volver a las notas",
+      "save": "Guardar",
+      "saved": "Guardado",
       "noteDetails": "Detalles de la nota",
       "noteActions": "Acciones de la nota"
     },
@@ -1881,7 +1933,8 @@
         "daily": "No se pudo abrir la nota de hoy.",
         "weekly": "No se pudo abrir la nota de esta semana.",
         "monthly": "No se pudo abrir la nota de este mes."
-      }
+      },
+      "templateMissing": "No se encontró la plantilla que usa esta nota, así que se abrió una nota vacía. Elige otra plantilla en Ajustes."
     },
     "a11y": {
       "noteBody": "Cuerpo de la nota: {{title}}",
@@ -2944,6 +2997,32 @@
       "emptyBody": "Aquí aparecerán tarjetas con las notas recientes, las tareas de hoy y los archivos que consultas a menudo. Todavía no hay nada colocado.",
       "title": "Inicio",
       "arrange": "Colocar",
+      "emptyHint": "Haz clic derecho en cualquier parte de la página para añadir un widget.",
+      "pageMenu": "Opciones de Inicio",
+      "addWidget": "Añadir un widget",
+      "openSettings": "Abrir esto al iniciar…",
+      "resetBoard": "Restablecer esta superficie de inicio",
+      "resetDone": "Superficie de inicio restablecida",
+      "a11y": {
+        "moveHandle": "Mover {{name}}",
+        "resizeHandle": "Cambiar el tamaño de {{name}}",
+        "moved": "{{name}} se movió a la posición {{position}}",
+        "resized": "{{name}} se ajustó al ancho {{width}}",
+        "resizedHeight": "{{name}} se ajustó a {{rows}} filas de alto",
+        "removed": "{{name}} se quitó"
+      },
+      "groups": {
+        "capture": "Escribir",
+        "navigate": "Buscar",
+        "time": "Tiempo",
+        "files": "Archivos",
+        "state": "Bóveda",
+        "ai": "Agente"
+      },
+      "cardMenu": {
+        "label": "Opciones del widget"
+      },
+      "saveFailed": "No se pudo guardar la superficie de inicio. El último cambio no se almacenó.",
       "arrangeTitle": "Coloca tu inicio",
       "addCard": "Añadir una tarjeta",
       "removeCard": "Quitar {{name}}",
@@ -2987,7 +3066,58 @@
         "fileCount_many": "{{count}} de archivos",
         "fileCount_other": "{{count}} archivos",
         "statNotes": "{{count}} notas",
-        "statFavorites": "{{count}} destacadas"
+        "statFavorites": "{{count}} destacadas",
+        "startChatGo": "Empezar",
+        "startChatPlaceholder": "Pregunta sobre tu bóveda",
+        "recentFilesHint": "Adjuntos, como vistas previas.",
+        "calendarAgendaHint": "Los eventos de la próxima semana.",
+        "unusedFilesHint": "Adjuntos a los que ninguna nota apunta.",
+        "folderCount": "carpetas",
+        "unusedFilesAction": "Abrir la biblioteca de archivos",
+        "markdownPlaceholder": "Escribe una línea, o haz clic para editar",
+        "startChat": "Iniciar una conversación",
+        "tasksEmpty": "No hay tareas abiertas en esta bóveda.",
+        "recentEmpty": "Aún no hay nada escrito. Empieza con una nota; el resto puede esperar.",
+        "todaysTasksHint": "Las tareas abiertas en toda la bóveda.",
+        "syncNow": "Sincronizar ahora",
+        "markdownHint": "Una cita, un recordatorio, una línea que se queda en esta superficie de inicio.",
+        "unusedFiles": "Archivos sin usar",
+        "quickCaptureGo": "Capturar",
+        "favouritesEmpty": "Aún no hay nada destacado. Destaca una nota y aparecerá aquí.",
+        "writing": "Esta bóveda",
+        "recentNotesHint": "Las notas que tocaste en último lugar.",
+        "today": "hoy",
+        "syncStatusHint": "Si esta bóveda está llegando a tus otros dispositivos.",
+        "openTaskList": "Abrir la lista de tareas",
+        "filesShort": "archivos",
+        "yesterday": "ayer",
+        "favoritesHint": "Lo que destacaste.",
+        "markdown": "Nota para mí",
+        "favourites": "Favoritos",
+        "recentChats": "Conversaciones recientes",
+        "openAgent": "Abrir el agente",
+        "graphLabel": "El grafo de enlaces de tu bóveda, {{count}} notas",
+        "unavailable": "Esta bóveda no respondió. Aquí no se sabe nada de ella.",
+        "favoritesShort": "destacadas",
+        "storageHint": "{{count}} adjuntos",
+        "markdownTooLong": "{{bytes}} bytes, y este bloque guarda {{max}}. Acórtalo para guardar.",
+        "comingUpEmpty": "No hay nada programado para la próxima semana.",
+        "syncStatus": "Sincronización",
+        "graphHint": "Cómo se enlazan tus notas entre sí.",
+        "quickCapturePlaceholder": "Una línea se convierte en nota",
+        "templatesAction": "Abrir plantillas",
+        "noteCount": "notas",
+        "openTaskCount": "tareas abiertas",
+        "savedViewsHint": "Las vistas que guardaste.",
+        "templatesHint": "Empieza a partir de una nota que ya hayas hecho.",
+        "templates": "Plantillas",
+        "viewsEmpty": "Aún no hay vistas guardadas.",
+        "comingUp": "Próximamente",
+        "referenceSetsHint": "Carpetas que contienen archivos.",
+        "storage": "Almacenamiento",
+        "notesShort": "notas",
+        "startChatHint": "Una línea que escribas aquí abre una conversación con ella ya escrita.",
+        "manageViews": "Gestionar vistas"
       }
     }
   },
@@ -3205,6 +3335,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Compilación de desarrollo",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Compilación",
       "buildChannelLabel": "Canal de compilación",
       "developerModeHelper": "Los que te sacan del camino del que Myne responde, y las herramientas para usuarios avanzados que casi nadie necesita. Desactivarlo solo vuelve a ocultarlos. Lo que hayas activado sigue activado, y se desactiva desde su propio control.",
@@ -3528,6 +3659,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "En blanco (sin plantilla)",
+      "search": {
+        "dailyFolderTitle": "Carpeta de notas diarias",
+        "dailyFolderDescription": "Dónde se archivan las nuevas notas diarias.",
+        "dailyFormatTitle": "Formato del título de las notas diarias",
+        "dailyFormatDescription": "El patrón de nombre de archivo de las notas diarias, formado con los tokens de año, mes y día.",
+        "dailyTemplateTitle": "Plantilla de notas diarias",
+        "dailyTemplateDescription": "La plantilla con la que empieza cada nota diaria nueva, o una nota en blanco con la fecha como título.",
+        "weeklyFolderTitle": "Carpeta de notas semanales",
+        "weeklyFolderDescription": "Dónde se archivan las nuevas notas semanales.",
+        "weeklyFormatTitle": "Formato del título de las notas semanales",
+        "weeklyFormatDescription": "El patrón de nombre de archivo de las notas semanales, formado con los tokens de año-semana ISO y número de semana.",
+        "weeklyTemplateTitle": "Plantilla de notas semanales",
+        "weeklyTemplateDescription": "La plantilla con la que empieza cada nota semanal nueva, o una nota en blanco con la fecha como título.",
+        "monthlyFolderTitle": "Carpeta de notas mensuales",
+        "monthlyFolderDescription": "Dónde se archivan las nuevas notas mensuales.",
+        "monthlyFormatTitle": "Formato del título de las notas mensuales",
+        "monthlyFormatDescription": "El patrón de nombre de archivo de las notas mensuales, formado con los tokens de año y mes.",
+        "monthlyTemplateTitle": "Plantilla de notas mensuales",
+        "monthlyTemplateDescription": "La plantilla con la que empieza cada nota mensual nueva, o una nota en blanco con la fecha como título."
+      },
       "folderSearchEmpty": "Ninguna carpeta coincide.",
       "folderSearchPlaceholder": "Buscar carpetas…",
       "searchEmpty": "Ninguna plantilla coincide.",
@@ -3718,6 +3869,12 @@
     },
     "ai": {
       "autoTagHelper": "Cuando dejas de escribir, un modelo pequeño en tu dispositivo lee la nota y sugiere etiquetas arriba de ella. No se añade nada hasta que aceptas una sugerencia, salvo que actives la fila de abajo.",
+      "endpointLocalRuntimeGeneric": "El entorno local",
+      "endpointProtocolHelper": "Ollama expone su propia API. Elige Compatible con OpenAI para un entorno local que sirva /v1/chat/completions, como un servidor de modelos o un proxy local; debe aceptar peticiones sin clave de API.",
+      "endpointProtocolLabel": "Protocolo de API",
+      "endpointProtocolOllama": "API de Ollama",
+      "endpointProtocolOpenAi": "API compatible con OpenAI",
+      "memorySectionLabel": "Memoria del agente",
       "autoTagLabel": "Sugerir etiquetas automáticamente",
       "autoTagUnavailable": "Todavía no hay ningún modelo de etiquetas instalado. Cuando lo haya, activa el interruptor en Ajustes → IA.",
       "consent": {
@@ -3745,6 +3902,7 @@
       "endpointModelPlaceholder": "el nombre del modelo tal como lo indica el entorno de ejecución",
       "endpointRejected": {
         "malformed": "Esa no es una dirección que Myne pueda usar. Necesita un esquema y un puerto explícito, por ejemplo http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne no habla ese protocolo.",
         "notLoopback": "Esta dirección debe estar en este ordenador: localhost, 127.0.0.1 o ::1. Para usar un proveedor que se ejecuta en otro sitio, indícalo en Proveedor.",
         "unsupportedScheme": "Solo se aceptan direcciones http y https."
       },
@@ -3869,6 +4027,43 @@
       },
       "externalAccess": {
         "label": "Acceso externo",
+        "typeToFind": "Escribe para encontrar una carpeta.",
+        "moreMatches_one": "{{count}} carpeta más coincide. Sigue escribiendo para acotar.",
+        "moreMatches_many": "{{count}} de carpetas más coinciden. Sigue escribiendo para acotar.",
+        "moreMatches_other": "{{count}} carpetas más coinciden. Sigue escribiendo para acotar.",
+        "statesLabel": "Otros estados",
+        "statesHelper": "Las notas activas siempre se incluyen. Activa los demás estados a los que esta conexión puede dirigirse; un estado desactivado le queda denegado.",
+        "statesSummary": "También ve: {{states}}.",
+        "state": {
+          "archive": "Notas archivadas",
+          "conflict": "Notas en conflicto",
+          "template": "Plantillas",
+          "trash": "Papelera"
+        },
+        "auditLabel": "Llamadas recientes",
+        "auditHelper": "Las últimas llamadas que esta sesión contestó, de la más reciente a la más antigua. Nunca el texto de las notas, los títulos ni las consultas.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} solicitudes MCP en espera",
+        "pendingBadge_one": "{{count}} solicitud MCP en espera",
+        "pendingBadge_many": "{{count}} de solicitudes MCP en espera",
+        "pendingBadge_other": "{{count}} solicitudes MCP en espera",
+        "requestsReview": "Revisar la solicitud",
+        "requestsQueue_one": "{{count}} más está en cola detrás de ella.",
+        "requestsQueue_many": "{{count}} de solicitudes más están en cola detrás de ella.",
+        "requestsQueue_other": "{{count}} más están en cola detrás de ella.",
+        "requestAcceptAll": "Permitir todas",
+        "requestsAccepted_one": "Se permitió {{count}} solicitud.",
+        "requestsAccepted_many": "Se permitieron {{count}} de solicitudes.",
+        "requestsAccepted_other": "Se permitieron {{count}} solicitudes.",
+        "requestsAcceptAllFailed": "Algunas solicitudes no se pudieron permitir. La lista se ha actualizado.",
+        "writeScopeCount": "Escribe en {{count}} carpetas.",
+        "writeWholeVault": "Escribe en todas las carpetas que puede leer, incluida la raíz de la bóveda y las carpetas creadas más adelante.",
+        "selectFolders": "Seleccionar carpetas",
+        "editConnection": "Editar conexión",
+        "pickerNote": "{{count}} carpetas elegidas. Hecho las aplica a este permiso.",
+        "excludeCount_one": "{{count}} carpeta fuera",
+        "excludeCount_many": "{{count}} de carpetas fuera",
+        "excludeCount_other": "{{count}} carpetas fuera",
         "helperOff": "Desactivado. Ninguna herramienta de IA puede alcanzar esta bóveda a través de `myne-mcp`.",
         "helperOn": "Activado mientras esta bóveda está desbloqueada. Myne no puede ver qué hace una herramienta conectada con lo que lee.",
         "empty": "Todavía no hay ninguna conexión",
@@ -3926,6 +4121,21 @@
         "readSummary_many": "Puede leer {{count}} notas en {{folders}} carpetas.",
         "verb": {
           "note_search": "Buscar notas",
+          "note_read_many": "Leer varias notas",
+          "note_list": "Listar notas",
+          "attachment_embeds": "Encontrar notas que incrustan un archivo",
+          "note_trash": "Mover una nota a la papelera",
+          "note_restore": "Restaurar una nota de la papelera",
+          "note_archive": "Archivar una nota",
+          "note_unarchive": "Desarchivar una nota",
+          "note_template": "Marcar como plantilla",
+          "note_untemplate": "Quitar la marca de plantilla",
+          "note_history": "Listar las revisiones guardadas",
+          "note_history_restore": "Restaurar una revisión guardada",
+          "attachment_import": "Importar un archivo",
+          "attachment_rename": "Renombrar un archivo",
+          "attachment_move": "Mover un archivo",
+          "vault_changes": "Leer los cambios recientes",
           "note_read": "Leer una nota",
           "vault_list": "Listar carpetas",
           "vault_state": "Resumen de la bóveda",
@@ -3943,7 +4153,7 @@
         "trademarks": "Myne no está afiliada, respaldada ni patrocinada por ninguna de estas herramientas. Los nombres y los logotipos pertenecen a sus respectivos propietarios.",
         "wholeVaultLabel": "Leer y escribir toda la bóveda",
         "excludeNothing": "Ninguna fuera",
-        "scopeLineAll": "Todas las carpetas existentes son legibles y escribibles salvo que las dejes fuera abajo. Una carpeta que crees después es legible, pero no escribible hasta que la nombres.",
+        "scopeLineAll": "Toda carpeta que pueda leer es escribible salvo que la dejes fuera abajo, incluida la raíz de la bóveda y las carpetas que crees más adelante.",
         "writeRestore": "Cada escritura guarda un punto de restauración que puedes revertir.",
         "scopeLine": "Llega a {{count}} notas en {{folders}} carpetas, y puede cambiar cualquier cosa en ellas.",
         "scopeLine_one": "Llega a {{count}} nota en {{folders}} carpetas, y puede cambiar cualquier cosa en las carpetas que nombres.",
@@ -4072,6 +4282,13 @@
       "pinReplacesBiometric": " Establecer un PIN reemplaza el desbloqueo con {{method}}.",
       "useBiometric": "Usar {{method}}",
       "errorBiometricAuthFailed": "No se pudo configurar Touch ID. Asegúrate de tener una huella registrada en Ajustes del sistema, o usa un PIN en su lugar.",
+      "errorBiometricAuthFailedLinux": "No se pudo configurar la huella dactilar. Asegúrate de que hay una huella registrada para tu usuario, o usa un PIN en su lugar.",
+      "errorHardwareUnavailableLinux": "El desbloqueo con huella dactilar no está disponible en este sistema. Necesita un lector de huellas y el servicio fprintd.",
+      "helperConfiguredFingerprint": "Configurado mediante {{method}}. Volver a entrar tras el bloqueo automático se salta la contraseña maestra en esta sesión; después de cerrar Myne, la contraseña maestra es necesaria una vez y {{method}} vuelve a funcionar.",
+      "helperNotConfiguredFingerprint": "Vuelve a entrar tras el bloqueo automático con un PIN o una huella dactilar en lugar de la contraseña maestra completa. Es una comodidad sobre la bóveda cifrada: con un PIN, la contraseña maestra vuelve a ser necesaria tras reiniciar; una huella dactilar funciona hasta que se cierra Myne, y tras reiniciar introduces la contraseña maestra una vez y la huella vuelve a funcionar.",
+      "methodFingerprint": "Huella dactilar",
+      "searchHelper": "Vuelve a entrar tras el bloqueo automático con un PIN o una huella dactilar en lugar de la contraseña maestra completa.",
+      "setupHelperLinux": "El desbloqueo con huella dactilar usa el lector de huellas del sistema a través de fprintd. Funciona para esta sesión: después de cerrar Myne, introduces tu contraseña maestra una vez y la huella vuelve a funcionar. El PIN funciona en todas partes.",
       "biometricAuthFailed": "No se pudo configurar {{method}}. Asegúrate de que esté activado en los ajustes de tu dispositivo, o usa un PIN en su lugar."
     },
     "shell": {
@@ -4229,6 +4446,8 @@
       "resultsLabel": "Resultados de búsqueda",
       "keywords": {
         "accountNumber": "número de cuenta identidad persona soporte relevo copiar",
+        "periodicWeekly": "notas periódicas periódicas notas semanales semana semanas día de la semana año-semana carpeta plantilla formato",
+        "periodicMonthly": "notas periódicas periódicas notas mensuales mes meses carpeta plantilla formato",
         "aiAutoTag": "etiquetas automáticas etiquetar sugerir sugerencias auto tag ia ai",
         "aiEndpoint": "ollama endpoint dirección entorno de ejecución local runtime modelo servidor puerto loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "proveedor remoto nube cloud openrouter ollama clave de api api key credencial consentimiento enviar notas",
@@ -4313,6 +4532,8 @@
     },
     "dateTime": {
       "dateLabel": "Formato de fecha",
+      "zoneDevice": "Este dispositivo ({{zone}})",
+      "zoneSearchPlaceholder": "Busca una ciudad o un desfase",
       "dateHelper": "Cómo se escribe una fecha allí donde Myne muestre alguna.",
       "dateSystem": "Según el idioma",
       "timeLabel": "Formato de hora",
@@ -4327,6 +4548,23 @@
     },
     "calendar": {
       "anchorLabel": "Hora del recordatorio de todo el día",
+      "registryLabel": "Calendarios",
+      "registryHelper": "Color, visibilidad, orden y zona horaria, para cada calendario.",
+      "registryEmpty": "Aún no hay ningún calendario.",
+      "addCalendar": "Añadir calendario",
+      "newZoneLabel": "Zona horaria",
+      "invalidName": "Sin barra y sin punto al final.",
+      "alreadyExists": "Ese nombre ya está en uso.",
+      "visibilityOf": "Mostrar {{name}}",
+      "moveUp": "Subir {{name}}",
+      "moveDown": "Bajar {{name}}",
+      "zoneOf": "Zona horaria de {{name}}",
+      "defaultCalendarLabel": "Calendario predeterminado",
+      "defaultCalendarHelper": "Los eventos nuevos empiezan aquí, salvo que nombren otro.",
+      "defaultZoneLabel": "Zona horaria predeterminada",
+      "defaultZoneHelper": "Zona que hereda un calendario nuevo.",
+      "colourOf": "Color de {{name}}",
+      "removeColour": "Quitar el color de {{name}}",
       "anchorHelper": "A qué hora del día se dispara el recordatorio de un evento de todo el día. Un evento con hora cuenta hacia atrás desde su propia hora de inicio.",
       "coloursLabel": "Colores de los calendarios",
       "coloursHelper": "Cada calendario se dibuja con el color que elijas. Los colores vienen del tema, así que cambiar de tema también repinta el calendario.",
@@ -4358,6 +4596,13 @@
     },
     "memory": {
       "heading": "Lo que el asistente recuerda",
+      "learnedTitle": "Aprendido de tu trabajo",
+      "learnedCount_one": "{{count}} entrada",
+      "learnedCount_many": "{{count}} de entradas",
+      "learnedCount_other": "{{count}} entradas",
+      "clearConfirmAction": "Quitar todas las entradas",
+      "showAll": "Mostrar todo",
+      "showFewer": "Mostrar menos",
       "helper": "Datos que la IA aprendió al trabajar contigo. Los escribe ella misma (como mucho uno por ejecución); los ves y puedes corregir cada uno. Las entradas se sincronizan con tus otros dispositivos y siguen cifradas.",
       "empty": "Las entradas aparecen aquí cuando el asistente aprende algo durante una ejecución.",
       "deleteLabel": "Eliminar",
@@ -4486,6 +4731,9 @@
     },
     "memberPassword": {
       "reminder": "Configura uno para que este dispositivo pueda volver a abrir la bóveda.",
+      "helperConfiguredBoth": "Esta bóveda compartida se abre con una contraseña o {{method}} guardado en este dispositivo.",
+      "setPasswordFirst": "Establece primero una contraseña. Este dispositivo sigue abriéndose con {{method}}, pero la contraseña es necesaria antes de añadir o sustituir un método rápido.",
+      "turnOffFast": "Desactivar el desbloqueo rápido",
       "title": "Desbloqueo de bóveda compartida",
       "helperConfigured": "Esta bóveda compartida se abre aquí con {{method}}.",
       "helperNotConfigured": "Configura una contraseña o un PIN para que este dispositivo pueda volver a abrir la bóveda. Sin uno, volver a abrirla aquí necesita una invitación nueva del propietario.",
@@ -4853,6 +5101,8 @@
     },
     "memberRoster": {
       "loading": "Cargando miembros…",
+      "inviteSent": "Invitación enviada",
+      "invitationPerson": "Persona invitada",
       "error": "No se pudo leer el listado de la bóveda.",
       "hint": "Miembros de esta bóveda. Cada uno se une con su propia identidad y credenciales. Un recuento de dispositivos es una declaración que su miembro firmó, no la prueba de que sea dueño de la máquina.",
       "empty": "Invita a alguien a compartir esta bóveda. Se une con su propia identidad.",
@@ -5023,6 +5273,7 @@
     },
     "section": {
       "later": "Más tarde",
+      "none": "$t(common.nodate)",
       "overdue": "Vencidas",
       "upcoming": "Próximas"
     },
@@ -5047,6 +5298,10 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Eliminar la plantilla {{name}} (mover a la papelera)",
+      "createLeftBehind": "Se creó «{{name}}», pero su entrada en el índice de la bóveda no se pudo escribir. La plantilla existe y está abierta ahora.",
+      "count_one": "{{count}} plantilla",
+      "count_many": "{{count}} de plantillas",
+      "count_other": "{{count}} plantillas",
       "editTemplateLabel": "Editar la plantilla {{name}}",
       "emptyBody": "Crea una plantilla para reutilizar un esqueleto de nota: una nota de reunión, un registro diario, una nota de lectura. Elige una cuando crees una nota nueva.",
       "emptyTitle": "Aún no hay plantillas",
@@ -5059,6 +5314,7 @@
       "create": "Crear",
       "createFailed": "No se pudo crear la plantilla. Inténtalo de nuevo."
     },
+    "rowActions": "Acciones para {{title}}",
     "emptyBefore": "Aún no hay plantillas. Toca ",
     "newAction": "Nueva",
     "emptyAfter": " para crear una plantilla de nota reutilizable y luego iniciar notas a partir de ella (y elegir una como plantilla de tus notas diarias en Ajustes).",
@@ -5092,6 +5348,8 @@
   },
   "unlock": {
     "backToPicker": "Elegir otra bóveda",
+    "subtitleFingerprint": "Confirma con tu huella dactilar para continuar.",
+    "useFingerprintInstead": "Usar la huella dactilar en su lugar",
     "decrypting": "Descifrando…",
     "deleteLink": "¿Perdiste tanto la contraseña como la frase de recuperación? Elimina la bóveda y empieza de nuevo",
     "memberRemoveLink": "Quitar esta bóveda de este dispositivo",
@@ -5106,6 +5364,9 @@
     "passwordPlaceholder": "Contraseña",
     "quickUnlock": {
       "failed": "El desbloqueo rápido falló. Usa tu contraseña.",
+      "unlockWithFingerprint": "Desbloquear con huella dactilar",
+      "waitingForFingerprint": "Esperando la huella dactilar…",
+      "waitingForFingerprintHint": "Toca el sensor de huellas para desbloquear. Si no pasa nada, usa tu contraseña en su lugar.",
       "pinAriaLabel": "PIN de desbloqueo rápido",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "Desbloquear con PIN",
@@ -5210,6 +5471,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Entiendo que nada más me devolverá a esta bóveda.",
+          "ackLabelNoPhrase": "Entiendo que no hay frase de recuperación para esta bóveda.",
+          "statementNoPhrase": "Tu contraseña es la única forma de entrar en esta bóveda.",
+          "whyNoPhrase": "Una bóveda creada mientras tu identidad está desbloqueada se abre solo con su contraseña. Tu frase de identidad demuestra quién eres en un dispositivo nuevo, y no abre ninguna bóveda, así que tu contraseña es la única forma de volver a entrar en esta. Guárdala en un lugar seguro.",
           "statement": "Guarda lo que Myne te muestre. Nada más te devuelve la entrada.",
           "why": "Una bóveda creada mientras tu identidad está desbloqueada se abre solo con su contraseña: tu frase de identidad demuestra quién eres en un dispositivo nuevo, y no abre ninguna bóveda. Una bóveda creada en un dispositivo sin identidad lleva en su lugar una frase de recuperación de 24 palabras, y entonces esa frase es la única forma de volver a entrar. {{lostBothSecrets}} Anota lo que te muestre este proceso y guárdalo en un lugar seguro."
         }
@@ -5232,6 +5496,7 @@
     },
     "provisioning": {
       "heading": "Creando tu cuenta",
+      "headingNoPhrase": "Registrando tu bóveda",
       "caption": "Registrando esta bóveda en el servidor de sincronización. Tu frase de recuperación viene a continuación.",
       "captionNoPhrase": "Registrando esta bóveda en el servidor de sincronización. Tarda un momento.",
       "footerHint": "Esto tarda un momento. Deja esta pestaña abierta hasta que termine, para que pueda limpiar lo que haya dejado si algo sale mal."
@@ -5278,7 +5543,7 @@
         "title": "No se pudo escribir en la carpeta de la bóveda"
       },
       "personLocked": {
-        "body": "Desbloquea tu identidad con sus 24 palabras y luego crea la bóveda de nuevo. Tu frase de identidad es la única credencial de recuperación de esta bóveda, así que crearla mientras la identidad está bloqueada la dejaría irrecuperable.",
+        "body": "Desbloquea tu identidad con sus 24 palabras y luego crea la bóveda de nuevo. Firma la primera lista de miembros de la bóveda, que es lo que la hace tuya, y este dispositivo la tiene sellada para esta sesión.",
         "title": "Desbloquea primero tu identidad"
       },
       "sessionExpired": {
@@ -5313,6 +5578,10 @@
         "okLabel": "Cerrar de todos modos",
         "title": "¿Descartar la creación de la bóveda?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "No pudimos conectar con el servidor de sincronización, así que este navegador se quedó sin nada que abrir. Empieza de nuevo cuando vuelvas a tener conexión.",
+        "title": "Tu bóveda no se creó"
+      },
       "genericError": {
         "title": "Algo salió mal"
       },
@@ -5323,6 +5592,8 @@
     },
     "password": {
       "heading": "Elige una contraseña maestra",
+      "helperLeadNoPhrase": "Myne no guarda tu contraseña.",
+      "submitNoPhrase": "Crear bóveda",
       "helperLead": "Myne no almacena tu contraseña ni tu frase de recuperación.",
       "submit": "Generar frase de recuperación"
     },
@@ -5341,6 +5612,7 @@
     },
     "ready": {
       "body": "Tus notas están cifradas y se guardan en este dispositivo. Guarda tu contraseña y tu kit de recuperación en un lugar seguro: son la única forma de volver a entrar.",
+      "bodyNoPhrase": "Tus notas están cifradas y se guardan en este dispositivo. Guarda tu contraseña en un lugar seguro: es la única forma de volver a entrar.",
       "decrypting": "Descifrando…",
       "done": "Abrir bóveda",
       "heading": "Tu bóveda está lista"
@@ -5448,6 +5720,8 @@
   },
   "invites": {
     "title": "Invitaciones",
+    "rowFallbackTitle": "Invitación a una bóveda",
+    "rowInvitedOn": "Invitación el {{date}}",
     "loading": "Cargando invitaciones…",
     "empty": "Aún no hay invitaciones.",
     "pendingHeading": "Esperando por ti",
@@ -5541,6 +5815,7 @@
   },
   "viewEditor": {
     "saveError": "No se pudo guardar esta vista. Inténtalo de nuevo.",
+    "deleteConfirm": "¿Eliminar esta vista? Solo se quita el filtro guardado.",
     "deleteError": "No se pudo eliminar esta vista. Inténtalo de nuevo.",
     "editView": "Editar vista",
     "condition": {
@@ -5740,6 +6015,7 @@
   },
   "identityHome": {
     "createVaultCta": "Crear una bóveda",
+    "invitesLockedHint": "Desbloquea tu identidad para ver a qué bóveda corresponde cada invitación.",
     "createVaultLocked": "Desbloquea tu identidad para crear una bóveda. Firma la primera lista de miembros de la bóveda, que es lo que la hace tuya, y este dispositivo la tiene sellada para esta sesión.",
     "invitesError": "No se pudieron cargar las invitaciones. Comprueba tu conexión y el servidor de sincronización.",
     "invitesHeading": "Invitaciones",
@@ -6006,6 +6282,10 @@
     "agendaRange": "Los próximos {{days}} días",
     "prev": "Anterior",
     "next": "Siguiente",
+    "create": "Añadir evento",
+    "viewMenu": "Vista",
+    "exportedSkipped": "Se escribieron {{count}} eventos en {{filename}}. {{skipped}} eventos repetidos llevan una regla que este archivo no puede expresar, así que aparecen una sola vez.",
+    "axisZones": "{{zone}} · este dispositivo: {{device}}",
     "today": "Hoy",
     "more": "+{{count}} más",
     "weekday": {
@@ -6038,7 +6318,14 @@
       "eventTitle": "Título del evento",
       "starts": "Empieza",
       "startDate": "Fecha de inicio",
+      "timezoneLabel": "Zona horaria",
+      "timezoneRequired": "Elige la zona en la que va el reloj de este evento.",
+      "timezoneUnreadable": "Esa zona no se puede leer en este dispositivo. Elige otra.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (este dispositivo: {{deviceTime}} {{deviceZone}})",
       "startTime": "Hora de inicio, o todo el día",
+      "newEvent": "Evento nuevo",
+      "viewTitle": "Evento",
+      "now": "Ahora",
       "ends": "Termina",
       "endDate": "Fecha de fin, o déjala vacía para un solo día",
       "endTime": "Hora de fin",
@@ -6131,6 +6418,8 @@
     "conflict": "se solapa con otro evento",
     "composer": {
       "title": "Evento nuevo",
+      "remindLabel": "Recordatorio",
+      "calendarNew": "Calendario nuevo…",
       "titleLabel": "¿Qué es?",
       "start": "Empieza",
       "end": "Termina (opcional)",

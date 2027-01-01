@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Poproś AI…",
+      "noModel": "Dla {{provider}} nie wybrano modelu, więc nie ma jeszcze czego wysłać. Wybierz jeden w Ustawienia › AI.",
+      "sending": "Wysyłanie",
       "scopeLabel": "Zakres pracy",
       "scopeCount_one": "{{count}} notatka",
       "scopeCount_few": "{{count}} notatki",
@@ -82,6 +84,18 @@
     },
     "scope": {
       "title": "Uwzględnić {{folder}}?",
+      "egressShort": "poza urządzenie do {{provider}}, którego Myne nie prowadzi",
+      "egressLocal": "Te notatki trafiają do programu działającego na tym komputerze. Myne nie widzi, czy wysyła je poza to urządzenie.",
+      "templateTitle": "Uwzględnić szablon {{template}}?",
+      "templateGrant": "AI mogłoby czytać i zmieniać {{template}}.",
+      "allTemplatesTitle": "Uwzględnić wszystkie szablony?",
+      "allTemplatesGrant_one": "AI mogłoby czytać i zmieniać {{count}} szablon.",
+      "allTemplatesGrant_few": "AI mogłoby czytać i zmieniać {{count}} szablony.",
+      "allTemplatesGrant_many": "AI mogłoby czytać i zmieniać {{count}} szablonów.",
+      "allTemplatesGrant_other": "AI mogłoby czytać i zmieniać {{count}} szablonów.",
+      "countsUnavailableTemplates": "AI poprosiło o czytanie także szablonów. Ile notatek to dodaje, nie udało się teraz sprawdzić.",
+      "expand": "Pokaż, co jest wysyłane, a co zostaje na zewnątrz",
+      "collapse": "Ukryj szczegóły",
       "grant_one": "AI mogłoby czytać i zmieniać {{count}} notatkę w {{folder}}.",
       "grant_few": "AI mogłoby czytać i zmieniać {{count}} notatki w {{folder}}.",
       "grant_many": "AI mogłoby czytać i zmieniać {{count}} notatek w {{folder}}.",
@@ -102,6 +116,7 @@
     },
     "review": {
       "title": "Przejrzyj zmiany",
+      "eventBadge": "Wydarzenie",
       "statusWaiting": "Oczekiwanie na Twoją zgodę",
       "scopeTotal_one": "{{count}} notatka w zakresie",
       "scopeTotal_few": "{{count}} notatki w zakresie",
@@ -308,6 +323,8 @@
       "historyLabel": "Historia",
       "searchClear": "Pokaż wszystkie rozmowy"
     },
+    "title": "Asystent Myne",
+    "sidebarLabel": "Rozmowy",
     "focus": {
       "title": "Agent przy notatce",
       "openNote": "Otwórz notatkę"
@@ -356,6 +373,28 @@
       "title": "Usuń nieużywane załączniki",
       "willBeReclaimed": "Zostanie odzyskane {{size}}."
     },
+    "folderScope": "Folder",
+    "folderEmpty": "Ten folder jest pusty. Stuknij Prześlij, aby coś dodać.",
+    "folderDelete": "Usuń folder",
+    "folderDeleteNotEmpty": "Usuń folder (tylko pusty)",
+    "folderRename": "Zmień nazwę folderu",
+    "folderDeletePrompt": "Folder zniknie. Nic innego nie zostanie usunięte.",
+    "folderCount_one": "{{count}} plik",
+    "folderCount_few": "{{count}} pliki",
+    "folderCount_many": "{{count}} plików",
+    "folderCount_other": "{{count}} plików",
+    "moveCount_one": "{{count}} plik",
+    "moveCount_few": "{{count}} pliki",
+    "moveCount_many": "{{count}} plików",
+    "moveCount_other": "{{count}} plików",
+    "deleteCount_one": "{{count}} plik",
+    "deleteCount_few": "{{count}} pliki",
+    "deleteCount_many": "{{count}} plików",
+    "deleteCount_other": "{{count}} plików",
+    "selectedCount_one": "{{count}} zaznaczony",
+    "selectedCount_few": "{{count}} zaznaczone",
+    "selectedCount_many": "{{count}} zaznaczonych",
+    "selectedCount_other": "{{count}} zaznaczonych",
     "coverPicker": {
       "dropHint": "Upuść obraz, aby użyć go jako okładki.",
       "empty": "W tym skarbcu nie ma jeszcze obrazów. Prześlij jeden lub przeciągnij obraz tutaj.",
@@ -377,6 +416,8 @@
     },
     "library": {
       "actionsAriaLabel": "Działania na załączniku",
+      "createFolderTitle": "Utwórz folder tutaj",
+      "folderCreateFailed": "Nie udało się utworzyć tego folderu. Nic się nie zmieniło; spróbuj ponownie.",
       "actionsTitle": "Działania",
       "checking": "Sprawdzanie…",
       "checkUnusedFailedNotice": "Nie udało się sprawdzić nieużywanych załączników. Spróbuj ponownie.",
@@ -972,6 +1013,8 @@
   },
   "common": {
     "cancel": "Anuluj",
+    "reset": "Resetuj",
+    "lostBothSecrets": "Jeśli stracisz i hasło, i frazę odzyskiwania, Twoich notatek nie da się odzyskać. Nie możemy pomóc.",
     "close": "Zamknij",
     "dismiss": "Zamknij",
     "prompt": {
@@ -1221,6 +1264,8 @@
         },
         "menu": {
           "reveal": "Pokaż w bibliotece",
+          "sizeGroup": "Rozmiar",
+          "alignGroup": "Wyrównanie",
           "transcribe": "Transkrybuj",
           "customSize": "Własny rozmiar…",
           "customSizeInvalid": "Podaj szerokość w pikselach (1-8192) lub wartość procentową (1-100%).",
@@ -1599,6 +1644,10 @@
     },
     "frontmatter": {
       "addListItem": "Dodaj element…",
+      "managedLabel": {
+        "updated": "Zaktualizowano"
+      },
+      "removePropertyAriaLabel": "Usuń właściwość {{key}}",
       "addListItemAriaLabel": "Dodaj element do {{key}}",
       "addProperty": "+ Dodaj właściwość",
       "propertiesLabel": "Właściwości",
@@ -1693,6 +1742,7 @@
       "title": {
         "due": "Termin",
         "repeat": "Powtarzanie",
+        "priority": "Priorytet",
         "remind": "Przypomnienie"
       },
       "invalidRemind": "Myne nie potrafi odczytać tej daty, więc nie pokaże przypomnienia.",
@@ -1889,7 +1939,10 @@
       "confirm": "Przenieś"
     },
     "sidebar": {
-      "browse": "Przeglądaj"
+      "browse": "Przeglądaj",
+      "customize": "Dostosuj pasek boczny",
+      "moveUp": "Przenieś w górę",
+      "moveDown": "Przenieś w dół"
     },
     "emptyDetail": {
       "title": "Wybierz notatkę",
@@ -1910,6 +1963,8 @@
     },
     "formatBar": {
       "redo": "Ponów",
+      "more": "Więcej formatowania",
+      "moreTitle": "Wstaw i sformatuj",
       "attachFile": "Załącz nowy plik",
       "photoToNote": "Zdjęcie do notatki",
       "insertFromLibrary": "Wstaw z biblioteki",
@@ -1920,6 +1975,8 @@
     },
     "topBar": {
       "backToNotes": "Powrót do notatek",
+      "save": "Zapisz",
+      "saved": "Zapisano",
       "noteDetails": "Szczegóły notatki",
       "noteActions": "Akcje notatki"
     },
@@ -1956,7 +2013,8 @@
         "daily": "Nie udało się otworzyć dzisiejszej notatki.",
         "weekly": "Nie udało się otworzyć notatki z tego tygodnia.",
         "monthly": "Nie udało się otworzyć notatki z tego miesiąca."
-      }
+      },
+      "templateMissing": "Nie znaleziono szablonu, którego używa ta notatka, więc otwarto pustą notatkę. Wybierz inny szablon w Ustawieniach."
     },
     "a11y": {
       "noteBody": "Treść notatki: {{title}}",
@@ -3057,6 +3115,32 @@
       "emptyBody": "Tutaj pojawią się karty z ostatnimi notatkami, dzisiejszymi zadaniami i plikami, po które często sięgasz. Nic nie jest jeszcze ułożone.",
       "title": "Ekran główny",
       "arrange": "Ułóż",
+      "emptyHint": "Kliknij prawym przyciskiem w dowolnym miejscu strony, aby dodać widżet.",
+      "pageMenu": "Opcje ekranu głównego",
+      "addWidget": "Dodaj widżet",
+      "openSettings": "Otwieraj przy starcie…",
+      "resetBoard": "Zresetuj ten ekran główny",
+      "resetDone": "Ekran główny zresetowany",
+      "a11y": {
+        "moveHandle": "Przenieś {{name}}",
+        "resizeHandle": "Zmień rozmiar {{name}}",
+        "moved": "{{name}} przeniesiony na pozycję {{position}}",
+        "resized": "{{name}} ustawiony na szerokość {{width}}",
+        "resizedHeight": "{{name}} ustawiony na wysokość {{rows}} wierszy",
+        "removed": "{{name}} usunięty"
+      },
+      "groups": {
+        "capture": "Pisanie",
+        "navigate": "Szukanie",
+        "time": "Czas",
+        "files": "Pliki",
+        "state": "Skarbiec",
+        "ai": "Agent"
+      },
+      "cardMenu": {
+        "label": "Opcje widżetu"
+      },
+      "saveFailed": "Nie udało się zapisać ekranu głównego. Ostatnia zmiana nie została zapisana.",
       "arrangeTitle": "Ułóż swój ekran główny",
       "addCard": "Dodaj kartę",
       "removeCard": "Usuń {{name}}",
@@ -3101,7 +3185,58 @@
         "fileCount_many": "{{count}} plików",
         "fileCount_other": "{{count}} plików",
         "statNotes": "{{count}} notatek",
-        "statFavorites": "{{count}} w ulubionych"
+        "statFavorites": "{{count}} w ulubionych",
+        "startChatGo": "Zacznij",
+        "startChatPlaceholder": "Zapytaj o swój skarbiec",
+        "recentFilesHint": "Załączniki, jako podglądy.",
+        "calendarAgendaHint": "Wydarzenia w nadchodzącym tygodniu.",
+        "unusedFilesHint": "Załączniki, do których nie odwołuje się żadna notatka.",
+        "folderCount": "foldery",
+        "unusedFilesAction": "Otwórz bibliotekę plików",
+        "markdownPlaceholder": "Napisz wiersz albo kliknij, aby edytować",
+        "startChat": "Rozpocznij rozmowę",
+        "tasksEmpty": "Brak otwartych zadań w tym skarbcu.",
+        "recentEmpty": "Jeszcze nic nie napisano. Zacznij od jednej notatki; reszta może poczekać.",
+        "todaysTasksHint": "Otwarte zadania w całym skarbcu.",
+        "syncNow": "Synchronizuj teraz",
+        "markdownHint": "Cytat, przypomnienie, wiersz, który zostaje na tym ekranie głównym.",
+        "unusedFiles": "Nieużywane pliki",
+        "quickCaptureGo": "Zapisz",
+        "favouritesEmpty": "Nic nie ma jeszcze gwiazdki. Oznacz notatkę gwiazdką, a pojawi się tutaj.",
+        "writing": "Ten skarbiec",
+        "recentNotesHint": "Notatki, których ostatnio dotykałeś.",
+        "today": "dzisiaj",
+        "syncStatusHint": "Czy ten skarbiec dociera do Twoich innych urządzeń.",
+        "openTaskList": "Otwórz listę zadań",
+        "filesShort": "pliki",
+        "yesterday": "wczoraj",
+        "favoritesHint": "To, co oznaczyłeś gwiazdką.",
+        "markdown": "Notatka dla siebie",
+        "favourites": "Ulubione",
+        "recentChats": "Ostatnie rozmowy",
+        "openAgent": "Otwórz agenta",
+        "graphLabel": "Graf połączeń Twojego skarbca, {{count}} notatek",
+        "unavailable": "Ten skarbiec nie odpowiedział. Nic o nim tutaj nie wiadomo.",
+        "favoritesShort": "w ulubionych",
+        "storageHint": "{{count}} załączników",
+        "markdownTooLong": "{{bytes}} bajtów, a ten blok przechowuje {{max}}. Skróć tekst, aby zapisać.",
+        "comingUpEmpty": "Nic nie zaplanowano na nadchodzący tydzień.",
+        "syncStatus": "Synchronizacja",
+        "graphHint": "Jak Twoje notatki łączą się ze sobą.",
+        "quickCapturePlaceholder": "Wiersz staje się notatką",
+        "templatesAction": "Otwórz szablony",
+        "noteCount": "notatki",
+        "openTaskCount": "otwarte zadania",
+        "savedViewsHint": "Widoki, które zapisałeś.",
+        "templatesHint": "Zacznij od notatki, którą już zrobiłeś.",
+        "templates": "Szablony",
+        "viewsEmpty": "Nie ma jeszcze zapisanych widoków.",
+        "comingUp": "Wkrótce",
+        "referenceSetsHint": "Foldery, które zawierają pliki.",
+        "storage": "Pamięć",
+        "notesShort": "notatki",
+        "startChatHint": "Wiersz wpisany tutaj otwiera rozmowę z już wpisanym wierszem.",
+        "manageViews": "Zarządzaj widokami"
       }
     }
   },
@@ -3325,6 +3460,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Kompilacja rozwojowa",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Kompilacja",
       "buildChannelLabel": "Kanał kompilacji",
       "developerModeHelper": "Pokazuje zaawansowane ustawienia, które Myne domyślnie trzyma na uboczu: te, przy których schodzisz ze ścieżki, za którą Myne ręczy, oraz narzędzia dla zaawansowanych, których większość osób nigdy nie potrzebuje. Wyłączenie tej opcji tylko z powrotem je ukrywa. To, co zostało włączone, pozostaje włączone, a wyłącza się je jego własnym przełącznikiem.",
@@ -3656,6 +3792,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Pusty (bez szablonu)",
+      "search": {
+        "dailyFolderTitle": "Folder notatek dziennych",
+        "dailyFolderDescription": "Gdzie trafiają nowe notatki dzienne.",
+        "dailyFormatTitle": "Format tytułu notatek dziennych",
+        "dailyFormatDescription": "Wzór nazwy pliku dla notatek dziennych, złożony ze znaczników roku, miesiąca i dnia.",
+        "dailyTemplateTitle": "Szablon notatek dziennych",
+        "dailyTemplateDescription": "Szablon, od którego zaczyna się każda nowa notatka dzienna, albo pusta notatka z datą w tytule.",
+        "weeklyFolderTitle": "Folder notatek tygodniowych",
+        "weeklyFolderDescription": "Gdzie trafiają nowe notatki tygodniowe.",
+        "weeklyFormatTitle": "Format tytułu notatek tygodniowych",
+        "weeklyFormatDescription": "Wzór nazwy pliku dla notatek tygodniowych, złożony ze znaczników roku-tygodnia ISO i numeru tygodnia.",
+        "weeklyTemplateTitle": "Szablon notatek tygodniowych",
+        "weeklyTemplateDescription": "Szablon, od którego zaczyna się każda nowa notatka tygodniowa, albo pusta notatka z datą w tytule.",
+        "monthlyFolderTitle": "Folder notatek miesięcznych",
+        "monthlyFolderDescription": "Gdzie trafiają nowe notatki miesięczne.",
+        "monthlyFormatTitle": "Format tytułu notatek miesięcznych",
+        "monthlyFormatDescription": "Wzór nazwy pliku dla notatek miesięcznych, złożony ze znaczników roku i miesiąca.",
+        "monthlyTemplateTitle": "Szablon notatek miesięcznych",
+        "monthlyTemplateDescription": "Szablon, od którego zaczyna się każda nowa notatka miesięczna, albo pusta notatka z datą w tytule."
+      },
       "folderSearchEmpty": "Brak pasujących folderów.",
       "folderSearchPlaceholder": "Szukaj folderów…",
       "searchEmpty": "Brak pasujących szablonów.",
@@ -3847,6 +4003,12 @@
     },
     "ai": {
       "autoTagHelper": "Gdy przestaniesz pisać, mały model na Twoim urządzeniu czyta notatkę i sugeruje tagi na jej górze. Nic nie jest dodawane, dopóki nie zaakceptujesz sugestii, chyba że włączysz wiersz poniżej.",
+      "endpointLocalRuntimeGeneric": "Lokalne środowisko uruchomieniowe",
+      "endpointProtocolHelper": "Ollama udostępnia własne API. Wybierz Zgodne z OpenAI dla lokalnego środowiska uruchomieniowego, które obsługuje /v1/chat/completions, na przykład lokalnego serwera modeli lub proxy; musi ono przyjmować żądania bez klucza API.",
+      "endpointProtocolLabel": "Protokół API",
+      "endpointProtocolOllama": "API Ollama",
+      "endpointProtocolOpenAi": "API zgodne z OpenAI",
+      "memorySectionLabel": "Pamięć agenta",
       "autoTagLabel": "Automatycznie proponuj tagi",
       "autoTagUnavailable": "Nie zainstalowano jeszcze modelu tagów. Gdy to nastąpi, włącz przełącznik w Ustawieniach, AI.",
       "consent": {
@@ -3874,6 +4036,7 @@
       "endpointModelPlaceholder": "nazwa modelu tak, jak podaje ją środowisko",
       "endpointRejected": {
         "malformed": "To nie jest adres, którego Myne może użyć. Potrzebny jest schemat i jawnie podany port, na przykład http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne nie obsługuje tego protokołu.",
         "notLoopback": "Ten adres musi wskazywać ten komputer: localhost, 127.0.0.1 lub ::1. Aby skorzystać z dostawcy działającego gdzie indziej, wskaż go w polu Dostawca.",
         "unsupportedScheme": "Akceptowane są tylko adresy http i https."
       },
@@ -4000,6 +4163,48 @@
       },
       "externalAccess": {
         "label": "Dostęp zewnętrzny",
+        "typeToFind": "Zacznij pisać, aby znaleźć folder.",
+        "moreMatches_one": "Jeszcze {{count}} folder pasuje. Pisz dalej, aby zawęzić.",
+        "moreMatches_few": "Jeszcze {{count}} foldery pasują. Pisz dalej, aby zawęzić.",
+        "moreMatches_many": "Jeszcze {{count}} folderów pasuje. Pisz dalej, aby zawęzić.",
+        "moreMatches_other": "Jeszcze {{count}} folderów pasuje. Pisz dalej, aby zawęzić.",
+        "statesLabel": "Inne stany",
+        "statesHelper": "Aktywne notatki są zawsze uwzględniane. Włącz pozostałe stany, do których to połączenie może się zwracać; stan pozostawiony wyłączony jest dla niego zamknięty.",
+        "statesSummary": "Widzi także: {{states}}.",
+        "state": {
+          "archive": "Zarchiwizowane notatki",
+          "conflict": "Notatki z konfliktem",
+          "template": "Szablony",
+          "trash": "Kosz"
+        },
+        "auditLabel": "Ostatnie wywołania",
+        "auditHelper": "Ostatnie wywołania, na które odpowiedziała ta sesja, od najnowszych. Nigdy nie zawierają treści notatek, tytułów ani zapytań.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} żądań MCP oczekuje",
+        "pendingBadge_one": "{{count}} żądanie MCP oczekuje",
+        "pendingBadge_few": "{{count}} żądania MCP oczekują",
+        "pendingBadge_many": "{{count}} żądań MCP oczekuje",
+        "pendingBadge_other": "{{count}} żądań MCP oczekuje",
+        "requestsReview": "Przejrzyj żądanie",
+        "requestsQueue_one": "Za nim w kolejce jest jeszcze {{count}} żądanie.",
+        "requestsQueue_few": "Za nim w kolejce są jeszcze {{count}} żądania.",
+        "requestsQueue_many": "Za nim w kolejce jest jeszcze {{count}} żądań.",
+        "requestsQueue_other": "Za nim w kolejce jest jeszcze {{count}} żądań.",
+        "requestAcceptAll": "Zezwól na wszystkie",
+        "requestsAccepted_one": "Zezwolono na {{count}} żądanie.",
+        "requestsAccepted_few": "Zezwolono na {{count}} żądania.",
+        "requestsAccepted_many": "Zezwolono na {{count}} żądań.",
+        "requestsAccepted_other": "Zezwolono na {{count}} żądań.",
+        "requestsAcceptAllFailed": "Niektórych żądań nie udało się dozwolić. Lista została odświeżona.",
+        "writeScopeCount": "Zapisuje w folderach: {{count}}.",
+        "writeWholeVault": "Zapisuje w każdym folderze, który może odczytać, łącznie z katalogiem głównym skarbca i folderami utworzonymi później.",
+        "selectFolders": "Wybierz foldery",
+        "editConnection": "Edytuj połączenie",
+        "pickerNote": "Wybrano foldery: {{count}}. Gotowe zastosuje je do tego uprawnienia.",
+        "excludeCount_one": "{{count}} folder pominięty",
+        "excludeCount_few": "{{count}} foldery pominięte",
+        "excludeCount_many": "{{count}} folderów pominiętych",
+        "excludeCount_other": "{{count}} folderów pominiętych",
         "helperOff": "Wyłączone. Żadne narzędzie AI nie może sięgnąć do tego skarbca przez `myne-mcp`.",
         "helperOn": "Włączone, dopóki ten skarbiec jest odblokowany. Myne nie widzi, co połączone narzędzie robi z tym, co odczyta.",
         "empty": "Jeszcze brak połączenia",
@@ -4059,6 +4264,21 @@
         "readSummary_many": "Może czytać {{count}} notatek w {{folders}} folderach.",
         "verb": {
           "note_search": "Przeszukuj notatki",
+          "note_read_many": "Odczytaj kilka notatek",
+          "note_list": "Lista notatek",
+          "attachment_embeds": "Znajdź notatki osadzające plik",
+          "note_trash": "Przenieś notatkę do kosza",
+          "note_restore": "Przywróć notatkę z kosza",
+          "note_archive": "Zarchiwizuj notatkę",
+          "note_unarchive": "Wyjmij notatkę z archiwum",
+          "note_template": "Oznacz jako szablon",
+          "note_untemplate": "Usuń oznaczenie szablonu",
+          "note_history": "Lista zapisanych wersji",
+          "note_history_restore": "Przywróć zapisaną wersję",
+          "attachment_import": "Importuj plik",
+          "attachment_rename": "Zmień nazwę pliku",
+          "attachment_move": "Przenieś plik",
+          "vault_changes": "Odczytaj ostatnie zmiany",
           "note_read": "Odczytaj notatkę",
           "vault_list": "Wyświetl foldery",
           "vault_state": "Podsumowanie skarbca",
@@ -4076,7 +4296,7 @@
         "trademarks": "Myne nie jest powiązane, wspierane ani sponsorowane przez żadne z tych narzędzi. Nazwy i logotypy należą do ich właścicieli.",
         "wholeVaultLabel": "Czytaj i zapisuj cały sejf",
         "excludeNothing": "Nic nie pominięto",
-        "scopeLineAll": "Każdy istniejący folder można odczytywać i w nim zapisywać, chyba że pominiesz go poniżej. Folder utworzony później można odczytywać, ale nie zapisywać w nim, dopóki go nie wskażesz.",
+        "scopeLineAll": "Każdy folder, który może odczytać, można w nim zapisywać, chyba że pominiesz go poniżej, łącznie z katalogiem głównym skarbca i folderami utworzonymi później.",
         "writeRestore": "Zapis zostawia punkt przywracania, który możesz cofnąć.",
         "scopeLine": "Dociera do {{count}} notatek w {{folders}} folderach i może zmienić wszystko, co zawierają.",
         "scopeLine_one": "Dociera do {{count}} notatki w {{folders}} folderach i może zmienić wszystko, co zawierają.",
@@ -4208,6 +4428,13 @@
       "pinReplacesBiometric": " Ustawienie PIN-u zastępuje odblokowanie {{method}}.",
       "useBiometric": "Użyj {{method}}",
       "errorBiometricAuthFailed": "Nie udało się skonfigurować Touch ID. Upewnij się, że w Ustawieniach systemowych zarejestrowano odcisk palca, albo użyj PIN-u.",
+      "errorBiometricAuthFailedLinux": "Nie udało się skonfigurować odcisku palca. Upewnij się, że dla Twojego użytkownika zarejestrowano odcisk palca, albo użyj PIN-u.",
+      "errorHardwareUnavailableLinux": "Odblokowanie odciskiem palca nie jest dostępne w tym systemie. Potrzebny jest czytnik odcisków palców i usługa fprintd.",
+      "helperConfiguredFingerprint": "Skonfigurowano przez {{method}}. Ponowne wejście po automatycznej blokadzie pomija hasło główne w tej sesji; po zamknięciu Myne hasło główne jest wymagane raz, a potem {{method}} znowu działa.",
+      "helperNotConfiguredFingerprint": "Wracaj do skarbca po automatycznej blokadzie za pomocą PIN-u lub odcisku palca zamiast pełnego hasła głównego. To udogodnienie nad zaszyfrowanym skarbcem: przy PIN-ie hasło główne jest znowu wymagane po ponownym uruchomieniu; odcisk palca działa do zamknięcia Myne, a po ponownym uruchomieniu wpisujesz hasło główne raz i odcisk znowu działa.",
+      "methodFingerprint": "Odcisk palca",
+      "searchHelper": "Wracaj do skarbca po automatycznej blokadzie za pomocą PIN-u lub odcisku palca zamiast pełnego hasła głównego.",
+      "setupHelperLinux": "Odblokowanie odciskiem palca używa systemowego czytnika odcisków przez fprintd. Działa w tej sesji: po zamknięciu Myne wpisujesz hasło główne raz, a potem odcisk znowu działa. PIN działa wszędzie.",
       "biometricAuthFailed": "Nie udało się skonfigurować: {{method}}. Upewnij się, że jest włączone w ustawieniach urządzenia, albo użyj PIN-u."
     },
     "shell": {
@@ -4367,6 +4594,8 @@
       "resultsLabel": "Wyniki wyszukiwania",
       "keywords": {
         "accountNumber": "numer konta tożsamość wsparcie przekazanie kopiuj",
+        "periodicWeekly": "notatki okresowe okresowe notatki tygodniowe tydzień tygodnie dzień tygodnia rok-tydzień folder szablon format",
+        "periodicMonthly": "notatki okresowe okresowe notatki miesięczne miesiąc miesiące folder szablon format",
         "aiAutoTag": "automatyczne tagi tag sugestie sugeruj etykiety ai auto tag suggest",
         "aiEndpoint": "ollama endpoint adres lokalne środowisko uruchomieniowe model serwer port loopback runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "dostawca zdalny chmura openrouter ollama klucz api zgoda wysyłanie notatek provider cloud api key consent",
@@ -4451,6 +4680,8 @@
     },
     "dateTime": {
       "dateLabel": "Format daty",
+      "zoneDevice": "To urządzenie ({{zone}})",
+      "zoneSearchPlaceholder": "Wyszukaj miasto lub przesunięcie",
       "dateHelper": "Jak zapisywana jest data wszędzie tam, gdzie Myne ją pokazuje.",
       "dateSystem": "Zgodnie z językiem",
       "timeLabel": "Format godziny",
@@ -4465,6 +4696,23 @@
     },
     "calendar": {
       "anchorLabel": "Godzina przypomnienia o wydarzeniu całodniowym",
+      "registryLabel": "Kalendarze",
+      "registryHelper": "Kolor, widoczność, kolejność i strefa czasowa, dla każdego kalendarza.",
+      "registryEmpty": "Nie ma jeszcze kalendarza.",
+      "addCalendar": "Dodaj kalendarz",
+      "newZoneLabel": "Strefa czasowa",
+      "invalidName": "Bez ukośnika i bez kropki na końcu.",
+      "alreadyExists": "Ta nazwa jest już zajęta.",
+      "visibilityOf": "Pokaż {{name}}",
+      "moveUp": "Przenieś {{name}} w górę",
+      "moveDown": "Przenieś {{name}} w dół",
+      "zoneOf": "Strefa czasowa dla {{name}}",
+      "defaultCalendarLabel": "Kalendarz domyślny",
+      "defaultCalendarHelper": "Nowe wydarzenia zaczynają się tutaj, o ile nie wskażą innego.",
+      "defaultZoneLabel": "Domyślna strefa czasowa",
+      "defaultZoneHelper": "Strefa, którą dziedziczy nowy kalendarz.",
+      "colourOf": "Kolor dla {{name}}",
+      "removeColour": "Usuń kolor dla {{name}}",
       "anchorHelper": "O której godzinie tego dnia uruchamia się przypomnienie wydarzenia całodniowego. Wydarzenie o określonej godzinie liczy wstecz od własnego początku.",
       "coloursLabel": "Kolory kalendarzy",
       "coloursHelper": "Każdy kalendarz rysuje się kolorem, który wybierzesz. Kolory pochodzą z motywu, więc zmiana motywu przemalowuje też kalendarz.",
@@ -4496,6 +4744,14 @@
     },
     "memory": {
       "heading": "Co pamięta asystent",
+      "learnedTitle": "Nauczone z Twojej pracy",
+      "learnedCount_one": "{{count}} wpis",
+      "learnedCount_few": "{{count}} wpisy",
+      "learnedCount_many": "{{count}} wpisów",
+      "learnedCount_other": "{{count}} wpisów",
+      "clearConfirmAction": "Usuń każdy wpis",
+      "showAll": "Pokaż wszystkie",
+      "showFewer": "Pokaż mniej",
       "helper": "Fakty, których AI nauczyło się pracując z Tobą. Zapisuje je samo (maksymalnie jedno na uruchomienie); widzisz każde i możesz je poprawić. Wpisy synchronizują się z innymi urządzeniami i pozostają zaszyfrowane.",
       "empty": "Wpisy pojawiają się tutaj, gdy asystent czegoś nauczy się podczas przebiegu.",
       "deleteLabel": "Usuń",
@@ -4629,6 +4885,9 @@
     },
     "memberPassword": {
       "reminder": "Ustaw je, aby to urządzenie mogło ponownie otworzyć skarbiec.",
+      "helperConfiguredBoth": "Ten współdzielony skarbiec otwiera się hasłem lub sposobem {{method}} przechowywanym na tym urządzeniu.",
+      "setPasswordFirst": "Najpierw ustaw hasło. To urządzenie nadal otwiera się przez {{method}}, ale hasło jest potrzebne, zanim dodasz lub zastąpisz szybką metodę.",
+      "turnOffFast": "Wyłącz szybkie odblokowanie",
       "title": "Odblokowanie współdzielonego skarbca",
       "helperConfigured": "Ten współdzielony skarbiec otwiera się na tym urządzeniu przy użyciu {{method}}.",
       "helperNotConfigured": "Ustaw hasło lub PIN, aby to urządzenie mogło ponownie otworzyć skarbiec. Bez niego ponowne otwarcie go tutaj wymaga nowego zaproszenia od właściciela.",
@@ -5003,6 +5262,8 @@
     },
     "memberRoster": {
       "loading": "Wczytywanie członków…",
+      "inviteSent": "Zaproszenie wysłane",
+      "invitationPerson": "Zaproszona osoba",
       "error": "Nie udało się odczytać listy członków skarbca.",
       "hint": "Członkowie tego skarbca. Każdy dołącza z własną tożsamością i poświadczeniami. Liczba urządzeń to deklaracja podpisana przez jej członka, a nie dowód, że ma te maszyny.",
       "empty": "Zaproś kogoś, aby udostępnić ten skarbiec. Dołącza on z własną tożsamością.",
@@ -5177,6 +5438,7 @@
     },
     "section": {
       "later": "Później",
+      "none": "$t(common.nodate)",
       "overdue": "Po terminie",
       "upcoming": "Nadchodzące"
     },
@@ -5201,6 +5463,11 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Usuń szablon {{name}} (przenieś do Kosza)",
+      "createLeftBehind": "Utworzono „{{name}}”, ale nie udało się zapisać wpisu w indeksie skarbca. Szablon istnieje i jest teraz otwarty.",
+      "count_one": "{{count}} szablon",
+      "count_few": "{{count}} szablony",
+      "count_many": "{{count}} szablonów",
+      "count_other": "{{count}} szablonów",
       "editTemplateLabel": "Edytuj szablon {{name}}",
       "emptyBody": "Utwórz szablon, aby wielokrotnie używać szkieletu notatki: notatki ze spotkania, dziennika, notatki z lektury. Wybierz go, gdy tworzysz nową notatkę.",
       "emptyTitle": "Brak szablonów",
@@ -5213,6 +5480,7 @@
       "create": "Utwórz",
       "createFailed": "Nie udało się utworzyć szablonu. Spróbuj ponownie."
     },
+    "rowActions": "Działania dla {{title}}",
     "emptyBefore": "Brak szablonów. Dotknij ",
     "newAction": "Nowy",
     "emptyAfter": " aby utworzyć szablon notatki wielokrotnego użytku, a następnie twórz z niego notatki (i wybierz jeden jako szablon notatki dziennej w Ustawieniach).",
@@ -5246,6 +5514,8 @@
   },
   "unlock": {
     "backToPicker": "Wybierz inny skarbiec",
+    "subtitleFingerprint": "Potwierdź odciskiem palca, aby kontynuować.",
+    "useFingerprintInstead": "Użyj odcisku palca zamiast tego",
     "decrypting": "Odszyfrowywanie…",
     "deleteLink": "Zgubiłeś hasło i frazę odzyskiwania? Usuń skarbiec i zacznij od nowa",
     "memberRemoveLink": "Usuń ten skarbiec z tego urządzenia",
@@ -5260,6 +5530,9 @@
     "passwordPlaceholder": "Hasło",
     "quickUnlock": {
       "failed": "Szybkie odblokowanie nie powiodło się. Użyj hasła.",
+      "unlockWithFingerprint": "Odblokuj odciskiem palca",
+      "waitingForFingerprint": "Oczekiwanie na odcisk palca…",
+      "waitingForFingerprintHint": "Dotknij czytnika odcisków, aby odblokować. Jeśli nic się nie dzieje, użyj zamiast tego hasła.",
       "pinAriaLabel": "PIN szybkiego odblokowania",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "Odblokuj PIN-em",
@@ -5365,6 +5638,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Rozumiem, że nic innego nie przywróci mi dostępu do tego skarbca.",
+          "ackLabelNoPhrase": "Rozumiem, że ten skarbiec nie ma frazy odzyskiwania.",
+          "statementNoPhrase": "Twoje hasło to jedyna droga do tego skarbca.",
+          "whyNoPhrase": "Skarbiec utworzony przy odblokowanej tożsamości otwiera się samym hasłem. Fraza tożsamości potwierdza, kim jesteś, na nowym urządzeniu, i nie otwiera skarbca, więc Twoje hasło jest jedyną drogą powrotu do tego skarbca. Przechowuj je w bezpiecznym miejscu.",
           "statement": "Zachowaj to, co pokaże Ci Myne. Nic innego nie przywróci Ci dostępu.",
           "why": "Skarbiec utworzony przy odblokowanej tożsamości otwiera się samym hasłem: fraza tożsamości potwierdza, kim jesteś, na nowym urządzeniu, i nie otwiera skarbca. Skarbiec utworzony na urządzeniu bez tożsamości ma zamiast tego 24-słowną frazę odzyskiwania i wtedy ta fraza jest jedyną drogą powrotu. {{lostBothSecrets}} Zapisz wszystko, co pokaże ten proces, i przechowuj to w bezpiecznym miejscu."
         }
@@ -5387,6 +5663,7 @@
     },
     "provisioning": {
       "heading": "Tworzenie Twojego konta",
+      "headingNoPhrase": "Rejestrowanie Twojego skarbca",
       "caption": "Rejestrowanie tego skarbca na serwerze synchronizacji. Następnie Twoja fraza odzyskiwania.",
       "captionNoPhrase": "Rejestrowanie tego skarbca na serwerze synchronizacji. To chwilę potrwa.",
       "footerHint": "To chwilę potrwa. Zostaw tę kartę otwartą, aż się zakończy, aby mogła po sobie posprzątać, gdyby coś poszło nie tak."
@@ -5433,7 +5710,7 @@
         "title": "Nie udało się zapisać w folderze skarbca"
       },
       "personLocked": {
-        "body": "Odblokuj tożsamość jej 24 słowami, potem utwórz skarbiec ponownie. Fraza tożsamości jest jedynym poświadczeniem odzyskiwania tego skarbca, więc utworzenie go przy zablokowanej tożsamości zostawiłoby go nieodzyskiwalnym.",
+        "body": "Odblokuj swoją tożsamość jej 24 słowami, a potem utwórz skarbiec ponownie. To ona podpisuje pierwszą listę członków skarbca, co czyni skarbiec Twoim, a to urządzenie trzyma ją zapieczętowaną w tej sesji.",
         "title": "Najpierw odblokuj tożsamość"
       },
       "sessionExpired": {
@@ -5468,6 +5745,10 @@
         "okLabel": "Zamknij mimo to",
         "title": "Odrzucić tworzenie skarbca?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Nie udało się połączyć z serwerem synchronizacji, więc ta przeglądarka została bez niczego do otwarcia. Zacznij od nowa, gdy wrócisz do sieci.",
+        "title": "Twój skarbiec nie został utworzony"
+      },
       "genericError": {
         "title": "Coś poszło nie tak"
       },
@@ -5478,6 +5759,8 @@
     },
     "password": {
       "heading": "Wybierz hasło główne",
+      "helperLeadNoPhrase": "Myne nie przechowuje Twojego hasła.",
+      "submitNoPhrase": "Utwórz skarbiec",
       "helperLead": "Myne nie przechowuje Twojego hasła ani frazy odzyskiwania.",
       "submit": "Wygeneruj frazę odzyskiwania"
     },
@@ -5496,6 +5779,7 @@
     },
     "ready": {
       "body": "Twoje notatki są zaszyfrowane i przechowywane na tym urządzeniu. Przechowuj swoje hasło i zestaw odzyskiwania w bezpiecznym miejscu: to jedyna droga z powrotem.",
+      "bodyNoPhrase": "Twoje notatki są zaszyfrowane i przechowywane na tym urządzeniu. Przechowuj hasło w bezpiecznym miejscu: to jedyna droga z powrotem.",
       "decrypting": "Odszyfrowywanie…",
       "done": "Otwórz skarbiec",
       "heading": "Twój skarbiec jest gotowy"
@@ -5604,6 +5888,8 @@
   },
   "invites": {
     "title": "Zaproszenia",
+    "rowFallbackTitle": "Zaproszenie do skarbca",
+    "rowInvitedOn": "Zaproszenie {{date}}",
     "loading": "Wczytywanie zaproszeń…",
     "empty": "Jeszcze brak zaproszeń.",
     "pendingHeading": "Czeka na Ciebie",
@@ -5704,6 +5990,7 @@
   },
   "viewEditor": {
     "saveError": "Nie udało się zapisać tego widoku. Spróbuj ponownie.",
+    "deleteConfirm": "Usunąć ten widok? Usuwany jest tylko zapisany filtr.",
     "deleteError": "Nie udało się usunąć tego widoku. Spróbuj ponownie.",
     "editView": "Edytuj widok",
     "condition": {
@@ -5909,6 +6196,7 @@
   },
   "identityHome": {
     "createVaultCta": "Utwórz skarbiec",
+    "invitesLockedHint": "Odblokuj swoją tożsamość, aby zobaczyć, do którego skarbca należy każde zaproszenie.",
     "createVaultLocked": "Odblokuj tożsamość, aby utworzyć skarbiec. Podpisuje ona pierwszą listę członków skarbca, co czyni skarbiec Twoim, a to urządzenie ma ją zaszyfrowaną na tę sesję.",
     "invitesError": "Nie udało się wczytać zaproszeń. Sprawdź połączenie i serwer synchronizacji.",
     "invitesHeading": "Zaproszenia",
@@ -6177,6 +6465,10 @@
     "agendaRange": "Najbliższe {{days}} dni",
     "prev": "Poprzedni",
     "next": "Następny",
+    "create": "Dodaj wydarzenie",
+    "viewMenu": "Widok",
+    "exportedSkipped": "Zapisano wydarzenia w {{filename}} ({{count}}). Wydarzenia powtarzane ({{skipped}}) mają regułę, której ten plik nie może wyrazić, więc pojawiają się raz.",
+    "axisZones": "{{zone}} · to urządzenie: {{device}}",
     "today": "Dzisiaj",
     "more": "+{{count}} więcej",
     "weekday": {
@@ -6209,7 +6501,14 @@
       "eventTitle": "Tytuł wydarzenia",
       "starts": "Początek",
       "startDate": "Data początku",
+      "timezoneLabel": "Strefa czasowa",
+      "timezoneRequired": "Wybierz strefę, w której chodzi zegar tego wydarzenia.",
+      "timezoneUnreadable": "Tej strefy nie można odczytać na tym urządzeniu. Wybierz inną.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (to urządzenie: {{deviceTime}} {{deviceZone}})",
       "startTime": "Godzina początku albo cały dzień",
+      "newEvent": "Nowe wydarzenie",
+      "viewTitle": "Wydarzenie",
+      "now": "Teraz",
       "ends": "Koniec",
       "endDate": "Data końca albo puste dla jednego dnia",
       "endTime": "Godzina końca",
@@ -6302,6 +6601,8 @@
     "conflict": "nachodzi na inne wydarzenie",
     "composer": {
       "title": "Nowe wydarzenie",
+      "remindLabel": "Przypomnij",
+      "calendarNew": "Nowy kalendarz…",
       "titleLabel": "Co to jest?",
       "start": "Początek",
       "end": "Koniec (opcjonalnie)",
