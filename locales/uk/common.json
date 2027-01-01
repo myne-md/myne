@@ -95,7 +95,6 @@
       "excluded_many": "{{count}} нотаток виключено з ШІ, і вони залишаться поза обсягом.",
       "excluded_other": "{{count}} нотатки виключено з ШІ, і вони залишаться поза обсягом.",
       "egressRemote": "Ці нотатки надсилаються до {{provider}}, яким Myne не керує. Вони залишають цей пристрій.",
-      "egressLocal": "Ці нотатки надсилаються до програми, що працює на цьому комп’ютері. Вони не залишають пристрій.",
       "reasonLabel": "Він каже:",
       "approve": "Дозволити",
       "decline": "Не цього разу",
@@ -4369,7 +4368,7 @@
       "keywords": {
         "accountNumber": "номер облікового запису особистість підтримка передача копіювати",
         "aiAutoTag": "автотеги теги пропонувати пропозиції мітки ші ai auto tag suggest",
-        "aiEndpoint": "ollama endpoint адреса кінцева точка локальне середовище виконання модель сервер порт loopback runtime",
+        "aiEndpoint": "ollama endpoint адреса кінцева точка локальне середовище виконання модель сервер порт loopback runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "постачальник віддалений хмара openrouter ollama api ключ облікові дані згода надсилати нотатки provider cloud",
         "aiProviderModel": "модель каталог список яка модель llama qwen gpt вибрати модель віддалений постачальник model provider",
         "aiEnable": "локальний ші штучний інтелект ai увімкнути вимкнути машинне навчання llm",

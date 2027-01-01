@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} ghi chú bị loại trừ khỏi AI và vẫn nằm ngoài.",
       "excluded_other": "{{count}} ghi chú bị loại trừ khỏi AI và vẫn nằm ngoài.",
       "egressRemote": "Những ghi chú này được gửi tới {{provider}}, bên mà Myne không vận hành. Chúng rời khỏi thiết bị này.",
-      "egressLocal": "Những ghi chú này đi tới một chương trình đang chạy trên máy tính này. Chúng không rời khỏi thiết bị.",
       "reasonLabel": "Nó nói:",
       "approve": "Cho phép",
       "decline": "Lần này thì không",
@@ -4093,7 +4092,7 @@
       "keywords": {
         "accountNumber": "số tài khoản danh tính hỗ trợ bàn giao sao chép",
         "aiAutoTag": "tự động gắn thẻ gợi ý thẻ nhãn ai auto tag suggest",
-        "aiEndpoint": "trình chạy cục bộ địa chỉ điểm cuối máy chủ mô hình cổng ollama endpoint local runtime port loopback",
+        "aiEndpoint": "trình chạy cục bộ địa chỉ điểm cuối máy chủ mô hình cổng ollama endpoint local runtime port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "nhà cung cấp từ xa đám mây khóa api thông tin đăng nhập đồng ý gửi ghi chú provider remote cloud openrouter ollama api key consent",
         "aiProviderModel": "mô hình danh mục danh sách chọn mô hình nhà cung cấp từ xa model catalogue list llama qwen gpt remote provider",
         "aiEnable": "ai cục bộ bật tắt kích hoạt học máy local ai",

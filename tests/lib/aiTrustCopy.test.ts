@@ -61,12 +61,16 @@ describe("AI trust affordance copy (SYNC-16/SYNC-7, load-bearing)", () => {
   it("the local-runtime state names the program and disclaims control (TB12)", () => {
     // Bounded by TB12: the far side is separately distributed, unsigned by
     // Myne, absent from Cargo.lock, unaudited.
-    expect(aiTrustHeadline({ kind: "local-runtime", name: "Ollama" })).toBe(
-      "This runs on a program on your computer. Your notes stay on this device.",
+    const state = { kind: "local-runtime", name: "Ollama" } as const;
+    expect(aiTrustHeadline(state)).toBe(
+      "This runs on a program on your computer.",
     );
-    expect(aiTrustDetail({ kind: "local-runtime", name: "Ollama" })).toBe(
-      "Your notes go to Ollama, a program running on this computer. They do not leave the device — but Ollama is not part of Myne, and Myne cannot see what it does with them.",
+    expect(aiTrustDetail(state)).toBe(
+      "Your notes go to Ollama, a program running on this computer. Ollama is not part of Myne, and Myne cannot see what it does with them — including whether it sends them off this device.",
     );
+    const combined = `${aiTrustHeadline(state)} ${aiTrustDetail(state)}`.toLowerCase();
+    expect(combined).not.toContain("stay on this device");
+    expect(combined).not.toContain("do not leave the device");
   });
 
   it("the remote state says the notes LEAVE, and claims nothing for the provider (TB13/A17)", () => {

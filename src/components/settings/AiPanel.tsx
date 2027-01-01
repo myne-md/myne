@@ -63,6 +63,7 @@ import {
 import { openUrl } from "../../platform/opener";
 
 import type {
+  AiEndpointProtocol,
   EndpointRejection,
   ModelRole,
   ProviderModel,
@@ -286,6 +287,8 @@ function endpointRejectionText(
       return t("settings.ai.endpointRejected.unsupportedScheme");
     case "not_loopback":
       return t("settings.ai.endpointRejected.notLoopback");
+    case "unsupported_protocol":
+      return t("settings.ai.endpointRejected.unsupportedProtocol");
   }
 }
 
@@ -570,6 +573,8 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
   // otherwise — the placeholder is the only place the conventional address
   // appears (see `ENDPOINT_PLACEHOLDER`).
   const [endpointDraft, setEndpointDraft] = useState("");
+  const [protocolDraft, setProtocolDraft] = useState<AiEndpointProtocol>("ollama");
+  const [savedProtocol, setSavedProtocol] = useState<AiEndpointProtocol>("ollama");
   // The model name at that endpoint. Also starts empty and has NO default —
   // SYNC-24: a pinned tag rots, and Myne picking one on the user's behalf is a
   // choice they did not make. Without it the URL is stored but builds no
@@ -686,7 +691,11 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
   const trustState: AiTrustState = prefs.ai_provider
     ? { kind: "remote", provider: prefs.ai_provider }
     : backendClass === "loopback_local" || savedEndpoint
-      ? { kind: "local-runtime", name: LOCAL_RUNTIME.name }
+      ? {
+          kind: "local-runtime",
+          name:
+            savedProtocol === "openai" ? "the local runtime" : LOCAL_RUNTIME.name,
+        }
       : { kind: "in-process" };
   const autoTag = prefs.auto_tag_enabled;
   // Device-local, not a pref (myne-md/myne#908): see `lib/autoApplyTags.ts` for
@@ -744,6 +753,9 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
       setEndpointDraft(endpoint.url);
       setModelDraft(endpoint.model);
       setSavedEndpoint(endpoint.url || null);
+      const protocol = endpoint.protocol === "openai" ? "openai" : "ollama";
+      setProtocolDraft(protocol);
+      setSavedProtocol(protocol);
     });
     return () => {
       alive = false;
@@ -845,23 +857,39 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
     });
   };
 
-  const commitEndpoint = async () => {
+  const endpointSaveChain = useRef(Promise.resolve());
+  const commitEndpoint = (
+    protocol: AiEndpointProtocol = protocolDraft,
+  ): Promise<void> => {
     const url = endpointDraft.trim();
-    try {
-      const accepted = await saveAiEndpoint(url, modelDraft.trim());
-      setEndpointRejection(null);
-      // Show what the host stored, not what was typed — validation normalizes.
-      setEndpointDraft(accepted ?? "");
-      setSavedEndpoint(accepted ?? null);
-    } catch (err) {
-      const reason = endpointRejectionOf(err);
-      setEndpointRejection(reason);
-      if (reason === null) {
-        // An IO or parse failure, not a refusal of this URL. A toast rather
-        // than an inline message under the field, because the field is not
-        // what is wrong.
-        onShowToast?.(t("settings.ai.endpointSaveFailed"));
+    const next = endpointSaveChain.current.then(async () => {
+      try {
+        const accepted = await saveAiEndpoint(url, modelDraft.trim(), protocol);
+        setEndpointRejection(null);
+        // Show what the host stored, not what was typed — validation normalizes.
+        setEndpointDraft(accepted ?? "");
+        setSavedEndpoint(accepted ?? null);
+        setSavedProtocol(protocol);
+      } catch (err) {
+        const reason = endpointRejectionOf(err);
+        setEndpointRejection(reason);
+        if (reason === null) {
+          // An IO or parse failure, not a refusal of this URL. A toast rather
+          // than an inline message under the field, because the field is not
+          // what is wrong.
+          onShowToast?.(t("settings.ai.endpointSaveFailed"));
+        }
       }
+    });
+    endpointSaveChain.current = next;
+    return next;
+  };
+
+  const chooseProtocol = (next: AiEndpointProtocol) => {
+    if (!aiEnabled) return;
+    setProtocolDraft(next);
+    if (endpointDraft.trim() !== "" || savedEndpoint !== null) {
+      void commitEndpoint(next);
     }
   };
 
@@ -1299,7 +1327,30 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
           {t("settings.ai.endpointLabel")}
         </label>
         <p style={HELPER_STYLE}>{t("settings.ai.endpointHelper")}</p>
-        <div>
+        <label style={{ ...LABEL_STYLE, marginTop: "var(--space-2)" }}>
+          {t("settings.ai.endpointProtocolLabel")}
+        </label>
+        <p style={HELPER_STYLE}>{t("settings.ai.endpointProtocolHelper")}</p>
+        <div style={{ marginTop: "var(--space-1)" }}>
+          <Select
+            options={[
+              {
+                value: "ollama" as const,
+                label: t("settings.ai.endpointProtocolOllama"),
+              },
+              {
+                value: "openai" as const,
+                label: t("settings.ai.endpointProtocolOpenAi"),
+              },
+            ]}
+            value={protocolDraft}
+            onChange={chooseProtocol}
+            disabled={!aiEnabled}
+            aria-label={t("settings.ai.endpointProtocolLabel")}
+            testId="ai.endpoint-protocol"
+          />
+        </div>
+        <div style={{ marginTop: "var(--space-2)" }}>
           <button
             type="button"
             data-testid="ai.endpoint-runtime-link"
@@ -1315,7 +1366,12 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
           data-testid="ai.endpoint-third-party"
           style={{ ...HELPER_STYLE, marginTop: "var(--space-1)" }}
         >
-          {t("settings.ai.endpointThirdParty", { name: LOCAL_RUNTIME.name })}
+          {t("settings.ai.endpointThirdParty", {
+            name:
+              protocolDraft === "openai"
+                ? t("settings.ai.endpointLocalRuntimeGeneric")
+                : LOCAL_RUNTIME.name,
+          })}
         </p>
         <div style={{ marginTop: "var(--space-1)" }}>
           <Input
@@ -1329,7 +1385,11 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
             disabled={!aiEnabled}
             invalid={endpointRejection !== null}
             value={endpointDraft}
-            placeholder={ENDPOINT_PLACEHOLDER}
+            placeholder={
+              protocolDraft === "openai"
+                ? "http://127.0.0.1:11434/v1"
+                : ENDPOINT_PLACEHOLDER
+            }
             aria-describedby={
               endpointRejection !== null ? "ai-endpoint-error" : undefined
             }

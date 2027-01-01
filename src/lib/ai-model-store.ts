@@ -46,13 +46,20 @@ export async function loadModelPath(role: ModelRole): Promise<string | null> {
  * the model name to the user, so a URL with an empty `model` is stored and
  * shown but builds no engine.
  */
+export type AiEndpointProtocol = "ollama" | "openai";
+
 export interface AiEndpoint {
   url: string;
   model: string;
+  protocol: AiEndpointProtocol;
 }
 
 /** Why the host refused an endpoint URL — mirrors the Rust `EndpointRejection`. */
-export type EndpointRejection = "malformed" | "unsupported_scheme" | "not_loopback";
+export type EndpointRejection =
+  | "malformed"
+  | "unsupported_scheme"
+  | "not_loopback"
+  | "unsupported_protocol";
 
 /**
  * Read the configured AI endpoint, or `null` when none is set.
@@ -64,10 +71,16 @@ export type EndpointRejection = "malformed" | "unsupported_scheme" | "not_loopba
  */
 export async function loadAiEndpoint(): Promise<AiEndpoint | null> {
   try {
-    const pair = await invoke<[string, string] | null>(
+    const pair = await invoke<[string, string, string] | null>(
       "plugin:local-inference|get_ai_endpoint",
     );
-    return pair === null ? null : { url: pair[0], model: pair[1] };
+    return pair === null
+      ? null
+      : {
+          url: pair[0],
+          model: pair[1],
+          protocol: pair[2] === "openai" ? "openai" : "ollama",
+        };
   } catch {
     return null;
   }
@@ -83,10 +96,12 @@ export async function loadAiEndpoint(): Promise<AiEndpoint | null> {
 export async function saveAiEndpoint(
   url: string,
   model: string,
+  protocol: AiEndpointProtocol,
 ): Promise<string | null> {
   return await invoke<string | null>("plugin:local-inference|set_ai_endpoint", {
     url,
     model,
+    protocol,
   });
 }
 
@@ -108,7 +123,8 @@ export function endpointRejectionOf(err: unknown): EndpointRejection | null {
   const reason = e.detail?.reason;
   return reason === "malformed" ||
     reason === "unsupported_scheme" ||
-    reason === "not_loopback"
+    reason === "not_loopback" ||
+    reason === "unsupported_protocol"
     ? reason
     : null;
 }

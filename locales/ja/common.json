@@ -77,7 +77,6 @@
       "excluded_one": "{{count}}件のノートはAIから除外されており、対象に含まれません。",
       "excluded_other": "{{count}}件のノートはAIから除外されており、対象に含まれません。",
       "egressRemote": "これらのノートは、Myneが運営していない{{provider}}に送信されます。このデバイスの外に出ます。",
-      "egressLocal": "これらのノートはこのコンピューター上で動作しているプログラムに渡されます。デバイスの外には出ません。",
       "reasonLabel": "理由:",
       "approve": "許可",
       "decline": "今回は許可しない",
@@ -4093,7 +4092,7 @@
       "keywords": {
         "accountNumber": "アカウント番号 アイデンティティ サポート 引き継ぎ コピー account number person identity support handoff copy",
         "aiAutoTag": "自動タグ タグ 提案 ラベル ai auto tag tags suggest suggestions labels",
-        "aiEndpoint": "エンドポイント アドレス ローカル ランタイム モデル サーバー ポート ループバック ollama endpoint address local runtime model server port loopback",
+        "aiEndpoint": "エンドポイント アドレス ローカル ランタイム モデル サーバー ポート ループバック ollama endpoint address local runtime model server port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "プロバイダー リモート クラウド apiキー 認証情報 同意 ノート送信 openrouter ollama provider remote cloud api key credential consent send notes",
         "aiProviderModel": "モデル 一覧 カタログ どのモデル モデル選択 リモートプロバイダー llama qwen gpt model catalogue list which choose remote provider",
         "aiEnable": "ai ローカルai 有効 無効 オン オフ 機械学習 local ai enable disable machine learning",

@@ -77,7 +77,6 @@
       "excluded_one": "โน้ต {{count}} รายการถูกยกเว้นจาก AI และจะไม่ถูกรวมเข้ามา",
       "excluded_other": "โน้ต {{count}} รายการถูกยกเว้นจาก AI และจะไม่ถูกรวมเข้ามา",
       "egressRemote": "โน้ตเหล่านี้จะถูกส่งไปยัง {{provider}} ซึ่ง Myne ไม่ได้เป็นผู้ดูแล ข้อมูลจะออกจากอุปกรณ์เครื่องนี้",
-      "egressLocal": "โน้ตเหล่านี้จะถูกส่งไปยังโปรแกรมที่ทำงานอยู่บนคอมพิวเตอร์เครื่องนี้ ข้อมูลจะไม่ออกจากอุปกรณ์",
       "reasonLabel": "เหตุผลที่ระบุ:",
       "approve": "อนุญาต",
       "decline": "ไม่ใช่ครั้งนี้",
@@ -4093,7 +4092,7 @@
       "keywords": {
         "accountNumber": "หมายเลขบัญชี ตัวตน สนับสนุน ส่งต่อ คัดลอก",
         "aiAutoTag": "แท็กอัตโนมัติ แท็ก เสนอแท็ก ป้ายกำกับ ai auto tag",
-        "aiEndpoint": "ปลายทาง ที่อยู่ รันไทม์บนเครื่อง เซิร์ฟเวอร์โมเดล พอร์ต ollama endpoint local runtime loopback",
+        "aiEndpoint": "ปลายทาง ที่อยู่ รันไทม์บนเครื่อง เซิร์ฟเวอร์โมเดล พอร์ต ollama endpoint local runtime loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "ผู้ให้บริการ ระยะไกล คลาวด์ คีย์ api ข้อมูลรับรอง ความยินยอม ส่งโน้ต openrouter ollama provider cloud api key",
         "aiProviderModel": "โมเดล รายการโมเดล เลือกโมเดล ผู้ให้บริการระยะไกล llama qwen gpt model catalogue remote provider",
         "aiEnable": "ai บนเครื่อง เปิด ปิด เปิดใช้ ปิดใช้ แมชชีนเลิร์นนิง local ai",

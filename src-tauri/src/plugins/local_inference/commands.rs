@@ -456,7 +456,7 @@ pub async fn list_provider_models<R: Runtime>(
 #[tauri::command]
 pub async fn get_ai_endpoint<R: Runtime>(
     app: AppHandle<R>,
-) -> Result<Option<(String, String)>, endpoint_config::AiEndpointError> {
+) -> Result<Option<(String, String, String)>, endpoint_config::AiEndpointError> {
     let dir = app
         .path()
         .app_config_dir()
@@ -465,7 +465,7 @@ pub async fn get_ai_endpoint<R: Runtime>(
         })?;
     Ok(
         endpoint_config::read_endpoint(&endpoint_config::endpoint_path_in(&dir))?
-            .map(|e| (e.url, e.model)),
+            .map(|e| (e.url, e.model, e.protocol.as_wire().to_string())),
     )
 }
 
@@ -478,8 +478,14 @@ pub async fn get_ai_endpoint<R: Runtime>(
 pub async fn set_ai_endpoint<R: Runtime>(
     url: String,
     model: String,
+    protocol: String,
     app: AppHandle<R>,
 ) -> Result<Option<String>, endpoint_config::AiEndpointError> {
+    let protocol = endpoint_config::AiEndpointProtocol::from_wire(&protocol).ok_or(
+        endpoint_config::AiEndpointError::Rejected {
+            reason: endpoint_config::EndpointRejection::UnsupportedProtocol,
+        },
+    )?;
     let dir = app
         .path()
         .app_config_dir()
@@ -491,7 +497,7 @@ pub async fn set_ai_endpoint<R: Runtime>(
         endpoint_config::clear_endpoint(&path)?;
         return Ok(None);
     }
-    endpoint_config::write_endpoint(&path, url.trim(), model.trim()).map(|e| Some(e.url))
+    endpoint_config::write_endpoint(&path, url.trim(), model.trim(), protocol).map(|e| Some(e.url))
 }
 
 /// Transcribe an audio attachment to text (voice-to-text, MYND-550; SYNC-V3/V5/V6).

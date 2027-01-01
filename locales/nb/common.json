@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} notat er utelatt fra AI og holdes utenfor.",
       "excluded_other": "{{count}} notater er utelatt fra AI og holdes utenfor.",
       "egressRemote": "Disse notatene sendes til {{provider}}, som Myne ikke driver. De forlater denne enheten.",
-      "egressLocal": "Disse notatene går til et program som kjører på denne datamaskinen. De forlater ikke enheten.",
       "reasonLabel": "Den sier:",
       "approve": "Tillat",
       "decline": "Ikke denne gangen",
@@ -4093,7 +4092,7 @@
       "keywords": {
         "accountNumber": "kontonummer personidentitet støtte overlevering kopier",
         "aiAutoTag": "automatisk etikett etiketter foreslå forslag merkelapper ai auto tag tags",
-        "aiEndpoint": "ollama endepunkt adresse lokalt kjøremiljø modellserver port loopback endpoint runtime model server",
+        "aiEndpoint": "ollama endepunkt adresse lokalt kjøremiljø modellserver port loopback endpoint runtime model server api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "leverandør ekstern sky openrouter ollama api nøkkel legitimasjon samtykke send notater provider remote cloud api key",
         "aiProviderModel": "modell katalog liste hvilken modell llama qwen gpt velg modell ekstern leverandør model remote provider",
         "aiEnable": "lokal ai på av aktiver deaktiver slå på maskinlæring local enable disable",

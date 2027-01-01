@@ -102,6 +102,22 @@ describe("Select primitive", () => {
     expect(trigger.textContent).toContain("Alpha");
   });
 
+  it("disables the trigger and opens nothing when disabled", () => {
+    render(
+      <Select
+        value="a"
+        options={OPTIONS}
+        onChange={() => {}}
+        aria-label="Flavor"
+        disabled
+      />,
+    );
+    const trigger = getTrigger() as HTMLButtonElement;
+    expect(trigger.disabled).toBe(true);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
   it("closes on outside click", async () => {
     render(<Harness />);
     fireEvent.click(getTrigger());

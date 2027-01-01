@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} 篇笔记已排除在 AI 之外，不会被纳入。",
       "excluded_other": "{{count}} 篇笔记已排除在 AI 之外，不会被纳入。",
       "egressRemote": "这些笔记将发送给 {{provider}}，该服务并非由 Myne 运营。它们会离开本设备。",
-      "egressLocal": "这些笔记会发送给本机上运行的程序。它们不会离开本设备。",
       "reasonLabel": "它的理由：",
       "approve": "允许",
       "decline": "这次不用",
@@ -4093,7 +4092,7 @@
       "keywords": {
         "accountNumber": "账号 身份 支持 交接 复制 account number person identity support handoff copy",
         "aiAutoTag": "自动标签 标签 建议 推荐 标注 ai auto tag tags suggest suggestions labels",
-        "aiEndpoint": "本地运行时 运行时 端点 地址 模型 服务器 端口 回环 ollama endpoint address local runtime model server port loopback",
+        "aiEndpoint": "本地运行时 运行时 端点 地址 模型 服务器 端口 回环 ollama endpoint address local runtime model server port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "服务商 远程 云端 密钥 凭据 同意 发送笔记 provider remote cloud openrouter ollama api key credential consent send notes",
         "aiProviderModel": "模型 模型列表 目录 列表 选择模型 远程 服务商 model catalogue list llama qwen gpt choose remote provider",
         "aiEnable": "ai 人工智能 本地 开启 关闭 启用 禁用 机器学习 local enable disable",

@@ -86,7 +86,6 @@
       "excluded_many": "{{count}} de notes sont exclues de l'IA et le restent.",
       "excluded_other": "{{count}} notes sont exclues de l'IA et le restent.",
       "egressRemote": "Ces notes sont envoyées à {{provider}}, que Myne n'exploite pas. Elles quittent cet appareil.",
-      "egressLocal": "Ces notes vont à un programme exécuté sur cet ordinateur. Elles ne quittent pas l'appareil.",
       "reasonLabel": "Il indique :",
       "approve": "Autoriser",
       "decline": "Pas cette fois",
@@ -4231,7 +4230,7 @@
       "keywords": {
         "accountNumber": "numéro de compte identité personne support remise copie",
         "aiAutoTag": "étiquettes automatiques suggérer suggestions libellés ia auto tag tags",
-        "aiEndpoint": "ollama adresse moteur de modèles local serveur port boucle locale endpoint runtime loopback",
+        "aiEndpoint": "ollama adresse moteur de modèles local serveur port boucle locale endpoint runtime loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "fournisseur distant cloud openrouter ollama clé api identifiant consentement envoyer notes provider remote",
         "aiProviderModel": "modèle catalogue liste quel modèle llama qwen gpt choisir fournisseur distant model provider",
         "aiEnable": "ia locale activer désactiver ai local machine learning apprentissage",

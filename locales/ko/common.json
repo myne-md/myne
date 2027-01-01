@@ -77,7 +77,6 @@
       "excluded_one": "노트 {{count}}개는 AI에서 제외되어 대상에 포함되지 않습니다.",
       "excluded_other": "노트 {{count}}개는 AI에서 제외되어 대상에 포함되지 않습니다.",
       "egressRemote": "이 노트는 Myne이 운영하지 않는 {{provider}}에 전송됩니다. 이 기기를 떠납니다.",
-      "egressLocal": "이 노트는 이 컴퓨터에서 실행 중인 프로그램으로 전달됩니다. 기기를 떠나지 않습니다.",
       "reasonLabel": "이유:",
       "approve": "허용",
       "decline": "이번에는 안 함",
@@ -4093,7 +4092,7 @@
       "keywords": {
         "accountNumber": "계정 번호 정체성 지원 인계 복사 account number person identity support handoff copy",
         "aiAutoTag": "자동 태그 태그 제안 추천 레이블 라벨 ai auto tag",
-        "aiEndpoint": "엔드포인트 주소 로컬 런타임 모델 서버 포트 루프백 ollama endpoint local runtime loopback",
+        "aiEndpoint": "엔드포인트 주소 로컬 런타임 모델 서버 포트 루프백 ollama endpoint local runtime loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "제공업체 원격 클라우드 api 키 자격 증명 동의 노트 전송 provider remote cloud openrouter ollama",
         "aiProviderModel": "모델 목록 카탈로그 어떤 모델 모델 선택 원격 제공업체 model catalogue llama qwen gpt remote provider",
         "aiEnable": "로컬 ai 인공지능 켜기 끄기 사용 활성화 비활성화 머신러닝 기계학습 local",

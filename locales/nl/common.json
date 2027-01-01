@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} notitie is uitgesloten van AI en blijft erbuiten.",
       "excluded_other": "{{count}} notities zijn uitgesloten van AI en blijven erbuiten.",
       "egressRemote": "Deze notities worden verstuurd naar {{provider}}, dat niet door Myne wordt beheerd. Ze verlaten dit apparaat.",
-      "egressLocal": "Deze notities gaan naar een programma op deze computer. Ze verlaten het apparaat niet.",
       "reasonLabel": "Hij zegt:",
       "approve": "Toestaan",
       "decline": "Deze keer niet",
@@ -4093,7 +4092,7 @@
       "keywords": {
         "accountNumber": "accountnummer account nummer persoon identiteit ondersteuning overdracht kopie account number person identity",
         "aiAutoTag": "automatisch taggen tags voorstellen suggesties labels ai auto tag suggest",
-        "aiEndpoint": "ollama endpoint adres lokale runtime modelserver poort loopback local runtime address",
+        "aiEndpoint": "ollama endpoint adres lokale runtime modelserver poort loopback local runtime address api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "provider extern cloud openrouter ollama api-sleutel api key aanmeldgegevens toestemming notities verzenden remote",
         "aiProviderModel": "model modellen catalogus lijst welk model llama qwen gpt model kiezen externe provider remote",
         "aiEnable": "lokale ai aan uit inschakelen uitschakelen local ai machine learning kunstmatige intelligentie",

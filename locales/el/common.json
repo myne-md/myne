@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} σημείωση εξαιρείται από το AI και μένει εκτός.",
       "excluded_other": "{{count}} σημειώσεις εξαιρούνται από το AI και μένουν εκτός.",
       "egressRemote": "Αυτές οι σημειώσεις στέλνονται στον πάροχο {{provider}}, τον οποίο δεν λειτουργεί το Myne. Φεύγουν από αυτή τη συσκευή.",
-      "egressLocal": "Αυτές οι σημειώσεις πηγαίνουν σε ένα πρόγραμμα που εκτελείται σε αυτόν τον υπολογιστή. Δεν φεύγουν από τη συσκευή.",
       "reasonLabel": "Λέει:",
       "approve": "Να επιτραπεί",
       "decline": "Όχι αυτή τη φορά",
@@ -4093,7 +4092,7 @@
       "keywords": {
         "accountNumber": "αριθμός λογαριασμού ταυτότητα υποστήριξη παράδοση αντιγραφή",
         "aiAutoTag": "αυτόματες ετικέτες πρόταση προτάσεις επισημάνσεις τεχνητή νοημοσύνη auto tag tags suggest ai",
-        "aiEndpoint": "διεύθυνση τοπικό περιβάλλον εκτέλεσης μοντέλου διακομιστής θύρα ollama endpoint address local runtime model server port loopback",
+        "aiEndpoint": "διεύθυνση τοπικό περιβάλλον εκτέλεσης μοντέλου διακομιστής θύρα ollama endpoint address local runtime model server port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "πάροχος απομακρυσμένος σύννεφο κλειδί api διαπιστευτήριο συγκατάθεση αποστολή σημειώσεων openrouter ollama provider remote cloud api key consent",
         "aiProviderModel": "μοντέλο κατάλογος λίστα επιλογή μοντέλου απομακρυσμένος πάροχος llama qwen gpt model list choose remote provider",
         "aiEnable": "ai τεχνητή νοημοσύνη τοπικό ενεργοποίηση απενεργοποίηση μοντέλο local enable disable",

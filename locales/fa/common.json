@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} یادداشت از AI مستثنا است و بیرون می‌ماند.",
       "excluded_other": "{{count}} یادداشت از AI مستثنا هستند و بیرون می‌مانند.",
       "egressRemote": "این یادداشت‌ها به {{provider}} فرستاده می‌شوند که Myne آن را اداره نمی‌کند. آن‌ها از این دستگاه خارج می‌شوند.",
-      "egressLocal": "این یادداشت‌ها به برنامه‌ای می‌روند که روی همین رایانه اجرا می‌شود. از دستگاه خارج نمی‌شوند.",
       "reasonLabel": "می‌گوید:",
       "approve": "اجازه دادن",
       "decline": "این بار نه",
@@ -4093,7 +4092,7 @@
       "keywords": {
         "accountNumber": "شمارهٔ حساب هویت پشتیبانی واگذاری کپی",
         "aiAutoTag": "برچسب خودکار برچسب‌ها پیشنهاد پیشنهادها ai",
-        "aiEndpoint": "ollama endpoint نشانی محیط اجرا محلی مدل سرور درگاه port loopback",
+        "aiEndpoint": "ollama endpoint نشانی محیط اجرا محلی مدل سرور درگاه port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "ارائه‌دهنده راه دور ابری openrouter ollama cloud api کلید اعتبارنامه رضایت فرستادن یادداشت‌ها",
         "aiProviderModel": "مدل فهرست کاتالوگ کدام مدل llama qwen gpt انتخاب مدل ارائه‌دهنده راه دور",
         "aiEnable": "ai محلی روشن خاموش فعال غیرفعال یادگیری ماشین",

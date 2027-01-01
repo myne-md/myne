@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} Notiz ist von der KI ausgeschlossen und bleibt außen vor.",
       "excluded_other": "{{count}} Notizen sind von der KI ausgeschlossen und bleiben außen vor.",
       "egressRemote": "Diese Notizen werden an {{provider}} gesendet, der nicht von Myne betrieben wird. Sie verlassen dieses Gerät.",
-      "egressLocal": "Diese Notizen gehen an ein Programm, das auf diesem Computer läuft. Sie verlassen das Gerät nicht.",
       "reasonLabel": "Der Agent sagt:",
       "approve": "Zulassen",
       "decline": "Diesmal nicht",
@@ -4093,7 +4092,7 @@
       "keywords": {
         "accountNumber": "kontonummer person identität support übergabe kopieren",
         "aiAutoTag": "auto tag tags vorschlagen vorschläge schlagwörter automatisch ki ai",
-        "aiEndpoint": "ollama endpunkt endpoint adresse lokale laufzeitumgebung runtime modellserver server port loopback",
+        "aiEndpoint": "ollama endpunkt endpoint adresse lokale laufzeitumgebung runtime modellserver server port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "anbieter provider entfernt remote cloud openrouter ollama api schlüssel key zugangsdaten einwilligung zustimmung notizen senden",
         "aiProviderModel": "modell modelle katalog liste welches modell llama qwen gpt auswählen entfernter anbieter remote",
         "aiEnable": "lokale ki ai an aus aktivieren deaktivieren einschalten maschinelles lernen llm",

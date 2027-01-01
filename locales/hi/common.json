@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} नोट AI से बाहर रखा गया है और बाहर ही रहेगा।",
       "excluded_other": "{{count}} नोट AI से बाहर रखे गए हैं और बाहर ही रहेंगे।",
       "egressRemote": "ये नोट {{provider}} को भेजे जाते हैं, जिसे Myne नहीं चलाता। ये इस डिवाइस से बाहर जाते हैं।",
-      "egressLocal": "ये नोट इसी कंप्यूटर पर चल रहे एक प्रोग्राम को जाते हैं। ये डिवाइस से बाहर नहीं जाते।",
       "reasonLabel": "इसका कहना है:",
       "approve": "अनुमति दें",
       "decline": "इस बार नहीं",
@@ -4093,7 +4092,7 @@
       "keywords": {
         "accountNumber": "खाता संख्या खाता नंबर व्यक्ति पहचान सहायता हैंडऑफ़ कॉपी account number person identity",
         "aiAutoTag": "ऑटो टैग टैग सुझाव लेबल एआई ai",
-        "aiEndpoint": "ollama एंडपॉइंट पता लोकल रनटाइम मॉडल सर्वर पोर्ट लूपबैक endpoint runtime loopback",
+        "aiEndpoint": "ollama एंडपॉइंट पता लोकल रनटाइम मॉडल सर्वर पोर्ट लूपबैक endpoint runtime loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "प्रदाता रिमोट क्लाउड openrouter ollama api कुंजी क्रेडेंशियल सहमति नोट भेजें provider cloud",
         "aiProviderModel": "मॉडल सूची कैटलॉग कौन सा मॉडल llama qwen gpt रिमोट प्रदाता चुनें model",
         "aiEnable": "लोकल एआई चालू बंद सक्षम अक्षम मशीन लर्निंग ai",

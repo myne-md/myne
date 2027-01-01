@@ -95,7 +95,6 @@
       "excluded_many": "{{count}} poznámky je vyloučeno z AI a zůstane mimo.",
       "excluded_other": "{{count}} poznámek je vyloučeno z AI a zůstane mimo.",
       "egressRemote": "Tyto poznámky se odesílají službě {{provider}}, kterou Myne neprovozuje. Opustí toto zařízení.",
-      "egressLocal": "Tyto poznámky se posílají programu, který běží na tomto počítači. Toto zařízení neopustí.",
       "reasonLabel": "Uvádí:",
       "approve": "Povolit",
       "decline": "Tentokrát ne",
@@ -4369,7 +4368,7 @@
       "keywords": {
         "accountNumber": "číslo účtu identita podpora předání kopírovat",
         "aiAutoTag": "automatické značky značka návrhy navrhovat štítky popisky ai auto tag tags",
-        "aiEndpoint": "ollama endpoint adresa místní lokální běhové prostředí model server port smyčka loopback runtime",
+        "aiEndpoint": "ollama endpoint adresa místní lokální běhové prostředí model server port smyčka loopback runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "poskytovatel vzdálený cloud openrouter ollama api klíč přihlašovací údaje souhlas odeslat poznámky provider remote",
         "aiProviderModel": "model modely katalog seznam který model llama qwen gpt vybrat vzdálený poskytovatel provider",
         "aiEnable": "ai umělá inteligence místní lokální zapnout vypnout povolit zakázat strojové učení local",

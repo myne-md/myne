@@ -177,7 +177,7 @@ export function aiTrustHeadline(state: AiTrustState): string {
     case "in-process":
       return "This model runs entirely on your device.";
     case "local-runtime":
-      return "This runs on a program on your computer. Your notes stay on this device.";
+      return "This runs on a program on your computer.";
     case "remote":
       return `Your notes are sent to ${state.provider}, which Myne does not run.`;
   }
@@ -193,7 +193,7 @@ export function aiTrustDetail(state: AiTrustState): string {
     case "in-process":
       return "The model is a file on this computer and no network connection is involved.";
     case "local-runtime":
-      return `Your notes go to ${state.name}, a program running on this computer. They do not leave the device — but ${state.name} is not part of Myne, and Myne cannot see what it does with them.`;
+      return `Your notes go to ${state.name}, a program running on this computer. ${state.name} is not part of Myne, and Myne cannot see what it does with them — including whether it sends them off this device.`;
     case "remote":
       return `They leave this device. Myne cannot see or control what ${state.provider} keeps, and if ${state.provider} routes your request onward, Myne cannot see that either.`;
   }

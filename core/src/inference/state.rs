@@ -567,7 +567,7 @@ impl LocalInferenceState {
                     .iter()
                     .find(|b| b.class == BackendClass::LoopbackLocal)
                     .map(|b| b.id)
-                    .unwrap_or("ollama")
+                    .unwrap_or("local runtime")
                     .to_string(),
             ),
         }

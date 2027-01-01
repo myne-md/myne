@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 // Type-only, so it is erased before `vi.hoisted` below runs.
-import type { ProviderModel } from "../../src/lib/ai-model-store";
+import type { AiEndpointProtocol, ProviderModel } from "../../src/lib/ai-model-store";
 
 // Hoisted so the mock factories (which run BEFORE module-body consts init) can
 // reference these — the canonical vitest pattern for direct factory references.
@@ -43,10 +43,13 @@ const {
   setAutoTagEnabled: vi.fn((_enabled: boolean) => Promise.resolve()),
   tagModelAvailable: vi.fn((): Promise<boolean> => Promise.resolve(true)),
   loadAiEndpoint: vi.fn(
-    (): Promise<{ url: string; model: string } | null> => Promise.resolve(null),
+    (): Promise<
+      { url: string; model: string; protocol: AiEndpointProtocol } | null
+    > => Promise.resolve(null),
   ),
   saveAiEndpoint: vi.fn(
-    (u: string, _m: string): Promise<string | null> => Promise.resolve(u || null),
+    (u: string, _m: string, _p: AiEndpointProtocol): Promise<string | null> =>
+      Promise.resolve(u || null),
   ),
   listProviderModels: vi.fn((): Promise<ProviderModel[]> => Promise.resolve([])),
   aiProviderHasKey: vi.fn((): Promise<boolean> => Promise.resolve(false)),
@@ -220,7 +223,9 @@ beforeEach(() => {
   loadAiEndpoint.mockClear();
   loadAiEndpoint.mockResolvedValue(null);
   saveAiEndpoint.mockClear();
-  saveAiEndpoint.mockImplementation((u: string, _m: string) => Promise.resolve(u || null));
+  saveAiEndpoint.mockImplementation(
+    (u: string, _m: string, _p: AiEndpointProtocol) => Promise.resolve(u || null),
+  );
   startModelDownload.mockClear();
   startModelDownload.mockImplementation(() => Promise.resolve());
   cancelModelDownloadFor.mockClear();
@@ -303,7 +308,11 @@ describe("AiPanel — models section (Option A: side-load + recommended browser 
     // endpoint, which is the order the panel derives the state in.
     aiProvider = null;
     backendClass = "loopback_local";
-    loadAiEndpoint.mockResolvedValue({ url: "http://127.0.0.1:11434", model: "qwen" });
+    loadAiEndpoint.mockResolvedValue({
+      url: "http://127.0.0.1:11434",
+      model: "qwen",
+      protocol: "ollama",
+    });
     render(<AiPanel />);
     await waitFor(() =>
       expect(screen.getByTestId("ai.trust-glyph").getAttribute("data-state")).toBe(
@@ -479,6 +488,7 @@ describe("AiPanel — the local model runtime endpoint row (ai-ollama-local task
     loadAiEndpoint.mockResolvedValue({
       url: "http://127.0.0.1:11434",
       model: "nomic-embed-text",
+      protocol: "ollama",
     });
     render(<AiPanel />);
     await waitFor(() =>
@@ -515,6 +525,7 @@ describe("AiPanel — the local model runtime endpoint row (ai-ollama-local task
       expect(saveAiEndpoint).toHaveBeenCalledWith(
         "http://localhost:11434",
         "nomic-embed-text",
+        "ollama",
       ),
     );
     expect(screen.queryByTestId("ai.endpoint-error")).toBeNull();
@@ -537,7 +548,11 @@ describe("AiPanel — the local model runtime endpoint row (ai-ollama-local task
     // unusable — better than the panel silently withholding the write, because
     // the user's typed address survives a restart either way.
     await waitFor(() =>
-      expect(saveAiEndpoint).toHaveBeenCalledWith("http://127.0.0.1:11434", ""),
+      expect(saveAiEndpoint).toHaveBeenCalledWith(
+        "http://127.0.0.1:11434",
+        "",
+        "ollama",
+      ),
     );
   });
 
@@ -597,6 +612,155 @@ describe("AiPanel — the local model runtime endpoint row (ai-ollama-local task
     aiEnabled = false;
     render(<AiPanel />);
     expect((screen.getByTestId("ai.endpoint-input") as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it("disables the protocol Select while the AI beta is off and saves nothing", async () => {
+    aiEnabled = false;
+    render(<AiPanel />);
+    const trigger = (await screen.findByTestId(
+      "ai.endpoint-protocol",
+    )) as HTMLButtonElement;
+    expect(trigger.disabled).toBe(true);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(saveAiEndpoint).not.toHaveBeenCalled();
+  });
+
+  async function chooseProtocol(protocol: AiEndpointProtocol): Promise<void> {
+    fireEvent.click(screen.getByTestId("ai.endpoint-protocol"));
+    const option = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-testid="ai.endpoint-protocol-option"][data-value="${protocol}"]`,
+      );
+      if (el === null) throw new Error(`no protocol option for ${protocol}`);
+      return el;
+    });
+    fireEvent.click(option);
+  }
+
+  it("defaults the protocol Select to ollama", async () => {
+    render(<AiPanel />);
+    expect(
+      (await screen.findByTestId("ai.endpoint-protocol")).getAttribute(
+        "data-value",
+      ),
+    ).toBe("ollama");
+  });
+
+  it("switching to openai changes the placeholder to the /v1 hint", async () => {
+    render(<AiPanel />);
+    const input = (await screen.findByTestId(
+      "ai.endpoint-input",
+    )) as HTMLInputElement;
+    await chooseProtocol("openai");
+    await waitFor(() =>
+      expect(input.placeholder).toBe("http://127.0.0.1:11434/v1"),
+    );
+  });
+
+  it("saving an openai endpoint carries the protocol", async () => {
+    render(<AiPanel />);
+    const input = (await screen.findByTestId(
+      "ai.endpoint-input",
+    )) as HTMLInputElement;
+    await chooseProtocol("openai");
+    fireEvent.change(input, { target: { value: "http://127.0.0.1:8787/v1" } });
+    fireEvent.change(screen.getByTestId("ai.endpoint-model-input"), {
+      target: { value: "m" },
+    });
+    fireEvent.blur(input);
+    await waitFor(() =>
+      expect(saveAiEndpoint).toHaveBeenCalledWith(
+        "http://127.0.0.1:8787/v1",
+        "m",
+        "openai",
+      ),
+    );
+  });
+
+  it("serializes overlapping endpoint saves so the last protocol wins", async () => {
+    const url = "http://127.0.0.1:8787/v1";
+    const model = "m";
+    let resolveFirst!: (v: string | null) => void;
+    saveAiEndpoint.mockImplementationOnce(
+      (_u: string, _m: string, _p: AiEndpointProtocol) =>
+        new Promise<string | null>((res) => {
+          resolveFirst = res;
+        }),
+    );
+    render(<AiPanel />);
+    const input = (await screen.findByTestId(
+      "ai.endpoint-input",
+    )) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: url } });
+    fireEvent.change(screen.getByTestId("ai.endpoint-model-input"), {
+      target: { value: model },
+    });
+    fireEvent.blur(input);
+    await waitFor(() => expect(saveAiEndpoint).toHaveBeenCalledTimes(1));
+    expect(saveAiEndpoint).toHaveBeenLastCalledWith(url, model, "ollama");
+
+    await chooseProtocol("openai");
+    expect(
+      screen.getByTestId("ai.endpoint-protocol").getAttribute("data-value"),
+    ).toBe("openai");
+    expect(saveAiEndpoint).toHaveBeenCalledTimes(1);
+
+    resolveFirst(url);
+    await waitFor(() => expect(saveAiEndpoint).toHaveBeenCalledTimes(2));
+    expect(saveAiEndpoint).toHaveBeenNthCalledWith(2, url, model, "openai");
+    fireEvent.click(screen.getByTestId("ai.trust-disclosure-toggle"));
+    await waitFor(() =>
+      expect(screen.getByTestId("ai.trust-disclosure").textContent).toContain(
+        "the local runtime",
+      ),
+    );
+    expect(
+      screen.getByTestId("ai.endpoint-protocol").getAttribute("data-value"),
+    ).toBe("openai");
+  });
+
+  it("seeds the Select and trust-card name from a loaded openai endpoint", async () => {
+    loadAiEndpoint.mockResolvedValue({
+      url: "http://127.0.0.1:8787/v1",
+      model: "m",
+      protocol: "openai",
+    });
+    render(<AiPanel />);
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("ai.endpoint-protocol").getAttribute("data-value"),
+      ).toBe("openai"),
+    );
+    fireEvent.click(screen.getByTestId("ai.trust-disclosure-toggle"));
+    expect(screen.getByTestId("ai.trust-disclosure").textContent).toContain(
+      "the local runtime",
+    );
+  });
+
+  it("renders the unsupported_protocol rejection message", async () => {
+    saveAiEndpoint.mockRejectedValueOnce({
+      kind: "Rejected",
+      detail: { reason: "unsupported_protocol" },
+    });
+    render(<AiPanel />);
+    const input = screen.getByTestId("ai.endpoint-input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "http://127.0.0.1:11434" } });
+    fireEvent.blur(input);
+    const err = await screen.findByTestId("ai.endpoint-error");
+    expect(err.textContent).toBe(
+      "settings.ai.endpointRejected.unsupportedProtocol",
+    );
+  });
+
+  it("uses the generic runtime name in the openai third-party disclosure", async () => {
+    render(<AiPanel />);
+    await chooseProtocol("openai");
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("ai.endpoint-third-party").textContent,
+      ).toContain("settings.ai.endpointLocalRuntimeGeneric"),
+    );
   });
 });
 
@@ -807,7 +971,11 @@ describe("AiPanel — what is answering right now", () => {
 
   it("names the device-local endpoint when one is configured", async () => {
     backendClass = "loopback_local";
-    loadAiEndpoint.mockResolvedValue({ url: "http://127.0.0.1:11434", model: "qwen" });
+    loadAiEndpoint.mockResolvedValue({
+      url: "http://127.0.0.1:11434",
+      model: "qwen",
+      protocol: "ollama",
+    });
     render(<AiPanel />);
     await waitFor(() =>
       expect(screen.getByTestId("ai.active-provider").textContent).toBe(

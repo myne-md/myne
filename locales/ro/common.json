@@ -86,7 +86,6 @@
       "excluded_few": "{{count}} note sunt excluse din AI și rămân pe dinafară.",
       "excluded_other": "{{count}} de note sunt excluse din AI și rămân pe dinafară.",
       "egressRemote": "Aceste note sunt trimise către {{provider}}, care nu este operat de Myne. Ele părăsesc acest dispozitiv.",
-      "egressLocal": "Aceste note ajung la un program care rulează pe acest computer. Ele nu părăsesc dispozitivul.",
       "reasonLabel": "Spune:",
       "approve": "Permite",
       "decline": "Nu de data asta",
@@ -4231,7 +4230,7 @@
       "keywords": {
         "accountNumber": "număr de cont identitate persoană suport predare copiere",
         "aiAutoTag": "etichete automate etichetare sugestii sugerează etichetă ai auto tag",
-        "aiEndpoint": "ollama endpoint adresă mediu local de execuție model server port loopback local runtime",
+        "aiEndpoint": "ollama endpoint adresă mediu local de execuție model server port loopback local runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "furnizor la distanță cloud openrouter ollama cheie api credențial consimțământ trimite note provider remote",
         "aiProviderModel": "model catalog listă ce model llama qwen gpt alege model furnizor la distanță remote provider",
         "aiEnable": "ai local activează dezactivează pornit oprit inteligență artificială învățare automată on off",
