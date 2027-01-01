@@ -15,7 +15,7 @@ on:
   push:
     branches: [develop]
   schedule:
-    - cron: "30 3 * * *"
+    - cron: "33 3 * * *"
   workflow_dispatch:
 
 permissions:
