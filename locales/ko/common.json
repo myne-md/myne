@@ -77,7 +77,6 @@
       "excluded_one": "노트 {{count}}개는 AI에서 제외되어 대상에 포함되지 않습니다.",
       "excluded_other": "노트 {{count}}개는 AI에서 제외되어 대상에 포함되지 않습니다.",
       "egressRemote": "이 노트는 Myne이 운영하지 않는 {{provider}}에 전송됩니다. 이 기기를 떠납니다.",
-      "egressLocal": "이 노트는 이 컴퓨터에서 실행 중인 프로그램으로 전달됩니다. 기기를 떠나지 않습니다.",
       "reasonLabel": "이유:",
       "approve": "허용",
       "decline": "이번에는 안 함",

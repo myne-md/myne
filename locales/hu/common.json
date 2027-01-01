@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} jegyzet ki van zárva az AI elől, és kimarad.",
       "excluded_other": "{{count}} jegyzet ki van zárva az AI elől, és kimarad.",
       "egressRemote": "Ezek a jegyzetek a(z) {{provider}} szolgáltatóhoz kerülnek, amelyet nem a Myne üzemeltet. Elhagyják ezt az eszközt.",
-      "egressLocal": "Ezek a jegyzetek egy ezen a számítógépen futó programhoz kerülnek. Nem hagyják el az eszközt.",
       "reasonLabel": "Ezt mondja:",
       "approve": "Engedélyezés",
       "decline": "Most nem",

@@ -95,7 +95,6 @@
       "excluded_many": "{{count}} poznámky je vyloučeno z AI a zůstane mimo.",
       "excluded_other": "{{count}} poznámek je vyloučeno z AI a zůstane mimo.",
       "egressRemote": "Tyto poznámky se odesílají službě {{provider}}, kterou Myne neprovozuje. Opustí toto zařízení.",
-      "egressLocal": "Tyto poznámky se posílají programu, který běží na tomto počítači. Toto zařízení neopustí.",
       "reasonLabel": "Uvádí:",
       "approve": "Povolit",
       "decline": "Tentokrát ne",

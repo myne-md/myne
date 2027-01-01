@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} anteckning är utesluten från AI och förblir utanför.",
       "excluded_other": "{{count}} anteckningar är uteslutna från AI och förblir utanför.",
       "egressRemote": "De här anteckningarna skickas till {{provider}}, som Myne inte driver. De lämnar den här enheten.",
-      "egressLocal": "De här anteckningarna går till ett program som körs på den här datorn. De lämnar inte enheten.",
       "reasonLabel": "Den säger:",
       "approve": "Tillåt",
       "decline": "Inte den här gången",

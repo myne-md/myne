@@ -86,7 +86,6 @@
       "excluded_few": "{{count}} note sunt excluse din AI și rămân pe dinafară.",
       "excluded_other": "{{count}} de note sunt excluse din AI și rămân pe dinafară.",
       "egressRemote": "Aceste note sunt trimise către {{provider}}, care nu este operat de Myne. Ele părăsesc acest dispozitiv.",
-      "egressLocal": "Aceste note ajung la un program care rulează pe acest computer. Ele nu părăsesc dispozitivul.",
       "reasonLabel": "Spune:",
       "approve": "Permite",
       "decline": "Nu de data asta",

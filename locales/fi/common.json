@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} muistiinpano on rajattu pois tekoälystä ja pysyy ulkopuolella.",
       "excluded_other": "{{count}} muistiinpanoa on rajattu pois tekoälystä ja pysyy ulkopuolella.",
       "egressRemote": "Nämä muistiinpanot lähetetään palveluun {{provider}}, jota Myne ei ylläpidä. Ne poistuvat tältä laitteelta.",
-      "egressLocal": "Nämä muistiinpanot menevät tällä tietokoneella toimivaan ohjelmaan. Ne eivät poistu laitteelta.",
       "reasonLabel": "Se sanoo:",
       "approve": "Salli",
       "decline": "Ei tällä kertaa",

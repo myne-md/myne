@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} notitie is uitgesloten van AI en blijft erbuiten.",
       "excluded_other": "{{count}} notities zijn uitgesloten van AI en blijven erbuiten.",
       "egressRemote": "Deze notities worden verstuurd naar {{provider}}, dat niet door Myne wordt beheerd. Ze verlaten dit apparaat.",
-      "egressLocal": "Deze notities gaan naar een programma op deze computer. Ze verlaten het apparaat niet.",
       "reasonLabel": "Hij zegt:",
       "approve": "Toestaan",
       "decline": "Deze keer niet",

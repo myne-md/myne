@@ -3402,7 +3402,7 @@
         "aiAutoTag": "auto tag tags suggest suggestions labels ai",
         "aiHistoryBudget": "conversation history context memory budget characters agent chat carried request",
         "aiMeetingPrompt": "meeting summary prompt instruction custom transcript action items decisions",
-        "aiEndpoint": "ollama endpoint address local runtime model server port loopback",
+        "aiEndpoint": "ollama endpoint address local runtime model server port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "provider remote cloud openrouter ollama cloud api key credential consent send notes",
         "aiProviderModel": "model catalogue list which model llama qwen gpt choose model remote provider",
         "aiEnable": "local ai on off enable disable machine learning",

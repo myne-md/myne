@@ -71,6 +71,7 @@ interface SelectProps<T extends string> {
    *  `Select` (myne-md/myne#769) would otherwise drop its helper association
    *  silently — the markup still renders, and only a screen reader notices. */
   ariaDescribedBy?: string;
+  disabled?: boolean;
   /** Optional style overrides merged onto the trigger button. */
   style?: CSSProperties;
   /** Optional `data-testid` on the trigger button (E2E observability). */
@@ -92,6 +93,7 @@ export function Select<T extends string>({
   onChange,
   "aria-label": ariaLabel,
   ariaDescribedBy,
+  disabled = false,
   style,
   testId,
   icon,
@@ -110,11 +112,16 @@ export function Select<T extends string>({
   const close = useCallback(() => setOpen(false), []);
 
   const openMenu = useCallback(() => {
+    if (disabled) return;
     setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0);
     // Close any other open Select before opening this one (single-open).
     registerOpen(close);
     setOpen(true);
-  }, [selectedIndex, close]);
+  }, [disabled, selectedIndex, close]);
+
+  useEffect(() => {
+    if (disabled) close();
+  }, [disabled, close]);
 
   // Unregister from the single-open coordinator whenever this Select is no
   // longer open (closed by any path) or unmounts.
@@ -248,6 +255,7 @@ export function Select<T extends string>({
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}
         data-testid={testId}
+        disabled={disabled}
         className="myne-select-trigger"
         // The SELECTED value, on the trigger, so a test can read the current
         // choice without opening the menu and without depending on the label's
@@ -267,6 +275,7 @@ export function Select<T extends string>({
         <Icon name="chevron-down" size={14} />
       </button>
       {open &&
+        !disabled &&
         coords !== null &&
         createPortal(
           <div

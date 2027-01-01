@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} not yapay zekadan hariç tutuluyor ve dışarıda kalır.",
       "excluded_other": "{{count}} not yapay zekadan hariç tutuluyor ve dışarıda kalır.",
       "egressRemote": "Bu notlar, Myne’in işletmediği {{provider}} sağlayıcısına gönderilir. Bu cihazdan çıkarlar.",
-      "egressLocal": "Bu notlar bu bilgisayarda çalışan bir programa gider. Cihazdan çıkmazlar.",
       "reasonLabel": "Şöyle diyor:",
       "approve": "İzin ver",
       "decline": "Bu sefer değil",

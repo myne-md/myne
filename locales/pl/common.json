@@ -95,7 +95,6 @@
       "excluded_many": "{{count}} notatek jest wykluczonych z AI i pozostaje poza zakresem.",
       "excluded_other": "{{count}} notatki jest wykluczone z AI i pozostaje poza zakresem.",
       "egressRemote": "Te notatki są wysyłane do {{provider}}, a Myne nie prowadzi tej usługi. Opuszczają to urządzenie.",
-      "egressLocal": "Te notatki trafiają do programu działającego na tym komputerze. Nie opuszczają urządzenia.",
       "reasonLabel": "Agent podaje:",
       "approve": "Zezwól",
       "decline": "Nie tym razem",

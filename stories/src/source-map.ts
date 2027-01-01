@@ -204,7 +204,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "SeedMemoryCard": { file: "src/notes/components/SeedMemoryCard.tsx", line: 68 },
   "SeedMemoryWizard": { file: "src/components/settings/SeedMemoryWizard.tsx", line: 251 },
   "Segmented": { file: "src/components/primitives/Segmented.tsx", line: 68 },
-  "Select": { file: "src/components/primitives/Select.tsx", line: 89 },
+  "Select": { file: "src/components/primitives/Select.tsx", line: 90 },
   "SessionLostStep": { file: "src/screens/vault-creation/SessionLostStep.tsx", line: 25 },
   "SettingRow": { file: "src/components/settings/SettingRow.tsx", line: 96 },
   "SettingsModal": { file: "src/components/SettingsModal.tsx", line: 511 },

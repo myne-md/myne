@@ -86,7 +86,6 @@
       "excluded_many": "{{count}} notas estão excluídas da IA e ficam de fora.",
       "excluded_other": "{{count}} notas estão excluídas da IA e ficam de fora.",
       "egressRemote": "Estas notas são enviadas para {{provider}}, que não é gerido pelo Myne. Saem deste dispositivo.",
-      "egressLocal": "Estas notas vão para um programa em execução neste computador. Não saem do dispositivo.",
       "reasonLabel": "Diz:",
       "approve": "Permitir",
       "decline": "Desta vez não",

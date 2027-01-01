@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} 篇笔记已排除在 AI 之外，不会被纳入。",
       "excluded_other": "{{count}} 篇笔记已排除在 AI 之外，不会被纳入。",
       "egressRemote": "这些笔记将发送给 {{provider}}，该服务并非由 Myne 运营。它们会离开本设备。",
-      "egressLocal": "这些笔记会发送给本机上运行的程序。它们不会离开本设备。",
       "reasonLabel": "它的理由：",
       "approve": "允许",
       "decline": "这次不用",

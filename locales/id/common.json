@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} catatan dikecualikan dari AI dan tetap berada di luar.",
       "excluded_other": "{{count}} catatan dikecualikan dari AI dan tetap berada di luar.",
       "egressRemote": "Catatan ini dikirim ke {{provider}}, yang tidak dijalankan oleh Myne. Catatan itu keluar dari perangkat ini.",
-      "egressLocal": "Catatan ini dikirim ke program yang berjalan di komputer ini. Catatan itu tidak keluar dari perangkat.",
       "reasonLabel": "Alasannya:",
       "approve": "Izinkan",
       "decline": "Tidak kali ini",

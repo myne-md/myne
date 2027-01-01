@@ -77,7 +77,6 @@
       "excluded_one": "{{count}}件のノートはAIから除外されており、対象に含まれません。",
       "excluded_other": "{{count}}件のノートはAIから除外されており、対象に含まれません。",
       "egressRemote": "これらのノートは、Myneが運営していない{{provider}}に送信されます。このデバイスの外に出ます。",
-      "egressLocal": "これらのノートはこのコンピューター上で動作しているプログラムに渡されます。デバイスの外には出ません。",
       "reasonLabel": "理由:",
       "approve": "許可",
       "decline": "今回は許可しない",

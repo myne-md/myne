@@ -614,6 +614,18 @@ describe("AiPanel — the local model runtime endpoint row (ai-ollama-local task
     expect((screen.getByTestId("ai.endpoint-input") as HTMLInputElement).disabled).toBe(true);
   });
 
+  it("disables the protocol Select while the AI beta is off and saves nothing", async () => {
+    aiEnabled = false;
+    render(<AiPanel />);
+    const trigger = (await screen.findByTestId(
+      "ai.endpoint-protocol",
+    )) as HTMLButtonElement;
+    expect(trigger.disabled).toBe(true);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(saveAiEndpoint).not.toHaveBeenCalled();
+  });
+
   async function chooseProtocol(protocol: AiEndpointProtocol): Promise<void> {
     fireEvent.click(screen.getByTestId("ai.endpoint-protocol"));
     const option = await waitFor(() => {

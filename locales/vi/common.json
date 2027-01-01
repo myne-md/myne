@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} ghi chú bị loại trừ khỏi AI và vẫn nằm ngoài.",
       "excluded_other": "{{count}} ghi chú bị loại trừ khỏi AI và vẫn nằm ngoài.",
       "egressRemote": "Những ghi chú này được gửi tới {{provider}}, bên mà Myne không vận hành. Chúng rời khỏi thiết bị này.",
-      "egressLocal": "Những ghi chú này đi tới một chương trình đang chạy trên máy tính này. Chúng không rời khỏi thiết bị.",
       "reasonLabel": "Nó nói:",
       "approve": "Cho phép",
       "decline": "Lần này thì không",

@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} Notiz ist von der KI ausgeschlossen und bleibt außen vor.",
       "excluded_other": "{{count}} Notizen sind von der KI ausgeschlossen und bleiben außen vor.",
       "egressRemote": "Diese Notizen werden an {{provider}} gesendet, der nicht von Myne betrieben wird. Sie verlassen dieses Gerät.",
-      "egressLocal": "Diese Notizen gehen an ein Programm, das auf diesem Computer läuft. Sie verlassen das Gerät nicht.",
       "reasonLabel": "Der Agent sagt:",
       "approve": "Zulassen",
       "decline": "Diesmal nicht",

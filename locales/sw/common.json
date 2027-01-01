@@ -77,7 +77,6 @@
       "excluded_one": "Dokezo {{count}} limetengwa na AI na linabaki nje.",
       "excluded_other": "Madokezo {{count}} yametengwa na AI na yanabaki nje.",
       "egressRemote": "Madokezo haya yanatumwa kwa {{provider}}, ambaye Myne haimwendeshi. Yanatoka kwenye kifaa hiki.",
-      "egressLocal": "Madokezo haya yanaenda kwenye programu inayoendeshwa kwenye kompyuta hii. Hayatoki kwenye kifaa.",
       "reasonLabel": "Anasema:",
       "approve": "Ruhusu",
       "decline": "Si safari hii",

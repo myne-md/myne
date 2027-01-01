@@ -857,30 +857,36 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
     });
   };
 
-  const commitEndpoint = async (
+  const endpointSaveChain = useRef(Promise.resolve());
+  const commitEndpoint = (
     protocol: AiEndpointProtocol = protocolDraft,
-  ) => {
+  ): Promise<void> => {
     const url = endpointDraft.trim();
-    try {
-      const accepted = await saveAiEndpoint(url, modelDraft.trim(), protocol);
-      setEndpointRejection(null);
-      // Show what the host stored, not what was typed — validation normalizes.
-      setEndpointDraft(accepted ?? "");
-      setSavedEndpoint(accepted ?? null);
-      setSavedProtocol(protocol);
-    } catch (err) {
-      const reason = endpointRejectionOf(err);
-      setEndpointRejection(reason);
-      if (reason === null) {
-        // An IO or parse failure, not a refusal of this URL. A toast rather
-        // than an inline message under the field, because the field is not
-        // what is wrong.
-        onShowToast?.(t("settings.ai.endpointSaveFailed"));
+    const next = endpointSaveChain.current.then(async () => {
+      try {
+        const accepted = await saveAiEndpoint(url, modelDraft.trim(), protocol);
+        setEndpointRejection(null);
+        // Show what the host stored, not what was typed — validation normalizes.
+        setEndpointDraft(accepted ?? "");
+        setSavedEndpoint(accepted ?? null);
+        setSavedProtocol(protocol);
+      } catch (err) {
+        const reason = endpointRejectionOf(err);
+        setEndpointRejection(reason);
+        if (reason === null) {
+          // An IO or parse failure, not a refusal of this URL. A toast rather
+          // than an inline message under the field, because the field is not
+          // what is wrong.
+          onShowToast?.(t("settings.ai.endpointSaveFailed"));
+        }
       }
-    }
+    });
+    endpointSaveChain.current = next;
+    return next;
   };
 
   const chooseProtocol = (next: AiEndpointProtocol) => {
+    if (!aiEnabled) return;
     setProtocolDraft(next);
     if (endpointDraft.trim() !== "" || savedEndpoint !== null) {
       void commitEndpoint(next);
@@ -1339,6 +1345,7 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
             ]}
             value={protocolDraft}
             onChange={chooseProtocol}
+            disabled={!aiEnabled}
             aria-label={t("settings.ai.endpointProtocolLabel")}
             testId="ai.endpoint-protocol"
           />

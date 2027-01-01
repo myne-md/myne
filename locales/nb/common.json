@@ -77,7 +77,6 @@
       "excluded_one": "{{count}} notat er utelatt fra AI og holdes utenfor.",
       "excluded_other": "{{count}} notater er utelatt fra AI og holdes utenfor.",
       "egressRemote": "Disse notatene sendes til {{provider}}, som Myne ikke driver. De forlater denne enheten.",
-      "egressLocal": "Disse notatene går til et program som kjører på denne datamaskinen. De forlater ikke enheten.",
       "reasonLabel": "Den sier:",
       "approve": "Tillat",
       "decline": "Ikke denne gangen",
