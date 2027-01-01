@@ -22,7 +22,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "AgentReview": { file: "src/screens/AgentReview.tsx", line: 142 },
   "AiChatTab": { file: "src/notes/components/AiChatTab.tsx", line: 129 },
   "AiModelCatalogue": { file: "src/components/settings/AiModelCatalogue.tsx", line: 512 },
-  "AiPanel": { file: "src/components/settings/AiPanel.tsx", line: 483 },
+  "AiPanel": { file: "src/components/settings/AiPanel.tsx", line: 486 },
   "AiProviderConsent": { file: "src/components/settings/AiProviderConsent.tsx", line: 98 },
   "AnchoredPanel": { file: "src/components/primitives/AnchoredPanel.tsx", line: 78 },
   "AnsweredByIndicator": { file: "src/components/AnsweredByIndicator.tsx", line: 51 },

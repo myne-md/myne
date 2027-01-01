@@ -61,6 +61,33 @@ use std::path::{Path, PathBuf};
 /// The file name under `<app_config_dir>`. Sibling of `tor-routing.json`.
 const FILE_NAME: &str = "ai-endpoint.json";
 
+/// Which loopback API the endpoint speaks. Closed, so an unknown value in the
+/// file fails to parse rather than silently falling back to one protocol.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AiEndpointProtocol {
+    #[default]
+    Ollama,
+    OpenAi,
+}
+
+impl AiEndpointProtocol {
+    pub fn from_wire(name: &str) -> Option<Self> {
+        match name {
+            "ollama" => Some(Self::Ollama),
+            "openai" => Some(Self::OpenAi),
+            _ => None,
+        }
+    }
+
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Ollama => "ollama",
+            Self::OpenAi => "openai",
+        }
+    }
+}
+
 /// The endpoint as persisted. One field, so a future second setting gets its
 /// own file rather than a read-modify-write hazard here.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +105,10 @@ pub struct AiEndpointConfig {
     /// config the user would then have to re-enter.
     #[serde(default)]
     pub model: String,
+    /// Which API the runtime speaks. `#[serde(default)]` so a file written
+    /// before this field existed reads as `ollama`.
+    #[serde(default)]
+    pub protocol: AiEndpointProtocol,
 }
 
 /// Why a URL was refused. Closed, so the UI switches on it rather than reading
@@ -98,6 +129,8 @@ pub enum EndpointRejection {
     /// register as a loopback-CLASS backend, which the remote arm's consent
     /// gate and the ambient-surface bar are both keyed against.
     NotLoopback,
+    /// A protocol name Myne does not speak.
+    UnsupportedProtocol,
 }
 
 /// Failure surface for reading or writing the endpoint.
@@ -136,6 +169,11 @@ pub struct ResolvedEndpoint {
     /// reject names a future runtime accepts. Empty is the meaningful case: see
     /// [`ResolvedEndpoint::usable`].
     pub model: String,
+    /// Which API the runtime speaks.
+    pub protocol: AiEndpointProtocol,
+    /// The URL path component for an OpenAI-compatible base URL, trailing `/`
+    /// trimmed. Empty for Ollama, whose path is ignored.
+    pub base_path: String,
 }
 
 /// `<app_config_dir>/ai-endpoint.json`.
@@ -155,7 +193,10 @@ fn io(e: std::io::Error) -> AiEndpointError {
 /// validator decides whether this destination is *allowed*, and `parse_endpoint`
 /// decides whether it is *usable* (it is also what rejects embedded credentials
 /// and `http` with no explicit port).
-pub fn validate(url: &str) -> Result<ResolvedEndpoint, AiEndpointError> {
+pub fn validate(
+    url: &str,
+    protocol: AiEndpointProtocol,
+) -> Result<ResolvedEndpoint, AiEndpointError> {
     match validate_endpoint_url(url) {
         Ok(()) => {}
         Err(SyncConfigError::InsecureScheme) => {
@@ -194,11 +235,34 @@ pub fn validate(url: &str) -> Result<ResolvedEndpoint, AiEndpointError> {
             reason: EndpointRejection::NotLoopback,
         });
     }
+    let base_path = match protocol {
+        AiEndpointProtocol::Ollama => String::new(),
+        AiEndpointProtocol::OpenAi => {
+            if url.contains('?') || url.contains('#') {
+                return Err(AiEndpointError::Rejected {
+                    reason: EndpointRejection::Malformed,
+                });
+            }
+            let rest = url.split_once("://").map(|(_, after)| after).unwrap_or(url);
+            let path = match rest.find('/') {
+                Some(idx) => &rest[idx..],
+                None => "",
+            };
+            if path.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                return Err(AiEndpointError::Rejected {
+                    reason: EndpointRejection::Malformed,
+                });
+            }
+            path.trim_end_matches('/').to_string()
+        }
+    };
     Ok(ResolvedEndpoint {
         url: url.to_string(),
         host,
         port,
         model: String::new(),
+        protocol,
+        base_path,
     })
 }
 
@@ -239,7 +303,7 @@ pub fn read_endpoint(path: &Path) -> Result<Option<ResolvedEndpoint>, AiEndpoint
     if cfg.url.trim().is_empty() {
         return Ok(None);
     }
-    let mut resolved = validate(&cfg.url)?;
+    let mut resolved = validate(&cfg.url, cfg.protocol)?;
     resolved.model = cfg.model.trim().to_string();
     Ok(Some(resolved))
 }
@@ -250,12 +314,14 @@ pub fn write_endpoint(
     path: &Path,
     url: &str,
     model: &str,
+    protocol: AiEndpointProtocol,
 ) -> Result<ResolvedEndpoint, AiEndpointError> {
-    let mut resolved = validate(url)?;
+    let mut resolved = validate(url, protocol)?;
     resolved.model = model.trim().to_string();
     let body = serde_json::to_string_pretty(&AiEndpointConfig {
         url: resolved.url.clone(),
         model: resolved.model.clone(),
+        protocol: resolved.protocol,
     })
     .map_err(|_| AiEndpointError::Parse)?;
     if let Some(parent) = path.parent() {
@@ -286,7 +352,7 @@ mod tests {
     }
 
     fn rejection(url: &str) -> EndpointRejection {
-        match validate(url) {
+        match validate(url, AiEndpointProtocol::Ollama) {
             Err(AiEndpointError::Rejected { reason }) => reason,
             other => panic!("{url} must be refused, got {other:?}"),
         }
@@ -300,15 +366,16 @@ mod tests {
 
     #[test]
     fn a_loopback_http_url_with_a_port_is_accepted_and_split() {
-        let r = validate("http://127.0.0.1:11434").expect("loopback accepted");
+        let r = validate("http://127.0.0.1:11434", AiEndpointProtocol::Ollama)
+            .expect("loopback accepted");
         assert_eq!(r.host, "127.0.0.1");
         assert_eq!(r.port, 11434);
     }
 
     #[test]
     fn localhost_and_ipv6_loopback_are_accepted_too() {
-        assert!(validate("http://localhost:11434").is_ok());
-        assert!(validate("http://[::1]:11434").is_ok());
+        assert!(validate("http://localhost:11434", AiEndpointProtocol::Ollama).is_ok());
+        assert!(validate("http://[::1]:11434", AiEndpointProtocol::Ollama).is_ok());
     }
 
     /// `https` buys this endpoint nothing, so it is refused like plain `http`.
@@ -323,13 +390,16 @@ mod tests {
     #[test]
     fn https_to_a_remote_host_is_refused_too() {
         assert_eq!(
-            validate("https://example.com"),
+            validate("https://example.com", AiEndpointProtocol::Ollama),
             Err(AiEndpointError::Rejected {
                 reason: EndpointRejection::NotLoopback
             })
         );
         assert_eq!(
-            validate("https://ollama.my-vps.example:443"),
+            validate(
+                "https://ollama.my-vps.example:443",
+                AiEndpointProtocol::Ollama
+            ),
             Err(AiEndpointError::Rejected {
                 reason: EndpointRejection::NotLoopback
             })
@@ -341,8 +411,8 @@ mod tests {
     /// the scheme rather than about where the bytes go.
     #[test]
     fn https_to_loopback_is_still_accepted() {
-        assert!(validate("https://127.0.0.1:11434").is_ok());
-        assert!(validate("https://localhost:11434").is_ok());
+        assert!(validate("https://127.0.0.1:11434", AiEndpointProtocol::Ollama).is_ok());
+        assert!(validate("https://localhost:11434", AiEndpointProtocol::Ollama).is_ok());
     }
 
     #[test]
@@ -370,7 +440,7 @@ mod tests {
         // `parse_endpoint` rejects an authority containing `@`; without that a
         // URL could carry credentials to a destination the user never read.
         assert!(matches!(
-            validate("http://user:pw@127.0.0.1:11434"),
+            validate("http://user:pw@127.0.0.1:11434", AiEndpointProtocol::Ollama),
             Err(AiEndpointError::Rejected { .. })
         ));
     }
@@ -412,14 +482,26 @@ mod tests {
     #[test]
     fn write_refuses_before_it_writes() {
         let p = tmp("refuse");
-        assert!(write_endpoint(&p, "http://evil.example:11434", "any-model").is_err());
+        assert!(write_endpoint(
+            &p,
+            "http://evil.example:11434",
+            "any-model",
+            AiEndpointProtocol::Ollama
+        )
+        .is_err());
         assert!(!p.exists(), "a refused URL must not reach the disk");
     }
 
     #[test]
     fn a_written_endpoint_round_trips_and_clearing_returns_to_unreachable() {
         let p = tmp("roundtrip");
-        write_endpoint(&p, "http://127.0.0.1:11434", " nomic-embed-text ").expect("write");
+        write_endpoint(
+            &p,
+            "http://127.0.0.1:11434",
+            " nomic-embed-text ",
+            AiEndpointProtocol::Ollama,
+        )
+        .expect("write");
         let back = read_endpoint(&p).expect("read").expect("configured");
         assert_eq!(back.port, 11434);
         // The model round-trips trimmed, and the pair is what makes the arm
@@ -437,7 +519,8 @@ mod tests {
     #[test]
     fn a_url_with_no_model_reads_back_but_is_not_usable() {
         let p = tmp("nomodel");
-        write_endpoint(&p, "http://127.0.0.1:11434", "").expect("write");
+        write_endpoint(&p, "http://127.0.0.1:11434", "", AiEndpointProtocol::Ollama)
+            .expect("write");
         let back = read_endpoint(&p).expect("read").expect("configured");
         assert_eq!(back.url, "http://127.0.0.1:11434");
         assert_eq!(back.model, "");
@@ -465,5 +548,70 @@ mod tests {
         let p = tmp("empty");
         std::fs::write(&p, r#"{"url":""}"#).expect("write");
         assert_eq!(read_endpoint(&p), Ok(None));
+    }
+
+    #[test]
+    fn an_old_config_without_protocol_reads_as_ollama_and_round_trips() {
+        let p = tmp("oldproto");
+        std::fs::write(&p, r#"{"url":"http://127.0.0.1:11434","model":"m"}"#).expect("write");
+        let back = read_endpoint(&p).expect("read").expect("configured");
+        assert_eq!(back.protocol, AiEndpointProtocol::Ollama);
+        assert_eq!(back.base_path, "");
+        write_endpoint(&p, &back.url, &back.model, AiEndpointProtocol::Ollama).expect("write");
+        let again = read_endpoint(&p).expect("read").expect("configured");
+        assert_eq!(again.protocol, AiEndpointProtocol::Ollama);
+    }
+
+    #[test]
+    fn an_openai_endpoint_round_trips_and_keeps_its_v1_base_path() {
+        let p = tmp("openaipath");
+        let resolved = write_endpoint(
+            &p,
+            "http://127.0.0.1:8787/v1",
+            "m",
+            AiEndpointProtocol::OpenAi,
+        )
+        .expect("write");
+        assert_eq!(resolved.base_path, "/v1");
+        let back = read_endpoint(&p).expect("read").expect("configured");
+        assert_eq!(back.protocol, AiEndpointProtocol::OpenAi);
+        assert_eq!(back.base_path, "/v1");
+        assert_eq!(back.host, "127.0.0.1");
+        assert_eq!(back.port, 8787);
+    }
+
+    #[test]
+    fn an_unknown_protocol_in_the_file_is_a_parse_error() {
+        let p = tmp("unknownproto");
+        std::fs::write(
+            &p,
+            r#"{"url":"http://127.0.0.1:11434","model":"m","protocol":"gemini"}"#,
+        )
+        .expect("write");
+        assert_eq!(read_endpoint(&p), Err(AiEndpointError::Parse));
+    }
+
+    #[test]
+    fn an_openai_url_with_query_or_fragment_is_malformed() {
+        for url in [
+            "http://127.0.0.1:8787/v1?x=1",
+            "http://127.0.0.1:8787/v1#frag",
+        ] {
+            assert_eq!(
+                validate(url, AiEndpointProtocol::OpenAi),
+                Err(AiEndpointError::Rejected {
+                    reason: EndpointRejection::Malformed
+                }),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_openai_loopback_url_without_a_path_has_an_empty_base_path() {
+        let r = validate("http://127.0.0.1:8787", AiEndpointProtocol::OpenAi)
+            .expect("loopback accepted");
+        assert_eq!(r.base_path, "");
+        assert_eq!(r.protocol, AiEndpointProtocol::OpenAi);
     }
 }

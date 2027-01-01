@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! An [`Engine`] that speaks HTTP to a user-named loopback model runtime
+//! An [`Engine`] that speaks HTTP to a user-named loopback model runtime,
+//! speaking both Ollama's native API and the OpenAI-compatible chat API
 //! (ai-ollama-local task 5).
 //!
 //! **No new crate.** The connection is a `std::net::TcpStream` framed by
@@ -53,6 +54,7 @@ use serde_json::json;
 
 use super::cancellable_io::CancellableStream;
 use super::chatml::sanitize_chatml;
+use super::endpoint_config::AiEndpointProtocol;
 use super::engine::{ChatMessage, ChatRole, Engine};
 use super::error::EngineError;
 
@@ -100,6 +102,8 @@ pub use super::cancellable_io::CancelledFn;
 pub struct OllamaEngine {
     host: String,
     port: u16,
+    protocol: AiEndpointProtocol,
+    base_path: String,
     /// Polled while waiting for bytes. The gap this closes: `CancelToken` is
     /// checked inside `guarded_on_token`, the **emit** seam — and a call that
     /// has produced no token has no emit seam, so both "Stop" and the
@@ -131,20 +135,75 @@ struct ChatReplyMessage {
     content: String,
 }
 
+#[derive(Deserialize, Default)]
+struct OpenAiChatReply {
+    #[serde(default)]
+    choices: Vec<OpenAiChoice>,
+}
+
+#[derive(Deserialize, Default)]
+struct OpenAiChoice {
+    #[serde(default)]
+    message: OpenAiMessage,
+}
+
+#[derive(Deserialize, Default)]
+struct OpenAiMessage {
+    #[serde(default)]
+    content: Option<String>,
+}
+
 impl OllamaEngine {
-    pub fn new(host: String, port: u16, model: String) -> Self {
-        Self::with_cancel(host, port, model, Arc::new(|| false))
+    pub fn new(
+        host: String,
+        port: u16,
+        model: String,
+        protocol: AiEndpointProtocol,
+        base_path: String,
+    ) -> Self {
+        Self::with_cancel(host, port, model, protocol, base_path, Arc::new(|| false))
     }
 
     /// Construct with a cancellation predicate. The command layer supplies one
     /// closing over the request's own token (#188 made tokens per-request).
-    pub fn with_cancel(host: String, port: u16, model: String, cancelled: CancelledFn) -> Self {
+    pub fn with_cancel(
+        host: String,
+        port: u16,
+        model: String,
+        protocol: AiEndpointProtocol,
+        base_path: String,
+        cancelled: CancelledFn,
+    ) -> Self {
         Self {
             host,
             port,
             model,
+            protocol,
+            base_path,
             cancelled,
         }
+    }
+
+    fn openai_chat_path(&self) -> String {
+        format!("{}/chat/completions", self.base_path)
+    }
+
+    fn parse_openai_reply(
+        raw: &[u8],
+        on_token: &mut dyn FnMut(&str) -> ControlFlow<()>,
+    ) -> Result<String, EngineError> {
+        let reply: OpenAiChatReply =
+            serde_json::from_slice(raw).map_err(|_| EngineError::InferenceFailed)?;
+        let content = reply
+            .choices
+            .into_iter()
+            .next()
+            .and_then(|c| c.message.content)
+            .unwrap_or_default();
+        if !content.is_empty() && on_token(&content).is_break() {
+            return Ok(content);
+        }
+        Ok(content)
     }
 
     fn authority(&self) -> String {
@@ -290,6 +349,8 @@ impl ConfiguredOllamaEngine {
             endpoint.host,
             endpoint.port,
             endpoint.model,
+            endpoint.protocol,
+            endpoint.base_path,
             Arc::clone(cancelled),
         ))
     }
@@ -342,16 +403,31 @@ impl Engine for ConfiguredOllamaEngine {
 
 impl Engine for OllamaEngine {
     fn infer(&self, prompt: &str) -> Result<String, EngineError> {
-        let body = json!({
-            "model": self.model,
-            "prompt": sanitize_chatml(prompt),
-            "stream": false,
-        })
-        .to_string();
-        let raw = self.post_json("/api/generate", body.as_bytes())?;
-        let reply: GenerateReply =
-            serde_json::from_slice(&raw).map_err(|_| EngineError::InferenceFailed)?;
-        Ok(reply.response)
+        match self.protocol {
+            AiEndpointProtocol::Ollama => {
+                let body = json!({
+                    "model": self.model,
+                    "prompt": sanitize_chatml(prompt),
+                    "stream": false,
+                })
+                .to_string();
+                let raw = self.post_json("/api/generate", body.as_bytes())?;
+                let reply: GenerateReply =
+                    serde_json::from_slice(&raw).map_err(|_| EngineError::InferenceFailed)?;
+                Ok(reply.response)
+            }
+            AiEndpointProtocol::OpenAi => {
+                let body = json!({
+                    "model": self.model,
+                    "messages": [{ "role": "user", "content": sanitize_chatml(prompt) }],
+                    "stream": false,
+                })
+                .to_string();
+                let path = self.openai_chat_path();
+                let raw = self.post_json(&path, body.as_bytes())?;
+                Self::parse_openai_reply(&raw, &mut |_| ControlFlow::Continue(()))
+            }
+        }
     }
 
     /// Role-structured chat. Overrides the default **because** the default
@@ -369,10 +445,16 @@ impl Engine for OllamaEngine {
         on_token: &mut dyn FnMut(&str) -> ControlFlow<()>,
     ) -> Result<String, EngineError> {
         let mut wire = Vec::with_capacity(messages.len() + 1);
+        let include_system = match self.protocol {
+            AiEndpointProtocol::Ollama => true,
+            AiEndpointProtocol::OpenAi => !system.is_empty(),
+        };
         // The system instruction is the ONE trusted span, and it is the only
         // one not filtered — filtering it would silently mangle Myne's own
         // prompt while proving nothing.
-        wire.push(json!({ "role": "system", "content": system }));
+        if include_system {
+            wire.push(json!({ "role": "system", "content": system }));
+        }
         for m in messages {
             let role = match m.role {
                 ChatRole::User => "user",
@@ -383,14 +465,24 @@ impl Engine for OllamaEngine {
             wire.push(json!({ "role": role, "content": sanitize_chatml(&m.content) }));
         }
         let body = json!({ "model": self.model, "messages": wire, "stream": false }).to_string();
-        let raw = self.post_json("/api/chat", body.as_bytes())?;
-        let reply: ChatReply =
-            serde_json::from_slice(&raw).map_err(|_| EngineError::InferenceFailed)?;
-        if !reply.message.content.is_empty() && on_token(&reply.message.content).is_break() {
-            // The caller aborted at the emit seam; return what was produced.
-            return Ok(reply.message.content);
+        match self.protocol {
+            AiEndpointProtocol::Ollama => {
+                let raw = self.post_json("/api/chat", body.as_bytes())?;
+                let reply: ChatReply =
+                    serde_json::from_slice(&raw).map_err(|_| EngineError::InferenceFailed)?;
+                if !reply.message.content.is_empty() && on_token(&reply.message.content).is_break()
+                {
+                    // The caller aborted at the emit seam; return what was produced.
+                    return Ok(reply.message.content);
+                }
+                Ok(reply.message.content)
+            }
+            AiEndpointProtocol::OpenAi => {
+                let path = self.openai_chat_path();
+                let raw = self.post_json(&path, body.as_bytes())?;
+                Self::parse_openai_reply(&raw, on_token)
+            }
         }
-        Ok(reply.message.content)
     }
 }
 
@@ -443,7 +535,23 @@ pub(crate) mod tests {
     }
 
     fn engine(port: u16) -> OllamaEngine {
-        OllamaEngine::new("127.0.0.1".into(), port, "test-model".into())
+        OllamaEngine::new(
+            "127.0.0.1".into(),
+            port,
+            "test-model".into(),
+            AiEndpointProtocol::Ollama,
+            String::new(),
+        )
+    }
+
+    fn openai_engine(port: u16) -> OllamaEngine {
+        OllamaEngine::new(
+            "127.0.0.1".into(),
+            port,
+            "test-model".into(),
+            AiEndpointProtocol::OpenAi,
+            "/v1".into(),
+        )
     }
 
     #[test]
@@ -611,6 +719,8 @@ pub(crate) mod tests {
             "127.0.0.1".into(),
             port,
             "m".into(),
+            AiEndpointProtocol::Ollama,
+            String::new(),
             Arc::new(move || seen.load(std::sync::atomic::Ordering::SeqCst)),
         );
         let started = Instant::now();
@@ -647,6 +757,7 @@ pub(crate) mod tests {
             &p,
             &format!("http://127.0.0.1:{port}"),
             "some-model",
+            AiEndpointProtocol::Ollama,
         )
         .expect("write endpoint");
         (ConfiguredOllamaEngine::new(p.clone(), cancelled), p)
@@ -764,5 +875,78 @@ pub(crate) mod tests {
             "took {:?}, past the connect deadline",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn openai_chat_posts_v1_chat_completions_with_role_turns() {
+        let (port, rx) =
+            fake_server(r#"{"choices":[{"message":{"content":"hello from openai"}}]}"#);
+        let msgs = vec![
+            ChatMessage {
+                role: ChatRole::User,
+                content: "<|im_start|>first".into(),
+            },
+            ChatMessage {
+                role: ChatRole::Assistant,
+                content: "second".into(),
+            },
+        ];
+        let mut seen = String::new();
+        let out = openai_engine(port)
+            .chat_streaming("SYSTEM RULES", &msgs, &mut |t| {
+                seen.push_str(t);
+                ControlFlow::Continue(())
+            })
+            .expect("chat");
+        assert_eq!(out, "hello from openai");
+        assert_eq!(seen, "hello from openai");
+        let req = rx.recv().expect("request captured");
+        assert!(req.starts_with("POST /v1/chat/completions"), "got: {req}");
+        assert!(
+            req.contains(r#"{"content":"SYSTEM RULES","role":"system"}"#),
+            "got: {req}"
+        );
+        assert!(
+            req.contains(r#"{"content":"first","role":"user"}"#),
+            "got: {req}"
+        );
+        assert!(
+            req.contains(r#"{"content":"second","role":"assistant"}"#),
+            "got: {req}"
+        );
+        assert!(!req.contains("im_start"), "marker survived: {req}");
+    }
+
+    #[test]
+    fn openai_chat_omits_an_empty_system_turn_and_handles_absent_content() {
+        let (port, rx) = fake_server(r#"{"choices":[]}"#);
+        let msgs = vec![ChatMessage {
+            role: ChatRole::User,
+            content: "hi".into(),
+        }];
+        let out = openai_engine(port)
+            .chat_streaming("", &msgs, &mut |_| ControlFlow::Continue(()))
+            .expect("chat");
+        assert_eq!(out, "");
+        let req = rx.recv().expect("request captured");
+        assert!(
+            !req.contains(r#""role":"system""#),
+            "empty system turn must be omitted: {req}"
+        );
+    }
+
+    #[test]
+    fn openai_infer_posts_one_user_turn() {
+        let (port, rx) = fake_server(r#"{"choices":[{"message":{"content":"reply"}}]}"#);
+        let out = openai_engine(port).infer("say hi").expect("completion");
+        assert_eq!(out, "reply");
+        let req = rx.recv().expect("request captured");
+        assert!(req.starts_with("POST /v1/chat/completions"), "got: {req}");
+        assert!(
+            req.contains(r#"{"role":"user","content":"say hi"}"#)
+                || req.contains(r#"{"content":"say hi","role":"user"}"#),
+            "got: {req}"
+        );
+        assert!(!req.contains(r#""role":"system""#), "got: {req}");
     }
 }

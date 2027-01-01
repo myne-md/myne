@@ -388,7 +388,7 @@ pub(crate) fn resolve_backends(
 
     let path = endpoint_path.expect("checked above").to_path_buf();
     let ollama = state::Backend::new(
-        "ollama",
+        "local runtime",
         state::BackendClass::LoopbackLocal,
         std::sync::Arc::new(engine_ollama::ConfiguredOllamaEngine::new(path, cancelled)),
     );
@@ -396,7 +396,7 @@ pub(crate) fn resolve_backends(
     // process with its own scheduler, so there is no Myne-side lock and
     // `Deferred` is not reachable for this arm. Declaring it would make the
     // capability report promise a queue that does not exist.
-    (vec![in_process, ollama], "ollama")
+    (vec![in_process, ollama], "local runtime")
 }
 
 /// Read the preference facts the selection depends on, from the running app.
@@ -1044,9 +1044,9 @@ mod resolve_backends_tests {
             std::sync::Arc::new(|| false),
         );
         assert_eq!(backends.len(), 1);
-        assert_ne!(active, "ollama");
+        assert_ne!(active, "local runtime");
         assert!(
-            !backends.iter().any(|b| b.id() == "ollama"),
+            !backends.iter().any(|b| b.id() == "local runtime"),
             "an unconfigured install must not carry the runtime arm"
         );
     }
@@ -1057,7 +1057,13 @@ mod resolve_backends_tests {
     #[test]
     fn a_url_without_a_model_does_not_register_the_runtime_arm() {
         let p = cfg_path("urlonly");
-        endpoint_config::write_endpoint(&p, "http://127.0.0.1:11434", "").expect("write");
+        endpoint_config::write_endpoint(
+            &p,
+            "http://127.0.0.1:11434",
+            "",
+            endpoint_config::AiEndpointProtocol::Ollama,
+        )
+        .expect("write");
         let (backends, active) = resolve_backends(
             std::env::temp_dir(),
             None,
@@ -1065,7 +1071,7 @@ mod resolve_backends_tests {
             std::sync::Arc::new(|| false),
         );
         assert_eq!(backends.len(), 1);
-        assert_ne!(active, "ollama");
+        assert_ne!(active, "local runtime");
     }
 
     /// A refused URL cannot reach the config through the setter, but a
@@ -1082,7 +1088,7 @@ mod resolve_backends_tests {
             std::sync::Arc::new(|| false),
         );
         assert_eq!(backends.len(), 1);
-        assert_ne!(active, "ollama");
+        assert_ne!(active, "local runtime");
     }
 
     /// The `https` twin of the test above, which is the one that was missing.
@@ -1105,7 +1111,7 @@ mod resolve_backends_tests {
             std::sync::Arc::new(|| false),
         );
         assert_eq!(backends.len(), 1, "a remote https host registered an arm");
-        assert_ne!(active, "ollama");
+        assert_ne!(active, "local runtime");
     }
 
     /// Both named → the arm is registered AND active: a user who named a
@@ -1113,18 +1119,23 @@ mod resolve_backends_tests {
     #[test]
     fn a_configured_endpoint_registers_the_runtime_arm_and_makes_it_active() {
         let p = cfg_path("configured");
-        endpoint_config::write_endpoint(&p, "http://127.0.0.1:11434", "nomic-embed-text")
-            .expect("write");
+        endpoint_config::write_endpoint(
+            &p,
+            "http://127.0.0.1:11434",
+            "nomic-embed-text",
+            endpoint_config::AiEndpointProtocol::Ollama,
+        )
+        .expect("write");
         let (backends, active) = resolve_backends(
             std::env::temp_dir(),
             None,
             Some(&p),
             std::sync::Arc::new(|| false),
         );
-        assert_eq!(active, "ollama");
+        assert_eq!(active, "local runtime");
         let ollama = backends
             .iter()
-            .find(|b| b.id() == "ollama")
+            .find(|b| b.id() == "local runtime")
             .expect("the runtime arm is registered");
         // LoopbackLocal, not Remote: `endpoint_config::validate` admits only the
         // three literal loopback names, under EVERY scheme, so nothing leaves the
@@ -1144,7 +1155,13 @@ mod resolve_backends_tests {
     #[test]
     fn the_runtime_arm_reports_not_ready_when_its_config_disappears() {
         let p = cfg_path("vanishes");
-        endpoint_config::write_endpoint(&p, "http://127.0.0.1:11434", "some-model").expect("write");
+        endpoint_config::write_endpoint(
+            &p,
+            "http://127.0.0.1:11434",
+            "some-model",
+            endpoint_config::AiEndpointProtocol::Ollama,
+        )
+        .expect("write");
         let (backends, _) = resolve_backends(
             std::env::temp_dir(),
             None,
@@ -1153,7 +1170,7 @@ mod resolve_backends_tests {
         );
         let engine = backends
             .iter()
-            .find(|b| b.id() == "ollama")
+            .find(|b| b.id() == "local runtime")
             .expect("registered")
             .engine();
         std::fs::remove_file(&p).expect("clear the setting");
