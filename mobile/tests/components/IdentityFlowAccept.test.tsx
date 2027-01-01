@@ -71,8 +71,15 @@ vi.mock("../../src/lib/personAccount", () => ({
   // a mock that omits the export makes that call throw inside the probe's
   // `.then`, which keeps the flow on the gate and reads as a routing bug.
   personAccountNumber,
+  personListVaults: vi.fn(),
+  personMaterialiseVaults: vi.fn(),
 }));
-vi.mock("../../src/lib/sync", () => ({ syncSetEndpoint, syncGetEndpoint, listRoster }));
+vi.mock("../../src/lib/sync", () => ({
+  errKind: (e: unknown) => (e as { kind?: string } | null)?.kind ?? "Internal",
+  syncSetEndpoint,
+  syncGetEndpoint,
+  listRoster,
+}));
 // `setMyMemberName` is stubbed because the command is the boundary this tier does
 // not cross, but `memberNameErrorKey` is kept REAL: the error assertion below is
 // about the shared six-arm mapping in `@myne/client-core/member-name`, and a second

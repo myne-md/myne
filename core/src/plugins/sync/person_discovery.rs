@@ -7,14 +7,20 @@
 //! membership index), and this module turns that answer into local vaults the
 //! picker can list.
 //!
-//! # What materialisation is, and what it deliberately is not
+//! # Listing is read-only; materialisation is an explicit act
 //!
-//! Listing a vault means writing its FRAME: the `vault.meta` this server already
-//! holds, fetched pre-auth by namespace, plus the device-local record that says
-//! "this container is reachable under that namespace". Nothing is decrypted and
-//! no key is installed. Opening the vault is a separate act and still asks for
-//! THAT vault's password, which is the user's decision for this session (1B: the
-//! device lists every vault, each opens with its own password).
+//! `list_person_vaults` asks the server which vaults the account is bound to and
+//! reports which of them already have a local container. It creates no container,
+//! fetches no `/vault.meta`, and installs no key. A binding the phone does not
+//! hold yet comes back with `vault_id: None`.
+//!
+//! `materialise_person_vaults` is the explicit act that writes the FRAME for each
+//! missing binding: the `vault.meta` this server already holds, fetched pre-auth
+//! by namespace, plus the device-local record that says "this container is
+//! reachable under that namespace". Nothing is decrypted and no key is installed.
+//! Opening the vault is a separate act and still asks for THAT vault's password,
+//! which is the user's decision for this session (1B: the device lists every
+//! vault, each opens with its own password).
 //!
 //! The consequence is worth stating because it looks like an omission: a joined
 //! vault holds no corpus, no items key and no root key. Its first unlock derives
@@ -26,9 +32,9 @@
 //!
 //! §9.3 offset 6 is the value the salts and AADs bind in every generation, so a
 //! local container is "the one for this namespace" iff its frame carries that
-//! value there. That is what makes the listing idempotent: a second discovery
-//! finds the container it made the first time instead of minting a duplicate,
-//! and it needs no side table to do it.
+//! value there. That is what makes materialisation idempotent: a second
+//! discovery finds the container it made the first time instead of minting a
+//! duplicate, and it needs no side table to do it.
 
 use crate::host::HostCtx;
 use crate::plugins::sync::devices::SyncDeviceError;
@@ -47,9 +53,10 @@ pub struct PersonVaultRow {
     /// `"owner"` or `"member"`, the two words §3.1a uses. It is the binding's
     /// role, which the vault list shows.
     pub role: String,
-    /// The local `VaultId` once this device holds a container for it, `None`
-    /// when materialisation did not happen (an unreachable frame, or a caller
-    /// that only asked what the account has).
+    /// The local `VaultId` once this device holds a container for it. A `None`
+    /// means the account is bound to the vault on the server and this phone does
+    /// not hold a container yet (or an explicit materialisation could not fetch
+    /// its frame).
     pub vault_id: Option<String>,
 }
 
@@ -99,15 +106,42 @@ struct DiscoveryRow {
     role: String,
 }
 
-/// Every vault the account is bound to, materialising the ones this device does
-/// not hold yet (1B: the device lists them; opening one asks for its password).
+/// Every vault the account is bound to, READ-ONLY.
 ///
-/// A row whose frame could not be fetched keeps its place in the list with
-/// `vault_id: None`. That is deliberate: the account really is bound to it, and
-/// hiding it would make an unreachable server look like an empty account.
+/// A row reports `vault_id: Some(id)` when this device already holds a container
+/// for that namespace and `vault_id: None` when the binding exists only on the
+/// server. Nothing is created here: materialisation is the explicit act in
+/// [`materialise_person_vaults`].
 pub async fn list_person_vaults(
     host: &dyn HostCtx,
     io: &dyn VaultIo,
+) -> Result<Vec<PersonVaultRow>, SyncDeviceError> {
+    collect_person_vaults(host, io, false).await
+}
+
+/// Every vault the account is bound to, materialising the frames this device does
+/// not hold yet (1B: the device lists them; opening one asks for its password).
+///
+/// This is the explicit write path. A row whose frame could not be fetched keeps
+/// its place in the list with `vault_id: None`. That is deliberate: the account
+/// really is bound to it, and hiding it would make an unreachable server look
+/// like an empty account.
+pub async fn materialise_person_vaults(
+    host: &dyn HostCtx,
+    io: &dyn VaultIo,
+) -> Result<Vec<PersonVaultRow>, SyncDeviceError> {
+    collect_person_vaults(host, io, true).await
+}
+
+/// The one listing loop behind both public functions.
+///
+/// `materialise_missing` is false for the read-only listing and true for the
+/// explicit materialisation; everything else (server ordering, malformed ids,
+/// existing-container cache repair, the cap) is identical.
+async fn collect_person_vaults(
+    host: &dyn HostCtx,
+    io: &dyn VaultIo,
+    materialise_missing: bool,
 ) -> Result<Vec<PersonVaultRow>, SyncDeviceError> {
     let bindings = discover_bindings(host, io).await?;
     let mut rows = Vec::with_capacity(bindings.len());
@@ -123,54 +157,8 @@ pub async fn list_person_vaults(
             });
             continue;
         };
-        let vault_id = match local_vault_for_namespace(host, io, namespace).await {
-            Some(existing) => {
-                // Repair the cache on the way past: a container that exists but
-                // whose `sync-state.json` was lost (evicted OPFS, a crash between
-                // the two writes) still names its namespace in its own frame, and
-                // this is the only place a listing meets both facts at once.
-                // Two conditions, and both are the difference between a repair
-                // and a downgrade (myne-md/myne#911 review). The frame must be
-                // PERSON-wrapped, because on every other generation offset 6 is the
-                // account hash its own credential already names, and stamping a
-                // namespace onto an enrolled legacy vault moves it off its device
-                // token onto a person credential it may not have. And the read must
-                // SUCCEED: `unwrap_or_default` would fold "present but undecodable"
-                // into "absent" and then write that empty state back, destroying
-                // every per-blob CAS baseline, the cursor and the owner token
-                // because a listing happened to catch a bad read.
-                if let Ok(dir) =
-                    crate::paths::vault_dir_for_id_from_host_io(host, io, Some(existing)).await
-                {
-                    if person_frame_namespace(io, &dir).await == Some(namespace) {
-                        // The repairable case is the ABSENT one, and the test for it
-                        // runs inside the locked mutation: reading here and writing the
-                        // whole record back would take a live cycle's cursor with it
-                        // (myne-md/myne#964).
-                        let _ = update_sync_state(io, &dir, |state| {
-                            if state.namespace_hex.is_some() {
-                                return ((), Persist::No);
-                            }
-                            state.namespace_hex = Some(protocol::hex::encode_lower(&namespace));
-                            ((), Persist::Yes)
-                        })
-                        .await;
-                    }
-                }
-                Some(existing)
-            }
-            // The cap bounds what ONE server answer can make this client write.
-            // The answer is from a party the threat model treats as untrusted, and
-            // every other untrusted-input path here is bounded; without it a
-            // hostile `GET /b2b/vaults` fills the disk and the picker with rows
-            // the user never asked for. Past the cap the row is still LISTED (it
-            // is a real binding) and materialises on the user's next explicit act.
-            None if materialised >= MAX_MATERIALISED_PER_DISCOVERY => None,
-            None => {
-                materialised += 1;
-                materialise_vault(host, io, namespace).await.ok()
-            }
-        };
+        let vault_id =
+            binding_vault_id(host, io, namespace, materialise_missing, &mut materialised).await;
         rows.push(PersonVaultRow {
             account_hash_hex,
             role,
@@ -180,13 +168,88 @@ pub async fn list_person_vaults(
     Ok(rows)
 }
 
-/// How many containers one discovery call may materialise (myne-md/myne#911).
+/// What a binding with no local container gets from one listing pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MissingBinding {
+    Materialise,
+    Skip,
+}
+
+/// The per-binding decision for a vault this device does not hold.
+///
+/// The read-only listing always skips. Materialisation is bounded by the cap:
+/// the answer is from a party the threat model treats as untrusted, and every
+/// other untrusted-input path here is bounded; without it a hostile
+/// `GET /b2b/vaults` fills the disk and the picker with rows the user never asked
+/// for. Past the cap the row is still listed (it is a real binding) and stays
+/// available for the user's next explicit act.
+fn missing_binding_decision(materialise_missing: bool, materialised: usize) -> MissingBinding {
+    if materialise_missing && materialised < MAX_MATERIALISED_PER_DISCOVERY {
+        MissingBinding::Materialise
+    } else {
+        MissingBinding::Skip
+    }
+}
+
+/// Resolve one binding to a local container: find an existing one (repairing its
+/// namespace cache), or materialise it when this pass was asked to and the cap
+/// allows.
+async fn binding_vault_id(
+    host: &dyn HostCtx,
+    io: &dyn VaultIo,
+    namespace: [u8; 16],
+    materialise_missing: bool,
+    materialised: &mut usize,
+) -> Option<VaultId> {
+    if let Some(existing) = local_vault_for_namespace(host, io, namespace).await {
+        // Repair the cache on the way past: a container that exists but whose
+        // `sync-state.json` was lost (evicted OPFS, a crash between the two
+        // writes) still names its namespace in its own frame, and this is the
+        // only place a listing meets both facts at once. Two conditions, and both
+        // are the difference between a repair and a downgrade (myne-md/myne#911
+        // review). The frame must be PERSON-wrapped, because on every other
+        // generation offset 6 is the account hash its own credential already
+        // names, and stamping a namespace onto an enrolled legacy vault moves it
+        // off its device token onto a person credential it may not have. And the
+        // read must SUCCEED: `unwrap_or_default` would fold "present but
+        // undecodable" into "absent" and then write that empty state back,
+        // destroying every per-blob CAS baseline, the cursor and the owner token
+        // because a listing happened to catch a bad read.
+        if let Ok(dir) = crate::paths::vault_dir_for_id_from_host_io(host, io, Some(existing)).await
+        {
+            if person_frame_namespace(io, &dir).await == Some(namespace) {
+                // The repairable case is the ABSENT one, and the test for it runs
+                // inside the locked mutation: reading here and writing the whole
+                // record back would take a live cycle's cursor with it
+                // (myne-md/myne#964).
+                let _ = update_sync_state(io, &dir, |state| {
+                    if state.namespace_hex.is_some() {
+                        return ((), Persist::No);
+                    }
+                    state.namespace_hex = Some(protocol::hex::encode_lower(&namespace));
+                    ((), Persist::Yes)
+                })
+                .await;
+            }
+        }
+        return Some(existing);
+    }
+    match missing_binding_decision(materialise_missing, *materialised) {
+        MissingBinding::Skip => None,
+        MissingBinding::Materialise => {
+            *materialised += 1;
+            materialise_vault(host, io, namespace).await.ok()
+        }
+    }
+}
+
+/// How many containers one materialisation call may write (myne-md/myne#911).
 ///
 /// A bound rather than a UX choice: the row list comes from the server, and a
-/// server that answers ten thousand rows must not turn one listing into ten
-/// thousand writes. The rest stay visible and materialise when the user opens
-/// them, which is the same "the account really is bound to it" reasoning the
-/// unreachable-frame arm uses.
+/// server that answers ten thousand rows must not turn one explicit act into ten
+/// thousand writes. The rest stay visible and materialise on the user's next
+/// explicit act, which is the same "the account really is bound to it" reasoning
+/// the unreachable-frame arm uses.
 pub const MAX_MATERIALISED_PER_DISCOVERY: usize = 50;
 
 /// The local container whose frame carries `namespace` at §9.3 offset 6, if any.
@@ -204,11 +267,11 @@ async fn local_vault_for_namespace(
     // `discover_vaults_via_io`, never `discover_vaults`: the latter is a
     // `std::fs::read_dir` walk, and this command runs on the web client, where
     // that compiles and then answers "no vaults" (or fails at runtime). The
-    // consequence is not cosmetic: every listing would fall through to
-    // `materialise_vault` and mint ANOTHER container for a namespace the device
-    // already holds, so the picker grows phantom rows and several local vaults
-    // authenticate as one server namespace. The module header's idempotence claim
-    // is only true through the seam.
+    // consequence is not cosmetic: every materialising pass would fall through
+    // to `materialise_vault` and mint ANOTHER container for a namespace the
+    // device already holds, so the picker grows phantom rows and several local
+    // vaults authenticate as one server namespace. The module header's idempotence
+    // claim is only true through the seam.
     for discovered in crate::vault_registry::discover_vaults_via_io(io, &base).await {
         let Ok(bytes) = io.read(&discovered.root.join("vault.meta")).await else {
             continue;
@@ -303,7 +366,7 @@ async fn materialise_vault(
     // lists, and silently refuses to sync (myne-md/myne#911 review). Readers
     // that need the namespace take it from the state when present and from the
     // frame when absent; `list_person_vaults` rewrites the record for a container
-    // it matches, so the next listing repairs it.
+    // it matches, so the next read-only listing repairs the cache.
     update_sync_state(io, &dir, |state| {
         state.namespace_hex = Some(ns_hex);
         ((), Persist::Yes)
@@ -412,5 +475,45 @@ mod tests {
                 "a different namespace must not match"
             );
         });
+    }
+
+    /// The read-only path answers `None` for a server-bound vault this device
+    /// does not hold and creates no container directory for it. Materialisation
+    /// is what the separate decision permits below the cap.
+    #[test]
+    fn read_only_listing_does_not_create_a_container() {
+        let tmp = ScopedTempDir::new("person-list-read-only").unwrap();
+        let host = TestHost::with_dirs(tmp.path(), tmp.path().join("config"));
+        let io = crate::vault_io::StdVaultIo;
+        let namespace = [0x42u8; 16];
+
+        block_on(async {
+            let mut materialised = 0usize;
+            let vault_id = binding_vault_id(&host, &io, namespace, false, &mut materialised).await;
+            assert_eq!(vault_id, None);
+            assert_eq!(materialised, 0);
+            let vaults_root = tmp.path().join("vaults");
+            assert!(
+                !io.exists(&vaults_root).await.unwrap_or(false),
+                "read-only listing must not create a vaults directory"
+            );
+        });
+    }
+
+    #[test]
+    fn missing_binding_decision_respects_read_only_and_the_cap() {
+        assert_eq!(missing_binding_decision(false, 0), MissingBinding::Skip);
+        assert_eq!(
+            missing_binding_decision(true, 0),
+            MissingBinding::Materialise
+        );
+        assert_eq!(
+            missing_binding_decision(true, MAX_MATERIALISED_PER_DISCOVERY - 1),
+            MissingBinding::Materialise
+        );
+        assert_eq!(
+            missing_binding_decision(true, MAX_MATERIALISED_PER_DISCOVERY),
+            MissingBinding::Skip
+        );
     }
 }

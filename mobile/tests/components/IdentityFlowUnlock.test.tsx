@@ -39,6 +39,7 @@ const personJoinVault = vi.hoisted(() => vi.fn());
 const personJoinDevice = vi.hoisted(() => vi.fn());
 const personClaimDevice = vi.hoisted(() => vi.fn());
 const personListVaults = vi.hoisted(() => vi.fn());
+const personMaterialiseVaults = vi.hoisted(() => vi.fn());
 const syncSetEndpoint = vi.hoisted(() => vi.fn());
 const syncGetEndpoint = vi.hoisted(() => vi.fn());
 const listRoster = vi.hoisted(() => vi.fn());
@@ -58,8 +59,14 @@ vi.mock("../../src/lib/personAccount", () => ({
   personJoinDevice,
   personClaimDevice,
   personListVaults,
+  personMaterialiseVaults,
 }));
-vi.mock("../../src/lib/sync", () => ({ syncSetEndpoint, syncGetEndpoint, listRoster }));
+vi.mock("../../src/lib/sync", () => ({
+  errKind: (e: unknown) => (e as { kind?: string } | null)?.kind ?? "Internal",
+  syncSetEndpoint,
+  syncGetEndpoint,
+  listRoster,
+}));
 vi.mock("../../src/lib/memberNames", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/memberNames")>()),
   setMyMemberName,
@@ -106,6 +113,7 @@ beforeEach(() => {
   personJoinDevice.mockReset();
   personClaimDevice.mockReset();
   personListVaults.mockReset();
+  personMaterialiseVaults.mockReset();
   syncSetEndpoint.mockReset().mockResolvedValue(undefined);
   syncGetEndpoint.mockReset().mockResolvedValue({ endpoint_url: "", invite_code: "" });
   listRoster.mockReset().mockResolvedValue({ members: [], authority: "owner", group_key_epoch: 1 });
