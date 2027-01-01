@@ -5714,7 +5714,6 @@
     },
     "forget": {},
     "lead": "En identitet gør det muligt for folk at invitere dig til en boks, og lader én identitet eje mange bokse. Den kræver en synkroniseringsserver til at opbevare dine krypterede noter og nå dig.",
-    "createFailed": "Kunne ikke oprette identiteten. Tjek synkroniseringsserveren, og prøv igen.",
     "held": {
       "title": "Der findes allerede en identitet på denne enhed",
       "lead": "Denne enhed har allerede en identitet. Glemmer du den, mister denne enhed adgangen til enhver boks, den ejer eller har tilsluttet sig, indtil du gendanner den med dens 24-ords sætning. Har du ikke gemt den sætning, kan den ikke gendannes.",
@@ -5783,9 +5782,7 @@
       "listFailed": "Denne telefon blev tilføjet, men din kontos bokse ankom ikke. Tjek din forbindelse, og prøv igen.",
       "listRetry": "Hent boksene igen",
       "noVaults": "Denne telefon blev tilføjet, men ingen af dine bokse kunne bringes over på den. Åbn denne konto på en enhed, der allerede har en, og prøv så igen.",
-      "vaultsNoneOnServer": "Din konto har endnu ingen bokse på serveren. En boks vises her, når den enhed, der har den, har offentliggjort den.",
-      "vaultsNotHere_one": "{{count}} boks af denne konto kunne ikke bringes over på denne telefon. Åbn denne konto én gang mere for at prøve igen.",
-      "vaultsNotHere_other": "{{count}} bokse af denne konto kunne ikke bringes over på denne telefon. Åbn denne konto én gang mere for at prøve igen."
+      "vaultsNoneOnServer": "Din konto har endnu ingen bokse på serveren. En boks vises her, når den enhed, der har den, har offentliggjort den."
     },
     "unlock": {
       "title": "Lås din identitet op",

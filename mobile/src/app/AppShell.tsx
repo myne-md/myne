@@ -506,6 +506,7 @@ function StageSwitch() {
     return (
       <PhoneColumn>
         <IdentityFlow
+          key="identity-from-qr"
           fromQr={identityFromQr}
           onCancel={() => setIdentityFromQr(null)}
           // The member vault is on disk and unlocked with an approved membership
@@ -530,6 +531,7 @@ function StageSwitch() {
     return (
       <PhoneColumn>
         <IdentityFlow
+          key="identity-person-join"
           fromPersonQr={personJoinFrom}
           onCancel={() => setPersonJoinFrom(null)}
           // The join listed the account's vaults and wrote their frames locally.
@@ -555,6 +557,7 @@ function StageSwitch() {
         return (
           <PhoneColumn>
             <IdentityFlow
+              key="identity-welcome"
               initialStep={identityStart}
               // The fork's "scan the code" arm hands control back here, and the
               // scan routes straight into the wizard the code names

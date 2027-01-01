@@ -5714,7 +5714,6 @@
     },
     "forget": {},
     "lead": "Met een identiteit kunnen mensen je voor een kluis uitnodigen, en kan één identiteit veel kluizen bezitten. Er is een synchronisatieserver nodig om je versleutelde notities te bewaren en je te bereiken.",
-    "createFailed": "Kon de identiteit niet aanmaken. Controleer de synchronisatieserver en probeer het opnieuw.",
     "held": {
       "title": "Er staat al een identiteit op dit apparaat",
       "lead": "Dit apparaat bevat al een identiteit. Als je hem vergeet, verliest dit apparaat de toegang tot elke kluis die hij bezit of waaraan hij is toegetreden, totdat je hem met zijn 24-woordzin herstelt. Als je die zin niet hebt opgeslagen, kan hij niet worden hersteld.",
@@ -5783,9 +5782,7 @@
       "listFailed": "Deze telefoon is toegevoegd, maar de kluizen van je account zijn niet aangekomen. Controleer je verbinding en probeer het opnieuw.",
       "listRetry": "Kluizen opnieuw ophalen",
       "noVaults": "Deze telefoon is toegevoegd, maar geen van je kluizen kon erop worden gezet. Open dit account op een apparaat dat er al een heeft en probeer het daarna opnieuw.",
-      "vaultsNoneOnServer": "Je account heeft nog geen kluizen op de server. Een kluis verschijnt hier zodra het apparaat dat hem heeft hem heeft gepubliceerd.",
-      "vaultsNotHere_one": "{{count}} kluis van dit account kon niet op deze telefoon worden gezet. Open dit account nog een keer om het opnieuw te proberen.",
-      "vaultsNotHere_other": "{{count}} kluizen van dit account konden niet op deze telefoon worden gezet. Open dit account nog een keer om het opnieuw te proberen."
+      "vaultsNoneOnServer": "Je account heeft nog geen kluizen op de server. Een kluis verschijnt hier zodra het apparaat dat hem heeft hem heeft gepubliceerd."
     },
     "unlock": {
       "title": "Je identiteit ontgrendelen",

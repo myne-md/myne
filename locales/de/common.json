@@ -5714,7 +5714,6 @@
     },
     "forget": {},
     "lead": "Eine Identität ermöglicht es Menschen, Sie in einen Tresor einzuladen, und einer Identität, viele Tresore zu besitzen. Sie braucht einen Sync-Server, um Ihre verschlüsselten Notizen zu halten und Sie zu erreichen.",
-    "createFailed": "Die Identität konnte nicht erstellt werden. Prüfen Sie den Sync-Server und versuchen Sie es erneut.",
     "held": {
       "title": "Auf diesem Gerät liegt bereits eine Identität",
       "lead": "Dieses Gerät hält bereits eine Identität. Wenn Sie sie vergessen, verliert dieses Gerät den Zugang zu jedem Tresor, den sie besitzt oder dem sie beigetreten ist, bis Sie sie mit ihrer 24-Wort-Phrase wiederherstellen. Wenn Sie diese Phrase nicht gespeichert haben, kann sie nicht wiederhergestellt werden.",
@@ -5783,9 +5782,7 @@
       "listFailed": "Dieses Telefon wurde hinzugefügt, aber die Tresore Ihres Kontos kamen nicht an. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
       "listRetry": "Tresore erneut abrufen",
       "noVaults": "Dieses Telefon wurde hinzugefügt, aber keiner Ihrer Tresore konnte darauf gebracht werden. Öffnen Sie dieses Konto auf einem Gerät, das bereits einen Tresor hat, und versuchen Sie es dann erneut.",
-      "vaultsNoneOnServer": "Ihr Konto hat noch keine Tresore auf dem Server. Ein Tresor erscheint hier, sobald das Gerät, das ihn hält, ihn veröffentlicht hat.",
-      "vaultsNotHere_one": "{{count}} Tresor dieses Kontos konnte nicht auf dieses Telefon gebracht werden. Öffnen Sie dieses Konto noch einmal, um es erneut zu versuchen.",
-      "vaultsNotHere_other": "{{count}} Tresore dieses Kontos konnten nicht auf dieses Telefon gebracht werden. Öffnen Sie dieses Konto noch einmal, um es erneut zu versuchen."
+      "vaultsNoneOnServer": "Ihr Konto hat noch keine Tresore auf dem Server. Ein Tresor erscheint hier, sobald das Gerät, das ihn hält, ihn veröffentlicht hat."
     },
     "unlock": {
       "title": "Ihre Identität entsperren",

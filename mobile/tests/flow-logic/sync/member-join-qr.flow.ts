@@ -83,20 +83,23 @@ const ENROLLED = {
   state: "enrolled",
 };
 
-/** The first-run display name for the scan door (myne-md/myne#932): Welcome's
- *  second button opens the identity fork, whose code row starts the scanner. A
- *  device that already holds the identity lands on the identity home instead,
- *  which carries the scanner itself. */
+/** The scan door. Two landings, one press: a device WITHOUT an identity starts
+ *  at Welcome (its second button opens the identity fork, whose code row starts
+ *  the scanner); an ENROLLED device lands straight on the identity home
+ *  (myne-md/myne#123), which carries the scanner itself. The press IS the scan:
+ *  `scanJoinQr` runs the decoder and routes the answer, so there is no
+ *  intermediate scan screen left to click through. */
 async function openJoinDoor(page: Page): Promise<void> {
   await page.goto("/");
-  await page.getByTestId("welcome.have-identity-cta").click();
-  // Two landings, one door. Whichever row is on screen is the one to press, so the
-  // helper asks rather than assuming. The press IS the scan: `scanJoinQr` runs the
-  // decoder and routes the answer, so there is no intermediate scan screen left to
-  // click through (myne-md/myne, the account-number join door withdrawn).
-  const forkCode = page.getByTestId("identity-flow.fork-code");
+  const welcomeDoor = page.getByTestId("welcome.have-identity-cta");
   const homeScan = page.getByTestId("identity-flow.home-scan");
-  await forkCode.or(homeScan).first().click();
+  await expect(welcomeDoor.or(homeScan).first()).toBeVisible();
+  if (await welcomeDoor.isVisible()) {
+    await welcomeDoor.click();
+    await page.getByTestId("identity-flow.fork-code").or(homeScan).first().click();
+  } else {
+    await homeScan.click();
+  }
 }
 
 test.describe("member's own-device QR (myne-md/myne)", () => {

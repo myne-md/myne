@@ -5741,7 +5741,6 @@
     },
     "forget": {},
     "lead": "Bir kimlik, insanların sizi bir kasaya davet etmesini sağlar ve bir kimliğin birçok kasaya sahip olmasına izin verir. Şifreli notlarınızı tutması ve size ulaşması için bir eşitleme sunucusuna ihtiyacı vardır.",
-    "createFailed": "Kimlik oluşturulamadı. Eşitleme sunucusunu kontrol edip tekrar deneyin.",
     "held": {
       "title": "Bu cihazda zaten bir kimlik var",
       "lead": "Bu cihaz zaten bir kimlik barındırıyor. Onu unutmak, 24 sözcüklük ifadesiyle kurtarana kadar bu cihazın sahip olduğu ya da katıldığı hiçbir kasaya erişimini kaybetmesine yol açar. O ifadeyi kaydetmediyseniz kurtarılamaz.",
@@ -5810,9 +5809,7 @@
       "listFailed": "Bu telefon eklendi, ancak hesabınızın kasaları gelmedi. Bağlantınızı kontrol edip tekrar deneyin.",
       "listRetry": "Kasaları yeniden getir",
       "noVaults": "Bu telefon eklendi, ancak kasalarınızın hiçbiri ona getirilemedi. Bu hesabı, kasası zaten bulunan bir cihazda açıp tekrar deneyin.",
-      "vaultsNoneOnServer": "Hesabınızın sunucuda henüz kasası yok. Bir kasa, onu barındıran cihaz yayımladığında burada görünür.",
-      "vaultsNotHere_one": "Bu hesabın {{count}} kasası bu telefona getirilemedi. Yeniden denemek için bu hesabı bir kez daha açın.",
-      "vaultsNotHere_other": "Bu hesabın {{count}} kasası bu telefona getirilemedi. Yeniden denemek için bu hesabı bir kez daha açın."
+      "vaultsNoneOnServer": "Hesabınızın sunucuda henüz kasası yok. Bir kasa, onu barındıran cihaz yayımladığında burada görünür."
     },
     "unlock": {
       "title": "Kimliğinizin kilidini açın",

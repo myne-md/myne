@@ -437,7 +437,169 @@ async fn endpoint_url(host: &dyn HostCtx, io: &dyn VaultIo) -> Result<String, Sy
 mod tests {
     use super::*;
     use crate::host::test_host::TestHost;
-    use crate::test_support::{block_on, ScopedTempDir};
+    use crate::plugins::sync::config::{config_path_from_host, write_config, SyncEndpointConfig};
+    use crate::plugins::sync::person_auth::{person_auth_path, write_person_auth, PersonAuth};
+    use crate::plugins::vault_creation::commands::{
+        build_and_serialize_person_vault_meta, build_person_session,
+    };
+    use crate::plugins::vault_creation::state::CreationPerson;
+    use crate::test_support::{block_on, ScopedTempDir, FAST_TEST_KDF};
+    use crate::vault_io::StdVaultIo;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    const PERSON_PHRASE: &str = "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual";
+
+    /// A real person-born `NTV8` frame, built the way creation builds one.
+    fn ntv8_frame() -> Vec<u8> {
+        let person_id = protocol::kdf::person_id_hash(PERSON_PHRASE);
+        let seed =
+            protocol::kdf::derive_person_identity_seed(PERSON_PHRASE, &person_id, &FAST_TEST_KDF)
+                .expect("identity seed");
+        let seeds = protocol::kdf::expand_person_identity_key_seeds(&seed);
+        let person = CreationPerson {
+            pair: protocol::PersonKeyPair::generate_raw(&seeds.kem, &seeds.ed25519, &seeds.mldsa),
+            person_id,
+            number: protocol::account_number_from_person_id(&person_id),
+        };
+        let session = build_person_session(
+            crate::paths::web_single_vault_id(),
+            "person-discovery-test-pw",
+            FAST_TEST_KDF,
+            person,
+        )
+        .expect("person session");
+        let (frame, _group) =
+            build_and_serialize_person_vault_meta(&session).expect("serialize NTV8");
+        frame
+    }
+
+    fn read_http_path(sock: &mut std::net::TcpStream) -> Option<String> {
+        sock.set_read_timeout(Some(Duration::from_secs(2))).ok();
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 2048];
+        let header_end = loop {
+            if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                break pos;
+            }
+            let n = sock.read(&mut buf).ok()?;
+            if n == 0 {
+                return None;
+            }
+            raw.extend_from_slice(&buf[..n]);
+        };
+        let head = String::from_utf8_lossy(&raw[..header_end]);
+        head.lines()
+            .next()?
+            .split_whitespace()
+            .nth(1)
+            .map(ToOwned::to_owned)
+    }
+
+    struct DiscoveryServer {
+        url: String,
+        stop: Arc<AtomicBool>,
+        handle: Option<std::thread::JoinHandle<Vec<String>>>,
+    }
+
+    impl DiscoveryServer {
+        fn spawn(namespace_hex: String, frame: Vec<u8>) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            let port = listener.local_addr().expect("local addr").port();
+            listener.set_nonblocking(true).expect("nonblocking");
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_thread = Arc::clone(&stop);
+            let handle = std::thread::spawn(move || {
+                let mut paths = Vec::new();
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while !stop_thread.load(Ordering::SeqCst) && Instant::now() < deadline {
+                    match listener.accept() {
+                        Ok((mut sock, _)) => {
+                            let _ = sock.set_nonblocking(false);
+                            let Some(path) = read_http_path(&mut sock) else {
+                                continue;
+                            };
+                            let body: Vec<u8> = if path.starts_with("/b2b/vaults") {
+                                format!(
+                                    r#"{{"vaults":[{{"account_hash_hex":"{}","role":"owner"}}]}}"#,
+                                    namespace_hex
+                                )
+                                .into_bytes()
+                            } else if path.starts_with("/vault.meta?account=") {
+                                frame.clone()
+                            } else {
+                                Vec::new()
+                            };
+                            paths.push(path);
+                            let head = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                body.len()
+                            );
+                            let _ = sock.write_all(head.as_bytes());
+                            let _ = sock.write_all(&body);
+                            let _ = sock.flush();
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(2));
+                        }
+                        Err(_) => break,
+                    }
+                }
+                paths
+            });
+            Self {
+                url: format!("http://127.0.0.1:{port}"),
+                stop,
+                handle: Some(handle),
+            }
+        }
+
+        fn finish(mut self) -> Vec<String> {
+            self.stop.store(true, Ordering::SeqCst);
+            self.handle
+                .take()
+                .expect("server handle")
+                .join()
+                .expect("server thread")
+        }
+    }
+
+    async fn point_person_discovery_at(host: &TestHost, io: &StdVaultIo, url: &str) {
+        let config_path = config_path_from_host(host, io).await.expect("config path");
+        write_config(
+            io,
+            &config_path,
+            &SyncEndpointConfig {
+                endpoint_url: Some(url.to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("write config");
+        let auth_path = person_auth_path(host, io).await.expect("auth path");
+        write_person_auth(
+            io,
+            &auth_path,
+            &PersonAuth {
+                person_id_hex: "11".repeat(16),
+                device_id_hex: "22".repeat(16),
+                registered: true,
+                token_hex: "person-token".to_string(),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("write person auth");
+    }
+
+    fn frame_namespace(frame: &[u8]) -> [u8; 16] {
+        let mut namespace = [0u8; 16];
+        namespace.copy_from_slice(&frame[6..22]);
+        namespace
+    }
 
     /// The matcher reads §9.3 offset 6 rather than parsing, so a container whose
     /// frame is otherwise damaged is still recognised as THIS namespace. That is
@@ -514,6 +676,70 @@ mod tests {
         assert_eq!(
             missing_binding_decision(true, MAX_MATERIALISED_PER_DISCOVERY),
             MissingBinding::Skip
+        );
+    }
+
+    #[test]
+    fn public_readonly_listing_never_fetches_or_writes_a_frame() {
+        let tmp = ScopedTempDir::new("person-discovery-public-readonly").unwrap();
+        let host = TestHost::with_dirs(tmp.path(), tmp.path().join("config"));
+        let io = StdVaultIo;
+        let frame = ntv8_frame();
+        let namespace_hex = protocol::hex::encode_lower(&frame_namespace(&frame));
+        let server = DiscoveryServer::spawn(namespace_hex.clone(), frame);
+
+        let rows = block_on(async {
+            point_person_discovery_at(&host, &io, &server.url).await;
+            list_person_vaults(&host, &io)
+                .await
+                .expect("read-only listing")
+        });
+        let paths = server.finish();
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].account_hash_hex, namespace_hex);
+        assert_eq!(rows[0].role, "owner");
+        assert_eq!(rows[0].vault_id, None);
+        assert_eq!(paths, vec!["/b2b/vaults".to_string()]);
+        assert!(!tmp.path().join("vaults").exists());
+    }
+
+    #[test]
+    fn public_materialise_writes_the_frame_and_sync_state() {
+        let tmp = ScopedTempDir::new("person-discovery-public-materialise").unwrap();
+        let host = TestHost::with_dirs(tmp.path(), tmp.path().join("config"));
+        let io = StdVaultIo;
+        let frame = ntv8_frame();
+        let namespace_hex = protocol::hex::encode_lower(&frame_namespace(&frame));
+        let server = DiscoveryServer::spawn(namespace_hex.clone(), frame.clone());
+
+        let rows = block_on(async {
+            point_person_discovery_at(&host, &io, &server.url).await;
+            materialise_person_vaults(&host, &io)
+                .await
+                .expect("materialise")
+        });
+        let paths = server.finish();
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].account_hash_hex, namespace_hex);
+        assert_eq!(rows[0].role, "owner");
+        let vault_id = rows[0].vault_id.clone().expect("materialised vault id");
+        assert_eq!(
+            paths,
+            vec![
+                "/b2b/vaults".to_string(),
+                format!("/vault.meta?account={namespace_hex}"),
+            ]
+        );
+        let dir = tmp.path().join("vaults").join(&vault_id);
+        assert_eq!(
+            std::fs::read(dir.join("vault.meta")).expect("read vault.meta"),
+            frame
+        );
+        assert!(
+            dir.join("sync-state.json").exists(),
+            "sync-state.json must exist"
         );
     }
 }

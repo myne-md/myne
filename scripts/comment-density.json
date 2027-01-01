@@ -180,7 +180,7 @@
     "core/src/plugins/sync/person_ai_store.rs": 127,
     "core/src/plugins/sync/person_ai_sync.rs": 136,
     "core/src/plugins/sync/person_auth.rs": 68,
-    "core/src/plugins/sync/person_discovery.rs": 176,
+    "core/src/plugins/sync/person_discovery.rs": 177,
     "core/src/plugins/sync/person_vault_carrier.rs": 90,
     "core/src/plugins/sync/poke_listener.rs": 169,
     "core/src/plugins/sync/prefs_classification.rs": 345,

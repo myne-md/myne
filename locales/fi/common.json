@@ -5714,7 +5714,6 @@
     },
     "forget": {},
     "lead": "Identiteetti antaa ihmisten kutsua sinut holviin ja yhden identiteetin omistaa monta holvia. Se tarvitsee synkronointipalvelimen säilyttääkseen salatut muistiinpanosi ja tavoittaakseen sinut.",
-    "createFailed": "Identiteettiä ei voitu luoda. Tarkista synkronointipalvelin ja yritä uudelleen.",
     "held": {
       "title": "Tällä laitteella on jo identiteetti",
       "lead": "Tällä laitteella on jo identiteetti. Sen unohtaminen saa tämän laitteen menettämään pääsyn kaikkiin holveihin, jotka se omistaa tai joihin se on liittynyt, kunnes palautat sen sen 24-sanaisella lauseella. Jos et ole tallentanut tuota lausetta, sitä ei voi palauttaa.",
@@ -5783,9 +5782,7 @@
       "listFailed": "Tämä puhelin lisättiin, mutta tilisi holvit eivät saapuneet. Tarkista yhteys ja yritä uudelleen.",
       "listRetry": "Hae holvit uudelleen",
       "noVaults": "Tämä puhelin lisättiin, mutta yhtään holviasi ei voitu tuoda sille. Avaa tämä tili laitteella, jolla sellainen jo on, ja yritä sitten uudelleen.",
-      "vaultsNoneOnServer": "Tililläsi ei ole vielä holveja palvelimella. Holvi ilmestyy tänne, kun sen omistava laite on julkaissut sen.",
-      "vaultsNotHere_one": "{{count}} tämän tilin holvi ei voitu tuoda tälle puhelimelle. Avaa tämä tili vielä kerran yrittääksesi uudelleen.",
-      "vaultsNotHere_other": "{{count}} tämän tilin holvia ei voitu tuoda tälle puhelimelle. Avaa tämä tili vielä kerran yrittääksesi uudelleen."
+      "vaultsNoneOnServer": "Tililläsi ei ole vielä holveja palvelimella. Holvi ilmestyy tänne, kun sen omistava laite on julkaissut sen."
     },
     "unlock": {
       "title": "Avaa identiteettisi",

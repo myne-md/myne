@@ -78,15 +78,14 @@ function secretDigest(value: string): number {
   return h;
 }
 
-/** Boot to Welcome on a fresh device, open the identity flow, and land on its
- *  home step with one pending invite. `personStatus.enrolled` is what routes past
- *  the gate; the invite row is then the only control that opens an accept. */
+/** Boot to the identity home with one pending invite. The spec configures an
+ *  enrolled `personStatus`, so the zero-vault welcome stage opens the identity
+ *  home directly (myne-md/myne#123); the invite row is then the only control that
+ *  opens an accept. */
 async function openIdentity(page: Page): Promise<void> {
   await page.goto("/");
-  // Welcome's ONE create door (myne-md/myne#911 task 12). The identity flow opens
-  // at the gate or straight at the home depending on `personStatus`, so this helper
-  // does not click a second time: the specs using it configure an enrolled device.
-  await page.getByTestId("welcome.create-cta").click();
+  // The welcome stage renders the identity home directly when an identity exists,
+  // so there is no welcome door to click on this enrolled device.
   await expect(page.getByTestId("identity-flow.invite-row")).toBeVisible();
 }
 

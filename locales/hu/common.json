@@ -5714,7 +5714,6 @@
     },
     "forget": {},
     "lead": "Az identitás lehetővé teszi, hogy mások meghívjanak egy széfbe, és azt is, hogy egy identitás több széfet birtokoljon. Kell hozzá egy szinkronszerver, amely tárolja a titkosított jegyzeteidet, és elér téged.",
-    "createFailed": "Nem sikerült létrehozni az identitást. Ellenőrizd a szinkronszervert, és próbáld újra.",
     "held": {
       "title": "Már van identitás ezen az eszközön",
       "lead": "Ez az eszköz már tárol egy identitást. Az elfelejtésével ez az eszköz elveszíti a hozzáférést minden általa birtokolt vagy csatlakozott széfhez, amíg a 24 szavas mondatával helyre nem állítod. Ha nem mentetted el azt a mondatot, nem állítható helyre.",
@@ -5783,9 +5782,7 @@
       "listFailed": "Ez a telefon hozzáadódott, de a fiókod széfei nem érkeztek meg. Ellenőrizd a kapcsolatot, és próbáld újra.",
       "listRetry": "Széfek újratöltése",
       "noVaults": "Ezt a telefont hozzáadtuk, de egyik széfedet sem sikerült rá behozni. Nyisd meg ezt a fiókot egy olyan eszközön, amelyen már van széf, majd próbáld újra.",
-      "vaultsNoneOnServer": "A fiókodnak még nincsenek széfei a szerveren. Egy széf akkor jelenik meg itt, amikor az őt tároló eszköz közzétette.",
-      "vaultsNotHere_one": "{{count}} széfet ebből a fiókból nem sikerült erre a telefonra behozni. Nyisd meg ezt a fiókot még egyszer az újrapróbáláshoz.",
-      "vaultsNotHere_other": "{{count}} széfet ebből a fiókból nem sikerült erre a telefonra behozni. Nyisd meg ezt a fiókot még egyszer az újrapróbáláshoz."
+      "vaultsNoneOnServer": "A fiókodnak még nincsenek széfei a szerveren. Egy széf akkor jelenik meg itt, amikor az őt tároló eszköz közzétette."
     },
     "unlock": {
       "title": "Identitás feloldása",

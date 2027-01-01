@@ -6052,7 +6052,6 @@
     },
     "forget": {},
     "lead": "Identita umožňuje, aby vás lidé mohli zvát do trezoru, a jedné identitě umožňuje vlastnit mnoho trezorů. Potřebuje synchronizační server, který uchová vaše zašifrované poznámky a přes nějž vás zastihnou.",
-    "createFailed": "Identitu se nepodařilo vytvořit. Zkontrolujte synchronizační server a zkuste to znovu.",
     "held": {
       "title": "Na tomto zařízení už je identita",
       "lead": "Toto zařízení už má identitu. Zapomenutím ztratí přístup ke všem trezorům, které vlastní nebo do kterých se připojilo, dokud ji neobnovíte pomocí její 24slovné fráze. Pokud jste si tuto frázi neuložili, nelze ji obnovit.",
@@ -6122,10 +6121,8 @@
       "listRetry": "Trezory načíst znovu",
       "noVaults": "Tento telefon byl přidán, ale nepodařilo se na něj přenést žádný z vašich trezorů. Otevřete tento účet na zařízení, které už nějaký má, a zkuste to znovu.",
       "vaultsNoneOnServer": "Váš účet zatím nemá na serveru žádné trezory. Trezor se tady objeví, jakmile ho zařízení, které ho má, publikuje.",
-      "vaultsNotHere_one": "{{count}} trezor tohoto účtu nešlo na tento telefon přenést. Otevřete tento účet ještě jednou a zkuste to znovu.",
       "vaultsNotHere_few": "{{count}} trezory tohoto účtu nešlo na tento telefon přenést. Otevřete tento účet ještě jednou a zkuste to znovu.",
-      "vaultsNotHere_many": "{{count}} trezoru tohoto účtu nešlo na tento telefon přenést. Otevřete tento účet ještě jednou a zkuste to znovu.",
-      "vaultsNotHere_other": "{{count}} trezorů tohoto účtu nešlo na tento telefon přenést. Otevřete tento účet ještě jednou a zkuste to znovu."
+      "vaultsNotHere_many": "{{count}} trezoru tohoto účtu nešlo na tento telefon přenést. Otevřete tento účet ještě jednou a zkuste to znovu."
     },
     "unlock": {
       "title": "Odemknout vaši identitu",

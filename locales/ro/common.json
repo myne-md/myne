@@ -5883,7 +5883,6 @@
     },
     "forget": {},
     "lead": "O identitate le permite oamenilor să te invite într-un seif și permite unei singure identități să dețină mai multe seifuri. Are nevoie de un server de sincronizare care să găzduiască notele tale criptate și să te contacteze.",
-    "createFailed": "Identitatea nu a putut fi creată. Verifică serverul de sincronizare și încearcă din nou.",
     "held": {
       "title": "Există deja o identitate pe acest dispozitiv",
       "lead": "Acest dispozitiv deține deja o identitate. Uitarea ei face ca acest dispozitiv să piardă accesul la orice seif pe care îl deține sau în care a fost adăugată, până când o recuperezi cu fraza ei de 24 de cuvinte. Dacă nu ai salvat acea frază, ea nu poate fi recuperată.",
@@ -5953,9 +5952,7 @@
       "listRetry": "Prelu seifurile din nou",
       "noVaults": "Acest telefon a fost adăugat, dar niciunul dintre seifurile tale nu a putut fi adus pe el. Deschide acest cont pe un dispozitiv care are deja unul, apoi încearcă din nou.",
       "vaultsNoneOnServer": "Contul tău nu are încă seifuri pe server. Un seif apare aici după ce dispozitivul care îl deține l-a publicat.",
-      "vaultsNotHere_one": "{{count}} seif al acestui cont nu a putut fi adus pe acest telefon. Deschide acest cont încă o dată pentru a reîncerca.",
-      "vaultsNotHere_few": "{{count}} seifuri ale acestui cont nu au putut fi aduse pe acest telefon. Deschide acest cont încă o dată pentru a reîncerca.",
-      "vaultsNotHere_other": "{{count}} de seifuri ale acestui cont nu au putut fi aduse pe acest telefon. Deschide acest cont încă o dată pentru a reîncerca."
+      "vaultsNotHere_few": "{{count}} seifuri ale acestui cont nu au putut fi aduse pe acest telefon. Deschide acest cont încă o dată pentru a reîncerca."
     },
     "unlock": {
       "title": "Deblochează-ți identitatea",

@@ -5714,7 +5714,6 @@
     },
     "forget": {},
     "lead": "Utambulisho huwaruhusu watu kukukaribisha kwenye kasha, na huruhusu utambulisho mmoja kumiliki makasha mengi. Unahitaji seva ya usawazishaji kuhifadhi madokezo yako yaliyosimbwa na kukufikia.",
-    "createFailed": "Imeshindwa kutengeneza utambulisho. Kagua seva ya usawazishaji kisha ujaribu tena.",
     "held": {
       "title": "Utambulisho tayari upo kwenye kifaa hiki",
       "lead": "Kifaa hiki tayari kina utambulisho. Kuisahau hufanya kifaa hiki kipoteze ufikiaji wa kasha lolote linalomilikiwa nalo au lililojiungwa nalo hadi uirejeshe kwa kifungu chake cha maneno 24. Ikiwa hukuhifadhi kifungu hicho, hakiwezi kurejeshwa.",
@@ -5783,9 +5782,7 @@
       "listFailed": "Simu hii imeongezwa, lakini makasha ya akaunti yako hayakufika. Kagua muunganisho wako kisha ujaribu tena.",
       "listRetry": "Chukua makasha tena",
       "noVaults": "Simu hii iliongezwa, lakini hakuna kasha lako lililoweza kuletwa kwenye simu hii. Fungua akaunti hii kwenye kifaa ambacho tayari kina moja, kisha ujaribu tena.",
-      "vaultsNoneOnServer": "Akaunti yako haina kasha kwenye seva bado. Kasha huonekana hapa mara kifaa kinachokishikilia kinapokichapisha.",
-      "vaultsNotHere_one": "Kasha {{count}} la akaunti hii halikuweza kuletwa kwenye simu hii. Fungua akaunti hii mara moja zaidi ili kujaribu tena.",
-      "vaultsNotHere_other": "Makasha {{count}} ya akaunti hii hayakuweza kuletwa kwenye simu hii. Fungua akaunti hii mara moja zaidi ili kujaribu tena."
+      "vaultsNoneOnServer": "Akaunti yako haina kasha kwenye seva bado. Kasha huonekana hapa mara kifaa kinachokishikilia kinapokichapisha."
     },
     "unlock": {
       "title": "Fungua utambulisho wako",
