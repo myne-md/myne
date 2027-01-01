@@ -16,7 +16,7 @@ name: design-image
 
 on:
   schedule:
-    - cron: "35 3 * * *"
+    - cron: "38 3 * * *"
   workflow_dispatch:
 
 permissions:
