@@ -91,7 +91,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "EditorPanel": { file: "src/components/settings/EditorPanel.tsx", line: 660 },
   "EmptyState": { file: "src/components/primitives/EmptyState.tsx", line: 52 },
   "EncryptingStep": { file: "src/screens/vault-creation/EncryptingStep.tsx", line: 21 },
-  "EndpointConfig": { file: "src/components/sync/EndpointConfig.tsx", line: 63 },
+  "EndpointConfig": { file: "src/components/sync/EndpointConfig.tsx", line: 64 },
   "EnrollDeviceForm": { file: "src/components/sync/EnrollDeviceForm.tsx", line: 119 },
   "ErrorBanner": { file: "src/components/ErrorBanner.tsx", line: 15 },
   "ExportEgressNotice": { file: "src/components/export/ExportEgressNotice.tsx", line: 57 },

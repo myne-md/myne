@@ -36,6 +36,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(() => Promise.resolve(() => {})),
 }));
 
+import { resetSyncEndpointState } from "../../src/components/sync/syncEndpointState";
 import {
   renderSyncPanel,
   syncPanelCommandRouter,
@@ -66,9 +67,11 @@ async function mountWith(route: SyncPanelRoute) {
 
 beforeEach(() => {
   invokeMock.mockReset();
+  resetSyncEndpointState();
 });
 afterEach(() => {
   cleanup();
+  resetSyncEndpointState();
   vi.clearAllMocks();
 });
 

@@ -12,18 +12,33 @@
 // claimed to pin that half; it did not, and the claim was false
 // (myne-md/myne#822).
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
+const endpointListeners = vi.hoisted(
+  () => new Map<string, (event: unknown) => void>(),
+);
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock("../../src/platform/core", () => ({ invoke }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn((event: string, handler: (event: unknown) => void) => {
+    endpointListeners.set(event, handler);
+    return Promise.resolve(() => {
+      if (endpointListeners.get(event) === handler) endpointListeners.delete(event);
+    });
+  }),
+}));
 vi.mock("../../src/hooks/useTorState", () => ({ refreshTorState: vi.fn() }));
 
 import { EndpointConfig } from "../../src/components/sync/EndpointConfig";
+import {
+  getSyncEndpointSnapshot,
+  resetSyncEndpointState,
+} from "../../src/components/sync/syncEndpointState";
 
 function endpoint(overrides: Record<string, unknown>) {
   return { endpoint_url: null, pin_source: null, invite_code: null, ...overrides };
@@ -31,8 +46,14 @@ function endpoint(overrides: Record<string, unknown>) {
 
 beforeEach(() => {
   invoke.mockReset();
+  resetSyncEndpointState();
+  endpointListeners.clear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetSyncEndpointState();
+  endpointListeners.clear();
+});
 
 describe("EndpointConfig invite field", () => {
   it("hides the field once the endpoint is connected", async () => {
@@ -89,5 +110,79 @@ describe("EndpointConfig invite field", () => {
     expect(
       (screen.getByTestId("sync.endpoint-connect") as HTMLButtonElement).disabled,
     ).toBe(false);
+  });
+
+  it("flips to the connected state when the endpoint changes while mounted", async () => {
+    invoke.mockResolvedValue(endpoint({}));
+    render(<EndpointConfig />);
+    expect(await screen.findByTestId("sync.endpoint-invite-input")).toBeTruthy();
+    await waitFor(() => expect(getSyncEndpointSnapshot().loaded).toBe(true));
+    await waitFor(() =>
+      expect(endpointListeners.has("sync://endpoint-changed")).toBe(true),
+    );
+    expect(
+      (screen.getByTestId("sync.endpoint-connect") as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    invoke.mockResolvedValue(
+      endpoint({ endpoint_url: "https://sync.example", invite_code: "seed-code" }),
+    );
+    const onEndpointChanged = endpointListeners.get("sync://endpoint-changed");
+    expect(onEndpointChanged).toBeTruthy();
+    await act(async () => {
+      onEndpointChanged?.({});
+    });
+
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("sync.endpoint-input") as HTMLInputElement).value,
+      ).toBe("https://sync.example"),
+    );
+    const connect = screen.getByTestId("sync.endpoint-connect") as HTMLButtonElement;
+    expect(connect.disabled).toBe(true);
+    expect(connect.textContent).toBe("sync.endpoint.connected");
+    expect(screen.queryByTestId("sync.endpoint-invite-input")).toBeNull();
+  });
+
+  it("rereads when endpoint-changed arrives during an in-flight read", async () => {
+    let resolveFirst!: (value: unknown) => void;
+    const firstRead = new Promise((resolve) => {
+      resolveFirst = resolve;
+    });
+    invoke
+      .mockImplementationOnce(() => firstRead)
+      .mockResolvedValueOnce(
+        endpoint({ endpoint_url: "https://sync.example", invite_code: "seed-code" }),
+      );
+
+    render(<EndpointConfig />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(endpointListeners.has("sync://endpoint-changed")).toBe(true),
+    );
+    expect(
+      (screen.getByTestId("sync.endpoint-connect") as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(screen.getByTestId("sync.endpoint-invite-input")).toBeTruthy();
+
+    const onEndpointChanged = endpointListeners.get("sync://endpoint-changed");
+    await act(async () => {
+      onEndpointChanged?.({});
+    });
+    expect(invoke).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveFirst(endpoint({}));
+    });
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("sync.endpoint-input") as HTMLInputElement).value,
+      ).toBe("https://sync.example"),
+    );
+    const connect = screen.getByTestId("sync.endpoint-connect") as HTMLButtonElement;
+    expect(connect.disabled).toBe(true);
+    expect(screen.queryByTestId("sync.endpoint-invite-input")).toBeNull();
   });
 });

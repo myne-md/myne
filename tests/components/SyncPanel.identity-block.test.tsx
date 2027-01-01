@@ -30,6 +30,7 @@ import {
   resetPersonIdentityState,
   setPersonIdentityState,
 } from "../../src/components/sync/personIdentityState";
+import { resetSyncEndpointState } from "../../src/components/sync/syncEndpointState";
 import { renderSyncPanel, syncPanelCommandRouter } from "./_syncPanelHarness";
 import { setActiveSettingsTopic } from "../../src/components/settings/SettingsTabs";
 
@@ -42,11 +43,13 @@ beforeEach(() => {
   invokeMock.mockReset();
   writeTextMock.mockReset().mockResolvedValue(undefined);
   resetPersonIdentityState();
+  resetSyncEndpointState();
   resetToasts();
 });
 afterEach(() => {
   cleanup();
   resetPersonIdentityState();
+  resetSyncEndpointState();
   vi.clearAllMocks();
 });
 

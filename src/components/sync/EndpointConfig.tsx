@@ -10,6 +10,7 @@ import { refreshTorState } from "../../hooks/useTorState";
 import { Button } from "../primitives/Button";
 import { Input } from "../primitives/Input";
 import { Icon } from "../primitives/Icon";
+import { refreshSyncEndpoint, useSyncEndpoint } from "./syncEndpointState";
 
 /**
  * The endpoint's trust status, in the backend's own words.
@@ -68,79 +69,61 @@ export function EndpointConfig({
   onEdit?: () => void;
 } = {}) {
   const { t } = useTranslation();
-  const [url, setUrl] = useState("");
-  // The endpoint this device is currently connected to (loaded, or set on a
-  // successful connect). When the input still equals it, there is nothing to do
-  // and the button rests as a disabled "Connected" (E4c).
-  const [connectedUrl, setConnectedUrl] = useState<string | null>(null);
+  const snapshot = useSyncEndpoint();
+  const [draftUrl, setDraftUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   // The shared admission code for a gated server (`MYNE_INVITE_CODE` on the
   // server). Optional: an open server (self-host, fresh clone) needs none.
   // Device-local, never synced and never backed up.
-  const [inviteCode, setInviteCode] = useState("");
+  const [inviteCode, setInviteCode] = useState(() => snapshot.inviteCode ?? "");
   // `null` means loopback HTTP, never an unverified remote TLS session.
-  const [pinSource, setPinSource] = useState<PinSource>(null);
+  const pinSource: PinSource = snapshot.pinSource;
   useEffect(() => {
-    // `cert_pin_hex` is on the wire and is always `null` since 0620. It is not
-    // declared here: this type describes what THIS component reads, and a
-    // declared-but-unread field is a field the next reader greps for.
-    void invoke<{
-      endpoint_url: string | null;
-      pin_source: PinSource;
-      invite_code: string | null;
-    }>("plugin:sync|sync_get_endpoint")
-      .then((c) => {
-        if (c.endpoint_url) {
-          setUrl(c.endpoint_url);
-          setConnectedUrl(c.endpoint_url);
-        }
-        setInviteCode(c.invite_code ?? "");
-        setPinSource(c.pin_source);
-      })
-      .catch(() => {
-        /* unconfigured, leave the field empty */
-      });
-  }, []);
+    if (!snapshot.loaded) return;
+    setInviteCode(snapshot.inviteCode ?? "");
+  }, [snapshot.loaded, snapshot.inviteCode]);
 
-  const connect = () => {
+  const url = draftUrl ?? snapshot.endpointUrl ?? "";
+  const connectedUrl = snapshot.endpointUrl;
+
+  const connect = async () => {
     const trimmed = url.trim();
     if (trimmed.length === 0) return;
     setBusy(true);
     setMsg(null);
-    setPinSource(null);
-    void invoke<{
-      pin_source: PinSource;
-    }>("plugin:sync|sync_set_endpoint", {
-      endpointUrl: trimmed,
-      inviteCode: inviteCode.trim(),
-    })
-      .then((r) => {
-        setConnectedUrl(trimmed);
-        onConnected?.();
-        setPinSource(r.pin_source);
-        // The Tor posture is endpoint-aware (MYND-650 task 8): repointing a
-        // loopback endpoint at a remote server — or the reverse — moves
-        // `exempt`, and `exempt` sits on the slow poll because the toggle used
-        // to be the only thing that could move it. Without this the Network
-        // panel keeps saying "this address points at this device", with the
-        // fail-closed banner suppressed, over the server that just replaced it.
-        refreshTorState();
-        // A browser and native clients both report TLS trust rather than a pin.
-        setMsg(
-          t(
-            r.pin_source === "platform_trust_store"
-              ? "sync.endpoint.connectedPlatformTrust"
-              : "sync.endpoint.connectedLocal",
-          ),
-        );
-      })
-      .catch((e: unknown) => {
-        setMsg(t((e as { kind?: string } | null)?.kind === "TlsFailure"
-          ? "sync.endpoint.tlsFailure"
-          : "sync.endpoint.unreachable"));
-      })
-      .finally(() => setBusy(false));
+    try {
+      const r = await invoke<{
+        pin_source: PinSource;
+      }>("plugin:sync|sync_set_endpoint", {
+        endpointUrl: trimmed,
+        inviteCode: inviteCode.trim(),
+      });
+      await refreshSyncEndpoint();
+      setDraftUrl(null);
+      onConnected?.();
+      // The Tor posture is endpoint-aware (MYND-650 task 8): repointing a
+      // loopback endpoint at a remote server — or the reverse — moves
+      // `exempt`, and `exempt` sits on the slow poll because the toggle used
+      // to be the only thing that could move it. Without this the Network
+      // panel keeps saying "this address points at this device", with the
+      // fail-closed banner suppressed, over the server that just replaced it.
+      refreshTorState();
+      // A browser and native clients both report TLS trust rather than a pin.
+      setMsg(
+        t(
+          r.pin_source === "platform_trust_store"
+            ? "sync.endpoint.connectedPlatformTrust"
+            : "sync.endpoint.connectedLocal",
+        ),
+      );
+    } catch (e: unknown) {
+      setMsg(t((e as { kind?: string } | null)?.kind === "TlsFailure"
+        ? "sync.endpoint.tlsFailure"
+        : "sync.endpoint.unreachable"));
+    } finally {
+      setBusy(false);
+    }
   };
 
   // "Connected & unedited": the input still matches the endpoint in use, so the
@@ -187,7 +170,7 @@ export function EndpointConfig({
         <Input
           value={url}
           onChange={(e) => {
-            setUrl(e.target.value);
+            setDraftUrl(e.target.value);
             // Changing the address invalidates a code issued for the old server;
             // clearing it here keeps it from being sent to the new one.
             setInviteCode("");
@@ -223,7 +206,7 @@ export function EndpointConfig({
           Hidden once the server is connected (myne-md/myne#815): the code is
           only for admission, so asking for it again on an already-connected
           endpoint reads as if it were still required. The value stays hydrated
-          from `sync_get_endpoint`, and editing the address clears it and
+          from the endpoint snapshot, and editing the address clears it and
           re-reveals the field, so a code issued for the old server never goes
           to the new one. It is NOT true that the code is still sent on a
           reconnect: every reconnect requires an address change, and that
