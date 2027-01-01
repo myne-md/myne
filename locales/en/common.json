@@ -5329,7 +5329,6 @@
       "timezoneLabel": "Time zone",
       "timezoneRequired": "Choose the zone this event's clock is in.",
       "timezoneUnreadable": "That zone cannot be read on this device. Choose another.",
-      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (this device: {{deviceTime}} {{deviceZone}})",
       "startTime": "Start time, or all day",
       "calendarPlaceholder": "Name a calendar, such as Personal",
       "endTime": "End time",
