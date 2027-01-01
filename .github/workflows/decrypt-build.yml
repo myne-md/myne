@@ -11,7 +11,7 @@ name: decrypt-build
 
 on:
   schedule:
-    - cron: "30 2 * * *"
+    - cron: "33 2 * * *"
   workflow_dispatch:
 
 permissions:
