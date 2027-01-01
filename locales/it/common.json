@@ -5951,8 +5951,7 @@
       "listFailed": "Questo telefono è stato aggiunto, ma le casseforti del tuo account non sono arrivate. Controlla la connessione e riprova.",
       "listRetry": "Recupera di nuovo le casseforti",
       "noVaults": "Questo telefono è stato aggiunto, ma nessuna delle tue casseforti è potuta arrivare qui. Apri questo account su un dispositivo che ne ha già una, poi riprova.",
-      "vaultsNoneOnServer": "Il tuo account non ha ancora casseforti sul server. Una cassaforte compare qui quando il dispositivo che la contiene l'ha pubblicata.",
-      "vaultsNotHere_many": "{{count}} casseforti di questo account non sono potute arrivare su questo telefono. Apri di nuovo questo account per riprovare."
+      "vaultsNoneOnServer": "Il tuo account non ha ancora casseforti sul server. Una cassaforte compare qui quando il dispositivo che la contiene l'ha pubblicata."
     },
     "unlock": {
       "title": "Sblocca la tua identità",

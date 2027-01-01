@@ -6120,9 +6120,7 @@
       "listFailed": "Tento telefon byl přidán, ale trezory účtu nedorazily. Zkontrolujte připojení a zkuste to znovu.",
       "listRetry": "Trezory načíst znovu",
       "noVaults": "Tento telefon byl přidán, ale nepodařilo se na něj přenést žádný z vašich trezorů. Otevřete tento účet na zařízení, které už nějaký má, a zkuste to znovu.",
-      "vaultsNoneOnServer": "Váš účet zatím nemá na serveru žádné trezory. Trezor se tady objeví, jakmile ho zařízení, které ho má, publikuje.",
-      "vaultsNotHere_few": "{{count}} trezory tohoto účtu nešlo na tento telefon přenést. Otevřete tento účet ještě jednou a zkuste to znovu.",
-      "vaultsNotHere_many": "{{count}} trezoru tohoto účtu nešlo na tento telefon přenést. Otevřete tento účet ještě jednou a zkuste to znovu."
+      "vaultsNoneOnServer": "Váš účet zatím nemá na serveru žádné trezory. Trezor se tady objeví, jakmile ho zařízení, které ho má, publikuje."
     },
     "unlock": {
       "title": "Odemknout vaši identitu",

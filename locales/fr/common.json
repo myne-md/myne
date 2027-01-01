@@ -5951,8 +5951,7 @@
       "listFailed": "Ce téléphone a été ajouté, mais les coffres de votre compte ne sont pas arrivés. Vérifiez votre connexion et réessayez.",
       "listRetry": "Récupérer les coffres à nouveau",
       "noVaults": "Ce téléphone a été ajouté, mais aucun de vos coffres n'a pu y être apporté. Ouvrez ce compte sur un appareil qui en a déjà un, puis réessayez.",
-      "vaultsNoneOnServer": "Votre compte n'a encore aucun coffre sur le serveur. Un coffre apparaît ici dès que l'appareil qui le détient l'a publié.",
-      "vaultsNotHere_many": "{{count}} de coffres de ce compte n'ont pas pu être apportés sur ce téléphone. Ouvrez ce compte une fois de plus pour réessayer."
+      "vaultsNoneOnServer": "Votre compte n'a encore aucun coffre sur le serveur. Un coffre apparaît ici dès que l'appareil qui le détient l'a publié."
     },
     "unlock": {
       "title": "Déverrouiller votre identité",

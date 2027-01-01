@@ -5951,8 +5951,7 @@
       "listFailed": "Acest telefon a fost adăugat, dar seifurile contului tău nu au sosit. Verifică conexiunea și încearcă din nou.",
       "listRetry": "Prelu seifurile din nou",
       "noVaults": "Acest telefon a fost adăugat, dar niciunul dintre seifurile tale nu a putut fi adus pe el. Deschide acest cont pe un dispozitiv care are deja unul, apoi încearcă din nou.",
-      "vaultsNoneOnServer": "Contul tău nu are încă seifuri pe server. Un seif apare aici după ce dispozitivul care îl deține l-a publicat.",
-      "vaultsNotHere_few": "{{count}} seifuri ale acestui cont nu au putut fi aduse pe acest telefon. Deschide acest cont încă o dată pentru a reîncerca."
+      "vaultsNoneOnServer": "Contul tău nu are încă seifuri pe server. Un seif apare aici după ce dispozitivul care îl deține l-a publicat."
     },
     "unlock": {
       "title": "Deblochează-ți identitatea",

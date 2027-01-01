@@ -5951,8 +5951,7 @@
       "listFailed": "Este telefone foi adicionado, mas os cofres da sua conta não chegaram. Verifique a ligação e tente novamente.",
       "listRetry": "Obter os cofres novamente",
       "noVaults": "Este telefone foi adicionado, mas nenhum dos seus cofres pôde ser trazido para ele. Abra esta conta num dispositivo que já tenha um e tente novamente.",
-      "vaultsNoneOnServer": "A sua conta ainda não tem cofres no servidor. Um cofre aparece aqui quando o dispositivo que o contém o publicar.",
-      "vaultsNotHere_many": "{{count}} cofres desta conta não puderam ser trazidos para este telefone. Abra esta conta mais uma vez para tentar novamente."
+      "vaultsNoneOnServer": "A sua conta ainda não tem cofres no servidor. Um cofre aparece aqui quando o dispositivo que o contém o publicar."
     },
     "unlock": {
       "title": "Desbloquear a sua identidade",
