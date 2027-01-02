@@ -2312,9 +2312,7 @@
         "newRuleTitle": "Nuevo grupo de color",
         "derivedNote_many": "El grafo se colorea por etiqueta: {{count}} grupos, derivados de tus etiquetas. No se guardan hasta que los hagas editables.",
         "moveDown": "Mover la regla abajo",
-        "moveUp": "Mover la regla arriba",
-        "mobileEmptyBody": "Los grupos de color colorean el grafo por etiqueta o carpeta, y se crean en un ordenador. Este teléfono los usa, pero todavía no puede crear uno, porque un grupo nuevo necesita un filtro.",
-        "mobileSharedNotice": "Los grupos de color son compartidos: una edición aquí reemplaza toda la lista en tus otros dispositivos, y una lista editada en un ordenador llega hasta aquí."
+        "moveUp": "Mover la regla arriba"
       },
       "depthToggleTitle": "Alternar la profundidad del vecindario (1 ↔ 2 saltos)",
       "filterAll": "Todas",

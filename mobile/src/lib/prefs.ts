@@ -1278,23 +1278,6 @@ export async function setCustomTheme(customTheme: string | null): Promise<void> 
 }
 
 /**
- * Persist the full colour-group rule list (graph-connection-ux-polish, reached
- * mobile in myne-md/myne#880), a **WHOLE-LIST replace**, not a per-group upsert/delete.
- * Order is rule precedence (first match wins), so unlike {@link setViewOrder}
- * there is no separate order field to reconcile: the caller passes the complete
- * desired sequence and the backend preserves it verbatim. A per-group merge
- * would be wrong in both directions: it could not express a reorder, and a
- * concurrent desktop edit to a different group would be silently lost rather than last-writer-wins.
- * Disk-first, no native side-effect; the 64 KiB `vault.prefs` cap fails the
- * write BEFORE touching disk, leaving the prior rules intact. A rejected promise
- * means the write failed and the caller's optimistic UI must revert.
- * Twin of `src/lib/prefs.ts::setColorGroups`.
- */
-export async function setColorGroups(groups: ColorGroup[]): Promise<void> {
-  await writePref("plugin:prefs|set_color_groups", { groups });
-}
-
-/**
  * Add to and remove from the `ai_excluded_folders` set (local-ai epic,
  * ai-ux-surface MYND-408, SYNC-14): the folders AI never reads or indexes.
  * Reached mobile in myne-md/myne#880.
