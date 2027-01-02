@@ -5,11 +5,8 @@
 use crate::io_failure_kind::IoFailureKind;
 use crate::vault_io::{VaultIo, WriteOpts};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use zeroize::Zeroizing;
-
-/// The directory under `<app_config_dir>` holding one config file per vault.
-pub const CUSTOM_PROVIDER_DIR_NAME: &str = "ai-custom-provider";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, thiserror::Error)]
 #[serde(rename_all = "snake_case")]
@@ -254,18 +251,7 @@ impl CustomEndpoint {
     }
 }
 
-/// One device-local custom-provider config per vault:
-/// `<app_config_dir>/ai-custom-provider/<vault-id>.json`.
-///
-/// Per vault rather than one device-wide file: the provider selection is a
-/// vault pref, so switching one vault away from `custom` must delete that
-/// vault's endpoint, key, model and consent without touching another vault's
-/// (myne-md/myne#122).
-pub fn custom_provider_path_in(config_dir: &Path, vault_id: &crate::vault_id::VaultId) -> PathBuf {
-    config_dir
-        .join(CUSTOM_PROVIDER_DIR_NAME)
-        .join(format!("{vault_id}.json"))
-}
+pub use crate::paths::{custom_provider_path_in, CUSTOM_PROVIDER_DIR_NAME};
 
 pub async fn read_custom_provider(
     io: &dyn VaultIo,

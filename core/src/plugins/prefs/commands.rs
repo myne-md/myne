@@ -1082,11 +1082,7 @@ pub(crate) async fn set_ai_provider_with_dir(
             let dir = host.app_config_dir().map_err(|_| PrefsWriteError::Io {
                 io_error_kind: crate::io_failure_kind::IoFailureKind::Other,
             })?;
-            // Mirrors `inference::custom_provider::custom_provider_path_in`;
-            // spelled out here so this compiles without the remote-ai feature.
-            let path = dir
-                .join("ai-custom-provider")
-                .join(format!("{vault_id}.json"));
+            let path = crate::paths::custom_provider_path_in(&dir, &vault_id);
             match io.remove_file(&path).await {
                 Ok(()) => {}
                 Err(crate::io_failure_kind::IoFailureKind::NotFound) => {}
