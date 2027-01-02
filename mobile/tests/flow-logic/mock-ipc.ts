@@ -445,6 +445,14 @@ export interface MockConfig {
    *  a cancel that cannot remove the bytes must say so rather than close as if
    *  it had. */
   deleteFails?: boolean;
+  /** Seeded device-local custom provider configuration. */
+  customProvider?: {
+    url?: string;
+    authority?: string | null;
+    consent_current?: boolean;
+    has_key?: boolean;
+    model?: string | null;
+  };
   /** Seed + capture for `plugin:chats|*` (myne-md/myne#675). `rows` seeds the
    *  roster `chats_list` returns (each `{ id, created_at, title, updated_at,
    *  version }`); `payloads` maps conversation id → turn-list payload JSON
@@ -606,6 +614,43 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
     // and the panel decides between "Save key" and "Replace key" from this
     // boolean alone, so the mock exposes exactly that and no more.
     let aiHasKey = Boolean(config.prefs?.ai_provider_key);
+    type CustomProviderView = {
+      url: string;
+      authority: string | null;
+      consent_current: boolean;
+      has_key: boolean;
+      model: string | null;
+    };
+    let customProvider: CustomProviderView | null = config.customProvider
+      ? {
+          url: config.customProvider.url ?? "",
+          authority: config.customProvider.authority ?? null,
+          consent_current: config.customProvider.consent_current ?? false,
+          has_key: config.customProvider.has_key ?? false,
+          model: config.customProvider.model ?? null,
+        }
+      : null;
+    const recordCustom = (cmd: string, args: Record<string, unknown>) => {
+      const w = window as unknown as { __customProviderWrites?: Array<{ cmd: string; args: unknown }> };
+      (w.__customProviderWrites ??= []).push({ cmd, args });
+    };
+    const emptyCustom = (): CustomProviderView => ({
+      url: "",
+      authority: null,
+      consent_current: false,
+      has_key: false,
+      model: null,
+    });
+    const authorityOf = (url: string): string | null => {
+      try {
+        const parsed = new URL(url);
+        return parsed.port && parsed.port !== "443"
+          ? `${parsed.hostname}:${parsed.port}`
+          : parsed.hostname;
+      } catch {
+        return null;
+      }
+    };
 
     // Quick-unlock canned state — mutable so a setup/disable call is reflected
     // by the next `quick_unlock_status` read (the settings toggle round-trip).
@@ -1262,6 +1307,57 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         throw "FeatureOff";
       },
       "plugin:agent|agent_list_provider_models": () => [{ id: "a/model" }],
+      "plugin:agent|agent_get_custom_provider": () => customProvider,
+      "plugin:agent|agent_set_custom_provider_url": (args) => {
+        recordCustom("url", args);
+        const url = String(args.url ?? "").trim();
+        if (url === "") {
+          customProvider = null;
+          return emptyCustom();
+        }
+        if (/\s/.test(url)) throw { kind: "Rejected", detail: { reason: "whitespace" } };
+        if (url.includes("#")) throw { kind: "Rejected", detail: { reason: "fragment" } };
+        if (url.includes("?")) throw { kind: "Rejected", detail: { reason: "query" } };
+        if (!url.startsWith("https://")) throw { kind: "Rejected", detail: { reason: "not_https" } };
+        const authority = authorityOf(url);
+        if (authority === null) throw { kind: "Rejected", detail: { reason: "invalid_host" } };
+        const keepConsent =
+          customProvider !== null && customProvider.authority === authority && customProvider.consent_current;
+        customProvider = {
+          url,
+          authority,
+          consent_current: keepConsent,
+          has_key: customProvider?.has_key ?? false,
+          model: customProvider?.model ?? null,
+        };
+        return customProvider;
+      },
+      "plugin:agent|agent_set_custom_provider_key": (args) => {
+        recordCustom("key", args);
+        const key = typeof args.key === "string" ? args.key.trim() : null;
+        if (key !== null && key !== "" && /[\u0000-\u001f\u007f]/.test(key)) {
+          throw { kind: "InvalidKey" };
+        }
+        const base = customProvider ?? emptyCustom();
+        customProvider = { ...base, has_key: key !== null && key !== "" };
+        return customProvider;
+      },
+      "plugin:agent|agent_set_custom_provider_model": (args) => {
+        recordCustom("model", args);
+        const model = typeof args.model === "string" ? args.model.trim() : "";
+        const base = customProvider ?? emptyCustom();
+        customProvider = { ...base, model: model === "" ? null : model };
+        return customProvider;
+      },
+      "plugin:agent|agent_set_custom_provider_consent": () => {
+        recordCustom("consent", {});
+        const base = customProvider;
+        if (!base || !base.authority) {
+          throw { kind: "Rejected", detail: { reason: "empty" } };
+        }
+        customProvider = { ...base, consent_current: true };
+        return customProvider;
+      },
       "plugin:prefs|set_reminders_enabled": (args) => {
         const enabled = Boolean(args.enabled);
         const w = window as unknown as { __remindersEnabledWrites?: boolean[] };

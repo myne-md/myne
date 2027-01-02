@@ -57,6 +57,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::cancellable_io::{CancellableStream, CancelledFn, POLL_INTERVAL};
+use super::custom_provider::CustomEndpoint;
 use super::provider_registry::RemoteProvider;
 use crate::http::codec::{build_http_request_ext, read_http_response};
 use crate::http::HttpMethod;
@@ -304,9 +305,31 @@ fn open_socket_via(
     }
 }
 
+#[derive(Clone)]
+enum Destination {
+    Builtin(ProviderHost),
+    Custom(CustomEndpoint),
+}
+
+impl Destination {
+    fn host(&self) -> &str {
+        match self {
+            Self::Builtin(host) => host.host(),
+            Self::Custom(endpoint) => endpoint.host(),
+        }
+    }
+
+    fn port(&self) -> u16 {
+        match self {
+            Self::Builtin(_) => 443,
+            Self::Custom(endpoint) => endpoint.port(),
+        }
+    }
+}
+
 /// An HTTPS request path to one [`ProviderHost`].
 pub struct ProviderTransport {
-    host: ProviderHost,
+    destination: Destination,
     config: Arc<ClientConfig>,
     /// Polled between socket waits. A remote request has **no emit seam until
     /// the provider answers**, so without this "Stop" does nothing and — worse
@@ -319,6 +342,25 @@ impl ProviderTransport {
     /// signature is what makes "the destination is compiled in" checkable by
     /// the compiler rather than by review.
     pub fn new(host: ProviderHost) -> Self {
+        Self::with_destination(Destination::Builtin(host), Arc::new(|| false))
+    }
+
+    pub fn new_custom(endpoint: CustomEndpoint) -> Self {
+        Self::with_cancel_custom(endpoint, Arc::new(|| false))
+    }
+
+    /// The same arm with a cancellation predicate. The command layer supplies
+    /// one closing over the request's own token (#188 made tokens per-request,
+    /// so this arm consumes that rather than re-inventing it).
+    pub fn with_cancel(host: ProviderHost, cancelled: CancelledFn) -> Self {
+        Self::with_destination(Destination::Builtin(host), cancelled)
+    }
+
+    pub fn with_cancel_custom(endpoint: CustomEndpoint, cancelled: CancelledFn) -> Self {
+        Self::with_destination(Destination::Custom(endpoint), cancelled)
+    }
+
+    fn with_destination(destination: Destination, cancelled: CancelledFn) -> Self {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         // The static Mozilla bundle. `webpki_roots::TLS_SERVER_ROOTS` is data
         // compiled into the binary — no platform store is consulted, which is
@@ -336,19 +378,9 @@ impl ProviderTransport {
             .with_root_certificates(roots)
             .with_no_client_auth();
         Self {
-            host,
+            destination,
             config: Arc::new(config),
-            cancelled: Arc::new(|| false),
-        }
-    }
-
-    /// The same arm with a cancellation predicate. The command layer supplies
-    /// one closing over the request's own token (#188 made tokens per-request,
-    /// so this arm consumes that rather than re-inventing it).
-    pub fn with_cancel(host: ProviderHost, cancelled: CancelledFn) -> Self {
-        Self {
             cancelled,
-            ..Self::new(host)
         }
     }
 
@@ -372,7 +404,7 @@ impl ProviderTransport {
         &self,
     ) -> Result<StreamOwned<ClientConnection, CancellableStream<TcpStream>>, ProviderTransportError>
     {
-        let name = ServerName::try_from(self.host.host())
+        let name = ServerName::try_from(self.destination.host().to_string())
             .map_err(|_| ProviderTransportError::Unreachable)?;
         let conn = ClientConnection::new(self.config.clone(), name)
             .map_err(|_| ProviderTransportError::TlsNotTrusted)?;
@@ -391,9 +423,9 @@ impl ProviderTransport {
     /// decision to [`open_socket_via`], which carries the rationale.
     fn open_socket(&self) -> Result<TcpStream, ProviderTransportError> {
         open_socket_via(
-            &crate::plugins::sync::proxy::installed_for(self.host.host()),
-            self.host.host(),
-            443,
+            &crate::plugins::sync::proxy::installed_for(self.destination.host()),
+            self.destination.host(),
+            self.destination.port(),
         )
     }
 
@@ -424,6 +456,25 @@ impl ProviderTransport {
         bearer: &str,
     ) -> Result<Vec<u8>, ProviderTransportError> {
         self.exchange(HttpMethod::Get, provider, &[], bearer)
+    }
+
+    pub fn post_json_custom(
+        &self,
+        endpoint: &CustomEndpoint,
+        body: &[u8],
+        bearer: &str,
+    ) -> Result<Vec<u8>, ProviderTransportError> {
+        let req = self.request_head_custom(HttpMethod::Post, endpoint, body, bearer);
+        self.exchange_request(req)
+    }
+
+    pub fn get_json_custom(
+        &self,
+        endpoint: &CustomEndpoint,
+        bearer: &str,
+    ) -> Result<Vec<u8>, ProviderTransportError> {
+        let req = self.request_head_custom(HttpMethod::Get, endpoint, &[], bearer);
+        self.exchange_request(req)
     }
 
     /// Distinguish "the user stood this down" from "the far side broke". The
@@ -502,7 +553,36 @@ impl ProviderTransport {
             // header set rather than silently outside it.
             HttpMethod::Put | HttpMethod::Head | HttpMethod::Delete => provider.chat_path(),
         };
-        build_http_request_ext(method, path, self.host.host(), &headers, body, Some(bearer))
+        build_http_request_ext(
+            method,
+            path,
+            self.destination.host(),
+            &headers,
+            body,
+            Some(bearer),
+        )
+    }
+
+    fn request_head_custom(
+        &self,
+        method: HttpMethod,
+        endpoint: &CustomEndpoint,
+        body: &[u8],
+        bearer: &str,
+    ) -> Vec<u8> {
+        let headers = Self::request_headers(&[]);
+        let path = match method {
+            HttpMethod::Get => endpoint.models_path(),
+            _ => endpoint.chat_path(),
+        };
+        build_http_request_ext(
+            method,
+            &path,
+            endpoint.authority(),
+            &headers,
+            body,
+            Some(bearer),
+        )
     }
 
     fn exchange(
@@ -513,6 +593,10 @@ impl ProviderTransport {
         bearer: &str,
     ) -> Result<Vec<u8>, ProviderTransportError> {
         let req = self.request_head(method, provider, body, bearer);
+        self.exchange_request(req)
+    }
+
+    fn exchange_request(&self, req: Vec<u8>) -> Result<Vec<u8>, ProviderTransportError> {
         // **How long the exchange took and how it ended** (myne-md/myne#546).
         // Without it, a request that is still in flight and a request that
         // completed are the same observation from outside the process: an
@@ -938,14 +1022,18 @@ mod tests {
         assert_eq!(ProviderHost::resolve("OpenRouter"), None);
     }
 
-    /// The two closed sets that must not drift: the provider names the prefs
+    /// The two closed sets that must not drift: the built-in names the prefs
     /// setter accepts and the ones that resolve to a host. A name accepted by
-    /// one and unknown to the other is either a stored selection with no
-    /// destination or a destination nothing can select.
+    /// one and unknown to the other is either a selection with no destination
+    /// or a destination nothing can select; `custom` names its own config file.
     #[test]
     fn the_host_table_and_the_accepted_provider_names_agree() {
         use crate::plugins::prefs::commands::KNOWN_AI_PROVIDERS;
-        let mut known: Vec<&str> = KNOWN_AI_PROVIDERS.to_vec();
+        let mut known: Vec<&str> = KNOWN_AI_PROVIDERS
+            .iter()
+            .copied()
+            .filter(|name| *name != "custom")
+            .collect();
         let mut hosted: Vec<&str> = PROVIDER_HOSTS.iter().map(|(n, _)| *n).collect();
         known.sort_unstable();
         hosted.sort_unstable();
