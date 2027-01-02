@@ -51,10 +51,10 @@ import {
   layoutDay,
   rowHour,
 } from "@myne/calendar-layout";
-import { beginHoldCreateGesture, beginMoveGesture, beginResizeGesture } from "@myne/calendar-gesture";
+import { beginHoldCreateGesture, beginMoveGesture, beginResizeGesture, beginTapGesture } from "@myne/calendar-gesture";
 import { CALENDAR_COLOUR_SETTING_PREFIX, calendarColour } from "@myne/calendar-colour";
 import { knownCalendars, visibleRows } from "@myne/calendar-visibility";
-import { EventWriteRefused, applyEventMove, type EventSpan } from "@myne/calendar-drag-write";
+import { EventWriteRefused, applyEventMove, type EventSpan, type EventWriteRefusal } from "@myne/calendar-drag-write";
 import type { CivilDate } from "@myne/dialect-civil-date";
 import type { CalendarRow } from "@myne/vault-indices";
 import { tappable } from "../a11y/tappable";
@@ -517,7 +517,10 @@ export function CalendarSurface({
   const stripRef = useRef<HTMLDivElement>(null);
 
   const [editing, setEditing] = useState<CalendarRow | null>(null);
-  const [writeFailed, setWriteFailed] = useState(false);
+  const [failure, setFailure] = useState<{
+    action: "skip" | "retime" | "move";
+    reason: EventWriteRefusal;
+  } | null>(null);
   /** The range a create-drag is drawing, so the ghost can follow the finger. */
   const [creating, setCreating] = useState<{ date: string; from: number; to: number } | null>(null);
   /** The row whose start time is being changed, and the time typed for it. */
@@ -596,7 +599,7 @@ export function CalendarSurface({
    */
   const skip = useCallback(
     async (row: CalendarRow) => {
-      setWriteFailed(false);
+      setFailure(null);
       try {
         await skipOccurrence({
           noteId: row.occurrenceOf ?? row.noteId,
@@ -604,7 +607,7 @@ export function CalendarSurface({
           io: EVENT_IO,
         });
       } catch (err) {
-        if (err instanceof EventWriteRefused) setWriteFailed(true);
+        if (err instanceof EventWriteRefused) setFailure({ action: "skip", reason: err.reason });
         else throw err;
       }
       await load();
@@ -621,7 +624,7 @@ export function CalendarSurface({
    */
   const retime = useCallback(async () => {
     if (retiming === null) return;
-    setWriteFailed(false);
+    setFailure(null);
     try {
       await overrideOccurrence({
         noteId: retiming.row.occurrenceOf ?? retiming.row.noteId,
@@ -631,7 +634,7 @@ export function CalendarSurface({
       });
       setRetiming(null);
     } catch (err) {
-      if (err instanceof EventWriteRefused) setWriteFailed(true);
+      if (err instanceof EventWriteRefused) setFailure({ action: "retime", reason: err.reason });
       else throw err;
     }
     await load();
@@ -644,11 +647,11 @@ export function CalendarSurface({
   const commitSpan = useCallback(
     async (row: CalendarRow, rendered: EventSpan, next: EventSpan) => {
       if (next.start === rendered.start && next.end === rendered.end) return;
-      setWriteFailed(false);
+      setFailure(null);
       try {
         await applyEventMove({ noteId: row.noteId, rendered, next, io: EVENT_IO });
       } catch (err) {
-        if (err instanceof EventWriteRefused) setWriteFailed(true);
+        if (err instanceof EventWriteRefused) setFailure({ action: "move", reason: err.reason });
         else throw err;
       }
       await load();
@@ -727,6 +730,12 @@ export function CalendarSurface({
         );
         void commitSpan(row, rendered, next);
       },
+      onCancel: () =>
+        setRows((current) =>
+          (current ?? []).map((candidate) =>
+            candidate.noteId === row.noteId ? { ...candidate, start: rendered.start, end: rendered.end } : candidate,
+          ),
+        ),
       // A TAP on a block opens its form: the same door `+` opens, prefilled.
       onTap: () => setEditing(row),
     });
@@ -755,6 +764,12 @@ export function CalendarSurface({
           ),
         ),
       onCommit: (next) => void commitSpan(row, rendered, next),
+      onCancel: () =>
+        setRows((current) =>
+          (current ?? []).map((candidate) =>
+            candidate.noteId === row.noteId ? { ...candidate, start: rendered.start, end: rendered.end } : candidate,
+          ),
+        ),
     });
   };
 
@@ -960,7 +975,7 @@ export function CalendarSurface({
           // move this one to another time, or cancel just this one.
           if (block.row.occurrenceOf !== null) {
             event.preventDefault();
-            setOccurrenceActions(block.row);
+            beginTapGesture(event, { onTap: () => setOccurrenceActions(block.row) });
             return;
           }
           beginMove(event, block.row, date, block.startMin);
@@ -1479,9 +1494,13 @@ export function CalendarSurface({
         />
       )}
 
-      {writeFailed && (
-        <p role="alert" style={{ flex: "none", padding: "var(--space-0) var(--space-4)", fontSize: "var(--text-sm)", color: "var(--danger)" }} data-testid="calendar.skipFailed">
-          {t("calendar.skipFailed")}
+      {failure !== null && failure.action !== "retime" && (
+        <p
+          role="alert"
+          style={{ flex: "none", padding: "var(--space-0) var(--space-4)", fontSize: "var(--text-sm)", color: "var(--danger)" }}
+          data-testid={failure.action === "skip" ? "calendar.skipFailed" : "calendar.writeRefused"}
+        >
+          {failure.action === "skip" ? t("calendar.skipFailed") : t(`calendar.refused.${failure.reason}`)}
         </p>
       )}
 
@@ -1504,6 +1523,7 @@ export function CalendarSurface({
               onClick={() => {
                 const row = occurrenceActions;
                 setOccurrenceActions(null);
+                setFailure(null);
                 setRetiming({ row, time: row.allDay ? "" : row.start.slice(11, 16) });
               }}
             >
@@ -1534,6 +1554,15 @@ export function CalendarSurface({
             <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--fg-2)" }}>
               {t("calendar.occurrence.retimeHint", { date: retiming.row.occurrenceDate ?? retiming.row.start.slice(0, 10) })}
             </p>
+            {failure !== null && failure.action === "retime" && (
+              <p
+                role="alert"
+                style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--danger)" }}
+                data-testid="calendar.writeRefused"
+              >
+                {t(`calendar.refused.${failure.reason}`)}
+              </p>
+            )}
             <TextField
               label={t("calendar.occurrence.retime")}
               value={retiming.time}

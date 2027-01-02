@@ -9,6 +9,7 @@
 // planned".
 
 import i18n from "@myne/i18n";
+import en from "@myne/locales-en";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -611,12 +612,34 @@ describe("cancelling one appearance", () => {
     // The day is opened first, then the appearance's own sheet: an appearance has no
     // legal drag, so its press is where cancel-this-one lives.
     fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
-    fireEvent.pointerDown(await screen.findByTestId("calendar.block"));
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointerup", 540);
     fireEvent.click(await screen.findByTestId("calendar.occurrence.skip-open"));
     await waitFor(() => expect(vi.mocked(notes.noteUpdate)).toHaveBeenCalled());
     const [noteId, body] = vi.mocked(notes.noteUpdate).mock.calls.at(-1) ?? [];
     expect(noteId).toBe("standup");
     expect(body).toContain("skip: 2026-11-05");
+  });
+
+  it("keeps the occurrence sheet closed when a scroll cancels the press", async () => {
+    answer.rows = [projected("2026-11-05", "Standup", "standup")];
+    render(<CalendarSurface />);
+    fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointercancel", 540);
+    expect(screen.queryByTestId("calendar.occurrence-sheet")).toBeNull();
+  });
+
+  it("opens the occurrence sheet on a stationary tap", async () => {
+    answer.rows = [projected("2026-11-05", "Standup", "standup")];
+    render(<CalendarSurface />);
+    fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointerup", 540);
+    expect(await screen.findByTestId("calendar.occurrence-sheet")).toBeTruthy();
   });
 });
 
@@ -633,7 +656,9 @@ describe("the sheet's floor", () => {
     const before = await screen.findByTestId("calendar.surface");
     expect(before.style.position).toBe("relative");
     fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
-    fireEvent.pointerDown(await screen.findByTestId("calendar.block"));
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointerup", 540);
     await screen.findByTestId("calendar.occurrence-sheet");
     expect(screen.getByTestId("calendar.surface").style.position).toBe("relative");
     expect(screen.getByTestId("calendar.surface").style.zIndex).toBe("");
@@ -649,7 +674,9 @@ describe("retiming one appearance", () => {
     );
     render(<CalendarSurface />);
     fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
-    fireEvent.pointerDown(await screen.findByTestId("calendar.block"));
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointerup", 540);
     fireEvent.click(await screen.findByTestId("calendar.occurrence.retime-open"));
     fireEvent.change(await screen.findByTestId("calendar.retime.time-field"), {
       target: { value: "14:00" },
@@ -662,6 +689,68 @@ describe("retiming one appearance", () => {
     // The series' own start and end are untouched: only the one appearance moved.
     expect(body).toContain("start: 2026-11-03 09:15");
     expect(body).toContain("end: 2026-11-03 09:45");
+  });
+});
+
+describe("write failure wording", () => {
+  it("reports a skip refusal as a failed cancellation", async () => {
+    answer.rows = [projected("2026-11-05", "Standup", "standup")];
+    const notes = await import("../../src/lib/notes");
+    vi.mocked(notes.noteRead).mockResolvedValue(
+      "---\ntitle: Standup\nkind: event\nstart: 2026-11-03 09:15\nrepeat: every tuesday\n---\n\n",
+    );
+    vi.mocked(notes.noteUpdate).mockRejectedValueOnce({ kind: "BaseMismatch" });
+    render(<CalendarSurface />);
+    fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointerup", 540);
+    fireEvent.click(await screen.findByTestId("calendar.occurrence.skip-open"));
+    const alert = await screen.findByTestId("calendar.skipFailed");
+    expect(alert.textContent).toBe(en.calendar.skipFailed);
+    expect(screen.queryByTestId("calendar.writeRefused")).toBeNull();
+  });
+
+  it("reports a move refusal with its own reason, not the skip wording", async () => {
+    answer.rows = [{ ...row(TODAY, "Standup"), start: `${TODAY} 09:00`, end: `${TODAY} 09:30` }];
+    const notes = await import("../../src/lib/notes");
+    vi.mocked(notes.noteRead).mockResolvedValue(
+      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\ntimezone: Europe/Berlin\n---\n\n`,
+    );
+    vi.mocked(notes.noteUpdate).mockRejectedValueOnce({ kind: "BaseMismatch" });
+    const { container } = render(<CalendarSurface />);
+    await pickView("day");
+    stubColumn(container, TODAY);
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointermove", 600);
+    pointer(window, "pointerup", 600);
+    const alert = await screen.findByTestId("calendar.writeRefused");
+    expect(alert.textContent).toBe(en.calendar.refused["base-mismatch"]);
+    expect(screen.queryByTestId("calendar.skipFailed")).toBeNull();
+  });
+
+  it("reports a retime refusal with its own reason, not the skip wording", async () => {
+    answer.rows = [projected("2026-11-05", "Standup", "standup")];
+    const notes = await import("../../src/lib/notes");
+    vi.mocked(notes.noteRead).mockResolvedValue(
+      "---\ntitle: Standup\nkind: event\nstart: 2026-11-03 09:15\nend: 2026-11-03 09:45\nrepeat: every tuesday\n---\n\n",
+    );
+    vi.mocked(notes.noteUpdate).mockRejectedValueOnce({ kind: "BaseMismatch" });
+    render(<CalendarSurface />);
+    fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointerup", 540);
+    fireEvent.click(await screen.findByTestId("calendar.occurrence.retime-open"));
+    fireEvent.change(await screen.findByTestId("calendar.retime.time-field"), {
+      target: { value: "14:00" },
+    });
+    fireEvent.click(screen.getByTestId("calendar.retime.save"));
+    const alert = await screen.findByTestId("calendar.writeRefused");
+    expect(alert.textContent).toBe(en.calendar.refused["base-mismatch"]);
+    expect(screen.getByTestId("calendar.retime-sheet").contains(alert)).toBe(true);
+    expect(screen.queryByTestId("calendar.skipFailed")).toBeNull();
   });
 });
 
@@ -704,10 +793,10 @@ function liveSlot(host: HTMLElement, hour: number): HTMLElement {
   return slots[Math.floor(slots.length / 2)]!;
 }
 
-function pointer(target: EventTarget, type: string, minutes: number): void {
+function pointer(target: EventTarget, type: string, minutes: number, pointerId = 1): void {
   fireEvent.pointerDown;
   target.dispatchEvent(
-    new PointerEvent(type, { bubbles: true, cancelable: true, clientX: 100, clientY: minutes, button: 0, pointerId: 1 }),
+    new PointerEvent(type, { bubbles: true, cancelable: true, clientX: 100, clientY: minutes, button: 0, pointerId }),
   );
 }
 
@@ -841,6 +930,57 @@ describe("moving an event on the axis", () => {
     const [, body] = vi.mocked(notes.noteUpdate).mock.calls.at(-1) ?? [];
     expect(body).toContain(`end: ${TODAY} 11:30`);
     expect(body).toContain(`start: ${TODAY} 09:00`);
+  });
+
+  it("restores the block and writes nothing when a scroll cancels the move", async () => {
+    answer.rows = [{ ...row(TODAY, "Standup"), start: `${TODAY} 09:00`, end: `${TODAY} 09:30` }];
+    const notes = await import("../../src/lib/notes");
+    vi.mocked(notes.noteRead).mockResolvedValue(
+      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\ntimezone: Europe/Berlin\n---\n\n`,
+    );
+    const { container } = render(<CalendarSurface />);
+    await pickView("day");
+    stubColumn(container, TODAY);
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointermove", 600);
+    await waitFor(() =>
+      expect(screen.getByTestId("calendar.block").getAttribute("data-start-minute")).toBe("600"),
+    );
+    pointer(window, "pointercancel", 600);
+    await waitFor(() => {
+      expect(screen.getByTestId("calendar.block").getAttribute("data-start-minute")).toBe("540");
+      expect(screen.getByTestId("calendar.block").getAttribute("data-end-minute")).toBe("570");
+    });
+    pointer(window, "pointermove", 720, 2);
+    pointer(window, "pointerup", 720, 2);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(vi.mocked(notes.noteUpdate)).not.toHaveBeenCalled();
+  });
+
+  it("restores the end and writes nothing when a scroll cancels the resize", async () => {
+    answer.rows = [{ ...row(TODAY, "Standup"), start: `${TODAY} 09:00`, end: `${TODAY} 09:30` }];
+    const notes = await import("../../src/lib/notes");
+    vi.mocked(notes.noteRead).mockResolvedValue(
+      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\ntimezone: Europe/Berlin\n---\n\n`,
+    );
+    const { container } = render(<CalendarSurface />);
+    await pickView("day");
+    stubColumn(container, TODAY);
+    const grip = (await screen.findByTestId("calendar.block")).querySelector('[data-edge="end"]')!;
+    pointer(grip, "pointerdown", 570);
+    pointer(window, "pointermove", 690);
+    await waitFor(() =>
+      expect(screen.getByTestId("calendar.block").getAttribute("data-end-minute")).toBe("690"),
+    );
+    pointer(window, "pointercancel", 690);
+    await waitFor(() =>
+      expect(screen.getByTestId("calendar.block").getAttribute("data-end-minute")).toBe("570"),
+    );
+    pointer(window, "pointermove", 720, 2);
+    pointer(window, "pointerup", 720, 2);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(vi.mocked(notes.noteUpdate)).not.toHaveBeenCalled();
   });
 
   it("lets the DAY be typed, so a move is never drag-only", async () => {

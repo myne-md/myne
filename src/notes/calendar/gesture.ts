@@ -30,6 +30,7 @@ export type GesturePress = {
   readonly currentTarget: HTMLElement;
   readonly clientX: number;
   readonly clientY: number;
+  readonly pointerId: number;
 };
 
 /** What a surface supplies for a move. */
@@ -47,6 +48,7 @@ export type MoveGestureHandlers = {
   /** A press that never moved. Absent means "do nothing", which is what a surface
    *  that has no second meaning for a tap wants. */
   readonly onTap?: () => void;
+  readonly onCancel?: () => void;
 };
 
 /** What a surface supplies for an edge drag. */
@@ -56,6 +58,7 @@ export type ResizeGestureHandlers = {
   readonly edge: "start" | "end";
   readonly onPreview: (next: EventSpan) => void;
   readonly onCommit: (next: EventSpan) => void;
+  readonly onCancel?: () => void;
 };
 
 /** The day column a gesture started in, or `null` outside the axis. */
@@ -103,7 +106,16 @@ export function beginMoveGesture(press: GesturePress, handlers: MoveGestureHandl
   let preview: EventSpan | null = null;
   const releasePlatformPress = holdOffPlatformPress(host);
 
+  const stopListening = () => {
+    host.removeEventListener("pointermove", onPointerMove);
+    host.removeEventListener("pointerup", onPointerUp);
+    host.removeEventListener("pointercancel", onPointerCancel);
+    host.removeEventListener("blur", onBlur);
+    releasePlatformPress();
+  };
+
   const onPointerMove = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
     const under = columnUnder(next.clientX, origin) ?? { column: origin, date };
     const minute = minuteAt(next.clientY, under.column);
     if (minute === null) return;
@@ -123,10 +135,9 @@ export function beginMoveGesture(press: GesturePress, handlers: MoveGestureHandl
     handlers.onPreview(planned);
   };
 
-  const onPointerUp = () => {
-    host.removeEventListener("pointermove", onPointerMove);
-    host.removeEventListener("pointerup", onPointerUp);
-    releasePlatformPress();
+  const onPointerUp = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
+    stopListening();
     if (preview === null) {
       handlers.onTap?.();
       return;
@@ -134,8 +145,22 @@ export function beginMoveGesture(press: GesturePress, handlers: MoveGestureHandl
     handlers.onCommit(preview);
   };
 
+  const cancel = () => {
+    stopListening();
+    handlers.onCancel?.();
+  };
+
+  const onPointerCancel = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
+    cancel();
+  };
+
+  const onBlur = () => cancel();
+
   host.addEventListener("pointermove", onPointerMove);
   host.addEventListener("pointerup", onPointerUp);
+  host.addEventListener("pointercancel", onPointerCancel);
+  host.addEventListener("blur", onBlur);
 }
 
 /** What a surface supplies for a create-drag. */
@@ -148,6 +173,7 @@ export type CreateGestureHandlers = {
   readonly onDrawn: (from: number, to: number) => void;
   /** A press that never moved: a TAP at that minute, which is a different act. */
   readonly onTap: (minute: number) => void;
+  readonly onCancel?: () => void;
 };
 
 /**
@@ -169,7 +195,16 @@ export function beginCreateGesture(press: GesturePress, handlers: CreateGestureH
   let dragged = false;
   const releasePlatformPress = holdOffPlatformPress(host);
 
+  const stopListening = () => {
+    host.removeEventListener("pointermove", onPointerMove);
+    host.removeEventListener("pointerup", onPointerUp);
+    host.removeEventListener("pointercancel", onPointerCancel);
+    host.removeEventListener("blur", onBlur);
+    releasePlatformPress();
+  };
+
   const onPointerMove = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
     const minute = minuteAt(next.clientY, origin);
     if (minute === null) return;
     dragged = true;
@@ -178,10 +213,9 @@ export function beginCreateGesture(press: GesturePress, handlers: CreateGestureH
     handlers.onRange(from, to);
   };
 
-  const onPointerUp = () => {
-    host.removeEventListener("pointermove", onPointerMove);
-    host.removeEventListener("pointerup", onPointerUp);
-    releasePlatformPress();
+  const onPointerUp = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
+    stopListening();
     if (!dragged) {
       handlers.onTap(anchor);
       return;
@@ -192,8 +226,22 @@ export function beginCreateGesture(press: GesturePress, handlers: CreateGestureH
     handlers.onDrawn(startMin, endMin);
   };
 
+  const cancel = () => {
+    stopListening();
+    handlers.onCancel?.();
+  };
+
+  const onPointerCancel = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
+    cancel();
+  };
+
+  const onBlur = () => cancel();
+
   host.addEventListener("pointermove", onPointerMove);
   host.addEventListener("pointerup", onPointerUp);
+  host.addEventListener("pointercancel", onPointerCancel);
+  host.addEventListener("blur", onBlur);
 }
 
 /** How long a press has to last before the phone opens a draft. Long enough that a
@@ -275,6 +323,7 @@ export function beginHoldCreateGesture(
     host.removeEventListener("pointermove", onPointerMove);
     host.removeEventListener("pointerup", onPointerUp);
     host.removeEventListener("pointercancel", onPointerCancel);
+    host.removeEventListener("blur", onBlur);
     host.document.removeEventListener("touchmove", onTouchMove);
     releasePlatformPress();
     if (timer !== null) {
@@ -297,6 +346,7 @@ export function beginHoldCreateGesture(
   };
 
   const onPointerMove = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
     if (draft === null) {
       // Still waiting out the hold. A finger that travels is scrolling, not
       // pressing, so the gesture ends silently rather than guessing.
@@ -314,18 +364,26 @@ export function beginHoldCreateGesture(
     handlers.onRange(range.from, range.to);
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
     const open = draft;
     stopListening();
     if (open === null) return;
     handlers.onDrawn(open.from, open.to);
   };
 
-  const onPointerCancel = () => {
+  const cancel = () => {
     const open = draft;
     stopListening();
     if (open !== null) handlers.onCancelled();
   };
+
+  const onPointerCancel = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
+    cancel();
+  };
+
+  const onBlur = () => cancel();
 
   timer = host.setTimeout(() => {
     timer = null;
@@ -341,9 +399,56 @@ export function beginHoldCreateGesture(
   host.addEventListener("pointermove", onPointerMove);
   host.addEventListener("pointerup", onPointerUp);
   host.addEventListener("pointercancel", onPointerCancel);
+  host.addEventListener("blur", onBlur);
   // Non-passive from the start: a listener added later cannot be made passive, and
   // this one only acts once a draft exists.
   host.document.addEventListener("touchmove", onTouchMove, { passive: false });
+}
+
+export type TapGestureHandlers = {
+  readonly onTap: () => void;
+};
+
+export function beginTapGesture(press: GesturePress, handlers: TapGestureHandlers): void {
+  const host = hostWindow(press);
+  if (host === null) return;
+  const startX = press.clientX;
+  const startY = press.clientY;
+
+  const stopListening = () => {
+    host.removeEventListener("pointermove", onPointerMove);
+    host.removeEventListener("pointerup", onPointerUp);
+    host.removeEventListener("pointercancel", onPointerCancel);
+    host.removeEventListener("blur", onBlur);
+  };
+
+  const onPointerMove = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
+    if (
+      Math.abs(next.clientX - startX) > HOLD_CREATE_SLOP_PX ||
+      Math.abs(next.clientY - startY) > HOLD_CREATE_SLOP_PX
+    ) {
+      stopListening();
+    }
+  };
+
+  const onPointerUp = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
+    stopListening();
+    handlers.onTap();
+  };
+
+  const onPointerCancel = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
+    stopListening();
+  };
+
+  const onBlur = () => stopListening();
+
+  host.addEventListener("pointermove", onPointerMove);
+  host.addEventListener("pointerup", onPointerUp);
+  host.addEventListener("pointercancel", onPointerCancel);
+  host.addEventListener("blur", onBlur);
 }
 
 /** Drag one end of a block: that instant moves, the other one stays. */
@@ -355,7 +460,16 @@ export function beginResizeGesture(press: GesturePress, handlers: ResizeGestureH
   let preview: EventSpan | null = null;
   const releasePlatformPress = holdOffPlatformPress(host);
 
+  const stopListening = () => {
+    host.removeEventListener("pointermove", onPointerMove);
+    host.removeEventListener("pointerup", onPointerUp);
+    host.removeEventListener("pointercancel", onPointerCancel);
+    host.removeEventListener("blur", onBlur);
+    releasePlatformPress();
+  };
+
   const onPointerMove = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
     const minute = minuteAt(next.clientY, column);
     if (minute === null) return;
     const hh = String(Math.floor(minute / 60)).padStart(2, "0");
@@ -366,13 +480,26 @@ export function beginResizeGesture(press: GesturePress, handlers: ResizeGestureH
     handlers.onPreview(planned);
   };
 
-  const onPointerUp = () => {
-    host.removeEventListener("pointermove", onPointerMove);
-    host.removeEventListener("pointerup", onPointerUp);
-    releasePlatformPress();
+  const onPointerUp = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
+    stopListening();
     if (preview !== null) handlers.onCommit(preview);
   };
 
+  const cancel = () => {
+    stopListening();
+    handlers.onCancel?.();
+  };
+
+  const onPointerCancel = (next: PointerEvent) => {
+    if (next.pointerId !== press.pointerId) return;
+    cancel();
+  };
+
+  const onBlur = () => cancel();
+
   host.addEventListener("pointermove", onPointerMove);
   host.addEventListener("pointerup", onPointerUp);
+  host.addEventListener("pointercancel", onPointerCancel);
+  host.addEventListener("blur", onBlur);
 }

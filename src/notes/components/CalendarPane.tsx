@@ -426,14 +426,17 @@ export function CalendarPane({
    * anchored to. The conversion back to the event's zone happens here and nowhere
    * else, and a clock the event's zone does not have (a spring-forward gap) writes
    * nothing at all rather than the nearest clock that exists (#208). */
+  const clearOptimistic = useCallback((noteId: string) => {
+    setOptimistic((current) => {
+      const rest = { ...current };
+      delete rest[noteId];
+      return rest;
+    });
+  }, []);
+
   const commitSpan = useCallback(
     async (row: DisplayRow, next: EventSpan, changed: boolean) => {
-      const clear = () =>
-        setOptimistic((current) => {
-          const rest = { ...current };
-          delete rest[row.noteId];
-          return rest;
-        });
+      const clear = () => clearOptimistic(row.noteId);
       if (!changed) {
         clear();
         return;
@@ -468,7 +471,7 @@ export function CalendarPane({
         if (!(err instanceof EventWriteRefused)) throw err;
       }
     },
-    [io, legacyZone, windowZone],
+    [clearOptimistic, io, legacyZone, windowZone],
   );
 
   const dropOn = useCallback(
@@ -521,6 +524,7 @@ export function CalendarPane({
         setCreating(null);
         openNewEvent(date, minute);
       },
+      onCancel: () => setCreating(null),
     });
   };
 
@@ -557,6 +561,7 @@ export function CalendarPane({
       onCommit: (next) => {
         void commitSpan(row, next, next.start !== rendered.start || next.end !== rendered.end);
       },
+      onCancel: () => clearOptimistic(row.noteId),
     });
   };
 
@@ -584,6 +589,7 @@ export function CalendarPane({
       onCommit: (next) => {
         void commitSpan(row, next, next.start !== rendered.start || next.end !== rendered.end);
       },
+      onCancel: () => clearOptimistic(row.noteId),
     });
   };
 
