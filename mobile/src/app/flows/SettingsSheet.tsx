@@ -2787,6 +2787,7 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
   return (
     <Sheet
       onClose={onClose}
+      padded={false}
       style={{ maxHeight: "88%", display: "flex", flexDirection: "column", overflow: "hidden" }}
       // The AI introduction pins its two answers to the bottom of this sheet.
       // The clearance is the footer's own height (space-3 above, a 44 button,
@@ -2802,7 +2803,7 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
           title stays centred once a label is wider than the old hard `width: 60`
           — 60px is not a width a localised label has, and Portuguese
           "Concluído" overran it. Each slot is a MINIMUM of 60 that grows. */}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(60px, 1fr) minmax(0, auto) minmax(60px, 1fr)", alignItems: "center", padding: "2px 2px 12px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(60px, 1fr) minmax(0, auto) minmax(60px, 1fr)", alignItems: "center", padding: "2px 20px 12px" }}>
         {panel === "root" ? (
           <span />
         ) : (
@@ -2854,13 +2855,12 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
         </button>
       </div>
 
-      {/* The scroller runs to the CARD's edge, not to its text column: with the
-          card's 18px padding on this box, the scrollbar was drawn inside the
-          text and floated 18px off the screen edge (owner, 2026-12-04: "scrollbar
-          içeri taşmış ... direkt scrollbar kenarda olmalı"). `marginInline: -18`
-          takes the box out to the card edge; the padding comes back inside so
-          the rows keep their inset. */}
-      <div ref={scrollRef} style={{ overflowY: "auto", minHeight: 0, marginInline: -18, paddingInline: 18 }}>
+      {/* The scroller runs to the CARD's edge: `padded={false}` drops the
+          card's 18px inline padding, and `paddingInline: 18` keeps the rows
+          inset with the scrollbar on the edge (owner, 2026-12-04: "scrollbar
+          içeri taşmış ... direkt scrollbar kenarda olmalı"). `overflowX:
+          hidden` keeps the body from panning sideways. */}
+      <div ref={scrollRef} style={{ overflowY: "auto", overflowX: "hidden", minHeight: 0, paddingInline: 18 }}>
         {panel === "root" && (
           <>
             <SectionLabel mt={6}>{t("settings.sectionOptions")}</SectionLabel>

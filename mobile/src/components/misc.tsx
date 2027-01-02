@@ -438,6 +438,7 @@ export function Sheet({
             flex: "1 1 auto",
             minHeight: 0,
             overflowY: "auto",
+            overflowX: "hidden",
             // A panel can pin a footer to the bottom of this scroller (the AI
             // introduction does). `scroll-padding-bottom` keeps a focused row
             // from scrolling to the very edge and landing behind it, which is
