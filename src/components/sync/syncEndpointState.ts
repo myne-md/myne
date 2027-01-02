@@ -48,7 +48,7 @@ export function getSyncEndpointSnapshot(): SyncEndpointSnapshot {
   return snapshot;
 }
 
-function publish(next: SyncEndpointSnapshot): void {
+function publishSnapshot(next: SyncEndpointSnapshot): void {
   if (sameSnapshot(snapshot, next)) return;
   snapshot = next;
   emit();
@@ -68,7 +68,7 @@ export function refreshSyncEndpoint(): Promise<void> {
         } | null
       >("plugin:sync|sync_get_endpoint");
       if (read !== latestRead) return;
-      publish({
+      publishSnapshot({
         loaded: true,
         endpointUrl: view?.endpoint_url ?? null,
         inviteCode: view?.invite_code ?? null,
@@ -85,7 +85,7 @@ export function refreshSyncEndpoint(): Promise<void> {
 export function resetSyncEndpointState(): void {
   latestRead = ++readSequence;
   queue = Promise.resolve();
-  publish(DEFAULT_SNAPSHOT);
+  publishSnapshot(DEFAULT_SNAPSHOT);
 }
 
 export function useSyncEndpoint(): SyncEndpointSnapshot {

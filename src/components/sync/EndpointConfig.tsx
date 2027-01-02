@@ -80,9 +80,12 @@ export function EndpointConfig({
   // `null` means loopback HTTP, never an unverified remote TLS session.
   const pinSource: PinSource = snapshot.pinSource;
   useEffect(() => {
-    if (!snapshot.loaded) return;
+    // Hydrate only while no address edit is pending: a snapshot update for a
+    // different endpoint must not attach its admission code to a draft URL the
+    // user typed for another server (myne-md/myne#121 review).
+    if (!snapshot.loaded || draftUrl !== null) return;
     setInviteCode(snapshot.inviteCode ?? "");
-  }, [snapshot.loaded, snapshot.inviteCode]);
+  }, [snapshot.loaded, snapshot.inviteCode, draftUrl]);
 
   const url = draftUrl ?? snapshot.endpointUrl ?? "";
   const connectedUrl = snapshot.endpointUrl;

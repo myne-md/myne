@@ -112,6 +112,36 @@ describe("EndpointConfig invite field", () => {
     ).toBe(false);
   });
 
+  it("does not hydrate another endpoint's code over an edited address draft", async () => {
+    invoke.mockResolvedValue(endpoint({ invite_code: "first-code" }));
+    render(<EndpointConfig />);
+    const field = (await screen.findByTestId(
+      "sync.endpoint-invite-input",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe("first-code"));
+    await waitFor(() =>
+      expect(endpointListeners.has("sync://endpoint-changed")).toBe(true),
+    );
+
+    fireEvent.change(screen.getByTestId("sync.endpoint-input"), {
+      target: { value: "https://other.example" },
+    });
+    expect(field.value).toBe("");
+
+    invoke.mockResolvedValue(
+      endpoint({ endpoint_url: "https://sync.example", invite_code: "other-code" }),
+    );
+    const onEndpointChanged = endpointListeners.get("sync://endpoint-changed");
+    await act(async () => {
+      onEndpointChanged?.({});
+    });
+    await waitFor(() => expect(getSyncEndpointSnapshot().inviteCode).toBe("other-code"));
+    expect(field.value).toBe("");
+    expect(
+      (screen.getByTestId("sync.endpoint-input") as HTMLInputElement).value,
+    ).toBe("https://other.example");
+  });
+
   it("flips to the connected state when the endpoint changes while mounted", async () => {
     invoke.mockResolvedValue(endpoint({}));
     render(<EndpointConfig />);
