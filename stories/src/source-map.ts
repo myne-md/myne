@@ -47,7 +47,7 @@ export const SOURCE_MAP: Record<string, SourceReference> = {
   "BrowserExtensionsPanel": { file: "src/components/settings/BrowserExtensionsPanel.tsx", line: 39 },
   "BuildingIndexState": { file: "src/components/sync/BuildingIndexState.tsx", line: 28 },
   "Button": { file: "src/components/primitives/Button.tsx", line: 37 },
-  "CalendarEventForm": { file: "src/notes/components/CalendarEventForm.tsx", line: 405 },
+  "CalendarEventForm": { file: "src/notes/components/CalendarEventForm.tsx", line: 358 },
   "CalendarPane": { file: "src/notes/components/CalendarPane.tsx", line: 182 },
   "CalendarSettings": { file: "src/components/settings/CalendarSettings.tsx", line: 352 },
   "cardBodies": { file: "src/notes/home/cardBodies.tsx", line: 1 },
