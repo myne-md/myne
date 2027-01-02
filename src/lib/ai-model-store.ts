@@ -171,3 +171,92 @@ export interface ProviderModel {
    */
   text_capable: boolean;
 }
+
+export type CustomUrlRejection =
+  | "empty"
+  | "not_https"
+  | "whitespace"
+  | "missing_host"
+  | "user_info"
+  | "query"
+  | "fragment"
+  | "invalid_host"
+  | "invalid_port";
+
+export interface CustomProviderView {
+  url: string;
+  authority: string | null;
+  consent_current: boolean;
+  has_key: boolean;
+  model: string | null;
+}
+
+export async function loadCustomProvider(): Promise<CustomProviderView | null> {
+  try {
+    const view = await invoke<CustomProviderView | null>(
+      "plugin:local-inference|get_custom_provider",
+    );
+    return view ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCustomProviderUrl(
+  url: string,
+): Promise<CustomProviderView> {
+  return await invoke<CustomProviderView>(
+    "plugin:local-inference|set_custom_provider_url",
+    { url },
+  );
+}
+
+export async function saveCustomProviderKey(
+  key: string | null,
+): Promise<CustomProviderView> {
+  return await invoke<CustomProviderView>(
+    "plugin:local-inference|set_custom_provider_key",
+    { key },
+  );
+}
+
+export async function saveCustomProviderModel(
+  model: string | null,
+): Promise<CustomProviderView> {
+  return await invoke<CustomProviderView>(
+    "plugin:local-inference|set_custom_provider_model",
+    { model },
+  );
+}
+
+export async function saveCustomProviderConsent(): Promise<CustomProviderView> {
+  return await invoke<CustomProviderView>(
+    "plugin:local-inference|set_custom_provider_consent",
+  );
+}
+
+export function customUrlRejectionOf(err: unknown): CustomUrlRejection | null {
+  if (typeof err !== "object" || err === null) return null;
+  const e = err as { kind?: unknown; detail?: { reason?: unknown } };
+  if (e.kind !== "Rejected") return null;
+  const reason = e.detail?.reason;
+  return reason === "empty" ||
+    reason === "not_https" ||
+    reason === "whitespace" ||
+    reason === "missing_host" ||
+    reason === "user_info" ||
+    reason === "query" ||
+    reason === "fragment" ||
+    reason === "invalid_host" ||
+    reason === "invalid_port"
+    ? reason
+    : null;
+}
+
+export function customProviderKeyRejected(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { kind?: unknown }).kind === "InvalidKey"
+  );
+}

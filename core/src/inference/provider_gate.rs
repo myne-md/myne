@@ -58,21 +58,36 @@
 use protocol::PrefsView;
 use zeroize::Zeroizing;
 
+use super::custom_provider::{CustomEndpoint, CustomProviderConfig};
 use super::error::EngineError;
 use super::provider_registry::RemoteProvider;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteDestination {
+    Builtin(RemoteProvider),
+    Custom(CustomEndpoint),
+}
 
 /// Everything a remote request needs, and proof it is allowed to exist. The
 /// only way to obtain one is [`authorize_remote`], so a caller cannot assemble
 /// the pieces itself and skip the check — the same type-shape argument
 /// `ProviderHost` makes about the destination.
 pub struct RemoteAuthorization {
-    provider: RemoteProvider,
+    destination: RemoteDestination,
     key: Zeroizing<String>,
 }
 
 impl RemoteAuthorization {
+    pub fn destination(&self) -> &RemoteDestination {
+        &self.destination
+    }
     pub fn provider(&self) -> RemoteProvider {
-        self.provider
+        match &self.destination {
+            RemoteDestination::Builtin(provider) => *provider,
+            RemoteDestination::Custom(_) => {
+                unreachable!("custom destinations have no built-in provider")
+            }
+        }
     }
     /// The bearer credential. Borrowed, never cloned into a longer-lived place
     /// by this type, and never `Debug`-printed — the struct deliberately does
@@ -96,6 +111,19 @@ impl RemoteAuthorization {
 /// CLI access and Vim mode. The argument is removed rather than ignored so no
 /// caller can pass a value that no longer decides anything.
 pub fn authorize_remote(prefs: &PrefsView) -> Result<RemoteAuthorization, EngineError> {
+    authorize_remote_with_custom(prefs, None)
+}
+
+pub fn authorize_remote_snapshot(
+    snapshot: &super::state::PrefsSnapshot,
+) -> Result<RemoteAuthorization, EngineError> {
+    authorize_remote_with_custom(&snapshot.prefs, snapshot.custom_provider.as_ref())
+}
+
+pub fn authorize_remote_with_custom(
+    prefs: &PrefsView,
+    custom: Option<&CustomProviderConfig>,
+) -> Result<RemoteAuthorization, EngineError> {
     // 1. The AI beta itself. The only device-local switch left on this path,
     //    which is why the consent below is device-local too (myne-md/myne#456):
     //    one switch alone would mean a synced vault could turn a device into a
@@ -107,6 +135,23 @@ pub fn authorize_remote(prefs: &PrefsView) -> Result<RemoteAuthorization, Engine
     //    treated as no provider — a newer client may have written one, and
     //    guessing at it is how a request goes somewhere nobody named.
     let selected = prefs.ai_provider.as_deref().unwrap_or_default();
+    if selected == "custom" {
+        let config = custom.ok_or(EngineError::NotReady)?;
+        let endpoint = config.endpoint().map_err(|_| EngineError::NotReady)?;
+        let key = config
+            .api_key
+            .as_deref()
+            .map(|k| k.trim())
+            .filter(|k| !k.is_empty() && !k.chars().any(|c| c.is_ascii_control()))
+            .ok_or(EngineError::NoCredential)?;
+        if config.consent_authority.as_deref() != Some(endpoint.authority()) {
+            return Err(EngineError::ConsentMissing);
+        }
+        return Ok(RemoteAuthorization {
+            destination: RemoteDestination::Custom(endpoint),
+            key: Zeroizing::new(key.to_string()),
+        });
+    }
     let Some(provider) = RemoteProvider::from_wire(selected) else {
         return Err(EngineError::NotReady);
     };
@@ -155,7 +200,7 @@ pub fn authorize_remote(prefs: &PrefsView) -> Result<RemoteAuthorization, Engine
         .ok_or(EngineError::NoCredential)?;
 
     Ok(RemoteAuthorization {
-        provider,
+        destination: RemoteDestination::Builtin(provider),
         // Wrapped, because this is a fresh allocation holding the credential and
         // it outlives the borrow it came from (myne-md/myne#444). The prefs
         // field being `Zeroizing` would mean little if the authorization the
@@ -687,5 +732,128 @@ mod default_off_proof {
             "scanned only {scanned} files across both halves of the AI tree, \
              too few to be real"
         );
+    }
+}
+
+#[cfg(test)]
+mod custom_gate_tests {
+    use super::*;
+
+    fn config() -> CustomProviderConfig {
+        CustomProviderConfig {
+            base_url: "https://api.example.com/v1".into(),
+            api_key: Some(Zeroizing::new("sk-test".into())),
+            model: Some("some-model".into()),
+            consent_authority: Some("api.example.com".into()),
+        }
+    }
+
+    fn prefs() -> PrefsView {
+        PrefsView {
+            ai_enabled: true,
+            ai_provider: Some("custom".into()),
+            ai_provider_consent: None,
+            ..PrefsView::default()
+        }
+    }
+
+    #[test]
+    fn custom_gate_checks_beta_config_key_and_authority_consent() {
+        let cfg = config();
+        assert_eq!(
+            authorize_remote_with_custom(
+                &PrefsView {
+                    ai_enabled: false,
+                    ..prefs()
+                },
+                Some(&cfg)
+            )
+            .err(),
+            Some(EngineError::FeatureOff)
+        );
+        assert_eq!(
+            authorize_remote_with_custom(&prefs(), None).err(),
+            Some(EngineError::NotReady)
+        );
+        assert_eq!(
+            authorize_remote_with_custom(
+                &prefs(),
+                Some(&CustomProviderConfig {
+                    base_url: "http://api.example.com".into(),
+                    ..cfg.clone()
+                })
+            )
+            .err(),
+            Some(EngineError::NotReady)
+        );
+        assert_eq!(
+            authorize_remote_with_custom(
+                &prefs(),
+                Some(&CustomProviderConfig {
+                    api_key: None,
+                    ..cfg.clone()
+                })
+            )
+            .err(),
+            Some(EngineError::NoCredential)
+        );
+        assert_eq!(
+            authorize_remote_with_custom(
+                &prefs(),
+                Some(&CustomProviderConfig {
+                    api_key: Some(Zeroizing::new("sk\r\nX: 1".into())),
+                    ..cfg.clone()
+                })
+            )
+            .err(),
+            Some(EngineError::NoCredential)
+        );
+        assert_eq!(
+            authorize_remote_with_custom(
+                &prefs(),
+                Some(&CustomProviderConfig {
+                    consent_authority: None,
+                    ..cfg.clone()
+                })
+            )
+            .err(),
+            Some(EngineError::ConsentMissing)
+        );
+        assert_eq!(
+            authorize_remote_with_custom(
+                &prefs(),
+                Some(&CustomProviderConfig {
+                    consent_authority: Some("api.example.com:8443".into()),
+                    ..cfg.clone()
+                })
+            )
+            .err(),
+            Some(EngineError::ConsentMissing)
+        );
+        let auth = authorize_remote_with_custom(&prefs(), Some(&cfg)).expect("authorized");
+        assert_eq!(auth.key(), "sk-test");
+        assert_eq!(
+            auth.destination(),
+            &RemoteDestination::Custom(cfg.endpoint().expect("endpoint"))
+        );
+    }
+
+    #[test]
+    fn prefs_consent_is_not_consulted_for_custom() {
+        let mut granted = prefs();
+        granted.ai_provider_consent = Some("custom@device".into());
+        assert_eq!(
+            authorize_remote_with_custom(
+                &granted,
+                Some(&CustomProviderConfig {
+                    consent_authority: None,
+                    ..config()
+                })
+            )
+            .err(),
+            Some(EngineError::ConsentMissing)
+        );
+        let auth = authorize_remote_with_custom(&granted, Some(&config())).expect("authorized");
+        assert!(matches!(auth.destination(), RemoteDestination::Custom(_)));
     }
 }

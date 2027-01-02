@@ -141,11 +141,8 @@ describe("reaching the note behind the event", () => {
 describe("the sheet's columns", () => {
   // The sheet is a two-column grid whose first column is sized to its content, so
   // anything that lands in that column and is longer than a field name makes the
-  // column as wide as itself and squeezes every control into what is left. That
-  // is what shipped when the dual-clock line was a SIBLING of the timezone row
-  // instead of a line inside it: the whole form collapsed to a sliver of clipped
-  // controls on the owner's screen ("the event creation modal on desktop is
-  // broken"). So the shape is asserted, not just the presence of the line.
+  // column as wide as itself and squeezes every control into what is left. So the
+  // grid's alternation is asserted, not just the presence of the fields.
   const context: EventContext = {
     defaultCalendar: "",
     calendarZone: () => null,
@@ -174,17 +171,18 @@ describe("the sheet's columns", () => {
     expect(rows.length % 2).toBe(0);
     cleanup();
   });
+});
 
-  it("keeps the dual-clock line inside the timezone row", async () => {
+describe("the form's time fields", () => {
+  it("leaves the Now buttons off both time fields", async () => {
     const { host, cleanup } = await render(
-      <CalendarEventForm initial={TIMED} eventContext={context} onClose={() => undefined} />,
+      <CalendarEventForm
+        initial={{ ...TIMED, endDate: "2026-11-05", endTime: "10:00" }}
+        onClose={() => undefined}
+      />,
     );
-    const preview = at(host, "calendar.form.timezonePreview");
-    const select = at(host, "calendar.form.timezone");
-    expect(preview).not.toBeNull();
-    expect(select).not.toBeNull();
-    // The same column as the picker it explains, rather than a row of its own.
-    expect(preview?.parentElement).toBe(select?.closest(".myne-event-form__controls"));
+    expect(at(host, "calendar.form.startTime-now")).toBeNull();
+    expect(at(host, "calendar.form.endTime-now")).toBeNull();
     cleanup();
   });
 });
@@ -281,7 +279,7 @@ describe("the event's time zone", () => {
     displayZone: "America/New_York",
   };
 
-  it("filters the IANA list and shows the same instant in both clocks", async () => {
+  it("filters the IANA list and renders the chosen zone", async () => {
     const { host, cleanup } = await render(
       <CalendarEventForm
         initial={{ ...TIMED, timezone: "UTC" }}
@@ -300,10 +298,6 @@ describe("the event's time zone", () => {
     await press(berlin ?? null);
 
     expect(at(host, "calendar.form.timezone")?.textContent).toContain("Europe/Berlin");
-    const preview = at(host, "calendar.form.timezonePreview")?.textContent ?? "";
-    expect(preview).toContain("09:00 Europe/Berlin");
-    expect(preview).toContain("03:00 America/New_York");
-    expect(preview).toContain("09:00 Europe/Berlin");
     cleanup();
   });
 
@@ -316,12 +310,10 @@ describe("the event's time zone", () => {
       />,
     );
     expect(at(host, "calendar.form.timezone")).not.toBeNull();
-    expect(at(host, "calendar.form.timezonePreview")).not.toBeNull();
 
     await press(at(host, "calendar.form.allDayToggle-all-day"));
 
     expect(at(host, "calendar.form.timezone")).toBeNull();
-    expect(at(host, "calendar.form.timezonePreview")).toBeNull();
     cleanup();
   });
 
@@ -345,7 +337,7 @@ describe("the event's time zone", () => {
     cleanup();
   });
 
-  it("does not render a preview for a stored zone the runtime cannot resolve", async () => {
+  it("still renders the picker for a stored zone the runtime cannot resolve", async () => {
     const { host, cleanup } = await render(
       <CalendarEventForm
         initial={formFromRow({
@@ -357,7 +349,6 @@ describe("the event's time zone", () => {
         onClose={() => undefined}
       />,
     );
-    expect(at(host, "calendar.form.timezonePreview")).toBeNull();
     expect(at(host, "calendar.form.timezone")).not.toBeNull();
     cleanup();
   });

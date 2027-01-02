@@ -66,6 +66,10 @@ export const VENDORED_ORIGINS = new Map([
     "placeholder in Myne's own COPY, not in a vendored library: the sync-server address the identity home's register stories show in a configured-endpoint fixture. `.example` is reserved by RFC 2606, so it can never resolve, and the catalogue makes no network call. Story-only, hence WEB_EXCLUDED.",
   ],
   ["https://sync.example.com", "placeholder in Myne's own copy"],
+  [
+    "https://api.example.com",
+    "Myne's own AI settings copy: the placeholder base URL in the custom provider's Server URL field. `.example.com` is reserved by RFC 2606, so it can never resolve; never fetched.",
+  ],
   ["https://myne.md", "Myne's own site"],
   ["https://sync.myne.md", "the documented production sync origin, a placeholder in Myne's own copy"],
   [

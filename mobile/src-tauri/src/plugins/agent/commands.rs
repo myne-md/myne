@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The mobile agent plugin's IPC surface (myne-md/myne#456).
 //!
-//! Nine `#[tauri::command]` wrappers and nothing else. The host-generic half:
+//! Fourteen `#[tauri::command]` wrappers and nothing else. The host-generic half:
 //! the session table, the guards, the scope source, the result types and `step`
 //! itself, lives in [`myne_core::plugins::agent::host_commands`], shared with
 //! desktop, because both clients drive a run through the identical sequence.
@@ -26,12 +26,16 @@
 //!
 //! See: src-tauri/AGENTS.md "Secret-handling logging discipline".
 
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use myne_core::host::tauri_host::TauriHost;
+use myne_core::inference::custom_provider::{self, CustomProviderError, CustomProviderView};
+use myne_core::inference::provider_gate::RemoteDestination;
 use myne_core::inference::provider_registry::{list_models_gated, ProviderModel};
 use myne_core::inference::provider_transport::ProviderTransport;
+use myne_core::io_failure_kind::IoFailureKind;
 use myne_core::plugins::agent::apply::{ApplyOutcome, Approval};
 use myne_core::plugins::agent::edit::ProposedEdit;
 use myne_core::plugins::agent::error::AgentError;
@@ -57,7 +61,7 @@ use myne_core::plugins::vault_unlock::state::VaultRuntimeState;
 use myne_core::search::SearchIndexState;
 use myne_core::vault_io::StdVaultIo;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 use super::adapters::MobileSearchAdapter;
 use super::state::AgentInferenceState;
@@ -371,9 +375,11 @@ pub async fn agent_undo<R: Runtime>(
 pub async fn agent_list_provider_models<R: Runtime>(
     app: AppHandle<R>,
     vault: State<'_, VaultRuntimeState>,
+    ai: State<'_, AgentInferenceState>,
 ) -> Result<Vec<ProviderModel>, AgentError> {
     require_unlocked(&vault).await?;
     require_ai_enabled(&app, &vault).await?;
+    ai.refresh().await;
     let host = TauriHost::new(app.clone());
     let prefs = prefs_read_from_host(&host, vault.inner(), &StdVaultIo)
         .await
@@ -381,15 +387,117 @@ pub async fn agent_list_provider_models<R: Runtime>(
     // The gate first, and the network only after it says yes. Written in this
     // order on purpose: an implementation that connected and then checked would
     // satisfy every assertion about the RESULT while still having sent a byte.
-    list_models_gated(&prefs, |provider, key| {
-        let transport = ProviderTransport::new(provider.host());
-        // The provider's own headers travel with the request: OpenCode Go
-        // refuses one without `x-opencode-session`, so the desktop caller
-        // passes these too and the two clients must not diverge here.
-        transport.get_json(provider, key)
-    })
+    let custom = match (vault.active_vault_id().await, app.path().app_config_dir()) {
+        (Some(vault_id), Ok(dir)) => {
+            let path =
+                myne_core::inference::custom_provider::custom_provider_path_in(&dir, &vault_id);
+            myne_core::inference::custom_provider::read_custom_provider(&StdVaultIo, &path)
+                .await
+                .ok()
+                .flatten()
+        }
+        _ => None,
+    };
+    list_models_gated(
+        &prefs,
+        custom.as_ref(),
+        |destination, key| match destination {
+            RemoteDestination::Builtin(provider) => {
+                let transport = ProviderTransport::new(provider.host());
+                transport.get_json(provider, key)
+            }
+            RemoteDestination::Custom(endpoint) => {
+                let transport = ProviderTransport::new_custom(endpoint.clone());
+                transport.get_json_custom(&endpoint, key)
+            }
+        },
+    )
     .await
     .map_err(|_| AgentError::ProviderFailed)
+}
+
+fn custom_provider_config_dir<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<PathBuf, CustomProviderError> {
+    app.path()
+        .app_config_dir()
+        .map_err(|_| CustomProviderError::Io {
+            io_error_kind: IoFailureKind::Other,
+        })
+}
+
+/// `<app_config_dir>/ai-custom-provider/<active-vault-id>.json` — one config
+/// per vault, so a provider switch in one vault never touches another's.
+async fn custom_provider_path<R: Runtime>(
+    app: &AppHandle<R>,
+    vault: &VaultRuntimeState,
+) -> Result<PathBuf, CustomProviderError> {
+    let vault_id = vault
+        .active_vault_id()
+        .await
+        .ok_or(CustomProviderError::VaultLocked)?;
+    let dir = custom_provider_config_dir(app)?;
+    Ok(custom_provider::custom_provider_path_in(&dir, &vault_id))
+}
+
+#[tauri::command]
+pub async fn agent_get_custom_provider<R: Runtime>(
+    app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
+) -> Result<Option<CustomProviderView>, CustomProviderError> {
+    let path = custom_provider_path(&app, vault.inner()).await?;
+    custom_provider::get(&StdVaultIo, &path).await
+}
+
+#[tauri::command]
+pub async fn agent_set_custom_provider_url<R: Runtime>(
+    url: String,
+    app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
+    ai: State<'_, AgentInferenceState>,
+) -> Result<CustomProviderView, CustomProviderError> {
+    let path = custom_provider_path(&app, vault.inner()).await?;
+    let view = custom_provider::set_url(&StdVaultIo, &path, &url).await?;
+    ai.refresh().await;
+    Ok(view)
+}
+
+#[tauri::command]
+pub async fn agent_set_custom_provider_key<R: Runtime>(
+    key: Option<String>,
+    app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
+    ai: State<'_, AgentInferenceState>,
+) -> Result<CustomProviderView, CustomProviderError> {
+    let path = custom_provider_path(&app, vault.inner()).await?;
+    let view = custom_provider::set_key(&StdVaultIo, &path, key).await?;
+    ai.refresh().await;
+    Ok(view)
+}
+
+#[tauri::command]
+pub async fn agent_set_custom_provider_model<R: Runtime>(
+    model: Option<String>,
+    app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
+    ai: State<'_, AgentInferenceState>,
+) -> Result<CustomProviderView, CustomProviderError> {
+    let path = custom_provider_path(&app, vault.inner()).await?;
+    let view = custom_provider::set_model(&StdVaultIo, &path, model).await?;
+    ai.refresh().await;
+    Ok(view)
+}
+
+#[tauri::command]
+pub async fn agent_set_custom_provider_consent<R: Runtime>(
+    app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
+    ai: State<'_, AgentInferenceState>,
+) -> Result<CustomProviderView, CustomProviderError> {
+    let path = custom_provider_path(&app, vault.inner()).await?;
+    let view = custom_provider::set_consent(&StdVaultIo, &path).await?;
+    ai.refresh().await;
+    Ok(view)
 }
 
 /// Whether agent mode can run on the configured backend, and why not.

@@ -46,6 +46,7 @@
 /// host-coupled half did not.
 pub mod agent_adapter;
 pub mod cancellable_io;
+pub mod custom_provider;
 // Re-exported from the crate root: the memory plane reads the same marker list
 // and is not behind this feature gate. See `crate::chatml` for why.
 pub use crate::chatml;

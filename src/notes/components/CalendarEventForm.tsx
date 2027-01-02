@@ -52,12 +52,7 @@ import { Segmented } from "../../components/primitives/Segmented";
 import { Select } from "../../components/primitives/Select";
 import { CountField, DateField, TimeField } from "../calendar/fields";
 import { REMINDER_HORIZON_DAYS } from "../../lib/reminderSchedule";
-import {
-  deviceZone as currentDeviceZone,
-  instantOfWallClock,
-  wallClockInZone,
-  zoneChoices,
-} from "../../lib/timeZones";
+import { deviceZone as currentDeviceZone, zoneChoices } from "../../lib/timeZones";
 import { createEvent, type NewEventInput } from "../createEvent";
 
 /**
@@ -353,48 +348,6 @@ function zoneForCalendar(calendar: string | null, eventContext: EventContext | u
   return isValidTimeZone(own) ? own : null;
 }
 
-type DualPreview = {
-  readonly eventTime: string;
-  readonly eventZone: string;
-  readonly displayTime: string;
-  readonly displayZone: string;
-  readonly deviceTime: string;
-  readonly deviceZone: string;
-};
-
-/** The same instant in the event's own, display and device zones. */
-function dualPreview(values: EventFormValues, eventContext: EventContext | undefined): DualPreview | null {
-  const eventZone = values.timezone?.trim() ?? "";
-  if (values.startTime === null || eventZone === "" || !isValidTimeZone(eventZone)) return null;
-  const instant = instantOfWallClock(values.startDate, values.startTime, eventZone);
-  if (instant === null) return null;
-  const fallbackDevice = currentDeviceZone();
-  const displayZone =
-    eventContext?.displayZone !== null &&
-    eventContext?.displayZone !== undefined &&
-    isValidTimeZone(eventContext.displayZone)
-      ? eventContext.displayZone
-      : fallbackDevice;
-  const deviceZone =
-    eventContext?.deviceZone !== null &&
-    eventContext?.deviceZone !== undefined &&
-    isValidTimeZone(eventContext.deviceZone)
-      ? eventContext.deviceZone
-      : fallbackDevice;
-  if (!isValidTimeZone(displayZone) || !isValidTimeZone(deviceZone)) return null;
-  const displayTime = wallClockInZone(displayZone, instant.getTime());
-  const deviceTime = wallClockInZone(deviceZone, instant.getTime());
-  if (displayTime === null || deviceTime === null) return null;
-  return {
-    eventTime: values.startTime.slice(0, 5),
-    eventZone,
-    displayTime,
-    displayZone,
-    deviceTime,
-    deviceZone,
-  };
-}
-
 /**
  * The event form.
  *
@@ -514,7 +467,6 @@ export function CalendarEventForm({
   );
 
   const zones = timezoneOptions(values.timezone);
-  const preview = allDay ? null : dualPreview(values, eventContext);
   const repeatKind = values.repeat === null ? "never" : values.repeat.kind;
   const ordinal = values.repeat?.kind === "ordinal" ? values.repeat : null;
   const repeatOptions = [
@@ -585,6 +537,7 @@ export function CalendarEventForm({
                 onChange={(next) => patch({ startTime: next })}
                 testId="calendar.form.startTime"
                 allowEmpty={false}
+                allowNow={false}
               />
             )}
           </div>
@@ -625,6 +578,7 @@ export function CalendarEventForm({
                   onChange={(next) => patch({ endTime: next })}
                   testId="calendar.form.endTime"
                   allowEmpty={false}
+                  allowNow={false}
                 />
               )}
               <IconButton
@@ -716,14 +670,6 @@ export function CalendarEventForm({
                       ? "calendar.form.timezoneUnreadable"
                       : "calendar.form.timezoneRequired",
                   )}
-                </p>
-              )}
-              {/* A line of THIS row, like the refusal above, and not a grid child:
-                  as a sibling of the label it took the sheet's name column, whose
-                  width is its content, and squeezed every control into a sliver. */}
-              {preview !== null && (
-                <p className="myne-event-form__hint" data-testid="calendar.form.timezonePreview">
-                  {t("calendar.form.dualPreview", preview)}
                 </p>
               )}
             </div>
