@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Întreabă AI-ul…",
+      "noModel": "Nu este ales niciun model pentru {{provider}}, așa că încă nu este nimic de trimis. Alege unul în Setări › AI.",
+      "sending": "Se trimite",
       "scopeLabel": "Se lucrează la",
       "scopeCount_one": "{{count}} notă",
       "scopeCount_few": "{{count}} note",
@@ -76,6 +78,17 @@
     },
     "scope": {
       "title": "Incluzi {{folder}}?",
+      "egressShort": "în afara dispozitivului către {{provider}}, care nu este operat de Myne",
+      "egressLocal": "Aceste note ajung la un program care rulează pe acest computer. Myne nu poate vedea dacă le trimite în afara acestui dispozitiv.",
+      "templateTitle": "Incluzi șablonul {{template}}?",
+      "templateGrant": "AI ar putea citi și modifica {{template}}.",
+      "allTemplatesTitle": "Incluzi toate șabloanele?",
+      "allTemplatesGrant_one": "AI ar putea citi și modifica {{count}} șablon.",
+      "allTemplatesGrant_few": "AI ar putea citi și modifica {{count}} șabloane.",
+      "allTemplatesGrant_other": "AI ar putea citi și modifica {{count}} de șabloane.",
+      "countsUnavailableTemplates": "AI a cerut să citească și șabloane. Câte note adaugă asta nu a putut fi verificat acum.",
+      "expand": "Arată ce se trimite și ce rămâne afară",
+      "collapse": "Ascunde detaliile",
       "grant_one": "AI ar putea citi și modifica {{count}} notă din {{folder}}.",
       "grant_few": "AI ar putea citi și modifica {{count}} note din {{folder}}.",
       "grant_other": "AI ar putea citi și modifica {{count}} de note din {{folder}}.",
@@ -93,6 +106,7 @@
     },
     "review": {
       "title": "Revizuiește modificările",
+      "eventBadge": "Eveniment",
       "statusWaiting": "Așteaptă aprobarea ta",
       "scopeTotal_one": "{{count}} notă în domeniu",
       "scopeTotal_few": "{{count}} note în domeniu",
@@ -277,6 +291,8 @@
       "historyLabel": "Istoric",
       "searchClear": "Arată toate conversațiile"
     },
+    "title": "Asistentul Myne",
+    "sidebarLabel": "Conversații",
     "focus": {
       "title": "Agent pe notă",
       "openNote": "Deschide nota"
@@ -320,6 +336,24 @@
       "title": "Curăță atașamentele neutilizate",
       "willBeReclaimed": "Se vor recupera {{size}}."
     },
+    "folderScope": "Folder",
+    "folderEmpty": "Acest folder este gol. Atinge Încarcă pentru a adăuga ceva.",
+    "folderDelete": "Șterge folderul",
+    "folderDeleteNotEmpty": "Șterge folderul (doar dacă e gol)",
+    "folderRename": "Redenumește folderul",
+    "folderDeletePrompt": "Folderul dispare. Nimic altceva nu se șterge.",
+    "folderCount_one": "{{count}} fișier",
+    "folderCount_few": "{{count}} fișiere",
+    "folderCount_other": "{{count}} de fișiere",
+    "moveCount_one": "{{count}} fișier",
+    "moveCount_few": "{{count}} fișiere",
+    "moveCount_other": "{{count}} de fișiere",
+    "deleteCount_one": "{{count}} fișier",
+    "deleteCount_few": "{{count}} fișiere",
+    "deleteCount_other": "{{count}} de fișiere",
+    "selectedCount_one": "{{count}} selectat",
+    "selectedCount_few": "{{count}} selectate",
+    "selectedCount_other": "{{count}} de selectate",
     "coverPicker": {
       "dropHint": "Trage o imagine aici pentru a o folosi drept copertă.",
       "empty": "Nicio imagine în acest seif încă. Încarcă una sau trage o imagine aici.",
@@ -340,6 +374,8 @@
     },
     "library": {
       "actionsAriaLabel": "Acțiuni pentru atașament",
+      "createFolderTitle": "Creează un folder aici",
+      "folderCreateFailed": "Folderul nu a putut fi creat. Nu s-a schimbat nimic; încearcă din nou.",
       "actionsTitle": "Acțiuni",
       "checking": "Se verifică…",
       "checkUnusedFailedNotice": "Verificarea atașamentelor neutilizate nu a reușit. Încearcă din nou.",
@@ -928,6 +964,8 @@
   },
   "common": {
     "cancel": "Anulează",
+    "reset": "Resetează",
+    "lostBothSecrets": "Dacă pierzi și parola, și fraza de recuperare, notele tale devin irecuperabile. Nu te putem ajuta.",
     "close": "Închide",
     "dismiss": "Închide",
     "prompt": {
@@ -1170,6 +1208,8 @@
         },
         "menu": {
           "reveal": "Arată în bibliotecă",
+          "sizeGroup": "Dimensiune",
+          "alignGroup": "Aliniere",
           "transcribe": "Transcrie",
           "customSize": "Dimensiune personalizată…",
           "customSizeInvalid": "Introdu o lățime în pixeli (1-8192) sau un procent (1-100%).",
@@ -1533,6 +1573,10 @@
     },
     "frontmatter": {
       "addListItem": "Adaugă element…",
+      "managedLabel": {
+        "updated": "Actualizat"
+      },
+      "removePropertyAriaLabel": "Elimină proprietatea {{key}}",
       "addListItemAriaLabel": "Adaugă element la {{key}}",
       "addProperty": "+ Adaugă proprietate",
       "propertiesLabel": "Proprietăți",
@@ -1627,6 +1671,7 @@
       "title": {
         "due": "Dată limită",
         "repeat": "Repetare",
+        "priority": "Prioritate",
         "remind": "Memento"
       },
       "invalidRemind": "Myne nu poate citi această dată, așa că nu îți va aminti.",
@@ -1818,7 +1863,10 @@
       "confirm": "Mută"
     },
     "sidebar": {
-      "browse": "Răsfoiește"
+      "browse": "Răsfoiește",
+      "customize": "Personalizează bara laterală",
+      "moveUp": "Mută în sus",
+      "moveDown": "Mută în jos"
     },
     "emptyDetail": {
       "title": "Selectează o notă",
@@ -1837,6 +1885,8 @@
     },
     "formatBar": {
       "redo": "Refă",
+      "more": "Mai multă formatare",
+      "moreTitle": "Inserare și formatare",
       "attachFile": "Atașează un fișier nou",
       "photoToNote": "Fotografie în notă",
       "insertFromLibrary": "Inserează din bibliotecă",
@@ -1847,6 +1897,8 @@
     },
     "topBar": {
       "backToNotes": "Înapoi la note",
+      "save": "Salvează",
+      "saved": "Salvat",
       "noteDetails": "Detaliile notei",
       "noteActions": "Acțiuni pentru notă"
     },
@@ -1881,7 +1933,8 @@
         "daily": "Nu s-a putut deschide nota de azi.",
         "weekly": "Nu s-a putut deschide nota din această săptămână.",
         "monthly": "Nu s-a putut deschide nota din această lună."
-      }
+      },
+      "templateMissing": "Șablonul pe care îl folosește această notă nu a fost găsit, așa că s-a deschis o notă goală. Alege alt șablon în Setări."
     },
     "a11y": {
       "noteBody": "Corpul notei: {{title}}",
@@ -2944,6 +2997,32 @@
       "emptyBody": "Aici vor apărea carduri pentru notele recente, sarcinile de azi și fișierele pe care le deschizi des. Nimic nu este încă aranjat.",
       "title": "Acasă",
       "arrange": "Aranjează",
+      "emptyHint": "Fă clic dreapta oriunde pe pagină pentru a adăuga un widget.",
+      "pageMenu": "Opțiunile Acasă",
+      "addWidget": "Adaugă un widget",
+      "openSettings": "Deschide asta la pornire…",
+      "resetBoard": "Resetează această suprafață de start",
+      "resetDone": "Suprafață de start resetată",
+      "a11y": {
+        "moveHandle": "Mută {{name}}",
+        "resizeHandle": "Redimensionează {{name}}",
+        "moved": "{{name}} mutat la poziția {{position}}",
+        "resized": "{{name}} setat la lățimea {{width}}",
+        "resizedHeight": "{{name}} setat la {{rows}} rânduri înălțime",
+        "removed": "{{name}} eliminat"
+      },
+      "groups": {
+        "capture": "Scriere",
+        "navigate": "Găsire",
+        "time": "Timp",
+        "files": "Fișiere",
+        "state": "Seif",
+        "ai": "Agent"
+      },
+      "cardMenu": {
+        "label": "Opțiunile widgetului"
+      },
+      "saveFailed": "Suprafața de start nu a putut fi salvată. Ultima modificare nu a fost stocată.",
       "arrangeTitle": "Aranjează-ți Acasă",
       "addCard": "Adaugă un card",
       "removeCard": "Elimină {{name}}",
@@ -2987,7 +3066,58 @@
         "fileCount_few": "{{count}} fișiere",
         "fileCount_other": "{{count}} de fișiere",
         "statNotes": "{{count}} note",
-        "statFavorites": "{{count}} cu stea"
+        "statFavorites": "{{count}} cu stea",
+        "startChatGo": "Începe",
+        "startChatPlaceholder": "Întreabă despre seiful tău",
+        "recentFilesHint": "Atașamente, ca previzualizări.",
+        "calendarAgendaHint": "Evenimentele din săptămâna următoare.",
+        "unusedFilesHint": "Atașamente la care nu duce nicio notă.",
+        "folderCount": "foldere",
+        "unusedFilesAction": "Deschide biblioteca de fișiere",
+        "markdownPlaceholder": "Scrie o linie sau fă clic pentru a edita",
+        "startChat": "Începe o conversație",
+        "tasksEmpty": "Nicio sarcină deschisă în acest seif.",
+        "recentEmpty": "Încă nu s-a scris nimic. Începe cu o notă; restul poate aștepta.",
+        "todaysTasksHint": "Sarcini deschise în tot seiful.",
+        "syncNow": "Sincronizează acum",
+        "markdownHint": "Un citat, un memento, o linie care rămâne pe această suprafață de start.",
+        "unusedFiles": "Fișiere nefolosite",
+        "quickCaptureGo": "Capturează",
+        "favouritesEmpty": "Încă nimic cu stea. Pune o stea pe o notă și ajunge aici.",
+        "writing": "Acest seif",
+        "recentNotesHint": "Notele pe care le-ai atins ultima dată.",
+        "today": "azi",
+        "syncStatusHint": "Dacă acest seif ajunge pe celelalte dispozitive ale tale.",
+        "openTaskList": "Deschide lista de sarcini",
+        "filesShort": "fișiere",
+        "yesterday": "ieri",
+        "favoritesHint": "Ce ai marcat cu stea.",
+        "markdown": "Notă pentru mine",
+        "favourites": "Favorite",
+        "recentChats": "Conversații recente",
+        "openAgent": "Deschide agentul",
+        "graphLabel": "Graful de legături al seifului tău, {{count}} note",
+        "unavailable": "Acest seif nu a răspuns. Aici nu se știe nimic despre el.",
+        "favoritesShort": "cu stea",
+        "storageHint": "{{count}} atașamente",
+        "markdownTooLong": "{{bytes}} octeți, iar acest bloc stochează {{max}}. Scurtează-l pentru a salva.",
+        "comingUpEmpty": "Nimic programat pentru săptămâna următoare.",
+        "syncStatus": "Sincronizare",
+        "graphHint": "Cum se leagă notele tale între ele.",
+        "quickCapturePlaceholder": "O linie devine o notă",
+        "templatesAction": "Deschide șabloanele",
+        "noteCount": "note",
+        "openTaskCount": "sarcini deschise",
+        "savedViewsHint": "Vizualizările pe care le-ai salvat.",
+        "templatesHint": "Începe de la o notă pe care ai făcut-o deja.",
+        "templates": "Șabloane",
+        "viewsEmpty": "Încă nicio vizualizare salvată.",
+        "comingUp": "Urmează",
+        "referenceSetsHint": "Foldere care conțin fișiere.",
+        "storage": "Stocare",
+        "notesShort": "note",
+        "startChatHint": "O linie pe care o scrii aici deschide o conversație cu ea deja scrisă.",
+        "manageViews": "Gestionează vizualizările"
       }
     }
   },
@@ -3205,6 +3335,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Versiune de dezvoltare",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Compilare",
       "buildChannelLabel": "Canal de versiuni",
       "developerModeHelper": "Cele prin care ieși de pe drumul pe care Myne îl garantează și uneltele pentru utilizatori avansați de care majoritatea oamenilor nu au nevoie niciodată. Dezactivarea doar le ascunde la loc. Orice ai pornit rămâne pornit, iar propriul lui control este locul de unde îl oprești.",
@@ -3528,6 +3659,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Gol (fără șablon)",
+      "search": {
+        "dailyFolderTitle": "Folderul notelor zilnice",
+        "dailyFolderDescription": "Unde ajung notele zilnice noi.",
+        "dailyFormatTitle": "Formatul titlului notelor zilnice",
+        "dailyFormatDescription": "Modelul de nume de fișier al notelor zilnice, construit din marcajele de an, lună și zi.",
+        "dailyTemplateTitle": "Șablonul notelor zilnice",
+        "dailyTemplateDescription": "Șablonul cu care începe fiecare notă zilnică nouă, sau o notă goală cu titlul data.",
+        "weeklyFolderTitle": "Folderul notelor săptămânale",
+        "weeklyFolderDescription": "Unde ajung notele săptămânale noi.",
+        "weeklyFormatTitle": "Formatul titlului notelor săptămânale",
+        "weeklyFormatDescription": "Modelul de nume de fișier al notelor săptămânale, construit din marcajele de an-săptămână ISO și număr de săptămână.",
+        "weeklyTemplateTitle": "Șablonul notelor săptămânale",
+        "weeklyTemplateDescription": "Șablonul cu care începe fiecare notă săptămânală nouă, sau o notă goală cu titlul data.",
+        "monthlyFolderTitle": "Folderul notelor lunare",
+        "monthlyFolderDescription": "Unde ajung notele lunare noi.",
+        "monthlyFormatTitle": "Formatul titlului notelor lunare",
+        "monthlyFormatDescription": "Modelul de nume de fișier al notelor lunare, construit din marcajele de an și lună.",
+        "monthlyTemplateTitle": "Șablonul notelor lunare",
+        "monthlyTemplateDescription": "Șablonul cu care începe fiecare notă lunară nouă, sau o notă goală cu titlul data."
+      },
       "folderSearchEmpty": "Niciun folder nu corespunde.",
       "folderSearchPlaceholder": "Caută foldere…",
       "searchEmpty": "Niciun șablon nu corespunde.",
@@ -3718,6 +3869,12 @@
     },
     "ai": {
       "autoTagHelper": "Când faci pauză din tastat, un model mic de pe dispozitivul tău citește nota și sugerează etichete în partea de sus a ei. Nimic nu este adăugat până nu accepți o sugestie, dacă nu activezi rândul de mai jos.",
+      "endpointLocalRuntimeGeneric": "Mediul local de execuție",
+      "endpointProtocolHelper": "Ollama expune propriul API. Alege Compatibil OpenAI pentru un mediu local de execuție care servește /v1/chat/completions, cum ar fi un server de modele sau un proxy local; trebuie să accepte cereri fără cheie API.",
+      "endpointProtocolLabel": "Protocol API",
+      "endpointProtocolOllama": "API Ollama",
+      "endpointProtocolOpenAi": "API compatibil OpenAI",
+      "memorySectionLabel": "Memoria agentului",
       "autoTagLabel": "Sugerează etichete automat",
       "autoTagUnavailable": "Nu este încă instalat niciun model de etichetare. Activează comutatorul în Setări, AI, odată ce este instalat.",
       "consent": {
@@ -3745,6 +3902,7 @@
       "endpointModelPlaceholder": "numele modelului așa cum îl listează mediul de execuție",
       "endpointRejected": {
         "malformed": "Aceasta nu este o adresă pe care Myne o poate folosi. Are nevoie de o schemă și de un port explicit, de exemplu http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne nu vorbește acel protocol.",
         "notLoopback": "Această adresă trebuie să fie pe acest computer: localhost, 127.0.0.1 sau ::1. Pentru a folosi un furnizor care rulează în altă parte, indică-l în schimb la Furnizor.",
         "unsupportedScheme": "Sunt acceptate doar adresele http și https."
       },
@@ -3869,6 +4027,43 @@
       },
       "externalAccess": {
         "label": "Acces extern",
+        "typeToFind": "Scrie pentru a găsi un folder.",
+        "moreMatches_one": "Încă {{count}} folder se potrivește. Continuă să scrii pentru a restrânge.",
+        "moreMatches_few": "Încă {{count}} foldere se potrivesc. Continuă să scrii pentru a restrânge.",
+        "moreMatches_other": "Încă {{count}} de foldere se potrivesc. Continuă să scrii pentru a restrânge.",
+        "statesLabel": "Alte stări",
+        "statesHelper": "Notele active sunt mereu incluse. Activează celelalte stări la care se poate adresa această conexiune; o stare lăsată oprită îi este refuzată.",
+        "statesSummary": "Vede și: {{states}}.",
+        "state": {
+          "archive": "Note arhivate",
+          "conflict": "Note în conflict",
+          "template": "Șabloane",
+          "trash": "Coș de gunoi"
+        },
+        "auditLabel": "Apeluri recente",
+        "auditHelper": "Ultimele apeluri la care a răspuns această sesiune, cele mai noi primele. Niciodată textul notelor, titlurile sau interogările.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} de solicitări MCP în așteptare",
+        "pendingBadge_one": "{{count}} solicitare MCP în așteptare",
+        "pendingBadge_few": "{{count}} solicitări MCP în așteptare",
+        "pendingBadge_other": "{{count}} de solicitări MCP în așteptare",
+        "requestsReview": "Revizuiește solicitarea",
+        "requestsQueue_one": "Încă {{count}} este în coadă în spatele ei.",
+        "requestsQueue_few": "Încă {{count}} sunt în coadă în spatele ei.",
+        "requestsQueue_other": "Încă {{count}} de solicitări sunt în coadă în spatele ei.",
+        "requestAcceptAll": "Permite toate",
+        "requestsAccepted_one": "Permisă {{count}} solicitare.",
+        "requestsAccepted_few": "Permise {{count}} solicitări.",
+        "requestsAccepted_other": "Permise {{count}} de solicitări.",
+        "requestsAcceptAllFailed": "Unele solicitări nu au putut fi permise. Lista a fost reîmprospătată.",
+        "writeScopeCount": "Scrie în {{count}} foldere.",
+        "writeWholeVault": "Scrie în fiecare folder pe care îl poate citi, inclusiv rădăcina seifului și folderele create mai târziu.",
+        "selectFolders": "Selectează foldere",
+        "editConnection": "Editează conexiunea",
+        "pickerNote": "{{count}} foldere alese. Gata le aplică acestei permisiuni.",
+        "excludeCount_one": "{{count}} folder lăsat afară",
+        "excludeCount_few": "{{count}} foldere lăsate afară",
+        "excludeCount_other": "{{count}} de foldere lăsate afară",
         "helperOff": "Oprit. Niciun instrument AI nu poate ajunge la acest seif prin `myne-mcp`.",
         "helperOn": "Activ cât timp acest seif este deblocat. Myne nu poate vedea ce face un instrument conectat cu ce citește.",
         "empty": "Încă nicio conexiune",
@@ -3926,6 +4121,21 @@
         "readSummary_few": "Poate citi {{count}} note în {{folders}} dosare.",
         "verb": {
           "note_search": "Caută note",
+          "note_read_many": "Citește mai multe note",
+          "note_list": "Listă de note",
+          "attachment_embeds": "Găsește notele care încorporează un fișier",
+          "note_trash": "Mută o notă în Coș",
+          "note_restore": "Restaurează o notă din Coș",
+          "note_archive": "Arhivează o notă",
+          "note_unarchive": "Scoate o notă din arhivă",
+          "note_template": "Marchează ca șablon",
+          "note_untemplate": "Elimină marcajul de șablon",
+          "note_history": "Listă de versiuni salvate",
+          "note_history_restore": "Restaurează o versiune salvată",
+          "attachment_import": "Importă un fișier",
+          "attachment_rename": "Redenumește un fișier",
+          "attachment_move": "Mută un fișier",
+          "vault_changes": "Citește modificările recente",
           "note_read": "Citește o notă",
           "vault_list": "Listează dosarele",
           "vault_state": "Rezumatul seifului",
@@ -3943,7 +4153,7 @@
         "trademarks": "Myne nu este afiliat, aprobat sau sponsorizat de niciunul dintre aceste instrumente. Numele și siglele aparțin proprietarilor lor respectivi.",
         "wholeVaultLabel": "Citește și scrie tot seiful",
         "excludeNothing": "Nimic lăsat afară",
-        "scopeLineAll": "Orice dosar existent poate fi citit și scris dacă nu îl lași pe dinafară mai jos. Un dosar creat mai târziu poate fi citit, dar nu poate fi scris până nu îl numești.",
+        "scopeLineAll": "Orice folder pe care îl poate citi este scriibil, dacă nu îl lași pe dinafară mai jos, inclusiv rădăcina seifului și folderele pe care le creezi mai târziu.",
         "writeRestore": "O scriere păstrează un punct de restaurare pe care îl poți anula.",
         "scopeLine": "Ajunge la {{count}} note în {{folders}} dosare și poate schimba orice din ele.",
         "scopeLine_one": "Ajunge la {{count}} notă în {{folders}} dosare și poate schimba orice în dosarele pe care le numești.",
@@ -4072,6 +4282,13 @@
       "pinReplacesBiometric": " Setarea unui PIN înlocuiește deblocarea cu {{method}}.",
       "useBiometric": "Folosește {{method}}",
       "errorBiometricAuthFailed": "Touch ID nu a putut fi configurat. Asigură-te că o amprentă este înregistrată în Setări de sistem sau folosește în schimb un PIN.",
+      "errorBiometricAuthFailedLinux": "Amprenta nu a putut fi configurată. Asigură-te că este înregistrată o amprentă pentru utilizatorul tău, sau folosește în schimb un PIN.",
+      "errorHardwareUnavailableLinux": "Deblocarea cu amprentă nu este disponibilă pe acest sistem. Are nevoie de un cititor de amprente și de serviciul fprintd.",
+      "helperConfiguredFingerprint": "Configurat prin {{method}}. Reintrarea după blocarea automată sare parola principală pentru această sesiune; după ce Myne se închide, parola principală este necesară o dată, iar apoi {{method}} funcționează din nou.",
+      "helperNotConfiguredFingerprint": "Reintră după blocarea automată cu un PIN sau o amprentă în loc de parola principală completă. Este o comoditate peste seiful criptat: cu un PIN, parola principală este necesară din nou după o repornire; o amprentă funcționează până când Myne se închide, iar după o repornire introduci parola principală o dată și amprenta funcționează din nou.",
+      "methodFingerprint": "Amprentă",
+      "searchHelper": "Reintră după blocarea automată cu un PIN sau o amprentă în loc de parola principală completă.",
+      "setupHelperLinux": "Deblocarea cu amprentă folosește cititorul de amprente al sistemului prin fprintd. Funcționează pentru această sesiune: după ce Myne se închide, introduci parola principală o dată și apoi amprenta funcționează din nou. PIN-ul funcționează peste tot.",
       "biometricAuthFailed": "{{method}} nu a putut fi configurat. Asigură-te că este activat în setările dispozitivului tău sau folosește în schimb un PIN."
     },
     "shell": {
@@ -4229,6 +4446,8 @@
       "resultsLabel": "Rezultatele căutării",
       "keywords": {
         "accountNumber": "număr de cont identitate persoană suport predare copiere",
+        "periodicWeekly": "note periodice periodic note săptămânale săptămână săptămâni zi a săptămânii an-săptămână folder șablon format",
+        "periodicMonthly": "note periodice periodic note lunare lună luni folder șablon format",
         "aiAutoTag": "etichete automate etichetare sugestii sugerează etichetă ai auto tag",
         "aiEndpoint": "ollama endpoint adresă mediu local de execuție model server port loopback local runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "furnizor la distanță cloud openrouter ollama cheie api credențial consimțământ trimite note provider remote",
@@ -4313,6 +4532,8 @@
     },
     "dateTime": {
       "dateLabel": "Formatul datei",
+      "zoneDevice": "Acest dispozitiv ({{zone}})",
+      "zoneSearchPlaceholder": "Caută un oraș sau un decalaj",
       "dateHelper": "Cum este scrisă o dată oriunde Myne afișează una.",
       "dateSystem": "În funcție de limbă",
       "timeLabel": "Formatul orei",
@@ -4327,6 +4548,23 @@
     },
     "calendar": {
       "anchorLabel": "Ora memento-ului pentru toată ziua",
+      "registryLabel": "Calendare",
+      "registryHelper": "Culoare, vizibilitate, ordine și fus orar, pentru fiecare calendar.",
+      "registryEmpty": "Încă niciun calendar.",
+      "addCalendar": "Adaugă calendar",
+      "newZoneLabel": "Fus orar",
+      "invalidName": "Fără bară și fără punct la final.",
+      "alreadyExists": "Numele acesta este deja folosit.",
+      "visibilityOf": "Arată {{name}}",
+      "moveUp": "Mută {{name}} în sus",
+      "moveDown": "Mută {{name}} în jos",
+      "zoneOf": "Fus orar pentru {{name}}",
+      "defaultCalendarLabel": "Calendar implicit",
+      "defaultCalendarHelper": "Evenimentele noi încep aici, dacă nu numesc altul.",
+      "defaultZoneLabel": "Fus orar implicit",
+      "defaultZoneHelper": "Fusul pe care îl moștenește un calendar nou.",
+      "colourOf": "Culoare pentru {{name}}",
+      "removeColour": "Elimină culoarea pentru {{name}}",
       "anchorHelper": "La ce oră din zi se declanșează memento-ul unui eveniment de toată ziua. Un eveniment cu oră se calculează în schimb înapoi de la începutul lui.",
       "coloursLabel": "Culorile calendarelor",
       "coloursHelper": "Fiecare calendar se desenează în culoarea pe care o alegi. Culorile vin din temă, așa că schimbarea temei recolorează și calendarul.",
@@ -4358,6 +4596,13 @@
     },
     "memory": {
       "heading": "Ce își amintește asistentul",
+      "learnedTitle": "Învățat din munca ta",
+      "learnedCount_one": "{{count}} intrare",
+      "learnedCount_few": "{{count}} intrări",
+      "learnedCount_other": "{{count}} de intrări",
+      "clearConfirmAction": "Elimină fiecare intrare",
+      "showAll": "Arată tot",
+      "showFewer": "Arată mai puțin",
       "helper": "Fapte pe care IA le-a învățat lucrând cu tine. Le înregistrează singur (cel mult unul pe rulare); vezi fiecare și poți corecta. Înregistrările se sincronizează cu alte dispozitive și rămân criptate.",
       "empty": "Înregistrările apar aici când asistentul învață ceva în timpul unei rulări.",
       "deleteLabel": "Șterge",
@@ -4486,6 +4731,9 @@
     },
     "memberPassword": {
       "reminder": "Setează una ca acest dispozitiv să poată deschide din nou seiful.",
+      "helperConfiguredBoth": "Acest seif partajat se deschide cu o parolă sau cu {{method}} stocat pe acest dispozitiv.",
+      "setPasswordFirst": "Setează mai întâi o parolă. Acest dispozitiv se deschide în continuare cu {{method}}, dar parola este necesară înainte de a adăuga sau înlocui o metodă rapidă.",
+      "turnOffFast": "Oprește deblocarea rapidă",
       "title": "Deblocarea seifului partajat",
       "helperConfigured": "Acest seif partajat se deschide cu {{method}} stocat pe acest dispozitiv.",
       "helperNotConfigured": "Setează o parolă sau un PIN ca acest dispozitiv să poată deschide din nou seiful. Fără una, redeschiderea lui aici are nevoie de o invitație nouă de la proprietar.",
@@ -4853,6 +5101,8 @@
     },
     "memberRoster": {
       "loading": "Se încarcă membrii…",
+      "inviteSent": "Invitație trimisă",
+      "invitationPerson": "Persoana invitată",
       "error": "Lista membrilor depozitului nu a putut fi citită.",
       "hint": "Membrii acestui seif. Fiecare se alătură cu propria identitate și propriile credențiale. Numărul de dispozitive este o revendicare semnată de membrul lui, nu dovada că deține calculatorul.",
       "empty": "Invită pe cineva să împărtășească acest seif. Se alătură cu propria identitate.",
@@ -5023,6 +5273,7 @@
     },
     "section": {
       "later": "Mai târziu",
+      "none": "$t(common.nodate)",
       "overdue": "Întârziat",
       "upcoming": "Următoare"
     },
@@ -5047,6 +5298,10 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Șterge șablonul {{name}} (mută în Coșul de gunoi)",
+      "createLeftBehind": "S-a creat „{{name}}”, dar intrarea lui în indexul seifului nu a putut fi scrisă. Șablonul există și este deschis acum.",
+      "count_one": "{{count}} șablon",
+      "count_few": "{{count}} șabloane",
+      "count_other": "{{count}} de șabloane",
       "editTemplateLabel": "Editează șablonul {{name}}",
       "emptyBody": "Creează un șablon pentru a reutiliza scheletul unei note: o notă de ședință, un jurnal zilnic, o notă de lectură. Alege unul când creezi o notă nouă.",
       "emptyTitle": "Niciun șablon încă",
@@ -5059,6 +5314,7 @@
       "create": "Creează",
       "createFailed": "Șablonul nu a putut fi creat. Încearcă din nou."
     },
+    "rowActions": "Acțiuni pentru {{title}}",
     "emptyBefore": "Niciun șablon încă. Apasă pe ",
     "newAction": "Nou",
     "emptyAfter": " pentru a crea un șablon de notă reutilizabil, apoi pornește note din el (și alege unul ca șablon pentru nota zilnică în Setări).",
@@ -5092,6 +5348,8 @@
   },
   "unlock": {
     "backToPicker": "Alege un alt seif",
+    "subtitleFingerprint": "Confirmă cu amprenta ta pentru a continua.",
+    "useFingerprintInstead": "Folosește amprenta în schimb",
     "decrypting": "Se decriptează…",
     "deleteLink": "Ai pierdut și parola, și fraza de recuperare? Șterge seiful și începe de la zero",
     "memberRemoveLink": "Elimină acest seif de pe acest dispozitiv",
@@ -5106,6 +5364,9 @@
     "passwordPlaceholder": "Parolă",
     "quickUnlock": {
       "failed": "Deblocarea rapidă a eșuat. Folosește parola.",
+      "unlockWithFingerprint": "Deblochează cu amprenta",
+      "waitingForFingerprint": "Se așteaptă amprenta…",
+      "waitingForFingerprintHint": "Atinge senzorul de amprente pentru a debloca. Dacă nu se întâmplă nimic, folosește parola.",
       "pinAriaLabel": "PIN pentru deblocare rapidă",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "Deblochează cu PIN",
@@ -5210,6 +5471,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Înțeleg că nimic altceva nu mă mai readuce în acest seif.",
+          "ackLabelNoPhrase": "Înțeleg că acest seif nu are frază de recuperare.",
+          "statementNoPhrase": "Parola ta este singura cale în acest seif.",
+          "whyNoPhrase": "Un seif creat cât timp identitatea ta este deblocată se deschide doar cu parola lui. Fraza ta de identitate dovedește cine ești pe un dispozitiv nou și nu deschide niciun seif, așa că parola ta este singura cale de întoarcere în acesta. Păstreaz-o undeva în siguranță.",
           "statement": "Păstrează orice îți arată Myne. Nimic altceva nu te mai readuce înăuntru.",
           "why": "Un seif creat cât timp identitatea ta este deblocată se deschide doar cu parola lui: fraza ta de identitate dovedește cine ești pe un dispozitiv nou și nu deschide niciun seif. Un seif creat pe un dispozitiv fără identitate are în schimb o frază de recuperare de 24 de cuvinte, iar atunci acea frază este singura cale de întoarcere. {{lostBothSecrets}} Notează orice îți arată acest flux și păstrează undeva în siguranță."
         }
@@ -5232,6 +5496,7 @@
     },
     "provisioning": {
       "heading": "Se creează contul tău",
+      "headingNoPhrase": "Se înregistrează seiful tău",
       "caption": "Se înregistrează acest seif la serverul de sincronizare. Urmează fraza ta de recuperare.",
       "captionNoPhrase": "Se înregistrează acest seif pe serverul de sincronizare. Durează un moment.",
       "footerHint": "Durează un moment. Lasă această filă deschisă până se termină, ca să poată face curat după sine dacă ceva nu merge bine."
@@ -5278,7 +5543,7 @@
         "title": "Nu s-a putut scrie în folderul seifului"
       },
       "personLocked": {
-        "body": "Deblochează-ți identitatea cu cele 24 de cuvinte, apoi creează seiful din nou. Fraza ta de identitate este singura credențială de recuperare pentru acest seif, așa că crearea lui în timp ce identitatea este blocată l-ar lăsa nerecuperabil.",
+        "body": "Deblochează-ți identitatea cu cele 24 de cuvinte, apoi creează seiful din nou. Ea semnează prima listă de membri a seifului, ceea ce face seiful al tău, iar acest dispozitiv o ține sigilată pentru această sesiune.",
         "title": "Deblochează-ți identitatea mai întâi"
       },
       "sessionExpired": {
@@ -5313,6 +5578,10 @@
         "okLabel": "Închide oricum",
         "title": "Renunți la crearea seifului?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Nu am putut contacta serverul de sincronizare, așa că acest browser a rămas fără nimic de deschis. Începe din nou când ești iar online.",
+        "title": "Seiful tău nu a fost creat"
+      },
       "genericError": {
         "title": "Ceva nu a funcționat"
       },
@@ -5323,6 +5592,8 @@
     },
     "password": {
       "heading": "Alege o parolă principală",
+      "helperLeadNoPhrase": "Myne nu stochează parola ta.",
+      "submitNoPhrase": "Creează seiful",
       "helperLead": "Myne nu îți stochează parola sau fraza de recuperare.",
       "submit": "Generează fraza de recuperare"
     },
@@ -5341,6 +5612,7 @@
     },
     "ready": {
       "body": "Notele tale sunt criptate și stocate pe acest dispozitiv. Păstrează parola și kitul de recuperare undeva în siguranță: sunt singura cale de întoarcere.",
+      "bodyNoPhrase": "Notele tale sunt criptate și stocate pe acest dispozitiv. Păstrează parola undeva în siguranță: este singura cale de întoarcere.",
       "decrypting": "Se decriptează…",
       "done": "Deschide seiful",
       "heading": "Seiful tău este gata"
@@ -5448,6 +5720,8 @@
   },
   "invites": {
     "title": "Invitații",
+    "rowFallbackTitle": "Invitație la seif",
+    "rowInvitedOn": "Invitat {{date}}",
     "loading": "Se încarcă invitațiile…",
     "empty": "Nicio invitație încă.",
     "pendingHeading": "Te așteaptă",
@@ -5541,6 +5815,7 @@
   },
   "viewEditor": {
     "saveError": "Această vizualizare nu a putut fi salvată. Te rugăm să încerci din nou.",
+    "deleteConfirm": "Ștergi această vizualizare? Se elimină doar filtrul salvat.",
     "deleteError": "Această vizualizare nu a putut fi ștearsă. Te rugăm să încerci din nou.",
     "editView": "Editează vizualizarea",
     "condition": {
@@ -5740,6 +6015,7 @@
   },
   "identityHome": {
     "createVaultCta": "Creează depozit",
+    "invitesLockedHint": "Deblochează-ți identitatea pentru a vedea cărui seif îi este adresată fiecare invitație.",
     "createVaultLocked": "Deblochează-ți identitatea pentru a crea un seif. Semnează lista de membri inițială a seifului, care este ceea ce face seiful al tău, iar acest dispozitiv o are sigilată pentru această sesiune.",
     "invitesError": "Invitațiile nu au putut fi încărcate. Verificați conexiunea și serverul de sincronizare.",
     "invitesHeading": "Invitații",
@@ -5883,7 +6159,6 @@
     },
     "forget": {},
     "lead": "O identitate le permite oamenilor să te invite într-un seif și permite unei singure identități să dețină mai multe seifuri. Are nevoie de un server de sincronizare care să găzduiască notele tale criptate și să te contacteze.",
-    "createFailed": "Identitatea nu a putut fi creată. Verifică serverul de sincronizare și încearcă din nou.",
     "held": {
       "title": "Există deja o identitate pe acest dispozitiv",
       "lead": "Acest dispozitiv deține deja o identitate. Uitarea ei face ca acest dispozitiv să piardă accesul la orice seif pe care îl deține sau în care a fost adăugată, până când o recuperezi cu fraza ei de 24 de cuvinte. Dacă nu ai salvat acea frază, ea nu poate fi recuperată.",
@@ -5952,10 +6227,7 @@
       "listFailed": "Acest telefon a fost adăugat, dar seifurile contului tău nu au sosit. Verifică conexiunea și încearcă din nou.",
       "listRetry": "Prelu seifurile din nou",
       "noVaults": "Acest telefon a fost adăugat, dar niciunul dintre seifurile tale nu a putut fi adus pe el. Deschide acest cont pe un dispozitiv care are deja unul, apoi încearcă din nou.",
-      "vaultsNoneOnServer": "Contul tău nu are încă seifuri pe server. Un seif apare aici după ce dispozitivul care îl deține l-a publicat.",
-      "vaultsNotHere_one": "{{count}} seif al acestui cont nu a putut fi adus pe acest telefon. Deschide acest cont încă o dată pentru a reîncerca.",
-      "vaultsNotHere_few": "{{count}} seifuri ale acestui cont nu au putut fi aduse pe acest telefon. Deschide acest cont încă o dată pentru a reîncerca.",
-      "vaultsNotHere_other": "{{count}} de seifuri ale acestui cont nu au putut fi aduse pe acest telefon. Deschide acest cont încă o dată pentru a reîncerca."
+      "vaultsNoneOnServer": "Contul tău nu are încă seifuri pe server. Un seif apare aici după ce dispozitivul care îl deține l-a publicat."
     },
     "unlock": {
       "title": "Deblochează-ți identitatea",
@@ -6006,6 +6278,10 @@
     "agendaRange": "Următoarele {{days}} zile",
     "prev": "Anterior",
     "next": "Următor",
+    "create": "Adaugă eveniment",
+    "viewMenu": "Vizualizare",
+    "exportedSkipped": "S-au scris {{count}} evenimente în {{filename}}. {{skipped}} evenimente care se repetă au o regulă pe care acest fișier nu o poate exprima, așa că apar o singură dată.",
+    "axisZones": "{{zone}} · acest dispozitiv: {{device}}",
     "today": "Astăzi",
     "more": "+{{count}} mai multe",
     "weekday": {
@@ -6038,7 +6314,14 @@
       "eventTitle": "Titlul evenimentului",
       "starts": "Începe",
       "startDate": "Data de început",
+      "timezoneLabel": "Fus orar",
+      "timezoneRequired": "Alege fusul în care merge ceasul acestui eveniment.",
+      "timezoneUnreadable": "Fusul acesta nu poate fi citit pe acest dispozitiv. Alege altul.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (acest dispozitiv: {{deviceTime}} {{deviceZone}})",
       "startTime": "Ora de început sau toată ziua",
+      "newEvent": "Eveniment nou",
+      "viewTitle": "Eveniment",
+      "now": "Acum",
       "ends": "Se termină",
       "endDate": "Data de sfârșit sau lasă gol pentru o singură zi",
       "endTime": "Ora de sfârșit",
@@ -6131,6 +6414,8 @@
     "conflict": "se suprapune cu alt eveniment",
     "composer": {
       "title": "Eveniment nou",
+      "remindLabel": "Amintește-mă",
+      "calendarNew": "Calendar nou…",
       "titleLabel": "Ce este?",
       "start": "Începe",
       "end": "Se termină (opțional)",

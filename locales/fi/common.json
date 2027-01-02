@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Kysy tekoälyltä…",
+      "noModel": "Palvelulle {{provider}} ei ole valittu mallia, joten lähetettävää ei vielä ole. Valitse malli Asetukset › Tekoäly -kohdasta.",
+      "sending": "Lähetetään",
       "scopeLabel": "Kohteena",
       "scopeCount_one": "{{count}} muistiinpano",
       "scopeCount_other": "{{count}} muistiinpanoa",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "Otetaanko {{folder}} mukaan?",
+      "egressShort": "laitteen ulkopuolelle palveluun {{provider}}, jota Myne ei ylläpidä",
+      "egressLocal": "Nämä muistiinpanot menevät tällä tietokoneella käynnissä olevalle ohjelmalle. Myne ei näe, lähettääkö se ne tämän laitteen ulkopuolelle.",
+      "templateTitle": "Otetaanko malli {{template}} mukaan?",
+      "templateGrant": "Tekoäly voisi lukea ja muuttaa mallia {{template}}.",
+      "allTemplatesTitle": "Otetaanko kaikki mallit mukaan?",
+      "allTemplatesGrant_one": "Tekoäly voisi lukea ja muuttaa {{count}} mallia.",
+      "allTemplatesGrant_other": "Tekoäly voisi lukea ja muuttaa {{count}} mallia.",
+      "countsUnavailableTemplates": "Tekoäly pyysi saada lukea myös mallit. Sitä, kuinka monta muistiinpanoa se lisää, ei voitu tarkistaa juuri nyt.",
+      "expand": "Näytä, mitä lähetetään ja mitä jää pois",
+      "collapse": "Piilota tiedot",
       "grant_one": "Tekoäly voisi lukea ja muuttaa {{count}} muistiinpanon kansiossa {{folder}}.",
       "grant_other": "Tekoäly voisi lukea ja muuttaa {{count}} muistiinpanoa kansiossa {{folder}}.",
       "newTotal_one": "Tämä ajo kattaisi silloin yhteensä {{count}} muistiinpanon.",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "Tarkista muutokset",
+      "eventBadge": "Tapahtuma",
       "statusWaiting": "Odottaa hyväksyntääsi",
       "scopeTotal_one": "{{count}} muistiinpano rajauksessa",
       "scopeTotal_other": "{{count}} muistiinpanoa rajauksessa",
@@ -246,6 +259,8 @@
       "historyLabel": "Historia",
       "searchClear": "Näytä kaikki keskustelut"
     },
+    "title": "Myne-avustaja",
+    "sidebarLabel": "Keskustelut",
     "focus": {
       "title": "Agentti muistiinpanossa",
       "openNote": "Avaa muistiinpano"
@@ -284,6 +299,20 @@
       "title": "Siivoa käyttämättömät liitteet",
       "willBeReclaimed": "{{size}} vapautuu."
     },
+    "folderScope": "Kansio",
+    "folderEmpty": "Tämä kansio on tyhjä. Lisää jotain napauttamalla Lähetä.",
+    "folderDelete": "Poista kansio",
+    "folderDeleteNotEmpty": "Poista kansio (vain tyhjä)",
+    "folderRename": "Nimeä kansio uudelleen",
+    "folderDeletePrompt": "Kansio poistuu. Mitään muuta ei poisteta.",
+    "folderCount_one": "{{count}} tiedosto",
+    "folderCount_other": "{{count}} tiedostoa",
+    "moveCount_one": "{{count}} tiedosto",
+    "moveCount_other": "{{count}} tiedostoa",
+    "deleteCount_one": "{{count}} tiedosto",
+    "deleteCount_other": "{{count}} tiedostoa",
+    "selectedCount_one": "{{count}} valittu",
+    "selectedCount_other": "{{count}} valittua",
     "coverPicker": {
       "dropHint": "Pudota kuva käyttääksesi sitä kansikuvana.",
       "empty": "Tässä holvissa ei ole vielä kuvia. Lähetä kuva tai vedä se tähän.",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "Liitteen toiminnot",
+      "createFolderTitle": "Luo kansio tähän",
+      "folderCreateFailed": "Kansiota ei voitu luoda. Mikään ei muuttunut; yritä uudelleen.",
       "actionsTitle": "Toiminnot",
       "checking": "Tarkistetaan…",
       "checkUnusedFailedNotice": "Käyttämättömien liitteiden tarkistus ei onnistunut. Yritä uudelleen.",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "Peruuta",
+    "reset": "Nollaa",
+    "lostBothSecrets": "Jos menetät sekä salasanasi että palautuslauseesi, muistiinpanojasi ei voi palauttaa. Emme voi auttaa.",
     "close": "Sulje",
     "dismiss": "Hylkää",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "Näytä kirjastossa",
+          "sizeGroup": "Koko",
+          "alignGroup": "Tasaus",
           "transcribe": "Litteroi",
           "customSize": "Mukautettu koko…",
           "customSizeInvalid": "Syötä leveys pikseleinä (1-8192) tai prosentteina (1-100 %).",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "Lisää kohde…",
+      "managedLabel": {
+        "updated": "Päivitetty"
+      },
+      "removePropertyAriaLabel": "Poista ominaisuus {{key}}",
       "addListItemAriaLabel": "Lisää kohde kenttään {{key}}",
       "addProperty": "+ Lisää ominaisuus",
       "propertiesLabel": "Ominaisuudet",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "Eräpäivä",
         "repeat": "Toisto",
+        "priority": "Prioriteetti",
         "remind": "Muistutus"
       },
       "invalidRemind": "Myne ei osaa lukea tätä päivämäärää, joten se ei muistuta sinua.",
@@ -1747,7 +1787,10 @@
       "confirm": "Siirrä"
     },
     "sidebar": {
-      "browse": "Selaa"
+      "browse": "Selaa",
+      "customize": "Mukauta sivupalkki",
+      "moveUp": "Siirrä ylös",
+      "moveDown": "Siirrä alas"
     },
     "emptyDetail": {
       "title": "Valitse muistiinpano",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "Tee uudelleen",
+      "more": "Lisää muotoilua",
+      "moreTitle": "Lisää ja muotoile",
       "attachFile": "Liitä uusi tiedosto",
       "photoToNote": "Kuva muistiinpanoksi",
       "insertFromLibrary": "Lisää kirjastosta",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "Takaisin muistiinpanoihin",
+      "save": "Tallenna",
+      "saved": "Tallennettu",
       "noteDetails": "Muistiinpanon tiedot",
       "noteActions": "Muistiinpanon toiminnot"
     },
@@ -1806,7 +1853,8 @@
         "daily": "Tämän päivän muistiinpanoa ei voitu avata.",
         "weekly": "Tämän viikon muistiinpanoa ei voitu avata.",
         "monthly": "Tämän kuukauden muistiinpanoa ei voitu avata."
-      }
+      },
+      "templateMissing": "Tämän muistiinpanon käyttämää mallia ei löytynyt, joten tyhjä muistiinpano avattiin. Valitse toinen malli Asetuksista."
     },
     "a11y": {
       "noteBody": "Muistiinpanon runko: {{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "Tänne ilmestyvät kortit viimeisimmistä muistiinpanoista, tämän päivän tehtävistä ja tiedostoista, joita avaat usein. Mitään ei ole vielä järjestetty.",
       "title": "Koti",
       "arrange": "Järjestä",
+      "emptyHint": "Napsauta sivulla missä tahansa hiiren oikealla painikkeella lisätäksesi widgetin.",
+      "pageMenu": "Koti-valinnat",
+      "addWidget": "Lisää widget",
+      "openSettings": "Avaa tämä käynnistyksessä…",
+      "resetBoard": "Nollaa tämä kotipinta",
+      "resetDone": "Kotipinta nollattu",
+      "a11y": {
+        "moveHandle": "Siirrä {{name}}",
+        "resizeHandle": "Muuta kohteen {{name}} kokoa",
+        "moved": "{{name}} siirretty kohtaan {{position}}",
+        "resized": "{{name}} asetettu leveyteen {{width}}",
+        "resizedHeight": "{{name}} asetettu {{rows}} rivin korkuiseksi",
+        "removed": "{{name}} poistettu"
+      },
+      "groups": {
+        "capture": "Kirjoita",
+        "navigate": "Etsi",
+        "time": "Aika",
+        "files": "Tiedostot",
+        "state": "Holvi",
+        "ai": "Agentti"
+      },
+      "cardMenu": {
+        "label": "Widgetin valinnat"
+      },
+      "saveFailed": "Kotipintaa ei voitu tallentaa. Viimeisintä muutosta ei tallennettu.",
       "arrangeTitle": "Järjestä kotipintasi",
       "addCard": "Lisää kortti",
       "removeCard": "Poista {{name}}",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "{{count}} tiedosto",
         "fileCount_other": "{{count}} tiedostoa",
         "statNotes": "{{count}} muistiinpanoa",
-        "statFavorites": "{{count}} tähdellä merkittyä"
+        "statFavorites": "{{count}} tähdellä merkittyä",
+        "startChatGo": "Aloita",
+        "startChatPlaceholder": "Kysy holvistasi",
+        "recentFilesHint": "Liitteet esikatseluina.",
+        "calendarAgendaHint": "Tulevan viikon tapahtumat.",
+        "unusedFilesHint": "Liitteet, joihin mikään muistiinpano ei viittaa.",
+        "folderCount": "kansiot",
+        "unusedFilesAction": "Avaa tiedostokirjasto",
+        "markdownPlaceholder": "Kirjoita rivi tai napsauta muokataksesi",
+        "startChat": "Aloita keskustelu",
+        "tasksEmpty": "Ei avoimia tehtäviä tässä holvissa.",
+        "recentEmpty": "Mitään ei ole vielä kirjoitettu. Aloita yhdestä muistiinpanosta; muut voivat odottaa.",
+        "todaysTasksHint": "Avoimet tehtävät koko holvissa.",
+        "syncNow": "Synkronoi nyt",
+        "markdownHint": "Sitaatti, muistutus, rivi joka jää tälle kotipinnalle.",
+        "unusedFiles": "Käyttämättömät tiedostot",
+        "quickCaptureGo": "Kaappaa",
+        "favouritesEmpty": "Mitään ei ole vielä merkitty tähdellä. Merkitse muistiinpano tähdellä, niin se tulee tänne.",
+        "writing": "Tämä holvi",
+        "recentNotesHint": "Muistiinpanot, joihin viimeksi koskit.",
+        "today": "tänään",
+        "syncStatusHint": "Tavoittaako tämä holvi muut laitteesi.",
+        "openTaskList": "Avaa tehtävälista",
+        "filesShort": "tiedostot",
+        "yesterday": "eilen",
+        "favoritesHint": "Mitä merkitsit tähdellä.",
+        "markdown": "Muistiinpano itselle",
+        "favourites": "Suosikit",
+        "recentChats": "Viimeisimmät keskustelut",
+        "openAgent": "Avaa agentti",
+        "graphLabel": "Holvisi linkkikaavio, {{count}} muistiinpanoa",
+        "unavailable": "Tämä holvi ei vastannut. Siitä ei tiedetä täällä mitään.",
+        "favoritesShort": "tähdellä merkittyjä",
+        "storageHint": "{{count}} liitettä",
+        "markdownTooLong": "{{bytes}} tavua, ja tämä lohko tallentaa {{max}}. Lyhennä sitä tallentaaksesi.",
+        "comingUpEmpty": "Tulevalle viikolle ei ole suunniteltu mitään.",
+        "syncStatus": "Synkronointi",
+        "graphHint": "Miten muistiinpanosi linkittyvät toisiinsa.",
+        "quickCapturePlaceholder": "Rivistä tulee muistiinpano",
+        "templatesAction": "Avaa mallit",
+        "noteCount": "muistiinpanot",
+        "openTaskCount": "avoimet tehtävät",
+        "savedViewsHint": "Tallentamasi näkymät.",
+        "templatesHint": "Aloita muistiinpanosta, jonka olet tehnyt aiemmin.",
+        "templates": "Mallit",
+        "viewsEmpty": "Ei vielä tallennettuja näkymiä.",
+        "comingUp": "Tulossa",
+        "referenceSetsHint": "Kansiot, joissa on tiedostoja.",
+        "storage": "Tallennus",
+        "notesShort": "muistiinpanot",
+        "startChatHint": "Tähän kirjoittamasi rivi avaa keskustelun, jossa se on jo kirjoitettuna.",
+        "manageViews": "Hallitse näkymiä"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Kehitysversio",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Kooste",
       "buildChannelLabel": "Koostekanava",
       "developerModeHelper": "Ne, joissa poikkeat Mynen takaamasta polusta, ja tehokäyttäjän työkalut, joita useimmat eivät koskaan tarvitse. Käytöstä poistaminen vain piilottaa ne uudelleen. Kaikki päälle kytkemäsi pysyy päällä, ja sen oma säädin on se paikka, josta se kytketään pois.",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Tyhjä (ei mallia)",
+      "search": {
+        "dailyFolderTitle": "Päivämuistiinpanojen kansio",
+        "dailyFolderDescription": "Minne uudet päivämuistiinpanot tallennetaan.",
+        "dailyFormatTitle": "Päivämuistiinpanojen otsikkomuoto",
+        "dailyFormatDescription": "Päivämuistiinpanojen tiedostonimikuvio, joka muodostuu vuoden, kuukauden ja päivän merkeistä.",
+        "dailyTemplateTitle": "Päivämuistiinpanojen malli",
+        "dailyTemplateDescription": "Malli, jolla jokainen uusi päivämuistiinpano alkaa, tai tyhjä muistiinpano, jonka otsikko on päivämäärä.",
+        "weeklyFolderTitle": "Viikkomuistiinpanojen kansio",
+        "weeklyFolderDescription": "Minne uudet viikkomuistiinpanot tallennetaan.",
+        "weeklyFormatTitle": "Viikkomuistiinpanojen otsikkomuoto",
+        "weeklyFormatDescription": "Viikkomuistiinpanojen tiedostonimikuvio, joka muodostuu ISO-viikkovuoden ja viikkonumeron merkeistä.",
+        "weeklyTemplateTitle": "Viikkomuistiinpanojen malli",
+        "weeklyTemplateDescription": "Malli, jolla jokainen uusi viikkomuistiinpano alkaa, tai tyhjä muistiinpano, jonka otsikko on päivämäärä.",
+        "monthlyFolderTitle": "Kuukausimuistiinpanojen kansio",
+        "monthlyFolderDescription": "Minne uudet kuukausimuistiinpanot tallennetaan.",
+        "monthlyFormatTitle": "Kuukausimuistiinpanojen otsikkomuoto",
+        "monthlyFormatDescription": "Kuukausimuistiinpanojen tiedostonimikuvio, joka muodostuu vuoden ja kuukauden merkeistä.",
+        "monthlyTemplateTitle": "Kuukausimuistiinpanojen malli",
+        "monthlyTemplateDescription": "Malli, jolla jokainen uusi kuukausimuistiinpano alkaa, tai tyhjä muistiinpano, jonka otsikko on päivämäärä."
+      },
       "folderSearchEmpty": "Yksikään kansio ei vastaa hakua.",
       "folderSearchPlaceholder": "Etsi kansioita…",
       "searchEmpty": "Yksikään malli ei vastaa hakua.",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "Kun lopetat kirjoittamisen, pieni malli laitteellasi lukee muistiinpanon ja ehdottaa tunnisteita sen yläosaan. Mitään ei lisätä, ennen kuin hyväksyt ehdotuksen, ellei otat käyttöön riviä alla.",
+      "endpointLocalRuntimeGeneric": "Paikallinen suoritusympäristö",
+      "endpointProtocolHelper": "Ollama tarjoaa oman API:nsa. Valitse OpenAI-yhteensopiva paikalliselle suoritusympäristölle, joka palvelee polkua /v1/chat/completions, kuten paikallinen mallipalvelin tai välityspalvelin; sen on hyväksyttävä pyynnöt ilman API-avainta.",
+      "endpointProtocolLabel": "API-protokolla",
+      "endpointProtocolOllama": "Ollama-API",
+      "endpointProtocolOpenAi": "OpenAI-yhteensopiva API",
+      "memorySectionLabel": "Agentin muisti",
       "autoTagLabel": "Ehdota tunnisteita automaattisesti",
       "autoTagUnavailable": "Tunnistemallia ei ole vielä asennettu. Kun se on asennettu, kytke kytkin päälle kohdassa Asetukset → Tekoäly.",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "mallin nimi sellaisena kuin suoritusympäristö sen listaa",
       "endpointRejected": {
         "malformed": "Tämä ei ole osoite, jota Myne voi käyttää. Siinä on oltava protokolla ja erikseen ilmoitettu portti, esimerkiksi http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne ei puhu sitä protokollaa.",
         "notLoopback": "Tämän osoitteen on oltava tällä tietokoneella: localhost, 127.0.0.1 tai ::1. Jos haluat käyttää muualla toimivaa palveluntarjoajaa, nimeä se sen sijaan kohdassa Etäpalveluntarjoaja.",
         "unsupportedScheme": "Vain http- ja https-osoitteet hyväksytään."
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "Ulkoinen pääsy",
+        "typeToFind": "Kirjoita löytääksesi kansion.",
+        "moreMatches_one": "{{count}} kansio lisää täsmää. Jatka kirjoittamista rajentaaksesi.",
+        "moreMatches_other": "{{count}} kansiota lisää täsmää. Jatka kirjoittamista rajentaaksesi.",
+        "statesLabel": "Muut tilat",
+        "statesHelper": "Elävät muistiinpanot ovat aina mukana. Kytke päälle muut tilat, joihin tämä yhteys saa kohdistua; pois kytketty tila evätään siltä.",
+        "statesSummary": "Näkee myös: {{states}}.",
+        "state": {
+          "archive": "Arkistoidut muistiinpanot",
+          "conflict": "Ristiriitaiset muistiinpanot",
+          "template": "Mallit",
+          "trash": "Roskakori"
+        },
+        "auditLabel": "Viimeisimmät kutsut",
+        "auditHelper": "Viimeisimmät kutsut, joihin tämä istunto vastasi, uusin ensin. Ei koskaan muistiinpanon tekstiä, otsikoita eikä hakuja.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} MCP-pyyntöä odottaa",
+        "pendingBadge_one": "{{count}} MCP-pyyntö odottaa",
+        "pendingBadge_other": "{{count}} MCP-pyyntöä odottaa",
+        "requestsReview": "Tarkista pyyntö",
+        "requestsQueue_one": "{{count}} muu on jonossa sen perässä.",
+        "requestsQueue_other": "{{count}} muuta on jonossa sen perässä.",
+        "requestAcceptAll": "Salli kaikki",
+        "requestsAccepted_one": "Sallittiin {{count}} pyyntö.",
+        "requestsAccepted_other": "Sallittiin {{count}} pyyntöä.",
+        "requestsAcceptAllFailed": "Joitakin pyyntöjä ei voitu sallia. Luettelo on päivitetty.",
+        "writeScopeCount": "Kirjoittaa {{count}} kansioon.",
+        "writeWholeVault": "Kirjoittaa jokaiseen kansioon, jonka se voi lukea, mukaan lukien holvin juuri ja myöhemmin luodut kansiot.",
+        "selectFolders": "Valitse kansiot",
+        "editConnection": "Muokkaa yhteyttä",
+        "pickerNote": "{{count}} kansiota valittu. Valmis soveltaa ne tähän lupaan.",
+        "excludeCount_one": "{{count}} kansio jätetty pois",
+        "excludeCount_other": "{{count}} kansiota jätetty pois",
         "helperOff": "Pois päältä. Mikään tekoälytyökalu ei pääse tähän holviin `myne-mcp`:n kautta.",
         "helperOn": "Päällä niin kauan kuin tämä holvi on avattuna. Myne ei näe, mitä yhdistetty työkalu tekee lukemallaan.",
         "empty": "Ei vielä yhteyttä",
@@ -3793,6 +3978,21 @@
         "grantFailed": "Hyväksyntää ei voitu tallentaa. Mitään ei muuttunut.",
         "verb": {
           "note_search": "Hae muistiinpanoja",
+          "note_read_many": "Lue useita muistiinpanoja",
+          "note_list": "Listaa muistiinpanot",
+          "attachment_embeds": "Etsi muistiinpanot, joihin tiedosto on upotettu",
+          "note_trash": "Siirrä muistiinpano roskakoriin",
+          "note_restore": "Palauta muistiinpano roskakorista",
+          "note_archive": "Arkistoi muistiinpano",
+          "note_unarchive": "Poista muistiinpano arkistosta",
+          "note_template": "Merkitse malliksi",
+          "note_untemplate": "Poista mallimerkintä",
+          "note_history": "Listaa tallennetut versiot",
+          "note_history_restore": "Palauta tallennettu versio",
+          "attachment_import": "Tuo tiedosto",
+          "attachment_rename": "Nimeä tiedosto uudelleen",
+          "attachment_move": "Siirrä tiedosto",
+          "vault_changes": "Lue viimeisimmät muutokset",
           "note_read": "Lue muistiinpano",
           "vault_list": "Listaa kansiot",
           "vault_state": "Holvin yhteenveto",
@@ -3810,7 +4010,7 @@
         "trademarks": "Myne ei ole sidoksissa näihin työkaluihin eikä mikään niistä tue tai sponsoroi sitä. Nimet ja logot kuuluvat niiden omistajille.",
         "wholeVaultLabel": "Lue ja kirjoita koko holvi",
         "excludeNothing": "Ei mitään pois jätetty",
-        "scopeLineAll": "Jokainen olemassa oleva kansio on luettavissa ja kirjoitettavissa, ellet jätä sitä pois alla. Myöhemmin luomasi kansio on luettavissa, mutta ei kirjoitettavissa, ennen kuin nimeät sen.",
+        "scopeLineAll": "Jokainen kansio, jonka se voi lukea, on kirjoitettavissa, ellet jätä sitä pois alla, mukaan lukien holvin juuri ja myöhemmin luomasi kansiot.",
         "writeRestore": "Kirjoitus jättää palautuspisteen, jonka voit peruuttaa.",
         "scopeLine": "Tavoittaa {{count}} muistiinpanoa {{folders}} kansiossa ja voi muuttaa niissä kaikkea.",
         "scopeLine_one": "Tavoittaa {{count}} muistiinpanon {{folders}} kansiossa ja voi muuttaa kaikkea nimeämissäsi kansioissa.",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " PIN-koodin asettaminen korvaa {{method}}-tunnistuksen.",
       "useBiometric": "Käytä {{method}}-tunnistusta",
       "errorBiometricAuthFailed": "Touch ID -tunnistuksen käyttöönotto ei onnistunut. Varmista, että sormenjälki on rekisteröity järjestelmäasetuksissa, tai käytä sen sijaan PIN-koodia.",
+      "errorBiometricAuthFailedLinux": "Sormenjälkeä ei voitu määrittää. Varmista, että käyttäjällesi on rekisteröity sormenjälki, tai käytä sen sijaan PIN-koodia.",
+      "errorHardwareUnavailableLinux": "Sormenjäljellä avaaminen ei ole käytettävissä tässä järjestelmässä. Se tarvitsee sormenjälkilukijan ja fprintd-palvelun.",
+      "helperConfiguredFingerprint": "Määritetty menetelmällä {{method}}. Uudelleenavaus automaattilukituksen jälkeen ohittaa pääsalasanan tässä istunnossa; kun Myne suljetaan, pääsalasana vaaditaan kerran, ja sen jälkeen {{method}} toimii taas.",
+      "helperNotConfiguredFingerprint": "Avaa uudelleen automaattilukituksen jälkeen PIN-koodilla tai sormenjäljellä koko pääsalasanan sijaan. Tämä on mukavuusominaisuus salatun holvin päällä: PIN-koodilla pääsalasana vaaditaan taas uudelleenkäynnistyksen jälkeen; sormenjälki toimii kunnes Myne suljetaan, ja uudelleenkäynnistyksen jälkeen syötät pääsalasanan kerran, minkä jälkeen sormenjälki toimii taas.",
+      "methodFingerprint": "Sormenjälki",
+      "searchHelper": "Avaa uudelleen automaattilukituksen jälkeen PIN-koodilla tai sormenjäljellä koko pääsalasanan sijaan.",
+      "setupHelperLinux": "Sormenjäljellä avaaminen käyttää järjestelmän sormenjälkilukijaa fprintd:n kautta. Se toimii tässä istunnossa: kun Myne suljetaan, syötät pääsalasanasi kerran, minkä jälkeen sormenjälki toimii taas. PIN toimii kaikkialla.",
       "biometricAuthFailed": "{{method}} ei voitu ottaa käyttöön. Varmista, että se on käytössä laitteesi asetuksissa, tai käytä sen sijaan PIN-koodia."
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "Hakutulokset",
       "keywords": {
         "accountNumber": "tilinumero identiteetti tuki luovutus kopioi",
+        "periodicWeekly": "määräaikaiset muistiinpanot määräaikainen viikkomuistiinpanot viikko viikot viikonpäivä viikkovuosi kansio malli muoto",
+        "periodicMonthly": "määräaikaiset muistiinpanot määräaikainen kuukausimuistiinpanot kuukausi kuukaudet kansio malli muoto",
         "aiAutoTag": "automaattiset tunnisteet tunniste ehdota ehdotukset nimikkeet tekoäly auto tag ai",
         "aiEndpoint": "ollama päätepiste osoite paikallinen suoritusympäristö malli palvelin portti loopback endpoint api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "palveluntarjoaja etä pilvi openrouter ollama api-avain tunnukset suostumus lähetä muistiinpanot provider cloud api key",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "Päivämäärämuoto",
+      "zoneDevice": "Tämä laite ({{zone}})",
+      "zoneSearchPlaceholder": "Hae kaupunkia tai aikasiirtymää",
       "dateHelper": "Miten päivämäärä kirjoitetaan kaikkialla missä Myne sellaisen näyttää.",
       "dateSystem": "Kielen mukaan",
       "timeLabel": "Kellonajan muoto",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "Koko päivän muistutuksen aika",
+      "registryLabel": "Kalenterit",
+      "registryHelper": "Väri, näkyvyys, järjestys ja aikavyöhyke kalentereittain.",
+      "registryEmpty": "Ei vielä kalenteria.",
+      "addCalendar": "Lisää kalenteri",
+      "newZoneLabel": "Aikavyöhyke",
+      "invalidName": "Ei kauttaviivaa eikä pistettä lopussa.",
+      "alreadyExists": "Se nimi on jo käytössä.",
+      "visibilityOf": "Näytä {{name}}",
+      "moveUp": "Siirrä {{name}} ylös",
+      "moveDown": "Siirrä {{name}} alas",
+      "zoneOf": "Aikavyöhyke kalenterille {{name}}",
+      "defaultCalendarLabel": "Oletuskalenteri",
+      "defaultCalendarHelper": "Uudet tapahtumat alkavat tästä, elleivät ne nimeä toista.",
+      "defaultZoneLabel": "Oletusaikavyöhyke",
+      "defaultZoneHelper": "Vyöhyke, jonka uusi kalenteri perii.",
+      "colourOf": "Väri kohteelle {{name}}",
+      "removeColour": "Poista kohteen {{name}} väri",
       "anchorHelper": "Mihin kellonaikaan koko päivän tapahtuman muistutus laukeaa. Ajastettu tapahtuma laskee sen sijaan omasta alkamisestaan taaksepäin.",
       "coloursLabel": "Kalenterien värit",
       "coloursHelper": "Jokainen kalenteri piirtyy valitsemallasi värillä. Värit tulevat teemasta, joten teeman vaihtaminen maalaa kalenterin uudelleen.",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "Mitä avustaja muistaa",
+      "learnedTitle": "Opittu työstäsi",
+      "learnedCount_one": "{{count}} merkintä",
+      "learnedCount_other": "{{count}} merkintää",
+      "clearConfirmAction": "Poista jokainen merkintä",
+      "showAll": "Näytä kaikki",
+      "showFewer": "Näytä vähemmän",
       "helper": "Tiedot, jotka AI oppi työskentelemällä kanssasi. Se kirjoittaa ne itse (enintään yhden suoritusta kohti); näet ja voit korjata jokaisen. Merkinnät synkronoituvat muille laitteillesi ja pysyvät salattuina.",
       "empty": "Merkinnät ilmestyvät tähän, kun avustaja oppii jotain suorituksen aikana.",
       "deleteLabel": "Poista",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "Aseta sellainen, jotta tämä laite voi avata holvin uudelleen.",
+      "helperConfiguredBoth": "Tämä jaettu holvi avautuu salasanalla tai tälle laitteelle tallennetulla menetelmällä {{method}}.",
+      "setPasswordFirst": "Aseta ensin salasana. Tämä laite avautuu yhä menetelmällä {{method}}, mutta salasana vaaditaan ennen kuin voit lisätä tai korvata nopean menetelmän.",
+      "turnOffFast": "Poista pika-avaus käytöstä",
       "title": "Jaetun holvin avaus",
       "helperConfigured": "Tämä jaettu holvi avautuu tälle laitteelle tallennetulla menetelmällä {{method}}.",
       "helperNotConfigured": "Aseta salasana tai PIN-koodi, jotta tämä laite voi avata holvin uudelleen. Ilman sellaista sen uudelleenavaaminen täällä vaatii omistajalta uuden kutsun.",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "Ladataan jäseniä…",
+      "inviteSent": "Kutsu lähetetty",
+      "invitationPerson": "Kutsuttu henkilö",
       "error": "Holvin jäsenluetteloa ei voitu lukea.",
       "hint": "Tämän holvin jäsenet. Jokainen liittyy omalla identiteetillään ja tunnuksillaan. Laitemäärä on jäsenen allekirjoittama ilmoitus, ei todiste siitä, että laite on heidän.",
       "empty": "Kutsu joku jakamaan tämä holvi. Hän liittyy omalla identiteetillään.",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "Myöhemmin",
+      "none": "$t(common.nodate)",
       "overdue": "Myöhässä",
       "upcoming": "Tulossa"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Poista malli {{name}} (siirrä roskakoriin)",
+      "createLeftBehind": "Luotiin ”{{name}}”, mutta sen merkintää holvin hakemistoon ei voitu kirjoittaa. Malli on olemassa ja se on nyt auki.",
+      "count_one": "{{count}} malli",
+      "count_other": "{{count}} mallia",
       "editTemplateLabel": "Muokkaa mallia {{name}}",
       "emptyBody": "Luo malli, jotta voit käyttää muistiinpanon runkoa uudelleen: kokousmuistiinpano, päiväkirja, lukumuistiinpano. Valitse yksi luodessasi uuden muistiinpanon.",
       "emptyTitle": "Ei vielä malleja",
@@ -4905,6 +5148,7 @@
       "create": "Luo",
       "createFailed": "Mallia ei voitu luoda. Yritä uudelleen."
     },
+    "rowActions": "Toiminnot kohteelle {{title}}",
     "emptyBefore": "Ei vielä malleja. Napauta ",
     "newAction": "Uusi",
     "emptyAfter": " luodaksesi uudelleenkäytettävän muistiinpanomallin, aloita sitten muistiinpanoja siitä (ja valitse yksi päivän muistiinpanon malliksi Asetuksissa).",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "Valitse toinen holvi",
+    "subtitleFingerprint": "Vahvista sormenjäljelläsi jatkaaksesi.",
+    "useFingerprintInstead": "Käytä sen sijaan sormenjälkeä",
     "decrypting": "Puretaan salausta…",
     "deleteLink": "Hävisikö sekä salasana että palautuslause? Poista holvi ja aloita alusta",
     "memberRemoveLink": "Poista tämä holvi tästä laitteesta",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "Salasana",
     "quickUnlock": {
       "failed": "Pika-avaus epäonnistui. Käytä salasanaasi.",
+      "unlockWithFingerprint": "Avaa sormenjäljellä",
+      "waitingForFingerprint": "Odotetaan sormenjälkeä…",
+      "waitingForFingerprintHint": "Kosketa sormenjälkilukijaa avataksesi lukituksen. Jos mitään ei tapahdu, käytä sen sijaan salasanaasi.",
       "pinAriaLabel": "Pika-avauksen PIN-koodi",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "Avaa PIN-koodilla",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Ymmärrän, ettei mikään muu palauta minua tähän holviin.",
+          "ackLabelNoPhrase": "Ymmärrän, että tälle holville ei ole palautuslausetta.",
+          "statementNoPhrase": "Salasanasi on ainoa tie tähän holviin.",
+          "whyNoPhrase": "Holvi, joka luodaan identiteettisi ollessa avattuna, avautuu pelkällä salasanallaan. Identiteettilauseesi todistaa, kuka olet uudella laitteella, eikä se avaa holvia, joten salasanasi on ainoa tie takaisin tähän holviin. Säilytä se turvallisessa paikassa.",
           "statement": "Säilytä kaikki, mitä Myne näyttää sinulle. Mikään muu ei palauta sinua sisään.",
           "why": "Holvi, joka luodaan identiteettisi ollessa avattuna, avautuu pelkällä salasanallaan: identiteettilauseesi todistaa, kuka olet uudella laitteella, eikä se avaa holvia. Laitteella ilman identiteettiä luotu holvi kantaa sen sijaan 24-sanaista palautuslausetta, ja silloin juuri se lause on tie takaisin sisään. {{lostBothSecrets}} Kirjoita ylös kaikki, mitä tämä kulku näyttää sinulle, ja säilytä se turvallisessa paikassa."
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "Luodaan tiliäsi",
+      "headingNoPhrase": "Rekisteröidään holviasi",
       "caption": "Rekisteröidään tätä holvia synkronointipalvelimelle. Palautuslauseesi tulee seuraavaksi.",
       "captionNoPhrase": "Rekisteröidään tätä holvia synkronointipalvelimelle. Tämä kestää hetken.",
       "footerHint": "Tämä kestää hetken. Jätä tämä välilehti auki, kunnes se on valmis, jotta se voi siivota jälkensä, jos jokin menee vikaan."
@@ -5123,7 +5376,7 @@
         "title": "Holvin kansioon ei voitu kirjoittaa"
       },
       "personLocked": {
-        "body": "Avaa identiteettisi 24 sanallaan ja luo holvi sitten uudelleen. Identiteettilauseesi on tämän holvin ainoa palautustunnus, joten holvin luominen, kun identiteetti on lukittu, jättäisi sen palauttamattomaksi.",
+        "body": "Avaa identiteettisi 24 sanallaan ja luo holvi sitten uudelleen. Se allekirjoittaa holvin ensimmäisen jäsenluettelon, mikä tekee holvista sinun, ja tämä laite on sinetöinyt sen tätä istuntoa varten.",
         "title": "Avaa identiteettisi ensin"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "Sulje silti",
         "title": "Hylätäänkö holvin luonti?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Synkronointipalvelinta ei tavoitettu, joten tälle selaimelle ei jäänyt mitään avattavaa. Aloita uudelleen, kun olet taas verkossa.",
+        "title": "Holviasi ei luotu"
+      },
       "genericError": {
         "title": "Jokin meni pieleen"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "Valitse pääsalasana",
+      "helperLeadNoPhrase": "Myne ei tallenna salasanaasi.",
+      "submitNoPhrase": "Luo holvi",
       "helperLead": "Myne ei tallenna salasanaasi eikä palautuslausettasi.",
       "submit": "Luo palautuslause"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "Muistiinpanosi on salattu ja tallennettu tälle laitteelle. Säilytä salasanasi ja palautuspakettisi turvallisessa paikassa: ne ovat ainoa tie takaisin sisään.",
+      "bodyNoPhrase": "Muistiinpanosi on salattu ja tallennettu tälle laitteelle. Säilytä salasanasi turvallisessa paikassa: se on ainoa tie takaisin sisään.",
       "decrypting": "Puretaan salausta…",
       "done": "Avaa holvi",
       "heading": "Holvisi on valmis"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "Kutsut",
+    "rowFallbackTitle": "Holvikutsu",
+    "rowInvitedOn": "Kutsuttu {{date}}",
     "loading": "Ladataan kutsuja…",
     "empty": "Ei vielä kutsuja.",
     "pendingHeading": "Odottaa sinua",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "Tämän näkymän tallentaminen epäonnistui. Yritä uudelleen.",
+    "deleteConfirm": "Poistetaanko tämä näkymä? Vain tallennettu suodatin poistetaan.",
     "deleteError": "Tämän näkymän poistaminen epäonnistui. Yritä uudelleen.",
     "editView": "Muokkaa näkymää",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "Luo holvi",
+    "invitesLockedHint": "Avaa identiteettisi lukitus nähdäksesi, mihin holviin kukin kutsu liittyy.",
     "createVaultLocked": "Avaa identiteettisi luodaksesi holvin. Se allekirjoittaa holvin ensimmäisen jäsenluettelon, mikä tekee holvista sinun, ja tämä laite on sinetöinyt sen tätä istuntoa varten.",
     "invitesError": "Kutsuja ei voitu ladata. Tarkista yhteytesi ja synkronointipalvelin.",
     "invitesHeading": "Kutsut",
@@ -5714,7 +5978,6 @@
     },
     "forget": {},
     "lead": "Identiteetti antaa ihmisten kutsua sinut holviin ja yhden identiteetin omistaa monta holvia. Se tarvitsee synkronointipalvelimen säilyttääkseen salatut muistiinpanosi ja tavoittaakseen sinut.",
-    "createFailed": "Identiteettiä ei voitu luoda. Tarkista synkronointipalvelin ja yritä uudelleen.",
     "held": {
       "title": "Tällä laitteella on jo identiteetti",
       "lead": "Tällä laitteella on jo identiteetti. Sen unohtaminen saa tämän laitteen menettämään pääsyn kaikkiin holveihin, jotka se omistaa tai joihin se on liittynyt, kunnes palautat sen sen 24-sanaisella lauseella. Jos et ole tallentanut tuota lausetta, sitä ei voi palauttaa.",
@@ -5783,9 +6046,7 @@
       "listFailed": "Tämä puhelin lisättiin, mutta tilisi holvit eivät saapuneet. Tarkista yhteys ja yritä uudelleen.",
       "listRetry": "Hae holvit uudelleen",
       "noVaults": "Tämä puhelin lisättiin, mutta yhtään holviasi ei voitu tuoda sille. Avaa tämä tili laitteella, jolla sellainen jo on, ja yritä sitten uudelleen.",
-      "vaultsNoneOnServer": "Tililläsi ei ole vielä holveja palvelimella. Holvi ilmestyy tänne, kun sen omistava laite on julkaissut sen.",
-      "vaultsNotHere_one": "{{count}} tämän tilin holvi ei voitu tuoda tälle puhelimelle. Avaa tämä tili vielä kerran yrittääksesi uudelleen.",
-      "vaultsNotHere_other": "{{count}} tämän tilin holvia ei voitu tuoda tälle puhelimelle. Avaa tämä tili vielä kerran yrittääksesi uudelleen."
+      "vaultsNoneOnServer": "Tililläsi ei ole vielä holveja palvelimella. Holvi ilmestyy tänne, kun sen omistava laite on julkaissut sen."
     },
     "unlock": {
       "title": "Avaa identiteettisi",
@@ -5835,6 +6096,10 @@
     "agendaRange": "Seuraavat {{days}} päivää",
     "prev": "Edellinen",
     "next": "Seuraava",
+    "create": "Lisää tapahtuma",
+    "viewMenu": "Näkymä",
+    "exportedSkipped": "Kirjoitettiin {{count}} tapahtumaa tiedostoon {{filename}}. {{skipped}} toistuvaa tapahtumaa sisältää säännön, jota tämä tiedosto ei voi ilmaista, joten ne näkyvät vain kerran.",
+    "axisZones": "{{zone}} · tämä laite: {{device}}",
     "today": "Tänään",
     "more": "+{{count}} lisää",
     "weekday": {
@@ -5867,7 +6132,14 @@
       "eventTitle": "Tapahtuman otsikko",
       "starts": "Alkaa",
       "startDate": "Alkamispäivä",
+      "timezoneLabel": "Aikavyöhyke",
+      "timezoneRequired": "Valitse vyöhyke, jonka mukaan tämän tapahtuman kello käy.",
+      "timezoneUnreadable": "Tätä vyöhykettä ei voi lukea tällä laitteella. Valitse toinen.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (tämä laite: {{deviceTime}} {{deviceZone}})",
       "startTime": "Alkuaika, tai koko päivä",
+      "newEvent": "Uusi tapahtuma",
+      "viewTitle": "Tapahtuma",
+      "now": "Nyt",
       "ends": "Päättyy",
       "endDate": "Päättymispäivä, tai jätä tyhjäksi yhden päivän tapahtumalle",
       "endTime": "Päättymisaika",
@@ -5960,6 +6232,8 @@
     "conflict": "menee päällekkäin toisen tapahtuman kanssa",
     "composer": {
       "title": "Uusi tapahtuma",
+      "remindLabel": "Muistuta minua",
+      "calendarNew": "Uusi kalenteri…",
       "titleLabel": "Mikä tapahtuma?",
       "start": "Alkaa",
       "end": "Päättyy (valinnainen)",

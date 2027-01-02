@@ -153,12 +153,22 @@ export interface PersonVaultRow {
 }
 
 /**
- * List the account's vaults and materialise each one's FRAME locally, so the
- * picker can show a vault this device has never opened. Opening one still asks
- * for that vault's password: the join installs no key material.
+ * List the account's vaults and the local containers this device already holds.
+ * Read-only: it lists bindings and existing local containers and never writes.
+ * A binding without a container here comes back with `vault_id: null`.
  */
 export function personListVaults(): Promise<PersonVaultRow[]> {
   return invoke<PersonVaultRow[]>("plugin:sync|sync_person_list_vaults");
+}
+
+/**
+ * Materialise the missing FRAMEs for the account's vaults locally, so the picker
+ * can show a vault this device has never opened. This is an explicit act: it
+ * writes the frames the server holds and installs no key material, so opening
+ * one still asks for that vault's password.
+ */
+export function personMaterialiseVaults(): Promise<PersonVaultRow[]> {
+  return invoke<PersonVaultRow[]>("plugin:sync|sync_person_materialise_vaults");
 }
 
 /**

@@ -52,6 +52,7 @@ permissions = [
     "allow-sync-person-join-device",
     "allow-sync-person-claim-device",
     "allow-sync-person-list-vaults",
+    "allow-sync-person-materialise-vaults",
     "allow-sync-person-join-qr",
     "allow-sync-decode-join-qr",
     "allow-sync-person-status",
@@ -176,8 +177,13 @@ commands.allow = ["sync_person_claim_device"]
 
 [[permission]]
 identifier = "allow-sync-person-list-vaults"
-description = "Allow invoking sync:sync_person_list_vaults (myne-md/myne#911 task 9 - list every vault the person account is bound to and write a local container for each one this device does not hold yet). Writes frames only: the vault.meta the server already holds plus the device-local namespace record. No key material, no password, no vault content, and no decryption; opening a listed vault still asks for that vault's own password."
+description = "Allow invoking sync:sync_person_list_vaults (myne-md/myne#911 task 9 - read-only: list every vault the person account is bound to and whether this device already holds a local container for it). Materialises no vault container and fetches no /vault.meta frame. No key material, no password, no vault content, and no decryption."
 commands.allow = ["sync_person_list_vaults"]
+
+[[permission]]
+identifier = "allow-sync-person-materialise-vaults"
+description = "Allow invoking sync:sync_person_materialise_vaults (myne-md/myne#911 task 9 - explicit materialisation: write a local container for each vault the person account is bound to that this device does not hold yet, bounded by the discovery cap). Writes frames only: the vault.meta the server already holds plus the device-local namespace record. No key material, no password, no vault content, and no decryption; opening a listed vault still asks for that vault's own password."
+commands.allow = ["sync_person_materialise_vaults"]
 
 [[permission]]
 identifier = "allow-sync-person-join-qr"

@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Fragen Sie die KI…",
+      "noModel": "Für {{provider}} ist kein Modell ausgewählt, es gibt also noch nichts zu senden. Wählen Sie eines unter Einstellungen › KI.",
+      "sending": "Wird gesendet",
       "scopeLabel": "Arbeitet an",
       "scopeCount_one": "{{count}} Notiz",
       "scopeCount_other": "{{count}} Notizen",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "{{folder}} einbeziehen?",
+      "egressShort": "außerhalb des Geräts an {{provider}}, nicht von Myne betrieben",
+      "egressLocal": "Diese Notizen gehen an ein Programm, das auf diesem Computer läuft. Myne kann nicht sehen, ob es sie von diesem Gerät aus weitersendet.",
+      "templateTitle": "Die Vorlage {{template}} einbeziehen?",
+      "templateGrant": "Die KI könnte {{template}} lesen und ändern.",
+      "allTemplatesTitle": "Alle Vorlagen einbeziehen?",
+      "allTemplatesGrant_one": "Die KI könnte {{count}} Vorlage lesen und ändern.",
+      "allTemplatesGrant_other": "Die KI könnte {{count}} Vorlagen lesen und ändern.",
+      "countsUnavailableTemplates": "Die KI hat darum gebeten, auch Vorlagen zu lesen. Wie viele Notizen das hinzufügt, konnte gerade nicht geprüft werden.",
+      "expand": "Zeigen, was gesendet wird und was außen vor bleibt",
+      "collapse": "Die Details ausblenden",
       "grant_one": "Die KI könnte {{count}} Notiz in {{folder}} lesen und ändern.",
       "grant_other": "Die KI könnte {{count}} Notizen in {{folder}} lesen und ändern.",
       "newTotal_one": "Dieser Durchlauf würde dann insgesamt {{count}} Notiz umfassen.",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "Änderungen prüfen",
+      "eventBadge": "Termin",
       "statusWaiting": "Wartet auf Ihre Genehmigung",
       "scopeTotal_one": "{{count}} Notiz im Umfang",
       "scopeTotal_other": "{{count}} Notizen im Umfang",
@@ -246,6 +259,8 @@
       "historyLabel": "Verlauf",
       "searchClear": "Alle Unterhaltungen anzeigen"
     },
+    "title": "Myne-Assistent",
+    "sidebarLabel": "Chats",
     "focus": {
       "title": "Agent an Notiz",
       "openNote": "Notiz öffnen"
@@ -284,6 +299,20 @@
       "title": "Ungenutzte Anhänge bereinigen",
       "willBeReclaimed": "{{size}} werden freigegeben."
     },
+    "folderScope": "Ordner",
+    "folderEmpty": "Dieser Ordner ist leer. Tippen Sie auf „Hochladen“, um etwas hinzuzufügen.",
+    "folderDelete": "Ordner löschen",
+    "folderDeleteNotEmpty": "Ordner löschen (nur einen leeren)",
+    "folderRename": "Ordner umbenennen",
+    "folderDeletePrompt": "Der Ordner verschwindet. Sonst wird nichts gelöscht.",
+    "folderCount_one": "{{count}} Datei",
+    "folderCount_other": "{{count}} Dateien",
+    "moveCount_one": "{{count}} Datei",
+    "moveCount_other": "{{count}} Dateien",
+    "deleteCount_one": "{{count}} Datei",
+    "deleteCount_other": "{{count}} Dateien",
+    "selectedCount_one": "{{count}} ausgewählt",
+    "selectedCount_other": "{{count}} ausgewählt",
     "coverPicker": {
       "dropHint": "Ziehen Sie ein Bild hierher, um es als Titelbild zu verwenden.",
       "empty": "Noch keine Bilder in diesem Tresor. Laden Sie eines hoch oder ziehen Sie ein Bild hierher.",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "Anhang-Aktionen",
+      "createFolderTitle": "Hier einen Ordner erstellen",
+      "folderCreateFailed": "Dieser Ordner konnte nicht erstellt werden. Es hat sich nichts geändert; versuchen Sie es erneut.",
       "actionsTitle": "Aktionen",
       "checking": "Wird geprüft…",
       "checkUnusedFailedNotice": "Suche nach ungenutzten Anhängen nicht möglich. Versuchen Sie es erneut.",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "Abbrechen",
+    "reset": "Zurücksetzen",
+    "lostBothSecrets": "Wenn Sie sowohl Ihr Passwort als auch Ihre Wiederherstellungsphrase verlieren, sind Ihre Notizen nicht wiederherstellbar. Wir können nicht helfen.",
     "close": "Schließen",
     "dismiss": "Schließen",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "In Bibliothek anzeigen",
+          "sizeGroup": "Größe",
+          "alignGroup": "Ausrichtung",
           "transcribe": "Transkribieren",
           "customSize": "Eigene Größe…",
           "customSizeInvalid": "Geben Sie eine Breite in Pixel (1-8192) oder einen Prozentwert (1-100%) ein.",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "Eintrag hinzufügen…",
+      "managedLabel": {
+        "updated": "Aktualisiert"
+      },
+      "removePropertyAriaLabel": "Eigenschaft {{key}} entfernen",
       "addListItemAriaLabel": "Eintrag zu {{key}} hinzufügen",
       "addProperty": "+ Eigenschaft hinzufügen",
       "propertiesLabel": "Eigenschaften",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "Fälligkeitsdatum",
         "repeat": "Wiederholung",
+        "priority": "Priorität",
         "remind": "Erinnerung"
       },
       "invalidRemind": "Myne kann dieses Datum nicht lesen, daher gibt es dazu keine Erinnerung.",
@@ -1747,7 +1787,10 @@
       "confirm": "Verschieben"
     },
     "sidebar": {
-      "browse": "Durchsuchen"
+      "browse": "Durchsuchen",
+      "customize": "Seitenleiste anpassen",
+      "moveUp": "Nach oben verschieben",
+      "moveDown": "Nach unten verschieben"
     },
     "emptyDetail": {
       "title": "Notiz auswählen",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "Wiederholen",
+      "more": "Weitere Formatierung",
+      "moreTitle": "Einfügen und formatieren",
       "attachFile": "Neue Datei anhängen",
       "photoToNote": "Foto zu Notiz",
       "insertFromLibrary": "Aus Bibliothek einfügen",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "Zurück zu den Notizen",
+      "save": "Speichern",
+      "saved": "Gespeichert",
       "noteDetails": "Notizdetails",
       "noteActions": "Notizaktionen"
     },
@@ -1806,7 +1853,8 @@
         "daily": "Die Notiz von heute konnte nicht geöffnet werden.",
         "weekly": "Die Notiz dieser Woche konnte nicht geöffnet werden.",
         "monthly": "Die Notiz dieses Monats konnte nicht geöffnet werden."
-      }
+      },
+      "templateMissing": "Die Vorlage, die diese Notiz verwendet, wurde nicht gefunden, daher wurde eine leere Notiz geöffnet. Wählen Sie in den Einstellungen eine andere Vorlage."
     },
     "a11y": {
       "noteBody": "Notizkörper: {{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "Karten für letzte Notizen, heutige Aufgaben und die Dateien, nach denen Sie oft greifen, erscheinen hier. Noch ist nichts angeordnet.",
       "title": "Startseite",
       "arrange": "Anordnen",
+      "emptyHint": "Klicken Sie mit der rechten Maustaste irgendwo auf die Seite, um ein Widget hinzuzufügen.",
+      "pageMenu": "Optionen der Startseite",
+      "addWidget": "Widget hinzufügen",
+      "openSettings": "Beim Start öffnen…",
+      "resetBoard": "Startfläche zurücksetzen",
+      "resetDone": "Startfläche zurückgesetzt",
+      "a11y": {
+        "moveHandle": "{{name}} verschieben",
+        "resizeHandle": "{{name}} in der Größe ändern",
+        "moved": "{{name}} an Position {{position}} verschoben",
+        "resized": "{{name}} auf Breite {{width}} gesetzt",
+        "resizedHeight": "{{name}} auf {{rows}} Zeilen Höhe gesetzt",
+        "removed": "{{name}} entfernt"
+      },
+      "groups": {
+        "capture": "Schreiben",
+        "navigate": "Finden",
+        "time": "Zeit",
+        "files": "Dateien",
+        "state": "Tresor",
+        "ai": "Agent"
+      },
+      "cardMenu": {
+        "label": "Widget-Optionen"
+      },
+      "saveFailed": "Die Startfläche konnte nicht gespeichert werden. Die letzte Änderung wurde nicht übernommen.",
       "arrangeTitle": "Startfläche anordnen",
       "addCard": "Karte hinzufügen",
       "removeCard": "{{name}} entfernen",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "{{count}} Datei",
         "fileCount_other": "{{count}} Dateien",
         "statNotes": "{{count}} Notizen",
-        "statFavorites": "{{count}} mit Stern"
+        "statFavorites": "{{count}} mit Stern",
+        "startChatGo": "Starten",
+        "startChatPlaceholder": "Fragen Sie nach Ihrem Tresor",
+        "recentFilesHint": "Anhänge, als Vorschau.",
+        "calendarAgendaHint": "Die Termine der nächsten Woche.",
+        "unusedFilesHint": "Anhänge, auf die keine Notiz verweist.",
+        "folderCount": "Ordner",
+        "unusedFilesAction": "Dateibibliothek öffnen",
+        "markdownPlaceholder": "Schreiben Sie eine Zeile, oder klicken Sie zum Bearbeiten",
+        "startChat": "Chat starten",
+        "tasksEmpty": "Keine offenen Aufgaben in diesem Tresor.",
+        "recentEmpty": "Noch nichts geschrieben. Beginnen Sie mit einer Notiz; der Rest kann warten.",
+        "todaysTasksHint": "Offene Aufgaben im ganzen Tresor.",
+        "syncNow": "Jetzt synchronisieren",
+        "markdownHint": "Ein Zitat, eine Erinnerung, eine Zeile, die auf dieser Startfläche bleibt.",
+        "unusedFiles": "Ungenutzte Dateien",
+        "quickCaptureGo": "Erfassen",
+        "favouritesEmpty": "Noch nichts mit Stern. Versehen Sie eine Notiz mit einem Stern, landet sie hier.",
+        "writing": "Dieser Tresor",
+        "recentNotesHint": "Die Notizen, die Sie zuletzt bearbeitet haben.",
+        "today": "heute",
+        "syncStatusHint": "Ob dieser Tresor Ihre anderen Geräte erreicht.",
+        "openTaskList": "Aufgabenliste öffnen",
+        "filesShort": "Dateien",
+        "yesterday": "gestern",
+        "favoritesHint": "Was Sie mit einem Stern versehen haben.",
+        "markdown": "Notiz an mich",
+        "favourites": "Favoriten",
+        "recentChats": "Letzte Chats",
+        "openAgent": "Agenten öffnen",
+        "graphLabel": "Der Verknüpfungsgraph Ihres Tresors, {{count}} Notizen",
+        "unavailable": "Dieser Tresor hat nicht geantwortet. Hier ist nichts über ihn bekannt.",
+        "favoritesShort": "mit Stern",
+        "storageHint": "{{count}} Anhänge",
+        "markdownTooLong": "{{bytes}} Bytes, und dieser Block speichert {{max}}. Kürzen Sie den Text, um zu speichern.",
+        "comingUpEmpty": "In der nächsten Woche ist nichts geplant.",
+        "syncStatus": "Sync",
+        "graphHint": "Wie Ihre Notizen miteinander verknüpft sind.",
+        "quickCapturePlaceholder": "Eine Zeile wird zu einer Notiz",
+        "templatesAction": "Vorlagen öffnen",
+        "noteCount": "Notizen",
+        "openTaskCount": "offene Aufgaben",
+        "savedViewsHint": "Die Ansichten, die Sie gespeichert haben.",
+        "templatesHint": "Beginnen Sie mit einer Notiz, die Sie schon einmal erstellt haben.",
+        "templates": "Vorlagen",
+        "viewsEmpty": "Noch keine gespeicherten Ansichten.",
+        "comingUp": "Demnächst",
+        "referenceSetsHint": "Ordner, die Dateien enthalten.",
+        "storage": "Speicher",
+        "notesShort": "Notizen",
+        "startChatHint": "Eine Zeile, die Sie hier tippen, öffnet eine Unterhaltung, in der sie schon geschrieben steht.",
+        "manageViews": "Ansichten verwalten"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Entwicklungs-Build",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Build",
       "buildChannelLabel": "Build-Kanal",
       "developerModeHelper": "Zeigt die erweiterten Einstellungen, die Myne standardmäßig aus dem Weg räumt: die, bei denen Sie den Weg verlassen, für den Myne einsteht, und die Power-User-Werkzeuge, die die meisten nie brauchen. Das Ausschalten blendet sie nur wieder aus. Was Sie eingeschaltet haben, bleibt eingeschaltet, und ausschalten lässt es sich dort, wo sein eigener Schalter sitzt.",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Leer (keine Vorlage)",
+      "search": {
+        "dailyFolderTitle": "Ordner für tägliche Notizen",
+        "dailyFolderDescription": "Wo neue tägliche Notizen abgelegt werden.",
+        "dailyFormatTitle": "Titelformat für tägliche Notizen",
+        "dailyFormatDescription": "Das Dateinamenmuster für tägliche Notizen, gebildet aus den Platzhaltern für Jahr, Monat und Tag.",
+        "dailyTemplateTitle": "Vorlage für tägliche Notizen",
+        "dailyTemplateDescription": "Die Vorlage, mit der jede neue tägliche Notiz beginnt, oder eine leere Notiz mit dem Datum als Titel.",
+        "weeklyFolderTitle": "Ordner für wöchentliche Notizen",
+        "weeklyFolderDescription": "Wo neue wöchentliche Notizen abgelegt werden.",
+        "weeklyFormatTitle": "Titelformat für wöchentliche Notizen",
+        "weeklyFormatDescription": "Das Dateinamenmuster für wöchentliche Notizen, gebildet aus den Platzhaltern für ISO-Wochenjahr und Kalenderwoche.",
+        "weeklyTemplateTitle": "Vorlage für wöchentliche Notizen",
+        "weeklyTemplateDescription": "Die Vorlage, mit der jede neue wöchentliche Notiz beginnt, oder eine leere Notiz mit dem Datum als Titel.",
+        "monthlyFolderTitle": "Ordner für monatliche Notizen",
+        "monthlyFolderDescription": "Wo neue monatliche Notizen abgelegt werden.",
+        "monthlyFormatTitle": "Titelformat für monatliche Notizen",
+        "monthlyFormatDescription": "Das Dateinamenmuster für monatliche Notizen, gebildet aus den Platzhaltern für Jahr und Monat.",
+        "monthlyTemplateTitle": "Vorlage für monatliche Notizen",
+        "monthlyTemplateDescription": "Die Vorlage, mit der jede neue monatliche Notiz beginnt, oder eine leere Notiz mit dem Datum als Titel."
+      },
       "folderSearchEmpty": "Keine Ordner passen.",
       "folderSearchPlaceholder": "Ordner durchsuchen…",
       "searchEmpty": "Keine Vorlagen passen.",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "Wenn Sie aufhören zu tippen, liest ein kleines Modell auf Ihrem Gerät die Notiz und schlägt oben in ihr Tags vor. Es wird nichts hinzugefügt, bis Sie einen Vorschlag annehmen, es sei denn, Sie schalten die Zeile unten ein.",
+      "endpointLocalRuntimeGeneric": "Die lokale Laufzeitumgebung",
+      "endpointProtocolHelper": "Ollama bietet seine eigene API. Wählen Sie OpenAI-kompatibel für eine lokale Laufzeitumgebung, die /v1/chat/completions bedient, etwa einen lokalen Modellserver oder Proxy; sie muss Anfragen ohne API-Schlüssel annehmen.",
+      "endpointProtocolLabel": "API-Protokoll",
+      "endpointProtocolOllama": "Ollama-API",
+      "endpointProtocolOpenAi": "OpenAI-kompatible API",
+      "memorySectionLabel": "Gedächtnis des Agenten",
       "autoTagLabel": "Tags automatisch vorschlagen",
       "autoTagUnavailable": "Es ist noch kein Tag-Modell installiert. Schalten Sie den Schalter unter Einstellungen, KI ein, sobald es installiert ist.",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "der Modellname, wie ihn die Laufzeitumgebung anzeigt",
       "endpointRejected": {
         "malformed": "Diese Adresse kann Myne nicht verwenden. Sie braucht ein Schema und einen ausdrücklichen Port, zum Beispiel http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Dieses Protokoll spricht Myne nicht.",
         "notLoopback": "Diese Adresse muss auf diesem Computer liegen: localhost, 127.0.0.1 oder ::1. Um einen Anbieter zu verwenden, der woanders läuft, geben Sie ihn stattdessen unter „Anbieter“ an.",
         "unsupportedScheme": "Es werden nur http- und https-Adressen akzeptiert."
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "Externer Zugriff",
+        "typeToFind": "Tippen Sie, um einen Ordner zu finden.",
+        "moreMatches_one": "{{count}} weiterer Ordner passt. Tippen Sie weiter, um die Auswahl einzugrenzen.",
+        "moreMatches_other": "{{count}} weitere Ordner passen. Tippen Sie weiter, um die Auswahl einzugrenzen.",
+        "statesLabel": "Andere Zustände",
+        "statesHelper": "Live-Notizen sind immer einbezogen. Schalten Sie die anderen Zustände ein, die diese Verbindung ansprechen darf; ein ausgeschalteter Zustand wird ihr verweigert.",
+        "statesSummary": "Sieht außerdem: {{states}}.",
+        "state": {
+          "archive": "Archivierte Notizen",
+          "conflict": "Notizen mit Konflikt",
+          "template": "Vorlagen",
+          "trash": "Papierkorb"
+        },
+        "auditLabel": "Letzte Aufrufe",
+        "auditHelper": "Die letzten Aufrufe, die diese Sitzung beantwortet hat, neueste zuerst. Nie Notiztext, Titel oder Abfragen.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} MCP-Anfragen warten",
+        "pendingBadge_one": "{{count}} MCP-Anfrage wartet",
+        "pendingBadge_other": "{{count}} MCP-Anfragen warten",
+        "requestsReview": "Anfrage prüfen",
+        "requestsQueue_one": "{{count}} weitere Anfrage wartet dahinter.",
+        "requestsQueue_other": "{{count}} weitere Anfragen warten dahinter.",
+        "requestAcceptAll": "Alle erlauben",
+        "requestsAccepted_one": "{{count}} Anfrage erlaubt.",
+        "requestsAccepted_other": "{{count}} Anfragen erlaubt.",
+        "requestsAcceptAllFailed": "Einige Anfragen konnten nicht erlaubt werden. Die Liste wurde aktualisiert.",
+        "writeScopeCount": "Schreibt in {{count}} Ordnern.",
+        "writeWholeVault": "Schreibt in jeden Ordner, den es lesen kann, einschließlich der Tresorwurzel und später angelegter Ordner.",
+        "selectFolders": "Ordner auswählen",
+        "editConnection": "Verbindung bearbeiten",
+        "pickerNote": "{{count}} Ordner gewählt. „Fertig“ wendet sie auf diese Genehmigung an.",
+        "excludeCount_one": "{{count}} Ordner ausgelassen",
+        "excludeCount_other": "{{count}} Ordner ausgelassen",
         "helperOff": "Aus. Kein KI-Werkzeug kann diesen Tresor über `myne-mcp` erreichen.",
         "helperOn": "An, solange dieser Tresor entsperrt ist. Myne kann nicht sehen, was ein verbundenes Werkzeug mit dem Gelesenen tut.",
         "empty": "Noch keine Verbindung",
@@ -3793,6 +3978,21 @@
         "grantFailed": "Die Genehmigung konnte nicht gespeichert werden. Es wurde nichts geändert.",
         "verb": {
           "note_search": "Notizen durchsuchen",
+          "note_read_many": "Mehrere Notizen lesen",
+          "note_list": "Notizen auflisten",
+          "attachment_embeds": "Notizen finden, die eine Datei einbetten",
+          "note_trash": "Eine Notiz in den Papierkorb verschieben",
+          "note_restore": "Eine Notiz aus dem Papierkorb wiederherstellen",
+          "note_archive": "Eine Notiz archivieren",
+          "note_unarchive": "Eine Notiz aus dem Archiv holen",
+          "note_template": "Als Vorlage markieren",
+          "note_untemplate": "Vorlagenmarkierung entfernen",
+          "note_history": "Gespeicherte Versionen auflisten",
+          "note_history_restore": "Eine gespeicherte Version wiederherstellen",
+          "attachment_import": "Eine Datei importieren",
+          "attachment_rename": "Eine Datei umbenennen",
+          "attachment_move": "Eine Datei verschieben",
+          "vault_changes": "Letzte Änderungen lesen",
           "note_read": "Eine Notiz lesen",
           "vault_list": "Ordner auflisten",
           "vault_state": "Tresorübersicht",
@@ -3810,7 +4010,7 @@
         "trademarks": "Myne ist mit keinem dieser Werkzeuge verbunden und wird von keinem unterstützt oder gesponsert. Namen und Logos gehören ihren jeweiligen Inhabern.",
         "wholeVaultLabel": "Den ganzen Tresor lesen und schreiben",
         "excludeNothing": "Nichts ausgelassen",
-        "scopeLineAll": "Jeder vorhandene Ordner ist lesbar und beschreibbar, sofern Sie ihn unten nicht auslassen. Ein später angelegter Ordner ist lesbar, aber nicht beschreibbar, bis Sie ihn benennen.",
+        "scopeLineAll": "Jeder Ordner, den es lesen kann, ist beschreibbar, sofern Sie ihn unten nicht auslassen, einschließlich der Tresorwurzel und später angelegter Ordner.",
         "writeRestore": "Ein Schreibvorgang hinterlässt einen Wiederherstellungspunkt, den Sie zurücknehmen können.",
         "scopeLine": "Erreicht {{count}} Notizen in {{folders}} Ordnern und kann alles darin ändern.",
         "scopeLine_one": "Erreicht {{count}} Notiz in {{folders}} Ordnern und kann alles in den von Ihnen benannten Ordnern ändern.",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " Das Festlegen einer PIN ersetzt die Entsperrung mit {{method}}.",
       "useBiometric": "{{method}} verwenden",
       "errorBiometricAuthFailed": "Touch ID konnte nicht eingerichtet werden. Stellen Sie sicher, dass in den Systemeinstellungen ein Fingerabdruck hinterlegt ist, oder verwenden Sie stattdessen eine PIN.",
+      "errorBiometricAuthFailedLinux": "Der Fingerabdruck konnte nicht eingerichtet werden. Stellen Sie sicher, dass für Ihren Benutzer ein Fingerabdruck hinterlegt ist, oder verwenden Sie stattdessen eine PIN.",
+      "errorHardwareUnavailableLinux": "Die Entsperrung per Fingerabdruck ist auf diesem System nicht verfügbar. Dafür braucht es einen Fingerabdruckleser und den Dienst fprintd.",
+      "helperConfiguredFingerprint": "Eingerichtet über {{method}}. Bei der erneuten Eingabe nach automatischer Sperre wird das Master-Passwort für diese Sitzung übersprungen; nach dem Beenden von Myne ist das Master-Passwort einmal erforderlich, und danach funktioniert {{method}} wieder.",
+      "helperNotConfiguredFingerprint": "Entsperren Sie nach automatischer Sperre erneut mit einer PIN oder einem Fingerabdruck statt mit dem vollständigen Master-Passwort. Das ist eine Erleichterung beim verschlüsselten Tresor: Mit einer PIN ist nach einem Neustart wieder das Master-Passwort erforderlich; ein Fingerabdruck funktioniert bis zum Beenden von Myne, und nach einem Neustart geben Sie das Master-Passwort einmal ein, danach funktioniert der Fingerabdruck wieder.",
+      "methodFingerprint": "Fingerabdruck",
+      "searchHelper": "Entsperren Sie nach automatischer Sperre erneut mit einer PIN oder einem Fingerabdruck statt mit dem vollständigen Master-Passwort.",
+      "setupHelperLinux": "Die Entsperrung per Fingerabdruck nutzt den System-Fingerabdruckleser über fprintd. Sie gilt für diese Sitzung: Nach dem Beenden von Myne geben Sie Ihr Master-Passwort einmal ein, danach funktioniert der Fingerabdruck wieder. Die PIN funktioniert überall.",
       "biometricAuthFailed": "{{method}} konnte nicht eingerichtet werden. Stellen Sie sicher, dass es in Ihren Geräteeinstellungen aktiviert ist, oder verwenden Sie stattdessen eine PIN."
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "Suchergebnisse",
       "keywords": {
         "accountNumber": "kontonummer person identität support übergabe kopieren",
+        "periodicWeekly": "periodische notizen periodisch wöchentliche notizen woche wochen wochentag wochenjahr ordner vorlage format",
+        "periodicMonthly": "periodische notizen periodisch monatliche notizen monat monate ordner vorlage format",
         "aiAutoTag": "auto tag tags vorschlagen vorschläge schlagwörter automatisch ki ai",
         "aiEndpoint": "ollama endpunkt endpoint adresse lokale laufzeitumgebung runtime modellserver server port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "anbieter provider entfernt remote cloud openrouter ollama api schlüssel key zugangsdaten einwilligung zustimmung notizen senden",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "Datumsformat",
+      "zoneDevice": "Dieses Gerät ({{zone}})",
+      "zoneSearchPlaceholder": "Stadt oder Zeitversatz suchen",
       "dateHelper": "Wie ein Datum geschrieben wird, überall dort, wo Myne eines anzeigt.",
       "dateSystem": "Der Sprache folgen",
       "timeLabel": "Zeitformat",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "Uhrzeit der Erinnerung für ganztägige Termine",
+      "registryLabel": "Kalender",
+      "registryHelper": "Farbe, Sichtbarkeit, Reihenfolge und Zeitzone, pro Kalender.",
+      "registryEmpty": "Noch kein Kalender.",
+      "addCalendar": "Kalender hinzufügen",
+      "newZoneLabel": "Zeitzone",
+      "invalidName": "Kein Schrägstrich und kein Punkt am Ende.",
+      "alreadyExists": "Dieser Name ist bereits vergeben.",
+      "visibilityOf": "{{name}} anzeigen",
+      "moveUp": "{{name}} nach oben verschieben",
+      "moveDown": "{{name}} nach unten verschieben",
+      "zoneOf": "Zeitzone für {{name}}",
+      "defaultCalendarLabel": "Standardkalender",
+      "defaultCalendarHelper": "Neue Termine beginnen hier, sofern sie keinen anderen Kalender nennen.",
+      "defaultZoneLabel": "Standardzeitzone",
+      "defaultZoneHelper": "Zone, die ein neuer Kalender erbt.",
+      "colourOf": "Farbe für {{name}}",
+      "removeColour": "Farbe für {{name}} entfernen",
       "anchorHelper": "Zu welcher Tageszeit die Erinnerung eines ganztägigen Termins ausgelöst wird. Ein Termin mit Uhrzeit zählt stattdessen von seinem eigenen Beginn zurück.",
       "coloursLabel": "Kalenderfarben",
       "coloursHelper": "Jeder Kalender zeichnet in der Farbe, die Sie wählen. Die Farben stammen aus dem Design, ein Designwechsel malt den Kalender also ebenfalls neu.",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "Was sich der Assistent merkt",
+      "learnedTitle": "Aus Ihrer Arbeit gelernt",
+      "learnedCount_one": "{{count}} Eintrag",
+      "learnedCount_other": "{{count}} Einträge",
+      "clearConfirmAction": "Jeden Eintrag entfernen",
+      "showAll": "Alle anzeigen",
+      "showFewer": "Weniger anzeigen",
       "helper": "Fakten, die die KI beim Arbeiten mit Ihnen gelernt hat. Sie schreibt sie selbst (höchstens einen pro Lauf); Sie sehen und korrigieren jeden. Einträge synchronisieren mit Ihren anderen Geräten und bleiben verschlüsselt.",
       "empty": "Einträge erscheinen hier, wenn der Assistent während eines Laufs etwas lernt.",
       "deleteLabel": "Löschen",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "Legen Sie eines fest, damit dieses Gerät den Tresor wieder öffnen kann.",
+      "helperConfiguredBoth": "Dieser geteilte Tresor öffnet mit einem Passwort oder {{method}}, gespeichert auf diesem Gerät.",
+      "setPasswordFirst": "Legen Sie zuerst ein Passwort fest. Dieses Gerät öffnet weiterhin mit {{method}}, aber das Passwort ist erforderlich, bevor Sie eine schnelle Methode hinzufügen oder ersetzen können.",
+      "turnOffFast": "Schnellentsperrung ausschalten",
       "title": "Geteilten Tresor entsperren",
       "helperConfigured": "Dieser geteilte Tresor öffnet mit {{method}}, das auf diesem Gerät gespeichert ist.",
       "helperNotConfigured": "Legen Sie ein Passwort oder eine PIN fest, damit dieses Gerät den Tresor wieder öffnen kann. Ohne eines braucht das erneute Öffnen hier eine neue Einladung des Eigentümers.",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "Mitglieder werden geladen…",
+      "inviteSent": "Einladung gesendet",
+      "invitationPerson": "Eingeladene Person",
       "error": "Die Tresor-Liste konnte nicht gelesen werden.",
       "hint": "Mitglieder dieses Tresors. Jedes tritt mit eigener Identität und eigenen Anmeldedaten bei. Eine Gerätezahl ist eine Angabe, die das jeweilige Mitglied signiert hat, kein Beweis dafür, dass es die Maschine besitzt.",
       "empty": "Laden Sie jemanden ein, um diesen Tresor zu teilen. Die Person tritt mit ihrer eigenen Identität bei.",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "Später",
+      "none": "$t(common.nodate)",
       "overdue": "Überfällig",
       "upcoming": "Demnächst"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Vorlage {{name}} löschen (in den Papierkorb verschieben)",
+      "createLeftBehind": "„{{name}}“ wurde erstellt, aber ihr Eintrag im Tresorindex konnte nicht geschrieben werden. Die Vorlage existiert und ist jetzt geöffnet.",
+      "count_one": "{{count}} Vorlage",
+      "count_other": "{{count}} Vorlagen",
       "editTemplateLabel": "Vorlage {{name}} bearbeiten",
       "emptyBody": "Erstellen Sie eine Vorlage, um ein Notizgerüst wiederzuverwenden: eine Besprechungsnotiz, ein Tagesprotokoll, eine Lesenotiz. Wählen Sie eine aus, wenn Sie eine neue Notiz erstellen.",
       "emptyTitle": "Noch keine Vorlagen",
@@ -4905,6 +5148,7 @@
       "create": "Erstellen",
       "createFailed": "Die Vorlage konnte nicht erstellt werden. Versuchen Sie es erneut."
     },
+    "rowActions": "Aktionen für {{title}}",
     "emptyBefore": "Noch keine Vorlagen. Tippe auf ",
     "newAction": "Neu",
     "emptyAfter": ", um eine wiederverwendbare Notizvorlage zu erstellen, dann starte Notizen daraus (und wähle in den Einstellungen eine als deine Tagesnotiz-Vorlage).",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "Einen anderen Tresor wählen",
+    "subtitleFingerprint": "Bestätigen Sie mit Ihrem Fingerabdruck, um fortzufahren.",
+    "useFingerprintInstead": "Stattdessen Fingerabdruck verwenden",
     "decrypting": "Wird entschlüsselt…",
     "deleteLink": "Passwort und Wiederherstellungsphrase verloren? Tresor löschen und neu beginnen",
     "memberRemoveLink": "Diesen Tresor von diesem Gerät entfernen",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "Passwort",
     "quickUnlock": {
       "failed": "Schnellentsperrung fehlgeschlagen. Verwenden Sie Ihr Passwort.",
+      "unlockWithFingerprint": "Mit Fingerabdruck entsperren",
+      "waitingForFingerprint": "Warten auf Fingerabdruck…",
+      "waitingForFingerprintHint": "Berühren Sie den Fingerabdrucksensor, um zu entsperren. Wenn nichts passiert, verwenden Sie stattdessen Ihr Passwort.",
       "pinAriaLabel": "Schnellentsperrungs-PIN",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "Mit PIN entsperren",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Ich verstehe, dass mich nichts anderes zurück in diesen Tresor bringt.",
+          "ackLabelNoPhrase": "Ich verstehe, dass es für diesen Tresor keine Wiederherstellungsphrase gibt.",
+          "statementNoPhrase": "Ihr Passwort ist der einzige Weg in diesen Tresor.",
+          "whyNoPhrase": "Ein Tresor, der erstellt wird, während Ihre Identität entsperrt ist, öffnet sich allein mit seinem Passwort. Ihre Identitätsphrase beweist auf einem neuen Gerät, wer Sie sind, und sie öffnet keinen Tresor, daher ist Ihr Passwort der einzige Weg zurück in diesen hier. Bewahren Sie es an einem sicheren Ort auf.",
           "statement": "Bewahren Sie auf, was Myne Ihnen zeigt. Nichts anderes bringt Sie wieder hinein.",
           "why": "Ein Tresor, der erstellt wird, während Ihre Identität entsperrt ist, öffnet sich allein mit seinem Passwort: Ihre Identitätsphrase beweist auf einem neuen Gerät, wer Sie sind, und sie öffnet keinen Tresor. Ein Tresor, der auf einem Gerät ohne Identität erstellt wird, trägt stattdessen eine 24-Wort-Wiederherstellungsphrase, und dann ist diese Phrase der eine Weg zurück hinein. {{lostBothSecrets}} Schreiben Sie auf, was dieser Ablauf Ihnen zeigt, und bewahren Sie es an einem sicheren Ort auf."
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "Ihr Konto wird erstellt",
+      "headingNoPhrase": "Ihr Tresor wird registriert",
       "caption": "Dieser Tresor wird beim Sync-Server registriert. Als Nächstes folgt Ihre Wiederherstellungsphrase.",
       "captionNoPhrase": "Dieser Tresor wird beim Sync-Server registriert. Das dauert einen Moment.",
       "footerHint": "Das dauert einen Moment. Lassen Sie diesen Tab geöffnet, bis der Vorgang abgeschlossen ist, damit er bei einem Fehler hinter sich aufräumen kann."
@@ -5123,7 +5376,7 @@
         "title": "Schreiben in den Tresorordner nicht möglich"
       },
       "personLocked": {
-        "body": "Entsperren Sie Ihre Identität mit ihren 24 Wörtern und erstellen Sie den Tresor dann erneut. Ihre Identitätsphrase ist die einzige Wiederherstellungsangabe für diesen Tresor, daher würde das Erstellen, während die Identität gesperrt ist, ihn unwiederherstellbar machen.",
+        "body": "Entsperren Sie Ihre Identität mit ihren 24 Wörtern und erstellen Sie den Tresor dann erneut. Sie signiert die erste Mitgliederliste des Tresors, wodurch der Tresor Ihnen gehört, und dieses Gerät hat sie für diese Sitzung versiegelt.",
         "title": "Entsperren Sie zuerst Ihre Identität"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "Trotzdem schließen",
         "title": "Tresorerstellung verwerfen?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Der Sync-Server war nicht erreichbar, daher gibt es in diesem Browser nichts zu öffnen. Beginnen Sie erneut, wenn Sie wieder online sind.",
+        "title": "Ihr Tresor wurde nicht erstellt"
+      },
       "genericError": {
         "title": "Etwas ist schiefgelaufen"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "Master-Passwort wählen",
+      "helperLeadNoPhrase": "Myne speichert Ihr Passwort nicht.",
+      "submitNoPhrase": "Tresor erstellen",
       "helperLead": "Myne speichert weder Ihr Passwort noch Ihre Wiederherstellungsphrase.",
       "submit": "Wiederherstellungsphrase erzeugen"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "Ihre Notizen sind verschlüsselt und auf diesem Gerät gespeichert. Bewahren Sie Ihr Passwort und Ihr Wiederherstellungs-Kit an einem sicheren Ort auf: Sie sind der einzige Weg zurück.",
+      "bodyNoPhrase": "Ihre Notizen sind verschlüsselt und auf diesem Gerät gespeichert. Bewahren Sie Ihr Passwort an einem sicheren Ort auf: Es ist der einzige Weg zurück hinein.",
       "decrypting": "Wird entschlüsselt…",
       "done": "Tresor öffnen",
       "heading": "Ihr Tresor ist bereit"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "Einladungen",
+    "rowFallbackTitle": "Tresoreinladung",
+    "rowInvitedOn": "Eingeladen am {{date}}",
     "loading": "Einladungen werden geladen…",
     "empty": "Noch keine Einladungen.",
     "pendingHeading": "Warten auf Sie",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "Diese Ansicht konnte nicht gespeichert werden. Bitte versuche es erneut.",
+    "deleteConfirm": "Diese Ansicht löschen? Nur der gespeicherte Filter wird entfernt.",
     "deleteError": "Diese Ansicht konnte nicht gelöscht werden. Bitte versuche es erneut.",
     "editView": "Ansicht bearbeiten",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "Tresor erstellen",
+    "invitesLockedHint": "Entsperren Sie Ihre Identität, um zu sehen, für welchen Tresor jede Einladung gilt.",
     "createVaultLocked": "Entsperren Sie Ihre Identität, um einen Tresor zu erstellen. Sie signiert die erste Mitgliederliste des Tresors, wodurch der Tresor Ihnen gehört, und dieses Gerät hat sie für diese Sitzung versiegelt.",
     "invitesError": "Einladungen konnten nicht geladen werden. Prüfen Sie Ihre Verbindung und den Sync-Server.",
     "invitesHeading": "Einladungen",
@@ -5714,7 +5978,6 @@
     },
     "forget": {},
     "lead": "Eine Identität ermöglicht es Menschen, Sie in einen Tresor einzuladen, und einer Identität, viele Tresore zu besitzen. Sie braucht einen Sync-Server, um Ihre verschlüsselten Notizen zu halten und Sie zu erreichen.",
-    "createFailed": "Die Identität konnte nicht erstellt werden. Prüfen Sie den Sync-Server und versuchen Sie es erneut.",
     "held": {
       "title": "Auf diesem Gerät liegt bereits eine Identität",
       "lead": "Dieses Gerät hält bereits eine Identität. Wenn Sie sie vergessen, verliert dieses Gerät den Zugang zu jedem Tresor, den sie besitzt oder dem sie beigetreten ist, bis Sie sie mit ihrer 24-Wort-Phrase wiederherstellen. Wenn Sie diese Phrase nicht gespeichert haben, kann sie nicht wiederhergestellt werden.",
@@ -5783,9 +6046,7 @@
       "listFailed": "Dieses Telefon wurde hinzugefügt, aber die Tresore Ihres Kontos kamen nicht an. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
       "listRetry": "Tresore erneut abrufen",
       "noVaults": "Dieses Telefon wurde hinzugefügt, aber keiner Ihrer Tresore konnte darauf gebracht werden. Öffnen Sie dieses Konto auf einem Gerät, das bereits einen Tresor hat, und versuchen Sie es dann erneut.",
-      "vaultsNoneOnServer": "Ihr Konto hat noch keine Tresore auf dem Server. Ein Tresor erscheint hier, sobald das Gerät, das ihn hält, ihn veröffentlicht hat.",
-      "vaultsNotHere_one": "{{count}} Tresor dieses Kontos konnte nicht auf dieses Telefon gebracht werden. Öffnen Sie dieses Konto noch einmal, um es erneut zu versuchen.",
-      "vaultsNotHere_other": "{{count}} Tresore dieses Kontos konnten nicht auf dieses Telefon gebracht werden. Öffnen Sie dieses Konto noch einmal, um es erneut zu versuchen."
+      "vaultsNoneOnServer": "Ihr Konto hat noch keine Tresore auf dem Server. Ein Tresor erscheint hier, sobald das Gerät, das ihn hält, ihn veröffentlicht hat."
     },
     "unlock": {
       "title": "Ihre Identität entsperren",
@@ -5835,6 +6096,10 @@
     "agendaRange": "Die nächsten {{days}} Tage",
     "prev": "Zurück",
     "next": "Weiter",
+    "create": "Termin hinzufügen",
+    "viewMenu": "Ansicht",
+    "exportedSkipped": "{{count}} Termine in {{filename}} geschrieben. {{skipped}} wiederkehrende Termine tragen eine Regel, die diese Datei nicht ausdrücken kann, daher erscheinen sie einmal.",
+    "axisZones": "{{zone}} · dieses Gerät: {{device}}",
     "today": "Heute",
     "more": "+{{count}} weitere",
     "weekday": {
@@ -5867,7 +6132,14 @@
       "eventTitle": "Titel des Termins",
       "starts": "Beginnt",
       "startDate": "Startdatum",
+      "timezoneLabel": "Zeitzone",
+      "timezoneRequired": "Wählen Sie die Zone, in der die Uhr dieses Termins geht.",
+      "timezoneUnreadable": "Diese Zone kann auf diesem Gerät nicht gelesen werden. Wählen Sie eine andere.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (dieses Gerät: {{deviceTime}} {{deviceZone}})",
       "startTime": "Startzeit, oder ganztägig",
+      "newEvent": "Neuer Termin",
+      "viewTitle": "Termin",
+      "now": "Jetzt",
       "ends": "Endet",
       "endDate": "Enddatum, oder leer lassen für einen einzigen Tag",
       "endTime": "Endzeit",
@@ -5960,6 +6232,8 @@
     "conflict": "überschneidet sich mit einem anderen Termin",
     "composer": {
       "title": "Neuer Termin",
+      "remindLabel": "Erinnern",
+      "calendarNew": "Neuer Kalender…",
       "titleLabel": "Worum geht es?",
       "start": "Beginnt",
       "end": "Endet (optional)",

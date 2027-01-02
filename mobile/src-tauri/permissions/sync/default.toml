@@ -43,6 +43,7 @@ permissions = [
     # lanes stayed green behind a mocked IPC boundary.
     "allow-sync-published-state",
     "allow-sync-person-list-vaults",
+    "allow-sync-person-materialise-vaults",
     "allow-sync-person-register",
     "allow-sync-person-account-number",
     "allow-sync-person-join-device",
@@ -136,8 +137,13 @@ commands.allow = ["sync_published_state"]
 
 [[permission]]
 identifier = "allow-sync-person-list-vaults"
-description = "Allow invoking sync:sync_person_list_vaults (discovery: materialise the frames of the vaults this person account is bound to; frames only, no keys, no corpus)."
+description = "Allow invoking sync:sync_person_list_vaults (read-only discovery: list the vaults this person account is bound to and whether this device already holds a local container; creates no container, fetches no frames, no keys, no corpus)."
 commands.allow = ["sync_person_list_vaults"]
+
+[[permission]]
+identifier = "allow-sync-person-materialise-vaults"
+description = "Allow invoking sync:sync_person_materialise_vaults (explicit materialisation: write the frames of the vaults this person account is bound to that this device does not hold yet; frames only, no keys, no corpus)."
+commands.allow = ["sync_person_materialise_vaults"]
 
 [[permission]]
 identifier = "allow-sync-person-register"

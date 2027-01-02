@@ -42,6 +42,7 @@ vi.mock("../../src/lib/personAccount", () => ({
   personJoinDevice: vi.fn(),
   personClaimDevice: vi.fn(),
   personListVaults: vi.fn(),
+  personMaterialiseVaults: vi.fn(),
   personRegister: vi.fn(),
   personUnlock: vi.fn(),
 }));

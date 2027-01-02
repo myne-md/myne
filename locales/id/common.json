@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Tanya AI…",
+      "noModel": "Tidak ada model yang dipilih untuk {{provider}}, jadi belum ada yang dikirim. Pilih satu di Pengaturan › AI.",
+      "sending": "Mengirim",
       "scopeLabel": "Mengerjakan",
       "scopeCount_one": "{{count}} catatan",
       "scopeCount_other": "{{count}} catatan",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "Sertakan {{folder}}?",
+      "egressShort": "keluar perangkat ke {{provider}}, yang tidak dijalankan Myne",
+      "egressLocal": "Catatan ini dikirim ke program yang berjalan di komputer ini. Myne tidak dapat melihat apakah program itu mengirimnya keluar dari perangkat ini.",
+      "templateTitle": "Sertakan templat {{template}}?",
+      "templateGrant": "AI akan dapat membaca dan mengubah {{template}}.",
+      "allTemplatesTitle": "Sertakan semua templat?",
+      "allTemplatesGrant_one": "AI akan dapat membaca dan mengubah {{count}} templat.",
+      "allTemplatesGrant_other": "AI akan dapat membaca dan mengubah {{count}} templat.",
+      "countsUnavailableTemplates": "AI meminta untuk juga membaca templat. Berapa banyak catatan yang ditambahkannya tidak dapat diperiksa sekarang.",
+      "expand": "Tampilkan apa yang dikirim dan apa yang tetap di luar",
+      "collapse": "Sembunyikan detailnya",
       "grant_one": "AI akan dapat membaca dan mengubah {{count}} catatan di {{folder}}.",
       "grant_other": "AI akan dapat membaca dan mengubah {{count}} catatan di {{folder}}.",
       "newTotal_one": "Proses ini kemudian akan mencakup total {{count}} catatan.",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "Tinjau perubahan",
+      "eventBadge": "Acara",
       "statusWaiting": "Menunggu persetujuan Anda",
       "scopeTotal_one": "{{count}} catatan dalam cakupan",
       "scopeTotal_other": "{{count}} catatan dalam cakupan",
@@ -246,6 +259,8 @@
       "historyLabel": "Riwayat",
       "searchClear": "Tampilkan semua percakapan"
     },
+    "title": "Asisten Myne",
+    "sidebarLabel": "Percakapan",
     "focus": {
       "title": "Agen pada catatan",
       "openNote": "Buka catatan"
@@ -284,6 +299,20 @@
       "title": "Bersihkan lampiran yang tidak terpakai",
       "willBeReclaimed": "{{size}} akan dikembalikan."
     },
+    "folderScope": "Folder",
+    "folderEmpty": "Folder ini kosong. Ketuk Unggah untuk menambah sesuatu.",
+    "folderDelete": "Hapus folder",
+    "folderDeleteNotEmpty": "Hapus folder (hanya yang kosong)",
+    "folderRename": "Ganti nama folder",
+    "folderDeletePrompt": "Folder itu hilang. Tidak ada yang lain dihapus.",
+    "folderCount_one": "{{count}} berkas",
+    "folderCount_other": "{{count}} berkas",
+    "moveCount_one": "{{count}} berkas",
+    "moveCount_other": "{{count}} berkas",
+    "deleteCount_one": "{{count}} berkas",
+    "deleteCount_other": "{{count}} berkas",
+    "selectedCount_one": "{{count}} dipilih",
+    "selectedCount_other": "{{count}} dipilih",
     "coverPicker": {
       "dropHint": "Letakkan gambar untuk menjadikannya sampul.",
       "empty": "Belum ada gambar di brankas ini. Unggah satu atau seret gambar ke sini.",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "Tindakan lampiran",
+      "createFolderTitle": "Buat folder di sini",
+      "folderCreateFailed": "Tidak dapat membuat folder itu. Tidak ada yang berubah; coba lagi.",
       "actionsTitle": "Tindakan",
       "checking": "Memeriksa…",
       "checkUnusedFailedNotice": "Tidak dapat memeriksa lampiran yang tidak terpakai. Coba lagi.",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "Batal",
+    "reset": "Atur ulang",
+    "lostBothSecrets": "Jika Anda kehilangan kata sandi sekaligus frasa pemulihan, catatan Anda tidak dapat dipulihkan. Kami tidak dapat membantu.",
     "close": "Tutup",
     "dismiss": "Tutup",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "Tampilkan di pustaka",
+          "sizeGroup": "Ukuran",
+          "alignGroup": "Perataan",
           "transcribe": "Transkripsikan",
           "customSize": "Ukuran khusus…",
           "customSizeInvalid": "Masukkan lebar dalam piksel (1-8192) atau persentase (1-100%).",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "Tambah item…",
+      "managedLabel": {
+        "updated": "Diperbarui"
+      },
+      "removePropertyAriaLabel": "Hapus properti {{key}}",
       "addListItemAriaLabel": "Tambahkan item ke {{key}}",
       "addProperty": "+ Tambah properti",
       "propertiesLabel": "Properti",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "Tanggal tenggat",
         "repeat": "Pengulangan",
+        "priority": "Prioritas",
         "remind": "Pengingat"
       },
       "invalidRemind": "Myne tidak dapat membaca tanggal ini, jadi Anda tidak akan diingatkan.",
@@ -1747,7 +1787,10 @@
       "confirm": "Pindahkan"
     },
     "sidebar": {
-      "browse": "Jelajahi"
+      "browse": "Jelajahi",
+      "customize": "Sesuaikan bilah sisi",
+      "moveUp": "Pindahkan ke atas",
+      "moveDown": "Pindahkan ke bawah"
     },
     "emptyDetail": {
       "title": "Pilih catatan",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "Ulangi",
+      "more": "Pemformatan lainnya",
+      "moreTitle": "Sisipkan dan format",
       "attachFile": "Lampirkan berkas baru",
       "photoToNote": "Foto ke catatan",
       "insertFromLibrary": "Sisipkan dari pustaka",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "Kembali ke catatan",
+      "save": "Simpan",
+      "saved": "Tersimpan",
       "noteDetails": "Detail catatan",
       "noteActions": "Tindakan catatan"
     },
@@ -1806,7 +1853,8 @@
         "daily": "Catatan hari ini tidak dapat dibuka.",
         "weekly": "Catatan minggu ini tidak dapat dibuka.",
         "monthly": "Catatan bulan ini tidak dapat dibuka."
-      }
+      },
+      "templateMissing": "Templat yang dipakai catatan ini tidak ditemukan, jadi catatan kosong dibuka. Pilih templat lain di Pengaturan."
     },
     "a11y": {
       "noteBody": "Isi catatan: {{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "Kartu untuk catatan terbaru, tugas hari ini, dan berkas yang sering Anda buka akan muncul di sini. Belum ada yang ditata.",
       "title": "Beranda",
       "arrange": "Tata",
+      "emptyHint": "Klik kanan di mana saja pada halaman untuk menambah widget.",
+      "pageMenu": "Opsi beranda",
+      "addWidget": "Tambah widget",
+      "openSettings": "Buka ini saat mulai…",
+      "resetBoard": "Atur ulang permukaan beranda ini",
+      "resetDone": "Permukaan beranda diatur ulang",
+      "a11y": {
+        "moveHandle": "Pindahkan {{name}}",
+        "resizeHandle": "Ubah ukuran {{name}}",
+        "moved": "{{name}} dipindahkan ke posisi {{position}}",
+        "resized": "{{name}} diatur ke lebar {{width}}",
+        "resizedHeight": "{{name}} diatur setinggi {{rows}} baris",
+        "removed": "{{name}} dihapus"
+      },
+      "groups": {
+        "capture": "Tulis",
+        "navigate": "Temukan",
+        "time": "Waktu",
+        "files": "Berkas",
+        "state": "Brankas",
+        "ai": "Agen"
+      },
+      "cardMenu": {
+        "label": "Opsi widget"
+      },
+      "saveFailed": "Tidak dapat menyimpan permukaan beranda. Perubahan terakhir tidak tersimpan.",
       "arrangeTitle": "Tata beranda Anda",
       "addCard": "Tambah kartu",
       "removeCard": "Hapus {{name}}",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "{{count}} berkas",
         "fileCount_other": "{{count}} berkas",
         "statNotes": "{{count}} catatan",
-        "statFavorites": "{{count}} berbintang"
+        "statFavorites": "{{count}} berbintang",
+        "startChatGo": "Mulai",
+        "startChatPlaceholder": "Tanyakan tentang brankas Anda",
+        "recentFilesHint": "Lampiran, sebagai pratinjau.",
+        "calendarAgendaHint": "Acara selama minggu mendatang.",
+        "unusedFilesHint": "Lampiran yang tidak dirujuk catatan mana pun.",
+        "folderCount": "folder",
+        "unusedFilesAction": "Buka pustaka berkas",
+        "markdownPlaceholder": "Tulis satu baris, atau klik untuk menyunting",
+        "startChat": "Mulai percakapan",
+        "tasksEmpty": "Tidak ada tugas terbuka di brankas ini.",
+        "recentEmpty": "Belum ada yang ditulis. Mulai dengan satu catatan; sisanya bisa menunggu.",
+        "todaysTasksHint": "Tugas terbuka di seluruh brankas.",
+        "syncNow": "Sinkronkan sekarang",
+        "markdownHint": "Kutipan, pengingat, baris yang menetap di permukaan beranda ini.",
+        "unusedFiles": "Berkas tak terpakai",
+        "quickCaptureGo": "Tangkap",
+        "favouritesEmpty": "Belum ada yang diberi bintang. Beri bintang pada catatan dan catatan itu muncul di sini.",
+        "writing": "Brankas ini",
+        "recentNotesHint": "Catatan yang terakhir Anda sentuh.",
+        "today": "hari ini",
+        "syncStatusHint": "Apakah brankas ini sampai ke perangkat Anda yang lain.",
+        "openTaskList": "Buka daftar tugas",
+        "filesShort": "berkas",
+        "yesterday": "kemarin",
+        "favoritesHint": "Apa yang Anda beri bintang.",
+        "markdown": "Catatan untuk diri sendiri",
+        "favourites": "Favorit",
+        "recentChats": "Percakapan terbaru",
+        "openAgent": "Buka agen",
+        "graphLabel": "Graf tautan brankas Anda, {{count}} catatan",
+        "unavailable": "Brankas ini tidak menjawab. Tidak ada yang diketahui tentangnya di sini.",
+        "favoritesShort": "berbintang",
+        "storageHint": "{{count}} lampiran",
+        "markdownTooLong": "{{bytes}} bita, dan blok ini menyimpan {{max}}. Persingkat untuk menyimpan.",
+        "comingUpEmpty": "Tidak ada yang dijadwalkan untuk minggu mendatang.",
+        "syncStatus": "Sinkronisasi",
+        "graphHint": "Bagaimana catatan Anda saling bertaut.",
+        "quickCapturePlaceholder": "Satu baris menjadi catatan",
+        "templatesAction": "Buka templat",
+        "noteCount": "catatan",
+        "openTaskCount": "tugas terbuka",
+        "savedViewsHint": "Tampilan yang Anda simpan.",
+        "templatesHint": "Mulai dari catatan yang pernah Anda buat.",
+        "templates": "Templat",
+        "viewsEmpty": "Belum ada tampilan tersimpan.",
+        "comingUp": "Akan datang",
+        "referenceSetsHint": "Folder yang berisi berkas.",
+        "storage": "Penyimpanan",
+        "notesShort": "catatan",
+        "startChatHint": "Baris yang Anda ketik di sini membuka percakapan dengan baris itu sudah tertulis.",
+        "manageViews": "Kelola tampilan"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Build pengembangan",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Build",
       "buildChannelLabel": "Kanal build",
       "developerModeHelper": "Pengaturan tempat Anda meninggalkan jalur yang dijamin Myne, serta alat pengguna mahir yang tidak pernah dibutuhkan kebanyakan orang. Mematikannya hanya menyembunyikannya lagi. Apa pun yang sudah Anda nyalakan tetap menyala, dan kontrolnya sendirilah tempat Anda mematikannya.",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Kosong (tanpa templat)",
+      "search": {
+        "dailyFolderTitle": "Folder catatan harian",
+        "dailyFolderDescription": "Tempat catatan harian baru disimpan.",
+        "dailyFormatTitle": "Format judul catatan harian",
+        "dailyFormatDescription": "Pola nama berkas untuk catatan harian, dibangun dari token tahun, bulan dan hari.",
+        "dailyTemplateTitle": "Templat catatan harian",
+        "dailyTemplateDescription": "Templat yang menjadi awal setiap catatan harian baru, atau catatan kosong berjudul tanggal.",
+        "weeklyFolderTitle": "Folder catatan mingguan",
+        "weeklyFolderDescription": "Tempat catatan mingguan baru disimpan.",
+        "weeklyFormatTitle": "Format judul catatan mingguan",
+        "weeklyFormatDescription": "Pola nama berkas untuk catatan mingguan, dibangun dari token tahun-minggu ISO dan nomor minggu.",
+        "weeklyTemplateTitle": "Templat catatan mingguan",
+        "weeklyTemplateDescription": "Templat yang menjadi awal setiap catatan mingguan baru, atau catatan kosong berjudul tanggal.",
+        "monthlyFolderTitle": "Folder catatan bulanan",
+        "monthlyFolderDescription": "Tempat catatan bulanan baru disimpan.",
+        "monthlyFormatTitle": "Format judul catatan bulanan",
+        "monthlyFormatDescription": "Pola nama berkas untuk catatan bulanan, dibangun dari token tahun dan bulan.",
+        "monthlyTemplateTitle": "Templat catatan bulanan",
+        "monthlyTemplateDescription": "Templat yang menjadi awal setiap catatan bulanan baru, atau catatan kosong berjudul tanggal."
+      },
       "folderSearchEmpty": "Tidak ada folder yang cocok.",
       "folderSearchPlaceholder": "Cari folder…",
       "searchEmpty": "Tidak ada templat yang cocok.",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "Saat Anda berhenti mengetik, model kecil di perangkat Anda membaca catatan dan menyarankan tag di atasnya. Tidak ada yang ditambahkan sampai Anda menerima saran, kecuali Anda menyalakan baris di bawah.",
+      "endpointLocalRuntimeGeneric": "Runtime lokal",
+      "endpointProtocolHelper": "Ollama menyediakan API-nya sendiri. Pilih Kompatibel OpenAI untuk runtime lokal yang melayani /v1/chat/completions, seperti server model atau proksi lokal; runtime itu harus menerima permintaan tanpa kunci API.",
+      "endpointProtocolLabel": "Protokol API",
+      "endpointProtocolOllama": "API Ollama",
+      "endpointProtocolOpenAi": "API kompatibel OpenAI",
+      "memorySectionLabel": "Memori agen",
       "autoTagLabel": "Sarankan tag secara otomatis",
       "autoTagUnavailable": "Belum ada model tag yang terpasang. Nyalakan sakelarnya di Pengaturan, AI, setelah model itu terpasang.",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "nama model seperti yang dicantumkan runtime",
       "endpointRejected": {
         "malformed": "Itu bukan alamat yang dapat dipakai Myne. Alamatnya perlu skema dan port eksplisit, misalnya http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne tidak berbicara protokol itu.",
         "notLoopback": "Alamat ini harus berada di komputer ini: localhost, 127.0.0.1, atau ::1. Untuk memakai penyedia yang berjalan di tempat lain, sebutkan di bagian Penyedia.",
         "unsupportedScheme": "Hanya alamat http dan https yang diterima."
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "Akses eksternal",
+        "typeToFind": "Ketik untuk menemukan folder.",
+        "moreMatches_one": "{{count}} folder lain cocok. Terus ketik untuk mempersempit.",
+        "moreMatches_other": "{{count}} folder lain cocok. Terus ketik untuk mempersempit.",
+        "statesLabel": "Keadaan lain",
+        "statesHelper": "Catatan aktif selalu disertakan. Aktifkan keadaan lain yang boleh dituju koneksi ini; keadaan yang dimatikan ditolak untuknya.",
+        "statesSummary": "Juga melihat: {{states}}.",
+        "state": {
+          "archive": "Catatan diarsipkan",
+          "conflict": "Catatan berkonflik",
+          "template": "Templat",
+          "trash": "Tempat sampah"
+        },
+        "auditLabel": "Panggilan terbaru",
+        "auditHelper": "Panggilan terakhir yang dijawab sesi ini, terbaru lebih dulu. Tidak pernah berisi teks catatan, judul, atau kueri.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} permintaan MCP menunggu",
+        "pendingBadge_one": "{{count}} permintaan MCP menunggu",
+        "pendingBadge_other": "{{count}} permintaan MCP menunggu",
+        "requestsReview": "Tinjau permintaan",
+        "requestsQueue_one": "{{count}} lagi mengantre di belakangnya.",
+        "requestsQueue_other": "{{count}} lagi mengantre di belakangnya.",
+        "requestAcceptAll": "Izinkan semua",
+        "requestsAccepted_one": "{{count}} permintaan diizinkan.",
+        "requestsAccepted_other": "{{count}} permintaan diizinkan.",
+        "requestsAcceptAllFailed": "Sebagian permintaan tidak dapat diizinkan. Daftar telah diperbarui.",
+        "writeScopeCount": "Menulis di {{count}} folder.",
+        "writeWholeVault": "Menulis di setiap folder yang dapat dibacanya, termasuk akar brankas dan folder yang dibuat kemudian.",
+        "selectFolders": "Pilih folder",
+        "editConnection": "Sunting koneksi",
+        "pickerNote": "{{count}} folder dipilih. Selesai menerapkannya ke izin ini.",
+        "excludeCount_one": "{{count}} folder dikecualikan",
+        "excludeCount_other": "{{count}} folder dikecualikan",
         "helperOff": "Mati. Tidak ada alat AI yang dapat menjangkau brankas ini melalui `myne-mcp`.",
         "helperOn": "Aktif selama brankas ini terbuka. Myne tidak dapat melihat apa yang dilakukan alat yang terhubung dengan apa yang dibacanya.",
         "empty": "Belum ada koneksi",
@@ -3793,6 +3978,21 @@
         "grantFailed": "Persetujuan tidak dapat disimpan. Tidak ada yang berubah.",
         "verb": {
           "note_search": "Cari catatan",
+          "note_read_many": "Baca beberapa catatan",
+          "note_list": "Daftar catatan",
+          "attachment_embeds": "Temukan catatan yang menyematkan berkas",
+          "note_trash": "Buang catatan ke tempat sampah",
+          "note_restore": "Pulihkan catatan dari tempat sampah",
+          "note_archive": "Arsipkan catatan",
+          "note_unarchive": "Keluarkan catatan dari arsip",
+          "note_template": "Tandai sebagai templat",
+          "note_untemplate": "Hapus tanda templat",
+          "note_history": "Daftar revisi tersimpan",
+          "note_history_restore": "Pulihkan revisi tersimpan",
+          "attachment_import": "Impor berkas",
+          "attachment_rename": "Ganti nama berkas",
+          "attachment_move": "Pindahkan berkas",
+          "vault_changes": "Baca perubahan terbaru",
           "note_read": "Baca catatan",
           "vault_list": "Daftar folder",
           "vault_state": "Ringkasan brankas",
@@ -3810,7 +4010,7 @@
         "trademarks": "Myne tidak berafiliasi dengan, tidak didukung oleh, dan tidak disponsori oleh alat mana pun di sini. Nama dan logo milik pemiliknya masing-masing.",
         "wholeVaultLabel": "Baca dan tulis seluruh brankas",
         "excludeNothing": "Tidak ada yang dikecualikan",
-        "scopeLineAll": "Setiap folder yang ada dapat dibaca dan ditulis kecuali Anda mengecualikannya di bawah. Folder yang Anda buat kemudian dapat dibaca, tetapi belum dapat ditulis sampai Anda menyebutkannya.",
+        "scopeLineAll": "Setiap folder yang dapat dibacanya dapat ditulis kecuali Anda mengecualikannya di bawah, termasuk akar brankas dan folder yang Anda buat kemudian.",
         "writeRestore": "Setiap penulisan menyimpan titik pemulihan yang dapat Anda tarik kembali.",
         "scopeLine": "Menjangkau {{count}} catatan di {{folders}} folder, dan dapat mengubah apa pun di dalamnya.",
         "scopeLine_one": "Menjangkau {{count}} catatan di {{folders}} folder, dan dapat mengubah apa pun di folder yang Anda sebutkan.",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " Menyetel PIN menggantikan buka kunci {{method}}.",
       "useBiometric": "Gunakan {{method}}",
       "errorBiometricAuthFailed": "Touch ID tidak dapat disiapkan. Pastikan sidik jari sudah terdaftar di Pengaturan Sistem, atau gunakan PIN saja.",
+      "errorBiometricAuthFailedLinux": "Sidik jari tidak dapat disiapkan. Pastikan sidik jari terdaftar untuk pengguna Anda, atau gunakan PIN saja.",
+      "errorHardwareUnavailableLinux": "Buka kunci dengan sidik jari tidak tersedia di sistem ini. Diperlukan pembaca sidik jari dan layanan fprintd.",
+      "helperConfiguredFingerprint": "Dikonfigurasi lewat {{method}}. Masuk kembali setelah kunci otomatis melewati kata sandi master untuk sesi ini; setelah Myne ditutup, kata sandi master diperlukan sekali dan {{method}} berfungsi lagi.",
+      "helperNotConfiguredFingerprint": "Masuk kembali setelah kunci otomatis dengan PIN atau sidik jari alih-alih kata sandi master lengkap. Ini kemudahan di atas brankas terenkripsi: dengan PIN, kata sandi master diperlukan lagi setelah mulai ulang; sidik jari berfungsi sampai Myne ditutup, dan setelah mulai ulang Anda memasukkan kata sandi master sekali dan sidik jari berfungsi lagi.",
+      "methodFingerprint": "Sidik jari",
+      "searchHelper": "Masuk kembali setelah kunci otomatis dengan PIN atau sidik jari alih-alih kata sandi master lengkap.",
+      "setupHelperLinux": "Buka kunci dengan sidik jari memakai pembaca sidik jari sistem lewat fprintd. Ini berfungsi untuk sesi ini: setelah Myne ditutup, Anda memasukkan kata sandi master sekali dan sidik jari berfungsi lagi. PIN berfungsi di mana saja.",
       "biometricAuthFailed": "{{method}} tidak dapat disiapkan. Pastikan sudah diaktifkan di pengaturan perangkat Anda, atau gunakan PIN saja."
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "Hasil pencarian",
       "keywords": {
         "accountNumber": "nomor akun identitas orang dukungan penyerahan salin",
+        "periodicWeekly": "catatan berkala berkala catatan mingguan minggu pekan hari kerja tahun-minggu folder templat format",
+        "periodicMonthly": "catatan berkala berkala catatan bulanan bulan-bulan folder templat format",
         "aiAutoTag": "tag otomatis saran menyarankan label ai auto tag",
         "aiEndpoint": "ollama endpoint alamat runtime lokal model server port loopback local runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "penyedia jarak jauh awan cloud openrouter ollama kunci api kredensial persetujuan kirim catatan provider",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "Format tanggal",
+      "zoneDevice": "Perangkat ini ({{zone}})",
+      "zoneSearchPlaceholder": "Cari kota atau selisih",
       "dateHelper": "Bagaimana sebuah tanggal ditulis di mana pun Myne menampilkannya.",
       "dateSystem": "Ikuti bahasa",
       "timeLabel": "Format waktu",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "Waktu pengingat acara sepanjang hari",
+      "registryLabel": "Kalender",
+      "registryHelper": "Warna, visibilitas, urutan dan zona waktu, per kalender.",
+      "registryEmpty": "Belum ada kalender.",
+      "addCalendar": "Tambah kalender",
+      "newZoneLabel": "Zona waktu",
+      "invalidName": "Tanpa garis miring dan tanpa titik di akhir.",
+      "alreadyExists": "Nama itu sudah dipakai.",
+      "visibilityOf": "Tampilkan {{name}}",
+      "moveUp": "Pindahkan {{name}} ke atas",
+      "moveDown": "Pindahkan {{name}} ke bawah",
+      "zoneOf": "Zona waktu untuk {{name}}",
+      "defaultCalendarLabel": "Kalender bawaan",
+      "defaultCalendarHelper": "Acara baru dimulai di sini kecuali menyebut kalender lain.",
+      "defaultZoneLabel": "Zona waktu bawaan",
+      "defaultZoneHelper": "Zona yang diwarisi kalender baru.",
+      "colourOf": "Warna untuk {{name}}",
+      "removeColour": "Hapus warna untuk {{name}}",
       "anchorHelper": "Pukul berapa pengingat acara sepanjang hari berbunyi. Acara berwaktu menghitung mundur dari waktu mulainya sendiri.",
       "coloursLabel": "Warna kalender",
       "coloursHelper": "Setiap kalender tampil dalam warna yang Anda pilih. Warna berasal dari tema, jadi mengganti tema juga mengecat ulang kalender.",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "Apa yang diingat asisten",
+      "learnedTitle": "Dipahami dari pekerjaan Anda",
+      "learnedCount_one": "{{count}} entri",
+      "learnedCount_other": "{{count}} entri",
+      "clearConfirmAction": "Hapus setiap entri",
+      "showAll": "Tampilkan semua",
+      "showFewer": "Tampilkan lebih sedikit",
       "helper": "Fakta yang dipelajari AI saat bekerja dengan Anda. AI menulisnya sendiri (paling banyak satu per proses); Anda melihat dan dapat memperbaiki setiap entri. Entri disinkronkan ke perangkat lain Anda dan tetap terenkripsi.",
       "empty": "Entri muncul di sini saat asisten mempelajari sesuatu selama proses berjalan.",
       "deleteLabel": "Hapus",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "Setel satu agar perangkat ini dapat membuka brankas lagi.",
+      "helperConfiguredBoth": "Brankas bersama ini terbuka dengan kata sandi atau {{method}} yang disimpan di perangkat ini.",
+      "setPasswordFirst": "Atur kata sandi terlebih dahulu. Perangkat ini tetap terbuka dengan {{method}}, tetapi kata sandi diperlukan sebelum Anda dapat menambah atau mengganti metode cepat.",
+      "turnOffFast": "Matikan buka kunci cepat",
       "title": "Buka kunci brankas bersama",
       "helperConfigured": "Brankas bersama ini terbuka dengan {{method}} yang disimpan di perangkat ini.",
       "helperNotConfigured": "Setel kata sandi atau PIN agar perangkat ini dapat membuka brankas lagi. Tanpa itu, membukanya kembali di sini memerlukan undangan baru dari pemilik.",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "Memuat anggota…",
+      "inviteSent": "Undangan terkirim",
+      "invitationPerson": "Orang yang diundang",
       "error": "Tidak dapat membaca daftar anggota brankas.",
       "hint": "Anggota brankas ini. Setiap orang bergabung dengan identitas dan kredensialnya sendiri. Jumlah perangkat adalah klaim yang ditandatangani anggotanya, bukan bukti bahwa ia memiliki mesinnya.",
       "empty": "Undang seseorang untuk berbagi brankas ini. Mereka bergabung dengan identitasnya sendiri.",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "Nanti",
+      "none": "$t(common.nodate)",
       "overdue": "Terlambat",
       "upcoming": "Mendatang"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Hapus templat {{name}} (pindahkan ke Tempat Sampah)",
+      "createLeftBehind": "Membuat “{{name}}”, tetapi entrinya di indeks brankas tidak dapat ditulis. Templat itu ada dan kini terbuka.",
+      "count_one": "{{count}} templat",
+      "count_other": "{{count}} templat",
       "editTemplateLabel": "Sunting templat {{name}}",
       "emptyBody": "Buat templat untuk memakai ulang kerangka catatan: catatan rapat, log harian, catatan bacaan. Pilih salah satu saat Anda membuat catatan baru.",
       "emptyTitle": "Belum ada templat",
@@ -4905,6 +5148,7 @@
       "create": "Buat",
       "createFailed": "Templat tidak dapat dibuat. Coba lagi."
     },
+    "rowActions": "Tindakan untuk {{title}}",
     "emptyBefore": "Belum ada templat. Ketuk ",
     "newAction": "Baru",
     "emptyAfter": " untuk membuat templat catatan yang dapat digunakan kembali, lalu mulai catatan darinya (dan pilih satu sebagai templat catatan harian Anda di Pengaturan).",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "Pilih brankas lain",
+    "subtitleFingerprint": "Konfirmasi dengan sidik jari Anda untuk melanjutkan.",
+    "useFingerprintInstead": "Gunakan sidik jari saja",
     "decrypting": "Mendekripsi…",
     "deleteLink": "Lupa kata sandi dan frasa pemulihan? Hapus brankas dan mulai dari awal",
     "memberRemoveLink": "Hapus brankas ini dari perangkat ini",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "Kata sandi",
     "quickUnlock": {
       "failed": "Buka kunci cepat gagal. Gunakan kata sandi Anda.",
+      "unlockWithFingerprint": "Buka kunci dengan sidik jari",
+      "waitingForFingerprint": "Menunggu sidik jari…",
+      "waitingForFingerprintHint": "Sentuh sensor sidik jari untuk membuka kunci. Jika tidak ada yang terjadi, gunakan kata sandi Anda.",
       "pinAriaLabel": "PIN buka kunci cepat",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "Buka kunci dengan PIN",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Saya paham tidak ada hal lain yang bisa membawa saya kembali ke brankas ini.",
+          "ackLabelNoPhrase": "Saya memahami bahwa tidak ada frasa pemulihan untuk brankas ini.",
+          "statementNoPhrase": "Kata sandi Anda adalah satu-satunya jalan masuk ke brankas ini.",
+          "whyNoPhrase": "Brankas yang dibuat saat identitas Anda terbuka hanya terbuka dengan kata sandinya. Frasa identitas Anda membuktikan siapa Anda di perangkat baru, dan frasa itu tidak membuka brankas, jadi kata sandi Anda adalah satu-satunya jalan masuk kembali ke brankas ini. Simpan di tempat yang aman.",
           "statement": "Simpan apa pun yang ditampilkan Myne kepada Anda. Tidak ada hal lain yang bisa membawa Anda kembali masuk.",
           "why": "Brankas yang dibuat saat identitas Anda terbuka hanya terbuka dengan kata sandinya: frasa identitas Anda membuktikan siapa Anda di perangkat baru, dan frasa itu tidak membuka brankas. Brankas yang dibuat di perangkat tanpa identitas membawa frasa pemulihan 24 kata, dan frasa itulah satu-satunya jalan masuk kembali. {{lostBothSecrets}} Tuliskan apa pun yang ditampilkan alur ini dan simpan di tempat yang aman."
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "Membuat akun Anda",
+      "headingNoPhrase": "Mendaftarkan brankas Anda",
       "caption": "Mendaftarkan brankas ini ke server sinkronisasi. Frasa pemulihan Anda menyusul.",
       "captionNoPhrase": "Mendaftarkan brankas ini ke server sinkronisasi. Ini memerlukan waktu sejenak.",
       "footerHint": "Ini memerlukan waktu sejenak. Biarkan tab ini terbuka sampai selesai, agar prosesnya dapat membereskan sisanya jika ada yang salah."
@@ -5123,7 +5376,7 @@
         "title": "Tidak dapat menulis ke folder brankas"
       },
       "personLocked": {
-        "body": "Buka kunci identitas Anda dengan 24 katanya, lalu buat brankas lagi. Frasa identitas Anda adalah satu-satunya kredensial pemulihan untuk brankas ini, jadi membuatnya saat identitas terkunci akan membuatnya tidak dapat dipulihkan.",
+        "body": "Buka kunci identitas Anda dengan 24 katanya, lalu buat brankas lagi. Ia menandatangani daftar anggota pertama brankas, yang membuat brankas itu milik Anda, dan perangkat ini menyegelnya untuk sesi ini.",
         "title": "Buka kunci identitas Anda terlebih dahulu"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "Tetap tutup",
         "title": "Buang pembuatan brankas?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Kami tidak dapat menjangkau server sinkronisasi, jadi peramban ini tidak memiliki apa pun untuk dibuka. Mulai lagi saat Anda kembali daring.",
+        "title": "Brankas Anda tidak dibuat"
+      },
       "genericError": {
         "title": "Terjadi kesalahan"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "Pilih kata sandi master",
+      "helperLeadNoPhrase": "Myne tidak menyimpan kata sandi Anda.",
+      "submitNoPhrase": "Buat brankas",
       "helperLead": "Myne tidak menyimpan kata sandi atau frasa pemulihan Anda.",
       "submit": "Hasilkan frasa pemulihan"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "Catatan Anda dienkripsi dan disimpan di perangkat ini. Simpan kata sandi dan kit pemulihan Anda di tempat yang aman: keduanya adalah satu-satunya jalan masuk kembali.",
+      "bodyNoPhrase": "Catatan Anda dienkripsi dan disimpan di perangkat ini. Simpan kata sandi Anda di tempat yang aman: itu satu-satunya jalan masuk kembali.",
       "decrypting": "Mendekripsi…",
       "done": "Buka brankas",
       "heading": "Brankas Anda siap"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "Undangan",
+    "rowFallbackTitle": "Undangan brankas",
+    "rowInvitedOn": "Diundang {{date}}",
     "loading": "Memuat undangan…",
     "empty": "Belum ada undangan.",
     "pendingHeading": "Menunggu Anda",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "Tidak dapat menyimpan tampilan ini. Silakan coba lagi.",
+    "deleteConfirm": "Hapus tampilan ini? Hanya filter yang tersimpan yang dihapus.",
     "deleteError": "Tidak dapat menghapus tampilan ini. Silakan coba lagi.",
     "editView": "Edit tampilan",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "Buat brankas",
+    "invitesLockedHint": "Buka identitas Anda untuk melihat brankas mana yang dituju setiap undangan.",
     "createVaultLocked": "Buka kunci identitas Anda untuk membuat brankas. Ia menandatangani daftar anggota pertama brankas, yang membuat brankas itu milik Anda, dan perangkat ini menyegelnya untuk sesi ini.",
     "invitesError": "Tidak dapat memuat undangan. Periksa koneksi dan server sinkronisasi Anda.",
     "invitesHeading": "Undangan",
@@ -5714,7 +5978,6 @@
     },
     "forget": {},
     "lead": "Identitas memungkinkan orang mengundang Anda ke sebuah brankas, dan memungkinkan satu identitas memiliki banyak brankas. Identitas memerlukan server sinkronisasi untuk menyimpan catatan terenkripsi Anda dan menjangkau Anda.",
-    "createFailed": "Identitas tidak dapat dibuat. Periksa server sinkronisasi lalu coba lagi.",
     "held": {
       "title": "Sudah ada identitas di perangkat ini",
       "lead": "Perangkat ini sudah menyimpan sebuah identitas. Melupakannya membuat perangkat ini kehilangan akses ke brankas apa pun yang dimiliki atau diikutinya sampai Anda memulihkannya dengan frasa 24 katanya. Jika Anda belum menyimpan frasa itu, identitasnya tidak dapat dipulihkan.",
@@ -5783,9 +6046,7 @@
       "listFailed": "Ponsel ini ditambahkan, tetapi brankas akun Anda tidak sampai. Periksa koneksi lalu coba lagi.",
       "listRetry": "Ambil brankas lagi",
       "noVaults": "Ponsel ini sudah ditambahkan, tetapi tidak ada brankas Anda yang dapat dibawa ke sini. Buka akun ini di perangkat yang sudah memilikinya, lalu coba lagi.",
-      "vaultsNoneOnServer": "Akun Anda belum memiliki brankas di server. Sebuah brankas muncul di sini setelah perangkat yang menyimpannya menerbitkannya.",
-      "vaultsNotHere_one": "{{count}} brankas akun ini tidak dapat dibawa ke ponsel ini. Buka akun ini sekali lagi untuk mencoba ulang.",
-      "vaultsNotHere_other": "{{count}} brankas akun ini tidak dapat dibawa ke ponsel ini. Buka akun ini sekali lagi untuk mencoba ulang."
+      "vaultsNoneOnServer": "Akun Anda belum memiliki brankas di server. Sebuah brankas muncul di sini setelah perangkat yang menyimpannya menerbitkannya."
     },
     "unlock": {
       "title": "Buka kunci identitas Anda",
@@ -5835,6 +6096,10 @@
     "agendaRange": "{{days}} hari ke depan",
     "prev": "Sebelumnya",
     "next": "Berikutnya",
+    "create": "Tambah acara",
+    "viewMenu": "Tampilan",
+    "exportedSkipped": "Menulis {{count}} acara ke {{filename}}. {{skipped}} acara berulang membawa aturan yang tidak dapat dinyatakan berkas ini, jadi acara itu muncul sekali.",
+    "axisZones": "{{zone}} · perangkat ini: {{device}}",
     "today": "Hari ini",
     "more": "+{{count}} lagi",
     "weekday": {
@@ -5867,7 +6132,14 @@
       "eventTitle": "Judul acara",
       "starts": "Mulai",
       "startDate": "Tanggal mulai",
+      "timezoneLabel": "Zona waktu",
+      "timezoneRequired": "Pilih zona tempat jam acara ini berada.",
+      "timezoneUnreadable": "Zona itu tidak dapat dibaca di perangkat ini. Pilih yang lain.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (perangkat ini: {{deviceTime}} {{deviceZone}})",
       "startTime": "Waktu mulai, atau sepanjang hari",
+      "newEvent": "Acara baru",
+      "viewTitle": "Acara",
+      "now": "Sekarang",
       "ends": "Berakhir",
       "endDate": "Tanggal berakhir, atau biarkan kosong untuk satu hari",
       "endTime": "Waktu berakhir",
@@ -5960,6 +6232,8 @@
     "conflict": "bertabrakan dengan acara lain",
     "composer": {
       "title": "Acara baru",
+      "remindLabel": "Ingatkan saya",
+      "calendarNew": "Kalender baru…",
       "titleLabel": "Acara apa?",
       "start": "Mulai",
       "end": "Berakhir (opsional)",

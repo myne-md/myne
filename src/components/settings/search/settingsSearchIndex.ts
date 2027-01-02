@@ -1118,6 +1118,18 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsIndexEntry[] = [
     keywordsKey: "settings.search.keywords.aiProvider",
   },
   {
+    id: "ai.custom-provider",
+    agentWritability: WRITABILITY_CONTROL,
+    capability: "localAi",
+    developerGated: true,
+    panelId: "ai",
+    topic: "answering",
+    testid: "ai.provider-section",
+    titleKey: "settings.ai.customProviderLabel",
+    descriptionKey: "settings.ai.customProviderHelper",
+    keywordsKey: "settings.search.keywords.aiCustomProvider",
+  },
+  {
     // Scrolls to the provider BLOCK, via the testid fallback, rather than to
     // the chooser itself: the chooser only renders once a provider is named,
     // so its own anchor would be missing exactly when someone searches for it

@@ -54,6 +54,8 @@ const OUTBOUND: Record<string, { help: boolean; what: string }> = {
   "https://opencode.ai/config.json": { help: false, what: "OpenCode's config schema id, written into the snippet verbatim" },
   "https://code.visualstudio.com/docs/copilot/reference/mcp-configuration": { help: false, what: "VS Code's MCP configuration reference, provenance for its native servers key" },
   "https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp": { help: false, what: "Hermes' MCP page, provenance for its YAML mcp_servers map" },
+  // The custom-provider Server URL placeholder: an example base URL in an input's placeholder, not a link the app offers (no href; `.example.com` is reserved by RFC 2606).
+  "https://api.example.com/v1": { help: false, what: "placeholder in the custom-provider Server URL field, never a link the app offers" },
 };
 
 // Every client tree, because the roster entry for 3.2.6 claims `web` among

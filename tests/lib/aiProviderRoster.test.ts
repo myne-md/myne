@@ -93,11 +93,11 @@ describe("the remote AI provider roster is one set in three files", () => {
     expect(mobile).toEqual(rust);
   });
 
-  it("is the four names the spec pins, in the order the picker shows them", () => {
+  it("is the five names the spec pins, in the order the picker shows them", () => {
     // Pinned as a literal on purpose: the three-way comparison above is
     // satisfied by four wrong names in three files, and this is the assertion
     // that would notice. The order is the picker's, so a provider added to the
     // spec in a different position is a visible decision rather than a merge.
-    expect(rust).toEqual(["ollama-cloud", "openrouter", "opencode-zen", "opencode-go"]);
+    expect(rust).toEqual(["ollama-cloud", "openrouter", "opencode-zen", "opencode-go", "custom"]);
   });
 });

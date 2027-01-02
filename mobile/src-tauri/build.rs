@@ -28,6 +28,11 @@ fn main() {
                     "agent_last_run",
                     "agent_capability",
                     "agent_list_provider_models",
+                    "agent_get_custom_provider",
+                    "agent_set_custom_provider_url",
+                    "agent_set_custom_provider_key",
+                    "agent_set_custom_provider_model",
+                    "agent_set_custom_provider_consent",
                 ]),
             )
             .plugin(
@@ -441,6 +446,7 @@ fn main() {
                     "sync_now",
                     "sync_published_state",
                     "sync_person_list_vaults",
+                    "sync_person_materialise_vaults",
                     "sync_person_register",
                     "sync_person_account_number",
                     "sync_person_join_device",

@@ -195,6 +195,7 @@ mod tests {
         };
         myne_core::inference::state::PrefsSnapshot {
             prefs,
+            custom_provider: None,
             vault_id: Some(vault),
         }
     }

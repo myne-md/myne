@@ -2823,6 +2823,25 @@
       "providerInline": "Your notes leave this device once a service is named.",
       "providerChooseHelper": "A model can run on this device, or Myne can send a request to a service you name. \"On this device\" is the default and means no service is contacted at all.",
       "providerChooseLabel": "Choose provider",
+      "customProviderLabel": "Custom provider",
+      "customProviderHelper": "Point Myne at an endpoint you run or choose yourself. It must use https.",
+      "customProviderUrlLabel": "Server URL",
+      "customProviderRejected": {
+        "empty": "Enter a server URL.",
+        "notHttps": "The URL must start with \"https://\".",
+        "whitespace": "The URL cannot contain spaces or control characters.",
+        "missingHost": "The URL needs a host name.",
+        "userInfo": "The URL cannot include a username or password.",
+        "query": "The URL cannot include a query string.",
+        "fragment": "The URL cannot include a # fragment.",
+        "invalidHost": "The host name is not valid.",
+        "invalidPort": "The port must be a number between 1 and 65535."
+      },
+      "customProviderSaveFailed": "Could not save the custom provider settings. Check that Myne can write its settings.",
+      "customProviderKeyRejected": "The API key cannot contain control characters.",
+      "customProviderConsentNeeded": "Myne has not recorded consent for {{authority}} on this device. Nothing is sent there until you approve it.",
+      "customProviderConsentReview": "Review consent for {{authority}}",
+      "customProviderConsentGiven": "Consent recorded on this device for {{authority}}.",
       "providerHelper": "Instead of running a model here, Myne can send a request to a service you name. Your notes leave this device when it does. \"None\" is the default and means no service is contacted at all.",
       "providerKeyAdd": "paste your API key",
       "providerKeySave": "Save this key",
@@ -3405,6 +3424,7 @@
         "aiEndpoint": "ollama endpoint address local runtime model server port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "provider remote cloud openrouter ollama cloud api key credential consent send notes",
         "aiProviderModel": "model catalogue list which model llama qwen gpt choose model remote provider",
+        "aiCustomProvider": "custom provider endpoint server url api key model self hosted https",
         "aiEnable": "local ai on off enable disable machine learning",
         "aiExcluded": "excluded folders ignore ai privacy exclude",
         "aiModels": "models gguf download text embedding llm catalogue",
@@ -3874,9 +3894,11 @@
       "code": "Scan the code from my other device",
       "codeBody": "A device that already has your identity shows a code; this one joins the account and waits for its approval."
     },
-    "forget": {},
+    "forget": {
+      "vaultsPresent": "This device still holds a vault. Delete it first, then forget the identity."
+    },
     "lead": "An identity lets people invite you to a vault, and lets one identity own many vaults. It needs a sync server to hold your encrypted notes and reach you.",
-    "createFailed": "Could not create the identity. Check the sync server and try again.",
+    "createFailed": "Could not create the identity on this device. Try again.",
     "held": {
       "title": "An identity is already on this device",
       "lead": "This device already holds an identity. Forgetting it makes this device lose access to any vault it owns or joined until you recover it with its 24-word phrase. If you have not saved that phrase, it cannot be recovered.",
@@ -3918,6 +3940,9 @@
       "forgetCheckbox": "I understand this identity will be removed from this device. The server account survives and the phrase recovers it.",
       "vaultHeading": "Your vaults",
       "vaultHint": "Your identity can own as many vaults as you like. Each one has its own password.",
+      "bringVaults": "Bring them onto this phone",
+      "bringVaultsWorking": "Bringing them…",
+      "bringVaultsFailed": "Could not bring the vaults onto this phone. Check the connection and try again.",
       "registerHeading": "Registration",
       "registerHint": "This identity is not registered yet, so nobody can invite you and nothing syncs."
     },
@@ -3957,8 +3982,8 @@
       "listRetry": "Fetch the vaults again",
       "noVaults": "This phone was added, but none of your vaults could be brought onto it. Open this account on a device that already has one, then try again.",
       "vaultsNoneOnServer": "Your account has no vaults on the server yet. A vault appears here once the device that holds it has published it.",
-      "vaultsNotHere_one": "{{count}} vault of this account could not be brought onto this phone. Open this account once more to retry.",
-      "vaultsNotHere_other": "{{count}} vaults of this account could not be brought onto this phone. Open this account once more to retry."
+      "vaultsNotHere_one": "{{count}} vault of this account is on the server, not on this phone yet.",
+      "vaultsNotHere_other": "{{count}} vaults of this account are on the server, not on this phone yet."
     },
     "unlock": {
       "title": "Unlock your identity",
@@ -5329,7 +5354,6 @@
       "timezoneLabel": "Time zone",
       "timezoneRequired": "Choose the zone this event's clock is in.",
       "timezoneUnreadable": "That zone cannot be read on this device. Choose another.",
-      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (this device: {{deviceTime}} {{deviceZone}})",
       "startTime": "Start time, or all day",
       "calendarPlaceholder": "Name a calendar, such as Personal",
       "endTime": "End time",

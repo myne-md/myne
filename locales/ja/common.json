@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "AIに依頼…",
+      "noModel": "{{provider}}にモデルが選ばれていないため、まだ送るものがありません。設定 › AIでモデルを選んでください。",
+      "sending": "送信中",
       "scopeLabel": "作業対象",
       "scopeCount_one": "{{count}}件のノート",
       "scopeCount_other": "{{count}}件のノート",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "{{folder}}を含めますか？",
+      "egressShort": "Myneが運営していない{{provider}}へ、デバイスの外に出ます",
+      "egressLocal": "これらのノートはこのコンピューターで動くプログラムに渡ります。Myneはそのプログラムがノートをこのデバイスの外に送るかどうかを見られません。",
+      "templateTitle": "テンプレート{{template}}を含めますか？",
+      "templateGrant": "AIは{{template}}を読み取り、変更できるようになります。",
+      "allTemplatesTitle": "すべてのテンプレートを含めますか？",
+      "allTemplatesGrant_one": "AIは{{count}} 件のテンプレートを読み取り、変更できるようになります。",
+      "allTemplatesGrant_other": "AIは{{count}} 件のテンプレートを読み取り、変更できるようになります。",
+      "countsUnavailableTemplates": "AIはテンプレートも読むことを求めました。それで何件のノートが加わるかは、いま確認できませんでした。",
+      "expand": "送られるものと外に残るものを表示",
+      "collapse": "詳細を隠す",
       "grant_one": "AIは{{folder}}内の{{count}}件のノートを読み取り、変更できるようになります。",
       "grant_other": "AIは{{folder}}内の{{count}}件のノートを読み取り、変更できるようになります。",
       "newTotal_one": "この実行の対象は合計{{count}}件のノートになります。",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "変更を確認",
+      "eventBadge": "予定",
       "statusWaiting": "あなたの承認を待っています",
       "scopeTotal_one": "範囲内のノート{{count}}件",
       "scopeTotal_other": "範囲内のノート{{count}}件",
@@ -246,6 +259,8 @@
       "historyLabel": "履歴",
       "searchClear": "すべての会話を表示"
     },
+    "title": "Myne アシスタント",
+    "sidebarLabel": "会話",
     "focus": {
       "title": "ノート上のエージェント",
       "openNote": "ノートを開く"
@@ -284,6 +299,20 @@
       "title": "未使用の添付ファイルを整理",
       "willBeReclaimed": "{{size}}が解放されます。"
     },
+    "folderScope": "フォルダ",
+    "folderEmpty": "このフォルダは空です。何か追加するにはアップロードをタップしてください。",
+    "folderDelete": "フォルダを削除",
+    "folderDeleteNotEmpty": "フォルダを削除（空のもののみ）",
+    "folderRename": "フォルダ名を変更",
+    "folderDeletePrompt": "フォルダはなくなります。ほかに削除されるものはありません。",
+    "folderCount_one": "{{count}} 件のファイル",
+    "folderCount_other": "{{count}} 件のファイル",
+    "moveCount_one": "{{count}} 件のファイル",
+    "moveCount_other": "{{count}} 件のファイル",
+    "deleteCount_one": "{{count}} 件のファイル",
+    "deleteCount_other": "{{count}} 件のファイル",
+    "selectedCount_one": "{{count}} 件選択中",
+    "selectedCount_other": "{{count}} 件選択中",
     "coverPicker": {
       "dropHint": "画像をドロップしてカバーに設定します。",
       "empty": "この保管庫にはまだ画像がありません。画像をアップロードするか、ここにドラッグしてください。",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "添付ファイルの操作",
+      "createFolderTitle": "ここにフォルダを作成",
+      "folderCreateFailed": "そのフォルダを作成できませんでした。何も変わっていません。もう一度お試しください。",
       "actionsTitle": "操作",
       "checking": "確認中…",
       "checkUnusedFailedNotice": "未使用の添付ファイルを確認できませんでした。もう一度お試しください。",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "キャンセル",
+    "reset": "リセット",
+    "lostBothSecrets": "パスワードと復元フレーズの両方を失うと、ノートは復元できなくなります。私たちには助けられません。",
     "close": "閉じる",
     "dismiss": "閉じる",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "ライブラリで表示",
+          "sizeGroup": "サイズ",
+          "alignGroup": "配置",
           "transcribe": "文字起こし",
           "customSize": "カスタムサイズ…",
           "customSizeInvalid": "幅をピクセル（1-8192）またはパーセント（1-100%）で入力してください。",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "項目を追加…",
+      "managedLabel": {
+        "updated": "更新日時"
+      },
+      "removePropertyAriaLabel": "プロパティ{{key}}を削除",
       "addListItemAriaLabel": "{{key}}に項目を追加",
       "addProperty": "+ プロパティを追加",
       "propertiesLabel": "プロパティ",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "期限",
         "repeat": "繰り返し",
+        "priority": "優先度",
         "remind": "リマインダー"
       },
       "invalidRemind": "Myneはこの日付を読み取れないため、リマインダーは通知されません。",
@@ -1747,7 +1787,10 @@
       "confirm": "移動"
     },
     "sidebar": {
-      "browse": "参照"
+      "browse": "参照",
+      "customize": "サイドバーをカスタマイズ",
+      "moveUp": "上へ移動",
+      "moveDown": "下へ移動"
     },
     "emptyDetail": {
       "title": "ノートを選択",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "やり直し",
+      "more": "その他の書式",
+      "moreTitle": "挿入と書式",
       "attachFile": "新しいファイルを添付",
       "photoToNote": "写真をノートに",
       "insertFromLibrary": "ライブラリから挿入",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "ノートに戻る",
+      "save": "保存",
+      "saved": "保存済み",
       "noteDetails": "ノートの詳細",
       "noteActions": "ノートの操作"
     },
@@ -1806,7 +1853,8 @@
         "daily": "今日のノートを開けませんでした。",
         "weekly": "今週のノートを開けませんでした。",
         "monthly": "今月のノートを開けませんでした。"
-      }
+      },
+      "templateMissing": "このノートが使うテンプレートが見つからないため、空のノートを開きました。設定で別のテンプレートを選んでください。"
     },
     "a11y": {
       "noteBody": "ノート本文: {{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "最近のノート、今日のタスク、よく開くファイルのカードがここに並びます。まだ何も整列されていません。",
       "title": "ホーム",
       "arrange": "整列",
+      "emptyHint": "ページのどこかで右クリックするとウィジェットを追加できます。",
+      "pageMenu": "ホームのオプション",
+      "addWidget": "ウィジェットを追加",
+      "openSettings": "起動時にこれを開く…",
+      "resetBoard": "このホーム画面をリセット",
+      "resetDone": "ホーム画面をリセットしました",
+      "a11y": {
+        "moveHandle": "{{name}}を移動",
+        "resizeHandle": "{{name}}のサイズを変更",
+        "moved": "{{name}}を位置{{position}}へ移動しました",
+        "resized": "{{name}}の幅を{{width}}にしました",
+        "resizedHeight": "{{name}}の高さを{{rows}}行にしました",
+        "removed": "{{name}}を削除しました"
+      },
+      "groups": {
+        "capture": "書く",
+        "navigate": "探す",
+        "time": "時間",
+        "files": "ファイル",
+        "state": "保管庫",
+        "ai": "エージェント"
+      },
+      "cardMenu": {
+        "label": "ウィジェットのオプション"
+      },
+      "saveFailed": "ホーム画面を保存できませんでした。最後の変更は保存されていません。",
       "arrangeTitle": "ホームを整列",
       "addCard": "カードを追加",
       "removeCard": "{{name}} を削除",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "{{count}} 件のファイル",
         "fileCount_other": "{{count}} 件のファイル",
         "statNotes": "{{count}} 件のノート",
-        "statFavorites": "{{count}} 件のスター"
+        "statFavorites": "{{count}} 件のスター",
+        "startChatGo": "開始",
+        "startChatPlaceholder": "保管庫について尋ねる",
+        "recentFilesHint": "添付ファイルをプレビューで表示します。",
+        "calendarAgendaHint": "来週の予定。",
+        "unusedFilesHint": "どのノートからも参照されていない添付ファイル。",
+        "folderCount": "フォルダ",
+        "unusedFilesAction": "ファイルライブラリを開く",
+        "markdownPlaceholder": "一行書くか、クリックして編集",
+        "startChat": "会話を始める",
+        "tasksEmpty": "この保管庫に未完了のタスクはありません。",
+        "recentEmpty": "まだ何も書かれていません。まず1件のノートから始めてください。残りは後で構いません。",
+        "todaysTasksHint": "保管庫全体の未完了のタスク。",
+        "syncNow": "今すぐ同期",
+        "markdownHint": "引用、リマインダー、このホーム画面に残る一行。",
+        "unusedFiles": "未使用のファイル",
+        "quickCaptureGo": "キャプチャ",
+        "favouritesEmpty": "まだ何もスターを付けていません。ノートにスターを付けるとここに表示されます。",
+        "writing": "この保管庫",
+        "recentNotesHint": "最後に触れたノート。",
+        "today": "今日",
+        "syncStatusHint": "この保管庫がほかのデバイスに届いているかどうか。",
+        "openTaskList": "タスク一覧を開く",
+        "filesShort": "ファイル",
+        "yesterday": "昨日",
+        "favoritesHint": "スターを付けたもの。",
+        "markdown": "自分へのメモ",
+        "favourites": "お気に入り",
+        "recentChats": "最近の会話",
+        "openAgent": "エージェントを開く",
+        "graphLabel": "保管庫のリンクグラフ、{{count}} 件のノート",
+        "unavailable": "この保管庫は応答しませんでした。ここでは何も分かっていません。",
+        "favoritesShort": "スター",
+        "storageHint": "{{count}} 件の添付ファイル",
+        "markdownTooLong": "{{bytes}} バイト、このブロックが保存できるのは {{max}} です。短くしてから保存してください。",
+        "comingUpEmpty": "来週の予定はありません。",
+        "syncStatus": "同期",
+        "graphHint": "ノートが互いにどうつながっているか。",
+        "quickCapturePlaceholder": "一行がノートになります",
+        "templatesAction": "テンプレートを開く",
+        "noteCount": "ノート",
+        "openTaskCount": "未完了のタスク",
+        "savedViewsHint": "保存したビュー。",
+        "templatesHint": "以前に作ったノートから始めます。",
+        "templates": "テンプレート",
+        "viewsEmpty": "保存したビューはまだありません。",
+        "comingUp": "予定",
+        "referenceSetsHint": "ファイルを収めているフォルダ。",
+        "storage": "ストレージ",
+        "notesShort": "ノート",
+        "startChatHint": "ここに入力した一行が、すでに書かれた状態で会話を開きます。",
+        "manageViews": "ビューを管理"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "開発ビルド",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "ビルド",
       "buildChannelLabel": "ビルドチャネル",
       "developerModeHelper": "Myneが既定で隠しておく高度な設定を表示します: Myneが保証する経路を外れるものや、ほとんどの人が必要としないパワーユーザー向けツールです。オフにしても隠すだけです。オンにしたものはオンのままになり、解除はその設定自体のコントロールで行います。",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "空白（テンプレートなし）",
+      "search": {
+        "dailyFolderTitle": "デイリーノートのフォルダ",
+        "dailyFolderDescription": "新しいデイリーノートを保存する場所。",
+        "dailyFormatTitle": "デイリーノートのタイトル形式",
+        "dailyFormatDescription": "デイリーノートのファイル名パターン。年、月、日のトークンから作ります。",
+        "dailyTemplateTitle": "デイリーノートのテンプレート",
+        "dailyTemplateDescription": "新しいデイリーノートの元になるテンプレート、または日付をタイトルにした空のノート。",
+        "weeklyFolderTitle": "ウィークリーノートのフォルダ",
+        "weeklyFolderDescription": "新しいウィークリーノートを保存する場所。",
+        "weeklyFormatTitle": "ウィークリーノートのタイトル形式",
+        "weeklyFormatDescription": "ウィークリーノートのファイル名パターン。ISO週年と週番号のトークンから作ります。",
+        "weeklyTemplateTitle": "ウィークリーノートのテンプレート",
+        "weeklyTemplateDescription": "新しいウィークリーノートの元になるテンプレート、または日付をタイトルにした空のノート。",
+        "monthlyFolderTitle": "マンスリーノートのフォルダ",
+        "monthlyFolderDescription": "新しいマンスリーノートを保存する場所。",
+        "monthlyFormatTitle": "マンスリーノートのタイトル形式",
+        "monthlyFormatDescription": "マンスリーノートのファイル名パターン。年と月のトークンから作ります。",
+        "monthlyTemplateTitle": "マンスリーノートのテンプレート",
+        "monthlyTemplateDescription": "新しいマンスリーノートの元になるテンプレート、または日付をタイトルにした空のノート。"
+      },
       "folderSearchEmpty": "一致するフォルダはありません。",
       "folderSearchPlaceholder": "フォルダを検索…",
       "searchEmpty": "一致するテンプレートはありません。",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "入力を止めると、この端末の小さなモデルがノートを読み取り、先頭にタグを提案します。下の行をオンにしない限り、提案を承認するまで何も追加されません。",
+      "endpointLocalRuntimeGeneric": "ローカルランタイム",
+      "endpointProtocolHelper": "Ollama は独自の API を公開します。/v1/chat/completions を提供するローカルランタイム（ローカルのモデルサーバーやプロキシなど）には OpenAI 互換を選んでください。API キーなしのリクエストを受け付ける必要があります。",
+      "endpointProtocolLabel": "API プロトコル",
+      "endpointProtocolOllama": "Ollama API",
+      "endpointProtocolOpenAi": "OpenAI 互換 API",
+      "memorySectionLabel": "エージェントのメモリ",
       "autoTagLabel": "タグを自動で提案",
       "autoTagUnavailable": "タグ用のモデルはまだインストールされていません。インストールできたら、設定のAIでこのスイッチをオンにしてください。",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "ランタイムが表示しているとおりのモデル名",
       "endpointRejected": {
         "malformed": "これはMyneが使用できるアドレスではありません。スキームと明示的なポート番号が必要です。例：http://127.0.0.1:11434",
+        "unsupportedProtocol": "Myne はそのプロトコルに対応していません。",
         "notLoopback": "このアドレスはこのコンピュータ上のものである必要があります：localhost、127.0.0.1、::1 のいずれかです。別の場所で動作するプロバイダーを使うには、代わりに「プロバイダー」で指定してください。",
         "unsupportedScheme": "使用できるのは http と https のアドレスのみです。"
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "外部アクセス",
+        "typeToFind": "フォルダを探すには入力してください。",
+        "moreMatches_one": "ほかに{{count}} 件のフォルダが一致します。入力を続けて絞り込んでください。",
+        "moreMatches_other": "ほかに{{count}} 件のフォルダが一致します。入力を続けて絞り込んでください。",
+        "statesLabel": "その他の状態",
+        "statesHelper": "現在のノートは常に含まれます。この接続が扱えるほかの状態をオンにしてください。オフのままの状態はこの接続では拒否されます。",
+        "statesSummary": "これも参照します: {{states}}。",
+        "state": {
+          "archive": "アーカイブ済みのノート",
+          "conflict": "競合したノート",
+          "template": "テンプレート",
+          "trash": "ゴミ箱"
+        },
+        "auditLabel": "最近の呼び出し",
+        "auditHelper": "このセッションが応答した直近の呼び出しを新しい順に表示します。ノートの本文、タイトル、検索語は決して含まれません。",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} 件の MCP リクエストが待機中",
+        "pendingBadge_one": "{{count}} 件の MCP リクエストが待機中",
+        "pendingBadge_other": "{{count}} 件の MCP リクエストが待機中",
+        "requestsReview": "リクエストを確認",
+        "requestsQueue_one": "その背後にさらに{{count}} 件が待機しています。",
+        "requestsQueue_other": "その背後にさらに{{count}} 件が待機しています。",
+        "requestAcceptAll": "すべて許可",
+        "requestsAccepted_one": "{{count}} 件のリクエストを許可しました。",
+        "requestsAccepted_other": "{{count}} 件のリクエストを許可しました。",
+        "requestsAcceptAllFailed": "一部のリクエストを許可できませんでした。一覧を更新しました。",
+        "writeScopeCount": "{{count}} 件のフォルダに書き込みます。",
+        "writeWholeVault": "読み取れるすべてのフォルダに書き込みます。保管庫のルートと後から作成するフォルダも含みます。",
+        "selectFolders": "フォルダを選択",
+        "editConnection": "接続を編集",
+        "pickerNote": "{{count}} 件のフォルダを選択しました。完了でこの許可に適用されます。",
+        "excludeCount_one": "{{count}} 件のフォルダを除外",
+        "excludeCount_other": "{{count}} 件のフォルダを除外",
         "helperOff": "オフ。どのAIツールも`myne-mcp`経由でこの保管庫に届きません。",
         "helperOn": "この保管庫のロックが解除されている間はオンです。接続されたツールが読み取った内容をどう扱うかは、Myneには見えません。",
         "empty": "まだ接続はありません",
@@ -3793,6 +3978,21 @@
         "grantFailed": "承認を保存できませんでした。何も変更されていません。",
         "verb": {
           "note_search": "ノートを検索",
+          "note_read_many": "複数のノートを読む",
+          "note_list": "ノートを一覧表示",
+          "attachment_embeds": "ファイルを埋め込んでいるノートを探す",
+          "note_trash": "ノートをゴミ箱に移動",
+          "note_restore": "ゴミ箱のノートを復元",
+          "note_archive": "ノートをアーカイブ",
+          "note_unarchive": "ノートをアーカイブから戻す",
+          "note_template": "テンプレートとしてマーク",
+          "note_untemplate": "テンプレートのマークを外す",
+          "note_history": "保存された版を一覧表示",
+          "note_history_restore": "保存された版を復元",
+          "attachment_import": "ファイルをインポート",
+          "attachment_rename": "ファイル名を変更",
+          "attachment_move": "ファイルを移動",
+          "vault_changes": "最近の変更を読む",
           "note_read": "ノートを読む",
           "vault_list": "フォルダを一覧",
           "vault_state": "保管庫の概要",
@@ -3810,7 +4010,7 @@
         "trademarks": "Myneはこれらのツールと提携しておらず、推奨も後援も受けていません。名称とロゴはそれぞれの所有者に帰属します。",
         "wholeVaultLabel": "保管庫全体を読み書き",
         "excludeNothing": "除外なし",
-        "scopeLineAll": "下で除外しない限り、既存のすべてのフォルダは読み書きできます。あとから作成したフォルダは読み取れますが、指定するまで書き込みはできません。",
+        "scopeLineAll": "読み取れるすべてのフォルダは、下で除外しない限り書き込めます。保管庫のルートと後から作成するフォルダも含みます。",
         "writeRestore": "書き込みは、あとから取り消せる復元ポイントを残します。",
         "scopeLine": "{{folders}} 個のフォルダ内の {{count}} 件のノートに届き、その中のすべてを変更できます。",
         "scopeLine_one": "{{folders}}個のフォルダで{{count}}件のノートに届き、指定したフォルダ内のすべてを変更できます。",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " PINを設定すると{{method}}によるロック解除が置き換えられます。",
       "useBiometric": "{{method}}を使う",
       "errorBiometricAuthFailed": "Touch IDを設定できませんでした。システム設定で指紋が登録されていることを確認するか、代わりにPINを使用してください。",
+      "errorBiometricAuthFailedLinux": "指紋を設定できませんでした。ユーザーに指紋が登録されていることを確認するか、代わりにPINを使用してください。",
+      "errorHardwareUnavailableLinux": "指紋によるロック解除はこのシステムでは利用できません。指紋リーダーと fprintd サービスが必要です。",
+      "helperConfiguredFingerprint": "{{method}}で設定されています。自動ロック後の再入力はこのセッション中マスターパスワードを省略します。Myneを終了するとマスターパスワードが一度必要になり、その後{{method}}が再び使えます。",
+      "helperNotConfiguredFingerprint": "自動ロック後の再入力を、完全なマスターパスワードの代わりにPINまたは指紋で行えます。暗号化された保管庫を補う利便性のための機能です。PINの場合は再起動後に再びマスターパスワードが必要です。指紋はMyneを終了するまで有効で、再起動後はマスターパスワードを一度入力すると再び指紋が使えます。",
+      "methodFingerprint": "指紋",
+      "searchHelper": "自動ロック後の再入力を、完全なマスターパスワードの代わりにPINまたは指紋で行えます。",
+      "setupHelperLinux": "指紋によるロック解除は fprintd を通じてシステムの指紋リーダーを使います。このセッションの間は有効です。Myneを終了した後はマスターパスワードを一度入力すると、指紋が再び使えます。PINはどの環境でも使えます。",
       "biometricAuthFailed": "{{method}} を設定できませんでした。デバイスの設定で有効になっていることを確認するか、代わりにPINを使用してください。"
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "検索結果",
       "keywords": {
         "accountNumber": "アカウント番号 アイデンティティ サポート 引き継ぎ コピー account number person identity support handoff copy",
+        "periodicWeekly": "定期ノート 定期 ウィークリーノート 週 週間 曜日 週年 フォルダ テンプレート 形式",
+        "periodicMonthly": "定期ノート 定期 マンスリーノート 月 月間 フォルダ テンプレート 形式",
         "aiAutoTag": "自動タグ タグ 提案 ラベル ai auto tag tags suggest suggestions labels",
         "aiEndpoint": "エンドポイント アドレス ローカル ランタイム モデル サーバー ポート ループバック ollama endpoint address local runtime model server port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "プロバイダー リモート クラウド apiキー 認証情報 同意 ノート送信 openrouter ollama provider remote cloud api key credential consent send notes",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "日付形式",
+      "zoneDevice": "このデバイス（{{zone}}）",
+      "zoneSearchPlaceholder": "都市またはオフセットを検索",
       "dateHelper": "Myne が日付を表示するすべての場所で、日付をどう書くか。",
       "dateSystem": "言語に合わせる",
       "timeLabel": "時刻形式",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "終日予定のリマインダー時刻",
+      "registryLabel": "カレンダー",
+      "registryHelper": "カレンダーごとに色、表示、順序、タイムゾーンを設定します。",
+      "registryEmpty": "カレンダーはまだありません。",
+      "addCalendar": "カレンダーを追加",
+      "newZoneLabel": "タイムゾーン",
+      "invalidName": "スラッシュなし、末尾のドットなし。",
+      "alreadyExists": "その名前はすでに使われています。",
+      "visibilityOf": "{{name}}を表示",
+      "moveUp": "{{name}}を上へ移動",
+      "moveDown": "{{name}}を下へ移動",
+      "zoneOf": "{{name}}のタイムゾーン",
+      "defaultCalendarLabel": "既定のカレンダー",
+      "defaultCalendarHelper": "別のカレンダーを名指ししない限り、新しい予定はここで始まります。",
+      "defaultZoneLabel": "既定のタイムゾーン",
+      "defaultZoneHelper": "新しいカレンダーが引き継ぐゾーン。",
+      "colourOf": "{{name}}の色",
+      "removeColour": "{{name}}の色を削除",
       "anchorHelper": "終日の予定のリマインダーが、その日の何時に鳴るか。時刻のある予定は、代わりにその開始時刻からさかのぼって数えます。",
       "coloursLabel": "カレンダーの色",
       "coloursHelper": "各カレンダーは選んだ色で描かれます。色はテーマから取るため、テーマを切り替えるとカレンダーも塗り直されます。",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "アシスタントが覚えていること",
+      "learnedTitle": "作業から学んだこと",
+      "learnedCount_one": "{{count}} 件のエントリ",
+      "learnedCount_other": "{{count}} 件のエントリ",
+      "clearConfirmAction": "すべてのエントリを削除",
+      "showAll": "すべて表示",
+      "showFewer": "表示を減らす",
       "helper": "AIがあなたと作業して学んだ事実です。AI自身が書き込みます（実行ごとに最大1件）。すべて表示でき、修正できます。エントリは他のデバイスに同期され、暗号化されたままです。",
       "empty": "実行中にアシスタントが何かを学ぶと、エントリがここに表示されます。",
       "deleteLabel": "削除",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "このデバイスがもう一度この保管庫を開けるよう、設定してください。",
+      "helperConfiguredBoth": "この共有保管庫は、このデバイスに保存されたパスワードまたは{{method}}で開きます。",
+      "setPasswordFirst": "先にパスワードを設定してください。このデバイスは今も{{method}}で開きますが、すばやい方法を追加または置き換える前にパスワードが必要です。",
+      "turnOffFast": "クイックロック解除をオフにする",
       "title": "共有保管庫のロック解除",
       "helperConfigured": "この共有保管庫は、このデバイスに保存された {{method}} で開きます。",
       "helperNotConfigured": "このデバイスがもう一度保管庫を開けるよう、パスワードまたはPINを設定してください。設定しない場合、ここで開き直すには所有者からの新しい招待が必要です。",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "メンバーを読み込み中…",
+      "inviteSent": "招待を送信しました",
+      "invitationPerson": "招待された人",
       "error": "ボールトの名簿を読み取れませんでした。",
       "hint": "この保管庫のメンバー。各自が自分のアイデンティティと資格情報で参加します。デバイス数はそのメンバーが署名した申告であり、そのマシンを所有している証明ではありません。",
       "empty": "誰かを招待してこの保管庫を共有しましょう。相手は自分のアイデンティティで参加します。",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "後で",
+      "none": "$t(common.nodate)",
       "overdue": "期限超過",
       "upcoming": "今後"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "テンプレート{{name}}を削除（ゴミ箱に移動）",
+      "createLeftBehind": "「{{name}}」を作成しましたが、保管庫の索引への登録を書き込めませんでした。テンプレートは存在し、いま開いています。",
+      "count_one": "{{count}} 件のテンプレート",
+      "count_other": "{{count}} 件のテンプレート",
       "editTemplateLabel": "テンプレート{{name}}を編集",
       "emptyBody": "テンプレートを作成すると、ノートのひな形を再利用できます：会議ノート、デイリーログ、読書ノートなど。新しいノートを作るときに選択できます。",
       "emptyTitle": "テンプレートはまだありません",
@@ -4905,6 +5148,7 @@
       "create": "作成",
       "createFailed": "テンプレートを作成できませんでした。もう一度お試しください。"
     },
+    "rowActions": "{{title}}の操作",
     "emptyBefore": "テンプレートはまだありません。",
     "newAction": "新規",
     "emptyAfter": " をタップして、再利用可能なノートテンプレートを作成し、それを基にノートを作成しましょう（設定でデイリーノートのテンプレートに指定することもできます）。",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "別の保管庫を選択",
+    "subtitleFingerprint": "続けるには指紋で確認してください。",
+    "useFingerprintInstead": "代わりに指紋を使用",
     "decrypting": "復号中…",
     "deleteLink": "パスワードと復元フレーズの両方を失いましたか？保管庫を削除してやり直す",
     "memberRemoveLink": "この保管庫をこの端末から削除",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "パスワード",
     "quickUnlock": {
       "failed": "クイックロック解除に失敗しました。パスワードを使用してください。",
+      "unlockWithFingerprint": "指紋でロック解除",
+      "waitingForFingerprint": "指紋を待っています…",
+      "waitingForFingerprintHint": "ロックを解除するには指紋センサーに触れてください。何も起きない場合は、代わりにパスワードを使用してください。",
       "pinAriaLabel": "クイックロック解除PIN",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "PINでロック解除",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "ほかにこの保管庫へ戻る方法がないことを理解しました。",
+          "ackLabelNoPhrase": "この保管庫には復元フレーズがないことを理解しました。",
+          "statementNoPhrase": "この保管庫に入る唯一の方法はパスワードです。",
+          "whyNoPhrase": "アイデンティティのロックが解除された状態で作成した保管庫は、パスワードだけで開きます。アイデンティティのフレーズは新しいデバイスであなたが誰かを証明するものであり、保管庫を開くものではありません。そのため、この保管庫に戻る唯一の方法はパスワードです。安全な場所に保管してください。",
           "statement": "Myneが表示するものをそのまま保管してください。ほかに戻る方法はありません。",
           "why": "アイデンティティのロックが解除された状態で作成した保管庫は、パスワードだけで開きます。アイデンティティのフレーズは新しいデバイスであなたが誰かを証明するものであり、保管庫を開くものではありません。アイデンティティのないデバイスで作成した保管庫は、代わりに24語の復元フレーズを持ち、そのフレーズが唯一の戻る手段になります。{{lostBothSecrets}} このフローが表示するものを書き留めて、安全な場所に保管してください。"
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "アカウントを作成しています",
+      "headingNoPhrase": "保管庫を登録しています",
       "caption": "この保管庫を同期サーバーに登録しています。次に復元フレーズが表示されます。",
       "captionNoPhrase": "この保管庫を同期サーバーに登録中です。少し時間がかかります。",
       "footerHint": "少し時間がかかります。問題が起きたときに後始末ができるよう、完了するまでこのタブを開いたままにしてください。"
@@ -5123,7 +5376,7 @@
         "title": "保管庫フォルダに書き込めませんでした"
       },
       "personLocked": {
-        "body": "24語でアイデンティティのロックを解除してから、保管庫をもう一度作成してください。アイデンティティのフレーズがこの保管庫の唯一の復元資格情報なので、ロックされたまま作成すると復元できなくなります。",
+        "body": "24語でアイデンティティのロックを解除してから、保管庫をもう一度作成してください。アイデンティティは保管庫の最初のメンバーリストに署名し、それが保管庫をあなたのものにします。このデバイスはそのためにこのセッションの間それを封印しています。",
         "title": "先にアイデンティティのロックを解除してください"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "閉じる",
         "title": "保管庫の作成を破棄しますか？"
       },
+      "provisionFailedNoPhrase": {
+        "body": "同期サーバーに接続できなかったため、このブラウザには開けるものが何も残っていません。オンラインに戻ったらやり直してください。",
+        "title": "保管庫は作成されませんでした"
+      },
       "genericError": {
         "title": "問題が発生しました"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "マスターパスワードを選択",
+      "helperLeadNoPhrase": "Myneはパスワードを保存しません。",
+      "submitNoPhrase": "保管庫を作成",
       "helperLead": "Myneはパスワードや復元フレーズを保存しません。",
       "submit": "復元フレーズを生成"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "ノートは暗号化されてこのデバイスに保存されます。パスワードと復元キットは安全な場所に保管してください。それらだけが戻る手段です。",
+      "bodyNoPhrase": "ノートは暗号化されてこのデバイスに保存されます。パスワードは安全な場所に保管してください。それだけが戻る手段です。",
       "decrypting": "復号中…",
       "done": "保管庫を開く",
       "heading": "保管庫の準備ができました"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "招待",
+    "rowFallbackTitle": "保管庫への招待",
+    "rowInvitedOn": "{{date}}に招待",
     "loading": "招待を読み込み中…",
     "empty": "招待はまだありません。",
     "pendingHeading": "あなた宛て",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "このビューを保存できませんでした。もう一度お試しください。",
+    "deleteConfirm": "このビューを削除しますか？削除されるのは保存されたフィルタだけです。",
     "deleteError": "このビューを削除できませんでした。もう一度お試しください。",
     "editView": "ビューを編集",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "ボールトを作成",
+    "invitesLockedHint": "招待がどの保管庫宛てかを確認するには、アイデンティティのロックを解除してください。",
     "createVaultLocked": "保管庫を作成するにはアイデンティティのロックを解除してください。最初のメンバーリストに署名する必要があり、それが保管庫をあなたのものにします。この端末ではこのセッションのため封印されています。",
     "invitesError": "招待を読み込めませんでした。接続と同期サーバーを確認してください。",
     "invitesHeading": "招待",
@@ -5714,7 +5978,6 @@
     },
     "forget": {},
     "lead": "アイデンティティがあると、他の人があなたを保管庫に招待でき、1つのアイデンティティで多くの保管庫を所有できます。暗号化されたノートを保持し、あなたに届くために同期サーバーが必要です。",
-    "createFailed": "アイデンティティを作成できませんでした。同期サーバーを確認してもう一度お試しください。",
     "held": {
       "title": "このデバイスにはすでにアイデンティティがあります",
       "lead": "このデバイスはすでにアイデンティティを保持しています。忘れると、24語のフレーズで復元するまで、このデバイスはそれが所有または参加している保管庫へのアクセスを失います。そのフレーズを保存していない場合、復元することはできません。",
@@ -5783,9 +6046,7 @@
       "listFailed": "この端末は追加されましたが、アカウントの保管庫が届きませんでした。接続を確認して、もう一度お試しください。",
       "listRetry": "保管庫を再取得",
       "noVaults": "この端末は追加されましたが、保管庫を1つも移せませんでした。すでに保管庫を持つデバイスでこのアカウントを開いてから、もう一度お試しください。",
-      "vaultsNoneOnServer": "アカウントにはまだサーバー上に保管庫がありません。保管庫は、それを持つデバイスが公開した時点でここに表示されます。",
-      "vaultsNotHere_one": "このアカウントの保管庫{{count}}件をこの端末に移せませんでした。もう一度このアカウントを開いて再試行してください。",
-      "vaultsNotHere_other": "このアカウントの保管庫{{count}}件をこの端末に移せませんでした。もう一度このアカウントを開いて再試行してください。"
+      "vaultsNoneOnServer": "アカウントにはまだサーバー上に保管庫がありません。保管庫は、それを持つデバイスが公開した時点でここに表示されます。"
     },
     "unlock": {
       "title": "アイデンティティをロック解除",
@@ -5835,6 +6096,10 @@
     "agendaRange": "これから{{days}}日間",
     "prev": "前へ",
     "next": "次へ",
+    "create": "予定を追加",
+    "viewMenu": "表示",
+    "exportedSkipped": "{{filename}}に{{count}}件の予定を書き出しました。{{skipped}}件の繰り返し予定は、このファイルでは表せないルールを持つため、1回だけ表示されます。",
+    "axisZones": "{{zone}} · このデバイス: {{device}}",
     "today": "今日",
     "more": "ほか{{count}}件",
     "weekday": {
@@ -5867,7 +6132,14 @@
       "eventTitle": "予定のタイトル",
       "starts": "開始",
       "startDate": "開始日",
+      "timezoneLabel": "タイムゾーン",
+      "timezoneRequired": "この予定の時計があるゾーンを選んでください。",
+      "timezoneUnreadable": "そのゾーンはこのデバイスでは読み取れません。別のものを選んでください。",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}}（このデバイス: {{deviceTime}} {{deviceZone}}）",
       "startTime": "開始時刻、または終日",
+      "newEvent": "新しい予定",
+      "viewTitle": "予定",
+      "now": "現在",
       "ends": "終了",
       "endDate": "終了日、1日だけなら空欄",
       "endTime": "終了時刻",
@@ -5960,6 +6232,8 @@
     "conflict": "別の予定と重なっています",
     "composer": {
       "title": "新しい予定",
+      "remindLabel": "リマインダー",
+      "calendarNew": "新しいカレンダー…",
       "titleLabel": "何の予定ですか？",
       "start": "開始",
       "end": "終了（任意）",

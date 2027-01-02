@@ -20,6 +20,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import {
   AI_TRUST_A7_RESIDUAL,
   CONSENT_DEVICE_SCOPE,
+  CONSENT_DEVICE_SCOPE_CUSTOM,
   CONSENT_DIRECT_CONNECTION,
   CONSENT_EXCLUDED_FOLDERS,
   CONSENT_HOW_TO_REVOKE,
@@ -108,6 +109,25 @@ describe("AiConsentScreen", () => {
       expect(text).toContain("OpenRouter");
       expect(text).not.toContain("openrouter");
     }
+  });
+
+  it("names an explicit recipient override instead of the provider label", () => {
+    renderScreen({ provider: "custom", recipientLabel: "api.example.com" });
+
+    expect(screen.getByTestId("ai-consent.who").textContent).toBe(
+      consentToWhom("api.example.com"),
+    );
+    expect(screen.getByTestId("ai-consent.cannot-verify").textContent).toBe(
+      consentCannotVerify("api.example.com"),
+    );
+    expect(screen.getByTestId("ai-consent.who").textContent).not.toContain("Custom provider");
+  });
+
+  it("uses the device-local scope clause for the custom endpoint", () => {
+    renderScreen({ provider: "custom", recipientLabel: "api.example.com" });
+    const scope = screen.getByTestId("ai-consent.scope").textContent ?? "";
+    expect(scope).toBe(CONSENT_DEVICE_SCOPE_CUSTOM);
+    expect(scope).not.toContain("key does travel");
   });
 
   it("says the approval covers this device and the key does not", () => {
