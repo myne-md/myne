@@ -1084,7 +1084,6 @@
     "mobile/src/components/AiExcludedFoldersBlock.tsx": 59,
     "mobile/src/components/AiLimitsBlock.tsx": 54,
     "mobile/src/components/AttachmentOcrBlock.tsx": 41,
-    "mobile/src/components/ColorGroupsBlock.tsx": 52,
     "mobile/src/components/ConflictsSheet.tsx": 10,
     "mobile/src/components/ConflictsView.tsx": 15,
     "mobile/src/components/DiagnosticsBlock.tsx": 57,

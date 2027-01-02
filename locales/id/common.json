@@ -2216,9 +2216,7 @@
         "derivedNote_other": "Graf diwarnai berdasarkan tag: {{count}} grup, diturunkan dari tag Anda. Tidak disimpan sampai Anda membuatnya bisa disunting.",
         "newRuleTitle": "Grup warna baru",
         "moveDown": "Pindahkan aturan ke bawah",
-        "moveUp": "Pindahkan aturan ke atas",
-        "mobileEmptyBody": "Grup warna mewarnai grafik berdasarkan tag atau folder, dan dibuat di komputer. Ponsel ini memakainya tetapi belum dapat membuatnya, karena grup baru memerlukan filter.",
-        "mobileSharedNotice": "Grup warna dibagikan: suntingan di sini menggantikan seluruh daftar di perangkat Anda yang lain, dan daftar yang disunting di komputer akan tiba di sini."
+        "moveUp": "Pindahkan aturan ke atas"
       },
       "depthToggleTitle": "Alihkan kedalaman sekitar (1 ↔ 2 lompatan)",
       "filterAll": "Semua",

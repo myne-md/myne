@@ -2216,9 +2216,7 @@
         "derivedNote_other": "Grafik etikete göre renklendirildi: etiketlerinizden türetilen {{count}} grup. Düzenlenebilir yapana kadar kaydedilmezler.",
         "newRuleTitle": "Yeni renk grubu",
         "moveDown": "Kuralı aşağı taşı",
-        "moveUp": "Kuralı yukarı taşı",
-        "mobileEmptyBody": "Renk grupları grafiği etikete veya klasöre göre renklendirir ve bir bilgisayarda oluşturulur. Bu telefon onları kullanır ama henüz yenisini oluşturamaz, çünkü yeni bir grup bir filtre gerektirir.",
-        "mobileSharedNotice": "Renk grupları paylaşılır: buradaki bir değişiklik diğer cihazlarınızdaki listenin tamamının yerini alır ve bir bilgisayarda düzenlenen bir liste buraya gelir."
+        "moveUp": "Kuralı yukarı taşı"
       },
       "depthToggleTitle": "Komşuluk derinliğini değiştir (1 ↔ 2 adım)",
       "filterAll": "Tümü",

@@ -2408,9 +2408,7 @@
         "derivedNote_few": "Graf jest kolorowany według tagu: {{count}} grup, wywiedzionych z twoich tagów. Nie są zapisywane, dopóki nie uczynisz ich edytowalnymi.",
         "derivedNote_many": "Graf jest kolorowany według tagu: {{count}} grup, wywiedzionych z twoich tagów. Nie są zapisywane, dopóki nie uczynisz ich edytowalnymi.",
         "moveDown": "Przenieś regułę w dół",
-        "moveUp": "Przenieś regułę w górę",
-        "mobileEmptyBody": "Grupy kolorów kolorują graf według tagu lub folderu i tworzy się je na komputerze. Ten telefon ich używa, ale nie potrafi jeszcze utworzyć nowej, bo nowa grupa wymaga filtra.",
-        "mobileSharedNotice": "Grupy kolorów są współdzielone: zmiana tutaj zastępuje całą listę na Twoich innych urządzeniach, a lista zmieniona na komputerze trafia tutaj."
+        "moveUp": "Przenieś regułę w górę"
       },
       "depthToggleTitle": "Przełącz głębokość sąsiedztwa (1 ↔ 2 przeskoki)",
       "filterAll": "Wszystkie",

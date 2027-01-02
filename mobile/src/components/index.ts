@@ -49,7 +49,6 @@ export {
   horizonDate,
 } from "./ReminderSettings";
 export { PeriodicNotesBlock, persistPeriodSetting, listTemplateNotes } from "./PeriodicNotesBlock";
-export { ColorGroupsBlock, withGroupPatched } from "./ColorGroupsBlock";
 export {
   AiExcludedFoldersBlock,
   excludeFolder,
