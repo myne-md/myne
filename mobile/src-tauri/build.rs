@@ -446,6 +446,7 @@ fn main() {
                     "sync_now",
                     "sync_published_state",
                     "sync_person_list_vaults",
+                    "sync_person_materialise_vaults",
                     "sync_person_register",
                     "sync_person_account_number",
                     "sync_person_join_device",

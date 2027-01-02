@@ -482,18 +482,36 @@ pub async fn sync_published_state<R: Runtime>(
     Ok(super::publish::published_state(&crate::vault_io::StdVaultIo, &root).await)
 }
 
-/// List every vault the person account is bound to, materialising the frames
-/// this device does not hold yet (myne-md/myne#911 task 9).
+/// List every vault the person account is bound to, READ-ONLY (myne-md/myne#911
+/// task 9).
 ///
 /// Each returned row is one vault: its namespace, the binding's role, and the
-/// local `vault_id` once a container exists here. Listing writes only frames, so
-/// it needs no vault password and installs no key; opening one still asks for
-/// THAT vault's password.
+/// local `vault_id` when this device already holds a container here. A binding
+/// the phone does not hold yet comes back with `vault_id: None`; this command
+/// creates no container and fetches no frame. Materialisation is the separate
+/// explicit act in [`sync_person_materialise_vaults`].
 #[tauri::command]
 pub async fn sync_person_list_vaults<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Vec<super::person_discovery::PersonVaultRow>, SyncDeviceError> {
     super::person_discovery::list_person_vaults(
+        &crate::host::tauri_host::TauriHost::new(app),
+        &crate::vault_io::StdVaultIo,
+    )
+    .await
+}
+
+/// Materialise the frames of every vault the person account is bound to and this
+/// device does not hold yet (myne-md/myne#911 task 9).
+///
+/// An explicit act, bounded by the discovery cap. It writes only frames, so it
+/// needs no vault password and installs no key; opening one still asks for THAT
+/// vault's password.
+#[tauri::command]
+pub async fn sync_person_materialise_vaults<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Vec<super::person_discovery::PersonVaultRow>, SyncDeviceError> {
+    super::person_discovery::materialise_person_vaults(
         &crate::host::tauri_host::TauriHost::new(app),
         &crate::vault_io::StdVaultIo,
     )

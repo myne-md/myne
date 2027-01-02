@@ -6159,7 +6159,6 @@
     },
     "forget": {},
     "lead": "Una identidad permite que te inviten a una bóveda y que una sola identidad sea propietaria de muchas bóvedas. Necesita un servidor de sincronización para alojar tus notas cifradas y poder avisarte.",
-    "createFailed": "No se pudo crear la identidad. Comprueba el servidor de sincronización e inténtalo de nuevo.",
     "held": {
       "title": "Ya hay una identidad en este dispositivo",
       "lead": "Este dispositivo ya contiene una identidad. Olvidarla hace que este dispositivo pierda el acceso a cualquier bóveda de la que sea propietaria o a la que se haya unido, hasta que la recuperes con su frase de 24 palabras. Si no has guardado esa frase, no se puede recuperar.",
@@ -6228,10 +6227,7 @@
       "listFailed": "Este teléfono se añadió, pero las bóvedas de tu cuenta no llegaron. Comprueba tu conexión e inténtalo de nuevo.",
       "listRetry": "Obtener las bóvedas de nuevo",
       "noVaults": "Este teléfono se añadió, pero no se pudo traer a él ninguna de tus bóvedas. Abre esta cuenta en un dispositivo que ya tenga una e inténtalo de nuevo.",
-      "vaultsNoneOnServer": "Tu cuenta todavía no tiene bóvedas en el servidor. Una bóveda aparece aquí en cuanto el dispositivo que la contiene la haya publicado.",
-      "vaultsNotHere_one": "No se pudo traer a este teléfono {{count}} bóveda de esta cuenta. Vuelve a abrir esta cuenta para reintentarlo.",
-      "vaultsNotHere_many": "No se pudieron traer a este teléfono {{count}} bóvedas de esta cuenta. Vuelve a abrir esta cuenta para reintentarlo.",
-      "vaultsNotHere_other": "No se pudieron traer a este teléfono {{count}} bóvedas de esta cuenta. Vuelve a abrir esta cuenta para reintentarlo."
+      "vaultsNoneOnServer": "Tu cuenta todavía no tiene bóvedas en el servidor. Una bóveda aparece aquí en cuanto el dispositivo que la contiene la haya publicado."
     },
     "unlock": {
       "title": "Desbloquea tu identidad",

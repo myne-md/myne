@@ -5978,7 +5978,6 @@
     },
     "forget": {},
     "lead": "Một danh tính cho phép người khác mời bạn vào một kho, và cho phép một danh tính sở hữu nhiều kho. Nó cần một máy chủ đồng bộ để giữ ghi chú đã mã hóa của bạn và liên lạc với bạn.",
-    "createFailed": "Không tạo được danh tính. Hãy kiểm tra máy chủ đồng bộ rồi thử lại.",
     "held": {
       "title": "Đã có một danh tính trên thiết bị này",
       "lead": "Thiết bị này đã giữ một danh tính. Quên nó sẽ khiến thiết bị này mất quyền truy cập vào mọi kho mà nó sở hữu hoặc đã tham gia cho tới khi bạn khôi phục nó bằng cụm từ 24 từ. Nếu bạn chưa lưu cụm từ đó, nó không thể được khôi phục.",
@@ -6047,9 +6046,7 @@
       "listFailed": "Điện thoại này đã được thêm, nhưng các kho của tài khoản không đến được. Kiểm tra kết nối và thử lại.",
       "listRetry": "Tải các kho lần nữa",
       "noVaults": "Điện thoại này đã được thêm, nhưng không đưa được kho nào của bạn sang đây. Hãy mở tài khoản này trên một thiết bị đã có kho, rồi thử lại.",
-      "vaultsNoneOnServer": "Tài khoản của bạn chưa có kho nào trên máy chủ. Một kho sẽ hiện ở đây khi thiết bị giữ nó đã công bố nó.",
-      "vaultsNotHere_one": "Không đưa được {{count}} kho của tài khoản này sang điện thoại này. Hãy mở lại tài khoản này một lần nữa để thử lại.",
-      "vaultsNotHere_other": "Không đưa được {{count}} kho của tài khoản này sang điện thoại này. Hãy mở lại tài khoản này một lần nữa để thử lại."
+      "vaultsNoneOnServer": "Tài khoản của bạn chưa có kho nào trên máy chủ. Một kho sẽ hiện ở đây khi thiết bị giữ nó đã công bố nó."
     },
     "unlock": {
       "title": "Mở khóa danh tính của bạn",

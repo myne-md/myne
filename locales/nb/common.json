@@ -5978,7 +5978,6 @@
     },
     "forget": {},
     "lead": "En identitet lar folk invitere deg til et hvelv, og lar én identitet eie mange hvelv. Den trenger en synkroniseringsserver til å oppbevare de krypterte notatene dine og nå deg.",
-    "createFailed": "Kunne ikke opprette identiteten. Sjekk synkroniseringsserveren og prøv igjen.",
     "held": {
       "title": "Det finnes allerede en identitet på denne enheten",
       "lead": "Denne enheten har allerede en identitet. Å glemme den gjør at denne enheten mister tilgang til ethvert hvelv den eier eller har blitt med i, til du gjenoppretter den med den 24 ord lange frasen. Hvis du ikke har lagret den frasen, kan den ikke gjenopprettes.",
@@ -6047,9 +6046,7 @@
       "listFailed": "Denne telefonen ble lagt til, men kontoens hvelv kom ikke frem. Sjekk tilkoblingen og prøv igjen.",
       "listRetry": "Hent hvelvene på nytt",
       "noVaults": "Denne telefonen ble lagt til, men ingen av hvelvene dine kunne tas med til den. Åpne denne kontoen på en enhet som allerede har ett, og prøv deretter igjen.",
-      "vaultsNoneOnServer": "Kontoen din har ingen hvelv på serveren ennå. Et hvelv vises her når enheten som har det, har publisert det.",
-      "vaultsNotHere_one": "{{count}} hvelv i denne kontoen kunne ikke tas med til denne telefonen. Åpne denne kontoen én gang til for å prøve på nytt.",
-      "vaultsNotHere_other": "{{count}} hvelv i denne kontoen kunne ikke tas med til denne telefonen. Åpne denne kontoen én gang til for å prøve på nytt."
+      "vaultsNoneOnServer": "Kontoen din har ingen hvelv på serveren ennå. Et hvelv vises her når enheten som har det, har publisert det."
     },
     "unlock": {
       "title": "Lås opp identiteten din",

@@ -72,7 +72,12 @@ vi.mock("../../src/lib/personAccount", () => ({
   personJoinVault,
   personAccountNumber,
 }));
-vi.mock("../../src/lib/sync", () => ({ syncSetEndpoint, syncGetEndpoint, listRoster }));
+vi.mock("../../src/lib/sync", () => ({
+  errKind: (e: unknown) => (e as { kind?: string } | null)?.kind ?? "Internal",
+  syncSetEndpoint,
+  syncGetEndpoint,
+  listRoster,
+}));
 // `setMyMemberName` is stubbed because the command is the boundary this tier does
 // not cross, but `memberNameErrorKey` is kept REAL so the sibling accept spec's
 // assertions against the shared mapper are not invalidated by this file's mock.

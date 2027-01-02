@@ -12,6 +12,7 @@ import {
   type VaultId,
 } from "../lib/stage";
 import { activeVaultId, listVaults } from "../lib/vault-list";
+import { personStatus } from "../lib/personAccount";
 import { probeSlotKind } from "../lib/vault-slot-kind";
 import { lockVault } from "../lib/vault-unlock";
 import { clearApprovalWait, markApprovalWait } from "@myne/client-core/approval-wait";
@@ -102,6 +103,14 @@ function StageSwitch() {
   const probed = useRef(false);
   /** The identity-first overlay on the welcome arm (myne-md/myne#768). */
   const [identityOpen, setIdentityOpen] = useState(false);
+  /**
+   * Whether this device holds an identity, from the boot probe. A zero-vault
+   * device with an identity renders the identity home directly on the welcome
+   * stage, the way desktop does; WelcomeFlow's two doors would both dead-end
+   * there. Re-probed on every `reprobe()`, so a successful forget returns to
+   * WelcomeFlow.
+   */
+  const [identityPresent, setIdentityPresent] = useState(false);
   // Which step the identity flow opens on (myne-md/myne#932). The first-run
   // screen has two doors and they lead to different steps: create, or the fork
   // that brings an existing identity across. Reset by the overlay's own exit so a
@@ -164,11 +173,17 @@ function StageSwitch() {
     if (!HAS_TAURI) {
       // Browser dev (pnpm dev, no Tauri host) — no IPC available. Land on
       // welcome so the flows are navigable; real IPC needs `pnpm tauri dev`.
+      setIdentityPresent(false);
       await enterStage({ name: "welcome" });
       return;
     }
     try {
-      const [vaultList, slot] = await Promise.all([listVaults(), probeSlotKind()]);
+      const [vaultList, slot, status] = await Promise.all([
+        listVaults(),
+        probeSlotKind(),
+        personStatus().catch(() => null),
+      ]);
+      setIdentityPresent(status?.state != null);
       // The resume-editor arm carries the unlocked vault id so the post-unlock
       // approval verdict can read that vault's marker. The runtime's own
       // active-vault answer is the authority (#250); if the read fails, the lone
@@ -191,6 +206,7 @@ function StageSwitch() {
     } catch {
       // Probe transport failure — fail-closed to welcome (the user can still
       // create/restore; a real vault would surface on the next probe).
+      setIdentityPresent(false);
       await enterStage({ name: "welcome" });
     }
   }, [enterStage]);
@@ -490,6 +506,7 @@ function StageSwitch() {
     return (
       <PhoneColumn>
         <IdentityFlow
+          key="identity-from-qr"
           fromQr={identityFromQr}
           onCancel={() => setIdentityFromQr(null)}
           // The member vault is on disk and unlocked with an approved membership
@@ -514,6 +531,7 @@ function StageSwitch() {
     return (
       <PhoneColumn>
         <IdentityFlow
+          key="identity-person-join"
           fromPersonQr={personJoinFrom}
           onCancel={() => setPersonJoinFrom(null)}
           // The join listed the account's vaults and wrote their frames locally.
@@ -535,10 +553,11 @@ function StageSwitch() {
   // the editor is the adaptive multi-pane surface and fills the window.
   switch (stage.name) {
     case "welcome":
-      if (identityOpen) {
+      if (identityOpen || identityPresent) {
         return (
           <PhoneColumn>
             <IdentityFlow
+              key="identity-welcome"
               initialStep={identityStart}
               // The fork's "scan the code" arm hands control back here, and the
               // scan routes straight into the wizard the code names
@@ -550,6 +569,11 @@ function StageSwitch() {
               }}
               onCancel={() => {
                 setIdentityOpen(false);
+                // Re-probe rather than revealing WelcomeFlow: while the identity
+                // still exists this lands on the same identity home, and after a
+                // successful forget the probe answers "no identity" so WelcomeFlow
+                // renders again.
+                reprobe();
               }}
               // The identity home's create-vault action, and the exit of the
               // first run (myne-md/myne#911 task 12): the identity exists by the

@@ -6340,7 +6340,6 @@
     },
     "forget": {},
     "lead": "Tożsamość pozwala innym zaprosić Cię do skarbca i pozwala jednej tożsamości posiadać wiele skarbców. Wymaga serwera synchronizacji, który przechowuje Twoje zaszyfrowane notatki i pozwala do Ciebie dotrzeć.",
-    "createFailed": "Nie udało się utworzyć tożsamości. Sprawdź serwer synchronizacji i spróbuj ponownie.",
     "held": {
       "title": "Na tym urządzeniu jest już tożsamość",
       "lead": "To urządzenie ma już tożsamość. Zapomnienie jej sprawi, że to urządzenie straci dostęp do każdego skarbca, który posiada lub do którego dołączyło, dopóki nie odzyskasz tożsamości jej 24-słowną frazą. Jeśli nie zapisano tej frazy, nie da się jej odzyskać.",
@@ -6409,11 +6408,7 @@
       "listFailed": "Ten telefon został dodany, ale skarbce Twojego konta nie dotarły. Sprawdź połączenie i spróbuj ponownie.",
       "listRetry": "Pobierz skarbce ponownie",
       "noVaults": "Ten telefon został dodany, ale żadnego z Twoich skarbców nie udało się na niego przenieść. Otwórz to konto na urządzeniu, które ma już jeden, a potem spróbuj ponownie.",
-      "vaultsNoneOnServer": "Twoje konto nie ma jeszcze skarbców na serwerze. Skarbiec pojawi się tutaj, gdy urządzenie, które go ma, opublikuje go.",
-      "vaultsNotHere_one": "{{count}} skarbiec tego konta nie został przeniesiony na ten telefon. Otwórz to konto jeszcze raz, aby ponowić.",
-      "vaultsNotHere_few": "{{count}} skarbce tego konta nie zostały przeniesione na ten telefon. Otwórz to konto jeszcze raz, aby ponowić.",
-      "vaultsNotHere_many": "{{count}} skarbców tego konta nie zostało przeniesionych na ten telefon. Otwórz to konto jeszcze raz, aby ponowić.",
-      "vaultsNotHere_other": "{{count}} skarbców tego konta nie zostało przeniesionych na ten telefon. Otwórz to konto jeszcze raz, aby ponowić."
+      "vaultsNoneOnServer": "Twoje konto nie ma jeszcze skarbców na serwerze. Skarbiec pojawi się tutaj, gdy urządzenie, które go ma, opublikuje go."
     },
     "unlock": {
       "title": "Odblokuj swoją tożsamość",

@@ -3894,9 +3894,11 @@
       "code": "Scan the code from my other device",
       "codeBody": "A device that already has your identity shows a code; this one joins the account and waits for its approval."
     },
-    "forget": {},
+    "forget": {
+      "vaultsPresent": "This device still holds a vault. Delete it first, then forget the identity."
+    },
     "lead": "An identity lets people invite you to a vault, and lets one identity own many vaults. It needs a sync server to hold your encrypted notes and reach you.",
-    "createFailed": "Could not create the identity. Check the sync server and try again.",
+    "createFailed": "Could not create the identity on this device. Try again.",
     "held": {
       "title": "An identity is already on this device",
       "lead": "This device already holds an identity. Forgetting it makes this device lose access to any vault it owns or joined until you recover it with its 24-word phrase. If you have not saved that phrase, it cannot be recovered.",
@@ -3938,6 +3940,9 @@
       "forgetCheckbox": "I understand this identity will be removed from this device. The server account survives and the phrase recovers it.",
       "vaultHeading": "Your vaults",
       "vaultHint": "Your identity can own as many vaults as you like. Each one has its own password.",
+      "bringVaults": "Bring them onto this phone",
+      "bringVaultsWorking": "Bringing them…",
+      "bringVaultsFailed": "Could not bring the vaults onto this phone. Check the connection and try again.",
       "registerHeading": "Registration",
       "registerHint": "This identity is not registered yet, so nobody can invite you and nothing syncs."
     },
@@ -3977,8 +3982,8 @@
       "listRetry": "Fetch the vaults again",
       "noVaults": "This phone was added, but none of your vaults could be brought onto it. Open this account on a device that already has one, then try again.",
       "vaultsNoneOnServer": "Your account has no vaults on the server yet. A vault appears here once the device that holds it has published it.",
-      "vaultsNotHere_one": "{{count}} vault of this account could not be brought onto this phone. Open this account once more to retry.",
-      "vaultsNotHere_other": "{{count}} vaults of this account could not be brought onto this phone. Open this account once more to retry."
+      "vaultsNotHere_one": "{{count}} vault of this account is on the server, not on this phone yet.",
+      "vaultsNotHere_other": "{{count}} vaults of this account are on the server, not on this phone yet."
     },
     "unlock": {
       "title": "Unlock your identity",

@@ -6159,7 +6159,6 @@
     },
     "forget": {},
     "lead": "Uma identidade permite que as pessoas o convidem para um cofre, e permite que uma identidade seja proprietária de muitos cofres. Precisa de um servidor de sincronização para guardar as suas notas encriptadas e o alcançar.",
-    "createFailed": "Não foi possível criar a identidade. Verifique o servidor de sincronização e tente novamente.",
     "held": {
       "title": "Já existe uma identidade neste dispositivo",
       "lead": "Este dispositivo já contém uma identidade. Esquecê-la faz este dispositivo perder o acesso a qualquer cofre que ela possua ou a que se tenha juntado, até a recuperar com a sua frase de 24 palavras. Se não guardou essa frase, não é possível recuperá-la.",
@@ -6228,10 +6227,7 @@
       "listFailed": "Este telefone foi adicionado, mas os cofres da sua conta não chegaram. Verifique a ligação e tente novamente.",
       "listRetry": "Obter os cofres novamente",
       "noVaults": "Este telefone foi adicionado, mas nenhum dos seus cofres pôde ser trazido para ele. Abra esta conta num dispositivo que já tenha um e tente novamente.",
-      "vaultsNoneOnServer": "A sua conta ainda não tem cofres no servidor. Um cofre aparece aqui quando o dispositivo que o contém o publicar.",
-      "vaultsNotHere_one": "{{count}} cofre desta conta não pôde ser trazido para este telefone. Abra esta conta mais uma vez para tentar novamente.",
-      "vaultsNotHere_many": "{{count}} cofres desta conta não puderam ser trazidos para este telefone. Abra esta conta mais uma vez para tentar novamente.",
-      "vaultsNotHere_other": "{{count}} cofres desta conta não puderam ser trazidos para este telefone. Abra esta conta mais uma vez para tentar novamente."
+      "vaultsNoneOnServer": "A sua conta ainda não tem cofres no servidor. Um cofre aparece aqui quando o dispositivo que o contém o publicar."
     },
     "unlock": {
       "title": "Desbloquear a sua identidade",

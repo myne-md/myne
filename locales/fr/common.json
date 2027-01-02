@@ -6159,7 +6159,6 @@
     },
     "forget": {},
     "lead": "Une identité permet aux gens de vous inviter dans un coffre, et à une même identité de posséder plusieurs coffres. Elle a besoin d'un serveur de synchronisation pour héberger vos notes chiffrées et vous joindre.",
-    "createFailed": "Impossible de créer l'identité. Vérifiez le serveur de synchronisation et réessayez.",
     "held": {
       "title": "Une identité est déjà présente sur cet appareil",
       "lead": "Cet appareil détient déjà une identité. L'oublier fait perdre à cet appareil l'accès à tout coffre qu'elle possède ou a rejoint, jusqu'à ce que vous la récupériez avec sa phrase de 24 mots. Si vous n'avez pas enregistré cette phrase, elle ne pourra pas être récupérée.",
@@ -6228,10 +6227,7 @@
       "listFailed": "Ce téléphone a été ajouté, mais les coffres de votre compte ne sont pas arrivés. Vérifiez votre connexion et réessayez.",
       "listRetry": "Récupérer les coffres à nouveau",
       "noVaults": "Ce téléphone a été ajouté, mais aucun de vos coffres n'a pu y être apporté. Ouvrez ce compte sur un appareil qui en a déjà un, puis réessayez.",
-      "vaultsNoneOnServer": "Votre compte n'a encore aucun coffre sur le serveur. Un coffre apparaît ici dès que l'appareil qui le détient l'a publié.",
-      "vaultsNotHere_one": "{{count}} coffre de ce compte n'a pas pu être apporté sur ce téléphone. Ouvrez ce compte une fois de plus pour réessayer.",
-      "vaultsNotHere_many": "{{count}} de coffres de ce compte n'ont pas pu être apportés sur ce téléphone. Ouvrez ce compte une fois de plus pour réessayer.",
-      "vaultsNotHere_other": "{{count}} coffres de ce compte n'ont pas pu être apportés sur ce téléphone. Ouvrez ce compte une fois de plus pour réessayer."
+      "vaultsNoneOnServer": "Votre compte n'a encore aucun coffre sur le serveur. Un coffre apparaît ici dès que l'appareil qui le détient l'a publié."
     },
     "unlock": {
       "title": "Déverrouiller votre identité",

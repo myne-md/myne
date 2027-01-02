@@ -5978,7 +5978,6 @@
     },
     "forget": {},
     "lead": "En identitet låter människor bjuda in dig till ett valv, och låter en identitet äga många valv. Den behöver en synkserver för att lagra dina krypterade anteckningar och nå dig.",
-    "createFailed": "Det gick inte att skapa identiteten. Kontrollera synkservern och försök igen.",
     "held": {
       "title": "Det finns redan en identitet på den här enheten",
       "lead": "Den här enheten har redan en identitet. Att glömma den gör att enheten förlorar åtkomst till alla valv den äger eller har gått med i, tills du återställer den med dess fras på 24 ord. Om du inte har sparat den frasen kan den inte återställas.",
@@ -6047,9 +6046,7 @@
       "listFailed": "Den här telefonen lades till, men ditt kontos valv kom inte fram. Kontrollera anslutningen och försök igen.",
       "listRetry": "Hämta valven igen",
       "noVaults": "Den här telefonen lades till, men inget av dina valv kunde föras över till den. Öppna det här kontot på en enhet som redan har ett valv och försök sedan igen.",
-      "vaultsNoneOnServer": "Ditt konto har inga valv på servern än. Ett valv dyker upp här när enheten som har det har publicerat det.",
-      "vaultsNotHere_one": "{{count}} valv från det här kontot kunde inte föras över till den här telefonen. Öppna det här kontot en gång till för att försöka igen.",
-      "vaultsNotHere_other": "{{count}} valv från det här kontot kunde inte föras över till den här telefonen. Öppna det här kontot en gång till för att försöka igen."
+      "vaultsNoneOnServer": "Ditt konto har inga valv på servern än. Ett valv dyker upp här när enheten som har det har publicerat det."
     },
     "unlock": {
       "title": "Lås upp din identitet",

@@ -6159,7 +6159,6 @@
     },
     "forget": {},
     "lead": "Un'identità permette alle persone di invitarti in una cassaforte e consente a una sola identità di possedere molte casseforti. Richiede un server di sincronizzazione per conservare le tue note crittografate e raggiungerti.",
-    "createFailed": "Non è stato possibile creare l'identità. Controlla il server di sincronizzazione e riprova.",
     "held": {
       "title": "Su questo dispositivo è già presente un'identità",
       "lead": "Questo dispositivo contiene già un'identità. Dimenticarla fa perdere a questo dispositivo l'accesso a qualsiasi cassaforte che possiede o a cui si è unita, finché non la recuperi con la sua frase di 24 parole. Se non hai salvato quella frase, non può essere recuperata.",
@@ -6228,10 +6227,7 @@
       "listFailed": "Questo telefono è stato aggiunto, ma le casseforti del tuo account non sono arrivate. Controlla la connessione e riprova.",
       "listRetry": "Recupera di nuovo le casseforti",
       "noVaults": "Questo telefono è stato aggiunto, ma nessuna delle tue casseforti è potuta arrivare qui. Apri questo account su un dispositivo che ne ha già una, poi riprova.",
-      "vaultsNoneOnServer": "Il tuo account non ha ancora casseforti sul server. Una cassaforte compare qui quando il dispositivo che la contiene l'ha pubblicata.",
-      "vaultsNotHere_one": "{{count}} cassaforte di questo account non è potuta arrivare su questo telefono. Apri di nuovo questo account per riprovare.",
-      "vaultsNotHere_many": "{{count}} casseforti di questo account non sono potute arrivare su questo telefono. Apri di nuovo questo account per riprovare.",
-      "vaultsNotHere_other": "{{count}} casseforti di questo account non sono potute arrivare su questo telefono. Apri di nuovo questo account per riprovare."
+      "vaultsNoneOnServer": "Il tuo account non ha ancora casseforti sul server. Una cassaforte compare qui quando il dispositivo che la contiene l'ha pubblicata."
     },
     "unlock": {
       "title": "Sblocca la tua identità",

@@ -5978,7 +5978,6 @@
     },
     "forget": {},
     "lead": "Identitas memungkinkan orang mengundang Anda ke sebuah brankas, dan memungkinkan satu identitas memiliki banyak brankas. Identitas memerlukan server sinkronisasi untuk menyimpan catatan terenkripsi Anda dan menjangkau Anda.",
-    "createFailed": "Identitas tidak dapat dibuat. Periksa server sinkronisasi lalu coba lagi.",
     "held": {
       "title": "Sudah ada identitas di perangkat ini",
       "lead": "Perangkat ini sudah menyimpan sebuah identitas. Melupakannya membuat perangkat ini kehilangan akses ke brankas apa pun yang dimiliki atau diikutinya sampai Anda memulihkannya dengan frasa 24 katanya. Jika Anda belum menyimpan frasa itu, identitasnya tidak dapat dipulihkan.",
@@ -6047,9 +6046,7 @@
       "listFailed": "Ponsel ini ditambahkan, tetapi brankas akun Anda tidak sampai. Periksa koneksi lalu coba lagi.",
       "listRetry": "Ambil brankas lagi",
       "noVaults": "Ponsel ini sudah ditambahkan, tetapi tidak ada brankas Anda yang dapat dibawa ke sini. Buka akun ini di perangkat yang sudah memilikinya, lalu coba lagi.",
-      "vaultsNoneOnServer": "Akun Anda belum memiliki brankas di server. Sebuah brankas muncul di sini setelah perangkat yang menyimpannya menerbitkannya.",
-      "vaultsNotHere_one": "{{count}} brankas akun ini tidak dapat dibawa ke ponsel ini. Buka akun ini sekali lagi untuk mencoba ulang.",
-      "vaultsNotHere_other": "{{count}} brankas akun ini tidak dapat dibawa ke ponsel ini. Buka akun ini sekali lagi untuk mencoba ulang."
+      "vaultsNoneOnServer": "Akun Anda belum memiliki brankas di server. Sebuah brankas muncul di sini setelah perangkat yang menyimpannya menerbitkannya."
     },
     "unlock": {
       "title": "Buka kunci identitas Anda",

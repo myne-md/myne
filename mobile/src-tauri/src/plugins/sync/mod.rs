@@ -76,6 +76,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::sync_now,
             commands::sync_published_state,
             commands::sync_person_list_vaults,
+            commands::sync_person_materialise_vaults,
             commands::sync_person_unlock,
             person_account::sync_person_setup,
             person_account::sync_person_register,

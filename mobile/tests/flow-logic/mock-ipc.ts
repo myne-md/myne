@@ -161,9 +161,15 @@ export interface MockConfig {
    *  (the default) is the real first answer: an existing device has to approve
    *  this one, which is what the pending screen exists for. */
   personJoinApproved?: boolean;
-  /** `sync_person_list_vaults`: the account's vaults, materialised as local
-   *  frames. What the picker shows after a person join. */
+  /** The account's vault bindings as `sync_person_list_vaults` /
+   *  `sync_person_materialise_vaults` report them. The list command is
+   *  read-only and nulls `vault_id` until the frame is materialised; the
+   *  materialise command writes the frames a person join or the home's bring
+   *  action asked for. */
   personVaults?: Array<{ vault_id: string | null; account_hash_hex: string; role: string }>;
+  /** `sync_person_materialise_vaults` refusal, e.g. `{ kind: "Transport" }`.
+   *  Absent = the frames land. */
+  personMaterialiseError?: { kind: string };
   /** `sync_person_accept_invite` refusal. Absent = the accept lands, and the mock
    *  then reports the accepted vault from `vault_list`, which is what makes the
    *  re-probe reach the editor. */
@@ -825,9 +831,10 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
      *  real sequence: `sync_person_accept_invite` materializes and unlocks the
      *  slot host-side, and the shell then re-probes and finds it. */
     let acceptedVaultId: string | null = null;
-    /** Frames a PERSON JOIN wrote on this device (myne#957 follow-up). Written by
-     *  `sync_person_list_vaults`, which is the only thing that materialises them,
-     *  and read by `vault_list` / `vault_slot_kind`.
+    /** Frames a PERSON JOIN or an explicit home "bring vaults" act wrote on this
+     *  device (myne#957 follow-up). Written by `sync_person_materialise_vaults`,
+     *  which is the only thing that materialises them, and read by `vault_list`
+     *  / `vault_slot_kind`.
      *
      *  They are reported LOCKED and that is the whole point of the fixture: a
      *  person join writes `vault.meta` and installs no key
@@ -2494,9 +2501,20 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         };
       },
       "plugin:sync|sync_person_list_vaults": () => {
+        // Read-only: report the account's bindings and the containers this device
+        // already holds. A row whose id is not in the local frames yet comes back
+        // with `vault_id: null`; this command never writes a frame.
+        return (config.personVaults ?? []).map((row) =>
+          row.vault_id !== null && personJoinedFrames.includes(row.vault_id)
+            ? row
+            : { ...row, vault_id: null },
+        );
+      },
+      "plugin:sync|sync_person_materialise_vaults": () => {
         // The frames land HERE, which is the real sequence: this command is the
-        // only thing that writes them, and every row without an id is a binding
+        // explicit act that writes them, and every row without an id is a binding
         // this device could not hold.
+        if (config.personMaterialiseError) throw config.personMaterialiseError;
         for (const row of config.personVaults ?? []) {
           if (row.vault_id !== null && !personJoinedFrames.includes(row.vault_id)) {
             personJoinedFrames.push(row.vault_id);

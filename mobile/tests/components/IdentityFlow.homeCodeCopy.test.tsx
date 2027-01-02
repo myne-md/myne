@@ -31,6 +31,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const personStatus = vi.hoisted(() => vi.fn());
 const personListInvites = vi.hoisted(() => vi.fn());
 const personListVaults = vi.hoisted(() => vi.fn());
+const personMaterialiseVaults = vi.hoisted(() => vi.fn());
 const personAccountNumber = vi.hoisted(() => vi.fn());
 const canHoldSecretOnClipboard = vi.hoisted(() => vi.fn());
 const writeText = vi.hoisted(() => vi.fn());
@@ -43,6 +44,7 @@ vi.mock("../../src/lib/personAccount", () => ({
   personStatus,
   personListInvites,
   personListVaults,
+  personMaterialiseVaults,
   personAccountNumber,
   personSetup: vi.fn(),
   personUnlock: vi.fn(),
@@ -54,6 +56,7 @@ vi.mock("../../src/lib/personAccount", () => ({
   personLock: vi.fn(),
 }));
 vi.mock("../../src/lib/sync", () => ({
+  errKind: (e: unknown) => (e as { kind?: string } | null)?.kind ?? "Internal",
   syncSetEndpoint: vi.fn(),
   syncGetEndpoint: vi.fn().mockResolvedValue({ endpoint_url: "", invite_code: "" }),
   listRoster: vi.fn().mockResolvedValue({ members: [], authority: "owner", group_key_epoch: 1 }),
@@ -101,6 +104,7 @@ beforeEach(() => {
   });
   personListInvites.mockReset().mockResolvedValue([]);
   personListVaults.mockReset().mockResolvedValue([]);
+  personMaterialiseVaults.mockReset().mockResolvedValue([]);
   personAccountNumber.mockReset().mockResolvedValue(null);
   canHoldSecretOnClipboard.mockReset().mockResolvedValue(false);
   writeText.mockReset().mockResolvedValue(undefined);

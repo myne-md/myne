@@ -816,6 +816,7 @@ fn main() {
                 "sync_person_join_device",
                 "sync_person_claim_device",
                 "sync_person_list_vaults",
+                "sync_person_materialise_vaults",
                 "sync_person_join_qr",
                 "sync_decode_join_qr",
                 "sync_published_state",
