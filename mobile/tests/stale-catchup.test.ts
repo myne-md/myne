@@ -88,6 +88,29 @@ describe("runSlicedCatchup", () => {
     expect(slices).toBe(1);
   });
 
+  it("continues past a rejected slice and reports the error through onSliceError", async () => {
+    const slices: string[][] = [];
+    const errors: unknown[] = [];
+    const sentinel = new Error("slice failed");
+    await runSlicedCatchup({
+      ids: ids(40),
+      isCancelled: () => false,
+      isPaused: () => false,
+      yieldTurn: async () => {},
+      waitWhilePaused: async () => {},
+      runSlice: async (chunk) => {
+        slices.push(chunk);
+        if (chunk[0] === "n16") throw sentinel;
+      },
+      onSliceError: (error) => {
+        errors.push(error);
+      },
+    });
+
+    expect(slices.map((slice) => slice.length)).toEqual([16, 16, 8]);
+    expect(errors).toEqual([sentinel]);
+  });
+
   it("stops after a cancel raised inside a slice and runs none when cancelled before start", async () => {
     let cancelled = false;
     const slices: string[][] = [];

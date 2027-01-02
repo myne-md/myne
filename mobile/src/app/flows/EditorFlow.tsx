@@ -38,7 +38,7 @@ import {
   SHEET_TITLE,
 } from "../../components";
 import { noteList, noteRead, noteReadBatch, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote, initialNotePlaintext, sha256Hex } from "../../lib/notes";
-import { runSlicedCatchup } from "../../lib/stale-catchup";
+import { runSlicedCatchup, setStaleCatchupCancel } from "../../lib/stale-catchup";
 import {
   applyLiveSplices,
   closeLiveNote,
@@ -2492,6 +2492,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
               const corpus = indexCorpus();
               if (await applyPendingIndices(corpus, () => token.cancelled)) moved = true;
             },
+            onSliceError: (error) => warnVaultIndicesFailure(error),
             yieldTurn,
             waitWhilePaused,
           });
@@ -2527,6 +2528,11 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     setVaultIndicesExitSeamLeveller(() => levellerRef.current());
     return () => setVaultIndicesExitSeamLeveller(null);
   }, []);
+
+  useEffect(() => {
+    setStaleCatchupCancel(cancelStaleCatchup);
+    return () => setStaleCatchupCancel(null);
+  }, [cancelStaleCatchup]);
 
   useEffect(() => {
     if (!HAS_TAURI) {
