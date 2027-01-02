@@ -38,6 +38,7 @@ import {
   SHEET_TITLE,
 } from "../../components";
 import { noteList, noteRead, noteReadBatch, noteCreate, noteUpdate, deleteNoteRouted, createTitledNote, initialNotePlaintext, sha256Hex } from "../../lib/notes";
+import { runSlicedCatchup } from "../../lib/stale-catchup";
 import {
   applyLiveSplices,
   closeLiveNote,
@@ -268,6 +269,8 @@ const PERIOD_OPEN_FAILED_KEY: Record<Period, string> = {
  */
 
 type Editing = { id: string | null };
+
+type StaleCatchupToken = { cancelled: boolean };
 
 /** Left-to-right tab position - drives the slide direction of the page
  *  transition: moving to a higher-indexed tab enters from the right, a
@@ -757,6 +760,20 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   const [listError, setListError] = useState<string | null>(null);
 
   const [editing, setEditing] = useState<Editing | null>(null);
+  const editingRef = useRef<Editing | null>(editing);
+  editingRef.current = editing;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const isRegularRef = useRef(isRegular);
+  isRegularRef.current = isRegular;
+  const openingNoteRef = useRef(false);
+  const staleCatchupRef = useRef<StaleCatchupToken | null>(null);
+  const cancelStaleCatchup = useCallback(() => {
+    const current = staleCatchupRef.current;
+    if (current === null) return;
+    current.cancelled = true;
+    staleCatchupRef.current = null;
+  }, []);
   const [readingMode, setReadingMode] = useState(false);
   // Raw (source) vs live-preview inside the editor - toggled from the FormatBar.
   const [rawMode, setRawMode] = useState(false);
@@ -1664,6 +1681,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         })),
     [notes, noteFlags, bodies, summaries],
   );
+  const resolverNotesRef = useRef(resolverNotes);
+  resolverNotesRef.current = resolverNotes;
   // The note names a chat answer may turn into a link (myne-md/myne#867).
   // Built from `resolverNotes` rather than from `liveNotes`, and that is the
   // desktop's own choice: an ARCHIVED note is hidden from the list but is still
@@ -2148,6 +2167,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // tracker carried across it would delta against another vault's index and
   // leave this one's records unwritten.
   useEffect(() => {
+    cancelStaleCatchup();
     searchDelta.reset();
     indicesDelta.reset();
     searchReadyRef.current = false;
@@ -2183,7 +2203,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     setBodyCorpusSettled(false);
     setBackendEdges(null);
     resetVaultIndicesLifecycle();
-  }, [vaultId, searchDelta, indicesDelta]);
+  }, [vaultId, searchDelta, indicesDelta, cancelStaleCatchup]);
 
   /**
    * MYI1 fast path (`protocol.md` §9.8): hydrate the persisted structured index,
@@ -2376,6 +2396,35 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     [indicesDelta],
   );
 
+  const refreshIndexReaders = useCallback(async (isCancelled: () => boolean = () => false): Promise<void> => {
+    if (summariesRef.current !== null) {
+      forgetVaultIndicesNotes();
+      try {
+        const rows = await vaultIndicesNotes();
+        if (!isCancelled()) {
+          const map = new Map(rows.map((row) => [row.noteId, row]));
+          setSummaries(map);
+          setNotes((prev) =>
+            mapNotesChanged(prev, (entry) => {
+              const summary = map.get(entry.id);
+              if (summary === undefined) return entry;
+              const title = summary.title || i18n.t("common.untitlednote");
+              return title === entry.title ? entry : { ...entry, title };
+            }),
+          );
+        }
+      } catch {
+      }
+    }
+    if (isCancelled()) return;
+    try {
+      const edges = await vaultIndicesAllEdges();
+      if (!isCancelled()) setBackendEdges(edges);
+    } catch {
+      if (!isCancelled()) setBackendEdges(null);
+    }
+  }, []);
+
   /** The live corpus as the sweep sees it, with the open note's unsaved buffer
    *  spliced in so a body the flush just wrote is not diffed against its old
    *  copy. A brand-new note is not in `resolverNotes` yet; the flush applied
@@ -2383,7 +2432,8 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   const indexCorpus = useCallback((): DeltaItem[] => {
     // Loaded bodies only. Substituting "" for an unread note would overwrite a
     // perfectly good persisted record with an empty one on the next apply.
-    const corpus = resolverNotes
+    const bodies = bodiesRef.current;
+    const corpus = resolverNotesRef.current
       .filter((n) => bodies.has(n.noteUuid))
       .map((n) => ({
         id: n.noteUuid,
@@ -2391,8 +2441,9 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         folder: n.folder,
         body: bodies.get(n.noteUuid)!,
       }));
+    const editing = editingRef.current;
     if (editing?.id != null) {
-      const live = indexCorpusItem(editing.id, editorText);
+      const live = indexCorpusItem(editing.id, editorTextRef.current);
       const at = corpus.findIndex((item) => item.id === editing.id);
       if (at >= 0) corpus[at] = live;
       else corpus.push(live);
@@ -2401,7 +2452,67 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       if (!corpus.some((item) => item.id === minted.id)) corpus.push(minted);
     }
     return corpus;
-  }, [resolverNotes, bodies, editing?.id, editorText, indexCorpusItem]);
+  }, [indexCorpusItem]);
+
+  const yieldTurn = useCallback(
+    (): Promise<void> =>
+      new Promise((resolve) => {
+        if (typeof window.requestIdleCallback === "function") {
+          window.requestIdleCallback(() => resolve(), { timeout: 100 });
+        } else {
+          window.setTimeout(resolve, 0);
+        }
+      }),
+    [],
+  );
+
+  const waitWhilePaused = useCallback(
+    (): Promise<void> => new Promise((r) => window.setTimeout(r, 150)),
+    [],
+  );
+
+  const startStaleCatchup = useCallback(
+    (ids: readonly string[]) => {
+      const previous = staleCatchupRef.current;
+      if (previous !== null) previous.cancelled = true;
+      const token: StaleCatchupToken = { cancelled: false };
+      staleCatchupRef.current = token;
+      void (async () => {
+        let moved = false;
+        try {
+          await runSlicedCatchup({
+            ids,
+            isCancelled: () => token.cancelled,
+            isPaused: () =>
+              openingNoteRef.current || (!isRegularRef.current && viewRef.current === "editor"),
+            runSlice: async (sliceIds) => {
+              await ensureBodies(sliceIds);
+              await yieldTurn();
+              if (token.cancelled) return;
+              const corpus = indexCorpus();
+              if (await applyPendingIndices(corpus, () => token.cancelled)) moved = true;
+            },
+            yieldTurn,
+            waitWhilePaused,
+          });
+        } catch {
+        }
+        if (token.cancelled) {
+          if (staleCatchupRef.current === token) staleCatchupRef.current = null;
+          return;
+        }
+        if (moved) {
+          noteVaultIndicesChanged();
+          await refreshIndexReaders(() => token.cancelled || !editorMountedRef.current);
+          if (!token.cancelled && editorMountedRef.current) {
+            setPickerFetch((p) => ({ index: p.index + 1, attempt: 0 }));
+          }
+        }
+        if (staleCatchupRef.current === token) staleCatchupRef.current = null;
+      })();
+    },
+    [applyPendingIndices, ensureBodies, indexCorpus, refreshIndexReaders, yieldTurn, waitWhilePaused],
+  );
 
   // Every exit seam levels the store first (see the lifecycle module). The
   // leveller is registered here because this component owns the tracker and
@@ -2429,25 +2540,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     let cancelled = false;
     const t = window.setTimeout(() => {
       const tracker = indicesDelta;
-      // A metadata-first boot leaves most bodies unread. Only the loaded ones
-      // may enter the corpus; an absent body is NOT an empty body.
-      const corpus = resolverNotes
-        .filter((n) => bodies.has(n.noteUuid))
-        .map((n) => ({
-          id: n.noteUuid,
-          title: n.title ?? "",
-          folder: n.folder,
-          body: bodies.get(n.noteUuid)!,
-        }));
-      if (editing?.id != null) {
-        const live = indexCorpusItem(editing.id, editorTextRef.current);
-        const at = corpus.findIndex((item) => item.id === editing.id);
-        if (at >= 0) corpus[at] = live;
-        else corpus.push(live);
-      }
-      for (const minted of seamCreatedRef.current) {
-        if (!corpus.some((item) => item.id === minted.id)) corpus.push(minted);
-      }
+      const corpus = indexCorpus();
       const { changed, removed } = tracker.diff(corpus);
       if (changed.length === 0 && removed.length === 0) return;
       void (async () => {
@@ -2458,32 +2551,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         let moved = false;
         try {
           moved = await applyPendingIndices(corpus, () => cancelled);
-          if (moved && summariesRef.current !== null) {
-            // The applied records are now newer than the summaries the list is
-            // painted from (a trimmed tag, a moved folder, a changed title).
-            // Re-read them here so the metadata-first surfaces catch up with the
-            // sweep instead of waiting for the next unlock.
-            forgetVaultIndicesNotes();
-            try {
-              const rows = await vaultIndicesNotes();
-              if (!cancelled) {
-                const map = new Map(rows.map((row) => [row.noteId, row]));
-                setSummaries(map);
-                setNotes((prev) =>
-                  mapNotesChanged(prev, (entry) => {
-                    const summary = map.get(entry.id);
-                    if (summary === undefined) return entry;
-                    const title = summary.title || i18n.t("common.untitlednote");
-                    return title === entry.title ? entry : { ...entry, title };
-                  }),
-                );
-              }
-            } catch {
-              // Keep the previous summaries; the next sweep/refresh retries.
-            }
-          }
-          if (cancelled) return;
-          setBackendEdges(await vaultIndicesAllEdges());
+          if (moved) await refreshIndexReaders(() => cancelled);
         } catch {
           if (!cancelled) setBackendEdges(null);
         } finally {
@@ -2830,6 +2898,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
   // needs them to register the folders they prove (myne-md/myne#613 back-fill),
   // and re-reading every note would be a whole extra decrypt pass over the vault.
   const refreshAll = useCallback(async (): Promise<ReadonlyMap<string, string> | null> => {
+    cancelStaleCatchup();
     setLoading(true);
     setListError(null);
     const summaryMode = summariesRef.current !== null;
@@ -2885,7 +2954,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
     } finally {
       setLoading(false);
     }
-  }, [loadEntries, installSummaries]);
+  }, [loadEntries, installSummaries, cancelStaleCatchup]);
 
   /** Land a sync pull's notes without re-reading the vault.
    *
@@ -3098,12 +3167,11 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       seedIndexTrackerFromHydration(indicesDelta, corpus, meta.stale);
       setIndicesHydration("ready");
       setLoading(false);
-      // A large stale set was deliberately left out of the paint. Read it after
-      // the list is up; the sweep's corpus grows with the bodies and applies
-      // them, so a first sync does not wait for the user to open each note.
-      if (meta.stale.length > 32) void ensureBodies(meta.stale);
+      // A large stale set is read after the list is up, in small slices that
+      // yield and pause for input rather than blocking the first note open.
+      if (meta.stale.length > 32) startStaleCatchup(meta.stale);
     })();
-  }, [refreshAll, hydrateIndicesFromBlob, indexCorpusItem, loadMeta, ensureBodies, indicesDelta]);
+  }, [refreshAll, hydrateIndicesFromBlob, indexCorpusItem, loadMeta, ensureBodies, indicesDelta, startStaleCatchup]);
 
   // SYNC-37: the foreground sync loop (and manual `sync_now`) emit `sync://changed`
   // after a pull writes incoming notes to disk - reload the list + bodies so notes
@@ -3417,31 +3485,36 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
 
   const openNote = useCallback(
     async (id: string) => {
-      setEditorError(null);
-      setEditorNotice(null);
-      let text: string;
+      openingNoteRef.current = true;
       try {
-        text = HAS_TAURI ? await noteRead(id) : devStore().get(id) ?? "";
-      } catch {
-        // A failed read must NOT bind the editor: committing an empty buffer
-        // under the note's id would hand every later flush/save that id with a
-        // blank body - overwriting the real note (silent data loss). Stay on
-        // the list and surface the failure there instead.
-        setListError(t("editor.flow.openFailed"));
-        return;
+        setEditorError(null);
+        setEditorNotice(null);
+        let text: string;
+        try {
+          text = HAS_TAURI ? await noteRead(id) : devStore().get(id) ?? "";
+        } catch {
+          // A failed read must NOT bind the editor: committing an empty buffer
+          // under the note's id would hand every later flush/save that id with a
+          // blank body - overwriting the real note (silent data loss). Stay on
+          // the list and surface the failure there instead.
+          setListError(t("editor.flow.openFailed"));
+          return;
+        }
+        loadedTextRef.current = { id, text };
+        // Cache what the open just read, so a later search/snippet does not
+        // decrypt the same note again. The body is authoritative for this row.
+        applyOne(id, text);
+        // The session opens from the same text (or already holds it, since
+        // `noteRead` reads a live note from its session), so this is the base the
+        // first merge's splices are measured against.
+        sessionMirrorRef.current = { id, text };
+        setEditorText(text);
+        setEditing({ id });
+        setLastNoteId(id);
+        setView("editor");
+      } finally {
+        openingNoteRef.current = false;
       }
-      loadedTextRef.current = { id, text };
-      // Cache what the open just read, so a later search/snippet does not
-      // decrypt the same note again. The body is authoritative for this row.
-      applyOne(id, text);
-      // The session opens from the same text (or already holds it, since
-      // `noteRead` reads a live note from its session), so this is the base the
-      // first merge's splices are measured against.
-      sessionMirrorRef.current = { id, text };
-      setEditorText(text);
-      setEditing({ id });
-      setLastNoteId(id);
-      setView("editor");
     },
     [devStore, applyOne],
   );
@@ -4393,6 +4466,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
         .catch(() => {});
     }
     return () => {
+      cancelStaleCatchup();
       editorMountedRef.current = false;
       const draft = photoNoteRef.current;
       releasePhotoPreview(draft?.previewUrl ?? null);
@@ -4404,7 +4478,7 @@ export function EditorFlow({ vaultId: stageVaultId, onLock, onCreateVault, onJoi
       pendingPhotoDiscards.add(id);
       void attachmentDelete(id).then(() => pendingPhotoDiscards.delete(id)).catch(() => {});
     };
-  }, []);
+  }, [cancelStaleCatchup]);
 
   // Heading outline of the note body (skips fenced code so `# in code` isn't a
   // heading). Each entry keeps the char offset so tapping jumps the caret there.
