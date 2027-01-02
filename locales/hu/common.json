@@ -2216,9 +2216,7 @@
         "derivedNote_other": "A gráf címkék szerint van színezve: {{count}} csoport, a címkéiből származtatva. Nem kerülnek mentésre, amíg szerkeszthetővé nem teszi őket.",
         "newRuleTitle": "Új színcsoport",
         "moveDown": "Szabály mozgatása lefelé",
-        "moveUp": "Szabály mozgatása felfelé",
-        "mobileEmptyBody": "A színcsoportok címke vagy mappa szerint színezik a gráfot, és számítógépen készülnek. Ez a telefon használja őket, de még nem tud újat létrehozni, mert egy új csoporthoz szűrő kell.",
-        "mobileSharedNotice": "A színcsoportok megosztottak: az itteni szerkesztés lecseréli a teljes listát a többi eszközödön, és a számítógépen szerkesztett lista ide is megérkezik."
+        "moveUp": "Szabály mozgatása felfelé"
       },
       "depthToggleTitle": "Szomszédsági mélység váltása (1 ↔ 2 ugrás)",
       "filterAll": "Összes",

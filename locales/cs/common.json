@@ -2408,9 +2408,7 @@
         "derivedNote_other": "Graf se barví podle štítku: {{count}} skupin odvozených z vašich štítků. Neuloží se, dokud je nebudete moci upravovat.",
         "newRuleTitle": "Nová barevná skupina",
         "moveDown": "Posunout pravidlo dolů",
-        "moveUp": "Posunout pravidlo nahoru",
-        "mobileEmptyBody": "Barevné skupiny obarvují graf podle značky nebo složky a vytvářejí se na počítači. Tento telefon je používá, ale zatím žádnou nevytvoří, protože nová skupina potřebuje filtr.",
-        "mobileSharedNotice": "Barevné skupiny se sdílejí: změna zde nahradí celý seznam na vašich ostatních zařízeních a seznam upravený na počítači dorazí sem."
+        "moveUp": "Posunout pravidlo nahoru"
       },
       "depthToggleTitle": "Přepnout hloubku okolí (1 ↔ 2 skoky)",
       "filterAll": "Vše",

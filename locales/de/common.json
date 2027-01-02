@@ -2216,9 +2216,7 @@
         "derivedNote_other": "Der Graph ist nach Tag eingefärbt: {{count}} Gruppen, abgeleitet aus Ihren Tags. Sie werden erst gespeichert, wenn Sie sie editierbar machen.",
         "newRuleTitle": "Neue Farbgruppe",
         "moveDown": "Regel nach unten verschieben",
-        "moveUp": "Regel nach oben verschieben",
-        "mobileEmptyBody": "Farbgruppen färben den Graphen nach Tag oder Ordner und werden an einem Computer erstellt. Dieses Telefon verwendet sie, kann aber noch keine erstellen, weil eine neue Gruppe einen Filter braucht.",
-        "mobileSharedNotice": "Farbgruppen werden geteilt: Eine Änderung hier ersetzt die ganze Liste auf Ihren anderen Geräten, und eine an einem Computer bearbeitete Liste kommt hier an."
+        "moveUp": "Regel nach oben verschieben"
       },
       "depthToggleTitle": "Nachbarschaftstiefe umschalten (1 ↔ 2 Sprünge)",
       "filterAll": "Alle",
