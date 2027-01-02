@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "向 AI 提问…",
+      "noModel": "没有为 {{provider}} 选择模型，因此还没有可发送的内容。请在设置 › AI 中选择一个。",
+      "sending": "正在发送",
       "scopeLabel": "正在处理",
       "scopeCount_one": "{{count}} 篇笔记",
       "scopeCount_other": "{{count}} 篇笔记",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "要包含 {{folder}} 吗？",
+      "egressShort": "离开设备发送至 {{provider}}，该服务并非由 Myne 运营",
+      "egressLocal": "这些笔记会发送到运行在此计算机上的程序。Myne 无法看到它是否把这些笔记发到本设备之外。",
+      "templateTitle": "要包含模板 {{template}} 吗？",
+      "templateGrant": "AI 将能够读取并更改 {{template}}。",
+      "allTemplatesTitle": "包含所有模板吗？",
+      "allTemplatesGrant_one": "AI 将能够读取并更改 {{count}} 个模板。",
+      "allTemplatesGrant_other": "AI 将能够读取并更改 {{count}} 个模板。",
+      "countsUnavailableTemplates": "AI 请求也读取模板。无法立即检查这会增加多少条笔记。",
+      "expand": "显示发送的内容和留在外面的内容",
+      "collapse": "隐藏详情",
       "grant_one": "AI 将能够读取并更改 {{folder}} 中的 {{count}} 篇笔记。",
       "grant_other": "AI 将能够读取并更改 {{folder}} 中的 {{count}} 篇笔记。",
       "newTotal_one": "本次运行随后将总共涵盖 {{count}} 篇笔记。",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "审阅更改",
+      "eventBadge": "事件",
       "statusWaiting": "等待你的批准",
       "scopeTotal_one": "范围内 {{count}} 篇笔记",
       "scopeTotal_other": "范围内 {{count}} 篇笔记",
@@ -246,6 +259,8 @@
       "historyLabel": "历史记录",
       "searchClear": "显示全部对话"
     },
+    "title": "Myne 助手",
+    "sidebarLabel": "对话",
     "focus": {
       "title": "笔记上的智能体",
       "openNote": "打开笔记"
@@ -284,6 +299,20 @@
       "title": "清理未使用的附件",
       "willBeReclaimed": "将回收 {{size}}。"
     },
+    "folderScope": "文件夹",
+    "folderEmpty": "此文件夹为空。点按上传即可添加内容。",
+    "folderDelete": "删除文件夹",
+    "folderDeleteNotEmpty": "删除文件夹（仅限空文件夹）",
+    "folderRename": "重命名文件夹",
+    "folderDeletePrompt": "文件夹会消失。不会删除其他内容。",
+    "folderCount_one": "{{count}} 个文件",
+    "folderCount_other": "{{count}} 个文件",
+    "moveCount_one": "{{count}} 个文件",
+    "moveCount_other": "{{count}} 个文件",
+    "deleteCount_one": "{{count}} 个文件",
+    "deleteCount_other": "{{count}} 个文件",
+    "selectedCount_one": "已选择 {{count}} 个",
+    "selectedCount_other": "已选择 {{count}} 个",
     "coverPicker": {
       "dropHint": "拖入一张图片用作封面。",
       "empty": "此保险库中还没有图片。请上传图片，或将图片拖到此处。",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "附件操作",
+      "createFolderTitle": "在此创建文件夹",
+      "folderCreateFailed": "无法创建该文件夹。未做任何更改；请重试。",
       "actionsTitle": "操作",
       "checking": "正在检查…",
       "checkUnusedFailedNotice": "无法检查未使用的附件。请重试。",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "取消",
+    "reset": "重置",
+    "lostBothSecrets": "如果你同时丢失密码和恢复短语，你的笔记将无法恢复。我们无法提供帮助。",
     "close": "关闭",
     "dismiss": "关闭",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "在附件库中显示",
+          "sizeGroup": "大小",
+          "alignGroup": "对齐",
           "transcribe": "转录",
           "customSize": "自定义尺寸…",
           "customSizeInvalid": "请输入以像素为单位的宽度（1-8192）或百分比（1-100%）。",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "添加项…",
+      "managedLabel": {
+        "updated": "更新于"
+      },
+      "removePropertyAriaLabel": "移除 {{key}} 属性",
       "addListItemAriaLabel": "向 {{key}} 添加项",
       "addProperty": "+ 添加属性",
       "propertiesLabel": "属性",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "截止日期",
         "repeat": "重复",
+        "priority": "优先级",
         "remind": "提醒"
       },
       "invalidRemind": "Myne 无法解析这个日期，因此不会提醒你。",
@@ -1747,7 +1787,10 @@
       "confirm": "移动"
     },
     "sidebar": {
-      "browse": "浏览"
+      "browse": "浏览",
+      "customize": "自定义侧边栏",
+      "moveUp": "上移",
+      "moveDown": "下移"
     },
     "emptyDetail": {
       "title": "选择一篇笔记",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "重做",
+      "more": "更多格式",
+      "moreTitle": "插入与格式",
       "attachFile": "附加新文件",
       "photoToNote": "照片转笔记",
       "insertFromLibrary": "从库中插入",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "返回笔记",
+      "save": "保存",
+      "saved": "已保存",
       "noteDetails": "笔记详情",
       "noteActions": "笔记操作"
     },
@@ -1806,7 +1853,8 @@
         "daily": "无法打开今天的笔记。",
         "weekly": "无法打开本周的笔记。",
         "monthly": "无法打开本月的笔记。"
-      }
+      },
+      "templateMissing": "找不到此笔记使用的模板，因此打开了一条空笔记。请在设置中选择其他模板。"
     },
     "a11y": {
       "noteBody": "笔记正文：{{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "最近笔记、今天的任务和你常打开的文件会以卡片出现在这里。还没有做任何布置。",
       "title": "首页",
       "arrange": "布置",
+      "emptyHint": "在页面任意处右键单击即可添加小组件。",
+      "pageMenu": "首页选项",
+      "addWidget": "添加小组件",
+      "openSettings": "启动时打开此页…",
+      "resetBoard": "重置此首页界面",
+      "resetDone": "首页界面已重置",
+      "a11y": {
+        "moveHandle": "移动 {{name}}",
+        "resizeHandle": "调整 {{name}} 的大小",
+        "moved": "{{name}} 已移至位置 {{position}}",
+        "resized": "{{name}} 的宽度已设为 {{width}}",
+        "resizedHeight": "{{name}} 的高度已设为 {{rows}} 行",
+        "removed": "{{name}} 已移除"
+      },
+      "groups": {
+        "capture": "写作",
+        "navigate": "查找",
+        "time": "时间",
+        "files": "文件",
+        "state": "保险库",
+        "ai": "智能体"
+      },
+      "cardMenu": {
+        "label": "小组件选项"
+      },
+      "saveFailed": "无法保存首页界面。最后一次更改未存储。",
       "arrangeTitle": "布置你的首页",
       "addCard": "添加卡片",
       "removeCard": "移除 {{name}}",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "{{count}} 个文件",
         "fileCount_other": "{{count}} 个文件",
         "statNotes": "{{count}} 条笔记",
-        "statFavorites": "{{count}} 个收藏"
+        "statFavorites": "{{count}} 个收藏",
+        "startChatGo": "开始",
+        "startChatPlaceholder": "询问关于你的保险库",
+        "recentFilesHint": "附件的预览。",
+        "calendarAgendaHint": "下一周的事件。",
+        "unusedFilesHint": "没有任何笔记指向的附件。",
+        "folderCount": "文件夹",
+        "unusedFilesAction": "打开文件库",
+        "markdownPlaceholder": "写一行，或单击编辑",
+        "startChat": "开始对话",
+        "tasksEmpty": "此保险库中没有未完成的任务。",
+        "recentEmpty": "还没有写下任何内容。先写一条笔记，其余可以稍后再说。",
+        "todaysTasksHint": "整个保险库中的未完成任务。",
+        "syncNow": "立即同步",
+        "markdownHint": "一段引文、一则提醒、一行留在这个首页界面上的文字。",
+        "unusedFiles": "未使用的文件",
+        "quickCaptureGo": "记录",
+        "favouritesEmpty": "还没有收藏。给笔记加星标，它就会出现在这里。",
+        "writing": "此保险库",
+        "recentNotesHint": "你最后触碰的笔记。",
+        "today": "今天",
+        "syncStatusHint": "此保险库是否已到达你的其他设备。",
+        "openTaskList": "打开任务列表",
+        "filesShort": "文件",
+        "yesterday": "昨天",
+        "favoritesHint": "你加星标的内容。",
+        "markdown": "给自己的笔记",
+        "favourites": "收藏",
+        "recentChats": "最近的对话",
+        "openAgent": "打开智能体",
+        "graphLabel": "你的保险库关系图，{{count}} 条笔记",
+        "unavailable": "此保险库没有响应。这里对它一无所知。",
+        "favoritesShort": "收藏",
+        "storageHint": "{{count}} 个附件",
+        "markdownTooLong": "{{bytes}} 字节，而此区块只存储 {{max}}。请缩短后再保存。",
+        "comingUpEmpty": "下一周没有安排。",
+        "syncStatus": "同步",
+        "graphHint": "你的笔记之间如何相互链接。",
+        "quickCapturePlaceholder": "一行文字变成一条笔记",
+        "templatesAction": "打开模板",
+        "noteCount": "笔记",
+        "openTaskCount": "未完成任务",
+        "savedViewsHint": "你保存的视图。",
+        "templatesHint": "从你以前写过的笔记开始。",
+        "templates": "模板",
+        "viewsEmpty": "还没有已保存的视图。",
+        "comingUp": "即将到来",
+        "referenceSetsHint": "存放文件的文件夹。",
+        "storage": "存储",
+        "notesShort": "笔记",
+        "startChatHint": "你在这里输入的一行会打开一段对话，其中已写好这一行。",
+        "manageViews": "管理视图"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "开发版构建",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "构建",
       "buildChannelLabel": "构建渠道",
       "developerModeHelper": "显示 Myne 默认收起的高级设置：那些会让你离开 Myne 所担保路径的选项，以及大多数人从不需要的高级工具。关闭它只是把它们重新隐藏。你已经开启的功能仍然开启，要关闭某项功能需要到它自己的开关处。",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "空白（无模板）",
+      "search": {
+        "dailyFolderTitle": "每日笔记文件夹",
+        "dailyFolderDescription": "新的每日笔记存放的位置。",
+        "dailyFormatTitle": "每日笔记标题格式",
+        "dailyFormatDescription": "每日笔记的文件名模式，由年、月、日的标记组成。",
+        "dailyTemplateTitle": "每日笔记模板",
+        "dailyTemplateDescription": "每条新每日笔记的起始模板，或以日期为标题的空笔记。",
+        "weeklyFolderTitle": "每周笔记文件夹",
+        "weeklyFolderDescription": "新的每周笔记存放的位置。",
+        "weeklyFormatTitle": "每周笔记标题格式",
+        "weeklyFormatDescription": "每周笔记的文件名模式，由 ISO 周年和周数的标记组成。",
+        "weeklyTemplateTitle": "每周笔记模板",
+        "weeklyTemplateDescription": "每条新每周笔记的起始模板，或以日期为标题的空笔记。",
+        "monthlyFolderTitle": "每月笔记文件夹",
+        "monthlyFolderDescription": "新的每月笔记存放的位置。",
+        "monthlyFormatTitle": "每月笔记标题格式",
+        "monthlyFormatDescription": "每月笔记的文件名模式，由年和月的标记组成。",
+        "monthlyTemplateTitle": "每月笔记模板",
+        "monthlyTemplateDescription": "每条新每月笔记的起始模板，或以日期为标题的空笔记。"
+      },
       "folderSearchEmpty": "没有匹配的文件夹。",
       "folderSearchPlaceholder": "搜索文件夹…",
       "searchEmpty": "没有匹配的模板。",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "你暂停输入时，设备上的小型模型读取笔记并在其顶部建议标签。除非开启下方那一行，否则不会添加任何内容，直到你接受建议。",
+      "endpointLocalRuntimeGeneric": "本地运行时",
+      "endpointProtocolHelper": "Ollama 提供自己的 API。如果本地运行时服务于 /v1/chat/completions，例如本地模型服务器或代理，请选择兼容 OpenAI；它必须接受不带 API 密钥的请求。",
+      "endpointProtocolLabel": "API 协议",
+      "endpointProtocolOllama": "Ollama API",
+      "endpointProtocolOpenAi": "兼容 OpenAI 的 API",
+      "memorySectionLabel": "智能体记忆",
       "autoTagLabel": "自动建议标签",
       "autoTagUnavailable": "尚未安装标签模型。安装后在设置 → AI 中打开此开关。",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "运行时列出的模型名称",
       "endpointRejected": {
         "malformed": "这不是 Myne 可以使用的地址。它需要包含协议和明确的端口，例如 http://127.0.0.1:11434。",
+        "unsupportedProtocol": "Myne 不支持该协议。",
         "notLoopback": "此地址必须位于这台电脑上：localhost、127.0.0.1 或 ::1。要使用运行在别处的服务商，请改在“远程服务商”中指定它。",
         "unsupportedScheme": "只接受 http 和 https 地址。"
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "外部访问",
+        "typeToFind": "输入以查找文件夹。",
+        "moreMatches_one": "另有 {{count}} 个文件夹匹配。继续输入以缩小范围。",
+        "moreMatches_other": "另有 {{count}} 个文件夹匹配。继续输入以缩小范围。",
+        "statesLabel": "其他状态",
+        "statesHelper": "活跃笔记始终包含在内。打开此连接可以访问的其他状态；未打开的状态会被拒绝。",
+        "statesSummary": "也能看到：{{states}}。",
+        "state": {
+          "archive": "已存档笔记",
+          "conflict": "有冲突的笔记",
+          "template": "模板",
+          "trash": "回收站"
+        },
+        "auditLabel": "最近的调用",
+        "auditHelper": "此会话最近的应答记录，最新的在前。绝不包含笔记正文、标题或查询。",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} 个 MCP 请求等待中",
+        "pendingBadge_one": "{{count}} 个 MCP 请求等待中",
+        "pendingBadge_other": "{{count}} 个 MCP 请求等待中",
+        "requestsReview": "审阅请求",
+        "requestsQueue_one": "其后还排着 {{count}} 个。",
+        "requestsQueue_other": "其后还排着 {{count}} 个。",
+        "requestAcceptAll": "全部允许",
+        "requestsAccepted_one": "已允许 {{count}} 个请求。",
+        "requestsAccepted_other": "已允许 {{count}} 个请求。",
+        "requestsAcceptAllFailed": "部分请求无法允许。列表已刷新。",
+        "writeScopeCount": "可写入 {{count}} 个文件夹。",
+        "writeWholeVault": "可写入它读取的每个文件夹，包括保险库根目录和之后新建的文件夹。",
+        "selectFolders": "选择文件夹",
+        "editConnection": "编辑连接",
+        "pickerNote": "已选择 {{count}} 个文件夹。完成会将其应用到此授权。",
+        "excludeCount_one": "已排除 {{count}} 个文件夹",
+        "excludeCount_other": "已排除 {{count}} 个文件夹",
         "helperOff": "已关闭。没有 AI 工具可通过 `myne-mcp` 访问此保险库。",
         "helperOn": "在此保险库解锁期间开启。Myne 无法看到已连接的工具如何使用它读取的内容。",
         "empty": "尚无连接",
@@ -3793,6 +3978,21 @@
         "grantFailed": "无法保存批准。未更改任何内容。",
         "verb": {
           "note_search": "搜索笔记",
+          "note_read_many": "读取多条笔记",
+          "note_list": "列出笔记",
+          "attachment_embeds": "查找嵌入了文件的笔记",
+          "note_trash": "把笔记移入回收站",
+          "note_restore": "从回收站恢复笔记",
+          "note_archive": "存档笔记",
+          "note_unarchive": "取消存档笔记",
+          "note_template": "标记为模板",
+          "note_untemplate": "移除模板标记",
+          "note_history": "列出已保存的版本",
+          "note_history_restore": "恢复已保存的版本",
+          "attachment_import": "导入文件",
+          "attachment_rename": "重命名文件",
+          "attachment_move": "移动文件",
+          "vault_changes": "读取最近的更改",
           "note_read": "读取笔记",
           "vault_list": "列出文件夹",
           "vault_state": "保险库摘要",
@@ -3810,7 +4010,7 @@
         "trademarks": "Myne 与这些工具中的任何一个都没有关联、背书或赞助关系。名称和标识归各自所有者所有。",
         "wholeVaultLabel": "读取并写入整个保险库",
         "excludeNothing": "未排除任何项",
-        "scopeLineAll": "现有每个文件夹都可读可写，除非你在下方将其排除。你之后创建的文件夹可读，但在你指定之前不可写。",
+        "scopeLineAll": "它能读取的每个文件夹都可写，除非你在下方将其排除，包括保险库根目录和你之后创建的文件夹。",
         "writeRestore": "每次写入都会保留一个可回退的恢复点。",
         "scopeLine": "可达 {{folders}} 个文件夹中的 {{count}} 篇笔记，并能修改其中的任何内容。",
         "scopeLine_one": "可达 {{folders}} 个文件夹中的 {{count}} 篇笔记，并能更改你所指定文件夹中的任何内容。",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " 设置 PIN 会取代 {{method}} 解锁。",
       "useBiometric": "使用 {{method}}",
       "errorBiometricAuthFailed": "无法设置 Touch ID。请确认已在“系统设置”中录入指纹，或改用 PIN。",
+      "errorBiometricAuthFailedLinux": "无法设置指纹。请确认已为你的用户录入指纹，或改用 PIN。",
+      "errorHardwareUnavailableLinux": "此系统不支持指纹解锁。它需要指纹读取器和 fprintd 服务。",
+      "helperConfiguredFingerprint": "通过 {{method}} 配置。自动锁定后重新进入时，本次会话会跳过主密码；Myne 退出后需要输入一次主密码，然后 {{method}} 再次可用。",
+      "helperNotConfiguredFingerprint": "自动锁定后，用 PIN 或指纹代替完整主密码重新进入。这是在加密保险库之上的便捷功能：使用 PIN 时，重新启动后需要再次输入主密码；指纹在 Myne 退出前有效，重新启动后输入一次主密码，指纹就会再次可用。",
+      "methodFingerprint": "指纹",
+      "searchHelper": "自动锁定后，用 PIN 或指纹代替完整主密码重新进入。",
+      "setupHelperLinux": "指纹解锁通过 fprintd 使用系统的指纹读取器。它在本次会话内有效：Myne 退出后，输入一次主密码，然后指纹再次可用。PIN 在所有平台均可使用。",
       "biometricAuthFailed": "无法设置{{method}}。请确认已在设备设置中启用它，或改用 PIN。"
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "搜索结果",
       "keywords": {
         "accountNumber": "账号 身份 支持 交接 复制 account number person identity support handoff copy",
+        "periodicWeekly": "周期笔记 定期 每周笔记 周 星期 周年 文件夹 模板 格式",
+        "periodicMonthly": "周期笔记 定期 每月笔记 月 月份 文件夹 模板 格式",
         "aiAutoTag": "自动标签 标签 建议 推荐 标注 ai auto tag tags suggest suggestions labels",
         "aiEndpoint": "本地运行时 运行时 端点 地址 模型 服务器 端口 回环 ollama endpoint address local runtime model server port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "服务商 远程 云端 密钥 凭据 同意 发送笔记 provider remote cloud openrouter ollama api key credential consent send notes",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "日期格式",
+      "zoneDevice": "此设备（{{zone}}）",
+      "zoneSearchPlaceholder": "搜索城市或时差",
       "dateHelper": "在 Myne 显示日期的每个位置，日期以何种方式书写。",
       "dateSystem": "跟随语言",
       "timeLabel": "时间格式",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "全天提醒时间",
+      "registryLabel": "日历",
+      "registryHelper": "每个日历的颜色、可见性、顺序和时区。",
+      "registryEmpty": "还没有日历。",
+      "addCalendar": "添加日历",
+      "newZoneLabel": "时区",
+      "invalidName": "不能有斜杠，末尾不能有句点。",
+      "alreadyExists": "该名称已被占用。",
+      "visibilityOf": "显示 {{name}}",
+      "moveUp": "将 {{name}} 上移",
+      "moveDown": "将 {{name}} 下移",
+      "zoneOf": "{{name}} 的时区",
+      "defaultCalendarLabel": "默认日历",
+      "defaultCalendarHelper": "除非指定其他日历，新事件都在这里开始。",
+      "defaultZoneLabel": "默认时区",
+      "defaultZoneHelper": "新日历继承的时区。",
+      "colourOf": "{{name}} 的颜色",
+      "removeColour": "移除 {{name}} 的颜色",
       "anchorHelper": "全天事件的提醒在一天中的什么时间触发。定时事件则改为从其自身开始时间往前计算。",
       "coloursLabel": "日历颜色",
       "coloursHelper": "每个日历以你选择的颜色绘制。颜色来自主题，因此切换主题也会重绘日历。",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "助手记住的内容",
+      "learnedTitle": "从你的工作中习得的",
+      "learnedCount_one": "{{count}} 条记录",
+      "learnedCount_other": "{{count}} 条记录",
+      "clearConfirmAction": "移除所有记录",
+      "showAll": "全部显示",
+      "showFewer": "收起",
       "helper": "AI 在与你协作时学到的事实。它自己写入（每次运行最多一条）；你看到并可修正每一条。记录会同步到你的其他设备并保持加密。",
       "empty": "当助手在运行中学到内容时，条目会显示在这里。",
       "deleteLabel": "删除",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "设置一个，以便此设备能再次打开该保险库。",
+      "helperConfiguredBoth": "此共享保险库使用存储在本设备上的密码或 {{method}} 打开。",
+      "setPasswordFirst": "请先设置密码。本设备仍可用 {{method}} 打开，但在添加或替换快捷方式之前需要密码。",
+      "turnOffFast": "关闭快速解锁",
       "title": "共享保险库解锁",
       "helperConfigured": "此共享保险库使用存储在本设备上的{{method}}打开。",
       "helperNotConfigured": "设置密码或 PIN，以便此设备能再次打开该保险库。没有它，要在这里重新打开保险库就需要所有者发来的新邀请。",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "正在加载成员…",
+      "inviteSent": "邀请已发送",
+      "invitationPerson": "被邀请的人",
       "error": "无法读取保险库名册。",
       "hint": "此保险库的成员。每人以自己的身份和凭据加入。设备数量是其成员签名的声明，而不是他们拥有那台机器的证明。",
       "empty": "邀请他人来共享此保险库。他们将用自己的身份加入。",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "以后",
+      "none": "$t(common.nodate)",
       "overdue": "已逾期",
       "upcoming": "即将"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "删除模板 {{name}}（移入回收站）",
+      "createLeftBehind": "已创建“{{name}}”，但无法写入它在保险库索引中的条目。该模板已存在，并且现在已经打开。",
+      "count_one": "{{count}} 个模板",
+      "count_other": "{{count}} 个模板",
       "editTemplateLabel": "编辑模板 {{name}}",
       "emptyBody": "创建模板以复用某种笔记框架：会议记录、每日日志、读书笔记。在新建笔记时即可从中选用。",
       "emptyTitle": "暂无模板",
@@ -4905,6 +5148,7 @@
       "create": "创建",
       "createFailed": "无法创建模板。请重试。"
     },
+    "rowActions": "{{title}} 的操作",
     "emptyBefore": "尚无模板。点按 ",
     "newAction": "新建",
     "emptyAfter": " 以创建可重复使用的笔记模板，然后基于它创建笔记（并在设置中选择一个作为你的每日笔记模板）。",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "选择其他保险库",
+    "subtitleFingerprint": "使用你的指纹确认以继续。",
+    "useFingerprintInstead": "改用指纹",
     "decrypting": "正在解密…",
     "deleteLink": "密码和恢复短语都丢失了？删除保险库并重新开始",
     "memberRemoveLink": "从本设备移除此保险库",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "密码",
     "quickUnlock": {
       "failed": "快速解锁失败。请使用你的密码。",
+      "unlockWithFingerprint": "使用指纹解锁",
+      "waitingForFingerprint": "正在等待指纹…",
+      "waitingForFingerprintHint": "触摸指纹传感器以解锁。如果没有反应，请改用密码。",
       "pinAriaLabel": "快速解锁 PIN",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "使用 PIN 解锁",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "我明白没有其他任何东西能让我重新回到此保险库。",
+          "ackLabelNoPhrase": "我明白此保险库没有恢复短语。",
+          "statementNoPhrase": "你的密码是进入此保险库的唯一途径。",
+          "whyNoPhrase": "在你的身份已解锁时创建的保险库仅用密码打开。你的身份短语用于在新设备上证明你是谁，它不能打开保险库，因此你的密码是回到此保险库的唯一途径。请把它保存在安全的地方。",
           "statement": "请保存 Myne 展示给你的一切。没有其他任何东西能让你重新回到其中。",
           "why": "在你的身份已解锁时创建的保险库仅用密码打开：你的身份短语用于在新设备上证明你是谁，它不能打开保险库。在没有身份的设备上创建的保险库则带有 24 个单词的恢复短语，那时这条短语就是唯一的回归途径。{{lostBothSecrets}} 请把此流程展示给你的一切写下来，并保存在安全的地方。"
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "正在创建你的账户",
+      "headingNoPhrase": "正在注册你的保险库",
       "caption": "正在向同步服务器注册此保险库。接下来是你的恢复短语。",
       "captionNoPhrase": "正在向同步服务器注册此保险库。这需要一点时间。",
       "footerHint": "这需要一点时间。请保持此标签页打开直到完成，以便出错时它能自行清理。"
@@ -5123,7 +5376,7 @@
         "title": "无法写入保险库文件夹"
       },
       "personLocked": {
-        "body": "请用 24 个单词解锁你的身份，然后重新创建保险库。你的身份短语是此保险库唯一的恢复凭证，因此在身份锁定时创建会使其无法恢复。",
+        "body": "请用 24 个单词解锁你的身份，然后重新创建保险库。它会签署保险库的第一个成员列表，这正是保险库归你所有的原因，而且此设备已为此会话将其密封。",
         "title": "请先解锁你的身份"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "仍然关闭",
         "title": "放弃保险库创建？"
       },
+      "provisionFailedNoPhrase": {
+        "body": "我们无法连接同步服务器，因此这个浏览器中没有留下可打开的内容。恢复联网后请重新开始。",
+        "title": "你的保险库未创建"
+      },
       "genericError": {
         "title": "出了点问题"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "设置主密码",
+      "helperLeadNoPhrase": "Myne 不存储你的密码。",
+      "submitNoPhrase": "创建保险库",
       "helperLead": "Myne 不会存储你的密码或恢复短语。",
       "submit": "生成恢复短语"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "你的笔记已加密并存储在此设备上。请把密码和恢复工具包妥善保管：它们是唯一的返回途径。",
+      "bodyNoPhrase": "你的笔记已加密并存储在此设备上。请把密码保存在安全的地方：它是唯一的返回途径。",
       "decrypting": "正在解密…",
       "done": "打开保险库",
       "heading": "你的保险库已就绪"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "邀请",
+    "rowFallbackTitle": "保险库邀请",
+    "rowInvitedOn": "邀请于 {{date}}",
     "loading": "正在加载邀请…",
     "empty": "暂无邀请。",
     "pendingHeading": "等待你",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "无法保存此视图。请重试。",
+    "deleteConfirm": "删除此视图？只会移除已保存的筛选器。",
     "deleteError": "无法删除此视图。请重试。",
     "editView": "编辑视图",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "创建保险库",
+    "invitesLockedHint": "解锁你的身份，以查看每个邀请对应哪个保险库。",
     "createVaultLocked": "解锁你的身份以创建保险库。它会签署保险库的首个成员列表，从而使保险库属于你，而此设备在本会话中将其封存。",
     "invitesError": "无法加载邀请。请检查你的连接和同步服务器。",
     "invitesHeading": "邀请",
@@ -5832,6 +6096,10 @@
     "agendaRange": "未来 {{days}} 天",
     "prev": "上一个",
     "next": "下一个",
+    "create": "添加事件",
+    "viewMenu": "视图",
+    "exportedSkipped": "已将 {{count}} 个事件写入 {{filename}}。{{skipped}} 个重复事件带有此文件无法表述的规则，因此只出现一次。",
+    "axisZones": "{{zone}} · 本设备：{{device}}",
     "today": "今天",
     "more": "另有 {{count}} 个",
     "weekday": {
@@ -5864,7 +6132,14 @@
       "eventTitle": "事件标题",
       "starts": "开始",
       "startDate": "开始日期",
+      "timezoneLabel": "时区",
+      "timezoneRequired": "选择此事件时钟所在的时区。",
+      "timezoneUnreadable": "此设备无法读取该时区。请选择其他时区。",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}}（本设备：{{deviceTime}} {{deviceZone}}）",
       "startTime": "开始时间，或全天",
+      "newEvent": "新事件",
+      "viewTitle": "事件",
+      "now": "现在",
       "ends": "结束",
       "endDate": "结束日期，留空表示仅一天",
       "endTime": "结束时间",
@@ -5957,6 +6232,8 @@
     "conflict": "与另一个事件重叠",
     "composer": {
       "title": "新建事件",
+      "remindLabel": "提醒我",
+      "calendarNew": "新日历…",
       "titleLabel": "事件是什么？",
       "start": "开始",
       "end": "结束（可选）",

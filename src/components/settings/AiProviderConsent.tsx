@@ -78,6 +78,10 @@ interface AiProviderConsentProps {
   open: boolean;
   /** The provider being selected, as the user reads it. */
   providerLabel: string;
+  /** The device-scope clause. Defaults to the compiled-in providers' clause; the
+   *  user-configured endpoint passes its own, because its key is device-local
+   *  and does not travel to other devices (`myne-md/myne#122`). */
+  deviceScopeClause?: string;
   onAccept: () => void;
   onCancel: () => void;
 }
@@ -98,6 +102,7 @@ function Clause(props: { label: string; body: string; testId: string }) {
 export function AiProviderConsent({
   open,
   providerLabel,
+  deviceScopeClause,
   onAccept,
   onCancel,
 }: AiProviderConsentProps) {
@@ -156,7 +161,7 @@ export function AiProviderConsent({
         />
         <Clause
           label={t("settings.ai.consent.scopeLabel")}
-          body={CONSENT_DEVICE_SCOPE}
+          body={deviceScopeClause ?? CONSENT_DEVICE_SCOPE}
           testId="ai-consent.scope"
         />
         {/* HOW it travels. Added by myne-md/myne#456 and stated nowhere else: a

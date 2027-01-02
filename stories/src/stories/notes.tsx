@@ -1525,7 +1525,7 @@ export const NOTES_STORIES: StoryDescriptor[] = [
     surface: "CalendarEventForm",
     state: "zoned-create",
     description:
-      "A timed CREATE in a vault whose calendar carries a zone, which is the case the sheet forgot to draw: the Time zone row, its picker and the line that reads the same instant in the event's zone, the reader's and the device's. That line is a line of the timezone row and not a row of its own, because as a row it took the sheet's name column - a column sized to its content - and squeezed every control into a sliver (owner, 2026-12-08: \"the event creation modal on desktop is broken\").",
+      "A timed CREATE in a vault whose calendar carries a zone, showing the Time zone row with its picker and the sheet still one name and one control column all the way down - the shape that broke when a caption-level line escaped that column and squeezed every control into a sliver (owner, 2026-12-08: \"the event creation modal on desktop is broken\").",
     tags: ["notes", "calendar", "form", "event", "timezone", "create", "capture"],
     fixture: CALENDAR_FIXTURE,
     render: () => (

@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Zeptejte se AI…",
+      "noModel": "Pro {{provider}} není vybraný žádný model, takže zatím není co odeslat. Vyberte ho v Nastavení › AI.",
+      "sending": "Odesílání",
       "scopeLabel": "Pracuje na",
       "scopeCount_one": "{{count}} poznámka",
       "scopeCount_few": "{{count}} poznámky",
@@ -82,6 +84,18 @@
     },
     "scope": {
       "title": "Zahrnout {{folder}}?",
+      "egressShort": "mimo zařízení ke službě {{provider}}, kterou Myne neprovozuje",
+      "egressLocal": "Tyto poznámky jdou do programu běžícího na tomto počítači. Myne nevidí, jestli je posílá mimo toto zařízení.",
+      "templateTitle": "Zahrnout šablonu {{template}}?",
+      "templateGrant": "AI by mohla číst a měnit {{template}}.",
+      "allTemplatesTitle": "Zahrnout všechny šablony?",
+      "allTemplatesGrant_one": "AI by mohla číst a měnit {{count}} šablonu.",
+      "allTemplatesGrant_few": "AI by mohla číst a měnit {{count}} šablony.",
+      "allTemplatesGrant_many": "AI by mohla číst a měnit {{count}} šablony.",
+      "allTemplatesGrant_other": "AI by mohla číst a měnit {{count}} šablon.",
+      "countsUnavailableTemplates": "AI požádala, aby mohla číst i šablony. Kolik poznámek to přidá, se teď nepodařilo ověřit.",
+      "expand": "Zobrazit, co se odesílá a co zůstává venku",
+      "collapse": "Skrýt podrobnosti",
       "grant_one": "AI by mohla číst a měnit {{count}} poznámku ve složce {{folder}}.",
       "grant_few": "AI by mohla číst a měnit {{count}} poznámky ve složce {{folder}}.",
       "grant_many": "AI by mohla číst a měnit {{count}} poznámky ve složce {{folder}}.",
@@ -102,6 +116,7 @@
     },
     "review": {
       "title": "Zkontrolovat změny",
+      "eventBadge": "Událost",
       "statusWaiting": "Čeká na vaše schválení",
       "scopeTotal_one": "{{count}} poznámka v rozsahu",
       "scopeTotal_few": "{{count}} poznámky v rozsahu",
@@ -308,6 +323,8 @@
       "historyLabel": "Historie",
       "searchClear": "Zobrazit všechny konverzace"
     },
+    "title": "Asistent Myne",
+    "sidebarLabel": "Konverzace",
     "focus": {
       "title": "Agent u poznámky",
       "openNote": "Otevřít poznámku"
@@ -356,6 +373,28 @@
       "title": "Vyčistit nepoužité přílohy",
       "willBeReclaimed": "Uvolní se {{size}}."
     },
+    "folderScope": "Složka",
+    "folderEmpty": "Tato složka je prázdná. Klepnutím na Nahrát něco přidejte.",
+    "folderDelete": "Smazat složku",
+    "folderDeleteNotEmpty": "Smazat složku (jen prázdnou)",
+    "folderRename": "Přejmenovat složku",
+    "folderDeletePrompt": "Složka zmizí. Nic jiného se nesmaže.",
+    "folderCount_one": "{{count}} soubor",
+    "folderCount_few": "{{count}} soubory",
+    "folderCount_many": "{{count}} souboru",
+    "folderCount_other": "{{count}} souborů",
+    "moveCount_one": "{{count}} soubor",
+    "moveCount_few": "{{count}} soubory",
+    "moveCount_many": "{{count}} souboru",
+    "moveCount_other": "{{count}} souborů",
+    "deleteCount_one": "{{count}} soubor",
+    "deleteCount_few": "{{count}} soubory",
+    "deleteCount_many": "{{count}} souboru",
+    "deleteCount_other": "{{count}} souborů",
+    "selectedCount_one": "{{count}} vybrán",
+    "selectedCount_few": "{{count}} vybrané",
+    "selectedCount_many": "{{count}} vybraných",
+    "selectedCount_other": "{{count}} vybraných",
     "coverPicker": {
       "dropHint": "Přetáhněte sem obrázek a použijte ho jako obálku.",
       "empty": "V tomto trezoru zatím nejsou žádné obrázky. Nahrajte nějaký nebo sem přetáhněte obrázek.",
@@ -377,6 +416,8 @@
     },
     "library": {
       "actionsAriaLabel": "Akce s přílohou",
+      "createFolderTitle": "Vytvořit složku zde",
+      "folderCreateFailed": "Tuto složku se nepodařilo vytvořit. Nic se nezměnilo; zkuste to znovu.",
       "actionsTitle": "Akce",
       "checking": "Kontroluje se…",
       "checkUnusedFailedNotice": "Nepodařilo se zkontrolovat nepoužité přílohy. Zkuste to znovu.",
@@ -972,6 +1013,8 @@
   },
   "common": {
     "cancel": "Zrušit",
+    "reset": "Obnovit výchozí",
+    "lostBothSecrets": "Pokud ztratíte heslo i frázi pro obnovení, vaše poznámky budou nevratně nedostupné. Nemůžeme pomoci.",
     "close": "Zavřít",
     "dismiss": "Zavřít",
     "prompt": {
@@ -1221,6 +1264,8 @@
         },
         "menu": {
           "reveal": "Zobrazit v knihovně",
+          "sizeGroup": "Velikost",
+          "alignGroup": "Zarovnání",
           "transcribe": "Přepsat do textu",
           "customSize": "Vlastní velikost…",
           "customSizeInvalid": "Zadejte šířku v pixelech (1-8192) nebo v procentech (1-100%).",
@@ -1599,6 +1644,10 @@
     },
     "frontmatter": {
       "addListItem": "Přidat položku…",
+      "managedLabel": {
+        "updated": "Aktualizováno"
+      },
+      "removePropertyAriaLabel": "Odebrat vlastnost {{key}}",
       "addListItemAriaLabel": "Přidat položku do {{key}}",
       "addProperty": "+ Přidat vlastnost",
       "propertiesLabel": "Vlastnosti",
@@ -1693,6 +1742,7 @@
       "title": {
         "due": "Termín",
         "repeat": "Opakování",
+        "priority": "Priorita",
         "remind": "Připomínka"
       },
       "invalidRemind": "Myne nedokáže toto datum přečíst, takže vám nic nepřipomene.",
@@ -1889,7 +1939,10 @@
       "confirm": "Přesunout"
     },
     "sidebar": {
-      "browse": "Procházet"
+      "browse": "Procházet",
+      "customize": "Přizpůsobit postranní panel",
+      "moveUp": "Přesunout nahoru",
+      "moveDown": "Přesunout dolů"
     },
     "emptyDetail": {
       "title": "Vyberte poznámku",
@@ -1910,6 +1963,8 @@
     },
     "formatBar": {
       "redo": "Znovu",
+      "more": "Další formátování",
+      "moreTitle": "Vložit a formátovat",
       "attachFile": "Přiložit nový soubor",
       "photoToNote": "Fotka do poznámky",
       "insertFromLibrary": "Vložit z knihovny",
@@ -1920,6 +1975,8 @@
     },
     "topBar": {
       "backToNotes": "Zpět na poznámky",
+      "save": "Uložit",
+      "saved": "Uloženo",
       "noteDetails": "Podrobnosti poznámky",
       "noteActions": "Akce poznámky"
     },
@@ -1956,7 +2013,8 @@
         "daily": "Dnešní poznámku se nepodařilo otevřít.",
         "weekly": "Poznámku tohoto týdne se nepodařilo otevřít.",
         "monthly": "Poznámku tohoto měsíce se nepodařilo otevřít."
-      }
+      },
+      "templateMissing": "Šablona, kterou tato poznámka používá, nebyla nalezena, takže se otevřela prázdná poznámka. Vyberte jinou šablonu v Nastavení."
     },
     "a11y": {
       "noteBody": "Tělo poznámky: {{title}}",
@@ -3057,6 +3115,32 @@
       "emptyBody": "Tady se objeví karty s posledními poznámkami, dnešními úkoly a soubory, po kterých často saháte. Zatím není nic uspořádáno.",
       "title": "Domov",
       "arrange": "Uspořádat",
+      "emptyHint": "Klikněte pravým tlačítkem kamkoli na stránce, abyste přidali widget.",
+      "pageMenu": "Možnosti Domova",
+      "addWidget": "Přidat widget",
+      "openSettings": "Otevírat při spuštění…",
+      "resetBoard": "Obnovit výchozí domovskou plochu",
+      "resetDone": "Domovská plocha obnovena",
+      "a11y": {
+        "moveHandle": "Přesunout {{name}}",
+        "resizeHandle": "Změnit velikost {{name}}",
+        "moved": "{{name}} přesunuto na pozici {{position}}",
+        "resized": "{{name}} nastaveno na šířku {{width}}",
+        "resizedHeight": "{{name}} nastaveno na {{rows}} řádků výšky",
+        "removed": "{{name}} odebráno"
+      },
+      "groups": {
+        "capture": "Psaní",
+        "navigate": "Hledání",
+        "time": "Čas",
+        "files": "Soubory",
+        "state": "Trezor",
+        "ai": "Agent"
+      },
+      "cardMenu": {
+        "label": "Možnosti widgetu"
+      },
+      "saveFailed": "Domovskou plochu se nepodařilo uložit. Poslední změna se neuložila.",
       "arrangeTitle": "Uspořádat Domov",
       "addCard": "Přidat kartu",
       "removeCard": "Odebrat {{name}}",
@@ -3101,7 +3185,58 @@
         "fileCount_many": "{{count}} souborů",
         "fileCount_other": "{{count}} souborů",
         "statNotes": "{{count}} poznámek",
-        "statFavorites": "{{count}} v oblíbených"
+        "statFavorites": "{{count}} v oblíbených",
+        "startChatGo": "Začít",
+        "startChatPlaceholder": "Zeptejte se na svůj trezor",
+        "recentFilesHint": "Přílohy, jako náhledy.",
+        "calendarAgendaHint": "Události příštího týdne.",
+        "unusedFilesHint": "Přílohy, na které neodkazuje žádná poznámka.",
+        "folderCount": "složky",
+        "unusedFilesAction": "Otevřít knihovnu souborů",
+        "markdownPlaceholder": "Napište řádek nebo klikněte pro úpravu",
+        "startChat": "Zahájit konverzaci",
+        "tasksEmpty": "V tomto trezoru nejsou žádné otevřené úkoly.",
+        "recentEmpty": "Zatím nic není napsáno. Začněte jednou poznámkou; zbytek může počkat.",
+        "todaysTasksHint": "Otevřené úkoly v celém trezoru.",
+        "syncNow": "Synchronizovat nyní",
+        "markdownHint": "Citát, připomínka, řádek, který zůstane na této domovské ploše.",
+        "unusedFiles": "Nepoužité soubory",
+        "quickCaptureGo": "Zachytit",
+        "favouritesEmpty": "Zatím nic nemá hvězdičku. Označte poznámku hvězdičkou a objeví se tady.",
+        "writing": "Tento trezor",
+        "recentNotesHint": "Poznámky, kterých jste se naposledy dotkli.",
+        "today": "dnes",
+        "syncStatusHint": "Zda se tento trezor dostává na vaše další zařízení.",
+        "openTaskList": "Otevřít seznam úkolů",
+        "filesShort": "soubory",
+        "yesterday": "včera",
+        "favoritesHint": "To, co jste označili hvězdičkou.",
+        "markdown": "Poznámka pro sebe",
+        "favourites": "Oblíbené",
+        "recentChats": "Poslední konverzace",
+        "openAgent": "Otevřít agenta",
+        "graphLabel": "Graf propojení vašeho trezoru, {{count}} poznámek",
+        "unavailable": "Tento trezor neodpověděl. Nic o něm tu není známo.",
+        "favoritesShort": "v oblíbených",
+        "storageHint": "{{count}} příloh",
+        "markdownTooLong": "{{bytes}} bajtů, a tento blok uloží {{max}}. Zkraťte ho, aby se uložil.",
+        "comingUpEmpty": "Na příští týden není nic naplánováno.",
+        "syncStatus": "Synchronizace",
+        "graphHint": "Jak jsou vaše poznámky propojené.",
+        "quickCapturePlaceholder": "Řádek se změní v poznámku",
+        "templatesAction": "Otevřít šablony",
+        "noteCount": "poznámky",
+        "openTaskCount": "otevřené úkoly",
+        "savedViewsHint": "Zobrazení, která jste uložili.",
+        "templatesHint": "Začněte poznámkou, kterou jste už vytvořili.",
+        "templates": "Šablony",
+        "viewsEmpty": "Zatím žádná uložená zobrazení.",
+        "comingUp": "Nadcházející",
+        "referenceSetsHint": "Složky, které obsahují soubory.",
+        "storage": "Úložiště",
+        "notesShort": "poznámky",
+        "startChatHint": "Řádek, který sem napíšete, otevře konverzaci s už napsaným řádkem.",
+        "manageViews": "Spravovat zobrazení"
       }
     }
   },
@@ -3325,6 +3460,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Vývojové sestavení",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Sestavení",
       "buildChannelLabel": "Kanál sestavení",
       "developerModeHelper": "Zobrazí pokročilá nastavení, která Myne ve výchozím stavu drží stranou: ta, kde opouštíte cestu, za kterou se Myne zaručuje, a nástroje pro pokročilé, které většina lidí nikdy nepotřebuje. Vypnutím se jen znovu skryjí. Co jste zapnuli, zůstane zapnuté a vypnout to jde tam, kde se to zapíná.",
@@ -3656,6 +3792,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Prázdná (bez šablony)",
+      "search": {
+        "dailyFolderTitle": "Složka denních poznámek",
+        "dailyFolderDescription": "Kam se ukládají nové denní poznámky.",
+        "dailyFormatTitle": "Formát názvu denních poznámek",
+        "dailyFormatDescription": "Vzor názvu souboru pro denní poznámky, složený ze značek roku, měsíce a dne.",
+        "dailyTemplateTitle": "Šablona denních poznámek",
+        "dailyTemplateDescription": "Šablona, se kterou začíná každá nová denní poznámka, nebo prázdná poznámka s datem v názvu.",
+        "weeklyFolderTitle": "Složka týdenních poznámek",
+        "weeklyFolderDescription": "Kam se ukládají nové týdenní poznámky.",
+        "weeklyFormatTitle": "Formát názvu týdenních poznámek",
+        "weeklyFormatDescription": "Vzor názvu souboru pro týdenní poznámky, složený ze značek roku-týdne ISO a čísla týdne.",
+        "weeklyTemplateTitle": "Šablona týdenních poznámek",
+        "weeklyTemplateDescription": "Šablona, se kterou začíná každá nová týdenní poznámka, nebo prázdná poznámka s datem v názvu.",
+        "monthlyFolderTitle": "Složka měsíčních poznámek",
+        "monthlyFolderDescription": "Kam se ukládají nové měsíční poznámky.",
+        "monthlyFormatTitle": "Formát názvu měsíčních poznámek",
+        "monthlyFormatDescription": "Vzor názvu souboru pro měsíční poznámky, složený ze značek roku a měsíce.",
+        "monthlyTemplateTitle": "Šablona měsíčních poznámek",
+        "monthlyTemplateDescription": "Šablona, se kterou začíná každá nová měsíční poznámka, nebo prázdná poznámka s datem v názvu."
+      },
       "folderSearchEmpty": "Žádné složky neodpovídají.",
       "folderSearchPlaceholder": "Hledat složky…",
       "searchEmpty": "Žádné šablony neodpovídají.",
@@ -3847,6 +4003,12 @@
     },
     "ai": {
       "autoTagHelper": "Když přestanete psát, malý model na vašem zařízení přečte poznámku a navrhne štítky v jejím horním okraji. Nic se nepřidá, dokud návrh nepřijmete, pokud nezapnete řádek níže.",
+      "endpointLocalRuntimeGeneric": "Místní běhové prostředí",
+      "endpointProtocolHelper": "Ollama nabízí vlastní API. Zvolte Kompatibilní s OpenAI pro místní běhové prostředí, které obsluhuje /v1/chat/completions, například místní server modelů nebo proxy; musí přijímat požadavky bez klíče API.",
+      "endpointProtocolLabel": "Protokol API",
+      "endpointProtocolOllama": "API Ollama",
+      "endpointProtocolOpenAi": "API kompatibilní s OpenAI",
+      "memorySectionLabel": "Paměť agenta",
       "autoTagLabel": "Navrhovat značky automaticky",
       "autoTagUnavailable": "Zatím není nainstalovaný žádný model pro značky. Stáhněte jej jednou v Nastavení, AI, a jakmile bude nainstalovaný, přepínač se zapne sám.",
       "consent": {
@@ -3874,6 +4036,7 @@
       "endpointModelPlaceholder": "název modelu tak, jak jej běhové prostředí uvádí",
       "endpointRejected": {
         "malformed": "Toto není adresa, kterou Myne umí použít. Potřebuje schéma a výslovně uvedený port, například http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne tento protokol nezná.",
         "notLoopback": "Tato adresa musí být na tomto počítači: localhost, 127.0.0.1 nebo ::1. Chcete-li použít poskytovatele, který běží jinde, uveďte ho místo toho v poli Vzdálený poskytovatel.",
         "unsupportedScheme": "Přijímány jsou pouze adresy http a https."
       },
@@ -4000,6 +4163,48 @@
       },
       "externalAccess": {
         "label": "Externí přístup",
+        "typeToFind": "Začněte psát, abyste našli složku.",
+        "moreMatches_one": "Ještě {{count}} složka odpovídá. Pokračujte v psaní a zužte výběr.",
+        "moreMatches_few": "Ještě {{count}} složky odpovídají. Pokračujte v psaní a zužte výběr.",
+        "moreMatches_many": "Ještě {{count}} složky odpovídá. Pokračujte v psaní a zužte výběr.",
+        "moreMatches_other": "Ještě {{count}} složek odpovídá. Pokračujte v psaní a zužte výběr.",
+        "statesLabel": "Další stavy",
+        "statesHelper": "Aktivní poznámky jsou vždy zahrnuté. Zapněte další stavy, na které se toto připojení může obracet; stav ponechaný vypnutý je pro něj uzavřený.",
+        "statesSummary": "Vidí také: {{states}}.",
+        "state": {
+          "archive": "Archivované poznámky",
+          "conflict": "Poznámky s konfliktem",
+          "template": "Šablony",
+          "trash": "Koš"
+        },
+        "auditLabel": "Poslední volání",
+        "auditHelper": "Poslední volání, na která tato relace odpověděla, nejnovější první. Nikdy neobsahují text poznámek, názvy ani dotazy.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} požadavků MCP čeká",
+        "pendingBadge_one": "{{count}} požadavek MCP čeká",
+        "pendingBadge_few": "{{count}} požadavky MCP čekají",
+        "pendingBadge_many": "{{count}} požadavku MCP čeká",
+        "pendingBadge_other": "{{count}} požadavků MCP čeká",
+        "requestsReview": "Zkontrolovat požadavek",
+        "requestsQueue_one": "Za ním čeká ve frontě ještě {{count}} požadavek.",
+        "requestsQueue_few": "Za ním čekají ve frontě ještě {{count}} požadavky.",
+        "requestsQueue_many": "Za ním čeká ve frontě ještě {{count}} požadavku.",
+        "requestsQueue_other": "Za ním čeká ve frontě ještě {{count}} požadavků.",
+        "requestAcceptAll": "Povolit vše",
+        "requestsAccepted_one": "Povolen {{count}} požadavek.",
+        "requestsAccepted_few": "Povoleny {{count}} požadavky.",
+        "requestsAccepted_many": "Povoleno {{count}} požadavku.",
+        "requestsAccepted_other": "Povoleno {{count}} požadavků.",
+        "requestsAcceptAllFailed": "Některé požadavky nešlo povolit. Seznam byl obnoven.",
+        "writeScopeCount": "Zapisuje do složek: {{count}}.",
+        "writeWholeVault": "Zapisuje do každé složky, kterou může přečíst, včetně kořene trezoru a složek vytvořených později.",
+        "selectFolders": "Vybrat složky",
+        "editConnection": "Upravit připojení",
+        "pickerNote": "Vybráno složek: {{count}}. Hotovo je použije na toto oprávnění.",
+        "excludeCount_one": "{{count}} složka vynechána",
+        "excludeCount_few": "{{count}} složky vynechány",
+        "excludeCount_many": "{{count}} složky vynecháno",
+        "excludeCount_other": "{{count}} složek vynecháno",
         "helperOff": "Vypnuto. Žádný nástroj AI nemůže dosáhnout tohoto trezoru přes `myne-mcp`.",
         "helperOn": "Zapnuto, dokud je tento trezor odemčený. Myne nevidí, co připojený nástroj s přečteným dělá.",
         "empty": "Zatím žádné spojení",
@@ -4059,6 +4264,21 @@
         "readSummary_many": "Může číst {{count}} poznámek ve {{folders}} složkách.",
         "verb": {
           "note_search": "Prohledávat poznámky",
+          "note_read_many": "Přečíst několik poznámek",
+          "note_list": "Vypsat poznámky",
+          "attachment_embeds": "Najít poznámky s vloženým souborem",
+          "note_trash": "Přesunout poznámku do koše",
+          "note_restore": "Obnovit poznámku z koše",
+          "note_archive": "Archivovat poznámku",
+          "note_unarchive": "Vyjmout poznámku z archivu",
+          "note_template": "Označit jako šablonu",
+          "note_untemplate": "Odebrat označení šablony",
+          "note_history": "Vypsat uložené verze",
+          "note_history_restore": "Obnovit uloženou verzi",
+          "attachment_import": "Importovat soubor",
+          "attachment_rename": "Přejmenovat soubor",
+          "attachment_move": "Přesunout soubor",
+          "vault_changes": "Přečíst poslední změny",
           "note_read": "Číst poznámku",
           "vault_list": "Vypsat složky",
           "vault_state": "Souhrn trezoru",
@@ -4076,7 +4296,7 @@
         "trademarks": "Myne není s žádným z těchto nástrojů propojeno, ani jím není schváleno či sponzorováno. Názvy a loga patří jejich vlastníkům.",
         "wholeVaultLabel": "Číst a zapisovat celý trezor",
         "excludeNothing": "Nic nevynecháno",
-        "scopeLineAll": "Každá existující složka je čitelná i zapisovatelná, pokud ji níže nevyloučíte. Složka, kterou vytvoříte později, je čitelná, ale dokud ji neuvedete, není zapisovatelná.",
+        "scopeLineAll": "Každá složka, kterou dokáže přečíst, je zapisovatelná, pokud ji níže nevynecháte, včetně kořene trezoru a složek, které vytvoříte později.",
         "writeRestore": "Zápis si nechává bod obnovení, který můžete vzít zpět.",
         "scopeLine": "Dosáhne na {{count}} poznámek v {{folders}} složkách a může v nich cokoli změnit.",
         "scopeLine_one": "Dosáhne na {{count}} poznámku ve {{folders}} složkách a může měnit cokoli ve složkách, které uvedete.",
@@ -4208,6 +4428,13 @@
       "pinReplacesBiometric": " Nastavením PINu se nahradí odemykání pomocí {{method}}.",
       "useBiometric": "Použít {{method}}",
       "errorBiometricAuthFailed": "Touch ID se nepodařilo nastavit. Ujistěte se, že je v Systémových nastaveních zaregistrovaný otisk prstu, nebo místo toho použijte PIN.",
+      "errorBiometricAuthFailedLinux": "Otisk prstu se nepodařilo nastavit. Ujistěte se, že je pro vašeho uživatele zaregistrovaný otisk prstu, nebo místo toho použijte PIN.",
+      "errorHardwareUnavailableLinux": "Odemknutí otiskem prstu není v tomto systému dostupné. Potřebuje čtečku otisků prstů a službu fprintd.",
+      "helperConfiguredFingerprint": "Nastaveno přes {{method}}. Po automatickém zamknutí se při opětovném vstupu v této relaci přeskočí hlavní heslo; po ukončení Myne je hlavní heslo potřeba jednou a pak {{method}} zase funguje.",
+      "helperNotConfiguredFingerprint": "Po automatickém zamknutí použijte místo celého hlavního hesla PIN nebo otisk prstu. Je to pohodlí nad zašifrovaným trezorem: u PINu se hlavní heslo po restartu znovu vyžaduje; otisk prstu funguje do ukončení Myne, a po restartu zadáte hlavní heslo jednou a otisk zase funguje.",
+      "methodFingerprint": "Otisk prstu",
+      "searchHelper": "Po automatickém zamknutí použijte místo celého hlavního hesla PIN nebo otisk prstu.",
+      "setupHelperLinux": "Odemknutí otiskem prstu používá systémovou čtečku otisků přes fprintd. Funguje pro tuto relaci: po ukončení Myne zadáte hlavní heslo jednou a pak otisk zase funguje. PIN funguje všude.",
       "biometricAuthFailed": "{{method}} se nepodařilo nastavit. Ujistěte se, že je povoleno v nastavení vašeho zařízení, nebo místo toho použijte PIN."
     },
     "shell": {
@@ -4367,6 +4594,8 @@
       "resultsLabel": "Výsledky hledání",
       "keywords": {
         "accountNumber": "číslo účtu identita podpora předání kopírovat",
+        "periodicWeekly": "periodické poznámky periodicky týdenní poznámky týden týdny den v týdnu rok-týden složka šablona formát",
+        "periodicMonthly": "periodické poznámky periodicky měsíční poznámky měsíc měsíce složka šablona formát",
         "aiAutoTag": "automatické značky značka návrhy navrhovat štítky popisky ai auto tag tags",
         "aiEndpoint": "ollama endpoint adresa místní lokální běhové prostředí model server port smyčka loopback runtime api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "poskytovatel vzdálený cloud openrouter ollama api klíč přihlašovací údaje souhlas odeslat poznámky provider remote",
@@ -4451,6 +4680,8 @@
     },
     "dateTime": {
       "dateLabel": "Formát data",
+      "zoneDevice": "Toto zařízení ({{zone}})",
+      "zoneSearchPlaceholder": "Hledat město nebo posun",
       "dateHelper": "Jak se zapisuje datum všude, kde ho Myne zobrazuje.",
       "dateSystem": "Podle jazyka",
       "timeLabel": "Formát času",
@@ -4465,6 +4696,23 @@
     },
     "calendar": {
       "anchorLabel": "Čas připomínky celodenní události",
+      "registryLabel": "Kalendáře",
+      "registryHelper": "Barva, viditelnost, pořadí a časové pásmo, pro každý kalendář.",
+      "registryEmpty": "Zatím žádný kalendář.",
+      "addCalendar": "Přidat kalendář",
+      "newZoneLabel": "Časové pásmo",
+      "invalidName": "Žádné lomítko a žádná tečka na konci.",
+      "alreadyExists": "Tento název je už obsazený.",
+      "visibilityOf": "Zobrazit {{name}}",
+      "moveUp": "Posunout {{name}} nahoru",
+      "moveDown": "Posunout {{name}} dolů",
+      "zoneOf": "Časové pásmo pro {{name}}",
+      "defaultCalendarLabel": "Výchozí kalendář",
+      "defaultCalendarHelper": "Nové události začínají zde, pokud neurčí jiný.",
+      "defaultZoneLabel": "Výchozí časové pásmo",
+      "defaultZoneHelper": "Pásmo, které nový kalendář zdědí.",
+      "colourOf": "Barva pro {{name}}",
+      "removeColour": "Odebrat barvu pro {{name}}",
       "anchorHelper": "V kolik hodin dne se spustí připomínka celodenní události. Událost s časem se místo toho počítá zpět od svého začátku.",
       "coloursLabel": "Barvy kalendářů",
       "coloursHelper": "Každý kalendář se kreslí barvou, kterou zvolíte. Barvy pocházejí z motivu, takže změna motivu překreslí i kalendář.",
@@ -4496,6 +4744,14 @@
     },
     "memory": {
       "heading": "Co si asistent pamatuje",
+      "learnedTitle": "Naučeno z vaší práce",
+      "learnedCount_one": "{{count}} záznam",
+      "learnedCount_few": "{{count}} záznamy",
+      "learnedCount_many": "{{count}} záznamu",
+      "learnedCount_other": "{{count}} záznamů",
+      "clearConfirmAction": "Odebrat každý záznam",
+      "showAll": "Zobrazit vše",
+      "showFewer": "Zobrazit méně",
       "helper": "Fakta, která se AI naučila při práci s vámi. Zaznamenává je sama (nejvýše jedno za běh); vidíte každé a můžete opravit. Záznamy se synchronizují s ostatními zařízeními a zůstávají zašifrované.",
       "empty": "Záznamy se zde objeví, když se asistent během běhu něco naučí.",
       "deleteLabel": "Smazat",
@@ -4629,6 +4885,9 @@
     },
     "memberPassword": {
       "reminder": "Nastavte ho, aby toto zařízení mohlo trezor znovu otevřít.",
+      "helperConfiguredBoth": "Tento sdílený trezor se otevírá heslem nebo způsobem {{method}} uloženým na tomto zařízení.",
+      "setPasswordFirst": "Nejprve nastavte heslo. Toto zařízení se stále otevírá přes {{method}}, ale heslo je potřeba, než můžete přidat nebo nahradit rychlou metodu.",
+      "turnOffFast": "Vypnout rychlé odemknutí",
       "title": "Odemknutí sdíleného trezoru",
       "helperConfigured": "Tento sdílený trezor se otevírá pomocí {{method}} uloženého na tomto zařízení.",
       "helperNotConfigured": "Nastavte heslo nebo PIN, aby toto zařízení mohlo trezor znovu otevřít. Bez nich vyžaduje opětovné otevření tady novou pozvánku od vlastníka.",
@@ -5003,6 +5262,8 @@
     },
     "memberRoster": {
       "loading": "Načítání členů…",
+      "inviteSent": "Pozvánka odeslána",
+      "invitationPerson": "Pozvaná osoba",
       "error": "Seznam členů trezoru se nepodařilo přečíst.",
       "hint": "Členové tohoto trezoru. Každý se připojuje se svou identitou a přihlašovacími údaji. Počet zařízení je nárok, který jeho člen podepsal, ne důkaz, že ta zařízení vlastní.",
       "empty": "Pozvěte někoho, ať tento trezor sdílí. Připojí se se svou vlastní identitou.",
@@ -5177,6 +5438,7 @@
     },
     "section": {
       "later": "Později",
+      "none": "$t(common.nodate)",
       "overdue": "Po termínu",
       "upcoming": "Nadcházející"
     },
@@ -5201,6 +5463,11 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Smazat šablonu {{name}} (přesunout do koše)",
+      "createLeftBehind": "Šablona „{{name}}“ byla vytvořena, ale její záznam v indexu trezoru se nepodařilo zapsat. Šablona existuje a je teď otevřená.",
+      "count_one": "{{count}} šablona",
+      "count_few": "{{count}} šablony",
+      "count_many": "{{count}} šablony",
+      "count_other": "{{count}} šablon",
       "editTemplateLabel": "Upravit šablonu {{name}}",
       "emptyBody": "Vytvořte šablonu pro opětovné použití kostry poznámky: poznámka ze schůzky, denní záznam, čtenářská poznámka. Vyberte ji při vytváření nové poznámky.",
       "emptyTitle": "Zatím žádné šablony",
@@ -5213,6 +5480,7 @@
       "create": "Vytvořit",
       "createFailed": "Šablonu se nepodařilo vytvořit. Zkuste to znovu."
     },
+    "rowActions": "Akce pro {{title}}",
     "emptyBefore": "Zatím žádné šablony. Klepněte na ",
     "newAction": "Nová",
     "emptyAfter": " a vytvořte znovupoužitelnou šablonu poznámky, poté z ní vytvářejte poznámky (a jednu vyberte jako šablonu denní poznámky v Nastavení).",
@@ -5246,6 +5514,8 @@
   },
   "unlock": {
     "backToPicker": "Vyberte jiný trezor",
+    "subtitleFingerprint": "Pro pokračování potvrďte otiskem prstu.",
+    "useFingerprintInstead": "Použít místo toho otisk prstu",
     "decrypting": "Dešifruje se…",
     "deleteLink": "Ztratili jste heslo i frázi pro obnovení? Smazat trezor a začít znovu",
     "memberRemoveLink": "Odebrat tento trezor z tohoto zařízení",
@@ -5260,6 +5530,9 @@
     "passwordPlaceholder": "Heslo",
     "quickUnlock": {
       "failed": "Rychlé odemknutí selhalo. Použijte své heslo.",
+      "unlockWithFingerprint": "Odemknout otiskem prstu",
+      "waitingForFingerprint": "Čeká se na otisk prstu…",
+      "waitingForFingerprintHint": "Dotkněte se čtečky otisků, abyste odemkli. Pokud se nic nestane, použijte místo toho své heslo.",
       "pinAriaLabel": "PIN pro rychlé odemknutí",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "Odemknout pomocí PINu",
@@ -5365,6 +5638,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Rozumím, že jinak se do tohoto trezoru nedostanu.",
+          "ackLabelNoPhrase": "Rozumím, že pro tento trezor neexistuje fráze pro obnovení.",
+          "statementNoPhrase": "Vaše heslo je jediná cesta do tohoto trezoru.",
+          "whyNoPhrase": "Trezor vytvořený při odemčené identitě se otevírá jen svým heslem. Vaše fráze identity prokazuje, kdo jste na novém zařízení, a žádný trezor neotevírá, takže vaše heslo je jedinou cestou zpět do tohoto trezoru. Uchovejte ho na bezpečném místě.",
           "statement": "Uchovejte si všechno, co vám Myne ukáže. Nic jiného vás zpět nedostane.",
           "why": "Trezor vytvořený při odemčené identitě se otevírá jen svým heslem: vaše fráze identity prokazuje, kdo jste na novém zařízení, a žádný trezor neotevírá. Trezor vytvořený na zařízení bez identity místo toho nese 24slovnou frázi pro obnovení, a pak je tato fráze jedinou cestou zpět. {{lostBothSecrets}} Zapište si všechno, co vám tento průběh ukáže, a uchovejte to na bezpečném místě."
         }
@@ -5387,6 +5663,7 @@
     },
     "provisioning": {
       "heading": "Vytváří se váš účet",
+      "headingNoPhrase": "Registrace vašeho trezoru",
       "caption": "Tento trezor se registruje u synchronizačního serveru. Dále přijde vaše fráze pro obnovení.",
       "captionNoPhrase": "Tento trezor se registruje u synchronizačního serveru. Chvíli to potrvá.",
       "footerHint": "Chvíli to trvá. Nechte tuto kartu otevřenou, dokud to neskončí, aby se po sobě mohlo uklidit, kdyby se něco pokazilo."
@@ -5433,7 +5710,7 @@
         "title": "Nepodařilo se zapsat do složky trezoru"
       },
       "personLocked": {
-        "body": "Odemkněte svou identitu jejími 24 slovy a pak trezor vytvořte znovu. Vaše fráze identity je jediným přihlašovacím údajem pro obnovení tohoto trezoru, takže jeho vytvoření při uzamčené identitě by ho učinilo neobnovitelným.",
+        "body": "Odemkněte svou identitu jejími 24 slovy a pak trezor vytvořte znovu. Podepisuje první seznam členů trezoru, což z trezoru činí váš trezor, a toto zařízení ji má pro tuto relaci zapečetěnou.",
         "title": "Nejprve odemkněte svou identitu"
       },
       "sessionExpired": {
@@ -5468,6 +5745,10 @@
         "okLabel": "Přesto zavřít",
         "title": "Zahodit vytváření trezoru?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Nepodařilo se nám spojit se synchronizačním serverem, takže tento prohlížeč nemá co otevřít. Až budete zase online, začněte znovu.",
+        "title": "Váš trezor nebyl vytvořen"
+      },
       "genericError": {
         "title": "Něco se pokazilo"
       },
@@ -5478,6 +5759,8 @@
     },
     "password": {
       "heading": "Zvolte hlavní heslo",
+      "helperLeadNoPhrase": "Myne vaše heslo neukládá.",
+      "submitNoPhrase": "Vytvořit trezor",
       "helperLead": "Myne neukládá vaše heslo ani frázi pro obnovení.",
       "submit": "Vygenerovat frázi pro obnovení"
     },
@@ -5496,6 +5779,7 @@
     },
     "ready": {
       "body": "Vaše poznámky jsou zašifrované a uložené na tomto zařízení. Uchovejte své heslo a sadu pro obnovení na bezpečném místě: jsou jedinou cestou zpět.",
+      "bodyNoPhrase": "Vaše poznámky jsou zašifrované a uložené na tomto zařízení. Uchovejte své heslo na bezpečném místě: je jedinou cestou zpět.",
       "decrypting": "Dešifruje se…",
       "done": "Otevřít trezor",
       "heading": "Váš trezor je připraven"
@@ -5604,6 +5888,8 @@
   },
   "invites": {
     "title": "Pozvánky",
+    "rowFallbackTitle": "Pozvánka do trezoru",
+    "rowInvitedOn": "Pozvánka {{date}}",
     "loading": "Načítají se pozvánky…",
     "empty": "Zatím žádné pozvánky.",
     "pendingHeading": "Čeká na vás",
@@ -5704,6 +5990,7 @@
   },
   "viewEditor": {
     "saveError": "Tento pohled se nepodařilo uložit. Zkuste to prosím znovu.",
+    "deleteConfirm": "Smazat toto zobrazení? Odstraní se jen uložený filtr.",
     "deleteError": "Tento pohled se nepodařilo smazat. Zkuste to prosím znovu.",
     "editView": "Upravit pohled",
     "condition": {
@@ -5909,6 +6196,7 @@
   },
   "identityHome": {
     "createVaultCta": "Vytvořit trezor",
+    "invitesLockedHint": "Odemkněte svou identitu, abyste viděli, ke kterému trezoru patří každá pozvánka.",
     "createVaultLocked": "Odemkněte svou identitu, abyste mohli vytvořit trezor. Podepisuje první seznam členů trezoru, což z něj dělá váš, a toto zařízení ho pro tuto relaci zapečetilo.",
     "invitesError": "Pozvánky se nepodařilo načíst. Zkontrolujte připojení a synchronizační server.",
     "invitesHeading": "Pozvánky",
@@ -6172,6 +6460,10 @@
     "agendaRange": "Příštích {{days}} dní",
     "prev": "Předchozí",
     "next": "Další",
+    "create": "Přidat událost",
+    "viewMenu": "Zobrazení",
+    "exportedSkipped": "Zapsáno {{count}} událostí do {{filename}}. Opakované události ({{skipped}}) nesou pravidlo, které tento soubor nedokáže vyjádřit, takže se zobrazí jednou.",
+    "axisZones": "{{zone}} · toto zařízení: {{device}}",
     "today": "Dnes",
     "more": "+{{count}} další",
     "weekday": {
@@ -6204,7 +6496,14 @@
       "eventTitle": "Název události",
       "starts": "Začátek",
       "startDate": "Datum začátku",
+      "timezoneLabel": "Časové pásmo",
+      "timezoneRequired": "Vyberte pásmo, ve kterém jdou hodiny této události.",
+      "timezoneUnreadable": "Toto pásmo nelze na tomto zařízení přečíst. Vyberte jiné.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (toto zařízení: {{deviceTime}} {{deviceZone}})",
       "startTime": "Čas začátku, nebo celý den",
+      "newEvent": "Nová událost",
+      "viewTitle": "Událost",
+      "now": "Nyní",
       "ends": "Konec",
       "endDate": "Datum konce, nebo nechte prázdné pro jediný den",
       "endTime": "Čas konce",
@@ -6297,6 +6596,8 @@
     "conflict": "překrývá jinou událost",
     "composer": {
       "title": "Nová událost",
+      "remindLabel": "Připomenout",
+      "calendarNew": "Nový kalendář…",
       "titleLabel": "Co to je?",
       "start": "Začátek",
       "end": "Konec (nepovinné)",

@@ -152,7 +152,7 @@ describeE2E("arp1 remote-provider consent flow (default-off, no real provider)",
           // The host agrees with the copy: nothing remote is selected.
           expect((await capabilityReport(s)).backend_class).not.toBe("remote");
 
-          // ── the picker offers the closed set, all four rows ──
+          // ── the picker offers the closed set, all five rows ──
           // myne-md/myne#970. Two of them are OpenCode products on ONE host,
           // separated by path in the registry, so the row a user picks is the
           // only thing that decides which path a request takes. Asserted here
@@ -163,7 +163,13 @@ describeE2E("arp1 remote-provider consent flow (default-off, no real provider)",
             const trigger = await s.byTestId("ai.provider-choice");
             await trigger.scrollIntoView();
             await trigger.click();
-            for (const wire of ["ollama-cloud", "openrouter", "opencode-zen", "opencode-go"]) {
+            for (const wire of [
+              "ollama-cloud",
+              "openrouter",
+              "opencode-zen",
+              "opencode-go",
+              "custom",
+            ]) {
               await s.waitForElement(
                 `[data-testid="ai.provider-choice-option"][data-value="${wire}"]`,
               );

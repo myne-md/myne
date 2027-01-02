@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Kérdezd az AI-t…",
+      "noModel": "A(z) {{provider}} szolgáltatóhoz nincs modell kiválasztva, így még nincs mit elküldeni. Válassz egyet a Beállítások › AI alatt.",
+      "sending": "Küldés",
       "scopeLabel": "Ezen dolgozik",
       "scopeCount_one": "{{count}} jegyzet",
       "scopeCount_other": "{{count}} jegyzet",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "Bevonod a(z) {{folder}} mappát?",
+      "egressShort": "eszközön kívülre a(z) {{provider}} szolgáltatóhoz, amelyet nem a Myne üzemeltet",
+      "egressLocal": "Ezek a jegyzetek egy ezen a számítógépen futó programhoz mennek. A Myne nem látja, elküldi-e őket erről az eszközről.",
+      "templateTitle": "Bevonod a(z) {{template}} sablont?",
+      "templateGrant": "Az AI olvashatná és módosíthatná: {{template}}.",
+      "allTemplatesTitle": "Bevonod az összes sablont?",
+      "allTemplatesGrant_one": "Az AI {{count}} sablont tudna olvasni és módosítani.",
+      "allTemplatesGrant_other": "Az AI {{count}} sablont tudna olvasni és módosítani.",
+      "countsUnavailableTemplates": "Az AI azt kérte, hogy sablonokat is olvashasson. Hogy ez hány jegyzetet jelent, most nem sikerült ellenőrizni.",
+      "expand": "Mutasd, mi kerül elküldésre és mi marad kint",
+      "collapse": "Részletek elrejtése",
       "grant_one": "Az AI {{count}} jegyzetet tudna olvasni és módosítani itt: {{folder}}.",
       "grant_other": "Az AI {{count}} jegyzetet tudna olvasni és módosítani itt: {{folder}}.",
       "newTotal_one": "Ez a futtatás így összesen {{count}} jegyzetre terjedne ki.",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "Módosítások áttekintése",
+      "eventBadge": "Esemény",
       "statusWaiting": "Jóváhagyásra vár",
       "scopeTotal_one": "{{count}} jegyzet a hatókörben",
       "scopeTotal_other": "{{count}} jegyzet a hatókörben",
@@ -246,6 +259,8 @@
       "historyLabel": "Előzmények",
       "searchClear": "Minden beszélgetés megjelenítése"
     },
+    "title": "Myne asszisztens",
+    "sidebarLabel": "Beszélgetések",
     "focus": {
       "title": "Ügynök a jegyzeten",
       "openNote": "Jegyzet megnyitása"
@@ -284,6 +299,20 @@
       "title": "Nem használt mellékletek tisztítása",
       "willBeReclaimed": "{{size}} szabadul fel."
     },
+    "folderScope": "Mappa",
+    "folderEmpty": "Ez a mappa üres. Koppints a Feltöltés elemre valami hozzáadásához.",
+    "folderDelete": "Mappa törlése",
+    "folderDeleteNotEmpty": "Mappa törlése (csak üres mappa)",
+    "folderRename": "Mappa átnevezése",
+    "folderDeletePrompt": "A mappa eltűnik. Semmi más nem törlődik.",
+    "folderCount_one": "{{count}} fájl",
+    "folderCount_other": "{{count}} fájl",
+    "moveCount_one": "{{count}} fájl",
+    "moveCount_other": "{{count}} fájl",
+    "deleteCount_one": "{{count}} fájl",
+    "deleteCount_other": "{{count}} fájl",
+    "selectedCount_one": "{{count}} kiválasztva",
+    "selectedCount_other": "{{count}} kiválasztva",
     "coverPicker": {
       "dropHint": "Húzz ide egy képet, hogy borítóként használd.",
       "empty": "Még nincs kép ebben a széfben. Tölts fel egyet, vagy húzz ide egy képet.",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "Melléklet műveletei",
+      "createFolderTitle": "Mappa létrehozása itt",
+      "folderCreateFailed": "A mappa nem hozható létre. Semmi nem változott; próbáld újra.",
       "actionsTitle": "Műveletek",
       "checking": "Ellenőrzés…",
       "checkUnusedFailedNotice": "Nem sikerült ellenőrizni a nem használt mellékleteket. Próbáld újra.",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "Mégse",
+    "reset": "Visszaállítás",
+    "lostBothSecrets": "Ha a jelszavadat és a helyreállító mondatodat is elveszíted, a jegyzeteid nem állíthatók helyre. Nem tudunk segíteni.",
     "close": "Bezárás",
     "dismiss": "Elvetés",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "Megjelenítés a tárban",
+          "sizeGroup": "Méret",
+          "alignGroup": "Igazítás",
           "transcribe": "Átirat készítése",
           "customSize": "Egyéni méret…",
           "customSizeInvalid": "Adj meg szélességet képpontban (1-8192) vagy százalékban (1-100%).",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "Elem hozzáadása…",
+      "managedLabel": {
+        "updated": "Frissítve"
+      },
+      "removePropertyAriaLabel": "{{key}} tulajdonság eltávolítása",
       "addListItemAriaLabel": "Elem hozzáadása ehhez: {{key}}",
       "addProperty": "+ Tulajdonság hozzáadása",
       "propertiesLabel": "Tulajdonságok",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "Határidő",
         "repeat": "Ismétlés",
+        "priority": "Prioritás",
         "remind": "Emlékeztető"
       },
       "invalidRemind": "A Myne nem tudja értelmezni ezt a dátumot, ezért nem fog emlékeztetni.",
@@ -1747,7 +1787,10 @@
       "confirm": "Áthelyezés"
     },
     "sidebar": {
-      "browse": "Tallózás"
+      "browse": "Tallózás",
+      "customize": "Oldalsáv testreszabása",
+      "moveUp": "Mozgatás fel",
+      "moveDown": "Mozgatás le"
     },
     "emptyDetail": {
       "title": "Válasszon jegyzetet",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "Újra",
+      "more": "További formázás",
+      "moreTitle": "Beszúrás és formázás",
       "attachFile": "Új fájl csatolása",
       "photoToNote": "Fotó jegyzetté",
       "insertFromLibrary": "Beszúrás a könyvtárból",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "Vissza a jegyzetekhez",
+      "save": "Mentés",
+      "saved": "Mentve",
       "noteDetails": "Jegyzet részletei",
       "noteActions": "Jegyzetműveletek"
     },
@@ -1806,7 +1853,8 @@
         "daily": "A mai jegyzetet nem sikerült megnyitni.",
         "weekly": "A heti jegyzetet nem sikerült megnyitni.",
         "monthly": "A havi jegyzetet nem sikerült megnyitni."
-      }
+      },
+      "templateMissing": "Annak a sablonnak, amelyet ez a jegyzet használ, nem található, ezért egy üres jegyzet nyílt meg. Válassz másik sablont a Beállításokban."
     },
     "a11y": {
       "noteBody": "Jegyzet törzs: {{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "Itt fognak megjelenni a legutóbbi jegyzetek, a mai feladatok és a gyakran megnyitott fájlok kártyái. Még semmi sincs elrendezve.",
       "title": "Kezdőlap",
       "arrange": "Elrendezés",
+      "emptyHint": "Kattints jobb gombbal bárhol az oldalon egy widget hozzáadásához.",
+      "pageMenu": "Kezdőlap beállításai",
+      "addWidget": "Widget hozzáadása",
+      "openSettings": "Ennek megnyitása indításkor…",
+      "resetBoard": "A kezdőfelület visszaállítása",
+      "resetDone": "A kezdőfelület visszaállítva",
+      "a11y": {
+        "moveHandle": "{{name}} mozgatása",
+        "resizeHandle": "{{name}} átméretezése",
+        "moved": "{{name}} áthelyezve a(z) {{position}} pozícióra",
+        "resized": "{{name}} beállítva {{width}} szélességre",
+        "resizedHeight": "{{name}} beállítva {{rows}} sor magasra",
+        "removed": "{{name}} eltávolítva"
+      },
+      "groups": {
+        "capture": "Írás",
+        "navigate": "Keresés",
+        "time": "Idő",
+        "files": "Fájlok",
+        "state": "Széf",
+        "ai": "Ágens"
+      },
+      "cardMenu": {
+        "label": "Widget beállításai"
+      },
+      "saveFailed": "A kezdőfelület nem menthető. A legutóbbi módosítás nem lett elmentve.",
       "arrangeTitle": "Kezdőlap elrendezése",
       "addCard": "Kártya hozzáadása",
       "removeCard": "{{name}} eltávolítása",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "{{count}} fájl",
         "fileCount_other": "{{count}} fájl",
         "statNotes": "{{count}} jegyzet",
-        "statFavorites": "{{count}} csillagos"
+        "statFavorites": "{{count}} csillagos",
+        "startChatGo": "Indítás",
+        "startChatPlaceholder": "Kérdezz a széfedről",
+        "recentFilesHint": "Mellékletek előnézetként.",
+        "calendarAgendaHint": "A következő hét eseményei.",
+        "unusedFilesHint": "Mellékletek, amelyekre egy jegyzet sem hivatkozik.",
+        "folderCount": "mappa",
+        "unusedFilesAction": "Fájlkönyvtár megnyitása",
+        "markdownPlaceholder": "Írj egy sort, vagy kattints a szerkesztéshez",
+        "startChat": "Beszélgetés indítása",
+        "tasksEmpty": "Nincs nyitott feladat ebben a széfben.",
+        "recentEmpty": "Még nincs leírva semmi. Kezdd egy jegyzettel; a többi várhat.",
+        "todaysTasksHint": "Nyitott feladatok az egész széfben.",
+        "syncNow": "Szinkronizálás most",
+        "markdownHint": "Egy idézet, egy emlékeztető, egy sor, amely ezen a kezdőfelületen marad.",
+        "unusedFiles": "Nem használt fájlok",
+        "quickCaptureGo": "Rögzítés",
+        "favouritesEmpty": "Még semmi nincs csillagozva. Csillagozz meg egy jegyzetet, és ide kerül.",
+        "writing": "Ez a széf",
+        "recentNotesHint": "A legutóbb érintett jegyzeteid.",
+        "today": "ma",
+        "syncStatusHint": "Eljut-e ez a széf a többi eszközödre.",
+        "openTaskList": "Feladatlista megnyitása",
+        "filesShort": "fájl",
+        "yesterday": "tegnap",
+        "favoritesHint": "Amit csillagoztál.",
+        "markdown": "Jegyzet magamnak",
+        "favourites": "Kedvencek",
+        "recentChats": "Legutóbbi beszélgetések",
+        "openAgent": "Ágens megnyitása",
+        "graphLabel": "A széfed hivatkozási gráfja, {{count}} jegyzet",
+        "unavailable": "Ez a széf nem válaszolt. Itt semmi nem tudható róla.",
+        "favoritesShort": "csillagos",
+        "storageHint": "{{count}} melléklet",
+        "markdownTooLong": "{{bytes}} bájt, és ez a blokk {{max}} tárol. Rövidítsd le a mentéshez.",
+        "comingUpEmpty": "A következő héten nincs ütemezve semmi.",
+        "syncStatus": "Szinkronizálás",
+        "graphHint": "Hogyan kapcsolódnak a jegyzeteid egymáshoz.",
+        "quickCapturePlaceholder": "Egy sor jegyzetté válik",
+        "templatesAction": "Sablonok megnyitása",
+        "noteCount": "jegyzet",
+        "openTaskCount": "nyitott feladat",
+        "savedViewsHint": "Az általad mentett nézetek.",
+        "templatesHint": "Indulj egy korábban készített jegyzettel.",
+        "templates": "Sablonok",
+        "viewsEmpty": "Még nincs mentett nézet.",
+        "comingUp": "Közelgő",
+        "referenceSetsHint": "Fájlokat tartalmazó mappák.",
+        "storage": "Tárhely",
+        "notesShort": "jegyzet",
+        "startChatHint": "Az itt beírt sor beszélgetést nyit, amelyben ez a sor már le van írva.",
+        "manageViews": "Nézetek kezelése"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Fejlesztői build",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Build",
       "buildChannelLabel": "Build-csatorna",
       "developerModeHelper": "Megjeleníti azokat a haladó beállításokat, amelyeket a Myne alapból nem mutat: azokat, ahol elhagyod azt az utat, amelyért a Myne jótáll, és azokat a haladó eszközöket, amelyekre a legtöbbeknek soha nincs szükségük. A kikapcsolása csak újra elrejti őket. Amit bekapcsoltál, az bekapcsolva marad, és a saját kapcsolójánál kapcsolhatod ki.",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Üres (nincs sablon)",
+      "search": {
+        "dailyFolderTitle": "Napi jegyzetek mappája",
+        "dailyFolderDescription": "Ahová az új napi jegyzetek kerülnek.",
+        "dailyFormatTitle": "Napi jegyzetek címformátuma",
+        "dailyFormatDescription": "A napi jegyzetek fájlnév-mintája, év-, hónap- és naphelyőrzőkből felépítve.",
+        "dailyTemplateTitle": "Napi jegyzetek sablonja",
+        "dailyTemplateDescription": "A sablon, amellyel minden új napi jegyzet kezdődik, vagy egy üres jegyzet a dátum címével.",
+        "weeklyFolderTitle": "Heti jegyzetek mappája",
+        "weeklyFolderDescription": "Ahová az új heti jegyzetek kerülnek.",
+        "weeklyFormatTitle": "Heti jegyzetek címformátuma",
+        "weeklyFormatDescription": "A heti jegyzetek fájlnév-mintája, ISO hét-év és hetiszám helyőrzőkből felépítve.",
+        "weeklyTemplateTitle": "Heti jegyzetek sablonja",
+        "weeklyTemplateDescription": "A sablon, amellyel minden új heti jegyzet kezdődik, vagy egy üres jegyzet a dátum címével.",
+        "monthlyFolderTitle": "Havi jegyzetek mappája",
+        "monthlyFolderDescription": "Ahová az új havi jegyzetek kerülnek.",
+        "monthlyFormatTitle": "Havi jegyzetek címformátuma",
+        "monthlyFormatDescription": "A havi jegyzetek fájlnév-mintája, év- és hónaphelyőrzőkből felépítve.",
+        "monthlyTemplateTitle": "Havi jegyzetek sablonja",
+        "monthlyTemplateDescription": "A sablon, amellyel minden új havi jegyzet kezdődik, vagy egy üres jegyzet a dátum címével."
+      },
       "folderSearchEmpty": "Nincs egyező mappa.",
       "folderSearchPlaceholder": "Mappák keresése…",
       "searchEmpty": "Nincs egyező sablon.",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "Amikor gépelés közben megállsz, egy kis modell az eszközödön elolvassa a jegyzetet, és címkéket javasol annak tetején. Semmi nem kerül hozzáadásra, amíg nem fogadsz el egy javaslatot, hacsak nem kapcsolod be az alábbi sort.",
+      "endpointLocalRuntimeGeneric": "A helyi futtatókörnyezet",
+      "endpointProtocolHelper": "Az Ollama saját API-t kínál. Válaszd az OpenAI-kompatibilist olyan helyi futtatókörnyezethez, amely a /v1/chat/completions végpontot szolgálja ki, például helyi modellszerverhez vagy proxyhoz; kérés esetén API-kulcs nélkül is el kell fogadnia a kéréseket.",
+      "endpointProtocolLabel": "API-protokoll",
+      "endpointProtocolOllama": "Ollama API",
+      "endpointProtocolOpenAi": "OpenAI-kompatibilis API",
+      "memorySectionLabel": "Ágens emlékezete",
       "autoTagLabel": "Címkék automatikus javaslása",
       "autoTagUnavailable": "Még nincs telepítve címkemodell. Amint van, kapcsold be a kapcsolót a Beállítások, AI alatt.",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "a modell neve, ahogy a futtatókörnyezet listázza",
       "endpointRejected": {
         "malformed": "Ezt a címet a Myne nem tudja használni. Séma és kifejezett port szükséges hozzá, például http://127.0.0.1:11434.",
+        "unsupportedProtocol": "A Myne nem beszéli ezt a protokollt.",
         "notLoopback": "Ennek a címnek ezen a számítógépen kell lennie: localhost, 127.0.0.1 vagy ::1. Ha máshol futó szolgáltatót szeretnél használni, azt a Szolgáltató mezőben add meg.",
         "unsupportedScheme": "Csak http és https címek fogadhatók el."
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "Külső hozzáférés",
+        "typeToFind": "Írj be egy mappa megtalálásához.",
+        "moreMatches_one": "Még {{count}} mappa illeszkedik. Folytasd a gépelést a szűkítéshez.",
+        "moreMatches_other": "Még {{count}} mappa illeszkedik. Folytasd a gépelést a szűkítéshez.",
+        "statesLabel": "Egyéb állapotok",
+        "statesHelper": "Az élő jegyzetek mindig benne vannak. Kapcsold be a többi állapotot, amelyet ez a kapcsolat elérhet; a kikapcsolt állapot elutasításra kerül számára.",
+        "statesSummary": "Ezt is látja: {{states}}.",
+        "state": {
+          "archive": "Archivált jegyzetek",
+          "conflict": "Ütköző jegyzetek",
+          "template": "Sablonok",
+          "trash": "Kuka"
+        },
+        "auditLabel": "Legutóbbi hívások",
+        "auditHelper": "A munkamenet által megválaszolt utolsó hívások, a legújabb elöl. Soha nem tartalmaz jegyzetszöveget, címet vagy keresést.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} MCP-kérés várakozik",
+        "pendingBadge_one": "{{count}} MCP-kérés várakozik",
+        "pendingBadge_other": "{{count}} MCP-kérés várakozik",
+        "requestsReview": "Kérés áttekintése",
+        "requestsQueue_one": "Mögötte még {{count}} kérés sorakozik.",
+        "requestsQueue_other": "Mögötte még {{count}} kérés sorakozik.",
+        "requestAcceptAll": "Összes engedélyezése",
+        "requestsAccepted_one": "{{count}} kérés engedélyezve.",
+        "requestsAccepted_other": "{{count}} kérés engedélyezve.",
+        "requestsAcceptAllFailed": "Néhány kérést nem sikerült engedélyezni. A lista frissült.",
+        "writeScopeCount": "{{count}} mappába ír.",
+        "writeWholeVault": "Minden mappába ír, amelyet olvasni tud, beleértve a széf gyökerét és a később létrehozott mappákat.",
+        "selectFolders": "Mappák kiválasztása",
+        "editConnection": "Kapcsolat szerkesztése",
+        "pickerNote": "{{count}} mappa kiválasztva. A Kész alkalmazza őket erre az engedélyre.",
+        "excludeCount_one": "{{count}} mappa kihagyva",
+        "excludeCount_other": "{{count}} mappa kihagyva",
         "helperOff": "Ki. Egyetlen MI-eszköz sem érheti el ezt a széfet a `myne-mcp`-n keresztül.",
         "helperOn": "Bekapcsolva, amíg ez a széf fel van oldva. A Myne nem látja, mit tesz egy csatlakozott eszköz azzal, amit olvas.",
         "empty": "Még nincs kapcsolat",
@@ -3793,6 +3978,21 @@
         "grantFailed": "A jóváhagyást nem sikerült elmenteni. Semmi nem változott.",
         "verb": {
           "note_search": "Jegyzetek keresése",
+          "note_read_many": "Több jegyzet olvasása",
+          "note_list": "Jegyzetek listázása",
+          "attachment_embeds": "Fájlt beágyazó jegyzetek keresése",
+          "note_trash": "Jegyzet a Kukába",
+          "note_restore": "Jegyzet visszaállítása a Kukából",
+          "note_archive": "Jegyzet archiválása",
+          "note_unarchive": "Jegyzet kivétele az archívumból",
+          "note_template": "Megjelölés sablonként",
+          "note_untemplate": "Sablonjelölés eltávolítása",
+          "note_history": "Mentett verziók listázása",
+          "note_history_restore": "Mentett verzió visszaállítása",
+          "attachment_import": "Fájl importálása",
+          "attachment_rename": "Fájl átnevezése",
+          "attachment_move": "Fájl áthelyezése",
+          "vault_changes": "Legutóbbi módosítások olvasása",
           "note_read": "Egy jegyzet olvasása",
           "vault_list": "Mappák listázása",
           "vault_state": "Széf-összegzés",
@@ -3810,7 +4010,7 @@
         "trademarks": "A Myne nincs kapcsolatban ezekkel az eszközökkel, nem támogatja és nem szponzorálja őket. A nevek és a logók a saját tulajdonosaikat illetik.",
         "wholeVaultLabel": "A teljes széf olvasása és írása",
         "excludeNothing": "Nincs kihagyva semmi",
-        "scopeLineAll": "Minden létező mappa olvasható és írható, hacsak lentebb ki nem hagyod. Egy később létrehozott mappa olvasható, de nem írható, amíg meg nem nevezed.",
+        "scopeLineAll": "Minden mappa, amelyet olvasni tud, írható, hacsak lentebb ki nem hagyod, beleértve a széf gyökerét és a később létrehozott mappákat.",
         "writeRestore": "Az írás olyan visszaállítási pontot hagy, amelyet visszavehetsz.",
         "scopeLine": "Elér {{count}} jegyzetet {{folders}} mappában, és bármit módosíthat bennük.",
         "scopeLine_one": "Elér {{count}} jegyzetet {{folders}} mappában, és bármit módosíthat az általad megnevezett mappákban.",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " A PIN beállítása felváltja a(z) {{method}} feloldást.",
       "useBiometric": "{{method}} használata",
       "errorBiometricAuthFailed": "A Touch ID-t nem sikerült beállítani. Győződj meg róla, hogy van regisztrált ujjlenyomat a Rendszerbeállításokban, vagy használj inkább PIN-t.",
+      "errorBiometricAuthFailedLinux": "Az ujjlenyomat nem állítható be. Győződj meg róla, hogy van regisztrált ujjlenyomat a felhasználódhoz, vagy használj inkább PIN-t.",
+      "errorHardwareUnavailableLinux": "Az ujjlenyomattal történő feloldás nem érhető el ezen a rendszeren. Ujjlenyomat-olvasóra és az fprintd szolgáltatásra van hozzá szükség.",
+      "helperConfiguredFingerprint": "{{method}} segítségével beállítva. Az automatikus zárolás utáni újbóli belépés ebben a munkamenetben kihagyja a mesterjelszót; miután a Myne bezárul, a mesterjelszó egyszer szükséges, utána a {{method}} ismét működik.",
+      "helperNotConfiguredFingerprint": "Az automatikus zárolás után PIN-kóddal vagy ujjlenyomattal lépj be újra a teljes mesterjelszó helyett. Ez kényelmi réteg a titkosított széf fölött: PIN esetén a mesterjelszó újraindítás után ismét szükséges; az ujjlenyomat addig működik, amíg a Myne be nem zárul, és újraindítás után egyszer beírod a mesterjelszót, utána az ujjlenyomat ismét működik.",
+      "methodFingerprint": "Ujjlenyomat",
+      "searchHelper": "Az automatikus zárolás után PIN-kóddal vagy ujjlenyomattal lépj be újra a teljes mesterjelszó helyett.",
+      "setupHelperLinux": "Az ujjlenyomattal történő feloldás az fprintd-n keresztül a rendszer ujjlenyomat-olvasóját használja. Ebben a munkamenetben működik: miután a Myne bezárul, egyszer beírod a mesterjelszavadat, utána az ujjlenyomat ismét működik. A PIN mindenhol működik.",
       "biometricAuthFailed": "A(z) {{method}} beállítása nem sikerült. Győződj meg róla, hogy be van kapcsolva az eszközöd beállításaiban, vagy használj inkább PIN-t."
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "Találatok",
       "keywords": {
         "accountNumber": "fiókszám személy identitás támogatás átadás másolás",
+        "periodicWeekly": "időszakos jegyzetek időszakos heti jegyzetek hét hetek hét napja hét-év mappa sablon formátum",
+        "periodicMonthly": "időszakos jegyzetek időszakos havi jegyzetek hónap hónapok mappa sablon formátum",
         "aiAutoTag": "automatikus címkézés címkék javaslat javaslatok címke ai auto tag",
         "aiEndpoint": "ollama végpont cím helyi futtatókörnyezet modell szerver port endpoint local runtime loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "szolgáltató távoli felhő openrouter ollama api kulcs hitelesítő adat hozzájárulás jegyzetek küldése provider remote cloud api key consent",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "Dátumformátum",
+      "zoneDevice": "Ez az eszköz ({{zone}})",
+      "zoneSearchPlaceholder": "Város vagy eltolás keresése",
       "dateHelper": "Hogyan írja ki a Myne a dátumot mindenütt, ahol megjelenít egyet.",
       "dateSystem": "Nyelv szerint",
       "timeLabel": "Időformátum",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "Egész napos emlékeztető időpontja",
+      "registryLabel": "Naptárak",
+      "registryHelper": "Szín, láthatóság, sorrend és időzóna, naptáranként.",
+      "registryEmpty": "Még nincs naptár.",
+      "addCalendar": "Naptár hozzáadása",
+      "newZoneLabel": "Időzóna",
+      "invalidName": "Nincs perjel és nincs zárópont.",
+      "alreadyExists": "Ez a név már foglalt.",
+      "visibilityOf": "{{name}} megjelenítése",
+      "moveUp": "{{name}} feljebb",
+      "moveDown": "{{name}} lejjebb",
+      "zoneOf": "{{name}} időzónája",
+      "defaultCalendarLabel": "Alapértelmezett naptár",
+      "defaultCalendarHelper": "Az új események itt kezdődnek, hacsak nem neveznek meg másikat.",
+      "defaultZoneLabel": "Alapértelmezett időzóna",
+      "defaultZoneHelper": "Időzóna, amelyet az új naptár örököl.",
+      "colourOf": "{{name}} színe",
+      "removeColour": "{{name}} színének eltávolítása",
       "anchorHelper": "Mikor szóljon egy egész napos esemény emlékeztetője. Az időponthoz kötött esemény a saját kezdetétől számol visszafelé.",
       "coloursLabel": "Naptárszínek",
       "coloursHelper": "Minden naptár az általad választott színben rajzolódik. A színek a témából jönnek, ezért a téma váltása a naptárt is újrafesti.",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "Amit az asszisztens megjegyz",
+      "learnedTitle": "A munkádból tanult",
+      "learnedCount_one": "{{count}} bejegyzés",
+      "learnedCount_other": "{{count}} bejegyzés",
+      "clearConfirmAction": "Minden bejegyzés eltávolítása",
+      "showAll": "Összes megjelenítése",
+      "showFewer": "Kevesebb megjelenítése",
       "helper": "Az AI Önnel való munka során tanult tények. Ezeket maga írja (futamonként legfeljebb egyet); Ön látja és javíthatja mindegyiket. A bejegyzések szinkronizálódnak a többi eszközére, és titkosítva maradnak.",
       "empty": "A bejegyzések itt jelennek meg, amikor az asszisztens valamit megtanul egy futás során.",
       "deleteLabel": "Törlés",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "Állíts be egyet, hogy ez az eszköz újra meg tudja nyitni a széfet.",
+      "helperConfiguredBoth": "Ez a megosztott széf jelszóval vagy az ezen az eszközön tárolt {{method}} lehetőséggel nyílik meg.",
+      "setPasswordFirst": "Előbb állíts be jelszót. Ez az eszköz továbbra is {{method}} lehetőséggel nyílik meg, de a gyors módszer hozzáadása vagy cseréje előtt jelszó szükséges.",
+      "turnOffFast": "Gyors feloldás kikapcsolása",
       "title": "Megosztott széf feloldása",
       "helperConfigured": "Ez a megosztott széf a(z) {{method}} módszerrel nyílik meg, amely ezen az eszközön van tárolva.",
       "helperNotConfigured": "Állíts be jelszót vagy PIN-t, hogy ez az eszköz újra meg tudja nyitni a széfet. Enélkül az itteni újbóli megnyitáshoz új meghívó kell a tulajdonostól.",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "Tagok betöltése…",
+      "inviteSent": "Meghívó elküldve",
+      "invitationPerson": "Meghívott személy",
       "error": "A trezor taglistáját nem sikerült beolvasni.",
       "hint": "Ennek a trezornak a tagjai. Mindegyik saját identitással és hitelesítéssel csatlakozik. Az eszközszám olyan állítás, amelyet a tag írt alá, nem annak bizonyítéka, hogy övé a gép.",
       "empty": "Hívj meg valakit, hogy megosszad vele ezt a széfet. A saját identitásával csatlakozik.",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "Később",
+      "none": "$t(common.nodate)",
       "overdue": "Lejárt",
       "upcoming": "Következő"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "{{name}} sablon törlése (áthelyezés a Kukába)",
+      "createLeftBehind": "A(z) „{{name}}” létrejött, de a széfindexben lévő bejegyzését nem sikerült beírni. A sablon létezik, és most nyitva van.",
+      "count_one": "{{count}} sablon",
+      "count_other": "{{count}} sablon",
       "editTemplateLabel": "{{name}} sablon szerkesztése",
       "emptyBody": "Hozz létre egy sablont egy jegyzetváz újrafelhasználásához: megbeszélésjegyzet, napi napló, olvasmányjegyzet. Új jegyzet készítésekor választhatsz egyet.",
       "emptyTitle": "Még nincs sablon",
@@ -4905,6 +5148,7 @@
       "create": "Létrehozás",
       "createFailed": "Nem sikerült létrehozni a sablont. Próbáld újra."
     },
+    "rowActions": "Műveletek ehhez: {{title}}",
     "emptyBefore": "Még nincs sablon. Koppintson az ",
     "newAction": "Új",
     "emptyAfter": " gombra egy újrafelhasználható jegyzetsablon létrehozásához, majd indíts belőle jegyzeteket (és válassz egyet napi jegyzet sablonjának a Beállításokban).",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "Válassz másik széfet",
+    "subtitleFingerprint": "Erősítsd meg az ujjlenyomatoddal a folytatáshoz.",
+    "useFingerprintInstead": "Inkább ujjlenyomat használata",
     "decrypting": "Visszafejtés…",
     "deleteLink": "Elveszett a jelszó és a helyreállító mondat is? Töröld a széfet, és kezdd elölről",
     "memberRemoveLink": "Széf eltávolítása erről az eszközről",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "Jelszó",
     "quickUnlock": {
       "failed": "A gyors feloldás meghiúsult. Használd a jelszavadat.",
+      "unlockWithFingerprint": "Feloldás ujjlenyomattal",
+      "waitingForFingerprint": "Várakozás az ujjlenyomatra…",
+      "waitingForFingerprintHint": "Érintsd meg az ujjlenyomat-érzékelőt a feloldáshoz. Ha nem történik semmi, használd helyette a jelszavadat.",
       "pinAriaLabel": "Gyors feloldás PIN-kódja",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "Feloldás PIN-kóddal",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Megértettem, hogy semmi más nem juttat vissza ebbe a széfbe.",
+          "ackLabelNoPhrase": "Megértettem, hogy ehhez a széfhez nincs helyreállító mondat.",
+          "statementNoPhrase": "A jelszavad az egyetlen út ebbe a széfbe.",
+          "whyNoPhrase": "Az identitásod felnyitott állapotában létrehozott széf csak a jelszavával nyílik meg. Az identitásmondatod azt bizonyítja, ki vagy egy új eszközön, és nem nyit meg széfet, ezért a jelszavad az egyetlen út vissza ebbe. Tartsd biztonságos helyen.",
           "statement": "Tartsd meg mindazt, amit a Myne mutat. Semmi más nem juttat vissza.",
           "why": "Az identitásod felnyitott állapotában létrehozott széf csak a jelszavával nyílik meg: az identitásmondatod azt bizonyítja, ki vagy egy új eszközön, és nem nyit meg széfet. Az identitás nélküli eszközön létrehozott széf viszont 24 szavas helyreállító mondatot hordoz, és akkor az a mondat az egyetlen út vissza. {{lostBothSecrets}} Írd le mindazt, amit ez a folyamat mutat, és tartsd biztonságos helyen."
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "A fiókod létrehozása",
+      "headingNoPhrase": "A széf regisztrálása",
       "caption": "A széf regisztrálása a szinkronszervernél. Ezután jön a helyreállító mondatod.",
       "captionNoPhrase": "A széf regisztrálása a szinkronszervernél. Ez eltart egy pillanatig.",
       "footerHint": "Ez eltart egy pillanatig. Hagyd nyitva ezt a lapot, amíg befejeződik, hogy hiba esetén rendet tudjon rakni maga után."
@@ -5123,7 +5376,7 @@
         "title": "Nem sikerült írni a széfmappába"
       },
       "personLocked": {
-        "body": "Oldd fel az identitásodat a 24 szavával, majd hozd létre újra a széfet. Az identitáskifejezésed az egyetlen helyreállítási hitelesítő ehhez a széfhez, ezért a zárolt identitással való létrehozás helyreállíthatatlanná tenné.",
+        "body": "Oldd fel az identitásodat a 24 szavával, majd hozd létre újra a széfet. Ez írja alá a széf első taglistáját, ami a széfet a tiéddé teszi, és ez az eszköz ebben a munkamenetben lezárva tartja.",
         "title": "Először oldd fel az identitásodat"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "Bezárás mindenképp",
         "title": "Elveted a széf létrehozását?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Nem értük el a szinkronszervert, ezért ebben a böngészőben nem maradt semmi, amit meg lehetne nyitni. Kezdd újra, amikor újra online vagy.",
+        "title": "A széfed nem jött létre"
+      },
       "genericError": {
         "title": "Valami hiba történt"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "Válassz mesterjelszót",
+      "helperLeadNoPhrase": "A Myne nem tárolja a jelszavadat.",
+      "submitNoPhrase": "Széf létrehozása",
       "helperLead": "A Myne nem tárolja a jelszavadat vagy a helyreállító mondatodat.",
       "submit": "Helyreállító mondat generálása"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "A jegyzeteid titkosítva vannak, és ezen az eszközön tárolódnak. Tartsd a jelszavadat és a helyreállító csomagodat biztonságos helyen: csak ezekkel juthatsz vissza.",
+      "bodyNoPhrase": "A jegyzeteid titkosítva vannak, és ezen az eszközön tárolódnak. Tartsd a jelszavadat biztonságos helyen: csak ezzel juthatsz vissza.",
       "decrypting": "Visszafejtés…",
       "done": "Széf megnyitása",
       "heading": "A széfed készen áll"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "Meghívók",
+    "rowFallbackTitle": "Széfmeghívó",
+    "rowInvitedOn": "Meghívva: {{date}}",
     "loading": "Meghívók betöltése…",
     "empty": "Még nincs meghívó.",
     "pendingHeading": "Rád vár",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "Nem sikerült menteni ezt a nézetet. Kérjük, próbálja újra.",
+    "deleteConfirm": "Törlöd ezt a nézetet? Csak a mentett szűrő tűnik el.",
     "deleteError": "Nem sikerült törölni ezt a nézetet. Kérjük, próbálja újra.",
     "editView": "Nézet szerkesztése",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "Trezor létrehozása",
+    "invitesLockedHint": "Oldd fel az identitásodat, hogy lásd, melyik széfhez szól minden meghívó.",
     "createVaultLocked": "Oldd fel az identitásodat széf létrehozásához. Az első taglista aláírását végzi, amitől a széf a tiéd lesz, és ez az eszköz ebben a munkamenetben lezárta.",
     "invitesError": "A meghívók betöltése nem sikerült. Ellenőrizze a kapcsolatot és a szinkroniszerveret.",
     "invitesHeading": "Meghívók",
@@ -5832,6 +6096,10 @@
     "agendaRange": "A következő {{days}} nap",
     "prev": "Előző",
     "next": "Következő",
+    "create": "Esemény hozzáadása",
+    "viewMenu": "Nézet",
+    "exportedSkipped": "{{count}} esemény kiírva ebbe: {{filename}}. {{skipped}} ismétlődő esemény olyan szabályt hordoz, amelyet ez a fájl nem tud kifejezni, ezért csak egyszer jelenik meg.",
+    "axisZones": "{{zone}} · ez az eszköz: {{device}}",
     "today": "Ma",
     "more": "+{{count}} további",
     "weekday": {
@@ -5864,7 +6132,14 @@
       "eventTitle": "Esemény címe",
       "starts": "Kezdete",
       "startDate": "Kezdő dátum",
+      "timezoneLabel": "Időzóna",
+      "timezoneRequired": "Válaszd ki azt az időzónát, amelyben az esemény órája jár.",
+      "timezoneUnreadable": "Ez az időzóna ezen az eszközön nem olvasható. Válassz másikat.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (ez az eszköz: {{deviceTime}} {{deviceZone}})",
       "startTime": "Kezdő időpont, vagy egész napos",
+      "newEvent": "Új esemény",
+      "viewTitle": "Esemény",
+      "now": "Most",
       "ends": "Vége",
       "endDate": "Záró dátum, vagy hagyd üresen egyetlen naphoz",
       "endTime": "Záró időpont",
@@ -5957,6 +6232,8 @@
     "conflict": "átfed egy másik eseménnyel",
     "composer": {
       "title": "Új esemény",
+      "remindLabel": "Emlékeztess",
+      "calendarNew": "Új naptár…",
       "titleLabel": "Mi ez?",
       "start": "Kezdete",
       "end": "Vége (nem kötelező)",

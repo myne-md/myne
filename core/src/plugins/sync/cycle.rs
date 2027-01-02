@@ -830,6 +830,10 @@ struct CyclePlan {
     live_note_ids: std::collections::HashSet<[u8; 16]>,
     upload_blocked: Option<&'static str>,
     is_owner: bool,
+    /// This vault's device-local custom-provider config, when it can be named
+    /// from the active vault and the app config dir; the post-cycle check
+    /// removes it when the synced prefs no longer select `custom`.
+    custom_provider_path: Option<std::path::PathBuf>,
 }
 
 /// The vault-side handles a finished cycle still needs, cloned out of the plan
@@ -908,9 +912,16 @@ async fn prepare_cycle(
     let Some(url) = cfg.endpoint_url else {
         return Err(CycleOutcome::Disabled);
     };
-    let Ok(dir) = crate::paths::active_vault_root_io_from_host(host, state.active_vault_id().await)
-    else {
+    let active_vault_id = state.active_vault_id().await;
+    let Ok(dir) = crate::paths::active_vault_root_io_from_host(host, active_vault_id) else {
         return Err(CycleOutcome::NotReady);
+    };
+    let custom_provider_path = match (active_vault_id, host.app_config_dir()) {
+        (Some(vault_id), Ok(config_dir)) => Some(crate::paths::custom_provider_path_in(
+            &config_dir,
+            &vault_id,
+        )),
+        _ => None,
     };
     // An unreadable state is NOT "not enrolled" (task 86). Both arms decline to
     // run a cycle, so the immediate behaviour matches — but `NotReady` is the
@@ -1275,6 +1286,7 @@ async fn prepare_cycle(
         live_note_ids,
         upload_blocked,
         is_owner,
+        custom_provider_path,
     })
 }
 
@@ -1307,8 +1319,15 @@ async fn run_orchestrator(
         gate,
         authority,
         live_note_ids,
+        custom_provider_path,
         ..
     } = plan;
+    // Kept out of the blocking closure: after the cycle lands, `vault.prefs`
+    // may now say the vault no longer selects `custom` (a synced change, not
+    // the local setter), so this vault's device-local config is removed.
+    let cleanup_prefs_key = shared.derive(meta_version, protocol::SubkeyRole::PrefsKey);
+    let cleanup_vault_root = dir.clone();
+    let cleanup_account_hash = account_number_hash;
     let res = crate::task::run_blocking_future(move || async move {
         // A transport that cannot even be built is a Transport-class failure
         // (same retry posture as an unreachable socket).
@@ -1371,7 +1390,53 @@ async fn run_orchestrator(
         .await
     })
     .await;
+    if let Some(path) = custom_provider_path.as_deref() {
+        cleanup_custom_provider_after_sync(
+            io,
+            &cleanup_vault_root,
+            &cleanup_prefs_key,
+            &cleanup_account_hash,
+            path,
+        )
+        .await;
+    }
     res
+}
+
+/// Remove this vault's device-local custom-provider config when the synced
+/// `vault.prefs` no longer selects `custom` (myne-md/myne#122 review).
+///
+/// The sync merge can change `ai_provider` away from `custom` without going
+/// through the local prefs setter, and a retry after a failed local removal
+/// has the same shape. This runs after every cycle, is idempotent, treats
+/// `NotFound` as success, and leaves the file alone when the prefs blob cannot
+/// be read or decoded (nothing then says which provider is selected).
+async fn cleanup_custom_provider_after_sync(
+    io: &dyn crate::vault_io::VaultIo,
+    vault_root: &std::path::Path,
+    prefs_key: &zeroize::Zeroizing<[u8; protocol::AEAD_KEY_LEN]>,
+    account_number_hash: &[u8; 16],
+    custom_provider_path: &std::path::Path,
+) {
+    let Ok(bytes) = io.read(&vault_root.join("vault.prefs")).await else {
+        return;
+    };
+    let Ok(view) = protocol::decode_prefs_blob(prefs_key, account_number_hash, &bytes) else {
+        return;
+    };
+    if view.ai_provider.as_deref() == Some("custom") {
+        return;
+    }
+    if let Err(err) = io.remove_file(custom_provider_path).await {
+        if err != crate::io_failure_kind::IoFailureKind::NotFound {
+            tracing::warn!(
+                stage = "prefs",
+                event = "custom_provider_cleanup_failed",
+                error = ?err,
+                "the vault no longer selects custom, but its device-local custom provider config could not be removed; the next sync cycle retries"
+            );
+        }
+    }
 }
 
 /// Everything a finished cycle does after the orchestrator returns.
@@ -2894,5 +2959,65 @@ mod tests {
             HeadAuthorityVerdict::Author,
             "an NTV5 vault needs no signed head, so the authority is never consulted"
         );
+    }
+
+    #[test]
+    fn sync_cleanup_removes_the_custom_config_only_when_custom_is_not_selected() {
+        use crate::vault_io::{VaultIo, WriteOpts};
+        crate::test_support::block_on(async {
+            let tmp =
+                crate::test_support::ScopedTempDir::new("sync-custom-cleanup").expect("tempdir");
+            let vault_root = tmp.path().join("vault");
+            std::fs::create_dir_all(&vault_root).expect("vault root");
+            let custom_path = tmp.path().join("ai-custom-provider").join("v.json");
+            std::fs::create_dir_all(custom_path.parent().expect("parent")).expect("config dir");
+            std::fs::write(&custom_path, "{}").expect("seed config");
+            let io = crate::vault_io::StdVaultIo;
+            let key = zeroize::Zeroizing::new([0x42u8; protocol::AEAD_KEY_LEN]);
+            let hash = [0x33u8; 16];
+            let prefs_path = vault_root.join("vault.prefs");
+
+            let selected = protocol::PrefsView {
+                ai_provider: Some("custom".into()),
+                ..Default::default()
+            };
+            let bytes = protocol::encode_prefs_blob_versioned(
+                protocol::MetaVersion::V0_1,
+                &key,
+                &hash,
+                &selected,
+            )
+            .expect("encode selected");
+            io.write(&prefs_path, &bytes, WriteOpts::default())
+                .await
+                .expect("write prefs");
+            cleanup_custom_provider_after_sync(&io, &vault_root, &key, &hash, &custom_path).await;
+            assert!(
+                custom_path.exists(),
+                "a vault that still selects custom keeps its device-local config"
+            );
+
+            let away = protocol::PrefsView {
+                ai_provider: Some("openrouter".into()),
+                ..Default::default()
+            };
+            let bytes = protocol::encode_prefs_blob_versioned(
+                protocol::MetaVersion::V0_1,
+                &key,
+                &hash,
+                &away,
+            )
+            .expect("encode away");
+            io.write(&prefs_path, &bytes, WriteOpts::default())
+                .await
+                .expect("write prefs");
+            cleanup_custom_provider_after_sync(&io, &vault_root, &key, &hash, &custom_path).await;
+            assert!(
+                !custom_path.exists(),
+                "a synced selection away from custom removes this vault's config"
+            );
+            cleanup_custom_provider_after_sync(&io, &vault_root, &key, &hash, &custom_path).await;
+            assert!(!custom_path.exists(), "a second pass is a no-op");
+        });
     }
 }

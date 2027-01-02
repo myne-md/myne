@@ -84,9 +84,11 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::chatml::sanitize_chatml;
+use super::custom_provider::CustomProviderConfig;
 use super::engine::{AgentReply, ChatMessage, ChatRole, Engine};
 use super::error::EngineError;
 use super::provider_transport::ProviderHost;
+use super::state::PrefsSnapshot;
 use std::ops::ControlFlow;
 
 /// The agent loop's output ceiling, in tokens.
@@ -330,6 +332,106 @@ fn has_text(modalities: &[String]) -> bool {
     modalities.iter().any(|m| m == TEXT_MODALITY)
 }
 
+fn wire_turn(message: &ChatMessage) -> serde_json::Value {
+    let role = match message.role {
+        ChatRole::User => "user",
+        ChatRole::Assistant => "assistant",
+    };
+    json!({ "role": role, "content": sanitize_chatml(&message.content) })
+}
+
+fn openai_chat_body(
+    model: &str,
+    wire: Vec<serde_json::Value>,
+    max_output_tokens: Option<u32>,
+) -> Vec<u8> {
+    let mut body = json!({ "model": model, "messages": wire, "stream": false });
+    if let Some(cap) = max_output_tokens {
+        body.as_object_mut()
+            .expect("json! built an object")
+            .insert("max_tokens".into(), json!(cap));
+    }
+    body.to_string().into_bytes()
+}
+
+pub fn build_custom_chat_body(
+    model: &str,
+    system: &str,
+    messages: &[ChatMessage],
+    max_output_tokens: Option<u32>,
+) -> Vec<u8> {
+    let mut wire = Vec::with_capacity(messages.len() + 1);
+    if !system.is_empty() {
+        wire.push(json!({ "role": "system", "content": system }));
+    }
+    for message in messages {
+        wire.push(wire_turn(message));
+    }
+    openai_chat_body(model, wire, max_output_tokens)
+}
+
+fn classify_reply_content(
+    content: Option<String>,
+    error_present: bool,
+) -> Result<String, ProviderCodecError> {
+    match content {
+        Some(text) if !text.is_empty() => Ok(text),
+        // The provider claimed success and declined the work. Actionable in
+        // a way "try rephrasing" is not: the fix is at the provider.
+        _ if error_present => Err(ProviderCodecError::PolicyRefused),
+        // No content field, no error member: a reply shape this build does
+        // not model. Myne's bug, not the user's wording.
+        None => Err(ProviderCodecError::Malformed),
+        // An empty completion is a failure, not an empty answer — the same
+        // rule the loopback arm applies to a zero-length reply.
+        Some(_) => Err(ProviderCodecError::Empty),
+    }
+}
+
+/// Parse the OpenAI-compatible chat reply shape (shared by the three OpenAI
+/// arms of [`RemoteProvider::parse_chat_reply`] and the custom endpoint).
+fn parse_openai_style_reply(raw: &[u8]) -> Result<OpenRouterReply, ProviderCodecError> {
+    serde_json::from_slice::<OpenRouterReply>(raw).map_err(|_| ProviderCodecError::Malformed)
+}
+
+fn classify_openai_style_reply(reply: OpenRouterReply) -> Result<String, ProviderCodecError> {
+    let error_present = reply.error.is_some();
+    let content = reply
+        .choices
+        .into_iter()
+        .next()
+        .and_then(|c| c.message)
+        .and_then(|m| m.content);
+    classify_reply_content(content, error_present)
+}
+
+pub fn parse_custom_chat_reply(raw: &[u8]) -> Result<String, ProviderCodecError> {
+    classify_openai_style_reply(parse_openai_style_reply(raw)?)
+}
+
+pub fn custom_reply_was_truncated(raw: &[u8]) -> bool {
+    fn is_length(reason: Option<&str>) -> bool {
+        reason.is_some_and(|r| r.eq_ignore_ascii_case("length"))
+    }
+    serde_json::from_slice::<OpenRouterReply>(raw)
+        .ok()
+        .and_then(|r| r.choices.into_iter().next())
+        .is_some_and(|c| is_length(c.finish_reason.as_deref()))
+}
+
+pub fn parse_custom_models_reply(raw: &[u8]) -> Result<Vec<ProviderModel>, ProviderCodecError> {
+    let models: Vec<ProviderModel> = serde_json::from_slice::<OpenRouterModels>(raw)
+        .map_err(|_| ProviderCodecError::Malformed)?
+        .data
+        .into_iter()
+        .map(|m| ProviderModel {
+            id: m.id,
+            text_capable: m.architecture.map(|a| a.text_capable()).unwrap_or(true),
+        })
+        .collect();
+    Ok(models.into_iter().filter(|m| !m.id.is_empty()).collect())
+}
+
 /// The `x-opencode-session` value: one random opaque id per process, and a
 /// process-unique one (the pid) in the entropy-failure corner.
 ///
@@ -563,11 +665,10 @@ impl RemoteProvider {
         };
         wire.push(system_turn);
         for m in messages {
-            let role = match m.role {
-                ChatRole::User => "user",
-                ChatRole::Assistant => "assistant",
-            };
-            wire.push(json!({ "role": role, "content": sanitize_chatml(&m.content) }));
+            wire.push(wire_turn(m));
+        }
+        if matches!(self, Self::OpenCodeZen | Self::OpenCodeGo) {
+            return openai_chat_body(model, wire, max_output_tokens);
         }
         // `{model, messages, stream}` is common ground; the ceiling and the
         // routing preference are not, so each provider gets its own spelling
@@ -583,24 +684,15 @@ impl RemoteProvider {
                 }
                 obj.insert("provider".into(), json!({ "sort": "throughput" }));
             }
-            // The two OpenCode arms speak the same OpenAI shape and nothing
-            // more. No routing object (there is one upstream, not a broker
-            // choice), and **no cache marker** even when `cache_system` is set:
-            // Console translates each model to its native API family, so the
-            // marker's meaning would depend on which family answered, and
-            // asking to retain a span the provider may store anyway is the
-            // request `decisions/ai/0555` argues Myne does not make.
-            Self::OpenCodeZen | Self::OpenCodeGo => {
-                if let Some(cap) = max_output_tokens {
-                    obj.insert("max_tokens".into(), json!(cap));
-                }
-            }
             Self::OllamaCloud => {
                 // Ollama models the ceiling as a generation option, and has no
                 // routing concept at all: it serves the model it was asked for.
                 if let Some(cap) = max_output_tokens {
                     obj.insert("options".into(), json!({ "num_predict": cap }));
                 }
+            }
+            Self::OpenCodeZen | Self::OpenCodeGo => {
+                unreachable!("handled by the shared OpenAI body above")
             }
         }
         body.to_string().into_bytes()
@@ -661,17 +753,15 @@ impl RemoteProvider {
         // and step 5 turn on.
         let (content, error_present): (Option<String>, bool) = match self {
             Self::OpenRouter | Self::OpenCodeZen | Self::OpenCodeGo => {
-                let reply = serde_json::from_slice::<OpenRouterReply>(raw)
-                    .map_err(|_| ProviderCodecError::Malformed)?;
-                (
-                    reply
-                        .choices
-                        .into_iter()
-                        .next()
-                        .and_then(|c| c.message)
-                        .and_then(|m| m.content),
-                    reply.error.is_some(),
-                )
+                let reply = parse_openai_style_reply(raw)?;
+                let error_present = reply.error.is_some();
+                let content = reply
+                    .choices
+                    .into_iter()
+                    .next()
+                    .and_then(|c| c.message)
+                    .and_then(|m| m.content);
+                (content, error_present)
             }
             Self::OllamaCloud => {
                 let reply = serde_json::from_slice::<OllamaReply>(raw)
@@ -679,18 +769,7 @@ impl RemoteProvider {
                 (reply.message.and_then(|m| m.content), reply.error.is_some())
             }
         };
-        match content {
-            Some(text) if !text.is_empty() => Ok(text),
-            // The provider claimed success and declined the work. Actionable in
-            // a way "try rephrasing" is not: the fix is at the provider.
-            _ if error_present => Err(ProviderCodecError::PolicyRefused),
-            // No content field, no error member: a reply shape this build does
-            // not model. Myne's bug, not the user's wording.
-            None => Err(ProviderCodecError::Malformed),
-            // An empty completion is a failure, not an empty answer — the same
-            // rule the loopback arm applies to a zero-length reply.
-            Some(_) => Err(ProviderCodecError::Empty),
-        }
+        classify_reply_content(content, error_present)
     }
 
     /// Read the model names out of a list reply, each with the one flag the
@@ -750,7 +829,7 @@ pub struct RemoteEngine {
     /// It returned `(PrefsView, bool)` until myne-md/myne#456, the `bool` being
     /// `developer_mode` on its way to the gate. The gate stopped taking it, so
     /// the tuple collapsed rather than keeping a slot that nothing reads.
-    read_prefs: Box<dyn Fn() -> Option<protocol::PrefsView> + Send + Sync>,
+    read_snapshot: Box<dyn Fn() -> Option<PrefsSnapshot> + Send + Sync>,
     cancelled: super::cancellable_io::CancelledFn,
 }
 
@@ -763,11 +842,11 @@ impl RemoteEngine {
     /// teardown. This constructor takes the source, so a caller has to supply
     /// one or say `|| false` deliberately.
     pub fn new(
-        read_prefs: Box<dyn Fn() -> Option<protocol::PrefsView> + Send + Sync>,
+        read_snapshot: Box<dyn Fn() -> Option<PrefsSnapshot> + Send + Sync>,
         cancelled: super::cancellable_io::CancelledFn,
     ) -> Self {
         Self {
-            read_prefs,
+            read_snapshot,
             cancelled,
         }
     }
@@ -798,20 +877,30 @@ impl RemoteEngine {
         cancelled: &super::cancellable_io::CancelledFn,
     ) -> Result<
         (
-            RemoteProvider,
+            super::provider_gate::RemoteDestination,
             String,
             super::provider_transport::ProviderTransport,
         ),
         EngineError,
     > {
-        let prefs = (self.read_prefs)().ok_or(EngineError::VaultLocked)?;
-        let auth = super::provider_gate::authorize_remote(&prefs)?;
-        let provider = auth.provider();
-        let transport = super::provider_transport::ProviderTransport::with_cancel(
-            provider.host(),
-            std::sync::Arc::clone(cancelled),
-        );
-        Ok((provider, auth.key().to_string(), transport))
+        let snapshot = (self.read_snapshot)().ok_or(EngineError::VaultLocked)?;
+        let auth = super::provider_gate::authorize_remote_snapshot(&snapshot)?;
+        let destination = auth.destination().clone();
+        let transport = match &destination {
+            super::provider_gate::RemoteDestination::Builtin(provider) => {
+                super::provider_transport::ProviderTransport::with_cancel(
+                    provider.host(),
+                    std::sync::Arc::clone(cancelled),
+                )
+            }
+            super::provider_gate::RemoteDestination::Custom(endpoint) => {
+                super::provider_transport::ProviderTransport::with_cancel_custom(
+                    endpoint.clone(),
+                    std::sync::Arc::clone(cancelled),
+                )
+            }
+        };
+        Ok((destination, auth.key().to_string(), transport))
     }
 
     /// The one body behind both chat entry points, so the cancellable and
@@ -852,7 +941,7 @@ impl RemoteEngine {
         cache_system: bool,
     ) -> Result<(String, bool), EngineError> {
         let model = self.model()?;
-        let (provider, key, transport) = self.ready(cancelled)?;
+        let (destination, key, transport) = self.ready(cancelled)?;
         // The ceiling and the cache marker NO LONGER travel together, and the
         // reason is the agent-memory block (myne-md/myne#697): the agent
         // system message used to be `prompt::system_instructions` and nothing
@@ -863,15 +952,35 @@ impl RemoteEngine {
         // derived from the ceiling here would re-ask the provider to retain
         // that memory: the exact request `decisions/ai/0555` was
         // corrected to stop making.
-        let body =
-            provider.build_chat_body(&model, system, messages, max_output_tokens, cache_system);
-        let raw = transport
-            .post_json(provider, &body, &key)
-            .map_err(engine_error_of)?;
-        let text = provider
-            .parse_chat_reply(&raw)
-            .map_err(engine_error_of_codec)?;
-        let truncated = provider.reply_was_truncated(&raw);
+        let body = match &destination {
+            super::provider_gate::RemoteDestination::Builtin(provider) => {
+                provider.build_chat_body(&model, system, messages, max_output_tokens, cache_system)
+            }
+            super::provider_gate::RemoteDestination::Custom(_) => {
+                build_custom_chat_body(&model, system, messages, max_output_tokens)
+            }
+        };
+        let raw = match &destination {
+            super::provider_gate::RemoteDestination::Builtin(provider) => {
+                transport.post_json(*provider, &body, &key)
+            }
+            super::provider_gate::RemoteDestination::Custom(endpoint) => {
+                transport.post_json_custom(endpoint, &body, &key)
+            }
+        }
+        .map_err(engine_error_of)?;
+        let (text, truncated) = match &destination {
+            super::provider_gate::RemoteDestination::Builtin(provider) => (
+                provider
+                    .parse_chat_reply(&raw)
+                    .map_err(engine_error_of_codec)?,
+                provider.reply_was_truncated(&raw),
+            ),
+            super::provider_gate::RemoteDestination::Custom(_) => (
+                parse_custom_chat_reply(&raw).map_err(engine_error_of_codec)?,
+                custom_reply_was_truncated(&raw),
+            ),
+        };
         if !text.is_empty() && on_token(&text).is_break() {
             return Ok((text, truncated));
         }
@@ -893,10 +1002,16 @@ impl RemoteEngine {
     /// value is `NotReady` — a refusal the panel can act on — rather than a
     /// guess at a model tag that would rot and might bill.
     fn model(&self) -> Result<String, EngineError> {
-        let prefs = (self.read_prefs)().ok_or(EngineError::VaultLocked)?;
-        prefs
-            .ai_provider_model
-            .as_deref()
+        let snapshot = (self.read_snapshot)().ok_or(EngineError::VaultLocked)?;
+        let model = if snapshot.prefs.ai_provider.as_deref() == Some("custom") {
+            snapshot
+                .custom_provider
+                .as_ref()
+                .and_then(|config| config.model.as_deref())
+        } else {
+            snapshot.prefs.ai_provider_model.as_deref()
+        };
+        model
             .map(str::trim)
             .filter(|m| !m.is_empty())
             .map(str::to_string)
@@ -1062,29 +1177,36 @@ pub fn engine_error_of(e: super::provider_transport::ProviderTransportError) -> 
 /// line `decisions.md` 2026-08-09 draws.
 pub async fn list_models_gated<F>(
     prefs: &protocol::PrefsView,
+    custom: Option<&CustomProviderConfig>,
     fetch: F,
 ) -> Result<Vec<crate::inference::provider_registry::ProviderModel>, EngineError>
 where
     F: FnOnce(
-            crate::inference::provider_registry::RemoteProvider,
+            crate::inference::provider_gate::RemoteDestination,
             &str,
         )
             -> Result<Vec<u8>, crate::inference::provider_transport::ProviderTransportError>
         + Send
         + 'static,
 {
-    let auth = crate::inference::provider_gate::authorize_remote(prefs)?;
-    let provider = auth.provider();
+    let auth = crate::inference::provider_gate::authorize_remote_with_custom(prefs, custom)?;
+    let destination = auth.destination().clone();
     let key = auth.key().to_string();
+    let fetch_destination = destination.clone();
 
-    let raw = crate::task::run_blocking(move || fetch(provider, &key))
+    let raw = crate::task::run_blocking(move || fetch(fetch_destination, &key))
         .await
         .map_err(|_| EngineError::InferenceFailed)?
         .map_err(crate::inference::provider_registry::engine_error_of)?;
 
-    provider
-        .parse_models_reply(&raw)
-        .map_err(|_| EngineError::InferenceFailed)
+    match destination {
+        crate::inference::provider_gate::RemoteDestination::Builtin(provider) => provider
+            .parse_models_reply(&raw)
+            .map_err(|_| EngineError::InferenceFailed),
+        crate::inference::provider_gate::RemoteDestination::Custom(_) => {
+            parse_custom_models_reply(&raw).map_err(|_| EngineError::InferenceFailed)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1254,13 +1376,17 @@ mod tests {
     fn authorized_engine(construction: super::super::cancellable_io::CancelledFn) -> RemoteEngine {
         RemoteEngine::new(
             Box::new(|| {
-                Some(protocol::PrefsView {
-                    ai_enabled: true,
-                    ai_provider: Some("openrouter".into()),
-                    ai_provider_consent: Some("openrouter@device".into()),
-                    ai_provider_key: Some(zeroize::Zeroizing::new("sk-test".into())),
-                    ai_provider_model: Some("some/model".into()),
-                    ..protocol::PrefsView::default()
+                Some(PrefsSnapshot {
+                    prefs: protocol::PrefsView {
+                        ai_enabled: true,
+                        ai_provider: Some("openrouter".into()),
+                        ai_provider_consent: Some("openrouter@device".into()),
+                        ai_provider_key: Some(zeroize::Zeroizing::new("sk-test".into())),
+                        ai_provider_model: Some("some/model".into()),
+                        ..protocol::PrefsView::default()
+                    },
+                    custom_provider: None,
+                    vault_id: None,
                 })
             }),
             construction,
@@ -1891,6 +2017,53 @@ mod tests {
         );
     }
 
+    /// The custom endpoint's reply goes through the same five-way
+    /// classification as the built-in OpenAI-compatible arms (myne-md/myne#122):
+    /// an error-shaped 200 is a policy refusal, an absent content field is
+    /// `Malformed`, and an empty string is `Empty` — never a silent empty answer.
+    #[test]
+    fn custom_endpoint_reply_shares_the_builtin_openai_classification() {
+        let ok = br#"{"choices":[{"message":{"role":"assistant","content":"hello there"}}]}"#;
+        assert_eq!(parse_custom_chat_reply(ok).unwrap(), "hello there");
+
+        let usable_with_error =
+            br#"{"choices":[{"message":{"content":"here you go"}}],"error":{"message":"partial"}}"#;
+        assert_eq!(
+            parse_custom_chat_reply(usable_with_error).unwrap(),
+            "here you go"
+        );
+
+        let empty = br#"{"choices":[{"message":{"content":""}}]}"#;
+        assert_eq!(
+            parse_custom_chat_reply(empty).err(),
+            Some(ProviderCodecError::Empty)
+        );
+
+        let policy = br#"{"error":{"code":403,"message":"blocked"}}"#;
+        assert_eq!(
+            parse_custom_chat_reply(policy).err(),
+            Some(ProviderCodecError::PolicyRefused)
+        );
+
+        let null_content =
+            br#"{"choices":[{"message":{"role":"assistant","content":null}}],"error":{"code":403,"message":"blocked"}}"#;
+        assert_eq!(
+            parse_custom_chat_reply(null_content).err(),
+            Some(ProviderCodecError::PolicyRefused)
+        );
+
+        let absent = br#"{"choices":[{"message":{"role":"assistant"}}]}"#;
+        assert_eq!(
+            parse_custom_chat_reply(absent).err(),
+            Some(ProviderCodecError::Malformed)
+        );
+
+        assert_eq!(
+            parse_custom_chat_reply(b"not json").err(),
+            Some(ProviderCodecError::Malformed)
+        );
+    }
+
     /// Neither content nor error: a shape this build does not model. Separated
     /// from `Empty` because the next step differs — nobody should rephrase
     /// anything, somebody should look at Myne.
@@ -2117,7 +2290,13 @@ mod remote_engine_tests {
             p
         });
         RemoteEngine::new(
-            Box::new(move || prefs.clone()),
+            Box::new(move || {
+                prefs.clone().map(|prefs| PrefsSnapshot {
+                    prefs,
+                    custom_provider: None,
+                    vault_id: None,
+                })
+            }),
             std::sync::Arc::new(|| false),
         )
     }
@@ -2276,7 +2455,7 @@ mod remote_engine_tests {
         let calls = Arc::new(AtomicUsize::new(0));
         for (what, prefs, expected) in &cases {
             let seen = Arc::clone(&calls);
-            let got = block_on(list_models_gated(prefs, move |_, _| {
+            let got = block_on(list_models_gated(prefs, None, move |_, _| {
                 seen.fetch_add(1, Ordering::SeqCst);
                 Ok(Vec::new())
             }))
@@ -2293,12 +2472,23 @@ mod remote_engine_tests {
         // closure that could never be called at all, the same reason
         // `rustls_transport.rs`'s probe insists on one.
         let seen = Arc::clone(&calls);
-        let models = block_on(list_models_gated(&listing_ready(), move |p, key| {
-            seen.fetch_add(1, Ordering::SeqCst);
-            assert_eq!(key, "sk-test", "the gate hands the stored credential over");
-            assert_eq!(p.models_path(), "/api/v1/models");
-            Ok(br#"{"data":[{"id":"meta-llama/llama-3.1-8b"},{"id":"qwen/qwen3-30b"}]}"#.to_vec())
-        }))
+        let models = block_on(list_models_gated(
+            &listing_ready(),
+            None,
+            move |destination, key| {
+                seen.fetch_add(1, Ordering::SeqCst);
+                let crate::inference::provider_gate::RemoteDestination::Builtin(p) = destination
+                else {
+                    panic!("built-in destination expected")
+                };
+                assert_eq!(key, "sk-test", "the gate hands the stored credential over");
+                assert_eq!(p.models_path(), "/api/v1/models");
+                Ok(
+                    br#"{"data":[{"id":"meta-llama/llama-3.1-8b"},{"id":"qwen/qwen3-30b"}]}"#
+                        .to_vec(),
+                )
+            },
+        ))
         .expect("a configured listing succeeds");
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(
@@ -2322,7 +2512,7 @@ mod remote_engine_tests {
             (T::QuotaExhausted, EngineError::QuotaExhausted),
             (T::Unreachable, EngineError::Unreachable),
         ] {
-            let got = block_on(list_models_gated(&listing_ready(), move |_, _| {
+            let got = block_on(list_models_gated(&listing_ready(), None, move |_, _| {
                 Err(transport_err)
             }))
             .err();
@@ -2335,7 +2525,7 @@ mod remote_engine_tests {
     /// which is a different and wrong thing to tell the user.
     #[test]
     fn an_unparseable_listing_is_a_failure_not_an_empty_list() {
-        let got = block_on(list_models_gated(&listing_ready(), |_, _| {
+        let got = block_on(list_models_gated(&listing_ready(), None, |_, _| {
             Ok(b"<html>not json</html>".to_vec())
         }));
         assert_eq!(got.err(), Some(EngineError::InferenceFailed));

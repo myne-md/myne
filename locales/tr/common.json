@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Yapay zekaya sorun…",
+      "noModel": "{{provider}} için model seçilmedi, bu yüzden henüz gönderilecek bir şey yok. Ayarlar › Yapay Zeka bölümünden bir model seçin.",
+      "sending": "Gönderiliyor",
       "scopeLabel": "Üzerinde çalışılan",
       "scopeCount_one": "{{count}} not",
       "scopeCount_other": "{{count}} not",
@@ -70,6 +72,10 @@
     },
     "scope": {
       "title": "{{folder}} dahil edilsin mi?",
+      "egressShort": "cihaz dışına, Myne'in işletmediği {{provider}} sağlayıcısına",
+      "egressLocal": "Bu notlar bu bilgisayarda çalışan bir programa gider. Myne, onları bu cihazın dışına gönderip göndermediğini göremez.",
+      "expand": "Neyin gönderildiğini ve neyin dışarıda kaldığını göster",
+      "collapse": "Ayrıntıları gizle",
       "grant_one": "Yapay zeka, {{folder}} klasöründeki {{count}} notu okuyabilir ve değiştirebilir.",
       "grant_other": "Yapay zeka, {{folder}} klasöründeki {{count}} notu okuyabilir ve değiştirebilir.",
       "newTotal_one": "Bu çalıştırma o zaman toplam {{count}} notu kapsar.",
@@ -90,6 +96,7 @@
     },
     "review": {
       "title": "Değişiklikleri gözden geçir",
+      "eventBadge": "Etkinlik",
       "statusWaiting": "Onayınız bekleniyor",
       "scopeTotal_one": "kapsamda {{count}} not",
       "scopeTotal_other": "kapsamda {{count}} not",
@@ -252,6 +259,8 @@
       "historyLabel": "Geçmiş",
       "searchClear": "Tüm konuşmaları göster"
     },
+    "title": "Myne Asistanı",
+    "sidebarLabel": "Sohbetler",
     "focus": {
       "title": "Not üzerinde ajan",
       "openNote": "Notu aç"
@@ -290,6 +299,20 @@
       "title": "Kullanılmayan ekleri temizle",
       "willBeReclaimed": "{{size}} geri kazanılacak."
     },
+    "folderScope": "Klasör",
+    "folderEmpty": "Bu klasör boş. Bir şey eklemek için Yükle'ye dokunun.",
+    "folderDelete": "Klasörü sil",
+    "folderDeleteNotEmpty": "Klasörü sil (yalnızca boşsa)",
+    "folderRename": "Klasörü yeniden adlandır",
+    "folderDeletePrompt": "Klasör kaybolur. Başka hiçbir şey silinmez.",
+    "folderCount_one": "{{count}} dosya",
+    "folderCount_other": "{{count}} dosya",
+    "moveCount_one": "{{count}} dosya",
+    "moveCount_other": "{{count}} dosya",
+    "deleteCount_one": "{{count}} dosya",
+    "deleteCount_other": "{{count}} dosya",
+    "selectedCount_one": "{{count}} seçili",
+    "selectedCount_other": "{{count}} seçili",
     "coverPicker": {
       "dropHint": "Kapak olarak kullanmak için bir görsel bırakın.",
       "empty": "Bu kasada henüz görsel yok. Bir görsel yükleyin veya buraya sürükleyin.",
@@ -309,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "Ek işlemleri",
+      "createFolderTitle": "Burada bir klasör oluştur",
+      "folderCreateFailed": "Bu klasör oluşturulamadı. Hiçbir şey değişmedi; yeniden deneyin.",
       "actionsTitle": "İşlemler",
       "checking": "Denetleniyor…",
       "checkUnusedFailedNotice": "Kullanılmayan ekler denetlenemedi. Tekrar deneyin.",
@@ -890,6 +915,8 @@
   },
   "common": {
     "cancel": "İptal",
+    "reset": "Sıfırla",
+    "lostBothSecrets": "Hem parolanızı hem de kurtarma ifadenizi kaybederseniz notlarınız kurtarılamaz. Size yardım edemeyiz.",
     "close": "Kapat",
     "dismiss": "Kapat",
     "prompt": {
@@ -1125,6 +1152,8 @@
         },
         "menu": {
           "reveal": "Kitaplıkta göster",
+          "sizeGroup": "Boyut",
+          "alignGroup": "Hizalama",
           "transcribe": "Yazıya dök",
           "customSize": "Özel boyut…",
           "customSizeInvalid": "Piksel cinsinden bir genişlik (1-8192) veya bir yüzde (1-100%) girin.",
@@ -1473,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "Öğe ekle…",
+      "managedLabel": {
+        "updated": "Güncellendi"
+      },
+      "removePropertyAriaLabel": "{{key}} özelliğini kaldır",
       "addListItemAriaLabel": "{{key}} özelliğine öğe ekle",
       "addProperty": "+ Özellik ekle",
       "propertiesLabel": "Özellikler",
@@ -1566,6 +1599,7 @@
       "skipOccurrence": "Bu tekrarı atla",
       "title": {
         "repeat": "Yineleme",
+        "priority": "Öncelik",
         "remind": "Hatırlatıcı",
         "due": "Son tarih"
       },
@@ -1753,7 +1787,10 @@
       "confirm": "Taşı"
     },
     "sidebar": {
-      "browse": "Göz at"
+      "browse": "Göz at",
+      "customize": "Kenar çubuğunu özelleştir",
+      "moveUp": "Yukarı taşı",
+      "moveDown": "Aşağı taşı"
     },
     "emptyDetail": {
       "title": "Bir not seçin",
@@ -1770,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "Yinele",
+      "more": "Daha fazla biçimlendirme",
+      "moreTitle": "Ekle ve biçimlendir",
       "attachFile": "Yeni dosya ekle",
       "photoToNote": "Fotoğraftan nota",
       "insertFromLibrary": "Kitaplıktan ekle",
@@ -1780,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "Notlara dön",
+      "save": "Kaydet",
+      "saved": "Kaydedildi",
       "noteDetails": "Not ayrıntıları",
       "noteActions": "Not işlemleri"
     },
@@ -2838,6 +2879,32 @@
       "emptyBody": "Son notlar, bugünün görevleri ve elinizin sık gittiği dosyalar için kartlar burada olacak. Henüz hiçbir şey düzenlenmedi.",
       "title": "Ana sayfa",
       "arrange": "Düzenle",
+      "emptyHint": "Widget eklemek için sayfanın herhangi bir yerine sağ tıklayın.",
+      "pageMenu": "Ana sayfa seçenekleri",
+      "addWidget": "Widget ekle",
+      "openSettings": "Başlangıçta bunu aç…",
+      "resetBoard": "Bu ana yüzeyi sıfırla",
+      "resetDone": "Ana yüzey sıfırlandı",
+      "a11y": {
+        "moveHandle": "{{name}} öğesini taşı",
+        "resizeHandle": "{{name}} öğesini yeniden boyutlandır",
+        "moved": "{{name}} {{position}} konumuna taşındı",
+        "resized": "{{name}} genişliği {{width}} olarak ayarlandı",
+        "resizedHeight": "{{name}} {{rows}} satır yüksekliğine ayarlandı",
+        "removed": "{{name}} kaldırıldı"
+      },
+      "groups": {
+        "capture": "Yaz",
+        "navigate": "Bul",
+        "time": "Zaman",
+        "files": "Dosyalar",
+        "state": "Kasa",
+        "ai": "Agent"
+      },
+      "cardMenu": {
+        "label": "Widget seçenekleri"
+      },
+      "saveFailed": "Ana yüzey kaydedilemedi. Son değişiklik saklanmadı.",
       "arrangeTitle": "Ana yüzeyinizi düzenleyin",
       "addCard": "Kart ekle",
       "removeCard": "{{name}} kartını kaldır",
@@ -2880,7 +2947,58 @@
         "fileCount_one": "{{count}} dosya",
         "fileCount_other": "{{count}} dosya",
         "statNotes": "{{count}} not",
-        "statFavorites": "{{count}} yıldızlı"
+        "statFavorites": "{{count}} yıldızlı",
+        "startChatGo": "Başlat",
+        "startChatPlaceholder": "Kasanız hakkında sorun",
+        "recentFilesHint": "Ekler, önizleme olarak.",
+        "calendarAgendaHint": "Önümüzdeki haftanın etkinlikleri.",
+        "unusedFilesHint": "Hiçbir notun işaret etmediği ekler.",
+        "folderCount": "klasör",
+        "unusedFilesAction": "Dosya kütüphanesini aç",
+        "markdownPlaceholder": "Bir satır yazın ya da düzenlemek için tıklayın",
+        "startChat": "Sohbet başlat",
+        "tasksEmpty": "Bu kasada açık görev yok.",
+        "recentEmpty": "Henüz bir şey yazılmadı. Tek bir notla başlayın; gerisi bekleyebilir.",
+        "todaysTasksHint": "Kasadaki tüm açık görevler.",
+        "syncNow": "Şimdi eşitle",
+        "markdownHint": "Bir alıntı, bir hatırlatma, bu ana yüzeyde kalan bir satır.",
+        "unusedFiles": "Kullanılmayan dosyalar",
+        "quickCaptureGo": "Yakala",
+        "favouritesEmpty": "Henüz hiçbir şey yıldızlanmadı. Bir notu yıldızlayın, buraya düşer.",
+        "writing": "Bu kasa",
+        "recentNotesHint": "En son dokunduğunuz notlar.",
+        "today": "bugün",
+        "syncStatusHint": "Bu kasanın diğer cihazlarınıza ulaşıp ulaşmadığı.",
+        "openTaskList": "Görev listesini aç",
+        "filesShort": "dosya",
+        "yesterday": "dün",
+        "favoritesHint": "Yıldızladıklarınız.",
+        "markdown": "Kendime not",
+        "favourites": "Favoriler",
+        "recentChats": "Son sohbetler",
+        "openAgent": "Agent'ı aç",
+        "graphLabel": "Kasanızın bağlantı grafiği, {{count}} not",
+        "unavailable": "Bu kasa yanıt vermedi. Burada onun hakkında hiçbir şey bilinmiyor.",
+        "favoritesShort": "yıldızlı",
+        "storageHint": "{{count}} ek",
+        "markdownTooLong": "{{bytes}} bayt ve bu blok {{max}} saklıyor. Kaydetmek için kısaltın.",
+        "comingUpEmpty": "Önümüzdeki hafta için planlanmış bir şey yok.",
+        "syncStatus": "Eşitleme",
+        "graphHint": "Notlarınızın birbirine nasıl bağlandığı.",
+        "quickCapturePlaceholder": "Bir satır nota dönüşür",
+        "templatesAction": "Şablonları aç",
+        "noteCount": "not",
+        "openTaskCount": "açık görev",
+        "savedViewsHint": "Kaydettiğiniz görünümler.",
+        "templatesHint": "Daha önce oluşturduğunuz bir notla başlayın.",
+        "templates": "Şablonlar",
+        "viewsEmpty": "Henüz kayıtlı görünüm yok.",
+        "comingUp": "Yaklaşanlar",
+        "referenceSetsHint": "Dosya içeren klasörler.",
+        "storage": "Depolama",
+        "notesShort": "not",
+        "startChatHint": "Buraya yazdığınız bir satır, o satır yazılmış hâlde bir sohbet açar.",
+        "manageViews": "Görünümleri yönet"
       }
     }
   },
@@ -3065,6 +3183,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Geliştirme yapısı",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Yapı",
       "buildChannelLabel": "Yapı kanalı",
       "developerModeHelper": "Myne'in kefil olduğu yolun dışına çıktığınız ayarlar ve çoğu kişinin hiç ihtiyaç duymadığı ileri düzey araçlar. Kapatmak onları yalnızca yeniden gizler. Açtığınız şey açık kalır ve onu kapatacağınız yer kendi denetimidir.",
@@ -3380,6 +3499,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Boş (şablon yok)",
+      "search": {
+        "dailyFolderTitle": "Günlük not klasörü",
+        "dailyFolderDescription": "Yeni günlük notların kaydedildiği yer.",
+        "dailyFormatTitle": "Günlük not başlık biçimi",
+        "dailyFormatDescription": "Günlük notlar için dosya adı deseni; yıl, ay ve gün belirteçlerinden oluşur.",
+        "dailyTemplateTitle": "Günlük not şablonu",
+        "dailyTemplateDescription": "Her yeni günlük notun başladığı şablon ya da başlığı tarih olan boş bir not.",
+        "weeklyFolderTitle": "Haftalık not klasörü",
+        "weeklyFolderDescription": "Yeni haftalık notların kaydedildiği yer.",
+        "weeklyFormatTitle": "Haftalık not başlık biçimi",
+        "weeklyFormatDescription": "Haftalık notlar için dosya adı deseni; ISO hafta-yılı ve hafta numarası belirteçlerinden oluşur.",
+        "weeklyTemplateTitle": "Haftalık not şablonu",
+        "weeklyTemplateDescription": "Her yeni haftalık notun başladığı şablon ya da başlığı tarih olan boş bir not.",
+        "monthlyFolderTitle": "Aylık not klasörü",
+        "monthlyFolderDescription": "Yeni aylık notların kaydedildiği yer.",
+        "monthlyFormatTitle": "Aylık not başlık biçimi",
+        "monthlyFormatDescription": "Aylık notlar için dosya adı deseni; yıl ve ay belirteçlerinden oluşur.",
+        "monthlyTemplateTitle": "Aylık not şablonu",
+        "monthlyTemplateDescription": "Her yeni aylık notun başladığı şablon ya da başlığı tarih olan boş bir not."
+      },
       "folderSearchEmpty": "Eşleşen klasör yok.",
       "folderSearchPlaceholder": "Klasörlerde ara…",
       "searchEmpty": "Eşleşen şablon yok.",
@@ -3569,6 +3708,12 @@
     },
     "ai": {
       "autoTagHelper": "Yazmayı duraklattığınızda, cihazınızdaki küçük bir model notu okur ve üstünde etiket önerir; her düzenleme oturumunda en fazla bir kez. Bir öneri kabul edene kadar hiçbir şey eklenmez, alttaki satırı açmadıkça.",
+      "endpointLocalRuntimeGeneric": "Yerel çalıştırma ortamı",
+      "endpointProtocolHelper": "Ollama kendi API'sini sunar. /v1/chat/completions yolunu sunan yerel bir çalıştırma ortamı (örneğin yerel bir model sunucusu ya da vekil sunucu) için OpenAI uyumlu seçeneğini seçin; API anahtarı olmadan gelen istekleri kabul etmelidir.",
+      "endpointProtocolLabel": "API protokolü",
+      "endpointProtocolOllama": "Ollama API",
+      "endpointProtocolOpenAi": "OpenAI uyumlu API",
+      "memorySectionLabel": "Agent belleği",
       "autoTagLabel": "Etiketleri otomatik öner",
       "autoTagUnavailable": "Henüz etiket modeli kurulu değil. Kurulduğunda Ayarlar, Yapay zeka bölümünden anahtarı açın.",
       "consent": {
@@ -3596,6 +3741,7 @@
       "endpointModelPlaceholder": "çalıştırma ortamının listelediği model adı",
       "endpointRejected": {
         "malformed": "Bu, Myne’in kullanabileceği bir adres değil. Bir şema ve açıkça belirtilmiş bir bağlantı noktası gerekir, örneğin http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne bu protokolü konuşmaz.",
         "notLoopback": "Bu adres bu bilgisayarda olmalı: localhost, 127.0.0.1 veya ::1. Başka bir yerde çalışan bir sağlayıcı kullanmak istiyorsanız onu Sağlayıcı altında belirtin.",
         "unsupportedScheme": "Yalnızca http ve https adresleri kabul edilir."
       },
@@ -3718,6 +3864,28 @@
       },
       "externalAccess": {
         "label": "Dış erişim",
+        "statesLabel": "Diğer durumlar",
+        "statesHelper": "Canlı notlar her zaman dahildir. Bu bağlantının erişebileceği diğer durumları açın; kapalı bırakılan bir durum onun için reddedilir.",
+        "statesSummary": "Ayrıca görür: {{states}}.",
+        "state": {
+          "archive": "Arşivlenmiş notlar",
+          "conflict": "Çakışmalı notlar",
+          "template": "Şablonlar",
+          "trash": "Çöp Kutusu"
+        },
+        "auditLabel": "Son çağrılar",
+        "auditHelper": "Bu oturumun yanıtladığı son çağrılar, en yeniden eskiye. Asla not metni, başlık ya da sorgu içermez.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} MCP isteği bekliyor",
+        "pendingBadge_one": "{{count}} MCP isteği bekliyor",
+        "pendingBadge_other": "{{count}} MCP isteği bekliyor",
+        "requestsReview": "İsteği incele",
+        "requestsQueue_one": "Arkasında {{count}} istek daha sırada.",
+        "requestsQueue_other": "Arkasında {{count}} istek daha sırada.",
+        "requestAcceptAll": "Tümüne izin ver",
+        "requestsAccepted_one": "{{count}} isteğe izin verildi.",
+        "requestsAccepted_other": "{{count}} isteğe izin verildi.",
+        "requestsAcceptAllFailed": "Bazı isteklere izin verilemedi. Liste yenilendi.",
         "helperOff": "Kapalı. Hiçbir yapay zeka aracı `myne-mcp` üzerinden bu kasaya erişemez.",
         "helperOn": "Kasa açıkken etkin. Myne, bağlı bir aracın okuduğuyla ne yaptığını göremez.",
         "empty": "Henüz bağlantı yok",
@@ -3736,7 +3904,7 @@
         "wholeVault": "Kasanın tamamını okur: hiçbir klasör dışarıda bırakılmamış.",
         "writeNone": "Hiçbir yere yazmaz.",
         "writeScopeCount": "{{count}} klasöre yazıyor.",
-        "writeWholeVault": "Kasanın tamamına yazıyor: hiçbir klasör dışarıda değil.",
+        "writeWholeVault": "Okuyabildiği her klasöre yazar; kasa kökü ve sonradan oluşturulan klasörler dahil.",
         "toolsAll": "Her araç kullanılabilir.",
         "toolsOff": "{{count}} araç kapalı: {{verbs}}.",
         "toolsOff_one": "{{count}} araç kapalı: {{verbs}}.",
@@ -3775,6 +3943,21 @@
         "requestFailed": "O istek yanıtlanamadı. Hiçbir şey değişmedi.",
         "verb": {
           "note_search": "Notlarda ara",
+          "note_read_many": "Birkaç notu oku",
+          "note_list": "Notları listele",
+          "attachment_embeds": "Bir dosyayı gömen notları bul",
+          "note_trash": "Bir notu Çöp Kutusu'na taşı",
+          "note_restore": "Çöp Kutusu'ndaki bir notu geri yükle",
+          "note_archive": "Bir notu arşivle",
+          "note_unarchive": "Bir notu arşivden çıkar",
+          "note_template": "Şablon olarak işaretle",
+          "note_untemplate": "Şablon işaretini kaldır",
+          "note_history": "Kayıtlı sürümleri listele",
+          "note_history_restore": "Kayıtlı bir sürümü geri yükle",
+          "attachment_import": "Bir dosyayı içe aktar",
+          "attachment_rename": "Bir dosyayı yeniden adlandır",
+          "attachment_move": "Bir dosyayı taşı",
+          "vault_changes": "Son değişiklikleri oku",
           "note_read": "Bir notu oku",
           "vault_list": "Klasörleri listele",
           "vault_state": "Kasa özeti",
@@ -3792,7 +3975,7 @@
         "trademarks": "Myne bu araçların hiçbiriyle bağlantılı değildir, hiçbiri tarafından desteklenmez ve hiçbiri Myne’e sponsorluk yapmaz. Adlar ve logolar ilgili sahiplerine aittir.",
         "wholeVaultLabel": "Kasanın tamamını oku ve yaz",
         "excludeNothing": "Dışarıda bırakılan yok",
-        "scopeLineAll": "Aşağıda dışarıda bırakmadığınız sürece var olan her klasör okunabilir ve yazılabilir. Sonradan oluşturduğunuz bir klasör okunabilir, ancak adını verene kadar yazılabilir değildir.",
+        "scopeLineAll": "Okuyabildiği her klasör, aşağıda dışarıda bırakmadığınız sürece yazılabilir; kasa kökü ve sonradan oluşturduğunuz klasörler dahil.",
         "writeRestore": "Her yazma, geri alabileceğiniz bir geri yükleme noktası bırakır.",
         "scopeLine": "{{folders}} klasördeki {{count}} nota erişir ve içlerindeki her şeyi değiştirebilir.",
         "scopeLine_one": "{{folders}} klasördeki {{count}} nota erişir ve adını verdiğiniz klasörlerdeki her şeyi değiştirebilir.",
@@ -3924,6 +4107,13 @@
       "biometricUnavailable": "{{method}} bu cihazda kullanılamıyor.",
       "pinReplacesBiometric": " Bir PIN belirlemek, {{method}} ile kilit açmanın yerini alır.",
       "errorBiometricAuthFailed": "Touch ID kurulamadı. Sistem Ayarları'nda bir parmak izinin kayıtlı olduğundan emin olun ya da bunun yerine bir PIN kullanın.",
+      "errorBiometricAuthFailedLinux": "Parmak izi ayarlanamadı. Kullanıcınız için kayıtlı bir parmak izi olduğundan emin olun ya da bunun yerine PIN kullanın.",
+      "errorHardwareUnavailableLinux": "Parmak iziyle kilit açma bu sistemde kullanılamıyor. Bir parmak izi okuyucu ve fprintd hizmeti gerekir.",
+      "helperConfiguredFingerprint": "{{method}} ile yapılandırıldı. Otomatik kilit sonrasında tekrar giriş, bu oturum için ana parolayı atlar; Myne kapandıktan sonra ana parola bir kez gerekir ve ardından {{method}} yeniden çalışır.",
+      "helperNotConfiguredFingerprint": "Otomatik kilit sonrasında, tam ana parola yerine bir PIN ya da parmak iziyle tekrar giriş yapın. Bu, şifreli kasanın üzerine eklenmiş bir kolaylıktır: PIN ile yeniden başlatmadan sonra ana parola yine gerekir; parmak izi Myne kapanana kadar çalışır, yeniden başlatmadan sonra ana parolayı bir kez girersiniz ve parmak izi yeniden çalışır.",
+      "methodFingerprint": "Parmak izi",
+      "searchHelper": "Otomatik kilit sonrasında, tam ana parola yerine bir PIN ya da parmak iziyle tekrar giriş yapın.",
+      "setupHelperLinux": "Parmak iziyle kilit açma, sistem parmak izi okuyucusunu fprintd aracılığıyla kullanır. Bu oturum için çalışır: Myne kapandıktan sonra ana parolanızı bir kez girersiniz ve ardından parmak izi yeniden çalışır. PIN her yerde çalışır.",
       "biometricAuthFailed": "{{method}} kurulamadı. Cihaz ayarlarınızda etkin olduğundan emin olun ya da bunun yerine bir PIN kullanın.",
       "useBiometric": "{{method}} kullan",
       "pinSetupHelper": "Otomatik kilit sonrasında hızlıca yeniden açmak için 6+ rakamlı bir PIN belirleyin. PIN, cihaza özel bir anahtarı sarmalar: bu cihazdan asla çıkmaz ve kurtarma ifadenize asla dokunmaz."
@@ -4151,6 +4341,8 @@
         "folderNotes": "klasör notu dizin folder_index açılış sayfası çift tıklama klasör bağlantısı projeler kapalı anahtar kapat",
         "syncMembers": "üyeler, paylaş, davet, ekip, iş birliği, kasa",
         "accountNumber": "hesap numarası kimlik destek devir kopyala",
+        "periodicWeekly": "periyodik notlar periyodik haftalık notlar hafta haftalar haftanın günü hafta-yılı klasör şablon biçim",
+        "periodicMonthly": "periyodik notlar periyodik aylık notlar ay aylar klasör şablon biçim",
         "accountVaults": "hesap kasalar gruplanmış hangi kasalar ait grup liste vaults account vaults grouped which vaults belong group list",
         "aiMeetingPrompt": "toplantı özet istem yönerge özel metin dökümü yapılacaklar kararlar meeting summary prompt",
         "update": "güncelle güncelleme yükselt kontrol yeni sürüm yayın indir update",
@@ -4165,6 +4357,8 @@
     },
     "dateTime": {
       "dateLabel": "Tarih biçimi",
+      "zoneDevice": "Bu cihaz ({{zone}})",
+      "zoneSearchPlaceholder": "Bir şehir veya sapma arayın",
       "dateHelper": "Myne bir tarihi nerede gösterirse göstersin, o tarihin nasıl yazılacağı.",
       "dateSystem": "Dile göre",
       "timeLabel": "Saat biçimi",
@@ -4179,6 +4373,21 @@
     },
     "calendar": {
       "anchorLabel": "Tüm gün hatırlatma saati",
+      "registryLabel": "Takvimler",
+      "registryHelper": "Renk, görünürlük, sıra ve saat dilimi, takvim başına.",
+      "registryEmpty": "Henüz takvim yok.",
+      "addCalendar": "Takvim ekle",
+      "newZoneLabel": "Saat dilimi",
+      "invalidName": "Eğik çizgi olmaz ve sonunda nokta olmaz.",
+      "alreadyExists": "Bu ad alınmış.",
+      "visibilityOf": "{{name}} takvimini göster",
+      "moveUp": "{{name}} takvimini yukarı taşı",
+      "moveDown": "{{name}} takvimini aşağı taşı",
+      "zoneOf": "{{name}} için saat dilimi",
+      "defaultCalendarLabel": "Varsayılan takvim",
+      "defaultCalendarHelper": "Yeni etkinlikler başka bir takvim belirtmedikçe burada başlar.",
+      "defaultZoneLabel": "Varsayılan saat dilimi",
+      "defaultZoneHelper": "Yeni bir takvimin devraldığı dilim.",
       "anchorHelper": "Tüm gün süren bir etkinliğin hatırlatmasının günün hangi saatinde tetikleneceği. Saatli bir etkinlik bunun yerine kendi başlangıcından geriye sayar.",
       "coloursLabel": "Takvim renkleri",
       "coloursHelper": "Her takvim seçtiğiniz renkte çizilir. Renkler temadan gelir, bu yüzden tema değiştirmek takvimi de yeniden boyar.",
@@ -4341,6 +4550,9 @@
     },
     "memberPassword": {
       "reminder": "Bu cihazın kasayı yeniden açabilmesi için bir tane belirleyin.",
+      "helperConfiguredBoth": "Bu paylaşılan kasa, bu cihazda saklanan bir parola ya da {{method}} ile açılır.",
+      "setPasswordFirst": "Önce bir parola belirleyin. Bu cihaz hâlâ {{method}} ile açılır, ancak hızlı bir yöntem eklemeden ya da değiştirmeden önce parola gerekir.",
+      "turnOffFast": "Hızlı kilit açmayı kapat",
       "title": "Paylaşılan kasa kilidi açma",
       "helperConfigured": "Bu paylaşılan kasa, bu cihazda saklanan {{method}} ile açılır.",
       "helperNotConfigured": "Bu cihazın kasayı yeniden açabilmesi için bir parola ya da PIN belirleyin. Belirlemezseniz, burada yeniden açmak için sahibinden yeni bir davet gerekir.",
@@ -4701,6 +4913,8 @@
     },
     "memberRoster": {
       "loading": "Üyeler yükleniyor…",
+      "inviteSent": "Davet gönderildi",
+      "invitationPerson": "Davet edilen kişi",
       "error": "Kasa listesi okunamadı.",
       "hint": "Bu kasanın üyeleri. Her biri kendi kimliği ve kimlik bilgileriyle katılır. Cihaz sayısı, o üyenin imzaladığı bir kayıttır; makinenin sahipliğini kanıtlamaz.",
       "empty": "Bu kasayı paylaşmak için birini davet edin. Kendi kimlikleriyle katılırlar.",
@@ -4867,6 +5081,7 @@
     },
     "section": {
       "later": "Daha sonra",
+      "none": "$t(common.nodate)",
       "overdue": "Gecikmiş",
       "upcoming": "Yaklaşan"
     },
@@ -4891,6 +5106,7 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "{{name}} şablonunu sil (Çöp Kutusu’na taşı)",
+      "createLeftBehind": "“{{name}}” oluşturuldu, ancak kasa dizinindeki kaydı yazılamadı. Şablon var ve şu anda açık.",
       "editTemplateLabel": "{{name}} şablonunu düzenle",
       "emptyBody": "Bir not iskeletini yeniden kullanmak için bir şablon oluşturun: toplantı notu, günlük kayıt, okuma notu. Yeni bir not oluştururken birini seçin.",
       "emptyTitle": "Henüz şablon yok",
@@ -4905,6 +5121,7 @@
       "count_one": "{{count}} şablon",
       "count_other": "{{count}} şablon"
     },
+    "rowActions": "{{title}} için eylemler",
     "emptyBefore": "Henüz şablon yok. ",
     "newAction": "Yeni",
     "emptyAfter": " düğmesine dokunarak yeniden kullanılabilir bir not şablonu hazırlayın, sonra ondan notlar oluşturun (ve Ayarlar’da birini günlük not şablonunuz olarak seçin).",
@@ -4938,6 +5155,8 @@
   },
   "unlock": {
     "backToPicker": "Farklı bir kasa seçin",
+    "subtitleFingerprint": "Devam etmek için parmak izinizle onaylayın.",
+    "useFingerprintInstead": "Bunun yerine parmak izini kullan",
     "decrypting": "Şifre çözülüyor…",
     "deleteLink": "Hem parolanızı hem kurtarma ifadenizi mi kaybettiniz? Kasayı silip baştan başlayın",
     "memberRemoveLink": "Bu kasayı bu cihazdan kaldır",
@@ -4952,6 +5171,9 @@
     "passwordPlaceholder": "Parola",
     "quickUnlock": {
       "failed": "Hızlı kilit açma başarısız oldu. Parolanızı kullanın.",
+      "unlockWithFingerprint": "Parmak iziyle kilidi aç",
+      "waitingForFingerprint": "Parmak izi bekleniyor…",
+      "waitingForFingerprintHint": "Kilidi açmak için parmak izi sensörüne dokunun. Hiçbir şey olmazsa bunun yerine parolanızı kullanın.",
       "pinAriaLabel": "Hızlı kilit açma PIN’i",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "PIN ile kilidi aç",
@@ -5055,6 +5277,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Bu kasaya beni geri getiren başka hiçbir şey olmadığını anlıyorum.",
+          "ackLabelNoPhrase": "Bu kasa için bir kurtarma ifadesi olmadığını anlıyorum.",
+          "statementNoPhrase": "Bu kasaya girmenin tek yolu parolanızdır.",
+          "whyNoPhrase": "Kimliğiniz açıkken oluşturulan bir kasa yalnızca parolasıyla açılır. Kimlik ifadeniz yeni bir cihazda kim olduğunuzu kanıtlar ve bir kasayı açmaz; bu yüzden bu kasaya geri dönmenin tek yolu parolanızdır. Onu güvenli bir yerde saklayın.",
           "statement": "Myne’in size gösterdiği her şeyi saklayın. Başka hiçbir şey sizi geri getirmez.",
           "why": "Kimliğiniz açıkken oluşturulan bir kasa yalnızca parolasıyla açılır: kimlik ifadeniz yeni bir cihazda kim olduğunuzu kanıtlar ve bir kasayı açmaz. Kimliği olmayan bir cihazda oluşturulan bir kasa ise bunun yerine 24 sözcüklük bir kurtarma ifadesi taşır ve o zaman geri dönmenin tek yolu o ifadedir. {{lostBothSecrets}} Bu akışın size gösterdiği her şeyi yazın ve güvenli bir yerde saklayın."
         }
@@ -5077,6 +5302,7 @@
     },
     "provisioning": {
       "heading": "Hesabınız oluşturuluyor",
+      "headingNoPhrase": "Kasanız kaydediliyor",
       "caption": "Bu kasa eşitleme sunucusuna kaydediliyor. Sırada kurtarma ifadeniz var.",
       "captionNoPhrase": "Bu kasa eşitleme sunucusuna kaydediliyor. Biraz zaman alır.",
       "footerHint": "Bu biraz zaman alır. Bir şeyler ters giderse arkasını toplayabilmesi için bu sekmeyi işlem bitene kadar açık bırakın."
@@ -5123,7 +5349,7 @@
         "title": "Kasa klasörüne yazılamadı"
       },
       "personLocked": {
-        "body": "Kimliğinizin kilidini 24 sözcüğüyle açın, sonra kasayı yeniden oluşturun. Kimlik ifadeniz bu kasanın tek kurtarma kimlik bilgisidir, bu yüzden kimlik kilitliyken oluşturmak onu kurtarılamaz hâle getirir.",
+        "body": "Kimliğinizin kilidini 24 sözcüğüyle açın, sonra kasayı yeniden oluşturun. Kasanın ilk üye listesini imzalar, bu da kasayı sizin yapar, ve bu cihaz onu bu oturum için mühürledi.",
         "title": "Önce kimliğinizin kilidini açın"
       },
       "sessionExpired": {
@@ -5158,6 +5384,10 @@
         "okLabel": "Yine de kapat",
         "title": "Kasa oluşturma iptal edilsin mi?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Eşitleme sunucusuna ulaşamadık, bu yüzden bu tarayıcıda açılacak hiçbir şey kalmadı. Yeniden çevrimiçi olduğunuzda baştan başlayın.",
+        "title": "Kasanız oluşturulmadı"
+      },
       "genericError": {
         "title": "Bir şeyler ters gitti"
       },
@@ -5168,6 +5398,8 @@
     },
     "password": {
       "heading": "Bir ana parola seçin",
+      "helperLeadNoPhrase": "Myne parolanızı saklamaz.",
+      "submitNoPhrase": "Kasa oluştur",
       "helperLead": "Myne parolanızı veya kurtarma ifadenizi saklamaz.",
       "submit": "Kurtarma ifadesi oluştur"
     },
@@ -5186,6 +5418,7 @@
     },
     "ready": {
       "body": "Notlarınız şifrelenir ve bu cihazda saklanır. Parolanızı ve kurtarma kitinizi güvenli bir yerde saklayın: geri dönmenin tek yolu onlardır.",
+      "bodyNoPhrase": "Notlarınız şifrelenir ve bu cihazda saklanır. Parolanızı güvenli bir yerde saklayın: geri dönmenin tek yolu odur.",
       "decrypting": "Şifre çözülüyor…",
       "done": "Kasayı aç",
       "heading": "Kasanız hazır"
@@ -5292,6 +5525,8 @@
   },
   "invites": {
     "title": "Davetler",
+    "rowFallbackTitle": "Kasa daveti",
+    "rowInvitedOn": "Davet tarihi {{date}}",
     "loading": "Davetler yükleniyor…",
     "empty": "Henüz davet yok.",
     "pendingHeading": "Sizi bekleyen",
@@ -5378,6 +5613,7 @@
   },
   "viewEditor": {
     "saveError": "Bu görünüm kaydedilemedi. Lütfen tekrar deneyin.",
+    "deleteConfirm": "Bu görünüm silinsin mi? Yalnızca kayıtlı filtre kaldırılır.",
     "deleteError": "Bu görünüm silinemedi. Lütfen tekrar deneyin.",
     "editView": "Görünümü düzenle",
     "condition": {
@@ -5571,6 +5807,7 @@
   },
   "identityHome": {
     "createVaultCta": "Kasa oluştur",
+    "invitesLockedHint": "Her davetin hangi kasaya olduğunu görmek için kimliğinizin kilidini açın.",
     "createVaultLocked": "Kasa oluşturmak için kimliğinizin kilidini açın. Kasanın ilk üye listesini imzalar, bu da kasayı sizin yapar, ve bu cihaz onu bu oturum için mühürledi.",
     "invitesError": "Davetler yüklenemedi. Bağlantınızı ve senkron sunucusunu kontrol edin.",
     "invitesHeading": "Davetler",
@@ -5863,6 +6100,10 @@
     "agendaRange": "Önümüzdeki {{days}} gün",
     "prev": "Önceki",
     "next": "Sonraki",
+    "create": "Etkinlik ekle",
+    "viewMenu": "Görünüm",
+    "exportedSkipped": "{{filename}} dosyasına {{count}} etkinlik yazıldı. {{skipped}} yinelenen etkinlik, bu dosyanın ifade edemeyeceği bir kural taşıyor; bu yüzden bir kez görünüyorlar.",
+    "axisZones": "{{zone}} · bu cihaz: {{device}}",
     "today": "Bugün",
     "more": "+{{count}} tane daha",
     "weekday": {
@@ -5895,7 +6136,14 @@
       "eventTitle": "Etkinlik başlığı",
       "starts": "Başlangıç",
       "startDate": "Başlangıç tarihi",
+      "timezoneLabel": "Saat dilimi",
+      "timezoneRequired": "Bu etkinliğin saat kadranının hangi dilimde olduğunu seçin.",
+      "timezoneUnreadable": "Bu dilim bu cihazda okunamıyor. Başka bir dilim seçin.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (bu cihaz: {{deviceTime}} {{deviceZone}})",
       "startTime": "Başlangıç saati ya da tüm gün",
+      "newEvent": "Yeni etkinlik",
+      "viewTitle": "Etkinlik",
+      "now": "Şimdi",
       "ends": "Bitiş",
       "endDate": "Bitiş tarihi ya da tek gün için boş bırakın",
       "endTime": "Bitiş saati",
@@ -5988,6 +6236,8 @@
     "conflict": "başka bir etkinlikle çakışıyor",
     "composer": {
       "title": "Yeni etkinlik",
+      "remindLabel": "Hatırlat",
+      "calendarNew": "Yeni takvim…",
       "titleLabel": "Ne?",
       "start": "Başlangıç",
       "end": "Bitiş (isteğe bağlı)",

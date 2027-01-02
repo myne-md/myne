@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Uliza AI…",
+      "noModel": "Hakuna modeli iliyochaguliwa kwa {{provider}}, kwa hiyo bado hakuna cha kutuma. Chagua moja katika Mipangilio › AI.",
+      "sending": "Inatuma",
       "scopeLabel": "Inafanyia kazi",
       "scopeCount_one": "dokezo {{count}}",
       "scopeCount_other": "madokezo {{count}}",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "Ujumuishe {{folder}}?",
+      "egressShort": "nje ya kifaa kwenda kwa {{provider}}, ambaye Myne haimwendeshi",
+      "egressLocal": "Madokezo haya yanaenda kwa programu inayoendeshwa kwenye kompyuta hii. Myne haiwezi kuona kama inayatuma nje ya kifaa hiki.",
+      "templateTitle": "Ujumuishe kiolezo {{template}}?",
+      "templateGrant": "AI ingeweza kusoma na kubadilisha {{template}}.",
+      "allTemplatesTitle": "Ujumuishe violezo vyote?",
+      "allTemplatesGrant_one": "AI ingeweza kusoma na kubadilisha kiolezo {{count}}.",
+      "allTemplatesGrant_other": "AI ingeweza kusoma na kubadilisha violezo {{count}}.",
+      "countsUnavailableTemplates": "AI iliomba kusoma violezo pia. Idadi ya madokezo ambayo hiyo huongeza haikuweza kuthibitishwa sasa hivi.",
+      "expand": "Onyesha kinachotumwa na kinachobaki nje",
+      "collapse": "Ficha maelezo",
       "grant_one": "AI ingeweza kusoma na kubadilisha dokezo {{count}} lililo kwenye {{folder}}.",
       "grant_other": "AI ingeweza kusoma na kubadilisha madokezo {{count}} yaliyo kwenye {{folder}}.",
       "newTotal_one": "Kisha uendeshaji huu ungehusisha jumla ya dokezo {{count}}.",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "Kagua mabadiliko",
+      "eventBadge": "Tukio",
       "statusWaiting": "Inasubiri idhini yako",
       "scopeTotal_one": "dokezo {{count}} kwenye wigo",
       "scopeTotal_other": "madokezo {{count}} kwenye wigo",
@@ -246,6 +259,8 @@
       "historyLabel": "Historia",
       "searchClear": "Onyesha mazungumzo yote"
     },
+    "title": "Msaidizi wa Myne",
+    "sidebarLabel": "Mazungumzo",
     "focus": {
       "title": "Wakala kwenye dokezo",
       "openNote": "Fungua dokezo"
@@ -284,6 +299,20 @@
       "title": "Safisha viambatisho visivyotumika",
       "willBeReclaimed": "{{size}} itapatikana tena."
     },
+    "folderScope": "Folda",
+    "folderEmpty": "Folda hii ni tupu. Gusa Pakia ili kuongeza kitu.",
+    "folderDelete": "Futa folda",
+    "folderDeleteNotEmpty": "Futa folda (tupu pekee)",
+    "folderRename": "Badilisha jina la folda",
+    "folderDeletePrompt": "Folda itaondoka. Hakuna kingine kitakachofutwa.",
+    "folderCount_one": "Faili {{count}}",
+    "folderCount_other": "Faili {{count}}",
+    "moveCount_one": "Faili {{count}}",
+    "moveCount_other": "Faili {{count}}",
+    "deleteCount_one": "Faili {{count}}",
+    "deleteCount_other": "Faili {{count}}",
+    "selectedCount_one": "{{count}} zimechaguliwa",
+    "selectedCount_other": "{{count}} zimechaguliwa",
     "coverPicker": {
       "dropHint": "Dondosha picha ili itumike kama jalada.",
       "empty": "Bado hakuna picha kwenye kasha hili. Pakia moja au buruta picha hapa.",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "Vitendo vya kiambatisho",
+      "createFolderTitle": "Unda folda hapa",
+      "folderCreateFailed": "Imeshindwa kuunda folda hiyo. Hakuna kilichobadilika; jaribu tena.",
       "actionsTitle": "Vitendo",
       "checkUnusedFailedNotice": "Imeshindwa kukagua viambatisho visivyotumika. Jaribu tena.",
       "corpusIncompleteNotice": "Maliza kusawazisha kwanza. Kifaa hiki bado hakina madokezo yako yote, hivyo hakiwezi kujua ni viambatisho vipi visivyotumika.",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "Ghairi",
+    "reset": "Weka upya",
+    "lostBothSecrets": "Ukipoteza nenosiri lako na kifungu cha urejeshaji, madokezo yako hayarejeshwi tena. Hatuwezi kusaidia.",
     "close": "Funga",
     "dismiss": "Ondoa",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "Onyesha kwenye maktaba",
+          "sizeGroup": "Ukubwa",
+          "alignGroup": "Mpangilio",
           "transcribe": "Nukuu",
           "customSize": "Ukubwa maalum…",
           "customSizeInvalid": "Weka upana kwa pikseli (1-8192) au asilimia (1-100%).",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "Ongeza kipengee…",
+      "managedLabel": {
+        "updated": "Imesasishwa"
+      },
+      "removePropertyAriaLabel": "Ondoa sifa {{key}}",
       "addListItemAriaLabel": "Ongeza kipengee kwenye {{key}}",
       "addProperty": "+ Ongeza sifa",
       "propertiesLabel": "Sifa",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "Tarehe ya mwisho",
         "repeat": "Kurudia",
+        "priority": "Kipaumbele",
         "remind": "Kikumbusho"
       },
       "invalidRemind": "Myne haiwezi kusoma tarehe hii, hivyo haitakukumbusha.",
@@ -1747,7 +1787,10 @@
       "confirm": "Hamisha"
     },
     "sidebar": {
-      "browse": "Vinjari"
+      "browse": "Vinjari",
+      "customize": "Weka upau wa kando kibinafsi",
+      "moveUp": "Sogeza juu",
+      "moveDown": "Sogeza chini"
     },
     "emptyDetail": {
       "title": "Chagua dokezo",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "Rudia",
+      "more": "Muundo zaidi",
+      "moreTitle": "Weka na uunde muundo",
       "attachFile": "Ambatisha faili jipya",
       "photoToNote": "Picha kuwa dokezo",
       "insertFromLibrary": "Weka kutoka kwenye maktaba",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "Rudi kwenye madokezo",
+      "save": "Hifadhi",
+      "saved": "Imehifadhiwa",
       "noteDetails": "Maelezo ya dokezo",
       "noteActions": "Vitendo vya dokezo"
     },
@@ -1806,7 +1853,8 @@
         "daily": "Dokezo la leo halikuweza kufunguliwa.",
         "weekly": "Dokezo la wiki hii halikuweza kufunguliwa.",
         "monthly": "Dokezo la mwezi huu halikuweza kufunguliwa."
-      }
+      },
+      "templateMissing": "Kiolezo anachotumia dokezo hili hakipatikani, kwa hiyo dokezo tupu limefunguliwa. Chagua kiolezo kingine katika Mipangilio."
     },
     "a11y": {
       "noteBody": "Mwili wa dokezo: {{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "Kadi za madokezo ya hivi karibuni, kazi za leo na mafaili unayofungua mara nyingi zitaonekana hapa. Hakuna kilichopangwa bado.",
       "title": "Mwanzo",
       "arrange": "Panga",
+      "emptyHint": "Bofya kulia mahali popote kwenye ukurasa ili kuongeza wijeti.",
+      "pageMenu": "Chaguo za Mwanzo",
+      "addWidget": "Ongeza wijeti",
+      "openSettings": "Fungua hii wakati wa kuanza…",
+      "resetBoard": "Weka upya uso huu wa mwanzo",
+      "resetDone": "Uso wa mwanzo umewekwa upya",
+      "a11y": {
+        "moveHandle": "Sogeza {{name}}",
+        "resizeHandle": "Badilisha ukubwa wa {{name}}",
+        "moved": "{{name}} imesogezwa hadi nafasi {{position}}",
+        "resized": "{{name}} imewekwa upana {{width}}",
+        "resizedHeight": "{{name}} imewekwa urefu wa mistari {{rows}}",
+        "removed": "{{name}} imeondolewa"
+      },
+      "groups": {
+        "capture": "Andika",
+        "navigate": "Tafuta",
+        "time": "Wakati",
+        "files": "Faili",
+        "state": "Kasha",
+        "ai": "Wakala"
+      },
+      "cardMenu": {
+        "label": "Chaguo za wijeti"
+      },
+      "saveFailed": "Imeshindwa kuhifadhi uso wa mwanzo. Mabadiliko ya mwisho hayakuhifadhiwa.",
       "arrangeTitle": "Panga uso wako wa mwanzo",
       "addCard": "Ongeza kadi",
       "removeCard": "Ondoa {{name}}",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "Faili {{count}}",
         "fileCount_other": "Faili {{count}}",
         "statNotes": "Madokezo {{count}}",
-        "statFavorites": "{{count}} zenye nyota"
+        "statFavorites": "{{count}} zenye nyota",
+        "startChatGo": "Anza",
+        "startChatPlaceholder": "Uliza kuhusu kasha lako",
+        "recentFilesHint": "Viambatisho, kama vionjo.",
+        "calendarAgendaHint": "Matukio ya wiki ijayo.",
+        "unusedFilesHint": "Viambatisho ambavyo hakuna dokezo linalovirejelea.",
+        "folderCount": "folda",
+        "unusedFilesAction": "Fungua maktaba ya faili",
+        "markdownPlaceholder": "Andika mstari mmoja, au bofya ili kuhariri",
+        "startChat": "Anza mazungumzo",
+        "tasksEmpty": "Hakuna kazi zilizo wazi kwenye kasha hili.",
+        "recentEmpty": "Bado hakuna kilichoandikwa. Anza na dokezo moja; mengine yanaweza kusubiri.",
+        "todaysTasksHint": "Kazi zilizo wazi kwenye kasha lote.",
+        "syncNow": "Sawazisha sasa",
+        "markdownHint": "Nukuu, kikumbusho, mstari unaobaki kwenye uso huu wa mwanzo.",
+        "unusedFiles": "Faili zisizotumika",
+        "quickCaptureGo": "Kamata",
+        "favouritesEmpty": "Bado hakuna kilichoongezwa nyota. Weka nyota kwenye dokezo nalo litafika hapa.",
+        "writing": "Kasha hili",
+        "recentNotesHint": "Madokezo uliyoyagusa mwisho.",
+        "today": "leo",
+        "syncStatusHint": "Kama kasha hili linafika kwenye vifaa vyako vingine.",
+        "openTaskList": "Fungua orodha ya kazi",
+        "filesShort": "faili",
+        "yesterday": "jana",
+        "favoritesHint": "Uliyoyaweka nyota.",
+        "markdown": "Dokezo kwa nafsi",
+        "favourites": "Vipendwa",
+        "recentChats": "Mazungumzo ya hivi karibuni",
+        "openAgent": "Fungua wakala",
+        "graphLabel": "Grafu ya viungo ya kasha lako, madokezo {{count}}",
+        "unavailable": "Kasha hili halikujibu. Hakuna kinachojulikana kuhusu hilo hapa.",
+        "favoritesShort": "zenye nyota",
+        "storageHint": "Viambatisho {{count}}",
+        "markdownTooLong": "Baiti {{bytes}}, na kizuizi hiki huhifadhi {{max}}. Kifupishe ili kuhifadhi.",
+        "comingUpEmpty": "Hakuna kilichopangwa kwa wiki ijayo.",
+        "syncStatus": "Usawazishaji",
+        "graphHint": "Jinsi madokezo yako yanavyounganishwa.",
+        "quickCapturePlaceholder": "Mstari mmoja unakuwa dokezo",
+        "templatesAction": "Fungua violezo",
+        "noteCount": "madokezo",
+        "openTaskCount": "kazi zilizo wazi",
+        "savedViewsHint": "Mionekano uliyoihifadhi.",
+        "templatesHint": "Anza na dokezo uliloliunda awali.",
+        "templates": "Violezo",
+        "viewsEmpty": "Bado hakuna mionekano iliyohifadhiwa.",
+        "comingUp": "Inayokuja",
+        "referenceSetsHint": "Folda zenye faili.",
+        "storage": "Hifadhi",
+        "notesShort": "madokezo",
+        "startChatHint": "Mstari unaouandika hapa hufungua mazungumzo ukiwa tayari umeandikwa.",
+        "manageViews": "Simamia mionekano"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Toleo la maendeleo",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Ujenzi",
       "buildChannelLabel": "Njia ya ujenzi",
       "developerModeHelper": "Ile inayokutoa kwenye njia ambayo Myne inaidhinisha, na zana za watumiaji wa hali ya juu ambazo watu wengi hawazihitaji kamwe. Kuizima kunazificha tu tena. Chochote ulichowasha kinabaki kimewashwa, na kidhibiti chake chenyewe ndipo unapokizima.",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Wazi (bila kiolezo)",
+      "search": {
+        "dailyFolderTitle": "Folda ya madokezo ya kila siku",
+        "dailyFolderDescription": "Ambako madokezo mapya ya kila siku huwekwa.",
+        "dailyFormatTitle": "Muundo wa kichwa cha madokezo ya kila siku",
+        "dailyFormatDescription": "Mfumo wa jina la faili kwa madokezo ya kila siku, uliojengwa na alama za mwaka, mwezi na siku.",
+        "dailyTemplateTitle": "Kiolezo cha madokezo ya kila siku",
+        "dailyTemplateDescription": "Kiolezo ambacho kila dokezo jipya la kila siku huanza nacho, au dokezo tupu lenye tarehe kama kichwa.",
+        "weeklyFolderTitle": "Folda ya madokezo ya kila wiki",
+        "weeklyFolderDescription": "Ambako madokezo mapya ya kila wiki huwekwa.",
+        "weeklyFormatTitle": "Muundo wa kichwa cha madokezo ya kila wiki",
+        "weeklyFormatDescription": "Mfumo wa jina la faili kwa madokezo ya kila wiki, uliojengwa na alama za mwaka-wiki wa ISO na namba ya wiki.",
+        "weeklyTemplateTitle": "Kiolezo cha madokezo ya kila wiki",
+        "weeklyTemplateDescription": "Kiolezo ambacho kila dokezo jipya la kila wiki huanza nacho, au dokezo tupu lenye tarehe kama kichwa.",
+        "monthlyFolderTitle": "Folda ya madokezo ya kila mwezi",
+        "monthlyFolderDescription": "Ambako madokezo mapya ya kila mwezi huwekwa.",
+        "monthlyFormatTitle": "Muundo wa kichwa cha madokezo ya kila mwezi",
+        "monthlyFormatDescription": "Mfumo wa jina la faili kwa madokezo ya kila mwezi, uliojengwa na alama za mwaka na mwezi.",
+        "monthlyTemplateTitle": "Kiolezo cha madokezo ya kila mwezi",
+        "monthlyTemplateDescription": "Kiolezo ambacho kila dokezo jipya la kila mwezi huanza nacho, au dokezo tupu lenye tarehe kama kichwa."
+      },
       "folderSearchEmpty": "Hakuna folda inayolingana.",
       "folderSearchPlaceholder": "Tafuta folda…",
       "searchEmpty": "Hakuna kiolezo kinacholingana.",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "Unapopumzika kuandika, modeli ndogo kwenye kifaa chako inasoma dokezo na kupendekeza lebo juu yake. Hakuna linaloongezwa hadi ukubali pendekezo, isipokuwa unawasha safu hapo chini.",
+      "endpointLocalRuntimeGeneric": "Kiendeshi cha ndani",
+      "endpointProtocolHelper": "Ollama hutoa API yake mwenyewe. Chagua Inayolingana na OpenAI kwa kiendeshi cha ndani kinachotoa /v1/chat/completions, kama seva ya modeli au proksi ya ndani; lazima ikubali maombi bila ufunguo wa API.",
+      "endpointProtocolLabel": "Itifaki ya API",
+      "endpointProtocolOllama": "API ya Ollama",
+      "endpointProtocolOpenAi": "API inayolingana na OpenAI",
+      "memorySectionLabel": "Kumbukumbu ya wakala",
       "autoTagLabel": "Pendekeza lebo kiotomatiki",
       "autoTagUnavailable": "Bado hakuna modeli ya lebo iliyosakinishwa. Iwashe swichi katika Mipangilio, AI, mara tu inaposakinishwa.",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "jina la modeli kama kiendeshi kinavyoliorodhesha",
       "endpointRejected": {
         "malformed": "Hiyo si anwani ambayo Myne inaweza kuitumia. Inahitaji itifaki na mlango uliotajwa wazi, kwa mfano http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne haizungumzi itifaki hiyo.",
         "notLoopback": "Anwani hii lazima iwe kwenye kompyuta hii: localhost, 127.0.0.1 au ::1. Ili kutumia mtoa huduma anayefanya kazi mahali pengine, mtaje chini ya Mtoa huduma badala yake.",
         "unsupportedScheme": "Anwani za http na https pekee ndizo zinakubaliwa."
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "Ufikiaji wa nje",
+        "typeToFind": "Andika ili kupata folda.",
+        "moreMatches_one": "Folda {{count}} zaidi inalingana. Endelea kuandika ili kupunguza.",
+        "moreMatches_other": "Folda {{count}} zaidi zinalingana. Endelea kuandika ili kupunguza.",
+        "statesLabel": "Hali nyingine",
+        "statesHelper": "Madokezo yanayoendelea huwa ndani kila wakati. Washa hali nyingine ambazo muunganisho huu unaweza kuzifikia; hali iliyoachwa ikiwa imezimwa inakataliwa kwake.",
+        "statesSummary": "Pia huona: {{states}}.",
+        "state": {
+          "archive": "Madokezo yaliyowekwa kwenye kumbukumbu",
+          "conflict": "Madokezo yenye mgongano",
+          "template": "Violezo",
+          "trash": "Tupio"
+        },
+        "auditLabel": "Miito ya hivi karibuni",
+        "auditHelper": "Miito ya mwisho iliyojibiwa na kipindi hiki, mpya kwanza. Kamwe hayana maandishi ya dokezo, vichwa au maswali.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "Maombi {{count}} ya MCP yanasubiri",
+        "pendingBadge_one": "Ombi {{count}} la MCP linasubiri",
+        "pendingBadge_other": "Maombi {{count}} ya MCP yanasubiri",
+        "requestsReview": "Kagua ombi",
+        "requestsQueue_one": "Ombi {{count}} zaidi linafuata kwenye foleni.",
+        "requestsQueue_other": "Maombi {{count}} zaidi yanafuata kwenye foleni.",
+        "requestAcceptAll": "Ruhusu yote",
+        "requestsAccepted_one": "Ombi {{count}} limeruhusiwa.",
+        "requestsAccepted_other": "Maombi {{count}} yameruhusiwa.",
+        "requestsAcceptAllFailed": "Baadhi ya maombi hayakuweza kuruhusiwa. Orodha imesasishwa.",
+        "writeScopeCount": "Huandika katika folda {{count}}.",
+        "writeWholeVault": "Huandika katika kila folda inayoweza kusoma, ikiwemo mzizi wa kasha na folda zitakazoundwa baadaye.",
+        "selectFolders": "Chagua folda",
+        "editConnection": "Hariri muunganisho",
+        "pickerNote": "Folda {{count}} zimechaguliwa. Tayari huzitumia kwa idhini hii.",
+        "excludeCount_one": "Folda {{count}} imeachwa nje",
+        "excludeCount_other": "Folda {{count}} zimeachwa nje",
         "helperOff": "Zima. Hakuna zana ya AI inayoweza kufikia kasha hili kupitia `myne-mcp`.",
         "helperOn": "Imewashwa wakati kasha hili limefunguliwa. Myne haiwezi kuona zana iliyounganishwa inafanya nini na kile inachosoma.",
         "empty": "Bado hakuna muunganisho",
@@ -3793,6 +3978,21 @@
         "grantFailed": "Haikuweza kuhifadhi idhini. Hakuna kilichobadilika.",
         "verb": {
           "note_search": "Tafuta madokezo",
+          "note_read_many": "Soma madokezo kadhaa",
+          "note_list": "Orodhesha madokezo",
+          "attachment_embeds": "Pata madokezo yaliyoingiza faili",
+          "note_trash": "Peleka dokezo kwenye tupio",
+          "note_restore": "Rejesha dokezo kutoka tupio",
+          "note_archive": "Weka dokezo kwenye kumbukumbu",
+          "note_unarchive": "Toa dokezo kwenye kumbukumbu",
+          "note_template": "Weka alama kama kiolezo",
+          "note_untemplate": "Ondoa alama ya kiolezo",
+          "note_history": "Orodhesha matoleo yaliyohifadhiwa",
+          "note_history_restore": "Rejesha toleo lililohifadhiwa",
+          "attachment_import": "Ingiza faili",
+          "attachment_rename": "Badilisha jina la faili",
+          "attachment_move": "Hamisha faili",
+          "vault_changes": "Soma mabadiliko ya hivi karibuni",
           "note_read": "Soma dokezo",
           "vault_list": "Orodhesha folda",
           "vault_state": "Muhtasari wa kasha",
@@ -3810,7 +4010,7 @@
         "trademarks": "Myne haihusiani na, haiidhinishwi na wala haifadhiliwi na zana yoyote kati ya hizi. Majina na nembo ni mali ya wamiliki husika.",
         "wholeVaultLabel": "Soma na uandike kasha zima",
         "excludeNothing": "Hakuna kilichoachwa nje",
-        "scopeLineAll": "Kila folda iliyopo inasomeka na inaweza kuandikwa isipokuwa uiache nje hapa chini. Folda unayounda baadaye inasomeka, lakini haiwezi kuandikwa hadi uitaje.",
+        "scopeLineAll": "Kila folda inayoweza kusoma inaweza kuandikwa isipokuwa uiache nje hapa chini, ikiwemo mzizi wa kasha na folda unazounda baadaye.",
         "writeRestore": "Uandikaji huhifadhi nukta ya kurejesha unayoweza kutendua.",
         "scopeLine": "Inafikia madokezo {{count}} kwenye folda {{folders}}, na inaweza kubadilisha chochote ndani yao.",
         "scopeLine_one": "Inafikia dokezo {{count}} kwenye folda {{folders}}, na inaweza kubadilisha chochote kwenye folda unazotaja.",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " Kuweka PIN kunachukua nafasi ya ufunguzi kwa {{method}}.",
       "useBiometric": "Tumia {{method}}",
       "errorBiometricAuthFailed": "Touch ID haikuweza kusanidiwa. Hakikisha alama ya kidole imesajiliwa katika Mipangilio ya Mfumo, au tumia PIN badala yake.",
+      "errorBiometricAuthFailedLinux": "Alama ya kidole haikuweza kusanidiwa. Hakikisha alama ya kidole imesajiliwa kwa mtumiaji wako, au tumia PIN badala yake.",
+      "errorHardwareUnavailableLinux": "Ufunguzi kwa alama ya kidole haupatikani kwenye mfumo huu. Unahitaji kisomaji cha alama za vidole na huduma ya fprintd.",
+      "helperConfiguredFingerprint": "Imesanidiwa kupitia {{method}}. Kuingia tena baada ya kujifunga kiotomatiki hukwepa nenosiri kuu kwa kipindi hiki; baada ya Myne kufungwa, nenosiri kuu linahitajika mara moja na kisha {{method}} hufanya kazi tena.",
+      "helperNotConfiguredFingerprint": "Ingia tena baada ya kujifunga kiotomatiki kwa PIN au alama ya kidole badala ya nenosiri kuu kamili. Huu ni urahisishaji juu ya kasha lililosimbwa: kwa PIN, nenosiri kuu linahitajika tena baada ya kuanzisha upya; alama ya kidole hufanya kazi hadi Myne ifungwe, na baada ya kuanzisha upya unaweka nenosiri kuu mara moja na alama ya kidole hufanya kazi tena.",
+      "methodFingerprint": "Alama ya kidole",
+      "searchHelper": "Ingia tena baada ya kujifunga kiotomatiki kwa PIN au alama ya kidole badala ya nenosiri kuu kamili.",
+      "setupHelperLinux": "Ufunguzi kwa alama ya kidole hutumia kisomaji cha alama za vidole cha mfumo kupitia fprintd. Hufanya kazi kwa kipindi hiki: baada ya Myne kufungwa, unaweka nenosiri lako kuu mara moja na kisha alama ya kidole hufanya kazi tena. PIN hufanya kazi kila mahali.",
       "biometricAuthFailed": "{{method}} haikuweza kusanidiwa. Hakikisha imewashwa katika mipangilio ya kifaa chako, au tumia PIN badala yake."
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "Matokeo ya utafutaji",
       "keywords": {
         "accountNumber": "nambari ya akaunti utambulisho msaada mkabidhi nakili",
+        "periodicWeekly": "madokezo ya vipindi vipindi madokezo ya kila wiki wiki siku ya wiki mwaka-wiki folda kiolezo muundo",
+        "periodicMonthly": "madokezo ya vipindi vipindi madokezo ya kila mwezi mwezi miezi folda kiolezo muundo",
         "aiAutoTag": "lebo kiotomatiki lebo pendekeza mapendekezo alama ai",
         "aiEndpoint": "ollama endpoint anwani kiendeshi cha ndani modeli seva mlango loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "mtoa huduma wa mbali wingu openrouter ollama cloud api ufunguo kitambulisho idhini tuma madokezo",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "Muundo wa tarehe",
+      "zoneDevice": "Kifaa hiki ({{zone}})",
+      "zoneSearchPlaceholder": "Tafuta mji au mkengeuko",
       "dateHelper": "Jinsi tarehe inavyoandikwa kila mahali Myne inapoonyesha moja.",
       "dateSystem": "Fuata lugha",
       "timeLabel": "Muundo wa saa",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "Muda wa vikumbusho vya siku nzima",
+      "registryLabel": "Kalenda",
+      "registryHelper": "Rangi, uonekanaji, mpangilio na eneo la saa, kwa kila kalenda.",
+      "registryEmpty": "Bado hakuna kalenda.",
+      "addCalendar": "Ongeza kalenda",
+      "newZoneLabel": "Eneo la saa",
+      "invalidName": "Hakuna mkwaju na hakuna nukta ya mwisho.",
+      "alreadyExists": "Jina hilo limechukuliwa.",
+      "visibilityOf": "Onyesha {{name}}",
+      "moveUp": "Sogeza {{name}} juu",
+      "moveDown": "Sogeza {{name}} chini",
+      "zoneOf": "Eneo la saa la {{name}}",
+      "defaultCalendarLabel": "Kalenda chaguo-msingi",
+      "defaultCalendarHelper": "Matukio mapya huanzia hapa isipokuwa yataje lingine.",
+      "defaultZoneLabel": "Eneo la saa chaguo-msingi",
+      "defaultZoneHelper": "Eneo ambalo kalenda mpya hurithi.",
+      "colourOf": "Rangi ya {{name}}",
+      "removeColour": "Ondoa rangi ya {{name}}",
       "anchorHelper": "Saa ngapi kikumbusho cha tukio la siku nzima kinafika. Tukio lenye muda huhesabiwa nyuma kutoka mwanzo wake badala yake.",
       "coloursLabel": "Rangi za kalenda",
       "coloursHelper": "Kila kalenda huchora kwa rangi unayochagua. Rangi hutoka kwenye mandhari, hivyo kubadilisha mandhari hupaka kalenda upya pia.",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "Msaidizi anakumbuka nini",
+      "learnedTitle": "Kilichojifunza kutoka kazi yako",
+      "learnedCount_one": "Kumbukumbu {{count}}",
+      "learnedCount_other": "Kumbukumbu {{count}}",
+      "clearConfirmAction": "Ondoa kila kumbukumbu",
+      "showAll": "Onyesha zote",
+      "showFewer": "Onyesha chache",
       "helper": "Ukweli ambao AI imejifunza ikifanya kazi nawe. Huziandika yenyewe (kisichozidi kimoja kwa kila uendeshaji); unaona kila kimoja na unaweza kurekebisha. Maingizo husawazishwa na vifaa vyako vingine na kubaki yamesimbwa.",
       "empty": "Maingizo yanaonekana hapa wakati msaidizi anajifunza kitu wakati wa kikao.",
       "deleteLabel": "Futa",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "Weka moja ili kifaa hiki kiweze kufungua kasha tena.",
+      "helperConfiguredBoth": "Kasha hili linaloshirikiwa hufunguliwa kwa nenosiri au {{method}} iliyohifadhiwa kwenye kifaa hiki.",
+      "setPasswordFirst": "Weka nenosiri kwanza. Kifaa hiki bado hufunguliwa kwa {{method}}, lakini nenosiri linahitajika kabla ya kuongeza au kubadilisha njia ya haraka.",
+      "turnOffFast": "Zima ufunguzi wa haraka",
       "title": "Ufunguzi wa kasha linaloshirikiwa",
       "helperConfigured": "Kasha hili linaloshirikiwa hufunguliwa kwa {{method}} iliyohifadhiwa kwenye kifaa hiki.",
       "helperNotConfigured": "Weka nenosiri au PIN ili kifaa hiki kiweze kufungua kasha tena. Bila moja, kulifungua tena hapa kunahitaji mwaliko mpya kutoka kwa mmiliki.",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "Inapakia wanachama…",
+      "inviteSent": "Mwaliko umetumwa",
+      "invitationPerson": "Mtu aliyealikwa",
       "error": "Orodha ya wanachama wa kasha haikuweza kusomwa.",
       "hint": "Wanachama wa kasha hili. Kila mmoja hujiunga na utambulisho wake na vitambulisho vyake. Idadi ya vifaa ni dai ambalo mwanachama wake alilisainia, si uthibitisho kwamba anamiliki mashine hiyo.",
       "empty": "Alika mtu ili kushiriki kasha hili. Watajiunga na utambulisho wao wenyewe.",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "Baadaye",
+      "none": "$t(common.nodate)",
       "overdue": "Imechelewa",
       "upcoming": "Zinazokuja"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Futa kiolezo {{name}} (peleka kwenye tupio)",
+      "createLeftBehind": "Imeunda “{{name}}”, lakini ingizo lake kwenye faharasa ya kasha halikuweza kuandikwa. Kiolezo kipo na kimefunguliwa sasa.",
+      "count_one": "Kiolezo {{count}}",
+      "count_other": "Violezo {{count}}",
       "editTemplateLabel": "Hariri kiolezo {{name}}",
       "emptyBody": "Unda kiolezo ili kutumia tena muundo wa dokezo: dokezo la mkutano, kumbukumbu ya kila siku, dokezo la usomaji. Chagua kimoja unapotengeneza dokezo jipya.",
       "emptyTitle": "Hakuna violezo bado",
@@ -4905,6 +5148,7 @@
       "create": "Tengeneza",
       "createFailed": "Imeshindwa kutengeneza kiolezo. Jaribu tena."
     },
+    "rowActions": "Vitendo kwa {{title}}",
     "emptyBefore": "Hakuna violezo bado. Gusa ",
     "newAction": "Kipya",
     "emptyAfter": " ili kuunda kiolezo cha dokezo kinachoweza kutumika tena, kisha uanzishe madokezo kutoka humo (na uchague kimoja kama kiolezo chako cha dokezo la kila siku katika Mipangilio).",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "Chagua kasha jingine",
+    "subtitleFingerprint": "Thibitisha kwa alama yako ya kidole ili kuendelea.",
+    "useFingerprintInstead": "Tumia alama ya kidole badala yake",
     "decrypting": "Inasimbua…",
     "deleteLink": "Umepoteza nenosiri na kifungu cha urejeshaji? Futa kasha uanze upya",
     "memberRemoveLink": "Ondoa kasha hili kwenye kifaa hiki",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "Nenosiri",
     "quickUnlock": {
       "failed": "Ufunguzi wa haraka umeshindikana. Tumia nenosiri lako.",
+      "unlockWithFingerprint": "Fungua kwa alama ya kidole",
+      "waitingForFingerprint": "Inasubiri alama ya kidole…",
+      "waitingForFingerprintHint": "Gusa kihisio cha alama ya kidole ili kufungua. Ikiwa hakuna kinachotokea, tumia nenosiri lako badala yake.",
       "pinAriaLabel": "PIN ya ufunguzi wa haraka",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "Fungua kwa PIN",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Naelewa kuwa hakuna kingine kinachonirudisha kwenye kasha hili.",
+          "ackLabelNoPhrase": "Naelewa kuwa hakuna kifungu cha urejeshaji kwa kasha hili.",
+          "statementNoPhrase": "Nenosiri lako ndiyo njia pekee ya kuingia kwenye kasha hili.",
+          "whyNoPhrase": "Kasha linaloundwa utambulisho wako ukiwa wazi hufunguliwa kwa nenosiri lake pekee. Kifungu chako cha utambulisho huthibitisha wewe ni nani kwenye kifaa kipya, na hakifungui kasha, kwa hiyo nenosiri lako ndiyo njia moja ya kurudi kwenye hili. Lihifadhi mahali salama.",
           "statement": "Hifadhi chochote Myne inachokuonyesha. Hakuna kingine kinachokurudisha ndani.",
           "why": "Kasha linaloundwa utambulisho wako ukiwa wazi hufunguliwa kwa nenosiri lake pekee: kifungu chako cha utambulisho huthibitisha wewe ni nani kwenye kifaa kipya, na hakifungui kasha. Kasha linaloundwa kwenye kifaa kisicho na utambulisho hubeba kifungu cha urejeshaji cha maneno 24 badala yake, na hapo kifungu hicho ndiyo njia moja ya kurudi ndani. {{lostBothSecrets}} Andika chochote ambacho mtiririko huu unakuonyesha na ukihifadhi mahali salama."
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "Inaunda akaunti yako",
+      "headingNoPhrase": "Inasajili kasha lako",
       "caption": "Inasajili kasha hili kwenye seva ya usawazishaji. Kifungu chako cha urejeshaji kinafuata.",
       "captionNoPhrase": "Inasajili kasha hili kwenye seva ya usawazishaji. Inachukua muda.",
       "footerHint": "Hii huchukua muda kidogo. Acha kichupo hiki wazi hadi imalize, ili iweze kujisafisha yenyewe kama kitu kitaenda vibaya."
@@ -5123,7 +5376,7 @@
         "title": "Imeshindwa kuandika kwenye folda ya kasha"
       },
       "personLocked": {
-        "body": "Fungua utambulisho wako kwa maneno yake 24, kisha tengeneza kasha tena. Kifungu chako cha utambulisho ndiyo nyaraka pekee ya kurejesha kwa kasha hili, kwa hivyo kuliunda utambulisho ulipofungwa kungeacha kisichorejeshwa.",
+        "body": "Fungua utambulisho wako kwa maneno yake 24, kisha tengeneza kasha tena. Huu husaini orodha ya kwanza ya wanachama wa kasha, ambayo ndiyo inayofanya kasha kuwa lako, na kifaa hiki kimeifunga kwa kipindi hiki.",
         "title": "Fungua utambulisho wako kwanza"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "Funga hata hivyo",
         "title": "Tupa uundaji wa kasha?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Hatukuweza kufikia seva ya usawazishaji, hivyo kivinjari hiki kimebaki bila kitu cha kufungua. Anza upya utakaporudi mtandaoni.",
+        "title": "Kasha lako halikuundwa"
+      },
       "genericError": {
         "title": "Kuna kitu kimeenda vibaya"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "Chagua nenosiri kuu",
+      "helperLeadNoPhrase": "Myne haihifadhi nenosiri lako.",
+      "submitNoPhrase": "Unda kasha",
       "helperLead": "Myne haihifadhi nenosiri lako wala kifungu chako cha urejeshaji.",
       "submit": "Tengeneza kifungu cha urejeshaji"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "Madokezo yako yamesimbwa na kuhifadhiwa kwenye kifaa hiki. Weka nenosiri lako na kifurushi chako cha urejeshaji mahali salama: ndiyo njia pekee ya kurudi ndani.",
+      "bodyNoPhrase": "Madokezo yako yamesimbwa na kuhifadhiwa kwenye kifaa hiki. Weka nenosiri lako mahali salama: ndiyo njia pekee ya kurudi ndani.",
       "decrypting": "Inasimbua…",
       "done": "Fungua kasha",
       "heading": "Kasha lako liko tayari"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "Mialiko",
+    "rowFallbackTitle": "Mwaliko wa kasha",
+    "rowInvitedOn": "Umealikwa {{date}}",
     "loading": "Inapakia mialiko…",
     "empty": "Hakuna mialiko bado.",
     "pendingHeading": "Inakusubiri",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "Imeshindwa kuhifadhi mwonekano huu. Tafadhali jaribu tena.",
+    "deleteConfirm": "Futa mwonekano huu? Kichujio kilichohifadhiwa pekee huondolewa.",
     "deleteError": "Imeshindwa kufuta mwonekano huu. Tafadhali jaribu tena.",
     "editView": "Hariri mwonekano",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "Tengeneza kasha",
+    "invitesLockedHint": "Fungua utambulisho wako ili kuona mwaliko kila mmoja ni wa kasha lipi.",
     "createVaultLocked": "Fungua utambulisho wako ili kutengeneza kasha. Inatisaini orodha ya kwanza ya wanachama wa kasha, ndiyo inayofanya kasha kuwa lako, na kifaa hiki kinaifungia kwa kipindi hiki.",
     "invitesError": "Mialiko haikuweza kupakiwa. Angalia muunganisho na seva ya usawazishaji.",
     "invitesHeading": "Mialiko",
@@ -5832,6 +6096,10 @@
     "agendaRange": "Siku {{days}} zijazo",
     "prev": "Iliyotangulia",
     "next": "Inayofuata",
+    "create": "Ongeza tukio",
+    "viewMenu": "Mwonekano",
+    "exportedSkipped": "Imeandika matukio {{count}} kwenye {{filename}}. Matukio {{skipped}} yanayojirudia yana kanuni ambayo faili hii haiwezi kuiwakilisha, kwa hiyo yanaonekana mara moja.",
+    "axisZones": "{{zone}} · kifaa hiki: {{device}}",
     "today": "Leo",
     "more": "+{{count}} zaidi",
     "weekday": {
@@ -5864,7 +6132,14 @@
       "eventTitle": "Kichwa cha tukio",
       "starts": "Kinaanza",
       "startDate": "Tarehe ya kuanza",
+      "timezoneLabel": "Eneo la saa",
+      "timezoneRequired": "Chagua eneo ambalo saa ya tukio hili iko.",
+      "timezoneUnreadable": "Eneo hilo haliwezi kusomwa kwenye kifaa hiki. Chagua lingine.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (kifaa hiki: {{deviceTime}} {{deviceZone}})",
       "startTime": "Muda wa kuanza, au siku nzima",
+      "newEvent": "Tukio jipya",
+      "viewTitle": "Tukio",
+      "now": "Sasa",
       "ends": "Kinaisha",
       "endDate": "Tarehe ya mwisho, au acha tupu kwa siku moja",
       "endTime": "Muda wa mwisho",
@@ -5957,6 +6232,8 @@
     "conflict": "linagongana na tukio lingine",
     "composer": {
       "title": "Tukio jipya",
+      "remindLabel": "Nikumbushe",
+      "calendarNew": "Kalenda mpya…",
       "titleLabel": "Ni nini?",
       "start": "Kinaanza",
       "end": "Kinaisha (si lazima)",

@@ -28,6 +28,11 @@ fn main() {
                     "agent_last_run",
                     "agent_capability",
                     "agent_list_provider_models",
+                    "agent_get_custom_provider",
+                    "agent_set_custom_provider_url",
+                    "agent_set_custom_provider_key",
+                    "agent_set_custom_provider_model",
+                    "agent_set_custom_provider_consent",
                 ]),
             )
             .plugin(

@@ -166,7 +166,7 @@
     "src/components/settings/AboutPanel.tsx": 1170,
     "src/components/settings/AccountPanel.tsx": 1203,
     "src/components/settings/AiModelCatalogue.tsx": 410,
-    "src/components/settings/AiPanel.tsx": 4115,
+    "src/components/settings/AiPanel.tsx": 4841,
     "src/components/settings/AiProviderConsent.tsx": 227,
     "src/components/settings/AppearancePanel.tsx": 954,
     "src/components/settings/ArchiveSettings.tsx": 284,
@@ -218,7 +218,7 @@
     "src/components/settings/ViewsSettings.tsx": 118,
     "src/components/settings/VimModeSettings.tsx": 494,
     "src/components/settings/browser-icons.tsx": 37,
-    "src/components/settings/search/settingsSearchIndex.ts": 1692,
+    "src/components/settings/search/settingsSearchIndex.ts": 1707,
     "src/components/settings/search/SettingsSearch.tsx": 31,
     "src/components/settings/search/SettingsSearchResults.tsx": 86
   }

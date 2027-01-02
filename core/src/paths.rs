@@ -453,6 +453,20 @@ pub fn vault_id_from_root(root: &Path) -> VaultId {
         .unwrap_or_else(legacy_vault_id)
 }
 
+/// Directory under `<app_config_dir>` holding one custom-provider config per
+/// vault, and the per-vault path `<app_config_dir>/ai-custom-provider/<vault-id>.json`.
+///
+/// Ungated on purpose: the prefs cleanup and the sync prefs phase need the path
+/// whether or not the `remote-ai` feature is compiled in.
+pub const CUSTOM_PROVIDER_DIR_NAME: &str = "ai-custom-provider";
+
+/// `<config_dir>/<CUSTOM_PROVIDER_DIR_NAME>/<vault-id>.json`.
+pub fn custom_provider_path_in(config_dir: &Path, vault_id: &VaultId) -> PathBuf {
+    config_dir
+        .join(CUSTOM_PROVIDER_DIR_NAME)
+        .join(format!("{vault_id}.json"))
+}
+
 /// Resolve the vault ROOT for an EXPLICIT [`VaultId`] from an already-resolved
 /// `<app_data_dir>` base: `<base>/vaults/<id>/`, or `<base>/vault/` for the
 /// [`legacy_vault_id`] sentinel.

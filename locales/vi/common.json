@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Hỏi AI…",
+      "noModel": "Chưa chọn mô hình nào cho {{provider}}, nên chưa có gì để gửi. Hãy chọn một mô hình trong Cài đặt › AI.",
+      "sending": "Đang gửi",
       "scopeLabel": "Đang làm việc trên",
       "scopeCount_one": "{{count}} ghi chú",
       "scopeCount_other": "{{count}} ghi chú",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "Bao gồm {{folder}}?",
+      "egressShort": "ra khỏi thiết bị tới {{provider}}, bên Myne không vận hành",
+      "egressLocal": "Những ghi chú này đi tới một chương trình đang chạy trên máy tính này. Myne không thấy được liệu nó có gửi chúng ra khỏi thiết bị này hay không.",
+      "templateTitle": "Bao gồm mẫu {{template}}?",
+      "templateGrant": "AI sẽ có thể đọc và thay đổi {{template}}.",
+      "allTemplatesTitle": "Bao gồm tất cả mẫu?",
+      "allTemplatesGrant_one": "AI sẽ có thể đọc và thay đổi {{count}} mẫu.",
+      "allTemplatesGrant_other": "AI sẽ có thể đọc và thay đổi {{count}} mẫu.",
+      "countsUnavailableTemplates": "AI đã yêu cầu được đọc cả các mẫu. Không thể kiểm tra ngay lúc này việc đó thêm bao nhiêu ghi chú.",
+      "expand": "Hiện những gì được gửi đi và những gì ở lại ngoài",
+      "collapse": "Ẩn chi tiết",
       "grant_one": "AI sẽ có thể đọc và thay đổi {{count}} ghi chú trong {{folder}}.",
       "grant_other": "AI sẽ có thể đọc và thay đổi {{count}} ghi chú trong {{folder}}.",
       "newTotal_one": "Lượt chạy này khi đó sẽ bao gồm tổng cộng {{count}} ghi chú.",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "Xem lại thay đổi",
+      "eventBadge": "Sự kiện",
       "statusWaiting": "Đang chờ bạn phê duyệt",
       "scopeTotal_one": "{{count}} ghi chú trong phạm vi",
       "scopeTotal_other": "{{count}} ghi chú trong phạm vi",
@@ -246,6 +259,8 @@
       "historyLabel": "Lịch sử",
       "searchClear": "Hiện mọi cuộc trò chuyện"
     },
+    "title": "Trợ lý Myne",
+    "sidebarLabel": "Trò chuyện",
     "focus": {
       "title": "Tác nhân AI trên ghi chú",
       "openNote": "Mở ghi chú"
@@ -284,6 +299,20 @@
       "title": "Dọn các tệp đính kèm không dùng",
       "willBeReclaimed": "Sẽ thu hồi {{size}}."
     },
+    "folderScope": "Thư mục",
+    "folderEmpty": "Thư mục này trống. Chạm vào Tải lên để thêm thứ gì đó.",
+    "folderDelete": "Xóa thư mục",
+    "folderDeleteNotEmpty": "Xóa thư mục (chỉ thư mục trống)",
+    "folderRename": "Đổi tên thư mục",
+    "folderDeletePrompt": "Thư mục sẽ biến mất. Không có gì khác bị xóa.",
+    "folderCount_one": "{{count}} tệp",
+    "folderCount_other": "{{count}} tệp",
+    "moveCount_one": "{{count}} tệp",
+    "moveCount_other": "{{count}} tệp",
+    "deleteCount_one": "{{count}} tệp",
+    "deleteCount_other": "{{count}} tệp",
+    "selectedCount_one": "Đã chọn {{count}}",
+    "selectedCount_other": "Đã chọn {{count}}",
     "coverPicker": {
       "dropHint": "Thả một ảnh vào để dùng làm ảnh bìa.",
       "empty": "Chưa có ảnh nào trong kho này. Tải lên một ảnh hoặc kéo ảnh vào đây.",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "Thao tác với tệp đính kèm",
+      "createFolderTitle": "Tạo một thư mục ở đây",
+      "folderCreateFailed": "Không thể tạo thư mục đó. Không có gì thay đổi; hãy thử lại.",
       "actionsTitle": "Thao tác",
       "checking": "Đang kiểm tra…",
       "checkUnusedFailedNotice": "Không thể kiểm tra tệp đính kèm không dùng. Hãy thử lại.",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "Hủy",
+    "reset": "Đặt lại",
+    "lostBothSecrets": "Nếu bạn mất cả mật khẩu và cụm từ khôi phục, ghi chú của bạn sẽ không thể khôi phục được. Chúng tôi không thể giúp.",
     "close": "Đóng",
     "dismiss": "Bỏ qua",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "Hiện trong thư viện",
+          "sizeGroup": "Kích thước",
+          "alignGroup": "Căn chỉnh",
           "transcribe": "Chép lời",
           "customSize": "Kích thước tùy chỉnh…",
           "customSizeInvalid": "Hãy nhập chiều rộng theo pixel (1-8192) hoặc theo phần trăm (1-100%).",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "Thêm mục…",
+      "managedLabel": {
+        "updated": "Đã cập nhật"
+      },
+      "removePropertyAriaLabel": "Xóa thuộc tính {{key}}",
       "addListItemAriaLabel": "Thêm mục vào {{key}}",
       "addProperty": "+ Thêm thuộc tính",
       "propertiesLabel": "Thuộc tính",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "Ngày đến hạn",
         "repeat": "Lặp lại",
+        "priority": "Ưu tiên",
         "remind": "Nhắc nhở"
       },
       "invalidRemind": "Myne không đọc được ngày này, nên nó sẽ không nhắc bạn.",
@@ -1747,7 +1787,10 @@
       "confirm": "Chuyển"
     },
     "sidebar": {
-      "browse": "Duyệt"
+      "browse": "Duyệt",
+      "customize": "Tùy chỉnh thanh bên",
+      "moveUp": "Di chuyển lên",
+      "moveDown": "Di chuyển xuống"
     },
     "emptyDetail": {
       "title": "Chọn một ghi chú",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "Làm lại",
+      "more": "Định dạng khác",
+      "moreTitle": "Chèn và định dạng",
       "attachFile": "Đính kèm tệp mới",
       "photoToNote": "Ảnh thành ghi chú",
       "insertFromLibrary": "Chèn từ thư viện",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "Quay lại ghi chú",
+      "save": "Lưu",
+      "saved": "Đã lưu",
       "noteDetails": "Chi tiết ghi chú",
       "noteActions": "Thao tác ghi chú"
     },
@@ -1806,7 +1853,8 @@
         "daily": "Không mở được ghi chú hôm nay.",
         "weekly": "Không mở được ghi chú tuần này.",
         "monthly": "Không mở được ghi chú tháng này."
-      }
+      },
+      "templateMissing": "Không tìm thấy mẫu mà ghi chú này dùng, nên một ghi chú trống đã được mở. Hãy chọn mẫu khác trong Cài đặt."
     },
     "a11y": {
       "noteBody": "Thân ghi chú: {{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "Thẻ cho ghi chú gần đây, việc hôm nay và những tệp bạn hay mở sẽ xuất hiện ở đây. Chưa có gì được sắp xếp.",
       "title": "Trang chủ",
       "arrange": "Sắp xếp",
+      "emptyHint": "Nhấp chuột phải vào bất kỳ đâu trên trang để thêm một tiện ích.",
+      "pageMenu": "Tùy chọn trang chủ",
+      "addWidget": "Thêm tiện ích",
+      "openSettings": "Mở trang này khi khởi động…",
+      "resetBoard": "Đặt lại bề mặt trang chủ này",
+      "resetDone": "Đã đặt lại bề mặt trang chủ",
+      "a11y": {
+        "moveHandle": "Di chuyển {{name}}",
+        "resizeHandle": "Đổi kích thước {{name}}",
+        "moved": "Đã chuyển {{name}} đến vị trí {{position}}",
+        "resized": "Đã đặt {{name}} có chiều rộng {{width}}",
+        "resizedHeight": "Đã đặt {{name}} cao {{rows}} dòng",
+        "removed": "Đã gỡ {{name}}"
+      },
+      "groups": {
+        "capture": "Viết",
+        "navigate": "Tìm",
+        "time": "Thời gian",
+        "files": "Tệp",
+        "state": "Kho",
+        "ai": "Tác nhân"
+      },
+      "cardMenu": {
+        "label": "Tùy chọn tiện ích"
+      },
+      "saveFailed": "Không thể lưu bề mặt trang chủ. Thay đổi cuối cùng không được lưu lại.",
       "arrangeTitle": "Sắp xếp trang chủ của bạn",
       "addCard": "Thêm thẻ",
       "removeCard": "Gỡ {{name}}",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "{{count}} tệp",
         "fileCount_other": "{{count}} tệp",
         "statNotes": "{{count}} ghi chú",
-        "statFavorites": "{{count}} được gắn sao"
+        "statFavorites": "{{count}} được gắn sao",
+        "startChatGo": "Bắt đầu",
+        "startChatPlaceholder": "Hỏi về kho của bạn",
+        "recentFilesHint": "Tệp đính kèm, dưới dạng xem trước.",
+        "calendarAgendaHint": "Các sự kiện của tuần tới.",
+        "unusedFilesHint": "Tệp đính kèm không có ghi chú nào trỏ tới.",
+        "folderCount": "thư mục",
+        "unusedFilesAction": "Mở thư viện tệp",
+        "markdownPlaceholder": "Viết một dòng, hoặc nhấp để sửa",
+        "startChat": "Bắt đầu cuộc trò chuyện",
+        "tasksEmpty": "Không có việc nào đang mở trong kho này.",
+        "recentEmpty": "Chưa viết gì. Hãy bắt đầu với một ghi chú; phần còn lại có thể chờ.",
+        "todaysTasksHint": "Việc đang mở trong toàn bộ kho.",
+        "syncNow": "Đồng bộ ngay",
+        "markdownHint": "Một câu trích, một lời nhắc, một dòng ở lại trên bề mặt trang chủ này.",
+        "unusedFiles": "Tệp chưa dùng",
+        "quickCaptureGo": "Ghi",
+        "favouritesEmpty": "Chưa có gì được gắn sao. Gắn sao một ghi chú và nó sẽ xuất hiện ở đây.",
+        "writing": "Kho này",
+        "recentNotesHint": "Những ghi chú bạn vừa động tới.",
+        "today": "hôm nay",
+        "syncStatusHint": "Kho này có đang tới các thiết bị khác của bạn hay không.",
+        "openTaskList": "Mở danh sách việc",
+        "filesShort": "tệp",
+        "yesterday": "hôm qua",
+        "favoritesHint": "Những gì bạn đã gắn sao.",
+        "markdown": "Ghi chú cho chính mình",
+        "favourites": "Yêu thích",
+        "recentChats": "Cuộc trò chuyện gần đây",
+        "openAgent": "Mở tác nhân",
+        "graphLabel": "Đồ thị liên kết của kho bạn, {{count}} ghi chú",
+        "unavailable": "Kho này không trả lời. Ở đây không biết gì về nó.",
+        "favoritesShort": "được gắn sao",
+        "storageHint": "{{count}} tệp đính kèm",
+        "markdownTooLong": "{{bytes}} byte, và khối này lưu {{max}}. Hãy rút ngắn để lưu.",
+        "comingUpEmpty": "Không có gì được lên lịch trong tuần tới.",
+        "syncStatus": "Đồng bộ",
+        "graphHint": "Cách các ghi chú của bạn liên kết với nhau.",
+        "quickCapturePlaceholder": "Một dòng trở thành một ghi chú",
+        "templatesAction": "Mở mẫu",
+        "noteCount": "ghi chú",
+        "openTaskCount": "việc đang mở",
+        "savedViewsHint": "Những chế độ xem bạn đã lưu.",
+        "templatesHint": "Bắt đầu từ một ghi chú bạn đã làm trước đây.",
+        "templates": "Mẫu",
+        "viewsEmpty": "Chưa có chế độ xem nào được lưu.",
+        "comingUp": "Sắp tới",
+        "referenceSetsHint": "Những thư mục chứa tệp.",
+        "storage": "Lưu trữ",
+        "notesShort": "ghi chú",
+        "startChatHint": "Một dòng bạn nhập ở đây sẽ mở cuộc trò chuyện với dòng đó đã được viết sẵn.",
+        "manageViews": "Quản lý chế độ xem"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Bản phát triển",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Bản dựng",
       "buildChannelLabel": "Kênh phát hành",
       "developerModeHelper": "Hiện các cài đặt nâng cao mà Myne mặc định giữ khuất: những cài đặt đưa bạn ra khỏi lối đi Myne bảo đảm, và các công cụ dành cho người dùng thành thạo mà hầu hết mọi người không bao giờ cần. Tắt nó chỉ ẩn chúng đi lần nữa. Thứ gì bạn đã bật vẫn bật, và bạn tắt nó ở chính chỗ điều khiển của nó.",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Trống (không có mẫu)",
+      "search": {
+        "dailyFolderTitle": "Thư mục ghi chú hằng ngày",
+        "dailyFolderDescription": "Nơi lưu các ghi chú hằng ngày mới.",
+        "dailyFormatTitle": "Định dạng tiêu đề ghi chú hằng ngày",
+        "dailyFormatDescription": "Mẫu tên tệp cho ghi chú hằng ngày, dựng từ các token năm, tháng và ngày.",
+        "dailyTemplateTitle": "Mẫu ghi chú hằng ngày",
+        "dailyTemplateDescription": "Mẫu mà mỗi ghi chú hằng ngày mới bắt đầu từ đó, hoặc một ghi chú trống với tiêu đề là ngày.",
+        "weeklyFolderTitle": "Thư mục ghi chú hằng tuần",
+        "weeklyFolderDescription": "Nơi lưu các ghi chú hằng tuần mới.",
+        "weeklyFormatTitle": "Định dạng tiêu đề ghi chú hằng tuần",
+        "weeklyFormatDescription": "Mẫu tên tệp cho ghi chú hằng tuần, dựng từ các token năm-tuần ISO và số tuần.",
+        "weeklyTemplateTitle": "Mẫu ghi chú hằng tuần",
+        "weeklyTemplateDescription": "Mẫu mà mỗi ghi chú hằng tuần mới bắt đầu từ đó, hoặc một ghi chú trống với tiêu đề là ngày.",
+        "monthlyFolderTitle": "Thư mục ghi chú hằng tháng",
+        "monthlyFolderDescription": "Nơi lưu các ghi chú hằng tháng mới.",
+        "monthlyFormatTitle": "Định dạng tiêu đề ghi chú hằng tháng",
+        "monthlyFormatDescription": "Mẫu tên tệp cho ghi chú hằng tháng, dựng từ các token năm và tháng.",
+        "monthlyTemplateTitle": "Mẫu ghi chú hằng tháng",
+        "monthlyTemplateDescription": "Mẫu mà mỗi ghi chú hằng tháng mới bắt đầu từ đó, hoặc một ghi chú trống với tiêu đề là ngày."
+      },
       "folderSearchEmpty": "Không có thư mục nào khớp.",
       "folderSearchPlaceholder": "Tìm thư mục…",
       "searchEmpty": "Không có mẫu nào khớp.",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "Khi bạn ngừng gõ, một mô hình nhỏ trên thiết bị đọc ghi chú và gợi ý thẻ ở đầu nó. Không có gì được thêm cho đến khi bạn chấp nhận gợi ý, trừ khi bật hàng bên dưới.",
+      "endpointLocalRuntimeGeneric": "Trình chạy cục bộ",
+      "endpointProtocolHelper": "Ollama cung cấp API riêng của nó. Chọn Tương thích OpenAI cho một trình chạy cục bộ phục vụ /v1/chat/completions, như máy chủ mô hình hoặc proxy cục bộ; nó phải nhận các yêu cầu không có khóa API.",
+      "endpointProtocolLabel": "Giao thức API",
+      "endpointProtocolOllama": "API Ollama",
+      "endpointProtocolOpenAi": "API tương thích OpenAI",
+      "memorySectionLabel": "Bộ nhớ tác nhân",
       "autoTagLabel": "Tự động gợi ý thẻ",
       "autoTagUnavailable": "Chưa cài mô hình gắn thẻ nào. Khi đã cài, hãy bật công tắc trong Cài đặt, AI.",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "tên mô hình đúng như trình chạy liệt kê",
       "endpointRejected": {
         "malformed": "Đó không phải là địa chỉ Myne có thể dùng. Nó cần một giao thức và một cổng cụ thể, ví dụ http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne không dùng giao thức đó.",
         "notLoopback": "Địa chỉ này phải nằm trên chính máy tính này: localhost, 127.0.0.1 hoặc ::1. Để dùng một nhà cung cấp chạy ở nơi khác, hãy khai báo nó ở mục Nhà cung cấp từ xa.",
         "unsupportedScheme": "Chỉ chấp nhận địa chỉ http và https."
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "Truy cập ngoài",
+        "typeToFind": "Nhập để tìm một thư mục.",
+        "moreMatches_one": "Còn {{count}} thư mục khớp. Tiếp tục nhập để thu hẹp.",
+        "moreMatches_other": "Còn {{count}} thư mục khớp. Tiếp tục nhập để thu hẹp.",
+        "statesLabel": "Các trạng thái khác",
+        "statesHelper": "Ghi chú đang hoạt động luôn được gồm. Bật những trạng thái khác mà kết nối này được phép đề cập; trạng thái để tắt sẽ bị từ chối với kết nối này.",
+        "statesSummary": "Cũng thấy: {{states}}.",
+        "state": {
+          "archive": "Ghi chú đã lưu trữ",
+          "conflict": "Ghi chú bị xung đột",
+          "template": "Mẫu",
+          "trash": "Thùng rác"
+        },
+        "auditLabel": "Các lần gọi gần đây",
+        "auditHelper": "Những lần gọi gần nhất mà phiên này đã trả lời, mới nhất trước. Không bao giờ gồm nội dung ghi chú, tiêu đề hay truy vấn.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} yêu cầu MCP đang chờ",
+        "pendingBadge_one": "{{count}} yêu cầu MCP đang chờ",
+        "pendingBadge_other": "{{count}} yêu cầu MCP đang chờ",
+        "requestsReview": "Xem yêu cầu",
+        "requestsQueue_one": "Còn {{count}} yêu cầu nữa đang xếp hàng phía sau.",
+        "requestsQueue_other": "Còn {{count}} yêu cầu nữa đang xếp hàng phía sau.",
+        "requestAcceptAll": "Cho phép tất cả",
+        "requestsAccepted_one": "Đã cho phép {{count}} yêu cầu.",
+        "requestsAccepted_other": "Đã cho phép {{count}} yêu cầu.",
+        "requestsAcceptAllFailed": "Một số yêu cầu không thể được cho phép. Danh sách đã được làm mới.",
+        "writeScopeCount": "Ghi trong {{count}} thư mục.",
+        "writeWholeVault": "Ghi vào mọi thư mục nó đọc được, kể cả gốc kho và những thư mục tạo sau này.",
+        "selectFolders": "Chọn thư mục",
+        "editConnection": "Sửa kết nối",
+        "pickerNote": "Đã chọn {{count}} thư mục. Xong sẽ áp dụng chúng cho quyền này.",
+        "excludeCount_one": "{{count}} thư mục bị loại trừ",
+        "excludeCount_other": "{{count}} thư mục bị loại trừ",
         "helperOff": "Tắt. Không công cụ AI nào truy cập được kho này qua `myne-mcp`.",
         "helperOn": "Bật khi kho này đang mở khóa. Myne không thấy được công cụ đã kết nối làm gì với những gì nó đọc.",
         "empty": "Chưa có kết nối nào",
@@ -3793,6 +3978,21 @@
         "grantFailed": "Không lưu được phê duyệt. Không có gì thay đổi.",
         "verb": {
           "note_search": "Tìm ghi chú",
+          "note_read_many": "Đọc nhiều ghi chú",
+          "note_list": "Liệt kê ghi chú",
+          "attachment_embeds": "Tìm ghi chú có nhúng một tệp",
+          "note_trash": "Chuyển ghi chú vào Thùng rác",
+          "note_restore": "Khôi phục ghi chú từ Thùng rác",
+          "note_archive": "Lưu trữ ghi chú",
+          "note_unarchive": "Bỏ lưu trữ ghi chú",
+          "note_template": "Đánh dấu là mẫu",
+          "note_untemplate": "Bỏ dấu mẫu",
+          "note_history": "Liệt kê các bản đã lưu",
+          "note_history_restore": "Khôi phục một bản đã lưu",
+          "attachment_import": "Nhập một tệp",
+          "attachment_rename": "Đổi tên một tệp",
+          "attachment_move": "Di chuyển một tệp",
+          "vault_changes": "Đọc các thay đổi gần đây",
           "note_read": "Đọc một ghi chú",
           "vault_list": "Liệt kê thư mục",
           "vault_state": "Tóm tắt kho",
@@ -3810,7 +4010,7 @@
         "trademarks": "Myne không liên kết, không được chứng thực và không được tài trợ bởi bất kỳ công cụ nào trong số này. Tên và biểu trưng thuộc về chủ sở hữu tương ứng của chúng.",
         "wholeVaultLabel": "Đọc và ghi toàn bộ kho",
         "excludeNothing": "Không để ra ngoài",
-        "scopeLineAll": "Mọi thư mục hiện có đều đọc và ghi được, trừ khi bạn để nó ra ngoài bên dưới. Thư mục bạn tạo sau này thì đọc được, nhưng chưa ghi được cho đến khi bạn nêu tên nó.",
+        "scopeLineAll": "Mọi thư mục nó đọc được đều ghi được, trừ khi bạn để nó ra ngoài bên dưới, kể cả gốc kho và những thư mục bạn tạo sau này.",
         "writeRestore": "Mỗi lần ghi đều giữ một điểm khôi phục để bạn lấy lại được.",
         "scopeLine": "Với tới {{count}} ghi chú trong {{folders}} thư mục, và có thể thay đổi mọi thứ trong đó.",
         "scopeLine_one": "Với tới {{count}} ghi chú trong {{folders}} thư mục, và có thể thay đổi mọi thứ trong những thư mục bạn nêu.",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " Việc đặt mã PIN thay thế cho mở khóa bằng {{method}}.",
       "useBiometric": "Dùng {{method}}",
       "errorBiometricAuthFailed": "Không thiết lập được Touch ID. Hãy đảm bảo đã đăng ký một dấu vân tay trong Cài đặt hệ thống, hoặc dùng mã PIN thay thế.",
+      "errorBiometricAuthFailedLinux": "Không thiết lập được vân tay. Hãy đảm bảo người dùng của bạn đã đăng ký vân tay, hoặc dùng mã PIN thay thế.",
+      "errorHardwareUnavailableLinux": "Mở khóa bằng vân tay không khả dụng trên hệ thống này. Nó cần đầu đọc vân tay và dịch vụ fprintd.",
+      "helperConfiguredFingerprint": "Đã cấu hình qua {{method}}. Khi nhập lại sau tự động khóa, mật khẩu chính được bỏ qua cho phiên này; sau khi Myne thoát, cần mật khẩu chính một lần và {{method}} lại hoạt động.",
+      "helperNotConfiguredFingerprint": "Nhập lại sau tự động khóa bằng mã PIN hoặc vân tay thay vì mật khẩu chính đầy đủ. Đây là tiện ích trên kho đã mã hóa: với mã PIN, mật khẩu chính sẽ lại cần sau khi khởi động lại; vân tay hoạt động cho đến khi Myne thoát, và sau khi khởi động lại bạn nhập mật khẩu chính một lần rồi vân tay lại hoạt động.",
+      "methodFingerprint": "Vân tay",
+      "searchHelper": "Nhập lại sau tự động khóa bằng mã PIN hoặc vân tay thay vì mật khẩu chính đầy đủ.",
+      "setupHelperLinux": "Mở khóa bằng vân tay dùng đầu đọc vân tay của hệ thống qua fprintd. Nó hoạt động cho phiên này: sau khi Myne thoát, bạn nhập mật khẩu chính một lần rồi vân tay lại hoạt động. Mã PIN hoạt động ở mọi nơi.",
       "biometricAuthFailed": "Không thiết lập được {{method}}. Hãy đảm bảo nó được bật trong cài đặt thiết bị của bạn, hoặc dùng mã PIN thay thế."
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "Kết quả tìm kiếm",
       "keywords": {
         "accountNumber": "số tài khoản danh tính hỗ trợ bàn giao sao chép",
+        "periodicWeekly": "ghi chú định kỳ định kỳ ghi chú hằng tuần tuần các tuần ngày trong tuần năm-tuần thư mục mẫu định dạng",
+        "periodicMonthly": "ghi chú định kỳ định kỳ ghi chú hằng tháng tháng các tháng thư mục mẫu định dạng",
         "aiAutoTag": "tự động gắn thẻ gợi ý thẻ nhãn ai auto tag suggest",
         "aiEndpoint": "trình chạy cục bộ địa chỉ điểm cuối máy chủ mô hình cổng ollama endpoint local runtime port loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "nhà cung cấp từ xa đám mây khóa api thông tin đăng nhập đồng ý gửi ghi chú provider remote cloud openrouter ollama api key consent",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "Định dạng ngày",
+      "zoneDevice": "Thiết bị này ({{zone}})",
+      "zoneSearchPlaceholder": "Tìm một thành phố hoặc độ lệch",
       "dateHelper": "Cách viết một ngày ở mọi nơi Myne hiển thị ngày.",
       "dateSystem": "Theo ngôn ngữ",
       "timeLabel": "Định dạng giờ",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "Giờ nhắc cho sự kiện cả ngày",
+      "registryLabel": "Lịch",
+      "registryHelper": "Màu, hiển thị, thứ tự và múi giờ, cho từng lịch.",
+      "registryEmpty": "Chưa có lịch nào.",
+      "addCalendar": "Thêm lịch",
+      "newZoneLabel": "Múi giờ",
+      "invalidName": "Không có dấu gạch chéo và không có dấu chấm ở cuối.",
+      "alreadyExists": "Tên đó đã được dùng.",
+      "visibilityOf": "Hiện {{name}}",
+      "moveUp": "Đưa {{name}} lên",
+      "moveDown": "Đưa {{name}} xuống",
+      "zoneOf": "Múi giờ cho {{name}}",
+      "defaultCalendarLabel": "Lịch mặc định",
+      "defaultCalendarHelper": "Sự kiện mới bắt đầu ở đây trừ khi chúng nêu lịch khác.",
+      "defaultZoneLabel": "Múi giờ mặc định",
+      "defaultZoneHelper": "Múi giờ mà lịch mới thừa hưởng.",
+      "colourOf": "Màu cho {{name}}",
+      "removeColour": "Xóa màu cho {{name}}",
       "anchorHelper": "Thời điểm trong ngày mà nhắc nhở của một sự kiện cả ngày được kích hoạt. Sự kiện có giờ thì tính lùi từ giờ bắt đầu của chính nó.",
       "coloursLabel": "Màu lịch",
       "coloursHelper": "Mỗi lịch được vẽ bằng màu bạn chọn. Màu lấy từ chủ đề, nên đổi chủ đề cũng vẽ lại lịch.",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "Trợ lý nhớ gì",
+      "learnedTitle": "Học được từ công việc của bạn",
+      "learnedCount_one": "{{count}} mục",
+      "learnedCount_other": "{{count}} mục",
+      "clearConfirmAction": "Xóa mọi mục",
+      "showAll": "Hiện tất cả",
+      "showFewer": "Hiện ít hơn",
       "helper": "Sự thật AI học được khi làm việc với bạn. Nó tự ghi (tối đa một mỗi lần chạy); bạn thấy từng mục và sửa được. Mục đồng bộ với thiết bị khác và vẫn được mã hóa.",
       "empty": "Các mục sẽ xuất hiện ở đây khi trợ lý học được điều gì đó trong một lần chạy.",
       "deleteLabel": "Xóa",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "Hãy đặt một mật khẩu hoặc mã PIN để thiết bị này mở lại được kho.",
+      "helperConfiguredBoth": "Kho chia sẻ này mở bằng mật khẩu hoặc {{method}} được lưu trên thiết bị này.",
+      "setPasswordFirst": "Hãy đặt mật khẩu trước. Thiết bị này vẫn mở bằng {{method}}, nhưng cần mật khẩu trước khi bạn thêm hoặc thay thế một phương thức nhanh.",
+      "turnOffFast": "Tắt mở khóa nhanh",
       "title": "Mở khóa kho chia sẻ",
       "helperConfigured": "Kho chia sẻ này mở bằng {{method}} được lưu trên thiết bị này.",
       "helperNotConfigured": "Đặt mật khẩu hoặc mã PIN để thiết bị này mở lại được kho. Không có nó, mở lại kho ở đây cần một lời mời mới từ chủ kho.",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "Đang tải thành viên…",
+      "inviteSent": "Đã gửi lời mời",
+      "invitationPerson": "Người được mời",
       "error": "Không đọc được danh sách thành viên kho.",
       "hint": "Thành viên của kho này. Mỗi người tham gia bằng danh tính và thông tin xác thực của riêng họ. Số lượng thiết bị là một tuyên bố do chính thành viên đó ký, không phải bằng chứng rằng họ sở hữu chiếc máy đó.",
       "empty": "Hãy mời ai đó để chia sẻ kho này. Họ tham gia bằng danh tính của riêng mình.",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "Sau",
+      "none": "$t(common.nodate)",
       "overdue": "Quá hạn",
       "upcoming": "Sắp tới"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Xóa mẫu {{name}} (chuyển vào Thùng rác)",
+      "createLeftBehind": "Đã tạo “{{name}}”, nhưng không ghi được mục của nó trong chỉ mục kho. Mẫu đã tồn tại và hiện đang mở.",
+      "count_one": "{{count}} mẫu",
+      "count_other": "{{count}} mẫu",
       "editTemplateLabel": "Chỉnh sửa mẫu {{name}}",
       "emptyBody": "Tạo một mẫu để tái sử dụng khung ghi chú: ghi chú cuộc họp, nhật ký hằng ngày, ghi chú đọc sách. Chọn một mẫu khi bạn tạo ghi chú mới.",
       "emptyTitle": "Chưa có mẫu nào",
@@ -4905,6 +5148,7 @@
       "create": "Tạo",
       "createFailed": "Không tạo được mẫu. Hãy thử lại."
     },
+    "rowActions": "Hành động cho {{title}}",
     "emptyBefore": "Chưa có mẫu nào. Chạm ",
     "newAction": "Mới",
     "emptyAfter": " để tạo một mẫu ghi chú có thể tái sử dụng, rồi bắt đầu ghi chú từ nó (và chọn một mẫu làm mẫu ghi chú hằng ngày trong Cài đặt).",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "Chọn một kho khác",
+    "subtitleFingerprint": "Xác nhận bằng vân tay của bạn để tiếp tục.",
+    "useFingerprintInstead": "Dùng vân tay thay thế",
     "decrypting": "Đang giải mã…",
     "deleteLink": "Mất cả mật khẩu lẫn cụm từ khôi phục? Xóa kho và bắt đầu lại",
     "memberRemoveLink": "Gỡ kho này khỏi thiết bị này",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "Mật khẩu",
     "quickUnlock": {
       "failed": "Mở khóa nhanh thất bại. Hãy dùng mật khẩu của bạn.",
+      "unlockWithFingerprint": "Mở khóa bằng vân tay",
+      "waitingForFingerprint": "Đang chờ vân tay…",
+      "waitingForFingerprintHint": "Chạm vào cảm biến vân tay để mở khóa. Nếu không có gì xảy ra, hãy dùng mật khẩu của bạn.",
       "pinAriaLabel": "Mã PIN mở khóa nhanh",
       "pinPlaceholder": "Mã PIN",
       "unlockWithPin": "Mở khóa bằng mã PIN",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Tôi hiểu rằng không có gì khác đưa tôi vào lại kho này.",
+          "ackLabelNoPhrase": "Tôi hiểu rằng kho này không có cụm từ khôi phục.",
+          "statementNoPhrase": "Mật khẩu của bạn là cách duy nhất vào kho này.",
+          "whyNoPhrase": "Một kho được tạo khi danh tính của bạn đang mở chỉ mở bằng mật khẩu của nó. Cụm từ danh tính của bạn chứng minh bạn là ai trên một thiết bị mới, và nó không mở được kho nào, nên mật khẩu của bạn là đường duy nhất quay lại kho này. Hãy giữ nó ở nơi an toàn.",
           "statement": "Hãy giữ lại bất cứ thứ gì Myne hiển thị cho bạn. Không có gì khác đưa bạn vào lại.",
           "why": "Một kho được tạo khi danh tính của bạn đang mở chỉ mở bằng mật khẩu của nó: cụm từ danh tính của bạn chứng minh bạn là ai trên một thiết bị mới, và nó không mở được kho nào. Một kho được tạo trên một thiết bị không có danh tính thì mang theo cụm từ khôi phục 24 từ, và khi đó cụm từ ấy là đường duy nhất vào lại. {{lostBothSecrets}} Hãy viết ra bất cứ thứ gì luồng này hiển thị và giữ nó ở nơi an toàn."
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "Đang tạo tài khoản của bạn",
+      "headingNoPhrase": "Đang đăng ký kho của bạn",
       "caption": "Đang đăng ký kho này với máy chủ đồng bộ. Cụm từ khôi phục của bạn sẽ đến ngay sau đó.",
       "captionNoPhrase": "Đang đăng ký kho này với máy chủ đồng bộ. Việc này mất một lúc.",
       "footerHint": "Việc này mất một chút thời gian. Hãy để tab này mở cho đến khi xong, để nó có thể tự dọn dẹp nếu có gì đó trục trặc."
@@ -5123,7 +5376,7 @@
         "title": "Không thể ghi vào thư mục kho"
       },
       "personLocked": {
-        "body": "Mở khóa danh tính bằng 24 từ của nó, rồi tạo kho lại. Cụm từ danh tính là thông tin khôi phục duy nhất cho kho này, nên tạo khi danh tính đang khóa sẽ làm kho không khôi phục được.",
+        "body": "Mở khóa danh tính bằng 24 từ của nó, rồi tạo lại kho. Nó ký danh sách thành viên đầu tiên của kho, điều đó làm cho kho thuộc về bạn, và thiết bị này đang giữ nó được niêm phong cho phiên này.",
         "title": "Mở khóa danh tính trước"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "Vẫn đóng",
         "title": "Hủy việc tạo kho?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Chúng tôi không liên lạc được với máy chủ đồng bộ, nên trình duyệt này không còn gì để mở. Hãy bắt đầu lại khi bạn có mạng trở lại.",
+        "title": "Kho của bạn không được tạo"
+      },
       "genericError": {
         "title": "Đã xảy ra lỗi"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "Chọn mật khẩu chính",
+      "helperLeadNoPhrase": "Myne không lưu mật khẩu của bạn.",
+      "submitNoPhrase": "Tạo kho",
       "helperLead": "Myne không lưu mật khẩu hay cụm từ khôi phục của bạn.",
       "submit": "Tạo cụm từ khôi phục"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "Ghi chú của bạn được mã hóa và lưu trên thiết bị này. Hãy giữ mật khẩu và bộ công cụ khôi phục ở nơi an toàn: chúng là cách duy nhất để quay lại.",
+      "bodyNoPhrase": "Ghi chú của bạn được mã hóa và lưu trên thiết bị này. Hãy giữ mật khẩu ở nơi an toàn: đó là cách duy nhất để quay lại.",
       "decrypting": "Đang giải mã…",
       "done": "Mở kho",
       "heading": "Kho của bạn đã sẵn sàng"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "Lời mời",
+    "rowFallbackTitle": "Lời mời vào kho",
+    "rowInvitedOn": "Được mời {{date}}",
     "loading": "Đang tải lời mời…",
     "empty": "Chưa có lời mời nào.",
     "pendingHeading": "Đang chờ bạn",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "Không thể lưu chế độ xem này. Vui lòng thử lại.",
+    "deleteConfirm": "Xóa chế độ xem này? Chỉ bộ lọc đã lưu bị gỡ.",
     "deleteError": "Không thể xóa chế độ xem này. Vui lòng thử lại.",
     "editView": "Chỉnh sửa chế độ xem",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "Tạo kho",
+    "invitesLockedHint": "Mở khóa danh tính của bạn để xem mỗi lời mời dành cho kho nào.",
     "createVaultLocked": "Mở khóa danh tính của bạn để tạo kho. Nó ký danh sách thành viên đầu tiên của kho, đó là thứ làm kho thuộc về bạn, và thiết bị này đã niêm phong nó cho phiên này.",
     "invitesError": "Không tải được lời mời. Kiểm tra kết nối và máy chủ đồng bộ.",
     "invitesHeading": "Lời mời",
@@ -5832,6 +6096,10 @@
     "agendaRange": "{{days}} ngày tới",
     "prev": "Trước",
     "next": "Sau",
+    "create": "Thêm sự kiện",
+    "viewMenu": "Chế độ xem",
+    "exportedSkipped": "Đã ghi {{count}} sự kiện vào {{filename}}. {{skipped}} sự kiện lặp lại mang một quy tắc mà tệp này không thể diễn đạt, nên chúng xuất hiện một lần.",
+    "axisZones": "{{zone}} · thiết bị này: {{device}}",
     "today": "Hôm nay",
     "more": "+{{count}} mục nữa",
     "weekday": {
@@ -5864,7 +6132,14 @@
       "eventTitle": "Tiêu đề sự kiện",
       "starts": "Bắt đầu",
       "startDate": "Ngày bắt đầu",
+      "timezoneLabel": "Múi giờ",
+      "timezoneRequired": "Chọn múi giờ mà đồng hồ của sự kiện này đang ở.",
+      "timezoneUnreadable": "Không thể đọc múi giờ đó trên thiết bị này. Hãy chọn múi khác.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (thiết bị này: {{deviceTime}} {{deviceZone}})",
       "startTime": "Giờ bắt đầu, hoặc cả ngày",
+      "newEvent": "Sự kiện mới",
+      "viewTitle": "Sự kiện",
+      "now": "Bây giờ",
       "ends": "Kết thúc",
       "endDate": "Ngày kết thúc, hoặc để trống cho một ngày",
       "endTime": "Giờ kết thúc",
@@ -5957,6 +6232,8 @@
     "conflict": "trùng với một sự kiện khác",
     "composer": {
       "title": "Sự kiện mới",
+      "remindLabel": "Nhắc tôi",
+      "calendarNew": "Lịch mới…",
       "titleLabel": "Đây là gì?",
       "start": "Bắt đầu",
       "end": "Kết thúc (không bắt buộc)",

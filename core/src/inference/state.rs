@@ -23,6 +23,7 @@ use super::error::EngineError;
 pub struct PrefsSnapshot {
     /// The preferences the selection reads.
     pub prefs: protocol::PrefsView,
+    pub custom_provider: Option<super::custom_provider::CustomProviderConfig>,
     // A `developer_mode: bool` rode here until myne-md/myne#456, carried purely
     // so the gate's signature stated SYNC-18 out loud. The gate stopped taking
     // it when per-provider consent replaced it, and the field went with it in
@@ -426,21 +427,22 @@ impl LocalInferenceState {
             (Some(active), Some(read_from)) if active == read_from => {}
             _ => return self.local,
         }
-        if super::provider_gate::authorize_remote(&snapshot.prefs).is_err() {
+        if super::provider_gate::authorize_remote_snapshot(snapshot).is_err() {
             return self.local;
         }
         // A provider with no model chosen cannot be asked anything. Selecting it
         // anyway would turn every AI surface into `NotReady` — including the
         // ambient ones, which would then report as BARRED rather than as
         // working locally, which is a worse answer than the truth.
-        if snapshot
-            .prefs
-            .ai_provider_model
-            .as_deref()
-            .map(str::trim)
-            .filter(|m| !m.is_empty())
-            .is_none()
-        {
+        let model = if snapshot.prefs.ai_provider.as_deref() == Some("custom") {
+            snapshot
+                .custom_provider
+                .as_ref()
+                .and_then(|config| config.model.as_deref())
+        } else {
+            snapshot.prefs.ai_provider_model.as_deref()
+        };
+        if model.map(str::trim).filter(|m| !m.is_empty()).is_none() {
             return self.local;
         }
         remote
@@ -486,7 +488,7 @@ impl LocalInferenceState {
             (Some(active), Some(read_from)) if active == read_from => {}
             _ => return None,
         }
-        if let Err(cause) = super::provider_gate::authorize_remote(&snapshot.prefs) {
+        if let Err(cause) = super::provider_gate::authorize_remote_snapshot(snapshot) {
             return Some(cause);
         }
         // Authorized, and still not answering: `active()` refuses a provider with
@@ -501,7 +503,15 @@ impl LocalInferenceState {
         // documented this as `no_model` while the code answered `NotReady`, so
         // the two halves of one change disagreed and the bug the issue was filed
         // about survived in the one sub-case the test did not reach.
-        if !named(snapshot.prefs.ai_provider_model.as_deref()) {
+        let model = if snapshot.prefs.ai_provider.as_deref() == Some("custom") {
+            snapshot
+                .custom_provider
+                .as_ref()
+                .and_then(|config| config.model.as_deref())
+        } else {
+            snapshot.prefs.ai_provider_model.as_deref()
+        };
+        if !named(model) {
             return Some(EngineError::NoModel);
         }
         None
@@ -822,11 +832,7 @@ fn remote_engine(
     cancelled: super::cancellable_io::CancelledFn,
 ) -> super::provider_registry::RemoteEngine {
     super::provider_registry::RemoteEngine::new(
-        Box::new(move || {
-            cell.read()
-                .ok()
-                .and_then(|s| s.as_ref().map(|s| s.prefs.clone()))
-        }),
+        Box::new(move || cell.read().ok().and_then(|s| s.as_ref().cloned())),
         cancelled,
     )
 }
@@ -881,6 +887,7 @@ mod tests {
         let given: super::super::cancellable_io::CancelledFn = Arc::new(|| true);
         let cell: PrefsCell = Arc::new(std::sync::RwLock::new(Some(PrefsSnapshot {
             prefs: protocol::PrefsView::default(),
+            custom_provider: None,
             vault_id: None,
         })));
         let engine = remote_engine(cell, Arc::clone(&given));
@@ -1351,6 +1358,7 @@ mod selection_proof {
     fn snap(prefs: PrefsView) -> PrefsSnapshot {
         PrefsSnapshot {
             prefs,
+            custom_provider: None,
             vault_id: Some(test_vault()),
         }
     }
@@ -1551,6 +1559,7 @@ mod selection_proof {
                 "the snapshot belongs to a different vault",
                 Some(PrefsSnapshot {
                     prefs: configured(),
+                    custom_provider: None,
                     vault_id: Some(other_vault()),
                 }),
                 None,
@@ -1734,6 +1743,7 @@ mod selection_proof {
             &state,
             Some(PrefsSnapshot {
                 prefs: configured(),
+                custom_provider: None,
                 vault_id: Some(other_vault()),
             }),
         );
@@ -1748,6 +1758,7 @@ mod selection_proof {
             &state,
             Some(PrefsSnapshot {
                 prefs: configured(),
+                custom_provider: None,
                 vault_id: None,
             }),
         );
@@ -1851,5 +1862,80 @@ mod selection_proof {
             )],
             "typo",
         );
+    }
+}
+
+#[cfg(test)]
+mod custom_state_tests {
+    use super::*;
+    use crate::inference::custom_provider::CustomProviderConfig;
+
+    fn state_for(vault: crate::vault_id::VaultId) -> LocalInferenceState {
+        LocalInferenceState::with_backends(
+            vec![
+                Backend::new(
+                    "in-process",
+                    BackendClass::InProcessLocal,
+                    Arc::new(StubEngine),
+                ),
+                Backend::new("remote", BackendClass::Remote, Arc::new(StubEngine)),
+            ],
+            "in-process",
+        )
+        .with_active_vault_reader(Arc::new(move || Some(vault)))
+    }
+
+    fn prefs() -> protocol::PrefsView {
+        protocol::PrefsView {
+            ai_enabled: true,
+            ai_provider: Some("custom".into()),
+            ..protocol::PrefsView::default()
+        }
+    }
+
+    fn config(model: Option<&str>) -> CustomProviderConfig {
+        CustomProviderConfig {
+            base_url: "https://api.example.com/v1".into(),
+            api_key: Some(zeroize::Zeroizing::new("sk-test".into())),
+            model: model.map(str::to_string),
+            consent_authority: Some("api.example.com".into()),
+        }
+    }
+
+    #[test]
+    fn custom_selection_reads_the_model_and_consent_from_the_custom_config() {
+        let vault = crate::vault_id::VaultId::mint();
+        let state = state_for(vault);
+        let put = |prefs, custom_provider| {
+            let snapshot_cell = state.snapshot_cell();
+            let mut cell = snapshot_cell.write().expect("cell");
+            let _ = cell.replace(PrefsSnapshot {
+                prefs,
+                custom_provider,
+                vault_id: Some(vault),
+            });
+        };
+
+        put(prefs(), Some(config(Some("some-model"))));
+        assert_eq!(state.active_class(), BackendClass::Remote);
+        assert_eq!(state.remote_refusal(), None);
+
+        put(prefs(), Some(config(None)));
+        assert_eq!(state.active_class(), BackendClass::InProcessLocal);
+        assert_eq!(state.remote_refusal(), Some(EngineError::NoModel));
+
+        put(prefs(), None);
+        assert_eq!(state.active_class(), BackendClass::InProcessLocal);
+        assert_eq!(state.remote_refusal(), Some(EngineError::NotReady));
+
+        put(
+            prefs(),
+            Some(CustomProviderConfig {
+                consent_authority: Some("example.org".into()),
+                ..config(Some("some-model"))
+            }),
+        );
+        assert_eq!(state.active_class(), BackendClass::InProcessLocal);
+        assert_eq!(state.remote_refusal(), Some(EngineError::ConsentMissing));
     }
 }

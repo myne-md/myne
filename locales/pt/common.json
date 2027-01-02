@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Pergunte à IA…",
+      "noModel": "Não há nenhum modelo escolhido para {{provider}}, por isso ainda não há nada para enviar. Escolha um em Definições › IA.",
+      "sending": "A enviar",
       "scopeLabel": "A trabalhar em",
       "scopeCount_one": "{{count}} nota",
       "scopeCount_many": "{{count}} notas",
@@ -76,6 +78,17 @@
     },
     "scope": {
       "title": "Incluir {{folder}}?",
+      "egressShort": "fora do dispositivo para {{provider}}, que não é gerido pelo Myne",
+      "egressLocal": "Estas notas vão para um programa a correr neste computador. O Myne não consegue ver se as envia para fora deste dispositivo.",
+      "templateTitle": "Incluir o modelo {{template}}?",
+      "templateGrant": "A IA passaria a poder ler e alterar {{template}}.",
+      "allTemplatesTitle": "Incluir todos os modelos?",
+      "allTemplatesGrant_one": "A IA passaria a poder ler e alterar {{count}} modelo.",
+      "allTemplatesGrant_many": "A IA passaria a poder ler e alterar {{count}} modelos.",
+      "allTemplatesGrant_other": "A IA passaria a poder ler e alterar {{count}} modelos.",
+      "countsUnavailableTemplates": "A IA pediu para ler também os modelos. Quantas notas isso acrescenta não foi possível verificar agora.",
+      "expand": "Mostrar o que é enviado e o que fica de fora",
+      "collapse": "Ocultar os detalhes",
       "grant_one": "A IA passaria a poder ler e alterar {{count}} nota em {{folder}}.",
       "grant_many": "A IA passaria a poder ler e alterar {{count}} notas em {{folder}}.",
       "grant_other": "A IA passaria a poder ler e alterar {{count}} notas em {{folder}}.",
@@ -93,6 +106,7 @@
     },
     "review": {
       "title": "Rever alterações",
+      "eventBadge": "Evento",
       "statusWaiting": "À espera da sua aprovação",
       "scopeTotal_one": "{{count}} nota no âmbito",
       "scopeTotal_many": "{{count}} notas no âmbito",
@@ -277,6 +291,8 @@
       "historyLabel": "Histórico",
       "searchClear": "Mostrar todas as conversas"
     },
+    "title": "Assistente do Myne",
+    "sidebarLabel": "Conversas",
     "focus": {
       "title": "Agente na nota",
       "openNote": "Abrir nota"
@@ -320,6 +336,24 @@
       "title": "Limpar anexos não utilizados",
       "willBeReclaimed": "{{size}} serão recuperados."
     },
+    "folderScope": "Pasta",
+    "folderEmpty": "Esta pasta está vazia. Toque em Carregar para adicionar algo.",
+    "folderDelete": "Eliminar pasta",
+    "folderDeleteNotEmpty": "Eliminar pasta (só se estiver vazia)",
+    "folderRename": "Mudar o nome da pasta",
+    "folderDeletePrompt": "A pasta desaparece. Não é eliminado mais nada.",
+    "folderCount_one": "{{count}} ficheiro",
+    "folderCount_many": "{{count}} ficheiros",
+    "folderCount_other": "{{count}} ficheiros",
+    "moveCount_one": "{{count}} ficheiro",
+    "moveCount_many": "{{count}} ficheiros",
+    "moveCount_other": "{{count}} ficheiros",
+    "deleteCount_one": "{{count}} ficheiro",
+    "deleteCount_many": "{{count}} ficheiros",
+    "deleteCount_other": "{{count}} ficheiros",
+    "selectedCount_one": "{{count}} selecionado",
+    "selectedCount_many": "{{count}} selecionados",
+    "selectedCount_other": "{{count}} selecionados",
     "coverPicker": {
       "dropHint": "Largue uma imagem para a usar como capa.",
       "empty": "Ainda não há imagens neste cofre. Carregue uma ou arraste uma imagem para aqui.",
@@ -340,6 +374,8 @@
     },
     "library": {
       "actionsAriaLabel": "Ações do anexo",
+      "createFolderTitle": "Criar uma pasta aqui",
+      "folderCreateFailed": "Não foi possível criar essa pasta. Nada mudou; tente de novo.",
       "actionsTitle": "Ações",
       "checking": "A verificar…",
       "checkUnusedFailedNotice": "Não foi possível verificar os anexos não utilizados. Tente novamente.",
@@ -928,6 +964,8 @@
   },
   "common": {
     "cancel": "Cancelar",
+    "reset": "Reiniciar",
+    "lostBothSecrets": "Se perder a palavra-passe e a frase de recuperação, as suas notas tornam-se irrecuperáveis. Não podemos ajudar.",
     "close": "Fechar",
     "dismiss": "Dispensar",
     "prompt": {
@@ -1170,6 +1208,8 @@
         },
         "menu": {
           "reveal": "Revelar na biblioteca",
+          "sizeGroup": "Tamanho",
+          "alignGroup": "Alinhamento",
           "transcribe": "Transcrever",
           "customSize": "Tamanho personalizado…",
           "customSizeInvalid": "Introduza uma largura em píxeis (1-8192) ou uma percentagem (1-100%).",
@@ -1533,6 +1573,10 @@
     },
     "frontmatter": {
       "addListItem": "Adicionar item…",
+      "managedLabel": {
+        "updated": "Atualizado"
+      },
+      "removePropertyAriaLabel": "Remover a propriedade {{key}}",
       "addListItemAriaLabel": "Adicionar item a {{key}}",
       "addProperty": "+ Adicionar propriedade",
       "propertiesLabel": "Propriedades",
@@ -1627,6 +1671,7 @@
       "title": {
         "due": "Data limite",
         "repeat": "Repetição",
+        "priority": "Prioridade",
         "remind": "Lembrete"
       },
       "invalidRemind": "O Myne não consegue ler esta data, por isso não o vai lembrar.",
@@ -1818,7 +1863,10 @@
       "confirm": "Mover"
     },
     "sidebar": {
-      "browse": "Explorar"
+      "browse": "Explorar",
+      "customize": "Personalizar a barra lateral",
+      "moveUp": "Mover para cima",
+      "moveDown": "Mover para baixo"
     },
     "emptyDetail": {
       "title": "Selecione uma nota",
@@ -1837,6 +1885,8 @@
     },
     "formatBar": {
       "redo": "Refazer",
+      "more": "Mais formatação",
+      "moreTitle": "Inserir e formatar",
       "attachFile": "Anexar novo ficheiro",
       "photoToNote": "Foto para nota",
       "insertFromLibrary": "Inserir da biblioteca",
@@ -1847,6 +1897,8 @@
     },
     "topBar": {
       "backToNotes": "Voltar às notas",
+      "save": "Guardar",
+      "saved": "Guardado",
       "noteDetails": "Detalhes da nota",
       "noteActions": "Ações da nota"
     },
@@ -1881,7 +1933,8 @@
         "daily": "Não foi possível abrir a nota de hoje.",
         "weekly": "Não foi possível abrir a nota desta semana.",
         "monthly": "Não foi possível abrir a nota deste mês."
-      }
+      },
+      "templateMissing": "Não foi encontrado o modelo que esta nota usa, por isso foi aberta uma nota vazia. Escolha outro modelo nas Definições."
     },
     "a11y": {
       "noteBody": "Corpo da nota: {{title}}",
@@ -2944,6 +2997,32 @@
       "emptyBody": "Aqui vão aparecer cartões para as notas recentes, as tarefas de hoje e os ficheiros que abre mais vezes. Ainda não está nada organizado.",
       "title": "Início",
       "arrange": "Organizar",
+      "emptyHint": "Clique com o botão direito em qualquer ponto da página para adicionar um widget.",
+      "pageMenu": "Opções do início",
+      "addWidget": "Adicionar um widget",
+      "openSettings": "Abrir isto ao arrancar…",
+      "resetBoard": "Reiniciar esta superfície de início",
+      "resetDone": "Superfície de início reiniciada",
+      "a11y": {
+        "moveHandle": "Mover {{name}}",
+        "resizeHandle": "Redimensionar {{name}}",
+        "moved": "{{name}} movido para a posição {{position}}",
+        "resized": "{{name}} definido com a largura {{width}}",
+        "resizedHeight": "{{name}} definido com {{rows}} linhas de altura",
+        "removed": "{{name}} removido"
+      },
+      "groups": {
+        "capture": "Escrever",
+        "navigate": "Encontrar",
+        "time": "Tempo",
+        "files": "Ficheiros",
+        "state": "Cofre",
+        "ai": "Agente"
+      },
+      "cardMenu": {
+        "label": "Opções do widget"
+      },
+      "saveFailed": "Não foi possível guardar a superfície de início. A última alteração não foi armazenada.",
       "arrangeTitle": "Organizar o seu início",
       "addCard": "Adicionar um cartão",
       "removeCard": "Remover {{name}}",
@@ -2987,7 +3066,58 @@
         "fileCount_many": "{{count}} de ficheiros",
         "fileCount_other": "{{count}} ficheiros",
         "statNotes": "{{count}} notas",
-        "statFavorites": "{{count}} nos favoritos"
+        "statFavorites": "{{count}} nos favoritos",
+        "startChatGo": "Começar",
+        "startChatPlaceholder": "Pergunte sobre o seu cofre",
+        "recentFilesHint": "Anexos, como pré-visualizações.",
+        "calendarAgendaHint": "Os eventos da próxima semana.",
+        "unusedFilesHint": "Anexos para os quais nenhuma nota aponta.",
+        "folderCount": "pastas",
+        "unusedFilesAction": "Abrir a biblioteca de ficheiros",
+        "markdownPlaceholder": "Escreva uma linha, ou clique para editar",
+        "startChat": "Iniciar uma conversa",
+        "tasksEmpty": "Não há tarefas abertas neste cofre.",
+        "recentEmpty": "Ainda nada escrito. Comece com uma nota; o resto pode esperar.",
+        "todaysTasksHint": "As tarefas abertas em todo o cofre.",
+        "syncNow": "Sincronizar agora",
+        "markdownHint": "Uma citação, um lembrete, uma linha que fica nesta superfície de início.",
+        "unusedFiles": "Ficheiros não utilizados",
+        "quickCaptureGo": "Capturar",
+        "favouritesEmpty": "Ainda nada nos favoritos. Marque uma nota como favorita e ela aparece aqui.",
+        "writing": "Este cofre",
+        "recentNotesHint": "As notas que tocou em último lugar.",
+        "today": "hoje",
+        "syncStatusHint": "Se este cofre está a chegar aos seus outros dispositivos.",
+        "openTaskList": "Abrir a lista de tarefas",
+        "filesShort": "ficheiros",
+        "yesterday": "ontem",
+        "favoritesHint": "O que marcou como favorito.",
+        "markdown": "Nota para mim",
+        "favourites": "Favoritos",
+        "recentChats": "Conversas recentes",
+        "openAgent": "Abrir o agente",
+        "graphLabel": "O grafo de ligações do seu cofre, {{count}} notas",
+        "unavailable": "Este cofre não respondeu. Aqui não se sabe nada sobre ele.",
+        "favoritesShort": "nos favoritos",
+        "storageHint": "{{count}} anexos",
+        "markdownTooLong": "{{bytes}} bytes, e este bloco guarda {{max}}. Encurte-o para guardar.",
+        "comingUpEmpty": "Não há nada agendado para a próxima semana.",
+        "syncStatus": "Sincronização",
+        "graphHint": "Como as suas notas se ligam umas às outras.",
+        "quickCapturePlaceholder": "Uma linha torna-se uma nota",
+        "templatesAction": "Abrir os modelos",
+        "noteCount": "notas",
+        "openTaskCount": "tarefas abertas",
+        "savedViewsHint": "As vistas que guardou.",
+        "templatesHint": "Comece por uma nota que já tenha feito.",
+        "templates": "Modelos",
+        "viewsEmpty": "Ainda não há vistas guardadas.",
+        "comingUp": "A chegar",
+        "referenceSetsHint": "Pastas que contêm ficheiros.",
+        "storage": "Armazenamento",
+        "notesShort": "notas",
+        "startChatHint": "Uma linha que escreva aqui abre uma conversa com ela já escrita.",
+        "manageViews": "Gerir vistas"
       }
     }
   },
@@ -3205,6 +3335,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Compilação de desenvolvimento",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Compilação",
       "buildChannelLabel": "Canal de compilação",
       "developerModeHelper": "Aquelas em que sai do caminho pelo qual o Myne se responsabiliza, e as ferramentas avançadas de que a maioria das pessoas nunca precisa. Desativá-lo só as volta a ocultar. O que ligou continua ligado, e é no controlo respetivo que o desliga.",
@@ -3528,6 +3659,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Em branco (sem modelo)",
+      "search": {
+        "dailyFolderTitle": "Pasta das notas diárias",
+        "dailyFolderDescription": "Onde ficam arquivadas as novas notas diárias.",
+        "dailyFormatTitle": "Formato do título das notas diárias",
+        "dailyFormatDescription": "O padrão do nome de ficheiro das notas diárias, formado com os marcadores de ano, mês e dia.",
+        "dailyTemplateTitle": "Modelo das notas diárias",
+        "dailyTemplateDescription": "O modelo com que começa cada nova nota diária, ou uma nota em branco com o título da data.",
+        "weeklyFolderTitle": "Pasta das notas semanais",
+        "weeklyFolderDescription": "Onde ficam arquivadas as novas notas semanais.",
+        "weeklyFormatTitle": "Formato do título das notas semanais",
+        "weeklyFormatDescription": "O padrão do nome de ficheiro das notas semanais, formado com os marcadores de ano-semana ISO e número da semana.",
+        "weeklyTemplateTitle": "Modelo das notas semanais",
+        "weeklyTemplateDescription": "O modelo com que começa cada nova nota semanal, ou uma nota em branco com o título da data.",
+        "monthlyFolderTitle": "Pasta das notas mensais",
+        "monthlyFolderDescription": "Onde ficam arquivadas as novas notas mensais.",
+        "monthlyFormatTitle": "Formato do título das notas mensais",
+        "monthlyFormatDescription": "O padrão do nome de ficheiro das notas mensais, formado com os marcadores de ano e mês.",
+        "monthlyTemplateTitle": "Modelo das notas mensais",
+        "monthlyTemplateDescription": "O modelo com que começa cada nova nota mensal, ou uma nota em branco com o título da data."
+      },
       "folderSearchEmpty": "Nenhuma pasta corresponde.",
       "folderSearchPlaceholder": "Pesquisar pastas…",
       "searchEmpty": "Nenhum modelo corresponde.",
@@ -3718,6 +3869,12 @@
     },
     "ai": {
       "autoTagHelper": "Quando parar de escrever, um pequeno modelo no seu dispositivo lê a nota e sugere etiquetas no topo dela. Nada é adicionado até aceitar uma sugestão, a menos que ligue a linha abaixo.",
+      "endpointLocalRuntimeGeneric": "O motor local",
+      "endpointProtocolHelper": "O Ollama expõe a sua própria API. Escolha Compatível com OpenAI para um motor local que serve /v1/chat/completions, como um servidor de modelos ou uma proxy local; tem de aceitar pedidos sem chave de API.",
+      "endpointProtocolLabel": "Protocolo de API",
+      "endpointProtocolOllama": "API Ollama",
+      "endpointProtocolOpenAi": "API compatível com OpenAI",
+      "memorySectionLabel": "Memória do agente",
       "autoTagLabel": "Sugerir etiquetas automaticamente",
       "autoTagUnavailable": "Ainda não está instalado nenhum modelo de etiquetas. Quando estiver, ligue o interruptor em Definições, IA.",
       "consent": {
@@ -3745,6 +3902,7 @@
       "endpointModelPlaceholder": "o nome do modelo tal como o motor o apresenta",
       "endpointRejected": {
         "malformed": "Esse não é um endereço que o Myne possa usar. Precisa de um esquema e de uma porta explícita, por exemplo http://127.0.0.1:11434.",
+        "unsupportedProtocol": "O Myne não fala esse protocolo.",
         "notLoopback": "Este endereço tem de estar neste computador: localhost, 127.0.0.1 ou ::1. Para usar um fornecedor que corre noutro sítio, indique-o em Fornecedor.",
         "unsupportedScheme": "Só são aceites endereços http e https."
       },
@@ -3869,6 +4027,43 @@
       },
       "externalAccess": {
         "label": "Acesso externo",
+        "typeToFind": "Escreva para encontrar uma pasta.",
+        "moreMatches_one": "Mais {{count}} pasta corresponde. Continue a escrever para restringir.",
+        "moreMatches_many": "Mais {{count}} pastas correspondem. Continue a escrever para restringir.",
+        "moreMatches_other": "Mais {{count}} pastas correspondem. Continue a escrever para restringir.",
+        "statesLabel": "Outros estados",
+        "statesHelper": "As notas ativas estão sempre incluídas. Ative os outros estados a que esta ligação pode aceder; um estado desligado é-lhe recusado.",
+        "statesSummary": "Também vê: {{states}}.",
+        "state": {
+          "archive": "Notas arquivadas",
+          "conflict": "Notas em conflito",
+          "template": "Modelos",
+          "trash": "Lixo"
+        },
+        "auditLabel": "Chamadas recentes",
+        "auditHelper": "As últimas chamadas a que esta sessão respondeu, das mais recentes para as mais antigas. Nunca o texto das notas, os títulos nem as consultas.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} pedidos MCP à espera",
+        "pendingBadge_one": "{{count}} pedido MCP à espera",
+        "pendingBadge_many": "{{count}} pedidos MCP à espera",
+        "pendingBadge_other": "{{count}} pedidos MCP à espera",
+        "requestsReview": "Rever o pedido",
+        "requestsQueue_one": "Mais {{count}} está em fila atrás dele.",
+        "requestsQueue_many": "Mais {{count}} estão em fila atrás dele.",
+        "requestsQueue_other": "Mais {{count}} estão em fila atrás dele.",
+        "requestAcceptAll": "Permitir todos",
+        "requestsAccepted_one": "{{count}} pedido permitido.",
+        "requestsAccepted_many": "{{count}} pedidos permitidos.",
+        "requestsAccepted_other": "{{count}} pedidos permitidos.",
+        "requestsAcceptAllFailed": "Alguns pedidos não puderam ser permitidos. A lista foi atualizada.",
+        "writeScopeCount": "Escreve em {{count}} pastas.",
+        "writeWholeVault": "Escreve em todas as pastas que consegue ler, incluindo a raiz do cofre e as pastas criadas mais tarde.",
+        "selectFolders": "Selecionar pastas",
+        "editConnection": "Editar ligação",
+        "pickerNote": "{{count}} pastas escolhidas. Concluído aplica-as a esta permissão.",
+        "excludeCount_one": "{{count}} pasta deixada de fora",
+        "excludeCount_many": "{{count}} pastas deixadas de fora",
+        "excludeCount_other": "{{count}} pastas deixadas de fora",
         "helperOff": "Desligado. Nenhuma ferramenta de IA pode alcançar este cofre através do `myne-mcp`.",
         "helperOn": "Ligado enquanto este cofre estiver desbloqueado. O Myne não consegue ver o que uma ferramenta ligada faz com o que lê.",
         "empty": "Ainda não há nenhuma ligação",
@@ -3926,6 +4121,21 @@
         "readSummary_many": "Pode ler {{count}} notas em {{folders}} pastas.",
         "verb": {
           "note_search": "Pesquisar notas",
+          "note_read_many": "Ler várias notas",
+          "note_list": "Listar notas",
+          "attachment_embeds": "Encontrar notas que incorporam um ficheiro",
+          "note_trash": "Mover uma nota para o Lixo",
+          "note_restore": "Restaurar uma nota do Lixo",
+          "note_archive": "Arquivar uma nota",
+          "note_unarchive": "Retirar uma nota do arquivo",
+          "note_template": "Marcar como modelo",
+          "note_untemplate": "Remover a marca de modelo",
+          "note_history": "Listar as revisões guardadas",
+          "note_history_restore": "Restaurar uma revisão guardada",
+          "attachment_import": "Importar um ficheiro",
+          "attachment_rename": "Mudar o nome de um ficheiro",
+          "attachment_move": "Mover um ficheiro",
+          "vault_changes": "Ler as alterações recentes",
           "note_read": "Ler uma nota",
           "vault_list": "Listar pastas",
           "vault_state": "Resumo do cofre",
@@ -3943,7 +4153,7 @@
         "trademarks": "O Myne não está associado, apoiado nem patrocinado por nenhuma destas ferramentas. Os nomes e os logótipos pertencem aos respetivos proprietários.",
         "wholeVaultLabel": "Ler e escrever o cofre inteiro",
         "excludeNothing": "Nenhuma de fora",
-        "scopeLineAll": "Todas as pastas existentes são legíveis e escrevíveis, a menos que as deixe de fora abaixo. Uma pasta que criar mais tarde é legível, mas não escrevível até a indicar.",
+        "scopeLineAll": "Todas as pastas que consegue ler são escrevíveis, a menos que as deixe de fora abaixo, incluindo a raiz do cofre e as pastas que criar mais tarde.",
         "writeRestore": "Uma escrita mantém um ponto de restauro que pode reverter.",
         "scopeLine": "Alcança {{count}} notas em {{folders}} pastas, e pode alterar tudo dentro delas.",
         "scopeLine_one": "Alcança {{count}} nota em {{folders}} pastas, e pode alterar tudo nas pastas que indicar.",
@@ -4072,6 +4282,13 @@
       "pinReplacesBiometric": " Definir um PIN substitui o desbloqueio por {{method}}.",
       "useBiometric": "Usar {{method}}",
       "errorBiometricAuthFailed": "Não foi possível configurar o Touch ID. Confirme que há uma impressão digital registada nas Definições do Sistema, ou use antes um PIN.",
+      "errorBiometricAuthFailedLinux": "Não foi possível configurar a impressão digital. Certifique-se de que há uma impressão digital registada para o seu utilizador, ou use antes um PIN.",
+      "errorHardwareUnavailableLinux": "O desbloqueio por impressão digital não está disponível neste sistema. Precisa de um leitor de impressões digitais e do serviço fprintd.",
+      "helperConfiguredFingerprint": "Configurado através de {{method}}. Voltar a entrar após o bloqueio automático dispensa a palavra-passe mestra nesta sessão; depois de o Myne fechar, a palavra-passe mestra é pedida uma vez e {{method}} volta a funcionar.",
+      "helperNotConfiguredFingerprint": "Volte a entrar após o bloqueio automático com um PIN ou uma impressão digital em vez da palavra-passe mestra completa. É uma comodidade sobre o cofre encriptado: com um PIN, a palavra-passe mestra volta a ser necessária após reiniciar; uma impressão digital funciona até o Myne fechar, e após reiniciar introduz a palavra-passe mestra uma vez e a impressão digital volta a funcionar.",
+      "methodFingerprint": "Impressão digital",
+      "searchHelper": "Volte a entrar após o bloqueio automático com um PIN ou uma impressão digital em vez da palavra-passe mestra completa.",
+      "setupHelperLinux": "O desbloqueio por impressão digital usa o leitor de impressões digitais do sistema através do fprintd. Funciona para esta sessão: depois de o Myne fechar, introduz a sua palavra-passe mestra uma vez e a impressão digital volta a funcionar. O PIN funciona em todo o lado.",
       "biometricAuthFailed": "Não foi possível configurar {{method}}. Confirme que está ativado nas definições do seu dispositivo, ou use antes um PIN."
     },
     "shell": {
@@ -4229,6 +4446,8 @@
       "resultsLabel": "Resultados da pesquisa",
       "keywords": {
         "accountNumber": "número de conta identidade pessoa suporte passagem cópia",
+        "periodicWeekly": "notas periódicas periodicamente notas semanais semana semanas dia da semana ano-semana pasta modelo formato",
+        "periodicMonthly": "notas periódicas periodicamente notas mensais mês meses pasta modelo formato",
         "aiAutoTag": "etiquetas automáticas sugerir sugestões rótulos ia ai auto tag tags",
         "aiEndpoint": "ollama endpoint endereço motor de modelos local runtime servidor de modelos porta loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "fornecedor remoto nuvem cloud openrouter ollama chave de api api key credencial consentimento enviar notas",
@@ -4313,6 +4532,8 @@
     },
     "dateTime": {
       "dateLabel": "Formato de data",
+      "zoneDevice": "Este dispositivo ({{zone}})",
+      "zoneSearchPlaceholder": "Procurar uma cidade ou um desvio",
       "dateHelper": "Como se escreve uma data em todos os sítios onde o Myne mostra uma.",
       "dateSystem": "Seguir o idioma",
       "timeLabel": "Formato de hora",
@@ -4327,6 +4548,23 @@
     },
     "calendar": {
       "anchorLabel": "Hora do lembrete de dia inteiro",
+      "registryLabel": "Calendários",
+      "registryHelper": "Cor, visibilidade, ordem e fuso horário, por calendário.",
+      "registryEmpty": "Ainda não há calendários.",
+      "addCalendar": "Adicionar calendário",
+      "newZoneLabel": "Fuso horário",
+      "invalidName": "Sem barra e sem ponto final.",
+      "alreadyExists": "Esse nome já está ocupado.",
+      "visibilityOf": "Mostrar {{name}}",
+      "moveUp": "Mover {{name}} para cima",
+      "moveDown": "Mover {{name}} para baixo",
+      "zoneOf": "Fuso horário de {{name}}",
+      "defaultCalendarLabel": "Calendário predefinido",
+      "defaultCalendarHelper": "Os eventos novos começam aqui, salvo se indicarem outro.",
+      "defaultZoneLabel": "Fuso horário predefinido",
+      "defaultZoneHelper": "Fuso que um calendário novo herda.",
+      "colourOf": "Cor para {{name}}",
+      "removeColour": "Remover a cor de {{name}}",
       "anchorHelper": "A que hora do dia dispara o lembrete de um evento de dia inteiro. Um evento com hora conta a partir do seu próprio início.",
       "coloursLabel": "Cores do calendário",
       "coloursHelper": "Cada calendário é desenhado na cor que escolher. As cores vêm do tema, por isso mudar de tema também repinta o calendário.",
@@ -4358,6 +4596,13 @@
     },
     "memory": {
       "heading": "O que o assistente lembra",
+      "learnedTitle": "Aprendido do seu trabalho",
+      "learnedCount_one": "{{count}} entrada",
+      "learnedCount_many": "{{count}} entradas",
+      "learnedCount_other": "{{count}} entradas",
+      "clearConfirmAction": "Remover todas as entradas",
+      "showAll": "Mostrar tudo",
+      "showFewer": "Mostrar menos",
       "helper": "Factos que a IA aprendeu ao trabalhar consigo. Escreve-os ela própria (no máximo um por execução); vê e pode corrigir cada um. As entradas sincronizam com os seus outros dispositivos e permanecem encriptadas.",
       "empty": "As entradas aparecem aqui quando o assistente aprende algo durante uma execução.",
       "deleteLabel": "Apagar",
@@ -4486,6 +4731,9 @@
     },
     "memberPassword": {
       "reminder": "Defina uma para este dispositivo poder abrir o cofre outra vez.",
+      "helperConfiguredBoth": "Este cofre partilhado abre com uma palavra-passe ou {{method}} guardado neste dispositivo.",
+      "setPasswordFirst": "Defina primeiro uma palavra-passe. Este dispositivo continua a abrir com {{method}}, mas a palavra-passe é necessária antes de poder adicionar ou substituir um método rápido.",
+      "turnOffFast": "Desligar o desbloqueio rápido",
       "title": "Desbloqueio de cofre partilhado",
       "helperConfigured": "Este cofre partilhado abre com {{method}} guardado neste dispositivo.",
       "helperNotConfigured": "Defina uma palavra-passe ou um PIN para este dispositivo poder abrir o cofre outra vez. Sem isso, reabri-lo aqui exige um novo convite do proprietário.",
@@ -4853,6 +5101,8 @@
     },
     "memberRoster": {
       "loading": "A carregar membros…",
+      "inviteSent": "Convite enviado",
+      "invitationPerson": "Pessoa convidada",
       "error": "Não foi possível ler a lista do cofre.",
       "hint": "Membros deste cofre. Cada um entra com a sua própria identidade e credenciais. Uma contagem de dispositivos é uma alegação assinada pelo membro, não uma prova de que é dono da máquina.",
       "empty": "Convide alguém para partilhar este cofre. Essa pessoa junta-se com a sua própria identidade.",
@@ -5023,6 +5273,7 @@
     },
     "section": {
       "later": "Mais tarde",
+      "none": "$t(common.nodate)",
       "overdue": "Em atraso",
       "upcoming": "Próximas"
     },
@@ -5047,6 +5298,10 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Apagar modelo {{name}} (mover para o Lixo)",
+      "createLeftBehind": "«{{name}}» foi criado, mas a entrada dele no índice do cofre não foi escrita. O modelo existe e está aberto agora.",
+      "count_one": "{{count}} modelo",
+      "count_many": "{{count}} modelos",
+      "count_other": "{{count}} modelos",
       "editTemplateLabel": "Editar modelo {{name}}",
       "emptyBody": "Crie um modelo para reutilizar um esqueleto de nota: uma nota de reunião, um diário, uma nota de leitura. Escolha um quando criar uma nova nota.",
       "emptyTitle": "Ainda não há modelos",
@@ -5059,6 +5314,7 @@
       "create": "Criar",
       "createFailed": "Não foi possível criar o modelo. Tente novamente."
     },
+    "rowActions": "Ações para {{title}}",
     "emptyBefore": "Ainda não há modelos. Toque em ",
     "newAction": "Novo",
     "emptyAfter": " para criar um modelo de nota reutilizável e depois começar notas a partir dele (e escolher um como modelo da sua nota diária em Definições).",
@@ -5092,6 +5348,8 @@
   },
   "unlock": {
     "backToPicker": "Escolher um cofre diferente",
+    "subtitleFingerprint": "Confirme com a sua impressão digital para continuar.",
+    "useFingerprintInstead": "Usar antes a impressão digital",
     "decrypting": "A desencriptar…",
     "deleteLink": "Perdeu a palavra-passe e a frase de recuperação? Apague o cofre e comece de novo",
     "memberRemoveLink": "Remover este cofre deste dispositivo",
@@ -5106,6 +5364,9 @@
     "passwordPlaceholder": "Palavra-passe",
     "quickUnlock": {
       "failed": "O desbloqueio rápido falhou. Use a sua palavra-passe.",
+      "unlockWithFingerprint": "Desbloquear com impressão digital",
+      "waitingForFingerprint": "A aguardar a impressão digital…",
+      "waitingForFingerprintHint": "Toque no sensor de impressões digitais para desbloquear. Se nada acontecer, use antes a sua palavra-passe.",
       "pinAriaLabel": "PIN de desbloqueio rápido",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "Desbloquear com PIN",
@@ -5210,6 +5471,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Compreendo que nada mais me deixa voltar a entrar neste cofre.",
+          "ackLabelNoPhrase": "Compreendo que não há frase de recuperação para este cofre.",
+          "statementNoPhrase": "A sua palavra-passe é a única forma de entrar neste cofre.",
+          "whyNoPhrase": "Um cofre criado com a sua identidade desbloqueada abre apenas com a sua palavra-passe. A sua frase de identidade prova quem é num dispositivo novo, e não abre nenhum cofre, por isso a sua palavra-passe é a única forma de voltar a entrar neste. Guarde-a num local seguro.",
           "statement": "Guarde o que o Myne lhe mostrar. Nada mais o deixa voltar a entrar.",
           "why": "Um cofre criado com a sua identidade desbloqueada abre apenas com a sua palavra-passe: a sua frase de identidade prova quem é num dispositivo novo, e não abre nenhum cofre. Um cofre criado num dispositivo sem identidade traz, em vez disso, uma frase de recuperação de 24 palavras, e aí é essa frase a única forma de voltar a entrar. {{lostBothSecrets}} Anote o que este fluxo lhe mostrar e guarde-o num local seguro."
         }
@@ -5232,6 +5496,7 @@
     },
     "provisioning": {
       "heading": "A criar a sua conta",
+      "headingNoPhrase": "A registar o seu cofre",
       "caption": "A registar este cofre no servidor de sincronização. A seguir vem a sua frase de recuperação.",
       "captionNoPhrase": "A registar este cofre no servidor de sincronização. Isto demora um momento.",
       "footerHint": "Isto demora um momento. Deixe este separador aberto até terminar, para que possa limpar o que fez se algo correr mal."
@@ -5278,7 +5543,7 @@
         "title": "Não foi possível escrever na pasta do cofre"
       },
       "personLocked": {
-        "body": "Desbloqueie a sua identidade com as suas 24 palavras e depois crie o cofre de novo. A sua frase de identidade é a única credencial de recuperação deste cofre, por isso criá-lo enquanto a identidade está bloqueada deixá-lo-ia irrecuperável.",
+        "body": "Desbloqueie a sua identidade com as suas 24 palavras e depois crie o cofre de novo. Ela assina a primeira lista de membros do cofre, que é o que faz o cofre ser seu, e este dispositivo tem-na selada para esta sessão.",
         "title": "Desbloqueie a sua identidade primeiro"
       },
       "sessionExpired": {
@@ -5313,6 +5578,10 @@
         "okLabel": "Fechar mesmo assim",
         "title": "Descartar a criação do cofre?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Não foi possível contactar o servidor de sincronização, por isso este navegador ficou sem nada para abrir. Comece de novo quando voltar a ter ligação.",
+        "title": "O seu cofre não foi criado"
+      },
       "genericError": {
         "title": "Algo correu mal"
       },
@@ -5323,6 +5592,8 @@
     },
     "password": {
       "heading": "Escolha uma palavra-passe mestra",
+      "helperLeadNoPhrase": "O Myne não guarda a sua palavra-passe.",
+      "submitNoPhrase": "Criar cofre",
       "helperLead": "O Myne não armazena a sua palavra-passe nem a sua frase de recuperação.",
       "submit": "Gerar frase de recuperação"
     },
@@ -5341,6 +5612,7 @@
     },
     "ready": {
       "body": "As suas notas são encriptadas e armazenadas neste dispositivo. Guarde a sua palavra-passe e o seu kit de recuperação num local seguro: são a única forma de voltar a entrar.",
+      "bodyNoPhrase": "As suas notas são encriptadas e armazenadas neste dispositivo. Guarde a sua palavra-passe num local seguro: é a única forma de voltar a entrar.",
       "decrypting": "A desencriptar…",
       "done": "Abrir o cofre",
       "heading": "O seu cofre está pronto"
@@ -5448,6 +5720,8 @@
   },
   "invites": {
     "title": "Convites",
+    "rowFallbackTitle": "Convite para um cofre",
+    "rowInvitedOn": "Convidado a {{date}}",
     "loading": "A carregar convites…",
     "empty": "Ainda não há convites.",
     "pendingHeading": "À sua espera",
@@ -5541,6 +5815,7 @@
   },
   "viewEditor": {
     "saveError": "Não foi possível guardar esta vista. Tente novamente.",
+    "deleteConfirm": "Eliminar esta vista? Só o filtro guardado é removido.",
     "deleteError": "Não foi possível eliminar esta vista. Tente novamente.",
     "editView": "Editar vista",
     "condition": {
@@ -5740,6 +6015,7 @@
   },
   "identityHome": {
     "createVaultCta": "Criar um cofre",
+    "invitesLockedHint": "Desbloqueie a sua identidade para ver a que cofre se destina cada convite.",
     "createVaultLocked": "Desbloqueie a sua identidade para criar um cofre. Ela assina a primeira lista de membros do cofre, que é o que faz o cofre ser seu, e este dispositivo tem-na selada para esta sessão.",
     "invitesError": "Não foi possível carregar os convites. Verifique a sua ligação e o servidor de sincronização.",
     "invitesHeading": "Convites",
@@ -6002,6 +6278,10 @@
     "agendaRange": "Os próximos {{days}} dias",
     "prev": "Anterior",
     "next": "Seguinte",
+    "create": "Adicionar evento",
+    "viewMenu": "Vista",
+    "exportedSkipped": "Escritos {{count}} eventos em {{filename}}. {{skipped}} eventos repetidos têm uma regra que este ficheiro não consegue expressar, por isso aparecem só uma vez.",
+    "axisZones": "{{zone}} · este dispositivo: {{device}}",
     "today": "Hoje",
     "more": "+{{count}} mais",
     "weekday": {
@@ -6034,7 +6314,14 @@
       "eventTitle": "Título do evento",
       "starts": "Começa",
       "startDate": "Data de início",
+      "timezoneLabel": "Fuso horário",
+      "timezoneRequired": "Escolha o fuso em que está o relógio deste evento.",
+      "timezoneUnreadable": "Esse fuso não pode ser lido neste dispositivo. Escolha outro.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (este dispositivo: {{deviceTime}} {{deviceZone}})",
       "startTime": "Hora de início, ou todo o dia",
+      "newEvent": "Novo evento",
+      "viewTitle": "Evento",
+      "now": "Agora",
       "ends": "Termina",
       "endDate": "Data de fim, ou deixe vazio para um único dia",
       "endTime": "Hora de fim",
@@ -6127,6 +6414,8 @@
     "conflict": "sobrepõe-se a outro evento",
     "composer": {
       "title": "Novo evento",
+      "remindLabel": "Lembrete",
+      "calendarNew": "Novo calendário…",
       "titleLabel": "O que é?",
       "start": "Começa",
       "end": "Termina (opcional)",
