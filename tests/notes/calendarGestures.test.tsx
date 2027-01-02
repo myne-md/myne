@@ -137,7 +137,7 @@ async function renderPane(
 }
 
 /** A pointer event at minute `minutes` past midnight, on `target`, at x `clientX`. */
-function pointer(target: EventTarget, type: string, minutes: number, clientX = 0): void {
+function pointer(target: EventTarget, type: string, minutes: number, clientX = 0, pointerId = 1): void {
   act(() => {
     target.dispatchEvent(
       new PointerEvent(type, {
@@ -146,7 +146,7 @@ function pointer(target: EventTarget, type: string, minutes: number, clientX = 0
         clientX,
         clientY: minutes,
         button: 0,
-        pointerId: 1,
+        pointerId,
       }),
     );
   });
@@ -273,6 +273,44 @@ describe("dragging an event's edge", () => {
     );
     cleanup();
   });
+
+  it("restores the end and writes nothing when the platform cancels the drag", async () => {
+    rangeRows = [standup];
+    const { host, cleanup } = await renderPane();
+    const grip = host.querySelector('[data-testid="calendar.block"] [data-edge="end"]')!;
+
+    pointer(grip, "pointerdown", 570);
+    pointer(window, "pointermove", 690);
+    expect(host.querySelector('[data-testid="calendar.block"]')!.getAttribute("data-end-minute")).toBe("690");
+    pointer(window, "pointercancel", 690);
+    expect(host.querySelector('[data-testid="calendar.block"]')!.getAttribute("data-end-minute")).toBe("570");
+
+    pointer(window, "pointermove", 720, 0, 1);
+    pointer(window, "pointerup", 720, 0, 1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(written).toHaveLength(0);
+    cleanup();
+  });
+
+  it("restores the end and writes nothing when the window blurs", async () => {
+    rangeRows = [standup];
+    const { host, cleanup } = await renderPane();
+    const grip = host.querySelector('[data-testid="calendar.block"] [data-edge="end"]')!;
+
+    pointer(grip, "pointerdown", 570);
+    pointer(window, "pointermove", 690);
+    expect(host.querySelector('[data-testid="calendar.block"]')!.getAttribute("data-end-minute")).toBe("690");
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(host.querySelector('[data-testid="calendar.block"]')!.getAttribute("data-end-minute")).toBe("570");
+
+    pointer(window, "pointermove", 720, 0, 1);
+    pointer(window, "pointerup", 720, 0, 1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(written).toHaveLength(0);
+    cleanup();
+  });
 });
 
 describe("dragging an event's body", () => {
@@ -294,6 +332,67 @@ describe("dragging an event's body", () => {
     await vi.waitFor(() => expect(written).toHaveLength(1));
     expect(written[0]).toContain("start: 2026-11-05 10:00");
     expect(written[0]).toContain("end: 2026-11-05 10:30");
+    cleanup();
+  });
+
+  it("restores the block and writes nothing when the platform cancels the drag", async () => {
+    rangeRows = [standup];
+    const { host, cleanup } = await renderPane();
+    const block = host.querySelector<HTMLElement>('[data-testid="calendar.block"]')!;
+
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointermove", 600);
+    expect(host.querySelector('[data-testid="calendar.block"]')!.getAttribute("data-start-minute")).toBe("600");
+    pointer(window, "pointercancel", 600);
+    const restored = host.querySelector<HTMLElement>('[data-testid="calendar.block"]')!;
+    expect(restored.getAttribute("data-start-minute")).toBe("540");
+    expect(restored.getAttribute("data-end-minute")).toBe("570");
+
+    pointer(window, "pointermove", 720, 0, 1);
+    pointer(window, "pointerup", 720, 0, 1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(written).toHaveLength(0);
+    cleanup();
+  });
+
+  it("restores the block and writes nothing when the window blurs", async () => {
+    rangeRows = [standup];
+    const { host, cleanup } = await renderPane();
+    const block = host.querySelector<HTMLElement>('[data-testid="calendar.block"]')!;
+
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointermove", 600);
+    expect(host.querySelector('[data-testid="calendar.block"]')!.getAttribute("data-start-minute")).toBe("600");
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    const restored = host.querySelector<HTMLElement>('[data-testid="calendar.block"]')!;
+    expect(restored.getAttribute("data-start-minute")).toBe("540");
+    expect(restored.getAttribute("data-end-minute")).toBe("570");
+
+    pointer(window, "pointermove", 720, 0, 1);
+    pointer(window, "pointerup", 720, 0, 1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(written).toHaveLength(0);
+    cleanup();
+  });
+
+  it("ignores another pointer's moves and release during a drag", async () => {
+    rangeRows = [standup];
+    const { host, cleanup } = await renderPane();
+    const block = host.querySelector<HTMLElement>('[data-testid="calendar.block"]')!;
+
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointermove", 600);
+    pointer(window, "pointermove", 720, 0, 2);
+    expect(host.querySelector('[data-testid="calendar.block"]')!.getAttribute("data-start-minute")).toBe("600");
+    pointer(window, "pointerup", 720, 0, 2);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(written).toHaveLength(0);
+
+    pointer(window, "pointerup", 600);
+    await vi.waitFor(() => expect(written).toHaveLength(1));
+    expect(written[0]).toContain("start: 2026-11-05 10:00");
     cleanup();
   });
 

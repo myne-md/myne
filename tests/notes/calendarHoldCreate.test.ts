@@ -47,14 +47,14 @@ afterEach(() => {
 });
 
 /** A pointer event at `minutes` past midnight, over the axis. */
-function pointer(type: string, minutes: number): PointerEvent {
+function pointer(type: string, minutes: number, pointerId = 1): PointerEvent {
   const event = new PointerEvent(type, {
     bubbles: true,
     cancelable: true,
     clientX: 10,
     clientY: minutes,
     button: 0,
-    pointerId: 1,
+    pointerId,
   });
   document.body.dispatchEvent(event);
   return event;
@@ -62,7 +62,7 @@ function pointer(type: string, minutes: number): PointerEvent {
 
 function press(minutes: number, collected: { ranges: [number, number][]; drawn: [number, number][]; cancelled: number }) {
   beginHoldCreateGesture(
-    { currentTarget: anchor, clientX: 10, clientY: minutes },
+    { currentTarget: anchor, clientX: 10, clientY: minutes, pointerId: 1 },
     {
       date: "2026-11-05",
       onRange: (from, to) => collected.ranges.push([from, to]),
@@ -188,6 +188,21 @@ describe("holding on empty hour space", () => {
     const after = new Event("contextmenu", { bubbles: true, cancelable: true });
     document.dispatchEvent(after);
     expect(after.defaultPrevented).toBe(false);
+  });
+
+  it("ignores a pointer that is not the one that pressed", () => {
+    const seen = empty();
+    press(540, seen);
+    vi.advanceTimersByTime(HOLD_CREATE_MS);
+    pointer("pointermove", 660, 2);
+    pointer("pointercancel", 540, 2);
+    pointer("pointerup", 660, 2);
+    expect(seen.ranges).toEqual([[540, 540 + HOLD_CREATE_MINUTES]]);
+    expect(seen.cancelled).toBe(0);
+    expect(seen.drawn).toEqual([]);
+    pointer("pointermove", 660);
+    pointer("pointerup", 660);
+    expect(seen.drawn).toEqual([[540, 660]]);
   });
 
   it("stops listening once the gesture has resolved", () => {
