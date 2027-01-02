@@ -2312,9 +2312,7 @@
         "newRuleTitle": "Nuovo gruppo di colori",
         "derivedNote_many": "Il grafico è colorato per etichetta: {{count}} gruppi, derivati dalle tue etichette. Non vengono salvati finché non li rendi modificabili.",
         "moveDown": "Sposta la regola in basso",
-        "moveUp": "Sposta la regola in alto",
-        "mobileEmptyBody": "I gruppi di colore colorano il grafico per tag o cartella e si creano da un computer. Questo telefono li usa ma non può ancora crearne uno, perché un nuovo gruppo richiede un filtro.",
-        "mobileSharedNotice": "I gruppi di colore sono condivisi: una modifica qui sostituisce l'intero elenco sugli altri tuoi dispositivi, e un elenco modificato da un computer arriva qui."
+        "moveUp": "Sposta la regola in alto"
       },
       "depthToggleTitle": "Attiva/disattiva profondità del vicinato (1 ↔ 2 salti)",
       "filterAll": "Tutte",

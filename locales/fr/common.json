@@ -2312,9 +2312,7 @@
         "newRuleTitle": "Nouveau groupe de couleurs",
         "derivedNote_many": "Le graphe est coloré par étiquette : {{count}} groupes, dérivés de vos étiquettes. Ils ne sont pas enregistrés tant que vous ne les rendez pas modifiables.",
         "moveDown": "Déplacer la règle vers le bas",
-        "moveUp": "Déplacer la règle vers le haut",
-        "mobileEmptyBody": "Les groupes de couleurs colorent le graphe par étiquette ou par dossier, et se créent sur un ordinateur. Ce téléphone les utilise mais ne peut pas encore en créer, car un nouveau groupe a besoin d'un filtre.",
-        "mobileSharedNotice": "Les groupes de couleurs sont partagés : une modification ici remplace toute la liste sur vos autres appareils, et une liste modifiée sur un ordinateur arrive ici."
+        "moveUp": "Déplacer la règle vers le haut"
       },
       "depthToggleTitle": "Changer la profondeur du voisinage (1 ↔ 2 sauts)",
       "filterAll": "Toutes",

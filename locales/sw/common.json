@@ -2216,9 +2216,7 @@
         "derivedNote_other": "Grafiki imepaka rangi kwa lebo: vikundi {{count}} vilivyotokana na lebo zako. Havitahifadhiwa hadi uvifanye viwe haririka.",
         "newRuleTitle": "Kikundi kipya cha rangi",
         "moveDown": "Sogeza kanuni chini",
-        "moveUp": "Sogeza kanuni juu",
-        "mobileEmptyBody": "Makundi ya rangi hupaka rangi grafu kwa lebo au folda, na huundwa kwenye kompyuta. Simu hii huyatumia lakini haitengenezi jipya bado, kwa sababu kundi jipya huhitaji kichujio.",
-        "mobileSharedNotice": "Makundi ya rangi hushirikiwa: uhariri hapa huchukua nafasi ya orodha yote kwenye vifaa vyako vingine, na orodha iliyohaririwa kwenye kompyuta hufika hapa."
+        "moveUp": "Sogeza kanuni juu"
       },
       "depthToggleTitle": "Badilisha kina cha ujirani (hatua 1 ↔ 2)",
       "filterAll": "Zote",
