@@ -59,6 +59,22 @@ describe("metadata-first boot reads metadata, not bodies", () => {
     // A warm boot must not fall through to the full body read when the stale
     // set is empty or large: the list is painted from summaries either way.
     expect(boot).not.toContain("noteReadBatch(meta.ids)");
+    expect(boot).toContain("startStaleCatchup(meta.stale)");
+    expect(boot).not.toContain("void ensureBodies(meta.stale)");
+  });
+
+  it("slices the large stale catch-up", () => {
+    const catchup = region("const startStaleCatchup = useCallback", "\n  // Every exit seam levels");
+    expect(catchup).toContain("runSlicedCatchup({");
+    expect(catchup).toContain("await ensureBodies(sliceIds)");
+    expect(catchup).toContain("applyPendingIndices(corpus, () => token.cancelled)");
+
+    const sweep = region(
+      "const t = window.setTimeout(() => {\n      const tracker = indicesDelta;",
+      "}, [resolverNotes, bodies, indicesDelta, indicesHydration, editing?.id, indexCorpusItem]);",
+    );
+    expect(sweep).toContain("const corpus = indexCorpus();");
+    expect(sweep).toContain("await refreshIndexReaders");
   });
 
   it("builds the warm list from the summaries, with a placeholder for a new note", () => {
@@ -75,8 +91,7 @@ describe("no sparse corpus enters an index", () => {
     // from `bodies`. A `?? ""` in any of them re-indexes an unread note as
     // empty, which is the data loss this whole slice has to avoid.
     for (const [start, end] of [
-      ["const indexCorpus = useCallback", "\n  // Every exit seam levels"],
-      ["const t = window.setTimeout(() => {\n      const tracker = indicesDelta;", "\n      const { changed, removed } = tracker.diff(corpus);"],
+      ["const indexCorpus = useCallback", "\n  const yieldTurn = useCallback"],
       ["const t = window.setTimeout(() => {\n      const tracker = searchDelta;", "\n      const { changed, removed } = tracker.diff(corpus);"],
     ] as const) {
       const corpus = region(start, end);
@@ -84,5 +99,10 @@ describe("no sparse corpus enters an index", () => {
       expect(corpus).not.toContain('bodies.get(n.id) ?? ""');
       expect(corpus).not.toContain('bodies.get(n.noteUuid) ?? ""');
     }
+    const sweep = region(
+      "const t = window.setTimeout(() => {\n      const tracker = indicesDelta;",
+      "\n      const { changed, removed } = tracker.diff(corpus);",
+    );
+    expect(sweep).toContain("const corpus = indexCorpus();");
   });
 });

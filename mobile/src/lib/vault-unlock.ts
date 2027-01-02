@@ -16,6 +16,7 @@ import {
 import { flushWorkspaceNow, resetWorkspaceOnLock } from "./workspace-persist";
 import { endAgentRun } from "./agent-lifetime";
 import { clearChatHistoryPersistForLock } from "./chatHistory";
+import { cancelActiveStaleCatchup } from "./stale-catchup";
 // The attachment caches live in the SHARED editor package, and mobile compiles
 // it: `editor-host.ts` wires a real `attachments` host, so the same decoration
 // fills the same module-scope maps here that it does on desktop. Cleared from
@@ -95,6 +96,10 @@ export async function lockVault(
   // asserts exactly that ordering, and `scripts/check-frontend-lock-teardown.mjs`
   // asserts this call by name.
   clearAwareness();
+  // Cancel the in-flight stale catch-up synchronously, before the first await:
+  // a late slice or reader refresh could otherwise repopulate the notes memo
+  // after `resetVaultIndicesLifecycle` forgets it.
+  cancelActiveStaleCatchup();
   await flushGraphLayoutNow();
   resetGraphLayoutOnLock();
   // MYI1: manual lock and a vault switch MAY flush it before the slot drops,
