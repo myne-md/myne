@@ -51,6 +51,7 @@ vi.mock("@myne/editor/attachments/session-caches", () => ({
 }));
 vi.mock("@myne/editor/host/lib/datetimeFormat", () => ({ resetDateTimeDisplayForLock: mocks.resetDateTimeDisplayForLock }));
 
+import { setStaleCatchupCancel } from "../src/lib/stale-catchup";
 import { lockVault } from "../src/lib/vault-unlock";
 
 /** One peer in the shared store, as a routed frame leaves it. */
@@ -70,6 +71,7 @@ function peerCount(): number {
 
 beforeEach(() => {
   clearAwareness();
+  setStaleCatchupCancel(null);
   for (const fn of Object.values(mocks)) fn.mockClear();
   mocks.flushGraphLayoutNow.mockResolvedValue(undefined);
   mocks.invoke.mockResolvedValue(undefined);
@@ -100,5 +102,25 @@ describe("locking the vault drops the presence peers", () => {
     mocks.invoke.mockRejectedValueOnce(new Error("slot gone"));
     await expect(lockVault()).rejects.toThrow("slot gone");
     expect(peerCount()).toBe(0);
+  });
+});
+
+describe("locking the vault cancels the stale catch-up synchronously", () => {
+  it("cancels before the first flush, even when that flush rejects", async () => {
+    const order: string[] = [];
+    setStaleCatchupCancel(() => order.push("cancel"));
+    mocks.flushGraphLayoutNow.mockImplementationOnce(async () => {
+      order.push("flush");
+    });
+    await lockVault();
+    expect(order).toEqual(["cancel", "flush"]);
+
+    order.length = 0;
+    setStaleCatchupCancel(() => order.push("cancel"));
+    mocks.flushGraphLayoutNow.mockRejectedValueOnce(new Error("no vault"));
+    await expect(lockVault()).rejects.toThrow("no vault");
+    expect(order).toEqual(["cancel"]);
+
+    setStaleCatchupCancel(null);
   });
 });

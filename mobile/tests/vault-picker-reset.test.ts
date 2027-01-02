@@ -31,7 +31,7 @@ const source: string = readFileSync(
 
 /** The body of the one `useEffect` keyed on the vault id. */
 function vaultResetEffectBody(): string {
-  const dep = "}, [vaultId, searchDelta, indicesDelta]);";
+  const dep = "}, [vaultId, searchDelta, indicesDelta, cancelStaleCatchup]);";
   const end = source.indexOf(dep);
   expect(end, "the [vaultId] reset effect was not found, so nothing below checked anything").
     toBeGreaterThan(-1);
