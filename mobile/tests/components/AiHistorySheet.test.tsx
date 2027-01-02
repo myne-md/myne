@@ -48,8 +48,8 @@ const ROWS = [
   row({ id: "b", title: "Newer", updated_at: 300 }),
 ];
 
-/** A row anchored to a note, which is the shape the truncation was reported
- *  on: the anchor chip has to share the line with the title and the time. */
+/** A row anchored to a note: the row whose pill and relative time were
+ *  dropped, leaving only the glyph, the chat name and the menu. */
 const ANCHORED = [row({ id: "a", title: "Older", updated_at: 100, note_id: "n1" })];
 
 function sheet(props: Partial<Parameters<typeof AiHistorySheet>[0]> = {}) {
@@ -181,19 +181,13 @@ describe("AiHistorySheet", () => {
 });
 
 
-describe("the anchor chip is text, not a swatch (myne-md/myne#867)", () => {
-  it("uses the pill, so the label is not cut off at 40px", async () => {
-    // The row read "On a" where it meant "On a note": `myne-chiplet` is the
-    // fixed 40x28 COLOUR SWATCH with `overflow: hidden`, so a text label inside
-    // it is clipped. `myne-pill` is sized by its text; the desktop hub was moved
-    // to it when this was first found, and the phone kept the swatch.
+describe("an anchored row shows only its glyph, title and menu", () => {
+  it("renders neither the anchor pill nor the relative time", async () => {
     mockChatsList.mockResolvedValue(ANCHORED);
     sheet();
-    const anchor = await screen.findByTestId("ai.conversation-anchor");
-    expect(anchor.className).toContain("myne-pill");
-    expect(anchor.className).not.toContain("myne-chiplet");
-    // …and it is the label the copy says it is, not a fragment.
-    expect(anchor.textContent).toBe(await i18n.t("agent.hub.anchorLabel"));
+    const row = await screen.findByTestId("ai.conversation-row");
+    expect(screen.queryByTestId("ai.conversation-anchor")).toBeNull();
+    expect(row.textContent).toBe("Older");
   });
 });
 

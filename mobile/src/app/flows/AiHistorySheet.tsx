@@ -29,7 +29,6 @@ import { EmptyState } from "@myne/client-core/emptyState";
 import { chatsDelete, chatsList, chatsRename, type ConversationListRow } from "../../lib/chats";
 import { Sheet, SHEET_ACTIONS, SHEET_BODY, SHEET_FIELD, SHEET_TITLE } from "../../components";
 import { ActionRow, ActionRowSeparator } from "./editor/sheets/ActionRow";
-import { formatRelativeTime } from "../../lib/relative-time";
 
 const SCRIM: CSSProperties = {
   position: "fixed",
@@ -159,12 +158,6 @@ const SEARCH_INPUT: CSSProperties = {
   // 16: iOS zooms the page when a control under 16px takes focus.
   fontSize: "var(--text-md)",
   height: "100%",
-};
-
-const ROW_META: CSSProperties = {
-  flex: "none",
-  fontSize: "var(--text-sm)",
-  color: "var(--fg-3)",
 };
 
 export function AiHistorySheet({
@@ -532,29 +525,6 @@ export function AiHistorySheet({
                   >
                     {row.title}
                   </button>
-                  {row.note_id !== undefined && row.note_id !== "" ? (
-                    // **The anchored row's chip, kept beside the glyph**
-                    // (myne-md/myne#848). The glyph says the KIND for every row;
-                    // the chip carries the note id the caller uses to open it,
-                    // and it is what the user reads as "about this note" rather
-                    // than as "about something".
-                    //
-                    // **`myne-pill`, not `myne-chiplet`** (myne-md/myne#867).
-                    // `chiplet` is a fixed 40x28 COLOUR SWATCH with
-                    // `overflow: hidden` (it is the theme swatch), so a text label
-                    // inside it was cut off: the row read "On a" where it meant
-                    // "On a note".
-                    <span
-                      className="myne-pill"
-                      data-testid="ai.conversation-anchor"
-                      data-note-id={row.note_id}
-                    >
-                      {t("agent.hub.anchorLabel")}
-                    </span>
-                  ) : null}
-                  <span style={ROW_META}>
-                    {formatRelativeTime(new Date(row.updated_at))}
-                  </span>
                   <Button
                     variant="ghost"
                     full={false}
