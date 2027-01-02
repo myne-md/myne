@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Vraag iets aan de AI…",
+      "noModel": "Er is geen model gekozen voor {{provider}}, dus er valt nog niets te versturen. Kies er een in Instellingen › AI.",
+      "sending": "Bezig met versturen",
       "scopeLabel": "Werkt aan",
       "scopeCount_one": "{{count}} notitie",
       "scopeCount_other": "{{count}} notities",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "{{folder}} meenemen?",
+      "egressShort": "buiten het apparaat naar {{provider}}, dat niet door Myne wordt beheerd",
+      "egressLocal": "Deze notities gaan naar een programma dat op deze computer draait. Myne kan niet zien of het ze van dit apparaat af verstuurt.",
+      "templateTitle": "Het sjabloon {{template}} meenemen?",
+      "templateGrant": "De AI zou {{template}} kunnen lezen en wijzigen.",
+      "allTemplatesTitle": "Elk sjabloon meenemen?",
+      "allTemplatesGrant_one": "De AI zou {{count}} sjabloon kunnen lezen en wijzigen.",
+      "allTemplatesGrant_other": "De AI zou {{count}} sjablonen kunnen lezen en wijzigen.",
+      "countsUnavailableTemplates": "De AI vroeg om ook sjablonen te lezen. Hoeveel notities dat toevoegt, kon zojuist niet worden gecontroleerd.",
+      "expand": "Tonen wat verstuurd wordt en wat buiten blijft",
+      "collapse": "De details verbergen",
       "grant_one": "De AI zou {{count}} notitie in {{folder}} kunnen lezen en wijzigen.",
       "grant_other": "De AI zou {{count}} notities in {{folder}} kunnen lezen en wijzigen.",
       "newTotal_one": "Deze uitvoering zou dan in totaal {{count}} notitie omvatten.",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "Wijzigingen beoordelen",
+      "eventBadge": "Gebeurtenis",
       "statusWaiting": "Wacht op je goedkeuring",
       "scopeTotal_one": "{{count}} notitie in bereik",
       "scopeTotal_other": "{{count}} notities in bereik",
@@ -246,6 +259,8 @@
       "historyLabel": "Geschiedenis",
       "searchClear": "Alle gesprekken tonen"
     },
+    "title": "Myne-assistent",
+    "sidebarLabel": "Gesprekken",
     "focus": {
       "title": "Agent op notitie",
       "openNote": "Notitie openen"
@@ -284,6 +299,20 @@
       "title": "Ongebruikte bijlagen opruimen",
       "willBeReclaimed": "{{size}} wordt vrijgemaakt."
     },
+    "folderScope": "Map",
+    "folderEmpty": "Deze map is leeg. Tik op Uploaden om iets toe te voegen.",
+    "folderDelete": "Map verwijderen",
+    "folderDeleteNotEmpty": "Map verwijderen (alleen een lege)",
+    "folderRename": "Map hernoemen",
+    "folderDeletePrompt": "De map verdwijnt. Er wordt niets anders verwijderd.",
+    "folderCount_one": "{{count}} bestand",
+    "folderCount_other": "{{count}} bestanden",
+    "moveCount_one": "{{count}} bestand",
+    "moveCount_other": "{{count}} bestanden",
+    "deleteCount_one": "{{count}} bestand",
+    "deleteCount_other": "{{count}} bestanden",
+    "selectedCount_one": "{{count}} geselecteerd",
+    "selectedCount_other": "{{count}} geselecteerd",
     "coverPicker": {
       "dropHint": "Sleep een afbeelding hierheen om die als omslag te gebruiken.",
       "empty": "Nog geen afbeeldingen in deze kluis. Upload er een of sleep hier een afbeelding naartoe.",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "Bijlageacties",
+      "createFolderTitle": "Hier een map aanmaken",
+      "folderCreateFailed": "Die map kon niet worden aangemaakt. Er is niets gewijzigd; probeer het opnieuw.",
       "actionsTitle": "Acties",
       "checking": "Controleren…",
       "checkUnusedFailedNotice": "Controleren op ongebruikte bijlagen is mislukt. Probeer het opnieuw.",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "Annuleren",
+    "reset": "Resetten",
+    "lostBothSecrets": "Als je zowel je wachtwoord als je herstelzin kwijtraakt, zijn je notities onherstelbaar. We kunnen niet helpen.",
     "close": "Sluiten",
     "dismiss": "Sluiten",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "Tonen in bibliotheek",
+          "sizeGroup": "Grootte",
+          "alignGroup": "Uitlijning",
           "transcribe": "Transcriberen",
           "customSize": "Aangepaste grootte…",
           "customSizeInvalid": "Voer een breedte in pixels in (1-8192) of een percentage (1-100%).",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "Item toevoegen…",
+      "managedLabel": {
+        "updated": "Bijgewerkt"
+      },
+      "removePropertyAriaLabel": "Eigenschap {{key}} verwijderen",
       "addListItemAriaLabel": "Item toevoegen aan {{key}}",
       "addProperty": "+ Eigenschap toevoegen",
       "propertiesLabel": "Eigenschappen",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "Vervaldatum",
         "repeat": "Herhaling",
+        "priority": "Prioriteit",
         "remind": "Herinnering"
       },
       "invalidRemind": "Myne kan deze datum niet lezen, dus je krijgt geen herinnering.",
@@ -1747,7 +1787,10 @@
       "confirm": "Verplaatsen"
     },
     "sidebar": {
-      "browse": "Bladeren"
+      "browse": "Bladeren",
+      "customize": "Zijbalk aanpassen",
+      "moveUp": "Omhoog verplaatsen",
+      "moveDown": "Omlaag verplaatsen"
     },
     "emptyDetail": {
       "title": "Selecteer een notitie",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "Opnieuw",
+      "more": "Meer opmaak",
+      "moreTitle": "Invoegen en opmaken",
       "attachFile": "Nieuw bestand toevoegen",
       "photoToNote": "Foto naar notitie",
       "insertFromLibrary": "Invoegen uit bibliotheek",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "Terug naar notities",
+      "save": "Opslaan",
+      "saved": "Opgeslagen",
       "noteDetails": "Notitiedetails",
       "noteActions": "Notitieacties"
     },
@@ -1806,7 +1853,8 @@
         "daily": "De notitie van vandaag kon niet worden geopend.",
         "weekly": "De notitie van deze week kon niet worden geopend.",
         "monthly": "De notitie van deze maand kon niet worden geopend."
-      }
+      },
+      "templateMissing": "Het sjabloon dat deze notitie gebruikt is niet gevonden, dus er is een lege notitie geopend. Kies een ander sjabloon in Instellingen."
     },
     "a11y": {
       "noteBody": "Notitiebody: {{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "Hier komen kaarten voor recente notities, de taken van vandaag en de bestanden die je vaak opent. Er is nog niets ingericht.",
       "title": "Home",
       "arrange": "Inrichten",
+      "emptyHint": "Klik met de rechtermuisknop ergens op de pagina om een widget toe te voegen.",
+      "pageMenu": "Home-opties",
+      "addWidget": "Een widget toevoegen",
+      "openSettings": "Dit openen bij opstarten…",
+      "resetBoard": "Dit home-oppervlak resetten",
+      "resetDone": "Home-oppervlak gereset",
+      "a11y": {
+        "moveHandle": "{{name}} verplaatsen",
+        "resizeHandle": "{{name}} van grootte veranderen",
+        "moved": "{{name}} verplaatst naar positie {{position}}",
+        "resized": "{{name}} ingesteld op breedte {{width}}",
+        "resizedHeight": "{{name}} ingesteld op {{rows}} rijen hoog",
+        "removed": "{{name}} verwijderd"
+      },
+      "groups": {
+        "capture": "Schrijven",
+        "navigate": "Vinden",
+        "time": "Tijd",
+        "files": "Bestanden",
+        "state": "Kluis",
+        "ai": "Agent"
+      },
+      "cardMenu": {
+        "label": "Widget-opties"
+      },
+      "saveFailed": "Het home-oppervlak kon niet worden opgeslagen. De laatste wijziging is niet bewaard.",
       "arrangeTitle": "Je home inrichten",
       "addCard": "Een kaart toevoegen",
       "removeCard": "{{name}} verwijderen",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "{{count}} bestand",
         "fileCount_other": "{{count}} bestanden",
         "statNotes": "{{count}} notities",
-        "statFavorites": "{{count}} met ster"
+        "statFavorites": "{{count}} met ster",
+        "startChatGo": "Starten",
+        "startChatPlaceholder": "Vraag naar je kluis",
+        "recentFilesHint": "Bijlagen, als voorvertoningen.",
+        "calendarAgendaHint": "De gebeurtenissen van de komende week.",
+        "unusedFilesHint": "Bijlagen waarnaar geen notitie verwijst.",
+        "folderCount": "mappen",
+        "unusedFilesAction": "De bestandsbibliotheek openen",
+        "markdownPlaceholder": "Schrijf een regel, of klik om te bewerken",
+        "startChat": "Een gesprek starten",
+        "tasksEmpty": "Geen open taken in deze kluis.",
+        "recentEmpty": "Nog niets geschreven. Begin met één notitie; de rest kan wachten.",
+        "todaysTasksHint": "Open taken in de hele kluis.",
+        "syncNow": "Nu synchroniseren",
+        "markdownHint": "Een citaat, een herinnering, een regel die op dit home-oppervlak blijft.",
+        "unusedFiles": "Ongebruikte bestanden",
+        "quickCaptureGo": "Vastleggen",
+        "favouritesEmpty": "Nog niets met een ster. Zet een ster bij een notitie en hij komt hier te staan.",
+        "writing": "Deze kluis",
+        "recentNotesHint": "De notities die je het laatst hebt aangeraakt.",
+        "today": "vandaag",
+        "syncStatusHint": "Of deze kluis je andere apparaten bereikt.",
+        "openTaskList": "De takenlijst openen",
+        "filesShort": "bestanden",
+        "yesterday": "gisteren",
+        "favoritesHint": "Wat je een ster hebt gegeven.",
+        "markdown": "Notitie aan mezelf",
+        "favourites": "Favorieten",
+        "recentChats": "Recente gesprekken",
+        "openAgent": "De agent openen",
+        "graphLabel": "De linkgraaf van je kluis, {{count}} notities",
+        "unavailable": "Deze kluis antwoordde niet. Hier is niets over bekend.",
+        "favoritesShort": "met ster",
+        "storageHint": "{{count}} bijlagen",
+        "markdownTooLong": "{{bytes}} bytes, en dit blok bewaart {{max}}. Maak het korter om op te slaan.",
+        "comingUpEmpty": "Voor volgende week staat er niets gepland.",
+        "syncStatus": "Synchronisatie",
+        "graphHint": "Hoe je notities aan elkaar linken.",
+        "quickCapturePlaceholder": "Een regel wordt een notitie",
+        "templatesAction": "Sjablonen openen",
+        "noteCount": "notities",
+        "openTaskCount": "open taken",
+        "savedViewsHint": "De weergaven die je hebt opgeslagen.",
+        "templatesHint": "Begin bij een notitie die je eerder hebt gemaakt.",
+        "templates": "Sjablonen",
+        "viewsEmpty": "Nog geen opgeslagen weergaven.",
+        "comingUp": "Binnenkort",
+        "referenceSetsHint": "Mappen die bestanden bevatten.",
+        "storage": "Opslag",
+        "notesShort": "notities",
+        "startChatHint": "Een regel die je hier typt opent een gesprek waarin hij al staat.",
+        "manageViews": "Weergaven beheren"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Ontwikkelversie",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Build",
       "buildChannelLabel": "Buildkanaal",
       "developerModeHelper": "Toont de geavanceerde instellingen die Myne standaard uit het zicht houdt: die waarbij je het pad verlaat waar Myne voor instaat, en het gereedschap voor gevorderden dat de meeste mensen nooit nodig hebben. Uitschakelen verbergt ze alleen weer. Wat je hebt aangezet blijft aan, en je zet het uit bij de betreffende instelling zelf.",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Leeg (geen sjabloon)",
+      "search": {
+        "dailyFolderTitle": "Map voor dagelijkse notities",
+        "dailyFolderDescription": "Waar nieuwe dagelijkse notities worden opgeslagen.",
+        "dailyFormatTitle": "Titelformaat voor dagelijkse notities",
+        "dailyFormatDescription": "Het bestandsnaampatroon voor dagelijkse notities, opgebouwd uit de tokens voor jaar, maand en dag.",
+        "dailyTemplateTitle": "Sjabloon voor dagelijkse notities",
+        "dailyTemplateDescription": "Het sjabloon waarmee elke nieuwe dagelijkse notitie begint, of een lege notitie met de datum als titel.",
+        "weeklyFolderTitle": "Map voor wekelijkse notities",
+        "weeklyFolderDescription": "Waar nieuwe wekelijkse notities worden opgeslagen.",
+        "weeklyFormatTitle": "Titelformaat voor wekelijkse notities",
+        "weeklyFormatDescription": "Het bestandsnaampatroon voor wekelijkse notities, opgebouwd uit de tokens voor ISO-weekjaar en weeknummer.",
+        "weeklyTemplateTitle": "Sjabloon voor wekelijkse notities",
+        "weeklyTemplateDescription": "Het sjabloon waarmee elke nieuwe wekelijkse notitie begint, of een lege notitie met de datum als titel.",
+        "monthlyFolderTitle": "Map voor maandelijkse notities",
+        "monthlyFolderDescription": "Waar nieuwe maandelijkse notities worden opgeslagen.",
+        "monthlyFormatTitle": "Titelformaat voor maandelijkse notities",
+        "monthlyFormatDescription": "Het bestandsnaampatroon voor maandelijkse notities, opgebouwd uit de tokens voor jaar en maand.",
+        "monthlyTemplateTitle": "Sjabloon voor maandelijkse notities",
+        "monthlyTemplateDescription": "Het sjabloon waarmee elke nieuwe maandelijkse notitie begint, of een lege notitie met de datum als titel."
+      },
       "folderSearchEmpty": "Geen mappen komen overeen.",
       "folderSearchPlaceholder": "Mappen zoeken…",
       "searchEmpty": "Geen sjablonen komen overeen.",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "Wanneer je even stopt met typen, leest een klein model op je apparaat de notitie en stelt bovenaan tags voor. Er wordt niets toegevoegd totdat je een suggestie accepteert, tenzij je de rij hieronder aanzet.",
+      "endpointLocalRuntimeGeneric": "De lokale runtime",
+      "endpointProtocolHelper": "Ollama biedt zijn eigen API. Kies OpenAI-compatibel voor een lokale runtime die /v1/chat/completions bedient, zoals een lokale modelserver of proxy; die moet verzoeken zonder API-sleutel accepteren.",
+      "endpointProtocolLabel": "API-protocol",
+      "endpointProtocolOllama": "Ollama-API",
+      "endpointProtocolOpenAi": "OpenAI-compatibele API",
+      "memorySectionLabel": "Geheugen van de agent",
       "autoTagLabel": "Tags automatisch voorstellen",
       "autoTagUnavailable": "Er is nog geen tagmodel geïnstalleerd. Zet de schakelaar aan bij Instellingen, AI, zodra dat wel zo is.",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "de modelnaam zoals de runtime die vermeldt",
       "endpointRejected": {
         "malformed": "Dat is geen adres dat Myne kan gebruiken. Er is een schema en een expliciete poort nodig, bijvoorbeeld http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne spreekt dat protocol niet.",
         "notLoopback": "Dit adres moet op deze computer staan: localhost, 127.0.0.1 of ::1. Wil je een provider gebruiken die ergens anders draait, noem die dan bij Provider.",
         "unsupportedScheme": "Alleen http- en https-adressen worden geaccepteerd."
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "Externe toegang",
+        "typeToFind": "Typ om een map te vinden.",
+        "moreMatches_one": "Nog {{count}} map komt overeen. Blijf typen om het te verfijnen.",
+        "moreMatches_other": "Nog {{count}} mappen komen overeen. Blijf typen om het te verfijnen.",
+        "statesLabel": "Andere statussen",
+        "statesHelper": "Actieve notities zijn altijd meegenomen. Zet de andere statussen aan die deze verbinding mag aanspreken; een status die uit staat wordt hem geweigerd.",
+        "statesSummary": "Ziet ook: {{states}}.",
+        "state": {
+          "archive": "Gearchiveerde notities",
+          "conflict": "Notities met conflict",
+          "template": "Sjablonen",
+          "trash": "Prullenbak"
+        },
+        "auditLabel": "Recente aanroepen",
+        "auditHelper": "De laatste aanroepen die deze sessie heeft beantwoord, nieuwste eerst. Nooit notitietekst, titels of zoekopdrachten.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} MCP-aanvragen wachten",
+        "pendingBadge_one": "{{count}} MCP-aanvraag wacht",
+        "pendingBadge_other": "{{count}} MCP-aanvragen wachten",
+        "requestsReview": "De aanvraag bekijken",
+        "requestsQueue_one": "Nog {{count}} staat erachter in de wachtrij.",
+        "requestsQueue_other": "Nog {{count}} staan erachter in de wachtrij.",
+        "requestAcceptAll": "Alles toestaan",
+        "requestsAccepted_one": "{{count}} aanvraag toegestaan.",
+        "requestsAccepted_other": "{{count}} aanvragen toegestaan.",
+        "requestsAcceptAllFailed": "Sommige aanvragen konden niet worden toegestaan. De lijst is vernieuwd.",
+        "writeScopeCount": "Schrijft in {{count}} mappen.",
+        "writeWholeVault": "Schrijft in elke map die het kan lezen, ook de kluisroot en mappen die later worden aangemaakt.",
+        "selectFolders": "Mappen selecteren",
+        "editConnection": "Verbinding bewerken",
+        "pickerNote": "{{count}} mappen gekozen. Klaar past ze toe op deze toestemming.",
+        "excludeCount_one": "{{count}} map overgeslagen",
+        "excludeCount_other": "{{count}} mappen overgeslagen",
         "helperOff": "Uit. Geen AI-hulpmiddel kan deze kluis bereiken via `myne-mcp`.",
         "helperOn": "Aan zolang deze kluis ontgrendeld is. Myne kan niet zien wat een verbonden hulpmiddel doet met wat het leest.",
         "empty": "Nog geen verbinding",
@@ -3793,6 +3978,21 @@
         "grantFailed": "Kon de goedkeuring niet opslaan. Er is niets veranderd.",
         "verb": {
           "note_search": "Notities doorzoeken",
+          "note_read_many": "Meerdere notities lezen",
+          "note_list": "Notities opvragen",
+          "attachment_embeds": "Notities vinden die een bestand insluiten",
+          "note_trash": "Een notitie naar de prullenbak verplaatsen",
+          "note_restore": "Een notitie uit de prullenbak herstellen",
+          "note_archive": "Een notitie archiveren",
+          "note_unarchive": "Een notitie uit het archief halen",
+          "note_template": "Als sjabloon markeren",
+          "note_untemplate": "Sjabloonmarkering verwijderen",
+          "note_history": "Opgeslagen versies opvragen",
+          "note_history_restore": "Een opgeslagen versie herstellen",
+          "attachment_import": "Een bestand importeren",
+          "attachment_rename": "Een bestand hernoemen",
+          "attachment_move": "Een bestand verplaatsen",
+          "vault_changes": "Recente wijzigingen lezen",
           "note_read": "Een notitie lezen",
           "vault_list": "Mappen opvragen",
           "vault_state": "Kluisoverzicht",
@@ -3810,7 +4010,7 @@
         "trademarks": "Myne is niet verbonden aan, goedgekeurd door of gesponsord door een van deze hulpmiddelen. Namen en logo's zijn eigendom van hun respectieve eigenaren.",
         "wholeVaultLabel": "De hele kluis lezen en schrijven",
         "excludeNothing": "Niets buiten gelaten",
-        "scopeLineAll": "Elke bestaande map is leesbaar en beschrijfbaar, tenzij je hem hieronder buiten beschouwing laat. Een map die je later aanmaakt is leesbaar, maar niet beschrijfbaar totdat je hem noemt.",
+        "scopeLineAll": "Elke map die het kan lezen is beschrijfbaar, tenzij je hem hieronder weglaat, inclusief de kluisroot en mappen die je later aanmaakt.",
         "writeRestore": "Een schrijfactie bewaart een herstelpunt dat je kunt terugdraaien.",
         "scopeLine": "Bereikt {{count}} notities in {{folders}} mappen, en kan alles daarin wijzigen.",
         "scopeLine_one": "Bereikt {{count}} notitie in {{folders}} mappen, en kan alles wijzigen in de mappen die je noemt.",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " Het instellen van een PIN vervangt ontgrendelen met {{method}}.",
       "useBiometric": "{{method}} gebruiken",
       "errorBiometricAuthFailed": "Touch ID kon niet worden ingesteld. Zorg dat er een vingerafdruk is geregistreerd in Systeeminstellingen, of gebruik in plaats daarvan een PIN.",
+      "errorBiometricAuthFailedLinux": "De vingerafdruk kon niet worden ingesteld. Zorg dat er een vingerafdruk voor je gebruiker is ingesteld, of gebruik in plaats daarvan een pincode.",
+      "errorHardwareUnavailableLinux": "Ontgrendelen met een vingerafdruk is niet beschikbaar op dit systeem. Het heeft een vingerafdruklezer en de fprintd-service nodig.",
+      "helperConfiguredFingerprint": "Ingesteld via {{method}}. Opnieuw ontgrendelen na automatisch vergrendelen slaat het hoofdwachtwoord over voor deze sessie; nadat Myne is afgesloten, is het hoofdwachtwoord één keer nodig en werkt {{method}} daarna weer.",
+      "helperNotConfiguredFingerprint": "Ontgrendel na automatisch vergrendelen opnieuw met een pincode of vingerafdruk in plaats van het volledige hoofdwachtwoord. Dit is gemak boven op de versleutelde kluis: met een pincode is het hoofdwachtwoord na een herstart opnieuw vereist; een vingerafdruk werkt totdat Myne wordt afgesloten, en na een herstart voer je het hoofdwachtwoord één keer in en werkt de vingerafdruk weer.",
+      "methodFingerprint": "Vingerafdruk",
+      "searchHelper": "Ontgrendel na automatisch vergrendelen opnieuw met een pincode of vingerafdruk in plaats van het volledige hoofdwachtwoord.",
+      "setupHelperLinux": "Ontgrendelen met een vingerafdruk gebruikt de systeemvingerafdruklezer via fprintd. Het werkt voor deze sessie: nadat Myne is afgesloten, voer je je hoofdwachtwoord één keer in en werkt de vingerafdruk daarna weer. Een pincode werkt overal.",
       "biometricAuthFailed": "{{method}} kon niet worden ingesteld. Zorg dat het is ingeschakeld in de instellingen van je apparaat, of gebruik in plaats daarvan een PIN."
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "Zoekresultaten",
       "keywords": {
         "accountNumber": "accountnummer account nummer persoon identiteit ondersteuning overdracht kopie account number person identity",
+        "periodicWeekly": "periodieke notities periodiek wekelijkse notities week weken weekdag weekjaar map sjabloon formaat",
+        "periodicMonthly": "periodieke notities periodiek maandelijkse notities maand maanden map sjabloon formaat",
         "aiAutoTag": "automatisch taggen tags voorstellen suggesties labels ai auto tag suggest",
         "aiEndpoint": "ollama endpoint adres lokale runtime modelserver poort loopback local runtime address api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "provider extern cloud openrouter ollama api-sleutel api key aanmeldgegevens toestemming notities verzenden remote",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "Datumnotatie",
+      "zoneDevice": "Dit apparaat ({{zone}})",
+      "zoneSearchPlaceholder": "Zoek een stad of een verschuiving",
       "dateHelper": "Hoe een datum wordt geschreven, overal waar Myne er een toont.",
       "dateSystem": "Volg de taal",
       "timeLabel": "Tijdnotatie",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "Tijd voor herinneringen van hele dagen",
+      "registryLabel": "Agenda's",
+      "registryHelper": "Kleur, zichtbaarheid, volgorde en tijdzone, per agenda.",
+      "registryEmpty": "Nog geen agenda.",
+      "addCalendar": "Agenda toevoegen",
+      "newZoneLabel": "Tijdzone",
+      "invalidName": "Geen schuine streep en geen punt aan het eind.",
+      "alreadyExists": "Die naam is al in gebruik.",
+      "visibilityOf": "{{name}} tonen",
+      "moveUp": "{{name}} omhoog verplaatsen",
+      "moveDown": "{{name}} omlaag verplaatsen",
+      "zoneOf": "Tijdzone voor {{name}}",
+      "defaultCalendarLabel": "Standaardagenda",
+      "defaultCalendarHelper": "Nieuwe gebeurtenissen beginnen hier, tenzij ze een andere noemen.",
+      "defaultZoneLabel": "Standaardtijdzone",
+      "defaultZoneHelper": "Zone die een nieuwe agenda erft.",
+      "colourOf": "Kleur voor {{name}}",
+      "removeColour": "De kleur voor {{name}} verwijderen",
       "anchorHelper": "Hoe laat de herinnering van een gebeurtenis van een hele dag afgaat. Een gebeurtenis met een tijd rekent in plaats daarvan terug vanaf zijn eigen begin.",
       "coloursLabel": "Agendakleuren",
       "coloursHelper": "Elke agenda wordt getekend in de kleur die je kiest. Kleuren komen uit het thema, dus van thema wisselen schildert de agenda opnieuw.",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "Wat de assistent onthoudt",
+      "learnedTitle": "Geleerd uit je werk",
+      "learnedCount_one": "{{count}} vermelding",
+      "learnedCount_other": "{{count}} vermeldingen",
+      "clearConfirmAction": "Elke vermelding verwijderen",
+      "showAll": "Alles tonen",
+      "showFewer": "Minder tonen",
       "helper": "Feiten die de AI van het werken met jou heeft geleerd. Ze schrijft ze zelf (maximaal één per run); jij ziet en kunt elke vermelding corrigeren. Vermeldingen synchroniseren met je andere apparaten en blijven versleuteld.",
       "empty": "Vermeldingen verschijnen hier wanneer de assistent tijdens een run iets leert.",
       "deleteLabel": "Verwijderen",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "Stel er een in zodat dit apparaat de kluis opnieuw kan openen.",
+      "helperConfiguredBoth": "Deze gedeelde kluis opent met een wachtwoord of {{method}} dat op dit apparaat is opgeslagen.",
+      "setPasswordFirst": "Stel eerst een wachtwoord in. Dit apparaat opent nog steeds met {{method}}, maar het wachtwoord is vereist voordat je een snelle methode kunt toevoegen of vervangen.",
+      "turnOffFast": "Snel ontgrendelen uitzetten",
       "title": "Gedeelde kluis ontgrendelen",
       "helperConfigured": "Deze gedeelde kluis opent met {{method}}, opgeslagen op dit apparaat.",
       "helperNotConfigured": "Stel een wachtwoord of PIN in zodat dit apparaat de kluis opnieuw kan openen. Zonder dat heb je hier een nieuwe uitnodiging van de eigenaar nodig om hem weer te openen.",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "Leden laden…",
+      "inviteSent": "Uitnodiging verstuurd",
+      "invitationPerson": "Uitgenodigde",
       "error": "De ledenlijst van de kluis kon niet worden gelezen.",
       "hint": "Leden van deze kluis. Elk lid komt met een eigen identiteit en eigen inloggegevens. Een apparaataantal is een bewering die dat lid heeft ondertekend, geen bewijs dat hij de machine bezit.",
       "empty": "Nodig iemand uit om deze kluis te delen. Diegene neemt deel met zijn of haar eigen identiteit.",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "Later",
+      "none": "$t(common.nodate)",
       "overdue": "Achterstallig",
       "upcoming": "Binnenkort"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Sjabloon {{name}} verwijderen (naar prullenbak verplaatsen)",
+      "createLeftBehind": "„{{name}}“ is aangemaakt, maar de vermelding in de kluisindex kon niet worden geschreven. Het sjabloon bestaat en is nu geopend.",
+      "count_one": "{{count}} sjabloon",
+      "count_other": "{{count}} sjablonen",
       "editTemplateLabel": "Sjabloon {{name}} bewerken",
       "emptyBody": "Maak een sjabloon om een notitieskelet te hergebruiken: een vergadernotitie, een dagelijks logboek, een leesnotitie. Kies er een wanneer je een nieuwe notitie maakt.",
       "emptyTitle": "Nog geen sjablonen",
@@ -4905,6 +5148,7 @@
       "create": "Aanmaken",
       "createFailed": "Kon het sjabloon niet aanmaken. Probeer het opnieuw."
     },
+    "rowActions": "Acties voor {{title}}",
     "emptyBefore": "Nog geen sjablonen. Tik op ",
     "newAction": "Nieuw",
     "emptyAfter": " om een herbruikbaar notitiesjabloon te maken en er vervolgens notities mee te beginnen (en kies er een als sjabloon voor je dagelijkse notitie in Instellingen).",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "Kies een andere kluis",
+    "subtitleFingerprint": "Bevestig met je vingerafdruk om door te gaan.",
+    "useFingerprintInstead": "Gebruik in plaats daarvan je vingerafdruk",
     "decrypting": "Ontsleutelen…",
     "deleteLink": "Zowel wachtwoord als herstelzin kwijt? Verwijder de kluis en begin opnieuw",
     "memberRemoveLink": "Verwijder deze kluis van dit apparaat",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "Wachtwoord",
     "quickUnlock": {
       "failed": "Snel ontgrendelen is mislukt. Gebruik je wachtwoord.",
+      "unlockWithFingerprint": "Ontgrendelen met vingerafdruk",
+      "waitingForFingerprint": "Wachten op vingerafdruk…",
+      "waitingForFingerprintHint": "Raak de vingerafdruksensor aan om te ontgrendelen. Gebeurt er niets, gebruik dan in plaats daarvan je wachtwoord.",
       "pinAriaLabel": "Pincode voor snel ontgrendelen",
       "pinPlaceholder": "Pincode",
       "unlockWithPin": "Ontgrendelen met pincode",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Ik begrijp dat niets anders me weer in deze kluis krijgt.",
+          "ackLabelNoPhrase": "Ik begrijp dat er geen herstelzin is voor deze kluis.",
+          "statementNoPhrase": "Je wachtwoord is de enige weg in deze kluis.",
+          "whyNoPhrase": "Een kluis die is aangemaakt terwijl je identiteit ontgrendeld was, opent alleen met zijn wachtwoord. Je identiteitszin bewijst wie je bent op een nieuw apparaat, en hij opent geen kluis, dus je wachtwoord is de enige weg terug in deze. Bewaar het op een veilige plek.",
           "statement": "Bewaar wat Myne je ook laat zien. Niets anders krijgt je er weer in.",
           "why": "Een kluis die is aangemaakt terwijl je identiteit ontgrendeld was, opent alleen met zijn wachtwoord: je identiteitszin bewijst wie je bent op een nieuw apparaat, en hij opent geen kluis. Een kluis die is aangemaakt op een apparaat zonder identiteit heeft in plaats daarvan een herstelzin van 24 woorden, en dan is die zin de enige weg terug. {{lostBothSecrets}} Schrijf op wat deze procedure je toont en bewaar het op een veilige plek."
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "Je account wordt aangemaakt",
+      "headingNoPhrase": "Je kluis wordt geregistreerd",
       "caption": "Deze kluis wordt bij de synchronisatieserver geregistreerd. Daarna volgt je herstelzin.",
       "captionNoPhrase": "Deze kluis bij de synchronisatieserver registreren. Dit duurt even.",
       "footerHint": "Dit duurt even. Laat dit tabblad open tot het klaar is, zodat het zichzelf kan opruimen als er iets misgaat."
@@ -5123,7 +5376,7 @@
         "title": "Kon niet naar kluismap schrijven"
       },
       "personLocked": {
-        "body": "Ontgrendel je identiteit met zijn 24 woorden en maak de kluis daarna opnieuw aan. Je identiteitszin is het enige herstelbewijs voor deze kluis, dus hem aanmaken terwijl de identiteit vergrendeld is, zou hem onherstelbaar maken.",
+        "body": "Ontgrendel je identiteit met zijn 24 woorden en maak de kluis daarna opnieuw aan. Hij ondertekent de eerste ledenlijst van de kluis, wat de kluis van jou maakt, en dit apparaat heeft hem voor deze sessie verzegeld.",
         "title": "Ontgrendel eerst je identiteit"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "Toch sluiten",
         "title": "Kluis aanmaken afbreken?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "We konden de synchronisatieserver niet bereiken, dus deze browser bleef achter zonder iets om te openen. Begin opnieuw zodra je weer online bent.",
+        "title": "Je kluis is niet aangemaakt"
+      },
       "genericError": {
         "title": "Er is iets misgegaan"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "Kies een hoofdwachtwoord",
+      "helperLeadNoPhrase": "Myne bewaart je wachtwoord niet.",
+      "submitNoPhrase": "Kluis aanmaken",
       "helperLead": "Myne slaat je wachtwoord of herstelzin niet op.",
       "submit": "Herstelzin genereren"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "Je notities zijn versleuteld en op dit apparaat opgeslagen. Bewaar je wachtwoord en herstelkit op een veilige plek: ze zijn de enige weg terug naar binnen.",
+      "bodyNoPhrase": "Je notities zijn versleuteld en op dit apparaat opgeslagen. Bewaar je wachtwoord op een veilige plek: het is de enige weg terug naar binnen.",
       "decrypting": "Ontsleutelen…",
       "done": "Kluis openen",
       "heading": "Je kluis is klaar"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "Uitnodigingen",
+    "rowFallbackTitle": "Kluisuitnodiging",
+    "rowInvitedOn": "Uitgenodigd op {{date}}",
     "loading": "Uitnodigingen laden…",
     "empty": "Nog geen uitnodigingen.",
     "pendingHeading": "Wachten op jou",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "Kon deze weergave niet opslaan. Probeer het opnieuw.",
+    "deleteConfirm": "Deze weergave verwijderen? Alleen het opgeslagen filter wordt verwijderd.",
     "deleteError": "Kon deze weergave niet verwijderen. Probeer het opnieuw.",
     "editView": "Weergave bewerken",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "Kluis aanmaken",
+    "invitesLockedHint": "Ontgrendel je identiteit om te zien voor welke kluis elke uitnodiging is.",
     "createVaultLocked": "Ontgrendel je identiteit om een kluis aan te maken. Hij ondertekent de eerste ledenlijst van de kluis, wat de kluis van jou maakt, en dit apparaat heeft hem voor deze sessie verzegeld.",
     "invitesError": "Uitnodigingen konden niet worden geladen. Controleer je verbinding en de synchronisatieserver.",
     "invitesHeading": "Uitnodigingen",
@@ -5835,6 +6099,10 @@
     "agendaRange": "De komende {{days}} dagen",
     "prev": "Vorige",
     "next": "Volgende",
+    "create": "Gebeurtenis toevoegen",
+    "viewMenu": "Weergave",
+    "exportedSkipped": "{{count}} gebeurtenissen naar {{filename}} geschreven. {{skipped}} herhalende gebeurtenissen hebben een regel die dit bestand niet kan uitdrukken, dus ze verschijnen één keer.",
+    "axisZones": "{{zone}} · dit apparaat: {{device}}",
     "today": "Vandaag",
     "more": "+{{count}} meer",
     "weekday": {
@@ -5867,7 +6135,14 @@
       "eventTitle": "Titel van de gebeurtenis",
       "starts": "Begint",
       "startDate": "Begindatum",
+      "timezoneLabel": "Tijdzone",
+      "timezoneRequired": "Kies de zone waarin de klok van deze gebeurtenis staat.",
+      "timezoneUnreadable": "Die zone kan op dit apparaat niet worden gelezen. Kies een andere.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (dit apparaat: {{deviceTime}} {{deviceZone}})",
       "startTime": "Begintijd, of de hele dag",
+      "newEvent": "Nieuwe gebeurtenis",
+      "viewTitle": "Gebeurtenis",
+      "now": "Nu",
       "ends": "Eindigt",
       "endDate": "Einddatum, of leeg laten voor één dag",
       "endTime": "Eindtijd",
@@ -5960,6 +6235,8 @@
     "conflict": "overlapt een andere gebeurtenis",
     "composer": {
       "title": "Nieuwe gebeurtenis",
+      "remindLabel": "Herinneren",
+      "calendarNew": "Nieuwe agenda…",
       "titleLabel": "Wat is het?",
       "start": "Begint",
       "end": "Eindigt (optioneel)",

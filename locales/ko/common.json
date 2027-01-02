@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "AI에게 요청하기…",
+      "noModel": "{{provider}}에 선택된 모델이 없어 아직 보낼 것이 없습니다. 설정 › AI에서 모델을 선택하세요.",
+      "sending": "보내는 중",
       "scopeLabel": "작업 대상",
       "scopeCount_one": "노트 {{count}}개",
       "scopeCount_other": "노트 {{count}}개",
@@ -70,6 +72,16 @@
     },
     "scope": {
       "title": "{{folder}}을(를) 포함할까요?",
+      "egressShort": "Myne이 운영하지 않는 {{provider}}로 기기 밖으로 나갑니다",
+      "egressLocal": "이 노트는 이 컴퓨터에서 실행되는 프로그램으로 갑니다. Myne은 그 프로그램이 노트를 이 기기 밖으로 보내는지 볼 수 없습니다.",
+      "templateTitle": "템플릿 {{template}}을(를) 포함할까요?",
+      "templateGrant": "AI가 {{template}}을(를) 읽고 변경할 수 있게 됩니다.",
+      "allTemplatesTitle": "모든 템플릿을 포함할까요?",
+      "allTemplatesGrant_one": "AI가 템플릿 {{count}}개를 읽고 변경할 수 있게 됩니다.",
+      "allTemplatesGrant_other": "AI가 템플릿 {{count}}개를 읽고 변경할 수 있게 됩니다.",
+      "countsUnavailableTemplates": "AI가 템플릿도 읽겠다고 요청했습니다. 그것이 노트를 몇 개 더하는지는 지금 확인할 수 없었습니다.",
+      "expand": "무엇이 전송되고 무엇이 밖에 남는지 표시",
+      "collapse": "세부 정보 숨기기",
       "grant_one": "AI가 {{folder}}의 노트 {{count}}개를 읽고 변경할 수 있게 됩니다.",
       "grant_other": "AI가 {{folder}}의 노트 {{count}}개를 읽고 변경할 수 있게 됩니다.",
       "newTotal_one": "그러면 이번 실행은 총 노트 {{count}}개를 대상으로 합니다.",
@@ -84,6 +96,7 @@
     },
     "review": {
       "title": "변경 사항 검토",
+      "eventBadge": "일정",
       "statusWaiting": "대기 중",
       "scopeTotal_one": "범위 내 노트 {{count}}개",
       "scopeTotal_other": "범위 내 노트 {{count}}개",
@@ -246,6 +259,8 @@
       "historyLabel": "기록",
       "searchClear": "모든 대화 표시"
     },
+    "title": "Myne 비서",
+    "sidebarLabel": "대화",
     "focus": {
       "title": "노트의 에이전트",
       "openNote": "노트 열기"
@@ -284,6 +299,20 @@
       "title": "미사용 첨부 파일 정리",
       "willBeReclaimed": "{{size}}가 확보됩니다."
     },
+    "folderScope": "폴더",
+    "folderEmpty": "이 폴더는 비어 있습니다. 업로드를 눌러 추가하세요.",
+    "folderDelete": "폴더 삭제",
+    "folderDeleteNotEmpty": "폴더 삭제(빈 폴더만)",
+    "folderRename": "폴더 이름 바꾸기",
+    "folderDeletePrompt": "폴더가 사라집니다. 다른 것은 삭제되지 않습니다.",
+    "folderCount_one": "파일 {{count}}개",
+    "folderCount_other": "파일 {{count}}개",
+    "moveCount_one": "파일 {{count}}개",
+    "moveCount_other": "파일 {{count}}개",
+    "deleteCount_one": "파일 {{count}}개",
+    "deleteCount_other": "파일 {{count}}개",
+    "selectedCount_one": "{{count}}개 선택됨",
+    "selectedCount_other": "{{count}}개 선택됨",
     "coverPicker": {
       "dropHint": "표지로 사용할 이미지를 끌어다 놓으세요.",
       "empty": "아직 이 보관함에 이미지가 없습니다. 이미지를 업로드하거나 여기로 끌어다 놓으세요.",
@@ -303,6 +332,8 @@
     },
     "library": {
       "actionsAriaLabel": "첨부 파일 작업",
+      "createFolderTitle": "여기에 폴더 만들기",
+      "folderCreateFailed": "그 폴더를 만들지 못했습니다. 바뀐 것은 없습니다. 다시 시도하세요.",
       "actionsTitle": "작업",
       "checking": "확인하는 중…",
       "checkUnusedFailedNotice": "미사용 첨부 파일을 확인하지 못했습니다. 다시 시도하세요.",
@@ -884,6 +915,8 @@
   },
   "common": {
     "cancel": "취소",
+    "reset": "초기화",
+    "lostBothSecrets": "비밀번호와 복구 구문을 모두 잃으면 노트는 복구할 수 없게 됩니다. 저희가 도울 수 없습니다.",
     "close": "닫기",
     "dismiss": "닫기",
     "prompt": {
@@ -1119,6 +1152,8 @@
         },
         "menu": {
           "reveal": "라이브러리에서 보기",
+          "sizeGroup": "크기",
+          "alignGroup": "정렬",
           "transcribe": "텍스트로 변환",
           "customSize": "사용자 지정 크기…",
           "customSizeInvalid": "너비를 픽셀(1-8192) 또는 백분율(1-100%)로 입력하세요.",
@@ -1467,6 +1502,10 @@
     },
     "frontmatter": {
       "addListItem": "항목 추가…",
+      "managedLabel": {
+        "updated": "업데이트"
+      },
+      "removePropertyAriaLabel": "{{key}} 속성 제거",
       "addListItemAriaLabel": "{{key}}에 항목 추가",
       "addProperty": "+ 속성 추가",
       "propertiesLabel": "속성",
@@ -1561,6 +1600,7 @@
       "title": {
         "due": "마감일",
         "repeat": "반복",
+        "priority": "우선순위",
         "remind": "알림"
       },
       "invalidRemind": "Myne가 이 날짜를 읽을 수 없어 알림을 보내지 않습니다.",
@@ -1747,7 +1787,10 @@
       "confirm": "이동"
     },
     "sidebar": {
-      "browse": "찾아보기"
+      "browse": "찾아보기",
+      "customize": "사이드바 사용자 지정",
+      "moveUp": "위로 이동",
+      "moveDown": "아래로 이동"
     },
     "emptyDetail": {
       "title": "노트 선택",
@@ -1764,6 +1807,8 @@
     },
     "formatBar": {
       "redo": "다시 실행",
+      "more": "서식 더 보기",
+      "moreTitle": "삽입 및 서식",
       "attachFile": "새 파일 첨부",
       "photoToNote": "사진을 노트로",
       "insertFromLibrary": "라이브러리에서 삽입",
@@ -1774,6 +1819,8 @@
     },
     "topBar": {
       "backToNotes": "노트로 돌아가기",
+      "save": "저장",
+      "saved": "저장됨",
       "noteDetails": "노트 세부 정보",
       "noteActions": "노트 작업"
     },
@@ -1806,7 +1853,8 @@
         "daily": "오늘 노트를 열지 못했습니다.",
         "weekly": "이번 주 노트를 열지 못했습니다.",
         "monthly": "이번 달 노트를 열지 못했습니다."
-      }
+      },
+      "templateMissing": "이 노트가 쓰는 템플릿을 찾을 수 없어 빈 노트를 열었습니다. 설정에서 다른 템플릿을 선택하세요."
     },
     "a11y": {
       "noteBody": "노트 본문: {{title}}",
@@ -2831,6 +2879,32 @@
       "emptyBody": "최근 노트, 오늘 할 일, 자주 여는 파일의 카드가 여기에 나타납니다. 아직 아무것도 배치되지 않았습니다.",
       "title": "홈",
       "arrange": "배치",
+      "emptyHint": "페이지 아무 곳이나 마우스 오른쪽 버튼으로 클릭해 위젯을 추가하세요.",
+      "pageMenu": "홈 옵션",
+      "addWidget": "위젯 추가",
+      "openSettings": "시작할 때 이것 열기…",
+      "resetBoard": "이 홈 화면 초기화",
+      "resetDone": "홈 화면을 초기화했습니다",
+      "a11y": {
+        "moveHandle": "{{name}} 이동",
+        "resizeHandle": "{{name}} 크기 조절",
+        "moved": "{{name}}을(를) 위치 {{position}}(으)로 옮겼습니다",
+        "resized": "{{name}} 너비를 {{width}}(으)로 설정했습니다",
+        "resizedHeight": "{{name}} 높이를 {{rows}}줄로 설정했습니다",
+        "removed": "{{name}}을(를) 제거했습니다"
+      },
+      "groups": {
+        "capture": "쓰기",
+        "navigate": "찾기",
+        "time": "시간",
+        "files": "파일",
+        "state": "보관함",
+        "ai": "에이전트"
+      },
+      "cardMenu": {
+        "label": "위젯 옵션"
+      },
+      "saveFailed": "홈 화면을 저장하지 못했습니다. 마지막 변경이 저장되지 않았습니다.",
       "arrangeTitle": "홈 배치",
       "addCard": "카드 추가",
       "removeCard": "{{name}} 제거",
@@ -2873,7 +2947,58 @@
         "fileCount_one": "파일 {{count}}개",
         "fileCount_other": "파일 {{count}}개",
         "statNotes": "노트 {{count}}개",
-        "statFavorites": "별표 {{count}}개"
+        "statFavorites": "별표 {{count}}개",
+        "startChatGo": "시작",
+        "startChatPlaceholder": "보관함에 대해 묻기",
+        "recentFilesHint": "첨부 파일을 미리보기로 보여 줍니다.",
+        "calendarAgendaHint": "다음 주 일정.",
+        "unusedFilesHint": "어떤 노트도 가리키지 않는 첨부 파일.",
+        "folderCount": "폴더",
+        "unusedFilesAction": "파일 보관함 열기",
+        "markdownPlaceholder": "한 줄을 쓰거나 클릭해 편집하세요",
+        "startChat": "대화 시작",
+        "tasksEmpty": "이 보관함에 미완료 할 일이 없습니다.",
+        "recentEmpty": "아직 쓴 것이 없습니다. 노트 하나로 시작하세요. 나머지는 나중이어도 됩니다.",
+        "todaysTasksHint": "보관함 전체의 미완료 할 일.",
+        "syncNow": "지금 동기화",
+        "markdownHint": "인용, 알림, 이 홈 화면에 남는 한 줄.",
+        "unusedFiles": "사용하지 않는 파일",
+        "quickCaptureGo": "기록",
+        "favouritesEmpty": "아직 별표한 것이 없습니다. 노트에 별표를 하면 여기에 나타납니다.",
+        "writing": "이 보관함",
+        "recentNotesHint": "마지막으로 만진 노트.",
+        "today": "오늘",
+        "syncStatusHint": "이 보관함이 다른 기기에 도달하는지 여부.",
+        "openTaskList": "할 일 목록 열기",
+        "filesShort": "파일",
+        "yesterday": "어제",
+        "favoritesHint": "별표한 것.",
+        "markdown": "나에게 남기는 노트",
+        "favourites": "즐겨찾기",
+        "recentChats": "최근 대화",
+        "openAgent": "에이전트 열기",
+        "graphLabel": "보관함의 링크 그래프, 노트 {{count}}개",
+        "unavailable": "이 보관함이 응답하지 않았습니다. 여기서는 알려진 것이 없습니다.",
+        "favoritesShort": "별표",
+        "storageHint": "첨부 파일 {{count}}개",
+        "markdownTooLong": "{{bytes}}바이트이고 이 블록은 {{max}}만 저장합니다. 줄여서 저장하세요.",
+        "comingUpEmpty": "다음 주에 예정된 것이 없습니다.",
+        "syncStatus": "동기화",
+        "graphHint": "노트가 서로 어떻게 연결되어 있는지.",
+        "quickCapturePlaceholder": "한 줄이 노트가 됩니다",
+        "templatesAction": "템플릿 열기",
+        "noteCount": "노트",
+        "openTaskCount": "미완료 할 일",
+        "savedViewsHint": "저장한 보기.",
+        "templatesHint": "전에 만든 노트에서 시작하세요.",
+        "templates": "템플릿",
+        "viewsEmpty": "아직 저장된 보기가 없습니다.",
+        "comingUp": "다가오는 일정",
+        "referenceSetsHint": "파일을 담고 있는 폴더.",
+        "storage": "저장소",
+        "notesShort": "노트",
+        "startChatHint": "여기에 입력한 한 줄이 이미 적힌 상태로 대화를 엽니다.",
+        "manageViews": "보기 관리"
       }
     }
   },
@@ -3085,6 +3210,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "개발 빌드",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "빌드",
       "buildChannelLabel": "빌드 채널",
       "developerModeHelper": "Myne가 기본적으로 눈에 띄지 않게 감춰 두는 고급 설정을 표시합니다. Myne가 보증하는 경로를 벗어나게 되는 설정과, 대부분의 사용자에게는 필요 없는 고급 도구들입니다. 이 설정을 끄면 다시 숨겨질 뿐입니다. 켜 둔 항목은 그대로 켜져 있으며, 끄는 것은 각 항목의 컨트롤에서 해야 합니다.",
@@ -3400,6 +3526,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "빈 노트(템플릿 없음)",
+      "search": {
+        "dailyFolderTitle": "일일 노트 폴더",
+        "dailyFolderDescription": "새 일일 노트가 저장되는 위치입니다.",
+        "dailyFormatTitle": "일일 노트 제목 형식",
+        "dailyFormatDescription": "일일 노트의 파일 이름 패턴으로, 연도·월·일 토큰으로 만듭니다.",
+        "dailyTemplateTitle": "일일 노트 템플릿",
+        "dailyTemplateDescription": "새 일일 노트가 시작하는 템플릿, 또는 날짜를 제목으로 한 빈 노트.",
+        "weeklyFolderTitle": "주간 노트 폴더",
+        "weeklyFolderDescription": "새 주간 노트가 저장되는 위치입니다.",
+        "weeklyFormatTitle": "주간 노트 제목 형식",
+        "weeklyFormatDescription": "주간 노트의 파일 이름 패턴으로, ISO 주-연도와 주차 토큰으로 만듭니다.",
+        "weeklyTemplateTitle": "주간 노트 템플릿",
+        "weeklyTemplateDescription": "새 주간 노트가 시작하는 템플릿, 또는 날짜를 제목으로 한 빈 노트.",
+        "monthlyFolderTitle": "월간 노트 폴더",
+        "monthlyFolderDescription": "새 월간 노트가 저장되는 위치입니다.",
+        "monthlyFormatTitle": "월간 노트 제목 형식",
+        "monthlyFormatDescription": "월간 노트의 파일 이름 패턴으로, 연도와 월 토큰으로 만듭니다.",
+        "monthlyTemplateTitle": "월간 노트 템플릿",
+        "monthlyTemplateDescription": "새 월간 노트가 시작하는 템플릿, 또는 날짜를 제목으로 한 빈 노트."
+      },
       "folderSearchEmpty": "일치하는 폴더가 없습니다.",
       "folderSearchPlaceholder": "폴더 검색…",
       "searchEmpty": "일치하는 템플릿이 없습니다.",
@@ -3589,6 +3735,12 @@
     },
     "ai": {
       "autoTagHelper": "입력을 멈추면 기기의 작은 모델이 노트를 읽고 노트 상단에 태그를 제안합니다. 아래 행을 켜지 않는 한 제안을 수락하기 전까지 아무것도 추가되지 않습니다.",
+      "endpointLocalRuntimeGeneric": "로컬 런타임",
+      "endpointProtocolHelper": "Ollama는 자체 API를 제공합니다. /v1/chat/completions를 제공하는 로컬 런타임(로컬 모델 서버나 프록시 등)에는 OpenAI 호환을 선택하세요. API 키 없이 요청을 받아들여야 합니다.",
+      "endpointProtocolLabel": "API 프로토콜",
+      "endpointProtocolOllama": "Ollama API",
+      "endpointProtocolOpenAi": "OpenAI 호환 API",
+      "memorySectionLabel": "에이전트 기억",
       "autoTagLabel": "태그 자동 제안",
       "autoTagUnavailable": "아직 태그 모델이 설치되어 있지 않습니다. 설치가 끝나면 설정 > AI에서 스위치를 켜세요.",
       "consent": {
@@ -3616,6 +3768,7 @@
       "endpointModelPlaceholder": "런타임이 표시하는 그대로의 모델 이름",
       "endpointRejected": {
         "malformed": "Myne가 사용할 수 있는 주소가 아닙니다. 스킴과 포트를 명시해야 합니다. 예: http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne은 그 프로토콜을 지원하지 않습니다.",
         "notLoopback": "이 주소는 이 컴퓨터를 가리켜야 합니다: localhost, 127.0.0.1 또는 ::1. 다른 곳에서 실행되는 제공업체를 사용하려면 [제공업체]에서 지정하세요.",
         "unsupportedScheme": "http와 https 주소만 사용할 수 있습니다."
       },
@@ -3738,6 +3891,38 @@
       },
       "externalAccess": {
         "label": "외부 접근",
+        "typeToFind": "폴더를 찾으려면 입력하세요.",
+        "moreMatches_one": "폴더가 {{count}}개 더 일치합니다. 계속 입력해 범위를 좁히세요.",
+        "moreMatches_other": "폴더가 {{count}}개 더 일치합니다. 계속 입력해 범위를 좁히세요.",
+        "statesLabel": "다른 상태",
+        "statesHelper": "활성 노트는 항상 포함됩니다. 이 연결이 다룰 수 있는 다른 상태를 켜세요. 꺼 둔 상태는 이 연결에서 거부됩니다.",
+        "statesSummary": "또한 보는 것: {{states}}.",
+        "state": {
+          "archive": "보관된 노트",
+          "conflict": "충돌한 노트",
+          "template": "템플릿",
+          "trash": "휴지통"
+        },
+        "auditLabel": "최근 호출",
+        "auditHelper": "이 세션이 응답한 최근 호출을 최신 순으로 보여 줍니다. 노트 본문, 제목, 검색어는 결코 담기지 않습니다.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "MCP 요청 {{count}}개 대기 중",
+        "pendingBadge_one": "MCP 요청 {{count}}개 대기 중",
+        "pendingBadge_other": "MCP 요청 {{count}}개 대기 중",
+        "requestsReview": "요청 검토",
+        "requestsQueue_one": "그 뒤에 {{count}}개가 더 대기 중입니다.",
+        "requestsQueue_other": "그 뒤에 {{count}}개가 더 대기 중입니다.",
+        "requestAcceptAll": "모두 허용",
+        "requestsAccepted_one": "요청 {{count}}개를 허용했습니다.",
+        "requestsAccepted_other": "요청 {{count}}개를 허용했습니다.",
+        "requestsAcceptAllFailed": "일부 요청을 허용하지 못했습니다. 목록을 새로 고쳤습니다.",
+        "writeScopeCount": "폴더 {{count}}개에 씁니다.",
+        "writeWholeVault": "읽을 수 있는 모든 폴더에 씁니다. 보관함 루트와 나중에 만드는 폴더도 포함됩니다.",
+        "selectFolders": "폴더 선택",
+        "editConnection": "연결 편집",
+        "pickerNote": "폴더 {{count}}개를 선택했습니다. 완료를 누르면 이 권한에 적용됩니다.",
+        "excludeCount_one": "폴더 {{count}}개 제외",
+        "excludeCount_other": "폴더 {{count}}개 제외",
         "helperOff": "꺼짐. 어떤 AI 도구도 `myne-mcp`를 통해 이 보관함에 닿을 수 없습니다.",
         "helperOn": "이 보관함이 잠금 해제되어 있는 동안 켜집니다. 연결된 도구가 읽은 내용으로 무엇을 하는지 Myne은 볼 수 없습니다.",
         "empty": "아직 연결이 없습니다",
@@ -3793,6 +3978,21 @@
         "grantFailed": "승인을 저장하지 못했습니다. 아무것도 바뀌지 않았습니다.",
         "verb": {
           "note_search": "노트 검색",
+          "note_read_many": "여러 노트 읽기",
+          "note_list": "노트 목록 보기",
+          "attachment_embeds": "파일을 포함한 노트 찾기",
+          "note_trash": "노트를 휴지통으로 이동",
+          "note_restore": "휴지통의 노트 복원",
+          "note_archive": "노트 보관",
+          "note_unarchive": "노트 보관 해제",
+          "note_template": "템플릿으로 표시",
+          "note_untemplate": "템플릿 표시 제거",
+          "note_history": "저장된 버전 목록 보기",
+          "note_history_restore": "저장된 버전 복원",
+          "attachment_import": "파일 가져오기",
+          "attachment_rename": "파일 이름 바꾸기",
+          "attachment_move": "파일 이동",
+          "vault_changes": "최근 변경 읽기",
           "note_read": "노트 읽기",
           "vault_list": "폴더 목록",
           "vault_state": "보관함 요약",
@@ -3810,7 +4010,7 @@
         "trademarks": "Myne은 이 도구들과 제휴하거나 그것들의 보증이나 후원을 받지 않습니다. 이름과 로고는 각 소유자의 것입니다.",
         "wholeVaultLabel": "보관함 전체 읽기 및 쓰기",
         "excludeNothing": "제외된 항목 없음",
-        "scopeLineAll": "아래에서 제외하지 않는 한 기존의 모든 폴더를 읽고 쓸 수 있습니다. 나중에 만드는 폴더는 읽을 수 있지만, 직접 지정하기 전까지는 쓸 수 없습니다.",
+        "scopeLineAll": "읽을 수 있는 모든 폴더는 아래에서 제외하지 않는 한 쓸 수 있습니다. 보관함 루트와 나중에 만드는 폴더도 포함됩니다.",
         "writeRestore": "쓰기는 되돌릴 수 있는 복원 지점을 남깁니다.",
         "scopeLine": "{{folders}}개 폴더의 노트 {{count}}개에 닿고, 그 안의 무엇이든 바꿀 수 있습니다.",
         "scopeLine_one": "{{folders}}개 폴더의 노트 {{count}}개에 닿고, 지정한 폴더 안의 무엇이든 바꿀 수 있습니다.",
@@ -3936,6 +4136,13 @@
       "pinReplacesBiometric": " PIN을 설정하면 {{method}} 잠금 해제를 대체합니다.",
       "useBiometric": "{{method}} 사용",
       "errorBiometricAuthFailed": "Touch ID를 설정하지 못했습니다. 시스템 설정에 지문이 등록되어 있는지 확인하거나 대신 PIN을 사용하세요.",
+      "errorBiometricAuthFailedLinux": "지문을 설정하지 못했습니다. 사용자에게 등록된 지문이 있는지 확인하거나 대신 PIN을 사용하세요.",
+      "errorHardwareUnavailableLinux": "이 시스템에서는 지문 잠금 해제를 사용할 수 없습니다. 지문 판독기와 fprintd 서비스가 필요합니다.",
+      "helperConfiguredFingerprint": "{{method}}(으)로 구성되었습니다. 자동 잠금 후 다시 들어올 때 이 세션에서는 마스터 비밀번호를 건너뜁니다. Myne을 종료하면 마스터 비밀번호가 한 번 필요하고, 그다음에는 {{method}}이(가) 다시 작동합니다.",
+      "helperNotConfiguredFingerprint": "자동 잠금 후 전체 마스터 비밀번호 대신 PIN 또는 지문으로 다시 들어올 수 있습니다. 암호화된 보관함 위의 편의 기능입니다. PIN을 쓰면 재시작 후 마스터 비밀번호가 다시 필요하고, 지문은 Myne을 종료할 때까지 유효하며 재시작 후 마스터 비밀번호를 한 번 입력하면 지문이 다시 작동합니다.",
+      "methodFingerprint": "지문",
+      "searchHelper": "자동 잠금 후 전체 마스터 비밀번호 대신 PIN 또는 지문으로 다시 들어올 수 있습니다.",
+      "setupHelperLinux": "지문 잠금 해제는 fprintd를 통해 시스템 지문 판독기를 사용합니다. 이 세션 동안 작동합니다. Myne을 종료한 뒤 마스터 비밀번호를 한 번 입력하면 지문이 다시 작동합니다. PIN은 어디에서나 작동합니다.",
       "biometricAuthFailed": "{{method}}을(를) 설정하지 못했습니다. 기기 설정에서 사용하도록 설정되어 있는지 확인하거나 대신 PIN을 사용하세요."
     },
     "shell": {
@@ -4091,6 +4298,8 @@
       "resultsLabel": "검색 결과",
       "keywords": {
         "accountNumber": "계정 번호 정체성 지원 인계 복사 account number person identity support handoff copy",
+        "periodicWeekly": "주기 노트 정기 주간 노트 주 주간 요일 주-연도 폴더 템플릿 형식",
+        "periodicMonthly": "주기 노트 정기 월간 노트 월 월별 폴더 템플릿 형식",
         "aiAutoTag": "자동 태그 태그 제안 추천 레이블 라벨 ai auto tag",
         "aiEndpoint": "엔드포인트 주소 로컬 런타임 모델 서버 포트 루프백 ollama endpoint local runtime loopback api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "제공업체 원격 클라우드 api 키 자격 증명 동의 노트 전송 provider remote cloud openrouter ollama",
@@ -4175,6 +4384,8 @@
     },
     "dateTime": {
       "dateLabel": "날짜 형식",
+      "zoneDevice": "이 기기({{zone}})",
+      "zoneSearchPlaceholder": "도시 또는 오프셋 검색",
       "dateHelper": "Myne가 날짜를 보여 주는 모든 곳에서 날짜를 어떻게 쓸지.",
       "dateSystem": "언어에 맞춤",
       "timeLabel": "시간 형식",
@@ -4189,6 +4400,23 @@
     },
     "calendar": {
       "anchorLabel": "종일 알림 시각",
+      "registryLabel": "캘린더",
+      "registryHelper": "캘린더별 색상, 표시 여부, 순서, 시간대.",
+      "registryEmpty": "아직 캘린더가 없습니다.",
+      "addCalendar": "캘린더 추가",
+      "newZoneLabel": "시간대",
+      "invalidName": "슬래시를 쓰지 말고 끝에 마침표를 찍지 마세요.",
+      "alreadyExists": "그 이름은 이미 사용 중입니다.",
+      "visibilityOf": "{{name}} 표시",
+      "moveUp": "{{name}} 위로 이동",
+      "moveDown": "{{name}} 아래로 이동",
+      "zoneOf": "{{name}}의 시간대",
+      "defaultCalendarLabel": "기본 캘린더",
+      "defaultCalendarHelper": "다른 캘린더를 지정하지 않으면 새 일정이 여기서 시작합니다.",
+      "defaultZoneLabel": "기본 시간대",
+      "defaultZoneHelper": "새 캘린더가 물려받는 시간대.",
+      "colourOf": "{{name}}의 색상",
+      "removeColour": "{{name}}의 색상 제거",
       "anchorHelper": "종일 일정의 알림이 울릴 시각입니다. 시각이 있는 일정은 대신 자기 시작 시각부터 거꾸로 셉니다.",
       "coloursLabel": "캘린더 색상",
       "coloursHelper": "각 캘린더는 지정한 색으로 그려집니다. 색은 테마에서 오므로, 테마를 바꾸면 캘린더도 다시 칠해집니다.",
@@ -4220,6 +4448,12 @@
     },
     "memory": {
       "heading": "비서가 기억하는 것",
+      "learnedTitle": "작업에서 배운 것",
+      "learnedCount_one": "항목 {{count}}개",
+      "learnedCount_other": "항목 {{count}}개",
+      "clearConfirmAction": "모든 항목 제거",
+      "showAll": "모두 보기",
+      "showFewer": "적게 보기",
       "helper": "AI가 당신과 일하며 배운 사실. AI가 직접 씁니다(실행당 최대 하나). 모두 보고 고칠 수 있습니다. 항목은 다른 기기로 동기화되고 암호화된 채로 유지됩니다.",
       "empty": "실행 중 비서가 무언가를 배우면 항목이 여기에 나타납니다.",
       "deleteLabel": "삭제",
@@ -4343,6 +4577,9 @@
     },
     "memberPassword": {
       "reminder": "이 기기에서 보관함을 다시 열 수 있도록 하나 설정하세요.",
+      "helperConfiguredBoth": "이 공유 보관함은 이 기기에 저장된 비밀번호 또는 {{method}}(으)로 열립니다.",
+      "setPasswordFirst": "먼저 비밀번호를 설정하세요. 이 기기는 여전히 {{method}}(으)로 열리지만, 빠른 방법을 추가하거나 바꾸려면 비밀번호가 필요합니다.",
+      "turnOffFast": "빠른 잠금 해제 끄기",
       "title": "공유 보관함 잠금 해제",
       "helperConfigured": "이 공유 보관함은 이 기기에 저장된 {{method}}을(를) 사용해 열립니다.",
       "helperNotConfigured": "이 기기에서 보관함을 다시 열 수 있도록 비밀번호나 PIN을 설정하세요. 설정하지 않으면 여기에서 다시 열려면 소유자의 새 초대가 필요합니다.",
@@ -4703,6 +4940,8 @@
     },
     "memberRoster": {
       "loading": "멤버 불러오는 중…",
+      "inviteSent": "초대를 보냈습니다",
+      "invitationPerson": "초대받은 사람",
       "error": "볼트 명단을 읽을 수 없습니다.",
       "hint": "이 보관함의 멤버. 각자 자신의 신원과 자격 증명으로 참여합니다. 기기 수는 그 멤버가 서명한 주장일 뿐, 그 기기를 소유한다는 증거가 아닙니다.",
       "empty": "누군가를 초대해 이 보관함을 공유하세요. 각자 자신의 신원으로 참여합니다.",
@@ -4869,6 +5108,7 @@
     },
     "section": {
       "later": "나중에",
+      "none": "$t(common.nodate)",
       "overdue": "기한 초과",
       "upcoming": "예정"
     },
@@ -4893,6 +5133,9 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "템플릿 {{name}} 삭제(휴지통으로 이동)",
+      "createLeftBehind": "“{{name}}”을(를) 만들었지만 보관함 색인의 항목을 쓰지 못했습니다. 템플릿은 존재하며 지금 열려 있습니다.",
+      "count_one": "템플릿 {{count}}개",
+      "count_other": "템플릿 {{count}}개",
       "editTemplateLabel": "템플릿 {{name}} 편집",
       "emptyBody": "노트 골격을 재사용하려면 템플릿을 만드세요: 회의 노트, 일일 기록, 독서 노트. 새 노트를 만들 때 하나를 선택하면 됩니다.",
       "emptyTitle": "아직 템플릿이 없습니다",
@@ -4905,6 +5148,7 @@
       "create": "만들기",
       "createFailed": "템플릿을 만들지 못했습니다. 다시 시도하세요."
     },
+    "rowActions": "{{title}} 작업",
     "emptyBefore": "아직 템플릿이 없습니다. ",
     "newAction": "새로 만들기",
     "emptyAfter": " 버튼을 눌러 재사용 가능한 노트 템플릿을 만든 다음, 그것으로 노트를 시작하세요 (설정에서 하나를 일일 노트 템플릿으로 선택할 수 있습니다).",
@@ -4938,6 +5182,8 @@
   },
   "unlock": {
     "backToPicker": "다른 보관함 선택",
+    "subtitleFingerprint": "계속하려면 지문으로 확인하세요.",
+    "useFingerprintInstead": "대신 지문 사용",
     "decrypting": "복호화하는 중…",
     "deleteLink": "비밀번호와 복구 구문을 모두 잃어버렸나요? 보관함을 삭제하고 처음부터 시작하세요",
     "memberRemoveLink": "이 보관함을 이 기기에서 제거",
@@ -4952,6 +5198,9 @@
     "passwordPlaceholder": "비밀번호",
     "quickUnlock": {
       "failed": "빠른 잠금 해제에 실패했습니다. 비밀번호를 사용하세요.",
+      "unlockWithFingerprint": "지문으로 잠금 해제",
+      "waitingForFingerprint": "지문을 기다리는 중…",
+      "waitingForFingerprintHint": "잠금을 해제하려면 지문 센서를 터치하세요. 아무 일도 일어나지 않으면 대신 비밀번호를 사용하세요.",
       "pinAriaLabel": "빠른 잠금 해제 PIN",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "PIN으로 잠금 해제",
@@ -5055,6 +5304,9 @@
         },
         "phrase-backup": {
           "ackLabel": "이 보관함에 다시 들어갈 수 있는 다른 방법은 없다는 것을 이해합니다.",
+          "ackLabelNoPhrase": "이 보관함에는 복구 구문이 없다는 것을 이해합니다.",
+          "statementNoPhrase": "이 보관함에 들어가는 유일한 방법은 비밀번호입니다.",
+          "whyNoPhrase": "정체성이 잠금 해제된 상태에서 만든 보관함은 비밀번호만으로 열립니다. 정체성 구문은 새 기기에서 당신이 누구인지 증명하며, 보관함을 열지는 않습니다. 따라서 이 보관함에 다시 들어가는 유일한 방법은 비밀번호입니다. 안전한 곳에 보관하세요.",
           "statement": "Myne가 보여 주는 것은 무엇이든 보관하세요. 다른 방법으로는 다시 들어갈 수 없습니다.",
           "why": "정체성이 잠금 해제된 상태에서 만든 보관함은 비밀번호만으로 열립니다. 정체성 구문은 새 기기에서 당신이 누구인지 증명하며, 보관함을 열지는 않습니다. 정체성이 없는 기기에서 만든 보관함에는 대신 24단어 복구 구문이 붙고, 그때는 그 구문이 다시 들어가는 유일한 방법입니다. {{lostBothSecrets}} 이 흐름이 보여 주는 것은 무엇이든 적어 안전한 곳에 보관하세요."
         }
@@ -5077,6 +5329,7 @@
     },
     "provisioning": {
       "heading": "계정을 만드는 중",
+      "headingNoPhrase": "보관함을 등록하는 중",
       "caption": "이 보관함을 동기화 서버에 등록하는 중입니다. 다음은 복구 구문입니다.",
       "captionNoPhrase": "동기화 서버에 이 보관함을 등록하는 중입니다. 잠시 걸립니다.",
       "footerHint": "잠시 걸립니다. 문제가 생겼을 때 스스로 정리할 수 있도록, 끝날 때까지 이 탭을 열어 두세요."
@@ -5123,7 +5376,7 @@
         "title": "보관함 폴더에 쓸 수 없습니다"
       },
       "personLocked": {
-        "body": "24단어로 정체성 잠금을 해제한 뒤 보관함을 다시 만드세요. 정체성 구문이 이 보관함의 유일한 복구 자격 증명이므로 정체성이 잠긴 채로 만들면 복구할 수 없게 됩니다.",
+        "body": "24단어로 정체성의 잠금을 해제한 뒤 보관함을 다시 만드세요. 정체성이 보관함의 첫 멤버 목록에 서명하며, 그것이 보관함을 당신의 것으로 만듭니다. 이 기기는 이 세션 동안 그것을 봉인해 두었습니다.",
         "title": "먼저 정체성 잠금 해제"
       },
       "sessionExpired": {
@@ -5158,6 +5411,10 @@
         "okLabel": "그래도 닫기",
         "title": "보관함 생성을 취소할까요?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "동기화 서버에 연결하지 못해 이 브라우저에는 열 수 있는 것이 남지 않았습니다. 다시 온라인이 되면 처음부터 시작하세요.",
+        "title": "보관함이 만들어지지 않았습니다"
+      },
       "genericError": {
         "title": "문제가 발생했습니다"
       },
@@ -5168,6 +5425,8 @@
     },
     "password": {
       "heading": "마스터 비밀번호를 선택하세요",
+      "helperLeadNoPhrase": "Myne은 비밀번호를 저장하지 않습니다.",
+      "submitNoPhrase": "보관함 만들기",
       "helperLead": "Myne는 비밀번호나 복구 구문을 저장하지 않습니다.",
       "submit": "복구 구문 생성"
     },
@@ -5186,6 +5445,7 @@
     },
     "ready": {
       "body": "노트는 암호화되어 이 기기에 저장됩니다. 비밀번호와 복구 키트를 안전한 곳에 보관하세요. 이것들이 다시 들어갈 수 있는 유일한 방법입니다.",
+      "bodyNoPhrase": "노트는 암호화되어 이 기기에 저장됩니다. 비밀번호를 안전한 곳에 보관하세요. 그것이 다시 들어갈 수 있는 유일한 방법입니다.",
       "decrypting": "복호화하는 중…",
       "done": "보관함 열기",
       "heading": "보관함이 준비되었습니다"
@@ -5292,6 +5552,8 @@
   },
   "invites": {
     "title": "초대",
+    "rowFallbackTitle": "보관함 초대",
+    "rowInvitedOn": "{{date}}에 초대됨",
     "loading": "초대 불러오는 중…",
     "empty": "아직 초대가 없습니다.",
     "pendingHeading": "당신을 기다리는 중",
@@ -5378,6 +5640,7 @@
   },
   "viewEditor": {
     "saveError": "이 뷰를 저장하지 못했습니다. 다시 시도하세요.",
+    "deleteConfirm": "이 보기를 삭제할까요? 저장된 필터만 제거됩니다.",
     "deleteError": "이 뷰를 삭제하지 못했습니다. 다시 시도하세요.",
     "editView": "뷰 편집",
     "condition": {
@@ -5571,6 +5834,7 @@
   },
   "identityHome": {
     "createVaultCta": "볼트 만들기",
+    "invitesLockedHint": "각 초대가 어떤 보관함을 위한 것인지 보려면 정체성의 잠금을 해제하세요.",
     "createVaultLocked": "보관함을 만들려면 정체성 잠금을 해제하세요. 보관함의 첫 구성원 목록에 서명하며, 그것이 보관함을 당신의 것으로 만듭니다. 이 기기는 이번 세션 동안 그것을 봉인하고 있습니다.",
     "invitesError": "초대를 불러올 수 없습니다. 연결과 동기화 서버를 확인하세요.",
     "invitesHeading": "초대",
@@ -5835,6 +6099,10 @@
     "agendaRange": "앞으로 {{days}}일",
     "prev": "이전",
     "next": "다음",
+    "create": "일정 추가",
+    "viewMenu": "보기",
+    "exportedSkipped": "{{filename}}에 일정 {{count}}개를 기록했습니다. 반복 일정 {{skipped}}개는 이 파일이 표현할 수 없는 규칙을 가져 한 번만 나타납니다.",
+    "axisZones": "{{zone}} · 이 기기: {{device}}",
     "today": "오늘",
     "more": "+{{count}}개 더",
     "weekday": {
@@ -5867,7 +6135,14 @@
       "eventTitle": "일정 제목",
       "starts": "시작",
       "startDate": "시작 날짜",
+      "timezoneLabel": "시간대",
+      "timezoneRequired": "이 일정의 시계가 있는 시간대를 선택하세요.",
+      "timezoneUnreadable": "이 기기에서는 그 시간대를 읽을 수 없습니다. 다른 시간대를 선택하세요.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (이 기기: {{deviceTime}} {{deviceZone}})",
       "startTime": "시작 시각, 또는 종일",
+      "newEvent": "새 일정",
+      "viewTitle": "일정",
+      "now": "지금",
       "ends": "종료",
       "endDate": "종료 날짜, 또는 하루짜리면 비워 두세요",
       "endTime": "종료 시각",
@@ -5960,6 +6235,8 @@
     "conflict": "다른 일정과 겹칩니다",
     "composer": {
       "title": "새 일정",
+      "remindLabel": "알림",
+      "calendarNew": "새 캘린더…",
       "titleLabel": "무엇인가요?",
       "start": "시작",
       "end": "종료(선택 사항)",
