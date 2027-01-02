@@ -20,6 +20,11 @@ permissions = [
   "allow-agent-last-run",
   "allow-agent-capability",
   "allow-agent-list-provider-models",
+  "allow-agent-get-custom-provider",
+  "allow-agent-set-custom-provider-url",
+  "allow-agent-set-custom-provider-key",
+  "allow-agent-set-custom-provider-model",
+  "allow-agent-set-custom-provider-consent",
 ]
 
 [[permission]]
@@ -66,3 +71,28 @@ commands.allow = ["agent_capability"]
 identifier = "allow-agent-list-provider-models"
 description = "Allow invoking agent:agent_list_provider_models (ask the named provider which models it publishes, so the chooser has a list). An EGRESS, gated exactly like a completion: an authenticated listing call tells the provider this account exists and is active. It fetches model names and never weights."
 commands.allow = ["agent_list_provider_models"]
+
+[[permission]]
+identifier = "allow-agent-get-custom-provider"
+description = "Allow invoking agent:agent_get_custom_provider (read the device-local custom provider configuration view, without returning the key)."
+commands.allow = ["agent_get_custom_provider"]
+
+[[permission]]
+identifier = "allow-agent-set-custom-provider-url"
+description = "Allow invoking agent:agent_set_custom_provider_url (validate and persist the custom provider URL or clear it)."
+commands.allow = ["agent_set_custom_provider_url"]
+
+[[permission]]
+identifier = "allow-agent-set-custom-provider-key"
+description = "Allow invoking agent:agent_set_custom_provider_key (store or revoke the custom provider API key)."
+commands.allow = ["agent_set_custom_provider_key"]
+
+[[permission]]
+identifier = "allow-agent-set-custom-provider-model"
+description = "Allow invoking agent:agent_set_custom_provider_model (store or clear the custom provider model)."
+commands.allow = ["agent_set_custom_provider_model"]
+
+[[permission]]
+identifier = "allow-agent-set-custom-provider-consent"
+description = "Allow invoking agent:agent_set_custom_provider_consent (record this device's consent for the current custom provider authority)."
+commands.allow = ["agent_set_custom_provider_consent"]

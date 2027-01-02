@@ -5724,3 +5724,115 @@ fn set_calendar_visibility_persists_and_clears() {
         }
     });
 }
+
+#[test]
+fn set_ai_provider_accepts_custom_and_clears_only_this_vaults_config() {
+    rt().block_on(async {
+        let (tmp, state) = make_temp_vault_with_unlocked_state(0x51).await;
+        let hooks = noop_hooks();
+        let io = crate::vault_io::StdVaultIo;
+        let host = crate::host::test_host::TestHost::new(tmp.path());
+        let vault_id = state.active_vault_id().await.expect("vault id");
+        let other_vault_id =
+            crate::vault_id::VaultId::parse("018f0000-0000-7000-8000-000000000123")
+                .expect("other vault id");
+        let dir = host
+            .app_config_dir()
+            .expect("config dir")
+            .join("ai-custom-provider");
+        std::fs::create_dir_all(&dir).expect("config dir");
+        let config_path = dir.join(format!("{vault_id}.json"));
+        let other_path = dir.join(format!("{other_vault_id}.json"));
+        let seeded = r#"{"base_url":"https://api.example.com/v1"}"#;
+        std::fs::write(&config_path, seeded).expect("seed this vault's config");
+        std::fs::write(&other_path, seeded).expect("seed another vault's config");
+
+        set_ai_provider_with_dir(
+            tmp.path(),
+            &state,
+            &hooks,
+            Some("custom".into()),
+            &io,
+            &host,
+        )
+        .await
+        .expect("custom is accepted");
+        assert_eq!(
+            prefs_read_with_dir(tmp.path(), &state, &io)
+                .await
+                .expect("read")
+                .ai_provider
+                .as_deref(),
+            Some("custom")
+        );
+        assert!(
+            config_path.exists(),
+            "selecting custom must not touch this vault's device-local config"
+        );
+
+        set_ai_provider_with_dir(
+            tmp.path(),
+            &state,
+            &hooks,
+            Some("openrouter".into()),
+            &io,
+            &host,
+        )
+        .await
+        .expect("switch away");
+        assert!(
+            !config_path.exists(),
+            "switching this vault away from custom deletes its device-local config"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&other_path).expect("other vault's config survives"),
+            seeded,
+            "another vault's custom config must be left untouched"
+        );
+
+        set_ai_provider_with_dir(
+            tmp.path(),
+            &state,
+            &hooks,
+            Some("custom".into()),
+            &io,
+            &host,
+        )
+        .await
+        .expect("reselect custom");
+        std::fs::write(&config_path, seeded).expect("reseed this vault's config");
+        set_ai_provider_with_dir(tmp.path(), &state, &hooks, None, &io, &host)
+            .await
+            .expect("clear provider");
+        assert!(
+            !config_path.exists(),
+            "clearing the provider deletes this vault's custom config"
+        );
+        assert!(
+            other_path.exists(),
+            "clearing the provider must not touch another vault's custom config"
+        );
+    });
+}
+
+#[test]
+fn set_ai_provider_consent_refuses_custom() {
+    rt().block_on(async {
+        let (tmp, state) = make_temp_vault_with_unlocked_state(0x52).await;
+        let hooks = noop_hooks();
+        let io = crate::vault_io::StdVaultIo;
+        let host = crate::host::test_host::TestHost::new(tmp.path());
+
+        let refused =
+            set_ai_provider_consent_from_host(&host, &state, &hooks, Some("custom".into()), &io)
+                .await;
+        assert!(matches!(refused, Err(PrefsWriteError::InvalidValue)));
+        assert_eq!(
+            prefs_read_with_dir(tmp.path(), &state, &io)
+                .await
+                .expect("read")
+                .ai_provider_consent,
+            None
+        );
+    });
+}

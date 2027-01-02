@@ -117,6 +117,7 @@ const PREFS_FIXTURE: Fixture = {
     // AI panels read these object-shaped commands; the fake host's `[]` default
     // makes `endpoint.url`/`p.members` `undefined` and the surface throws.
     "plugin:local-inference|get_ai_endpoint": () => null,
+    "plugin:local-inference|get_custom_provider": () => null,
     "plugin:local-inference|get_model_path": () => null,
     "plugin:local-inference|ai_capability_report": () => ({ compiled: false }),
     "plugin:prefs|ai_provider_has_key": () => false,

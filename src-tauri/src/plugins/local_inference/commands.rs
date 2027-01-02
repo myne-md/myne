@@ -22,7 +22,7 @@
 //! current-thread runtime — the codebase's "avoid the `tauri::test` harness"
 //! discipline (TB9 Cargo.lock), mirroring `notes::…_with_dir`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -36,11 +36,13 @@ use myne_core::plugins::notes::commands::note_read_with_dir;
 
 use super::cancel::{guarded_on_token, CancelReach, CancelRegistry, CancelToken, RequestCancel};
 use super::compute_priority::ComputePriority;
+use super::custom_provider::{self, CustomProviderError, CustomProviderView};
 use super::download::{self, DownloadCancels, ModelDownloadCommandError};
 use super::endpoint_config;
 use super::engine::Engine;
 use super::error::EngineError;
 use super::model_store::{self, ModelRole, ModelStoreError};
+use super::provider_gate::RemoteDestination;
 use super::state::LocalInferenceState;
 use super::state::RequestClass;
 use crate::plugins::attachments::scheme_core::{decode_attachment_plaintext, ServeKeys};
@@ -419,7 +421,9 @@ pub async fn ai_capability_report<R: Runtime>(
 pub async fn list_provider_models<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, VaultRuntimeState>,
+    inference: State<'_, LocalInferenceState>,
 ) -> Result<Vec<super::provider_registry::ProviderModel>, EngineError> {
+    inference.refresh().await;
     let active = state.active_vault_id().await;
     let vault_dir = myne_core::paths::active_vault_root_io(&app, active)
         .map_err(|_| EngineError::VaultLocked)?;
@@ -434,9 +438,28 @@ pub async fn list_provider_models<R: Runtime>(
     // The gate first, and the network only after it says yes. Written in this
     // order on purpose: an implementation that connected and then checked would
     // satisfy every assertion about the RESULT while still having sent a byte.
-    super::provider_registry::list_models_gated(&prefs, |provider, key| {
-        let transport = super::provider_transport::ProviderTransport::new(provider.host());
-        transport.get_json(provider, key)
+    let custom = match (active, app.path().app_config_dir()) {
+        (Some(vault_id), Ok(dir)) => {
+            let path = super::custom_provider::custom_provider_path_in(&dir, &vault_id);
+            super::custom_provider::read_custom_provider(&myne_core::vault_io::StdVaultIo, &path)
+                .await
+                .ok()
+                .flatten()
+        }
+        _ => None,
+    };
+    super::provider_registry::list_models_gated(&prefs, custom.as_ref(), |destination, key| {
+        match destination {
+            RemoteDestination::Builtin(provider) => {
+                let transport = super::provider_transport::ProviderTransport::new(provider.host());
+                transport.get_json(provider, key)
+            }
+            RemoteDestination::Custom(endpoint) => {
+                let transport =
+                    super::provider_transport::ProviderTransport::new_custom(endpoint.clone());
+                transport.get_json_custom(&endpoint, key)
+            }
+        }
     })
     .await
 }
@@ -498,6 +521,90 @@ pub async fn set_ai_endpoint<R: Runtime>(
         return Ok(None);
     }
     endpoint_config::write_endpoint(&path, url.trim(), model.trim(), protocol).map(|e| Some(e.url))
+}
+
+fn custom_provider_config_dir<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<PathBuf, CustomProviderError> {
+    app.path()
+        .app_config_dir()
+        .map_err(|_| CustomProviderError::Io {
+            io_error_kind: crate::io_failure_kind::IoFailureKind::Other,
+        })
+}
+
+/// `<app_config_dir>/ai-custom-provider/<active-vault-id>.json` — one config
+/// per vault, so a provider switch in one vault never touches another's.
+async fn custom_provider_path<R: Runtime>(
+    app: &AppHandle<R>,
+    vault: &VaultRuntimeState,
+) -> Result<PathBuf, CustomProviderError> {
+    let vault_id = vault
+        .active_vault_id()
+        .await
+        .ok_or(CustomProviderError::VaultLocked)?;
+    let dir = custom_provider_config_dir(app)?;
+    Ok(custom_provider::custom_provider_path_in(&dir, &vault_id))
+}
+
+#[tauri::command]
+pub async fn get_custom_provider<R: Runtime>(
+    app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
+) -> Result<Option<CustomProviderView>, CustomProviderError> {
+    let path = custom_provider_path(&app, vault.inner()).await?;
+    custom_provider::get(&myne_core::vault_io::StdVaultIo, &path).await
+}
+
+#[tauri::command]
+pub async fn set_custom_provider_url<R: Runtime>(
+    url: String,
+    app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
+    inference: State<'_, LocalInferenceState>,
+) -> Result<CustomProviderView, CustomProviderError> {
+    let path = custom_provider_path(&app, vault.inner()).await?;
+    let view = custom_provider::set_url(&myne_core::vault_io::StdVaultIo, &path, &url).await?;
+    inference.refresh().await;
+    Ok(view)
+}
+
+#[tauri::command]
+pub async fn set_custom_provider_key<R: Runtime>(
+    key: Option<String>,
+    app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
+    inference: State<'_, LocalInferenceState>,
+) -> Result<CustomProviderView, CustomProviderError> {
+    let path = custom_provider_path(&app, vault.inner()).await?;
+    let view = custom_provider::set_key(&myne_core::vault_io::StdVaultIo, &path, key).await?;
+    inference.refresh().await;
+    Ok(view)
+}
+
+#[tauri::command]
+pub async fn set_custom_provider_model<R: Runtime>(
+    model: Option<String>,
+    app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
+    inference: State<'_, LocalInferenceState>,
+) -> Result<CustomProviderView, CustomProviderError> {
+    let path = custom_provider_path(&app, vault.inner()).await?;
+    let view = custom_provider::set_model(&myne_core::vault_io::StdVaultIo, &path, model).await?;
+    inference.refresh().await;
+    Ok(view)
+}
+
+#[tauri::command]
+pub async fn set_custom_provider_consent<R: Runtime>(
+    app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
+    inference: State<'_, LocalInferenceState>,
+) -> Result<CustomProviderView, CustomProviderError> {
+    let path = custom_provider_path(&app, vault.inner()).await?;
+    let view = custom_provider::set_consent(&myne_core::vault_io::StdVaultIo, &path).await?;
+    inference.refresh().await;
+    Ok(view)
 }
 
 /// Transcribe an audio attachment to text (voice-to-text, MYND-550; SYNC-V3/V5/V6).
