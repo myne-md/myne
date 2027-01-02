@@ -104,8 +104,8 @@ fn prefs_reader<R: Runtime>(app: tauri::AppHandle<R>) -> myne_core::inference::s
         Box::pin(async move {
             let vault =
                 app.try_state::<myne_core::plugins::vault_unlock::state::VaultRuntimeState>()?;
-            let dir =
-                myne_core::paths::active_vault_root_io(&app, vault.active_vault_id().await).ok()?;
+            let vault_id = vault.active_vault_id().await;
+            let dir = myne_core::paths::active_vault_root_io(&app, vault_id).ok()?;
             let prefs = myne_core::plugins::prefs::commands::prefs_read_with_dir(
                 &dir,
                 &vault,
@@ -113,9 +113,11 @@ fn prefs_reader<R: Runtime>(app: tauri::AppHandle<R>) -> myne_core::inference::s
             )
             .await
             .ok()?;
-            let custom_provider = match app.path().app_config_dir() {
-                Ok(dir) => {
-                    let path = myne_core::inference::custom_provider::custom_provider_path_in(&dir);
+            let custom_provider = match (vault_id, app.path().app_config_dir()) {
+                (Some(vault_id), Ok(dir)) => {
+                    let path = myne_core::inference::custom_provider::custom_provider_path_in(
+                        &dir, &vault_id,
+                    );
                     myne_core::inference::custom_provider::read_custom_provider(
                         &myne_core::vault_io::StdVaultIo,
                         &path,
@@ -124,12 +126,12 @@ fn prefs_reader<R: Runtime>(app: tauri::AppHandle<R>) -> myne_core::inference::s
                     .ok()
                     .flatten()
                 }
-                Err(_) => None,
+                _ => None,
             };
             Some(myne_core::inference::state::PrefsSnapshot {
                 prefs,
                 custom_provider,
-                vault_id: vault.active_vault_id().await,
+                vault_id,
             })
         })
     })

@@ -290,6 +290,11 @@ describe("mobile custom provider settings", () => {
 
     const input = screen.getByTestId("settings.ai-custom-url");
     fireEvent.change(input, { target: { value: "https://example.org/v1" } });
+    // Wait for the controlled input to render the draft before blurring, so
+    // the blur commits the new value rather than the stale pre-change one.
+    await waitFor(() =>
+      expect((input as HTMLInputElement).value).toBe("https://example.org/v1"),
+    );
     fireEvent.blur(input);
 
     await waitFor(() =>

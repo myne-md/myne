@@ -459,7 +459,7 @@ export const CONSENT_DEVICE_SCOPE =
  *
  *  The clause above is false for that provider and the screen may not carry a
  *  false statement: a custom endpoint's address, key, model and consent live in
- *  the device-local `ai-custom-provider.json` and never sync, so there is no
+ *  the per-vault device-local `ai-custom-provider/<vault-id>.json` and never sync, so there is no
  *  key "travelling to your other devices". The provider SELECTION still syncs
  *  (it is `ai_provider` in vault prefs) and each device still asks with its own
  *  host-bound consent before sending, which is what the second sentence says. */

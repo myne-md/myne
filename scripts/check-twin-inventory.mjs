@@ -1524,7 +1524,7 @@ const ROSTER = [
     verdict: "absent",
     destination: "undecided",
     reason:
-      "Plugin registration for a surface mobile ships a two-command slice of. 1213 lines against 113, and mobile's is independently written rather than a trimmed copy. myne-md/myne#81 added `vault_indices_notes` to the desktop registration trio and to none of mobile's, deliberately: mobile's slice answers hydrate and persist for its own sidebar and never reads a note list out of the index, so registering it there would be an ACL grant with no caller.",
+      "Plugin registration for a surface mobile ships a two-command slice of. 1215 lines against 113, and mobile's is independently written rather than a trimmed copy. myne-md/myne#81 added `vault_indices_notes` to the desktop registration trio and to none of mobile's, deliberately: mobile's slice answers hydrate and persist for its own sidebar and never reads a note list out of the index, so registering it there would be an ACL grant with no caller.",
   },
   {
     a: "src/lib/agent-run.ts",
@@ -1540,7 +1540,7 @@ const ROSTER = [
     verdict: "absent",
     destination: "undecided",
     reason:
-      "Plugin registration for the agent surface, new on mobile in myne-md/myne#456, 337 lines against 377. `absent` rather than `decision` because what these two files hold is each host's own wiring: the `tauri::plugin::Builder`, the `generate_handler!` roster and the state each client manages. The shared answer they both call is already in `myne-core` (`plugins/agent/host_commands.rs`), which is why the two are close in size while sharing no logic. Neither is a copy of the other: mobile registers fourteen commands against desktop's eight; `agent_list_provider_models` exists because mobile has no local model to fall back on, and the five custom-provider commands are mobile's thin path-resolution wrappers over the shared core operations.",
+      "Plugin registration for the agent surface, new on mobile in myne-md/myne#456, 337 lines against 379. `absent` rather than `decision` because what these two files hold is each host's own wiring: the `tauri::plugin::Builder`, the `generate_handler!` roster and the state each client manages. The shared answer they both call is already in `myne-core` (`plugins/agent/host_commands.rs`), which is why the two are close in size while sharing no logic. Neither is a copy of the other: mobile registers fourteen commands against desktop's eight; `agent_list_provider_models` exists because mobile has no local model to fall back on, and the five custom-provider commands are mobile's thin path-resolution wrappers over the shared core operations.",
   },
   {
     a: "src-tauri/src/plugins/agent/commands.rs",
@@ -1548,7 +1548,7 @@ const ROSTER = [
     verdict: "absent",
     destination: "undecided",
     reason:
-      "The `#[tauri::command]` layer, 632 lines against 514, and the pair is the three-layer command shape working rather than drift. myne-md/myne#456 reduced desktop's side from 1442 lines to thin wrappers by moving the body into `myne-core`; mobile's was written against that same core from the start. The /simplify pass then took two more: `agent_apply` and `agent_undo` were still retyped verbatim on both sides, and the undo retype had silently DROPPED the myne-md/myne#531 fix that puts failed restore points back, so a partial undo failure consumed the record permanently on mobile. Both moved to `host_commands::{apply_from_host, undo_from_host}`. What is left on each side is argument marshalling and the client's own two seams (its engine and its scope searcher), which are BY DEFINITION per-client. Measured rather than assumed: neither file carries a security rule, a precondition or a refusal of its own. The `agent_start` argument disagreement this reason used to record (desktop declared `language` and `history`, mobile did not, desktop read neither) is closed by myne-md/myne#648: both sides declare and seed both now.",
+      "The `#[tauri::command]` layer, 632 lines against 529, and the pair is the three-layer command shape working rather than drift. myne-md/myne#456 reduced desktop's side from 1442 lines to thin wrappers by moving the body into `myne-core`; mobile's was written against that same core from the start. The /simplify pass then took two more: `agent_apply` and `agent_undo` were still retyped verbatim on both sides, and the undo retype had silently DROPPED the myne-md/myne#531 fix that puts failed restore points back, so a partial undo failure consumed the record permanently on mobile. Both moved to `host_commands::{apply_from_host, undo_from_host}`. What is left on each side is argument marshalling and the client's own two seams (its engine and its scope searcher), which are BY DEFINITION per-client. Measured rather than assumed: neither file carries a security rule, a precondition or a refusal of its own. The `agent_start` argument disagreement this reason used to record (desktop declared `language` and `history`, mobile did not, desktop read neither) is closed by myne-md/myne#648: both sides declare and seed both now.",
   },
   {
     a: "src-tauri/src/plugins/agent/adapters.rs",

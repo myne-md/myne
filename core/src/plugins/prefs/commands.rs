@@ -1036,17 +1036,22 @@ pub(crate) async fn set_ai_provider_with_dir(
     // pre-approve the NEXT provider the user picks, which is the one thing a
     // one-time consent must never do.
     //
-    // The device-local `ai-custom-provider.json` is NOT touched here: it is a
-    // device-scoped setting (like the local endpoint address) shared by every
-    // vault on this device, so one vault's provider switch must not delete a
-    // credential and endpoint another vault still selects (`decisions/ai/0809`).
-    // Its own file is cleared only by the explicit clear/URL-empty actions.
+    // Leaving `custom` also deletes THIS vault's device-local custom config
+    // (`<app_config_dir>/ai-custom-provider/<vault-id>.json`): one file per
+    // vault, so the cleanup cannot remove another vault's endpoint or key
+    // (`decisions/ai/0809`).
+    let vault_id = state.active_vault_id().await;
     let clearing = provider.is_none();
+    let mut leaving_custom = false;
     update_prefs_with_dir(
         vault_dir,
         state,
         hooks,
         |prefs| {
+            let was_custom = prefs.ai_provider.as_deref() == Some("custom");
+            if was_custom && provider.as_deref() != Some("custom") {
+                leaving_custom = true;
+            }
             let changed = prefs.ai_provider != provider;
             prefs.ai_provider = provider.clone();
             // Clearing drops the key too: a credential for a provider nobody
@@ -1071,6 +1076,24 @@ pub(crate) async fn set_ai_provider_with_dir(
         host,
     )
     .await?;
+
+    if leaving_custom {
+        if let Some(vault_id) = vault_id {
+            let dir = host.app_config_dir().map_err(|_| PrefsWriteError::Io {
+                io_error_kind: crate::io_failure_kind::IoFailureKind::Other,
+            })?;
+            // Mirrors `inference::custom_provider::custom_provider_path_in`;
+            // spelled out here so this compiles without the remote-ai feature.
+            let path = dir
+                .join("ai-custom-provider")
+                .join(format!("{vault_id}.json"));
+            match io.remove_file(&path).await {
+                Ok(()) => {}
+                Err(crate::io_failure_kind::IoFailureKind::NotFound) => {}
+                Err(io_error_kind) => return Err(PrefsWriteError::Io { io_error_kind }),
+            }
+        }
+    }
 
     // The NAME is loggable — it is a closed value from the list above, not user
     // input. The key never appears here or anywhere else (DENY list).

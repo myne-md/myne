@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Device-local configuration for a user-configured OpenAI-compatible endpoint.
-//! The synced prefs may select `custom`; only this file names a host.
+//! The synced prefs may select `custom`; only these per-vault files name a host.
 
 use crate::io_failure_kind::IoFailureKind;
 use crate::vault_io::{VaultIo, WriteOpts};
@@ -8,8 +8,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
-/// The file name under `<app_config_dir>`.
-pub const CUSTOM_PROVIDER_FILE_NAME: &str = "ai-custom-provider.json";
+/// The directory under `<app_config_dir>` holding one config file per vault.
+pub const CUSTOM_PROVIDER_DIR_NAME: &str = "ai-custom-provider";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, thiserror::Error)]
 #[serde(rename_all = "snake_case")]
@@ -37,8 +37,10 @@ pub enum CustomUrlRejection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, thiserror::Error)]
 #[serde(tag = "kind", content = "detail")]
 pub enum CustomProviderError {
-    #[error("filesystem error on ai-custom-provider.json")]
+    #[error("filesystem error on the custom provider config")]
     Io { io_error_kind: IoFailureKind },
+    #[error("no vault is unlocked")]
+    VaultLocked,
     #[error("the custom provider config could not be parsed")]
     Parse,
     #[error("the custom provider URL was refused")]
@@ -252,8 +254,17 @@ impl CustomEndpoint {
     }
 }
 
-pub fn custom_provider_path_in(config_dir: &Path) -> PathBuf {
-    config_dir.join(CUSTOM_PROVIDER_FILE_NAME)
+/// One device-local custom-provider config per vault:
+/// `<app_config_dir>/ai-custom-provider/<vault-id>.json`.
+///
+/// Per vault rather than one device-wide file: the provider selection is a
+/// vault pref, so switching one vault away from `custom` must delete that
+/// vault's endpoint, key, model and consent without touching another vault's
+/// (myne-md/myne#122).
+pub fn custom_provider_path_in(config_dir: &Path, vault_id: &crate::vault_id::VaultId) -> PathBuf {
+    config_dir
+        .join(CUSTOM_PROVIDER_DIR_NAME)
+        .join(format!("{vault_id}.json"))
 }
 
 pub async fn read_custom_provider(
@@ -421,6 +432,10 @@ mod tests {
     use crate::test_support::{block_on, ScopedTempDir};
     use crate::vault_io::StdVaultIo;
 
+    fn test_vault_id() -> crate::vault_id::VaultId {
+        crate::vault_id::VaultId::parse("018f0000-0000-7000-8000-000000000122").expect("vault id")
+    }
+
     fn rejection(url: &str) -> CustomUrlRejection {
         CustomEndpoint::parse(url).expect_err("url must be refused")
     }
@@ -540,10 +555,11 @@ mod tests {
     fn absent_config_is_none_and_unparseable_is_an_error() {
         block_on(async {
             let tmp = ScopedTempDir::new("custom-provider-absent").expect("tempdir");
-            let path = custom_provider_path_in(tmp.path());
+            let path = custom_provider_path_in(tmp.path(), &test_vault_id());
             let io = StdVaultIo;
             assert_eq!(read_custom_provider(&io, &path).await, Ok(None));
 
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("parent dir");
             std::fs::write(&path, "{not json").expect("write");
             assert_eq!(
                 read_custom_provider(&io, &path).await,
@@ -553,10 +569,41 @@ mod tests {
     }
 
     #[test]
+    fn config_path_is_per_vault_and_clearing_one_leaves_the_other() {
+        block_on(async {
+            let tmp = ScopedTempDir::new("custom-provider-per-vault").expect("tempdir");
+            let vault_a = test_vault_id();
+            let vault_b = crate::vault_id::VaultId::parse("018f0000-0000-7000-8000-000000000123")
+                .expect("vault id");
+            let path_a = custom_provider_path_in(tmp.path(), &vault_a);
+            let path_b = custom_provider_path_in(tmp.path(), &vault_b);
+            assert_ne!(path_a, path_b);
+            let io = StdVaultIo;
+            let cfg = CustomProviderConfig {
+                base_url: "https://api.example.com/v1".into(),
+                ..Default::default()
+            };
+            write_custom_provider(&io, &path_a, &cfg)
+                .await
+                .expect("write a");
+            write_custom_provider(&io, &path_b, &cfg)
+                .await
+                .expect("write b");
+            clear_custom_provider(&io, &path_a).await.expect("clear a");
+            assert_eq!(read_custom_provider(&io, &path_a).await, Ok(None));
+            assert_eq!(
+                read_custom_provider(&io, &path_b).await.expect("read b"),
+                Some(cfg)
+            );
+        });
+    }
+
+    #[test]
     fn partial_config_parses_with_defaults_and_unknown_keys_are_ignored() {
         block_on(async {
             let tmp = ScopedTempDir::new("custom-provider-partial").expect("tempdir");
-            let path = custom_provider_path_in(tmp.path());
+            let path = custom_provider_path_in(tmp.path(), &test_vault_id());
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("parent dir");
             std::fs::write(
                 &path,
                 r#"{"base_url":"https://api.example.com/v1","unknown":true}"#,
@@ -577,7 +624,7 @@ mod tests {
     fn write_read_round_trip_keeps_the_key_out_of_debug_and_sets_owner_only_mode() {
         block_on(async {
             let tmp = ScopedTempDir::new("custom-provider-roundtrip").expect("tempdir");
-            let path = custom_provider_path_in(tmp.path());
+            let path = custom_provider_path_in(tmp.path(), &test_vault_id());
             let io = StdVaultIo;
             let cfg = CustomProviderConfig {
                 base_url: "https://api.example.com:8443/v1".into(),
@@ -627,7 +674,7 @@ mod tests {
     fn write_refuses_an_invalid_url_without_creating_the_file() {
         block_on(async {
             let tmp = ScopedTempDir::new("custom-provider-refuse").expect("tempdir");
-            let path = custom_provider_path_in(tmp.path());
+            let path = custom_provider_path_in(tmp.path(), &test_vault_id());
             let cfg = CustomProviderConfig {
                 base_url: "http://api.example.com".into(),
                 ..Default::default()
@@ -714,7 +761,7 @@ mod tests {
     fn empty_url_clears_everything() {
         block_on(async {
             let tmp = ScopedTempDir::new("custom-ops-empty").expect("tempdir");
-            let path = custom_provider_path_in(tmp.path());
+            let path = custom_provider_path_in(tmp.path(), &test_vault_id());
             let io = StdVaultIo;
             set_url(&io, &path, "https://api.example.com/v1")
                 .await
@@ -736,7 +783,7 @@ mod tests {
     fn save_keeps_key_model_and_host_scoped_consent() {
         block_on(async {
             let tmp = ScopedTempDir::new("custom-ops-save").expect("tempdir");
-            let path = custom_provider_path_in(tmp.path());
+            let path = custom_provider_path_in(tmp.path(), &test_vault_id());
             let io = StdVaultIo;
             set_url(&io, &path, "https://api.example.com/v1")
                 .await
@@ -796,7 +843,7 @@ mod tests {
     fn consent_sets_authority_and_refuses_without_a_valid_url() {
         block_on(async {
             let tmp = ScopedTempDir::new("custom-ops-consent").expect("tempdir");
-            let path = custom_provider_path_in(tmp.path());
+            let path = custom_provider_path_in(tmp.path(), &test_vault_id());
             let io = StdVaultIo;
             assert_eq!(
                 set_consent(&io, &path).await,
@@ -817,7 +864,7 @@ mod tests {
     fn key_shape_is_checked_and_clearing_works() {
         block_on(async {
             let tmp = ScopedTempDir::new("custom-ops-key").expect("tempdir");
-            let path = custom_provider_path_in(tmp.path());
+            let path = custom_provider_path_in(tmp.path(), &test_vault_id());
             let io = StdVaultIo;
             set_url(&io, &path, "https://api.example.com/v1")
                 .await
@@ -843,7 +890,7 @@ mod tests {
     fn view_computes_authority_consent_and_key_state() {
         block_on(async {
             let tmp = ScopedTempDir::new("custom-ops-view").expect("tempdir");
-            let path = custom_provider_path_in(tmp.path());
+            let path = custom_provider_path_in(tmp.path(), &test_vault_id());
             let io = StdVaultIo;
             assert_eq!(get(&io, &path).await, Ok(None));
             set_url(&io, &path, "https://api.example.com:8443/v1")

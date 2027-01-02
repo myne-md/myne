@@ -387,15 +387,16 @@ pub async fn agent_list_provider_models<R: Runtime>(
     // The gate first, and the network only after it says yes. Written in this
     // order on purpose: an implementation that connected and then checked would
     // satisfy every assertion about the RESULT while still having sent a byte.
-    let custom = match app.path().app_config_dir() {
-        Ok(dir) => {
-            let path = myne_core::inference::custom_provider::custom_provider_path_in(&dir);
+    let custom = match (vault.active_vault_id().await, app.path().app_config_dir()) {
+        (Some(vault_id), Ok(dir)) => {
+            let path =
+                myne_core::inference::custom_provider::custom_provider_path_in(&dir, &vault_id);
             myne_core::inference::custom_provider::read_custom_provider(&StdVaultIo, &path)
                 .await
                 .ok()
                 .flatten()
         }
-        Err(_) => None,
+        _ => None,
     };
     list_models_gated(
         &prefs,
@@ -425,12 +426,26 @@ fn custom_provider_config_dir<R: Runtime>(
         })
 }
 
+/// `<app_config_dir>/ai-custom-provider/<active-vault-id>.json` — one config
+/// per vault, so a provider switch in one vault never touches another's.
+async fn custom_provider_path<R: Runtime>(
+    app: &AppHandle<R>,
+    vault: &VaultRuntimeState,
+) -> Result<PathBuf, CustomProviderError> {
+    let vault_id = vault
+        .active_vault_id()
+        .await
+        .ok_or(CustomProviderError::VaultLocked)?;
+    let dir = custom_provider_config_dir(app)?;
+    Ok(custom_provider::custom_provider_path_in(&dir, &vault_id))
+}
+
 #[tauri::command]
 pub async fn agent_get_custom_provider<R: Runtime>(
     app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
 ) -> Result<Option<CustomProviderView>, CustomProviderError> {
-    let dir = custom_provider_config_dir(&app)?;
-    let path = custom_provider::custom_provider_path_in(&dir);
+    let path = custom_provider_path(&app, vault.inner()).await?;
     custom_provider::get(&StdVaultIo, &path).await
 }
 
@@ -438,10 +453,10 @@ pub async fn agent_get_custom_provider<R: Runtime>(
 pub async fn agent_set_custom_provider_url<R: Runtime>(
     url: String,
     app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
     ai: State<'_, AgentInferenceState>,
 ) -> Result<CustomProviderView, CustomProviderError> {
-    let dir = custom_provider_config_dir(&app)?;
-    let path = custom_provider::custom_provider_path_in(&dir);
+    let path = custom_provider_path(&app, vault.inner()).await?;
     let view = custom_provider::set_url(&StdVaultIo, &path, &url).await?;
     ai.refresh().await;
     Ok(view)
@@ -451,10 +466,10 @@ pub async fn agent_set_custom_provider_url<R: Runtime>(
 pub async fn agent_set_custom_provider_key<R: Runtime>(
     key: Option<String>,
     app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
     ai: State<'_, AgentInferenceState>,
 ) -> Result<CustomProviderView, CustomProviderError> {
-    let dir = custom_provider_config_dir(&app)?;
-    let path = custom_provider::custom_provider_path_in(&dir);
+    let path = custom_provider_path(&app, vault.inner()).await?;
     let view = custom_provider::set_key(&StdVaultIo, &path, key).await?;
     ai.refresh().await;
     Ok(view)
@@ -464,10 +479,10 @@ pub async fn agent_set_custom_provider_key<R: Runtime>(
 pub async fn agent_set_custom_provider_model<R: Runtime>(
     model: Option<String>,
     app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
     ai: State<'_, AgentInferenceState>,
 ) -> Result<CustomProviderView, CustomProviderError> {
-    let dir = custom_provider_config_dir(&app)?;
-    let path = custom_provider::custom_provider_path_in(&dir);
+    let path = custom_provider_path(&app, vault.inner()).await?;
     let view = custom_provider::set_model(&StdVaultIo, &path, model).await?;
     ai.refresh().await;
     Ok(view)
@@ -476,10 +491,10 @@ pub async fn agent_set_custom_provider_model<R: Runtime>(
 #[tauri::command]
 pub async fn agent_set_custom_provider_consent<R: Runtime>(
     app: AppHandle<R>,
+    vault: State<'_, VaultRuntimeState>,
     ai: State<'_, AgentInferenceState>,
 ) -> Result<CustomProviderView, CustomProviderError> {
-    let dir = custom_provider_config_dir(&app)?;
-    let path = custom_provider::custom_provider_path_in(&dir);
+    let path = custom_provider_path(&app, vault.inner()).await?;
     let view = custom_provider::set_consent(&StdVaultIo, &path).await?;
     ai.refresh().await;
     Ok(view)
