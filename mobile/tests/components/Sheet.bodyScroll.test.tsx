@@ -32,6 +32,7 @@ describe("Sheet body", () => {
 
     const body = screen.getByTestId("sheet.body");
     expect(body.style.overflowY).toBe("auto");
+    expect(body.style.overflowX).toBe("hidden");
     // The content has to live INSIDE the scroller, or nothing scrolls.
     expect(body.contains(screen.getByTestId("sheet-prose"))).toBe(true);
   });
