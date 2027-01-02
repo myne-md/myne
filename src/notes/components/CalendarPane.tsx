@@ -561,7 +561,10 @@ export function CalendarPane({
       onCommit: (next) => {
         void commitSpan(row, next, next.start !== rendered.start || next.end !== rendered.end);
       },
-      onCancel: () => clearOptimistic(row.noteId),
+      onCancel: () => {
+        draggedRef.current = false;
+        clearOptimistic(row.noteId);
+      },
     });
   };
 

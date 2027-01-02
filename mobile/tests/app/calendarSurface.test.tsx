@@ -629,6 +629,31 @@ describe("cancelling one appearance", () => {
     const block = await screen.findByTestId("calendar.block");
     pointer(block, "pointerdown", 540);
     pointer(window, "pointercancel", 540);
+    // A cancelled pointer must drop its listener: a late pointerup with the same
+    // pointerId must not open the sheet after the browser abandoned the tap.
+    pointer(window, "pointerup", 540);
+    expect(screen.queryByTestId("calendar.occurrence-sheet")).toBeNull();
+  });
+
+  it("keeps the occurrence sheet closed when the pointer moves past the slop", async () => {
+    answer.rows = [projected("2026-11-05", "Standup", "standup")];
+    render(<CalendarSurface />);
+    fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointermove", 560);
+    pointer(window, "pointerup", 560);
+    expect(screen.queryByTestId("calendar.occurrence-sheet")).toBeNull();
+  });
+
+  it("keeps the occurrence sheet closed when the window blurs", async () => {
+    answer.rows = [projected("2026-11-05", "Standup", "standup")];
+    render(<CalendarSurface />);
+    fireEvent.click(await screen.findByTestId("calendar.cell.2026-11-05"));
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    fireEvent(window, new Event("blur"));
+    pointer(window, "pointerup", 540);
     expect(screen.queryByTestId("calendar.occurrence-sheet")).toBeNull();
   });
 
@@ -952,8 +977,34 @@ describe("moving an event on the axis", () => {
       expect(screen.getByTestId("calendar.block").getAttribute("data-start-minute")).toBe("540");
       expect(screen.getByTestId("calendar.block").getAttribute("data-end-minute")).toBe("570");
     });
-    pointer(window, "pointermove", 720, 2);
-    pointer(window, "pointerup", 720, 2);
+    pointer(window, "pointermove", 720, 1);
+    pointer(window, "pointerup", 720, 1);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(vi.mocked(notes.noteUpdate)).not.toHaveBeenCalled();
+  });
+
+  it("restores the block and writes nothing when the window blurs", async () => {
+    answer.rows = [{ ...row(TODAY, "Standup"), start: `${TODAY} 09:00`, end: `${TODAY} 09:30` }];
+    const notes = await import("../../src/lib/notes");
+    vi.mocked(notes.noteRead).mockResolvedValue(
+      `---\ntitle: Standup\nkind: event\nstart: ${TODAY} 09:00\nend: ${TODAY} 09:30\ntimezone: Europe/Berlin\n---\n\n`,
+    );
+    const { container } = render(<CalendarSurface />);
+    await pickView("day");
+    stubColumn(container, TODAY);
+    const block = await screen.findByTestId("calendar.block");
+    pointer(block, "pointerdown", 540);
+    pointer(window, "pointermove", 600);
+    await waitFor(() =>
+      expect(screen.getByTestId("calendar.block").getAttribute("data-start-minute")).toBe("600"),
+    );
+    fireEvent(window, new Event("blur"));
+    await waitFor(() => {
+      expect(screen.getByTestId("calendar.block").getAttribute("data-start-minute")).toBe("540");
+      expect(screen.getByTestId("calendar.block").getAttribute("data-end-minute")).toBe("570");
+    });
+    pointer(window, "pointermove", 720, 1);
+    pointer(window, "pointerup", 720, 1);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(vi.mocked(notes.noteUpdate)).not.toHaveBeenCalled();
   });
@@ -977,8 +1028,8 @@ describe("moving an event on the axis", () => {
     await waitFor(() =>
       expect(screen.getByTestId("calendar.block").getAttribute("data-end-minute")).toBe("570"),
     );
-    pointer(window, "pointermove", 720, 2);
-    pointer(window, "pointerup", 720, 2);
+    pointer(window, "pointermove", 720, 1);
+    pointer(window, "pointerup", 720, 1);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(vi.mocked(notes.noteUpdate)).not.toHaveBeenCalled();
   });
