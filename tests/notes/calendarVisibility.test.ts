@@ -16,6 +16,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CALENDAR_HIDDEN_SETTING_PREFIX,
+  calendarRoster,
   hiddenSettingFor,
   isCalendarVisible,
   knownCalendars,
@@ -61,6 +62,70 @@ describe("the calendars a vault knows", () => {
   it("lists a registry-only calendar before it has any event", () => {
     const settings = { "calendars.Travel.timezone": "Europe/Berlin" };
     expect(knownCalendars(settings, [], CALENDAR_COLOUR_SETTING_PREFIX)).toEqual(["Travel"]);
+  });
+});
+
+describe("the calendar roster", () => {
+  it("adds empty metadata for calendars that exist only on events", () => {
+    expect(calendarRoster({}, ["Work", "Hangout"])).toEqual([
+      {
+        name: "Hangout",
+        colour: null,
+        hidden: false,
+        order: null,
+        timezone: null,
+        defaultReminders: null,
+      },
+      {
+        name: "Work",
+        colour: null,
+        hidden: false,
+        order: null,
+        timezone: null,
+        defaultReminders: null,
+      },
+    ]);
+  });
+
+  it("folds event-only names to one entry", () => {
+    expect(calendarRoster({}, ["Work", "work", "WORK"]).map((entry) => entry.name)).toEqual([
+      "Work",
+    ]);
+  });
+
+  it("keeps the registry spelling when an event spells the name differently", () => {
+    const settings = { "calendars.Work.colour": "group-2" };
+    expect(calendarRoster(settings, ["work"])).toEqual([
+      {
+        name: "Work",
+        colour: "group-2",
+        hidden: false,
+        order: null,
+        timezone: null,
+        defaultReminders: null,
+      },
+    ]);
+  });
+
+  it("orders registry entries by order, then ordered ties and un-ordered names", () => {
+    const settings = {
+      "calendars.Work.order": "2",
+      "calendars.Side.order": "1",
+      "calendars.Other.order": "2",
+    };
+    expect(calendarRoster(settings, ["Alpha", "Zulu"]).map((entry) => entry.name)).toEqual([
+      "Side",
+      "Other",
+      "Work",
+      "Alpha",
+      "Zulu",
+    ]);
+  });
+
+  it("skips null, undefined and empty event names", () => {
+    expect(calendarRoster({}, [null, undefined, "", "Work"]).map((entry) => entry.name)).toEqual([
+      "Work",
+    ]);
   });
 });
 

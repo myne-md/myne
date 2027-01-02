@@ -1290,6 +1290,30 @@ pub fn series(
     answer
 }
 
+pub fn names(indices: &VaultIndicesState) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let snapshot = indices.snapshot();
+    for (_note_id, record) in snapshot.iter() {
+        if !record.live {
+            continue;
+        }
+        let Some(Ok(event)) = read_event(record) else {
+            continue;
+        };
+        let Some(name) = event.calendar else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        if !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    found.sort();
+    found
+}
+
 /// Stable, so the pane, the tool and the file agree on order: by absolute start
 /// when both rows have one, then wall clock, then title, then note id. The first
 /// key is what makes a Berlin 09:00 and a New York 09:00 sort by when they actually
@@ -2764,6 +2788,60 @@ mod tests {
         assert!(
             answer.rows.iter().all(|r| !r.conflicts),
             "this read answers what the notes say, so no overlap pass runs"
+        );
+    }
+
+    #[test]
+    fn calendar_names_keep_distinct_live_readable_event_names_sorted() {
+        let state = state_with(&[
+            (
+                "dup-a",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-05"),
+                    ("calendar", "Work"),
+                ],
+            ),
+            (
+                "dup-b",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-06"),
+                    ("calendar", "Work"),
+                ],
+            ),
+            (
+                "other",
+                &[
+                    ("kind", "event"),
+                    ("start", "2026-11-07"),
+                    ("calendar", "Hangout"),
+                ],
+            ),
+            ("empty", &[("kind", "event"), ("start", "2026-11-08")]),
+            (
+                "blank",
+                &[("kind", "event"), ("start", "2026-11-09"), ("calendar", "")],
+            ),
+            ("unreadable", &[("kind", "event"), ("calendar", "Ghost")]),
+            (
+                "ordinary",
+                &[("start", "2026-11-10"), ("calendar", "Ordinary")],
+            ),
+        ]);
+        let (id, mut record) = event_note(
+            "gone",
+            &[
+                ("kind", "event"),
+                ("start", "2026-11-11"),
+                ("calendar", "Trash"),
+            ],
+        );
+        record.live = false;
+        state.apply(&id, record);
+        assert_eq!(
+            names(&state),
+            vec!["Hangout".to_string(), "Work".to_string()]
         );
     }
 }

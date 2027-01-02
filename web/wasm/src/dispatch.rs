@@ -1700,6 +1700,19 @@ pub async fn dispatch(cmd: &str, args: serde_json::Value) -> Outcome {
             }
         }
 
+        "plugin:vault-indices|vault_indices_calendar_names" => {
+            use myne_core::plugins::vault_indices::commands::vault_indices_calendar_names_from_host;
+            match vault_indices_calendar_names_from_host(
+                crate::session::state(),
+                crate::session::indices(),
+            )
+            .await
+            {
+                Ok(v) => Outcome::ok(&v),
+                Err(e) => Outcome::error(&e),
+            }
+        }
+
         "plugin:vault-indices|vault_indices_all_edges" => {
             use myne_core::plugins::vault_indices::commands::vault_indices_all_edges_from_host;
             match vault_indices_all_edges_from_host(

@@ -375,6 +375,7 @@ fn main() {
                 "vault_indices_hydrate",
                 // myne-md/myne#81, the metadata read every list surface uses.
                 "vault_indices_notes",
+                "vault_indices_calendar_names",
             ]),
         )
         .plugin(

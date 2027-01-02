@@ -1,6 +1,5 @@
 // IPC wrappers + rebuild-on-unlock sweep + title/forward resolution for
 // the VaultIndices backend (MYND-31 / A11).
-//
 // Build-B (design session 2026-06-07): dialect extraction stays TS-side
 // (the single dialect source of truth); these wrappers feed the Rust
 // VaultIndices (which owns the struct + query surface + persistence) and
@@ -424,6 +423,11 @@ export async function vaultIndicesCalendarSeries(
       ...(legacyZone === undefined ? {} : { legacyZone }),
     },
   );
+}
+
+/** The settings roster's distinct event calendar names (myne-md/myne#124). */
+export async function vaultIndicesCalendarNames(): Promise<string[]> {
+  return await invoke<string[]>("plugin:vault-indices|vault_indices_calendar_names");
 }
 
 export async function vaultIndicesOrphans(): Promise<string[]> {
