@@ -5,11 +5,9 @@ import {
   resetTranscripts,
 } from "@myne/editor/attachments/session-caches";
 import { resetDateTimeDisplayForLock } from "@myne/editor/host/lib/datetimeFormat";
-import { cancelActiveStaleCatchup } from "../lib/stale-catchup";
 
 /**
- * The module-scope editor stores and in-flight catch-up a vault HANDOFF must
- * drop (myne-md/myne#849).
+ * The module-scope editor stores a vault HANDOFF must drop (myne-md/myne#849).
  *
  * The two leaving paths that do not go through `lockVault` — create another
  * vault, and join an account — used to carry a blanket guard exemption, and the
@@ -23,7 +21,6 @@ import { cancelActiveStaleCatchup } from "../lib/stale-catchup";
  * one store that needed it.
  */
 export function clearHandoffCaches(): void {
-  cancelActiveStaleCatchup();
   resetDecodedAspects();
   resetPreviewCache();
   resetTranscripts();
