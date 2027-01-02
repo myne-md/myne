@@ -2793,7 +2793,7 @@ mod tests {
 
     #[test]
     fn calendar_names_keep_distinct_live_readable_event_names_sorted() {
-        let mut state = state_with(&[
+        let state = state_with(&[
             (
                 "dup-a",
                 &[
