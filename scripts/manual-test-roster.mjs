@@ -5987,7 +5987,6 @@ export const ROSTER = Object.freeze([
       "mobile/tests/flow-logic/settings/spell-gate.flow.ts",
       "mobile/tests/components/AiExcludedFoldersRow.test.tsx",
       "mobile/tests/components/OcrAndTaskMarkerRows.test.tsx",
-      "mobile/tests/components/ColorGroupsRow.test.tsx",
     ],
     manual: [
       {

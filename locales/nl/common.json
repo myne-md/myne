@@ -2216,9 +2216,7 @@
         "derivedNote_other": "De grafiek is gekleurd op tag: {{count}} groepen, afgeleid van je tags. Ze worden pas opgeslagen als je ze bewerkbaar maakt.",
         "newRuleTitle": "Nieuwe kleurgroep",
         "moveDown": "Regel omlaag verplaatsen",
-        "moveUp": "Regel omhoog verplaatsen",
-        "mobileEmptyBody": "Kleurgroepen kleuren de grafiek op tag of map, en je stelt ze in op een computer. Deze telefoon gebruikt ze wel, maar kan er nog geen aanmaken, want een nieuwe groep heeft een filter nodig.",
-        "mobileSharedNotice": "Kleurgroepen zijn gedeeld: een wijziging hier vervangt de hele lijst op je andere apparaten, en een lijst die op een computer is bewerkt, komt hier aan."
+        "moveUp": "Regel omhoog verplaatsen"
       },
       "depthToggleTitle": "Buurtdiepte wisselen (1 ↔ 2 stappen)",
       "filterAll": "Alle",

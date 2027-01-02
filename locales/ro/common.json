@@ -2312,9 +2312,7 @@
         "derivedNote_other": "Graful este colorat după etichetă: {{count}} de grupuri derivate din etichetele tale. Nu se vor salva până nu le faci editabile.",
         "newRuleTitle": "Grup de culori nou",
         "moveDown": "Mută regula în jos",
-        "moveUp": "Mută regula în sus",
-        "mobileEmptyBody": "Grupurile de culori colorează graficul după etichetă sau dosar și se creează pe un computer. Acest telefon le folosește, dar încă nu poate crea unul, pentru că un grup nou are nevoie de un filtru.",
-        "mobileSharedNotice": "Grupurile de culori sunt partajate: o modificare aici înlocuiește întreaga listă pe celelalte dispozitive ale tale, iar o listă editată pe un computer ajunge aici."
+        "moveUp": "Mută regula în sus"
       },
       "depthToggleTitle": "Comută adâncimea vecinătății (1 ↔ 2 salturi)",
       "filterAll": "Toate",

@@ -2216,9 +2216,7 @@
         "derivedNote_other": "Đồ thị được tô màu theo thẻ: {{count}} nhóm suy ra từ thẻ của bạn. Không được lưu cho đến khi bạn cho phép chỉnh sửa.",
         "newRuleTitle": "Nhóm màu mới",
         "moveDown": "Di chuyển quy tắc xuống",
-        "moveUp": "Di chuyển quy tắc lên",
-        "mobileEmptyBody": "Nhóm màu tô màu đồ thị theo thẻ hoặc thư mục, và chúng được tạo trên máy tính. Điện thoại này dùng được chúng nhưng chưa thể tạo nhóm mới, vì một nhóm mới cần một bộ lọc.",
-        "mobileSharedNotice": "Nhóm màu được chia sẻ: chỉnh sửa ở đây sẽ thay thế toàn bộ danh sách trên các thiết bị khác của bạn, và danh sách được chỉnh trên máy tính sẽ đến đây."
+        "moveUp": "Di chuyển quy tắc lên"
       },
       "depthToggleTitle": "Bật/tắt độ sâu lân cận (1 ↔ 2 bước)",
       "filterAll": "Tất cả",

@@ -2216,9 +2216,7 @@
         "derivedNote_other": "Kaavio värjätään tunnisteella: {{count}} ryhmää, johdettu tunnisteistasi. Niitä ei tallenneta ennen kuin teet niistä muokattavia.",
         "newRuleTitle": "Uusi väiryhmä",
         "moveDown": "Siirrä sääntö alas",
-        "moveUp": "Siirrä sääntö ylös",
-        "mobileEmptyBody": "Väriryhmät värittävät kaavion tunnisteen tai kansion mukaan, ja ne luodaan tietokoneella. Tämä puhelin käyttää niitä, mutta ei voi vielä luoda sellaista, koska uusi ryhmä tarvitsee suodattimen.",
-        "mobileSharedNotice": "Väriryhmät ovat jaettuja: muokkaus täällä korvaa koko luettelon muilla laitteillasi, ja tietokoneella muokattu luettelo saapuu tänne."
+        "moveUp": "Siirrä sääntö ylös"
       },
       "depthToggleTitle": "Vaihda naapuruston syvyyttä (1 ↔ 2 hyppyä)",
       "filterAll": "Kaikki",

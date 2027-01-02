@@ -2216,9 +2216,7 @@
         "derivedNote_other": "Grafen farves efter tag: {{count}} grupper, afledt af dine tags. De gemmes ikke, før du gør dem redigerbare.",
         "newRuleTitle": "Ny farvegruppe",
         "moveDown": "Flyt regel ned",
-        "moveUp": "Flyt regel op",
-        "mobileEmptyBody": "Farvegrupper farver grafen efter tag eller mappe, og de oprettes på en computer. Denne telefon bruger dem, men kan endnu ikke oprette en, fordi en ny gruppe kræver et filter.",
-        "mobileSharedNotice": "Farvegrupper er delte: en ændring her erstatter hele listen på dine andre enheder, og en liste, der er redigeret på en computer, kommer hertil."
+        "moveUp": "Flyt regel op"
       },
       "depthToggleTitle": "Skift nabolagsdybde (1 ↔ 2 spring)",
       "filterAll": "Alle",

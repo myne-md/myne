@@ -2216,9 +2216,7 @@
         "derivedNote_other": "Grafen färgas efter tagg: {{count}} grupper, härledda ur dina taggar. De sparas inte förrän du gör dem redigerbara.",
         "newRuleTitle": "Ny färggrupp",
         "moveDown": "Flytta regeln nedåt",
-        "moveUp": "Flytta regeln uppåt",
-        "mobileEmptyBody": "Färggrupper färgar grafen efter tagg eller mapp, och de skapas på en dator. Den här telefonen använder dem men kan ännu inte skapa någon, eftersom en ny grupp behöver ett filter.",
-        "mobileSharedNotice": "Färggrupper delas: en ändring här ersätter hela listan på dina andra enheter, och en lista som ändrats på en dator kommer hit."
+        "moveUp": "Flytta regeln uppåt"
       },
       "depthToggleTitle": "Växla grannskapsdjup (1 ↔ 2 hopp)",
       "filterAll": "Alla",

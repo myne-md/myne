@@ -4410,8 +4410,6 @@
         "heading": "Color groups",
         "moveDown": "Move rule down",
         "moveUp": "Move rule up",
-        "mobileEmptyBody": "Color groups colour the graph by tag or folder, and they are authored on a computer. This phone uses them but cannot create one yet, because a new group needs a filter.",
-        "mobileSharedNotice": "Color groups are shared: an edit here replaces the whole list on your other devices, and a list edited on a computer arrives here.",
         "namePlaceholder": "Untitled rule",
         "newRuleTitle": "New color group"
       },
