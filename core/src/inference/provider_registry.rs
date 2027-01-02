@@ -370,16 +370,43 @@ pub fn build_custom_chat_body(
     openai_chat_body(model, wire, max_output_tokens)
 }
 
-pub fn parse_custom_chat_reply(raw: &[u8]) -> Result<String, ProviderCodecError> {
-    let reply = serde_json::from_slice::<OpenRouterReply>(raw)
-        .map_err(|_| ProviderCodecError::Malformed)?;
-    Ok(reply
+fn classify_reply_content(
+    content: Option<String>,
+    error_present: bool,
+) -> Result<String, ProviderCodecError> {
+    match content {
+        Some(text) if !text.is_empty() => Ok(text),
+        // The provider claimed success and declined the work. Actionable in
+        // a way "try rephrasing" is not: the fix is at the provider.
+        _ if error_present => Err(ProviderCodecError::PolicyRefused),
+        // No content field, no error member: a reply shape this build does
+        // not model. Myne's bug, not the user's wording.
+        None => Err(ProviderCodecError::Malformed),
+        // An empty completion is a failure, not an empty answer — the same
+        // rule the loopback arm applies to a zero-length reply.
+        Some(_) => Err(ProviderCodecError::Empty),
+    }
+}
+
+/// Parse the OpenAI-compatible chat reply shape (shared by the three OpenAI
+/// arms of [`RemoteProvider::parse_chat_reply`] and the custom endpoint).
+fn parse_openai_style_reply(raw: &[u8]) -> Result<OpenRouterReply, ProviderCodecError> {
+    serde_json::from_slice::<OpenRouterReply>(raw).map_err(|_| ProviderCodecError::Malformed)
+}
+
+fn classify_openai_style_reply(reply: OpenRouterReply) -> Result<String, ProviderCodecError> {
+    let error_present = reply.error.is_some();
+    let content = reply
         .choices
         .into_iter()
         .next()
         .and_then(|c| c.message)
-        .and_then(|m| m.content)
-        .unwrap_or_default())
+        .and_then(|m| m.content);
+    classify_reply_content(content, error_present)
+}
+
+pub fn parse_custom_chat_reply(raw: &[u8]) -> Result<String, ProviderCodecError> {
+    classify_openai_style_reply(parse_openai_style_reply(raw)?)
 }
 
 pub fn custom_reply_was_truncated(raw: &[u8]) -> bool {
@@ -726,17 +753,15 @@ impl RemoteProvider {
         // and step 5 turn on.
         let (content, error_present): (Option<String>, bool) = match self {
             Self::OpenRouter | Self::OpenCodeZen | Self::OpenCodeGo => {
-                let reply = serde_json::from_slice::<OpenRouterReply>(raw)
-                    .map_err(|_| ProviderCodecError::Malformed)?;
-                (
-                    reply
-                        .choices
-                        .into_iter()
-                        .next()
-                        .and_then(|c| c.message)
-                        .and_then(|m| m.content),
-                    reply.error.is_some(),
-                )
+                let reply = parse_openai_style_reply(raw)?;
+                let error_present = reply.error.is_some();
+                let content = reply
+                    .choices
+                    .into_iter()
+                    .next()
+                    .and_then(|c| c.message)
+                    .and_then(|m| m.content);
+                (content, error_present)
             }
             Self::OllamaCloud => {
                 let reply = serde_json::from_slice::<OllamaReply>(raw)
@@ -744,18 +769,7 @@ impl RemoteProvider {
                 (reply.message.and_then(|m| m.content), reply.error.is_some())
             }
         };
-        match content {
-            Some(text) if !text.is_empty() => Ok(text),
-            // The provider claimed success and declined the work. Actionable in
-            // a way "try rephrasing" is not: the fix is at the provider.
-            _ if error_present => Err(ProviderCodecError::PolicyRefused),
-            // No content field, no error member: a reply shape this build does
-            // not model. Myne's bug, not the user's wording.
-            None => Err(ProviderCodecError::Malformed),
-            // An empty completion is a failure, not an empty answer — the same
-            // rule the loopback arm applies to a zero-length reply.
-            Some(_) => Err(ProviderCodecError::Empty),
-        }
+        classify_reply_content(content, error_present)
     }
 
     /// Read the model names out of a list reply, each with the one flag the
@@ -2000,6 +2014,53 @@ mod tests {
         assert_eq!(
             RemoteProvider::OllamaCloud.parse_chat_reply(oc).unwrap(),
             "here you go"
+        );
+    }
+
+    /// The custom endpoint's reply goes through the same five-way
+    /// classification as the built-in OpenAI-compatible arms (myne-md/myne#122):
+    /// an error-shaped 200 is a policy refusal, an absent content field is
+    /// `Malformed`, and an empty string is `Empty` — never a silent empty answer.
+    #[test]
+    fn custom_endpoint_reply_shares_the_builtin_openai_classification() {
+        let ok = br#"{"choices":[{"message":{"role":"assistant","content":"hello there"}}]}"#;
+        assert_eq!(parse_custom_chat_reply(ok).unwrap(), "hello there");
+
+        let usable_with_error =
+            br#"{"choices":[{"message":{"content":"here you go"}}],"error":{"message":"partial"}}"#;
+        assert_eq!(
+            parse_custom_chat_reply(usable_with_error).unwrap(),
+            "here you go"
+        );
+
+        let empty = br#"{"choices":[{"message":{"content":""}}]}"#;
+        assert_eq!(
+            parse_custom_chat_reply(empty).err(),
+            Some(ProviderCodecError::Empty)
+        );
+
+        let policy = br#"{"error":{"code":403,"message":"blocked"}}"#;
+        assert_eq!(
+            parse_custom_chat_reply(policy).err(),
+            Some(ProviderCodecError::PolicyRefused)
+        );
+
+        let null_content =
+            br#"{"choices":[{"message":{"role":"assistant","content":null}}],"error":{"code":403,"message":"blocked"}}"#;
+        assert_eq!(
+            parse_custom_chat_reply(null_content).err(),
+            Some(ProviderCodecError::PolicyRefused)
+        );
+
+        let absent = br#"{"choices":[{"message":{"role":"assistant"}}]}"#;
+        assert_eq!(
+            parse_custom_chat_reply(absent).err(),
+            Some(ProviderCodecError::Malformed)
+        );
+
+        assert_eq!(
+            parse_custom_chat_reply(b"not json").err(),
+            Some(ProviderCodecError::Malformed)
         );
     }
 

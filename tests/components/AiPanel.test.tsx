@@ -230,6 +230,7 @@ import {
 } from "../../src/components/settings/SettingsTabs";
 import {
   AI_TRUST_INVARIANT,
+  CONSENT_DEVICE_SCOPE_CUSTOM,
   aiTrustHeadline,
 } from "../../src/lib/load-bearing-copy";
 
@@ -1985,6 +1986,12 @@ describe("AiPanel: custom provider section", () => {
     fireEvent.click(await screen.findByTestId("ai.custom-consent-open"));
     const dialog = await screen.findByTestId("ai-consent.screen");
     expect(dialog.textContent).toContain("api.example.com");
+    // The custom endpoint's key is device-local and never syncs, so the dialog
+    // must not carry the built-in providers' clause about the key travelling
+    // to other devices (myne-md/myne#122).
+    const scope = screen.getByTestId("ai-consent.scope").textContent ?? "";
+    expect(scope).toBe(CONSENT_DEVICE_SCOPE_CUSTOM);
+    expect(scope).not.toContain("key does travel");
     fireEvent.click(screen.getByTestId("ai-consent.accept"));
     await waitFor(() => expect(saveCustomProviderConsent).toHaveBeenCalledTimes(1));
     await screen.findByTestId("ai.custom-consent-current");

@@ -34,6 +34,7 @@ import { useTranslation } from "react-i18next";
 import {
   AI_TRUST_A7_RESIDUAL,
   CONSENT_DEVICE_SCOPE,
+  CONSENT_DEVICE_SCOPE_CUSTOM,
   CONSENT_DIRECT_CONNECTION,
   CONSENT_EXCLUDED_FOLDERS,
   CONSENT_HOW_TO_REVOKE,
@@ -105,6 +106,12 @@ export function AiConsentScreen({
   // The proper noun, from the shared table. A consent screen that cannot name
   // the recipient is not consent, so this is not allowed to be a wire value.
   const name = recipientLabel ?? providerLabelOf(provider) ?? provider;
+  // The custom endpoint's address, key and model stay on this device (the
+  // device-local config never syncs), so the compiled-in providers' clause
+  // about the key travelling to other devices would be false here
+  // (myne-md/myne#122).
+  const deviceScope =
+    provider === "custom" ? CONSENT_DEVICE_SCOPE_CUSTOM : CONSENT_DEVICE_SCOPE;
 
   // **A PORTAL, because the settings sheet paints with a `backdrop-filter`**,
   // which makes it a containing block for fixed descendants: `inset: 0` meant
@@ -189,10 +196,12 @@ export function AiConsentScreen({
           testId="ai-consent.revoke"
         />
         {/* The clause this screen exists for. On a phone it is the load-bearing
-            one: the key arrived by sync, and this says the approval did not. */}
+            one: for a built-in provider the key arrived by sync and this says
+            the approval did not; for `custom` the device-local clause replaces
+            it, because that endpoint's key never syncs (myne-md/myne#122). */}
         <Clause
           label={t("settings.ai.consent.scopeLabel")}
-          body={CONSENT_DEVICE_SCOPE}
+          body={deviceScope}
           testId="ai-consent.scope"
         />
         <Clause

@@ -7297,6 +7297,7 @@ fn emit_custom_provider_prefs_vectors() {
     let root_a: [u8; 32] = [0x42; 32];
     let account_hash_a: [u8; PREFS_BLOB_ACCOUNT_HASH_LEN] = [0x33; PREFS_BLOB_ACCOUNT_HASH_LEN];
     let prefs_key_a = derive_subkey(&root_a, SubkeyRole::PrefsKey);
+    // codeql[rust/hard-coded-cryptographic-value]
     let nonce: [u8; AEAD_NONCE_LEN] = [0xE6; AEAD_NONCE_LEN];
 
     let view = PrefsView {

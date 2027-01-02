@@ -2828,7 +2828,7 @@
       "customProviderUrlLabel": "Server URL",
       "customProviderRejected": {
         "empty": "Enter a server URL.",
-        "notHttps": "The URL must start with https://.",
+        "notHttps": "The URL must start with \"https://\".",
         "whitespace": "The URL cannot contain spaces or control characters.",
         "missingHost": "The URL needs a host name.",
         "userInfo": "The URL cannot include a username or password.",

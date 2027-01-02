@@ -5726,7 +5726,7 @@ fn set_calendar_visibility_persists_and_clears() {
 }
 
 #[test]
-fn set_ai_provider_accepts_custom_and_clears_its_config_when_leaving() {
+fn set_ai_provider_accepts_custom_and_leaves_its_device_config_shared() {
     rt().block_on(async {
         let (tmp, state) = make_temp_vault_with_unlocked_state(0x51).await;
         let hooks = noop_hooks();
@@ -5737,8 +5737,8 @@ fn set_ai_provider_accepts_custom_and_clears_its_config_when_leaving() {
             .expect("config dir")
             .join("ai-custom-provider.json");
         std::fs::create_dir_all(config_path.parent().expect("parent")).expect("config dir");
-        std::fs::write(&config_path, r#"{"base_url":"https://api.example.com/v1"}"#)
-            .expect("seed custom config");
+        let seeded = r#"{"base_url":"https://api.example.com/v1"}"#;
+        std::fs::write(&config_path, seeded).expect("seed custom config");
 
         set_ai_provider_with_dir(
             tmp.path(),
@@ -5760,7 +5760,7 @@ fn set_ai_provider_accepts_custom_and_clears_its_config_when_leaving() {
         );
         assert!(
             config_path.exists(),
-            "selecting custom must not delete its device-local config"
+            "selecting custom must not touch its device-local config"
         );
 
         set_ai_provider_with_dir(
@@ -5773,45 +5773,19 @@ fn set_ai_provider_accepts_custom_and_clears_its_config_when_leaving() {
         )
         .await
         .expect("switch away");
-        assert!(
-            !config_path.exists(),
-            "switching away from custom deletes its device-local config"
+        assert_eq!(
+            std::fs::read_to_string(&config_path).expect("config still present"),
+            seeded,
+            "switching one vault's provider away leaves the device-scoped custom config for any other vault that selects custom"
         );
 
-        set_ai_provider_with_dir(
-            tmp.path(),
-            &state,
-            &hooks,
-            Some("custom".into()),
-            &io,
-            &host,
-        )
-        .await
-        .expect("reselect custom");
-        std::fs::write(&config_path, r#"{"base_url":"https://api.example.com"}"#)
-            .expect("reseed custom config");
         set_ai_provider_with_dir(tmp.path(), &state, &hooks, None, &io, &host)
             .await
             .expect("clear provider");
         assert!(
-            !config_path.exists(),
-            "clearing the provider deletes custom config"
+            config_path.exists(),
+            "clearing the provider must not delete the device-scoped custom config"
         );
-
-        set_ai_provider_with_dir(
-            tmp.path(),
-            &state,
-            &hooks,
-            Some("custom".into()),
-            &io,
-            &host,
-        )
-        .await
-        .expect("select custom again");
-        set_ai_provider_with_dir(tmp.path(), &state, &hooks, None, &io, &host)
-            .await
-            .expect("missing config file is fine");
-        assert!(!config_path.exists());
     });
 }
 

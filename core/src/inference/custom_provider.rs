@@ -675,9 +675,12 @@ mod tests {
             parse_custom_chat_reply(br#"{"choices":[{"message":{"content":"hello"}}]}"#),
             Ok("hello".into())
         );
+        // A reply with no content field is a shape we do not model, not an
+        // empty answer (myne-md/myne#122 review): the shared classification
+        // makes it `Malformed`.
         assert_eq!(
             parse_custom_chat_reply(br#"{"choices":[{"message":{}}]}"#),
-            Ok(String::new())
+            Err(crate::inference::provider_registry::ProviderCodecError::Malformed)
         );
         assert_eq!(
             parse_custom_chat_reply(b"not json"),

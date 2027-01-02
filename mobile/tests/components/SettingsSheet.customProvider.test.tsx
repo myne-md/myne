@@ -254,6 +254,10 @@ describe("mobile custom provider settings", () => {
     expect(screen.getByTestId("ai-consent.screen")).toBeTruthy();
     expect(screen.getByTestId("ai-consent.who").textContent).toContain("api.example.com");
     expect(screen.getByTestId("ai-consent.who").textContent).not.toContain("Custom provider");
+    // The custom config never syncs, so the scope clause is the device-local one.
+    expect(screen.getByTestId("ai-consent.scope").textContent).toContain(
+      "never reach your other devices",
+    );
 
     fireEvent.click(screen.getByTestId("ai-consent.accept"));
 

@@ -107,6 +107,7 @@ import {
 } from "../../lib/ai-capability";
 import {
   AI_TRUST_INVARIANT,
+  CONSENT_DEVICE_SCOPE_CUSTOM,
   aiTrustDisclosure,
   aiTrustHeadline,
   type AiTrustState,
@@ -1874,6 +1875,7 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
               <AiProviderConsent
                 open={customConsentOpen}
                 providerLabel={customView?.authority ?? ""}
+                deviceScopeClause={CONSENT_DEVICE_SCOPE_CUSTOM}
                 onAccept={() => void acceptCustomConsent()}
                 onCancel={() => setCustomConsentOpen(false)}
               />

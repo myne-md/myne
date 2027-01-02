@@ -332,10 +332,10 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #8",
-        "lines": 57,
-        "copies": 3,
+        "lines": 65,
+        "copies": 4,
         "verdict": "consolidate",
-        "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent."
+        "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the custom-provider vector emitter (myne-md/myne#122): the new emitter carried the same prologue shape as its siblings."
       },
       {
         "id": "protocol/src/prefs_tests.rs #9",
@@ -514,10 +514,10 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #34",
-        "lines": 62,
-        "copies": 2,
+        "lines": 39,
+        "copies": 4,
         "verdict": "consolidate",
-        "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer."
+        "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent. Sized by the home-layout change (myne-md/myne#1074): every PrefsView fixture gained the two new members, so each recorded copy is two lines longer. Sized by the custom-provider vector emitter (myne-md/myne#122): the new emitter carried the same case-minting shape as its siblings."
       },
       {
         "id": "protocol/src/prefs_tests.rs #35",
@@ -528,10 +528,10 @@
       },
       {
         "id": "protocol/src/prefs_tests.rs #36",
-        "lines": 36,
-        "copies": 3,
-        "verdict": "consolidate",
-        "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent."
+        "lines": 37,
+        "copies": 7,
+        "verdict": "justified",
+        "reason": "A normalised-skeleton false positive across seven PrefsView fixture literals: the matcher ignores field names, so it sees the same shape repeated once per test that needs a populated view. The fixtures deliberately spell out every member (no `..Default::default()`) so a new prefs member fails to compile until each test's expectation is decided, which is the compile-time drift lock the sync classification relies on. Consolidating them into one builder would restore the silent default the lock exists to prevent (myne-md/myne#1074)."
       },
       {
         "id": "core/src/plugins/sync/orchestrator_tests.rs #1",
@@ -742,13 +742,6 @@
         "copies": 2,
         "verdict": "consolidate",
         "reason": "Moved verbatim by the test-module split that landed as myne#1048, and the roster's ids are path-derived, so the same copies arrive under new ids. Owed work (`consolidate`), not deemed permanent."
-      },
-      {
-        "id": "protocol/src/prefs_tests.rs #37",
-        "lines": 37,
-        "copies": 7,
-        "verdict": "justified",
-        "reason": "A normalised-skeleton false positive across seven PrefsView fixture literals: the matcher ignores field names, so it sees the same shape repeated once per test that needs a populated view. The fixtures deliberately spell out every member (no `..Default::default()`) so a new prefs member fails to compile until each test's expectation is decided, which is the compile-time drift lock the sync classification relies on. Consolidating them into one builder would restore the silent default the lock exists to prevent (myne-md/myne#1074)."
       },
       {
         "id": "mcp/src/tool_list.rs #1",

@@ -455,6 +455,17 @@ export function consentIsDeviceScoped(
 export const CONSENT_DEVICE_SCOPE =
   "This choice covers this device only. Your key does travel to your other devices, but each one asks before it sends anything.";
 
+/** THE SAME QUESTION for the user-configured (`custom`) endpoint (myne-md/myne#122).
+ *
+ *  The clause above is false for that provider and the screen may not carry a
+ *  false statement: a custom endpoint's address, key, model and consent live in
+ *  the device-local `ai-custom-provider.json` and never sync, so there is no
+ *  key "travelling to your other devices". The provider SELECTION still syncs
+ *  (it is `ai_provider` in vault prefs) and each device still asks with its own
+ *  host-bound consent before sending, which is what the second sentence says. */
+export const CONSENT_DEVICE_SCOPE_CUSTOM =
+  "This choice covers this device only. Your endpoint address, key and model are stored on this device and never reach your other devices; each device asks before it sends anything.";
+
 /** HOW IT TRAVELS. Added by myne-md/myne#456, and it is stated nowhere else.
  *
  *  Myne can route its SYNC traffic through Tor on a desktop where the user has
