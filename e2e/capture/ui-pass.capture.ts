@@ -600,8 +600,8 @@ runner(
       await frame(
         s,
         "73-ai-providers",
-        "Settings → AI: the provider picker open, showing all four rows, two of " +
-          "them the OpenCode products that share one host.",
+        "Settings → AI: the provider picker open, showing all five rows, two of " +
+          "them the OpenCode products that share one host, plus the custom endpoint row.",
         async () => {
           await openSettings(s, "ai");
           const trigger = await s.waitForElement(testIdSelector("ai.provider-choice"), {

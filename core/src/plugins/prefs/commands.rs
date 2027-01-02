@@ -1008,8 +1008,13 @@ pub async fn set_ai_provider<R: Runtime>(
 /// The providers this build knows how to reach. A closed list here rather than
 /// a free-form string is what keeps a stored value from outrunning the code
 /// that has to honour it.
-pub const KNOWN_AI_PROVIDERS: &[&str] =
-    &["ollama-cloud", "openrouter", "opencode-zen", "opencode-go"];
+pub const KNOWN_AI_PROVIDERS: &[&str] = &[
+    "ollama-cloud",
+    "openrouter",
+    "opencode-zen",
+    "opencode-go",
+    "custom",
+];
 
 /// Testable core of [`set_ai_provider`].
 pub(crate) async fn set_ai_provider_with_dir(
@@ -1031,11 +1036,16 @@ pub(crate) async fn set_ai_provider_with_dir(
     // pre-approve the NEXT provider the user picks, which is the one thing a
     // one-time consent must never do.
     let clearing = provider.is_none();
+    let mut leaving_custom = false;
     update_prefs_with_dir(
         vault_dir,
         state,
         hooks,
         |prefs| {
+            let was_custom = prefs.ai_provider.as_deref() == Some("custom");
+            if was_custom && provider.as_deref() != Some("custom") {
+                leaving_custom = true;
+            }
             let changed = prefs.ai_provider != provider;
             prefs.ai_provider = provider.clone();
             // Clearing drops the key too: a credential for a provider nobody
@@ -1060,6 +1070,20 @@ pub(crate) async fn set_ai_provider_with_dir(
         host,
     )
     .await?;
+
+    if leaving_custom {
+        let dir = host.app_config_dir().map_err(|_| PrefsWriteError::Io {
+            io_error_kind: crate::io_failure_kind::IoFailureKind::Other,
+        })?;
+        // The same file the remote-ai feature owns (`inference::custom_provider`);
+        // named here as a literal so this clear also compiles without that feature.
+        let path = dir.join("ai-custom-provider.json");
+        match io.remove_file(&path).await {
+            Ok(()) => {}
+            Err(crate::io_failure_kind::IoFailureKind::NotFound) => {}
+            Err(io_error_kind) => return Err(PrefsWriteError::Io { io_error_kind }),
+        }
+    }
 
     // The NAME is loggable — it is a closed value from the list above, not user
     // input. The key never appears here or anywhere else (DENY list).
@@ -1171,9 +1195,9 @@ pub async fn set_ai_provider_consent_from_host(
     // The consent names WHO it was given to, so an unknown name is refused for
     // the same reason `set_ai_provider` refuses one: a consent recorded for a
     // provider this build cannot reach is a value the request path can only
-    // ignore, and a future build might not.
+    // ignore. `custom`'s consent lives in the device-local config, bound to its host.
     if let Some(ref name) = granted_for {
-        if !KNOWN_AI_PROVIDERS.contains(&name.as_str()) {
+        if name == "custom" || !KNOWN_AI_PROVIDERS.contains(&name.as_str()) {
             return Err(PrefsWriteError::InvalidValue);
         }
     }

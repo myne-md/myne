@@ -64,6 +64,8 @@ import { openUrl } from "../../platform/opener";
 
 import type {
   AiEndpointProtocol,
+  CustomProviderView,
+  CustomUrlRejection,
   EndpointRejection,
   ModelRole,
   ProviderModel,
@@ -74,11 +76,18 @@ import {
   MEETING_SECTION_IDS,
 } from "../../notes/ai/meetingSections";
 import {
+  customProviderKeyRejected,
+  customUrlRejectionOf,
   endpointRejectionOf,
   listProviderModels,
   loadAiEndpoint,
+  loadCustomProvider,
   loadModelPath,
   saveAiEndpoint,
+  saveCustomProviderConsent,
+  saveCustomProviderKey,
+  saveCustomProviderModel,
+  saveCustomProviderUrl,
   saveModelPath,
 } from "../../lib/ai-model-store";
 import type { ProviderErrorCause } from "../../lib/engine-error";
@@ -238,6 +247,7 @@ const REMOTE_PROVIDERS: { wire: string; label: string }[] = [
   { wire: "openrouter", label: "OpenRouter" },
   { wire: "opencode-zen", label: "OpenCode Zen" },
   { wire: "opencode-go", label: "OpenCode Go" },
+  { wire: "custom", label: "Custom provider" },
 ];
 
 /** One mapping, shared with the chat transcript (#191 task 4) — this used to be
@@ -289,6 +299,32 @@ function endpointRejectionText(
       return t("settings.ai.endpointRejected.notLoopback");
     case "unsupported_protocol":
       return t("settings.ai.endpointRejected.unsupportedProtocol");
+  }
+}
+
+function customRejectionText(
+  t: (key: string) => string,
+  reason: CustomUrlRejection,
+): string {
+  switch (reason) {
+    case "empty":
+      return t("settings.ai.customProviderRejected.empty");
+    case "not_https":
+      return t("settings.ai.customProviderRejected.notHttps");
+    case "whitespace":
+      return t("settings.ai.customProviderRejected.whitespace");
+    case "missing_host":
+      return t("settings.ai.customProviderRejected.missingHost");
+    case "user_info":
+      return t("settings.ai.customProviderRejected.userInfo");
+    case "query":
+      return t("settings.ai.customProviderRejected.query");
+    case "fragment":
+      return t("settings.ai.customProviderRejected.fragment");
+    case "invalid_host":
+      return t("settings.ai.customProviderRejected.invalidHost");
+    case "invalid_port":
+      return t("settings.ai.customProviderRejected.invalidPort");
   }
 }
 
@@ -601,6 +637,13 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
   // consent is not already recorded routes HERE first; nothing is stored until
   // the dialog is accepted.
   const [pendingProvider, setPendingProvider] = useState<string | null>(null);
+  const [customView, setCustomView] = useState<CustomProviderView | null>(null);
+  const [customUrlDraft, setCustomUrlDraft] = useState("");
+  const [customUrlRejection, setCustomUrlRejection] =
+    useState<CustomUrlRejection | null>(null);
+  const [customKeyDraft, setCustomKeyDraft] = useState("");
+  const [customKeyRejectedState, setCustomKeyRejectedState] = useState(false);
+  const [customConsentOpen, setCustomConsentOpen] = useState(false);
   // Tell the Settings shell a modal of ours is up (see `onDialogOpenChange`).
   // The cleanup is load-bearing: the shell's flag outlives this panel, so
   // unmounting with the dialog open — Settings closed by its own × — would
@@ -612,9 +655,9 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
   // One modal now: the external-access dialog moved to the Connections panel
   // with its section (myne-md/myne#1077), and that panel reports its own.
   useEffect(() => {
-    onDialogOpenChange?.(pendingProvider !== null);
+    onDialogOpenChange?.(pendingProvider !== null || customConsentOpen);
     return () => onDialogOpenChange?.(false);
-  }, [pendingProvider, onDialogOpenChange]);
+  }, [pendingProvider, customConsentOpen, onDialogOpenChange]);
   // The provider's own catalogue, and the three states it can be in. `null` is
   // "not asked yet" and is NOT the same as `[]` ("asked, and the provider
   // published none") — collapsing them would tell the user a provider has no
@@ -633,6 +676,7 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
   const [showAllModels, setShowAllModels] = useState(false);
 
   const aiEnabled = prefs.ai_enabled;
+  const isCustom = prefs.ai_provider === "custom";
   // Who answers at rest — asked of the HOST, not of the preferences
   // (myne-md/myne#466).
   //
@@ -772,6 +816,30 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
     };
   }, [prefs.ai_provider]);
 
+  useEffect(() => {
+    setCustomKeyRejectedState(false);
+    setModels(null);
+    setModelsError(null);
+    setShowAllModels(false);
+    if (prefs.ai_provider !== "custom") {
+      setCustomView(null);
+      setCustomUrlDraft("");
+      setCustomUrlRejection(null);
+      setCustomKeyDraft("");
+      setCustomConsentOpen(false);
+      return;
+    }
+    let alive = true;
+    void loadCustomProvider().then((view) => {
+      if (!alive) return;
+      setCustomView(view);
+      setCustomUrlDraft(view?.url ?? "");
+    });
+    return () => {
+      alive = false;
+    };
+  }, [prefs.ai_provider]);
+
   // Probe the auto-tag feature once, independently of `ai_enabled`: it is a
   // fact about the build, and a user who turns the beta ON should not have to
   // discover only then that this build has no tag model.
@@ -897,6 +965,19 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
    *  screen BEFORE anything is stored — the screen is the asking, and storing
    *  first would make it a notification. */
   const chooseProvider = (wire: string | null) => {
+    if (wire !== "custom") {
+      setCustomView(null);
+      setCustomUrlDraft("");
+      setCustomUrlRejection(null);
+      setCustomKeyDraft("");
+      setCustomKeyRejectedState(false);
+      setCustomConsentOpen(false);
+    }
+    if (wire === "custom") {
+      setPendingProvider(null);
+      void setAiProvider("custom");
+      return;
+    }
     if (wire === null) {
       // Clearing. The host drops the key and the consent with it, so this is
       // also the revoke path — one action, not three the user must remember.
@@ -949,6 +1030,87 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
     setModels(null);
     setModelsError(null);
     setShowAllModels(false);
+  };
+
+  const commitCustomUrl = async () => {
+    const url = customUrlDraft.trim();
+    const previousUrl = customView?.url ?? "";
+    try {
+      const next = await saveCustomProviderUrl(url);
+      setCustomView(next);
+      setCustomUrlDraft(next.url);
+      setCustomUrlRejection(null);
+      setCustomConsentOpen(false);
+      if (next.url !== previousUrl) {
+        setModels(null);
+        setModelsError(null);
+        setShowAllModels(false);
+      }
+      if (next.url === "") {
+        setCustomKeyDraft("");
+        setCustomKeyRejectedState(false);
+      }
+    } catch (err) {
+      const reason = customUrlRejectionOf(err);
+      setCustomUrlRejection(reason);
+      if (reason === null) {
+        onShowToast?.(t("settings.ai.customProviderSaveFailed"));
+      }
+    }
+  };
+
+  const commitCustomKey = async () => {
+    const next = customKeyDraft.trim();
+    if (next.length === 0) return;
+    try {
+      const view = await saveCustomProviderKey(next);
+      setCustomView(view);
+      setCustomKeyDraft("");
+      setCustomKeyRejectedState(false);
+    } catch (err) {
+      if (customProviderKeyRejected(err)) {
+        setCustomKeyRejectedState(true);
+      } else {
+        onShowToast?.(t("settings.ai.customProviderSaveFailed"));
+      }
+    }
+  };
+
+  const revokeCustomKey = async () => {
+    try {
+      const view = await saveCustomProviderKey(null);
+      setCustomView(view);
+      setCustomKeyDraft("");
+      setCustomKeyRejectedState(false);
+      setModels(null);
+      setModelsError(null);
+      setShowAllModels(false);
+    } catch {
+      onShowToast?.(t("settings.ai.customProviderSaveFailed"));
+    }
+  };
+
+  const acceptCustomConsent = async () => {
+    setCustomConsentOpen(false);
+    try {
+      const view = await saveCustomProviderConsent();
+      setCustomView(view);
+    } catch {
+      onShowToast?.(t("settings.ai.customProviderSaveFailed"));
+    }
+  };
+
+  const commitModel = async (model: string | null) => {
+    if (isCustom) {
+      try {
+        const view = await saveCustomProviderModel(model);
+        setCustomView(view);
+      } catch {
+        onShowToast?.(t("settings.ai.customProviderSaveFailed"));
+      }
+      return;
+    }
+    await setAiProviderModel(model);
   };
 
   /** Ask the provider what it publishes. Explicit rather than automatic: the
@@ -1034,7 +1196,8 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
   // and answering. Leaving it out of the options makes SearchableSelect
   // summarise an empty selection, so the panel would show "No model chosen"
   // about a vault that has one.
-  const storedModel = prefs.ai_provider_model;
+  const storedModel = isCustom ? (customView?.model ?? null) : prefs.ai_provider_model;
+  const activeHasKey = isCustom ? Boolean(customView?.has_key) : hasKey;
   const modelOptions =
     visibleModels === null
       ? []
@@ -1068,6 +1231,103 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
                     })}`
                   : ""
               }`;
+
+  const providerModelRow = (
+            <SettingRow
+              label={t("settings.ai.providerModelLabel")}
+              testId="ai.provider-model-row"
+              control={
+                <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+                  {visibleModels !== null && modelOptions.length > 1 ? (
+                    // SearchableSelect, not Select: a provider catalogue runs to
+                    // hundreds of entries, which is past where a plain dropdown
+                    // is usable (docs/design/README.md "The setting row",
+                    // decisions.md 2026-08-01). The synthetic "" option stays:
+                    // the primitive's `placeholder` DISPLAYS an empty selection
+                    // but offers no way to return to one, and letting a user put
+                    // a model back is existing behaviour.
+                    <SearchableSelect
+                      options={modelOptions}
+                      selected={
+                        storedModel !== null && storedModel !== ""
+                          ? [storedModel]
+                          : []
+                      }
+                      onChange={(next) => {
+                        const picked = next[0];
+                        void commitModel(
+                          picked === undefined || picked === "" ? null : picked,
+                        );
+                      }}
+                      aria-label={t("settings.ai.providerModelLabel")}
+                      placeholder={t("settings.ai.providerModelNone")}
+                      testId="ai.provider-model-select"
+                    />
+                  ) : (
+                    <SearchableSelect
+                      options={
+                        storedModel === null
+                          ? []
+                          : [
+                              {
+                                value: storedModel,
+                                label: storedModel,
+                              },
+                            ]
+                      }
+                      selected={
+                        storedModel === null
+                          ? []
+                          : [storedModel]
+                      }
+                      onChange={() => {}}
+                      disabled
+                      aria-label={t("settings.ai.providerModelLabel")}
+                      placeholder={t("settings.ai.providerModelNone")}
+                      testId="ai.provider-model-current"
+                    />
+                  )}
+                  <IconButton
+                    icon="refresh-cw"
+                    label={t("settings.ai.providerModelLoad")}
+                    tooltip
+                    bordered
+                    disabled={!aiEnabled || !activeHasKey || modelsLoading}
+                    testId="ai.provider-model-load"
+                    onClick={() => void loadModels()}
+                  />
+                </div>
+              }
+            >
+            {/* Three states, three sentences. An empty array is "we asked and
+                the provider published none"; a non-empty array with nothing
+                text-capable is a DIFFERENT fact (the provider does publish
+                models, just not the kind Myne asks for); an error names the
+                refusal from the shared taxonomy. */}
+            {modelStateCopy !== null && (
+              <p data-testid="ai.provider-model-state" style={HELPER_STYLE}>
+                {modelStateCopy}
+              </p>
+            )}
+            {/* Only offered when the filter is actually withholding
+                something: a link that always says "show all" while there is
+                nothing more to show implies a list is being kept from the
+                user when it is not. */}
+            {hiddenCount > 0 && (
+              <button
+                type="button"
+                data-testid="ai.provider-model-show-all"
+                onClick={() => setShowAllModels((v) => !v)}
+                className="myne-text-link"
+                style={LINK_STYLE}
+              >
+                {showAllModels
+                  ? t("settings.ai.providerModelShowTextOnly")
+                  : t("settings.ai.providerModelShowAll")}
+              </button>
+            )}
+            </SettingRow>
+  );
 
   // Built once: the Advanced topic places it in the Preferences section in
   // both branches (with AI on, beside the voice preferences; with AI off, alone).
@@ -1461,6 +1721,165 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
           style={BLOCK_STYLE}
           data-testid="ai.provider-remote-section"
         >
+          {isCustom ? (
+            <div data-testid="ai.custom-provider-section">
+              <label
+                style={{ ...LABEL_STYLE, marginTop: "var(--space-2)" }}
+                htmlFor="ai-custom-url"
+              >
+                {t("settings.ai.customProviderUrlLabel")}
+              </label>
+              <div style={{ marginTop: "var(--space-1)" }}>
+                <Input
+                  id="ai-custom-url"
+                  data-testid="ai.custom-url-input"
+                  mono
+                  type="text"
+                  inputMode="url"
+                  spellCheck={false}
+                  autoComplete="off"
+                  disabled={!aiEnabled}
+                  invalid={customUrlRejection !== null}
+                  value={customUrlDraft}
+                  placeholder="https://api.example.com/v1"
+                  aria-describedby={
+                    customUrlRejection !== null ? "ai-custom-url-error" : undefined
+                  }
+                  onChange={(e) => {
+                    setCustomUrlDraft(e.target.value);
+                    if (customUrlRejection !== null) setCustomUrlRejection(null);
+                  }}
+                  onBlur={() => void commitCustomUrl()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void commitCustomUrl();
+                    }
+                  }}
+                />
+              </div>
+              {customUrlRejection !== null && (
+                <p
+                  id="ai-custom-url-error"
+                  data-testid="ai.custom-url-error"
+                  role="alert"
+                  style={{ ...HELPER_STYLE, color: "var(--danger)" }}
+                >
+                  {customRejectionText(t, customUrlRejection)}
+                </p>
+              )}
+              <p style={HELPER_STYLE}>{t("settings.ai.customProviderHelper")}</p>
+              <label
+                style={{ ...LABEL_STYLE, marginTop: "var(--space-2)" }}
+                htmlFor="ai-custom-key"
+              >
+                {t("settings.ai.providerKeyLabel")}
+              </label>
+              <div
+                style={{
+                  ...TOGGLE_ROW_STYLE,
+                  marginTop: "var(--space-1)",
+                  gap: "var(--space-2)",
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Input
+                    id="ai-custom-key"
+                    data-testid="ai.custom-key-input"
+                    mono
+                    type="password"
+                    spellCheck={false}
+                    autoComplete="off"
+                    disabled={!aiEnabled}
+                    value={customKeyDraft}
+                    placeholder={
+                      customView?.has_key
+                        ? t("settings.ai.providerKeyReplace")
+                        : t("settings.ai.providerKeyAdd")
+                    }
+                    onChange={(e) => {
+                      setCustomKeyDraft(e.target.value);
+                      if (customKeyRejectedState) setCustomKeyRejectedState(false);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void commitCustomKey();
+                      }
+                    }}
+                  />
+                </div>
+                <IconButton
+                  icon="circle-check"
+                  label={t("settings.ai.providerKeySave")}
+                  tooltip
+                  disabled={!aiEnabled || customKeyDraft.trim().length === 0}
+                  testId="ai.custom-key-save"
+                  onClick={() => void commitCustomKey()}
+                />
+                {customView?.has_key ? (
+                  <IconButton
+                    icon="trash-2"
+                    label={t("settings.ai.providerKeyRevoke")}
+                    tooltip
+                    disabled={!aiEnabled}
+                    testId="ai.custom-key-revoke"
+                    onClick={() => void revokeCustomKey()}
+                  />
+                ) : null}
+              </div>
+              <p data-testid="ai.custom-key-state" style={HELPER_STYLE}>
+                {customView?.has_key
+                  ? t("settings.ai.providerKeyStored")
+                  : t("settings.ai.providerKeyNone")}
+              </p>
+              {customKeyRejectedState ? (
+                <p
+                  data-testid="ai.custom-key-error"
+                  role="alert"
+                  style={{ ...HELPER_STYLE, color: "var(--danger)" }}
+                >
+                  {t("settings.ai.customProviderKeyRejected")}
+                </p>
+              ) : null}
+              {providerModelRow}
+              {customView?.authority && !customView.consent_current ? (
+                <div
+                  data-testid="ai.custom-consent-section"
+                  style={{ marginTop: "var(--space-2)" }}
+                >
+                  <p data-testid="ai.custom-consent-needed" style={HELPER_STYLE}>
+                    {t("settings.ai.customProviderConsentNeeded", {
+                      authority: customView.authority,
+                    })}
+                  </p>
+                  <Button
+                    variant="secondary"
+                    data-testid="ai.custom-consent-open"
+                    onClick={() => setCustomConsentOpen(true)}
+                  >
+                    {t("settings.ai.customProviderConsentReview", {
+                      authority: customView.authority,
+                    })}
+                  </Button>
+                </div>
+              ) : null}
+              {customView?.authority && customView.consent_current ? (
+                <p data-testid="ai.custom-consent-current" style={HELPER_STYLE}>
+                  {t("settings.ai.customProviderConsentGiven", {
+                    authority: customView.authority,
+                  })}
+                </p>
+              ) : null}
+              <AiProviderConsent
+                open={customConsentOpen}
+                providerLabel={customView?.authority ?? ""}
+                onAccept={() => void acceptCustomConsent()}
+                onCancel={() => setCustomConsentOpen(false)}
+              />
+            </div>
+          ) : (
+            <>
             <label
               style={{ ...LABEL_STYLE, marginTop: "var(--space-2)" }}
               htmlFor="ai-provider-key"
@@ -1552,100 +1971,9 @@ export function AiPanel({ onShowToast, onDialogOpenChange }: AiPanelProps) {
                 list is what makes it selectable. The disabled stand-in carries
                 its own testid, so "no list yet" and "the list" stay two states a
                 scenario can tell apart. */}
-            <SettingRow
-              label={t("settings.ai.providerModelLabel")}
-              testId="ai.provider-model-row"
-              control={
-                <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-                  {visibleModels !== null && modelOptions.length > 1 ? (
-                    // SearchableSelect, not Select: a provider catalogue runs to
-                    // hundreds of entries, which is past where a plain dropdown
-                    // is usable (docs/design/README.md "The setting row",
-                    // decisions.md 2026-08-01). The synthetic "" option stays:
-                    // the primitive's `placeholder` DISPLAYS an empty selection
-                    // but offers no way to return to one, and letting a user put
-                    // a model back is existing behaviour.
-                    <SearchableSelect
-                      options={modelOptions}
-                      selected={
-                        storedModel !== null && storedModel !== ""
-                          ? [storedModel]
-                          : []
-                      }
-                      onChange={(next) => {
-                        const picked = next[0];
-                        void setAiProviderModel(
-                          picked === undefined || picked === "" ? null : picked,
-                        );
-                      }}
-                      aria-label={t("settings.ai.providerModelLabel")}
-                      placeholder={t("settings.ai.providerModelNone")}
-                      testId="ai.provider-model-select"
-                    />
-                  ) : (
-                    <SearchableSelect
-                      options={
-                        prefs.ai_provider_model === null
-                          ? []
-                          : [
-                              {
-                                value: prefs.ai_provider_model,
-                                label: prefs.ai_provider_model,
-                              },
-                            ]
-                      }
-                      selected={
-                        prefs.ai_provider_model === null
-                          ? []
-                          : [prefs.ai_provider_model]
-                      }
-                      onChange={() => {}}
-                      disabled
-                      aria-label={t("settings.ai.providerModelLabel")}
-                      placeholder={t("settings.ai.providerModelNone")}
-                      testId="ai.provider-model-current"
-                    />
-                  )}
-                  <IconButton
-                    icon="refresh-cw"
-                    label={t("settings.ai.providerModelLoad")}
-                    tooltip
-                    bordered
-                    disabled={!aiEnabled || !hasKey || modelsLoading}
-                    testId="ai.provider-model-load"
-                    onClick={() => void loadModels()}
-                  />
-                </div>
-              }
-            >
-            {/* Three states, three sentences. An empty array is "we asked and
-                the provider published none"; a non-empty array with nothing
-                text-capable is a DIFFERENT fact (the provider does publish
-                models, just not the kind Myne asks for); an error names the
-                refusal from the shared taxonomy. */}
-            {modelStateCopy !== null && (
-              <p data-testid="ai.provider-model-state" style={HELPER_STYLE}>
-                {modelStateCopy}
-              </p>
-            )}
-            {/* Only offered when the filter is actually withholding
-                something: a link that always says "show all" while there is
-                nothing more to show implies a list is being kept from the
-                user when it is not. */}
-            {hiddenCount > 0 && (
-              <button
-                type="button"
-                data-testid="ai.provider-model-show-all"
-                onClick={() => setShowAllModels((v) => !v)}
-                className="myne-text-link"
-                style={LINK_STYLE}
-              >
-                {showAllModels
-                  ? t("settings.ai.providerModelShowTextOnly")
-                  : t("settings.ai.providerModelShowAll")}
-              </button>
-            )}
-            </SettingRow>
+            {providerModelRow}
+            </>
+          )}
         </div>
       )}
 

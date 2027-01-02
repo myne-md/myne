@@ -110,6 +110,18 @@ describe("AiConsentScreen", () => {
     }
   });
 
+  it("names an explicit recipient override instead of the provider label", () => {
+    renderScreen({ provider: "custom", recipientLabel: "api.example.com" });
+
+    expect(screen.getByTestId("ai-consent.who").textContent).toBe(
+      consentToWhom("api.example.com"),
+    );
+    expect(screen.getByTestId("ai-consent.cannot-verify").textContent).toBe(
+      consentCannotVerify("api.example.com"),
+    );
+    expect(screen.getByTestId("ai-consent.who").textContent).not.toContain("Custom provider");
+  });
+
   it("says the approval covers this device and the key does not", () => {
     renderScreen();
     const scope = screen.getByTestId("ai-consent.scope").textContent ?? "";

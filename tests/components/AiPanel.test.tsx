@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 // Type-only, so it is erased before `vi.hoisted` below runs.
-import type { AiEndpointProtocol, ProviderModel } from "../../src/lib/ai-model-store";
+import type { AiEndpointProtocol, CustomProviderView, ProviderModel } from "../../src/lib/ai-model-store";
 
 // Hoisted so the mock factories (which run BEFORE module-body consts init) can
 // reference these — the canonical vitest pattern for direct factory references.
@@ -32,6 +32,12 @@ const {
   listFolderPaths,
   startModelDownload,
   cancelModelDownloadFor,
+  setAiProvider,
+  loadCustomProvider,
+  saveCustomProviderUrl,
+  saveCustomProviderKey,
+  saveCustomProviderModel,
+  saveCustomProviderConsent,
 } = vi.hoisted(() => ({
   openUrl: vi.fn(() => Promise.resolve()),
   revealItemInDir: vi.fn(() => Promise.resolve()),
@@ -56,6 +62,44 @@ const {
   listFolderPaths: vi.fn((): Promise<{ path: string; label: string }[]> => Promise.resolve([])),
   startModelDownload: vi.fn((_artifact: string) => Promise.resolve()),
   cancelModelDownloadFor: vi.fn((_artifact: string) => {}),
+  setAiProvider: vi.fn((_provider: string | null) => Promise.resolve()),
+  loadCustomProvider: vi.fn((): Promise<CustomProviderView | null> => Promise.resolve(null)),
+  saveCustomProviderUrl: vi.fn((url: string): Promise<CustomProviderView> =>
+    Promise.resolve({
+      url,
+      authority: "api.example.com",
+      consent_current: false,
+      has_key: false,
+      model: null,
+    }),
+  ),
+  saveCustomProviderKey: vi.fn((_key: string | null): Promise<CustomProviderView> =>
+    Promise.resolve({
+      url: "https://api.example.com/v1",
+      authority: "api.example.com",
+      consent_current: false,
+      has_key: true,
+      model: null,
+    }),
+  ),
+  saveCustomProviderModel: vi.fn((_model: string | null): Promise<CustomProviderView> =>
+    Promise.resolve({
+      url: "https://api.example.com/v1",
+      authority: "api.example.com",
+      consent_current: false,
+      has_key: false,
+      model: null,
+    }),
+  ),
+  saveCustomProviderConsent: vi.fn((): Promise<CustomProviderView> =>
+    Promise.resolve({
+      url: "https://api.example.com/v1",
+      authority: "api.example.com",
+      consent_current: true,
+      has_key: false,
+      model: null,
+    }),
+  ),
 }));
 vi.mock("../../src/notes/listFolderPaths", () => ({ listFolderPaths }));
 
@@ -81,11 +125,16 @@ vi.mock("../../src/lib/ai-model-store", async (importOriginal) => ({
   loadAiEndpoint,
   saveAiEndpoint,
   listProviderModels,
+  loadCustomProvider,
+  saveCustomProviderUrl,
+  saveCustomProviderKey,
+  saveCustomProviderModel,
+  saveCustomProviderConsent,
 }));
 vi.mock("../../src/lib/prefs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/prefs")>()),
   aiProviderHasKey,
-  setAiProvider: vi.fn(() => Promise.resolve()),
+  setAiProvider,
   setAiProviderConsent: vi.fn(() => Promise.resolve()),
   setAiProviderKey: vi.fn(() => Promise.resolve()),
   setAiProviderModel: vi.fn(() => Promise.resolve()),
@@ -210,6 +259,22 @@ beforeEach(() => {
   backendClass = "in_process_local";
   listProviderModels.mockClear();
   listProviderModels.mockResolvedValue([]);
+  setAiProvider.mockClear();
+  loadCustomProvider.mockClear();
+  loadCustomProvider.mockResolvedValue(null);
+  saveCustomProviderUrl.mockClear();
+  saveCustomProviderUrl.mockImplementation((url: string) =>
+    Promise.resolve({
+      url,
+      authority: "api.example.com",
+      consent_current: false,
+      has_key: false,
+      model: null,
+    }),
+  );
+  saveCustomProviderKey.mockClear();
+  saveCustomProviderModel.mockClear();
+  saveCustomProviderConsent.mockClear();
   aiProviderHasKey.mockClear();
   aiProviderHasKey.mockResolvedValue(false);
   openUrl.mockClear();
@@ -1843,5 +1908,136 @@ describe("AiPanel: each hand-picked model row names its role to assistive tech",
       for (const x of ids) expect(row.contains(document.getElementById(x))).toBe(true);
       expect(text.trim()).not.toBe("");
     }
+  });
+});
+
+describe("AiPanel: custom provider section", () => {
+  const view = (
+    overrides: Partial<CustomProviderView> = {},
+  ): CustomProviderView => ({
+    url: "https://api.example.com/v1",
+    authority: "api.example.com",
+    consent_current: false,
+    has_key: false,
+    model: null,
+    ...overrides,
+  });
+
+  it("selecting custom writes the provider immediately and opens no consent dialog", async () => {
+    loadCustomProvider.mockResolvedValue(view());
+    const { rerender } = render(<AiPanel />);
+    fireEvent.click(screen.getByTestId("ai.provider-choice"));
+    const option = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(
+        '[data-testid="ai.provider-choice-option"][data-value="custom"]',
+      );
+      if (el === null) throw new Error("no custom provider option");
+      return el;
+    });
+    fireEvent.click(option);
+    await waitFor(() => expect(setAiProvider).toHaveBeenCalledWith("custom"));
+    expect(screen.queryByTestId("ai-consent.screen")).toBeNull();
+    aiProvider = "custom";
+    rerender(<AiPanel />);
+    const url = (await screen.findByTestId("ai.custom-url-input")) as HTMLInputElement;
+    await waitFor(() => expect(url.value).toBe("https://api.example.com/v1"));
+    expect(screen.getByTestId("ai.custom-key-input")).toBeTruthy();
+    expect(screen.getByTestId("ai.provider-model-row")).toBeTruthy();
+    expect(screen.queryByTestId("ai.provider-key-input")).toBeNull();
+  });
+
+  it("shows the closed URL rejection message under the field", async () => {
+    aiProvider = "custom";
+    loadCustomProvider.mockResolvedValue(null);
+    saveCustomProviderUrl.mockRejectedValueOnce({
+      kind: "Rejected",
+      detail: { reason: "not_https" },
+    });
+    render(<AiPanel />);
+    const input = (await screen.findByTestId("ai.custom-url-input")) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "http://api.example.com/v1" } });
+    fireEvent.blur(input);
+    const error = await screen.findByTestId("ai.custom-url-error");
+    expect(error.textContent).toBe("settings.ai.customProviderRejected.notHttps");
+    expect(input.value).toBe("http://api.example.com/v1");
+  });
+
+  it("saves the custom key, clears the draft and shows the stored state", async () => {
+    aiProvider = "custom";
+    loadCustomProvider.mockResolvedValue(view());
+    saveCustomProviderKey.mockResolvedValue(view({ has_key: true }));
+    render(<AiPanel />);
+    const input = (await screen.findByTestId("ai.custom-key-input")) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "sk-test" } });
+    fireEvent.click(screen.getByTestId("ai.custom-key-save"));
+    await waitFor(() => expect(saveCustomProviderKey).toHaveBeenCalledWith("sk-test"));
+    await waitFor(() => expect(input.value).toBe(""));
+    expect(screen.getByTestId("ai.custom-key-state").textContent).toBe(
+      "settings.ai.providerKeyStored",
+    );
+  });
+
+  it("shows the custom consent dialog with the host, accepts, and re-prompts after a host change", async () => {
+    aiProvider = "custom";
+    loadCustomProvider.mockResolvedValue(view());
+    saveCustomProviderConsent.mockResolvedValue(view({ consent_current: true }));
+    render(<AiPanel />);
+    fireEvent.click(await screen.findByTestId("ai.custom-consent-open"));
+    const dialog = await screen.findByTestId("ai-consent.screen");
+    expect(dialog.textContent).toContain("api.example.com");
+    fireEvent.click(screen.getByTestId("ai-consent.accept"));
+    await waitFor(() => expect(saveCustomProviderConsent).toHaveBeenCalledTimes(1));
+    await screen.findByTestId("ai.custom-consent-current");
+    expect(screen.queryByTestId("ai.custom-consent-open")).toBeNull();
+    expect(screen.queryByTestId("ai-consent.screen")).toBeNull();
+
+    saveCustomProviderUrl.mockResolvedValue(
+      view({
+        url: "https://example.org/v1",
+        authority: "example.org",
+        consent_current: false,
+      }),
+    );
+    const input = screen.getByTestId("ai.custom-url-input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "https://example.org/v1" } });
+    fireEvent.blur(input);
+    await waitFor(() =>
+      expect(saveCustomProviderUrl).toHaveBeenCalledWith("https://example.org/v1"),
+    );
+    await screen.findByTestId("ai.custom-consent-open");
+    expect(screen.queryByTestId("ai.custom-consent-current")).toBeNull();
+  });
+
+  it("cancelling the custom consent dialog writes nothing", async () => {
+    aiProvider = "custom";
+    loadCustomProvider.mockResolvedValue(view());
+    render(<AiPanel />);
+    fireEvent.click(await screen.findByTestId("ai.custom-consent-open"));
+    await screen.findByTestId("ai-consent.screen");
+    fireEvent.click(screen.getByTestId("ai-consent.cancel"));
+    await waitFor(() => expect(screen.queryByTestId("ai-consent.screen")).toBeNull());
+    expect(saveCustomProviderConsent).not.toHaveBeenCalled();
+    expect(screen.getByTestId("ai.custom-consent-open")).toBeTruthy();
+  });
+
+  it("resets the custom view state when switching away and reloads on return", async () => {
+    aiProvider = "custom";
+    loadCustomProvider.mockResolvedValue(view());
+    const { rerender } = render(<AiPanel />);
+    const first = (await screen.findByTestId("ai.custom-url-input")) as HTMLInputElement;
+    await waitFor(() => expect(first.value).toBe("https://api.example.com/v1"));
+
+    aiProvider = "openrouter";
+    rerender(<AiPanel />);
+    await waitFor(() => expect(screen.queryByTestId("ai.custom-url-input")).toBeNull());
+    expect(screen.getByTestId("ai.provider-key-input")).toBeTruthy();
+
+    loadCustomProvider.mockResolvedValue(
+      view({ url: "https://example.org/v1", authority: "example.org" }),
+    );
+    aiProvider = "custom";
+    rerender(<AiPanel />);
+    const second = (await screen.findByTestId("ai.custom-url-input")) as HTMLInputElement;
+    await waitFor(() => expect(second.value).toBe("https://example.org/v1"));
   });
 });

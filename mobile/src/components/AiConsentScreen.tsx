@@ -91,18 +91,20 @@ function Clause({
 
 export function AiConsentScreen({
   provider,
+  recipientLabel,
   onAccept,
   onCancel,
 }: {
   /** The provider's wire name, e.g. `openrouter`. */
   provider: string;
+  recipientLabel?: string;
   onAccept: () => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
   // The proper noun, from the shared table. A consent screen that cannot name
   // the recipient is not consent, so this is not allowed to be a wire value.
-  const name = providerLabelOf(provider) ?? provider;
+  const name = recipientLabel ?? providerLabelOf(provider) ?? provider;
 
   // **A PORTAL, because the settings sheet paints with a `backdrop-filter`**,
   // which makes it a containing block for fixed descendants: `inset: 0` meant

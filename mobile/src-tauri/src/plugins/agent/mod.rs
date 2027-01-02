@@ -4,11 +4,11 @@
 //! The command cores live in `myne-core`, and since myne-md/myne#456 so does the
 //! host-generic half of the command surface, so what is here is this client's
 //! own wiring: the two seams that genuinely differ (its registry and its
-//! full-text searcher), the nine IPC wrappers, and `init()`.
+//! full-text searcher), the IPC wrappers, and `init()`.
 //!
 //! ## Capability ACL
 //!
-//! `agent:default` bundles all nine, main-window-only. The guard split is the
+//! `agent:default` bundles all fourteen, main-window-only. The guard split is the
 //! same one the desktop plugin documents, because both clients call the same
 //! guard functions: seven are unlock-gated, five of those additionally re-read
 //! the `ai_enabled` opt-in host-side, and `agent_cancel` is gated on neither
@@ -113,8 +113,22 @@ fn prefs_reader<R: Runtime>(app: tauri::AppHandle<R>) -> myne_core::inference::s
             )
             .await
             .ok()?;
+            let custom_provider = match app.path().app_config_dir() {
+                Ok(dir) => {
+                    let path = myne_core::inference::custom_provider::custom_provider_path_in(&dir);
+                    myne_core::inference::custom_provider::read_custom_provider(
+                        &myne_core::vault_io::StdVaultIo,
+                        &path,
+                    )
+                    .await
+                    .ok()
+                    .flatten()
+                }
+                Err(_) => None,
+            };
             Some(myne_core::inference::state::PrefsSnapshot {
                 prefs,
+                custom_provider,
                 vault_id: vault.active_vault_id().await,
             })
         })
@@ -155,6 +169,11 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::agent_last_run,
             commands::agent_capability,
             commands::agent_list_provider_models,
+            commands::agent_get_custom_provider,
+            commands::agent_set_custom_provider_url,
+            commands::agent_set_custom_provider_key,
+            commands::agent_set_custom_provider_model,
+            commands::agent_set_custom_provider_consent,
         ])
         .build()
 }
@@ -308,14 +327,6 @@ mod acl_tests {
             );
         }
 
-        // The count floor, last. The comparisons above prove the four sources
-        // AGREE; they cannot prove the four are not all missing the same
-        // command, which is what a whole-command deletion looks like. EIGHT is
-        // the roster as it stands, so shipping a ninth is an edit here too.
-        // (This comment said nine directly above an assertion of eight, from
-        // the round-two removal of `agent_status`, myne-md/myne#531 review
-        // round five. A prose number beside the number it describes is the one
-        // place drift is both cheapest to introduce and most misleading.)
         assert_eq!(
             (
                 granted.len(),
@@ -323,14 +334,14 @@ mod acl_tests {
                 registered.len(),
                 declared.len()
             ),
-            (9, 9, 9, 9),
+            (14, 14, 14, 14),
             "the agent plugin's command roster changed; update this floor in the same \
              change that adds or removes a command"
         );
     }
 
     /// The plugin's capability bundle has to be granted to the main window, or
-    /// all nine are refused however well the four sources above agree.
+    /// all fourteen are refused however well the four sources above agree.
     /// The bundle is granted, and it is granted to the main window only.
     ///
     /// **Asserted on the STATIC file, unlike desktop's.** That plugin compiles

@@ -257,6 +257,8 @@ export function providerLabelOf(wire: string | null | undefined): string | undef
       return "OpenCode Zen";
     case "opencode-go":
       return "OpenCode Go";
+    case "custom":
+      return "Custom provider";
     default:
       return wire;
   }

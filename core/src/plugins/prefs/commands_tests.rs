@@ -5724,3 +5724,115 @@ fn set_calendar_visibility_persists_and_clears() {
         }
     });
 }
+
+#[test]
+fn set_ai_provider_accepts_custom_and_clears_its_config_when_leaving() {
+    rt().block_on(async {
+        let (tmp, state) = make_temp_vault_with_unlocked_state(0x51).await;
+        let hooks = noop_hooks();
+        let io = crate::vault_io::StdVaultIo;
+        let host = crate::host::test_host::TestHost::new(tmp.path());
+        let config_path = host
+            .app_config_dir()
+            .expect("config dir")
+            .join("ai-custom-provider.json");
+        std::fs::create_dir_all(config_path.parent().expect("parent")).expect("config dir");
+        std::fs::write(&config_path, r#"{"base_url":"https://api.example.com/v1"}"#)
+            .expect("seed custom config");
+
+        set_ai_provider_with_dir(
+            tmp.path(),
+            &state,
+            &hooks,
+            Some("custom".into()),
+            &io,
+            &host,
+        )
+        .await
+        .expect("custom is accepted");
+        assert_eq!(
+            prefs_read_with_dir(tmp.path(), &state, &io)
+                .await
+                .expect("read")
+                .ai_provider
+                .as_deref(),
+            Some("custom")
+        );
+        assert!(
+            config_path.exists(),
+            "selecting custom must not delete its device-local config"
+        );
+
+        set_ai_provider_with_dir(
+            tmp.path(),
+            &state,
+            &hooks,
+            Some("openrouter".into()),
+            &io,
+            &host,
+        )
+        .await
+        .expect("switch away");
+        assert!(
+            !config_path.exists(),
+            "switching away from custom deletes its device-local config"
+        );
+
+        set_ai_provider_with_dir(
+            tmp.path(),
+            &state,
+            &hooks,
+            Some("custom".into()),
+            &io,
+            &host,
+        )
+        .await
+        .expect("reselect custom");
+        std::fs::write(&config_path, r#"{"base_url":"https://api.example.com"}"#)
+            .expect("reseed custom config");
+        set_ai_provider_with_dir(tmp.path(), &state, &hooks, None, &io, &host)
+            .await
+            .expect("clear provider");
+        assert!(
+            !config_path.exists(),
+            "clearing the provider deletes custom config"
+        );
+
+        set_ai_provider_with_dir(
+            tmp.path(),
+            &state,
+            &hooks,
+            Some("custom".into()),
+            &io,
+            &host,
+        )
+        .await
+        .expect("select custom again");
+        set_ai_provider_with_dir(tmp.path(), &state, &hooks, None, &io, &host)
+            .await
+            .expect("missing config file is fine");
+        assert!(!config_path.exists());
+    });
+}
+
+#[test]
+fn set_ai_provider_consent_refuses_custom() {
+    rt().block_on(async {
+        let (tmp, state) = make_temp_vault_with_unlocked_state(0x52).await;
+        let hooks = noop_hooks();
+        let io = crate::vault_io::StdVaultIo;
+        let host = crate::host::test_host::TestHost::new(tmp.path());
+
+        let refused =
+            set_ai_provider_consent_from_host(&host, &state, &hooks, Some("custom".into()), &io)
+                .await;
+        assert!(matches!(refused, Err(PrefsWriteError::InvalidValue)));
+        assert_eq!(
+            prefs_read_with_dir(tmp.path(), &state, &io)
+                .await
+                .expect("read")
+                .ai_provider_consent,
+            None
+        );
+    });
+}
