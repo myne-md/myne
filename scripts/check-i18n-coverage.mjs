@@ -139,7 +139,11 @@ function flatten(obj, prefix = "", acc = {}) {
   return acc;
 }
 
-/** `{ base -> Set<category> }` for every plural group in one flattened catalog. */
+/**
+ * `{ base -> Set<category> }` for every key ending in a category suffix in one
+ * flattened catalog. A candidate only: whether a base is a plural FAMILY is
+ * decided against English below.
+ */
 function pluralGroups(catalog) {
   const groups = new Map();
   for (const key of Object.keys(catalog)) {
@@ -294,7 +298,15 @@ export function analyse(io) {
   }
 
   const enKeys = Object.keys(en);
-  const enBases = new Set([...pluralGroups(en).keys()]);
+  // A plural family exists only where English carries `other` for that base.
+  // Every CLDR set has `other`, so a base English gives none to is not a family:
+  // it is a separate key that merely ends in a category word. The shipped case
+  // is `settings.ai.externalAccess.verb.note_read_many`, an MCP verb name beside
+  // the distinct `verb.note_read`. Reading it as a category demanded `_one` and
+  // `_other` of every locale for a base English has no plural form for.
+  const enBases = new Set(
+    [...pluralGroups(en)].filter(([, cats]) => cats.has("other")).map(([base]) => base),
+  );
   // English's placeholder sets, computed once. Inside the loop this was 31
   // re-scans of the same 3,278 strings for 3,278 distinct answers.
   const enPlaceholders = new Map(
@@ -342,7 +354,7 @@ export function analyse(io) {
       continue;
     }
 
-    const groups = pluralGroups(cat);
+    const groups = new Map([...pluralGroups(cat)].filter(([base]) => enBases.has(base)));
     for (const [base, have] of groups) {
       if (!enBases.has(base)) continue; // a key English no longer has: not ours to complete
       const gaps = required.filter((c) => !have.has(c));
@@ -366,7 +378,8 @@ export function analyse(io) {
       coverage: pct(translated, enKeys.length),
       // Two columns, because they are two different facts and conflating them
       // is what the first draft of the record did. `categories` is what this
-      // catalog actually uses, as the UNION rather than the majority, so one
+      // catalog actually uses, over the bases English treats as a plural family,
+      // as the UNION rather than the majority, so one
       // group carrying a stray extra category shows up instead of being
       // averaged away (a majority is also decided by JSON key order under a
       // tie, and this repo's own tooling reorders plural groups). `required` is

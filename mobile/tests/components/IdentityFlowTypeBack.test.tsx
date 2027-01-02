@@ -30,6 +30,7 @@ vi.mock("../../src/lib/personAccount", () => ({
   personAccountNumber,
   personRegister,
   personListVaults,
+  personMaterialiseVaults,
 }));
 const syncGetEndpoint = vi.hoisted(() => vi.fn());
 const personRegister = vi.hoisted(() => vi.fn());
@@ -37,7 +38,12 @@ const personRegister = vi.hoisted(() => vi.fn());
  *  The mock returns the key (the mobile AGENTS.md convention), which drops them. */
 const tCalls = vi.hoisted(() => [] as Array<[string, unknown]>);
 const personListVaults = vi.hoisted(() => vi.fn());
-vi.mock("../../src/lib/sync", () => ({ syncSetEndpoint, syncGetEndpoint }));
+const personMaterialiseVaults = vi.hoisted(() => vi.fn());
+vi.mock("../../src/lib/sync", () => ({
+  errKind: (e: unknown) => (e as { kind?: string } | null)?.kind ?? "Internal",
+  syncSetEndpoint,
+  syncGetEndpoint,
+}));
 // `useTranslation` echoes keys, so the header's back chevron is reachable by the
 // `common.back` KEY it labels itself with. The `initReactI18next` stub is not
 // decoration: the flow reaches the shared `@myne/i18n` runtime transitively,
@@ -99,6 +105,7 @@ beforeEach(() => {
     approved: true,
   });
   personListVaults.mockReset().mockResolvedValue([]);
+  personMaterialiseVaults.mockReset().mockResolvedValue([]);
 });
 
 afterEach(() => {

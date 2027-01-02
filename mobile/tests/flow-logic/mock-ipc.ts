@@ -161,9 +161,15 @@ export interface MockConfig {
    *  (the default) is the real first answer: an existing device has to approve
    *  this one, which is what the pending screen exists for. */
   personJoinApproved?: boolean;
-  /** `sync_person_list_vaults`: the account's vaults, materialised as local
-   *  frames. What the picker shows after a person join. */
+  /** The account's vault bindings as `sync_person_list_vaults` /
+   *  `sync_person_materialise_vaults` report them. The list command is
+   *  read-only and nulls `vault_id` until the frame is materialised; the
+   *  materialise command writes the frames a person join or the home's bring
+   *  action asked for. */
   personVaults?: Array<{ vault_id: string | null; account_hash_hex: string; role: string }>;
+  /** `sync_person_materialise_vaults` refusal, e.g. `{ kind: "Transport" }`.
+   *  Absent = the frames land. */
+  personMaterialiseError?: { kind: string };
   /** `sync_person_accept_invite` refusal. Absent = the accept lands, and the mock
    *  then reports the accepted vault from `vault_list`, which is what makes the
    *  re-probe reach the editor. */
@@ -445,6 +451,14 @@ export interface MockConfig {
    *  a cancel that cannot remove the bytes must say so rather than close as if
    *  it had. */
   deleteFails?: boolean;
+  /** Seeded device-local custom provider configuration. */
+  customProvider?: {
+    url?: string;
+    authority?: string | null;
+    consent_current?: boolean;
+    has_key?: boolean;
+    model?: string | null;
+  };
   /** Seed + capture for `plugin:chats|*` (myne-md/myne#675). `rows` seeds the
    *  roster `chats_list` returns (each `{ id, created_at, title, updated_at,
    *  version }`); `payloads` maps conversation id → turn-list payload JSON
@@ -606,6 +620,43 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
     // and the panel decides between "Save key" and "Replace key" from this
     // boolean alone, so the mock exposes exactly that and no more.
     let aiHasKey = Boolean(config.prefs?.ai_provider_key);
+    type CustomProviderView = {
+      url: string;
+      authority: string | null;
+      consent_current: boolean;
+      has_key: boolean;
+      model: string | null;
+    };
+    let customProvider: CustomProviderView | null = config.customProvider
+      ? {
+          url: config.customProvider.url ?? "",
+          authority: config.customProvider.authority ?? null,
+          consent_current: config.customProvider.consent_current ?? false,
+          has_key: config.customProvider.has_key ?? false,
+          model: config.customProvider.model ?? null,
+        }
+      : null;
+    const recordCustom = (cmd: string, args: Record<string, unknown>) => {
+      const w = window as unknown as { __customProviderWrites?: Array<{ cmd: string; args: unknown }> };
+      (w.__customProviderWrites ??= []).push({ cmd, args });
+    };
+    const emptyCustom = (): CustomProviderView => ({
+      url: "",
+      authority: null,
+      consent_current: false,
+      has_key: false,
+      model: null,
+    });
+    const authorityOf = (url: string): string | null => {
+      try {
+        const parsed = new URL(url);
+        return parsed.port && parsed.port !== "443"
+          ? `${parsed.hostname}:${parsed.port}`
+          : parsed.hostname;
+      } catch {
+        return null;
+      }
+    };
 
     // Quick-unlock canned state — mutable so a setup/disable call is reflected
     // by the next `quick_unlock_status` read (the settings toggle round-trip).
@@ -780,9 +831,10 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
      *  real sequence: `sync_person_accept_invite` materializes and unlocks the
      *  slot host-side, and the shell then re-probes and finds it. */
     let acceptedVaultId: string | null = null;
-    /** Frames a PERSON JOIN wrote on this device (myne#957 follow-up). Written by
-     *  `sync_person_list_vaults`, which is the only thing that materialises them,
-     *  and read by `vault_list` / `vault_slot_kind`.
+    /** Frames a PERSON JOIN or an explicit home "bring vaults" act wrote on this
+     *  device (myne#957 follow-up). Written by `sync_person_materialise_vaults`,
+     *  which is the only thing that materialises them, and read by `vault_list`
+     *  / `vault_slot_kind`.
      *
      *  They are reported LOCKED and that is the whole point of the fixture: a
      *  person join writes `vault.meta` and installs no key
@@ -1262,6 +1314,57 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         throw "FeatureOff";
       },
       "plugin:agent|agent_list_provider_models": () => [{ id: "a/model" }],
+      "plugin:agent|agent_get_custom_provider": () => customProvider,
+      "plugin:agent|agent_set_custom_provider_url": (args) => {
+        recordCustom("url", args);
+        const url = String(args.url ?? "").trim();
+        if (url === "") {
+          customProvider = null;
+          return emptyCustom();
+        }
+        if (/\s/.test(url)) throw { kind: "Rejected", detail: { reason: "whitespace" } };
+        if (url.includes("#")) throw { kind: "Rejected", detail: { reason: "fragment" } };
+        if (url.includes("?")) throw { kind: "Rejected", detail: { reason: "query" } };
+        if (!url.startsWith("https://")) throw { kind: "Rejected", detail: { reason: "not_https" } };
+        const authority = authorityOf(url);
+        if (authority === null) throw { kind: "Rejected", detail: { reason: "invalid_host" } };
+        const keepConsent =
+          customProvider !== null && customProvider.authority === authority && customProvider.consent_current;
+        customProvider = {
+          url,
+          authority,
+          consent_current: keepConsent,
+          has_key: customProvider?.has_key ?? false,
+          model: customProvider?.model ?? null,
+        };
+        return customProvider;
+      },
+      "plugin:agent|agent_set_custom_provider_key": (args) => {
+        recordCustom("key", args);
+        const key = typeof args.key === "string" ? args.key.trim() : null;
+        if (key !== null && key !== "" && /[\u0000-\u001f\u007f]/.test(key)) {
+          throw { kind: "InvalidKey" };
+        }
+        const base = customProvider ?? emptyCustom();
+        customProvider = { ...base, has_key: key !== null && key !== "" };
+        return customProvider;
+      },
+      "plugin:agent|agent_set_custom_provider_model": (args) => {
+        recordCustom("model", args);
+        const model = typeof args.model === "string" ? args.model.trim() : "";
+        const base = customProvider ?? emptyCustom();
+        customProvider = { ...base, model: model === "" ? null : model };
+        return customProvider;
+      },
+      "plugin:agent|agent_set_custom_provider_consent": () => {
+        recordCustom("consent", {});
+        const base = customProvider;
+        if (!base || !base.authority) {
+          throw { kind: "Rejected", detail: { reason: "empty" } };
+        }
+        customProvider = { ...base, consent_current: true };
+        return customProvider;
+      },
       "plugin:prefs|set_reminders_enabled": (args) => {
         const enabled = Boolean(args.enabled);
         const w = window as unknown as { __remindersEnabledWrites?: boolean[] };
@@ -2398,9 +2501,20 @@ export async function installMockIpc(page: Page, cfg: MockConfig = {}): Promise<
         };
       },
       "plugin:sync|sync_person_list_vaults": () => {
+        // Read-only: report the account's bindings and the containers this device
+        // already holds. A row whose id is not in the local frames yet comes back
+        // with `vault_id: null`; this command never writes a frame.
+        return (config.personVaults ?? []).map((row) =>
+          row.vault_id !== null && personJoinedFrames.includes(row.vault_id)
+            ? row
+            : { ...row, vault_id: null },
+        );
+      },
+      "plugin:sync|sync_person_materialise_vaults": () => {
         // The frames land HERE, which is the real sequence: this command is the
-        // only thing that writes them, and every row without an id is a binding
+        // explicit act that writes them, and every row without an id is a binding
         // this device could not hold.
+        if (config.personMaterialiseError) throw config.personMaterialiseError;
         for (const row of config.personVaults ?? []) {
           if (row.vault_id !== null && !personJoinedFrames.includes(row.vault_id)) {
             personJoinedFrames.push(row.vault_id);

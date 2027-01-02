@@ -2,6 +2,8 @@
   "agent": {
     "composer": {
       "placeholder": "Chiedi all'AI…",
+      "noModel": "Nessun modello è scelto per {{provider}}, quindi non c'è ancora niente da inviare. Scegline uno in Impostazioni › AI.",
+      "sending": "Invio",
       "scopeLabel": "Lavora su",
       "scopeCount_one": "{{count}} nota",
       "scopeCount_many": "{{count}} note",
@@ -76,6 +78,17 @@
     },
     "scope": {
       "title": "Includere {{folder}}?",
+      "egressShort": "fuori dal dispositivo verso {{provider}}, che non è gestito da Myne",
+      "egressLocal": "Queste note vanno a un programma in esecuzione su questo computer. Myne non può vedere se le manda fuori da questo dispositivo.",
+      "templateTitle": "Includere il modello {{template}}?",
+      "templateGrant": "L'AI potrebbe leggere e modificare {{template}}.",
+      "allTemplatesTitle": "Includere tutti i modelli?",
+      "allTemplatesGrant_one": "L'AI potrebbe leggere e modificare {{count}} modello.",
+      "allTemplatesGrant_many": "L'AI potrebbe leggere e modificare {{count}} modelli.",
+      "allTemplatesGrant_other": "L'AI potrebbe leggere e modificare {{count}} modelli.",
+      "countsUnavailableTemplates": "L'AI ha chiesto di leggere anche i modelli. Quante note aggiunga è stato impossibile verificarlo ora.",
+      "expand": "Mostra cosa viene inviato e cosa resta fuori",
+      "collapse": "Nascondi i dettagli",
       "grant_one": "L'AI potrebbe leggere e modificare {{count}} nota in {{folder}}.",
       "grant_many": "L'AI potrebbe leggere e modificare {{count}} note in {{folder}}.",
       "grant_other": "L'AI potrebbe leggere e modificare {{count}} note in {{folder}}.",
@@ -93,6 +106,7 @@
     },
     "review": {
       "title": "Esamina le modifiche",
+      "eventBadge": "Evento",
       "statusWaiting": "In attesa della tua approvazione",
       "scopeTotal_one": "{{count}} nota nell'ambito",
       "scopeTotal_many": "{{count}} note nell'ambito",
@@ -277,6 +291,8 @@
       "historyLabel": "Cronologia",
       "searchClear": "Mostra tutte le conversazioni"
     },
+    "title": "Assistente di Myne",
+    "sidebarLabel": "Conversazioni",
     "focus": {
       "title": "Agente sulla nota",
       "openNote": "Apri nota"
@@ -320,6 +336,24 @@
       "title": "Pulisci gli allegati inutilizzati",
       "willBeReclaimed": "Verranno recuperati {{size}}."
     },
+    "folderScope": "Cartella",
+    "folderEmpty": "Questa cartella è vuota. Tocca Carica per aggiungere qualcosa.",
+    "folderDelete": "Elimina cartella",
+    "folderDeleteNotEmpty": "Elimina cartella (solo se vuota)",
+    "folderRename": "Rinomina cartella",
+    "folderDeletePrompt": "La cartella sparisce. Nient'altro viene eliminato.",
+    "folderCount_one": "{{count}} file",
+    "folderCount_many": "{{count}} file",
+    "folderCount_other": "{{count}} file",
+    "moveCount_one": "{{count}} file",
+    "moveCount_many": "{{count}} file",
+    "moveCount_other": "{{count}} file",
+    "deleteCount_one": "{{count}} file",
+    "deleteCount_many": "{{count}} file",
+    "deleteCount_other": "{{count}} file",
+    "selectedCount_one": "{{count}} selezionato",
+    "selectedCount_many": "{{count}} selezionati",
+    "selectedCount_other": "{{count}} selezionati",
     "coverPicker": {
       "dropHint": "Trascina un'immagine per usarla come copertina.",
       "empty": "Ancora nessuna immagine in questa cassaforte. Caricane una o trascina qui un'immagine.",
@@ -340,6 +374,8 @@
     },
     "library": {
       "actionsAriaLabel": "Azioni allegato",
+      "createFolderTitle": "Crea una cartella qui",
+      "folderCreateFailed": "Impossibile creare quella cartella. Nulla è cambiato; riprova.",
       "actionsTitle": "Azioni",
       "checking": "Verifica in corso…",
       "checkUnusedFailedNotice": "Impossibile verificare gli allegati inutilizzati. Riprova.",
@@ -928,6 +964,8 @@
   },
   "common": {
     "cancel": "Annulla",
+    "reset": "Reimposta",
+    "lostBothSecrets": "Se perdi sia la password sia la frase di recupero, le tue note diventano irrecuperabili. Non possiamo aiutarti.",
     "close": "Chiudi",
     "dismiss": "Ignora",
     "prompt": {
@@ -1170,6 +1208,8 @@
         },
         "menu": {
           "reveal": "Mostra nella libreria",
+          "sizeGroup": "Dimensione",
+          "alignGroup": "Allineamento",
           "transcribe": "Trascrivi",
           "customSize": "Dimensione personalizzata…",
           "customSizeInvalid": "Inserisci una larghezza in pixel (1-8192) o una percentuale (1-100%).",
@@ -1533,6 +1573,10 @@
     },
     "frontmatter": {
       "addListItem": "Aggiungi elemento…",
+      "managedLabel": {
+        "updated": "Aggiornato"
+      },
+      "removePropertyAriaLabel": "Rimuovi la proprietà {{key}}",
       "addListItemAriaLabel": "Aggiungi un elemento a {{key}}",
       "addProperty": "+ Aggiungi proprietà",
       "propertiesLabel": "Proprietà",
@@ -1627,6 +1671,7 @@
       "title": {
         "due": "Data di scadenza",
         "repeat": "Ripetizione",
+        "priority": "Priorità",
         "remind": "Promemoria"
       },
       "invalidRemind": "Myne non riesce a leggere questa data, quindi non ti invierà un promemoria.",
@@ -1818,7 +1863,10 @@
       "confirm": "Sposta"
     },
     "sidebar": {
-      "browse": "Sfoglia"
+      "browse": "Sfoglia",
+      "customize": "Personalizza la barra laterale",
+      "moveUp": "Sposta su",
+      "moveDown": "Sposta giù"
     },
     "emptyDetail": {
       "title": "Seleziona una nota",
@@ -1837,6 +1885,8 @@
     },
     "formatBar": {
       "redo": "Ripeti",
+      "more": "Altra formattazione",
+      "moreTitle": "Inserisci e formatta",
       "attachFile": "Allega nuovo file",
       "photoToNote": "Foto in nota",
       "insertFromLibrary": "Inserisci dalla libreria",
@@ -1847,6 +1897,8 @@
     },
     "topBar": {
       "backToNotes": "Torna alle note",
+      "save": "Salva",
+      "saved": "Salvata",
       "noteDetails": "Dettagli della nota",
       "noteActions": "Azioni della nota"
     },
@@ -1881,7 +1933,8 @@
         "daily": "Impossibile aprire la nota di oggi.",
         "weekly": "Impossibile aprire la nota di questa settimana.",
         "monthly": "Impossibile aprire la nota di questo mese."
-      }
+      },
+      "templateMissing": "Il modello usato da questa nota non è stato trovato, quindi è stata aperta una nota vuota. Scegli un altro modello nelle Impostazioni."
     },
     "a11y": {
       "noteBody": "Corpo della nota: {{title}}",
@@ -2944,6 +2997,32 @@
       "emptyBody": "Qui compariranno schede per le note recenti, le attività di oggi e i file che apri spesso. Non è ancora disposto nulla.",
       "title": "Home",
       "arrange": "Disponi",
+      "emptyHint": "Fai clic con il pulsante destro in qualsiasi punto della pagina per aggiungere un widget.",
+      "pageMenu": "Opzioni della home",
+      "addWidget": "Aggiungi un widget",
+      "openSettings": "Apri all'avvio…",
+      "resetBoard": "Reimposta questa superficie home",
+      "resetDone": "Superficie home reimpostata",
+      "a11y": {
+        "moveHandle": "Sposta {{name}}",
+        "resizeHandle": "Ridimensiona {{name}}",
+        "moved": "{{name}} spostato in posizione {{position}}",
+        "resized": "{{name}} impostato alla larghezza {{width}}",
+        "resizedHeight": "{{name}} impostato a {{rows}} righe di altezza",
+        "removed": "{{name}} rimosso"
+      },
+      "groups": {
+        "capture": "Scrivi",
+        "navigate": "Trova",
+        "time": "Tempo",
+        "files": "File",
+        "state": "Cassaforte",
+        "ai": "Agente"
+      },
+      "cardMenu": {
+        "label": "Opzioni del widget"
+      },
+      "saveFailed": "Impossibile salvare la superficie home. L'ultima modifica non è stata memorizzata.",
       "arrangeTitle": "Disponi la tua home",
       "addCard": "Aggiungi una scheda",
       "removeCard": "Rimuovi {{name}}",
@@ -2987,7 +3066,58 @@
         "fileCount_many": "{{count}} di file",
         "fileCount_other": "{{count}} file",
         "statNotes": "{{count}} note",
-        "statFavorites": "{{count}} nei preferiti"
+        "statFavorites": "{{count}} nei preferiti",
+        "startChatGo": "Inizia",
+        "startChatPlaceholder": "Chiedi della tua cassaforte",
+        "recentFilesHint": "Allegati, come anteprime.",
+        "calendarAgendaHint": "Gli eventi della settimana prossima.",
+        "unusedFilesHint": "Allegati a cui nessuna nota rimanda.",
+        "folderCount": "cartelle",
+        "unusedFilesAction": "Apri la libreria dei file",
+        "markdownPlaceholder": "Scrivi una riga, oppure fai clic per modificare",
+        "startChat": "Avvia una conversazione",
+        "tasksEmpty": "Nessuna attività aperta in questa cassaforte.",
+        "recentEmpty": "Ancora niente di scritto. Inizia con una nota; il resto può aspettare.",
+        "todaysTasksHint": "Le attività aperte in tutta la cassaforte.",
+        "syncNow": "Sincronizza ora",
+        "markdownHint": "Una citazione, un promemoria, una riga che resta su questa superficie home.",
+        "unusedFiles": "File inutilizzati",
+        "quickCaptureGo": "Acquisisci",
+        "favouritesEmpty": "Ancora niente nei preferiti. Metti una nota nei preferiti e compare qui.",
+        "writing": "Questa cassaforte",
+        "recentNotesHint": "Le note che hai toccato per ultime.",
+        "today": "oggi",
+        "syncStatusHint": "Se questa cassaforte sta raggiungendo gli altri tuoi dispositivi.",
+        "openTaskList": "Apri l'elenco delle attività",
+        "filesShort": "file",
+        "yesterday": "ieri",
+        "favoritesHint": "Ciò che hai messo nei preferiti.",
+        "markdown": "Nota per me",
+        "favourites": "Preferiti",
+        "recentChats": "Conversazioni recenti",
+        "openAgent": "Apri l'agente",
+        "graphLabel": "Il grafico dei collegamenti della tua cassaforte, {{count}} note",
+        "unavailable": "Questa cassaforte non ha risposto. Qui non se ne sa nulla.",
+        "favoritesShort": "nei preferiti",
+        "storageHint": "{{count}} allegati",
+        "markdownTooLong": "{{bytes}} byte, e questo blocco ne memorizza {{max}}. Accorcialo per salvare.",
+        "comingUpEmpty": "Niente in programma per la settimana prossima.",
+        "syncStatus": "Sincronizzazione",
+        "graphHint": "Come le tue note si collegano tra loro.",
+        "quickCapturePlaceholder": "Una riga diventa una nota",
+        "templatesAction": "Apri i modelli",
+        "noteCount": "note",
+        "openTaskCount": "attività aperte",
+        "savedViewsHint": "Le viste che hai salvato.",
+        "templatesHint": "Parti da una nota che hai già fatto.",
+        "templates": "Modelli",
+        "viewsEmpty": "Ancora nessuna vista salvata.",
+        "comingUp": "In arrivo",
+        "referenceSetsHint": "Cartelle che contengono file.",
+        "storage": "Archiviazione",
+        "notesShort": "note",
+        "startChatHint": "Una riga che scrivi qui apre una conversazione con la riga già scritta.",
+        "manageViews": "Gestisci le viste"
       }
     }
   },
@@ -3205,6 +3335,7 @@
   "settings": {
     "about": {
       "buildChannelDevelopment": "Build di sviluppo",
+      "updateChannelNightly": "Nightly",
       "buildLabel": "Build",
       "buildChannelLabel": "Canale di build",
       "developerModeHelper": "Quelle in cui esci dal percorso di cui Myne risponde, e gli strumenti per utenti esperti di cui quasi nessuno ha bisogno. Disattivarla le nasconde soltanto di nuovo. Ciò che hai attivato resta attivo, e si disattiva dal suo stesso controllo.",
@@ -3528,6 +3659,26 @@
     },
     "dailyNotes": {
       "blankTemplate": "Vuoto (nessun modello)",
+      "search": {
+        "dailyFolderTitle": "Cartella delle note giornaliere",
+        "dailyFolderDescription": "Dove vengono archiviate le nuove note giornaliere.",
+        "dailyFormatTitle": "Formato del titolo delle note giornaliere",
+        "dailyFormatDescription": "Il motivo del nome file delle note giornaliere, costruito con i segnaposto di anno, mese e giorno.",
+        "dailyTemplateTitle": "Modello delle note giornaliere",
+        "dailyTemplateDescription": "Il modello con cui inizia ogni nuova nota giornaliera, oppure una nota vuota intitolata con la data.",
+        "weeklyFolderTitle": "Cartella delle note settimanali",
+        "weeklyFolderDescription": "Dove vengono archiviate le nuove note settimanali.",
+        "weeklyFormatTitle": "Formato del titolo delle note settimanali",
+        "weeklyFormatDescription": "Il motivo del nome file delle note settimanali, costruito con i segnaposto di anno-settimana ISO e numero di settimana.",
+        "weeklyTemplateTitle": "Modello delle note settimanali",
+        "weeklyTemplateDescription": "Il modello con cui inizia ogni nuova nota settimanale, oppure una nota vuota intitolata con la data.",
+        "monthlyFolderTitle": "Cartella delle note mensili",
+        "monthlyFolderDescription": "Dove vengono archiviate le nuove note mensili.",
+        "monthlyFormatTitle": "Formato del titolo delle note mensili",
+        "monthlyFormatDescription": "Il motivo del nome file delle note mensili, costruito con i segnaposto di anno e mese.",
+        "monthlyTemplateTitle": "Modello delle note mensili",
+        "monthlyTemplateDescription": "Il modello con cui inizia ogni nuova nota mensile, oppure una nota vuota intitolata con la data."
+      },
       "folderSearchEmpty": "Nessuna cartella corrisponde.",
       "folderSearchPlaceholder": "Cerca cartelle…",
       "searchEmpty": "Nessun modello corrisponde.",
@@ -3718,6 +3869,12 @@
     },
     "ai": {
       "autoTagHelper": "Quando smetti di digitare, un piccolo modello su questo dispositivo legge la nota e suggerisce tag in cima. Nulla viene aggiunto finché non accetti un suggerimento, a meno che tu non attivi la riga sotto.",
+      "endpointLocalRuntimeGeneric": "Il runtime locale",
+      "endpointProtocolHelper": "Ollama espone una propria API. Scegli Compatibile OpenAI per un runtime locale che serve /v1/chat/completions, come un server di modelli o un proxy locale; deve accettare richieste senza chiave API.",
+      "endpointProtocolLabel": "Protocollo API",
+      "endpointProtocolOllama": "API Ollama",
+      "endpointProtocolOpenAi": "API compatibile OpenAI",
+      "memorySectionLabel": "Memoria dell'agente",
       "autoTagLabel": "Suggerisci i tag automaticamente",
       "autoTagUnavailable": "Non è ancora installato alcun modello per i tag. Una volta installato, attiva l'interruttore in Impostazioni, AI.",
       "consent": {
@@ -3745,6 +3902,7 @@
       "endpointModelPlaceholder": "il nome del modello così come lo elenca il runtime",
       "endpointRejected": {
         "malformed": "Questo non è un indirizzo che Myne può usare. Servono uno schema e una porta esplicita, per esempio http://127.0.0.1:11434.",
+        "unsupportedProtocol": "Myne non parla quel protocollo.",
         "notLoopback": "Questo indirizzo deve trovarsi su questo computer: localhost, 127.0.0.1 o ::1. Per usare un provider che gira altrove, indicalo invece sotto Provider.",
         "unsupportedScheme": "Sono accettati solo indirizzi http e https."
       },
@@ -3869,6 +4027,43 @@
       },
       "externalAccess": {
         "label": "Accesso esterno",
+        "typeToFind": "Scrivi per trovare una cartella.",
+        "moreMatches_one": "{{count}} altra cartella corrisponde. Continua a scrivere per restringere.",
+        "moreMatches_many": "{{count}} altre cartelle corrispondono. Continua a scrivere per restringere.",
+        "moreMatches_other": "{{count}} altre cartelle corrispondono. Continua a scrivere per restringere.",
+        "statesLabel": "Altri stati",
+        "statesHelper": "Le note attive sono sempre incluse. Attiva gli altri stati a cui questa connessione può rivolgersi; uno stato lasciato spento le viene rifiutato.",
+        "statesSummary": "Vede anche: {{states}}.",
+        "state": {
+          "archive": "Note archiviate",
+          "conflict": "Note in conflitto",
+          "template": "Modelli",
+          "trash": "Cestino"
+        },
+        "auditLabel": "Chiamate recenti",
+        "auditHelper": "Le ultime chiamate a cui questa sessione ha risposto, dalla più recente. Mai il testo delle note, i titoli o le query.",
+        "auditLine": "{{time}} · {{connection}} · {{verb}} · {{target}} · {{outcome}} · {{ms}} ms",
+        "pendingBadge": "{{count}} richieste MCP in attesa",
+        "pendingBadge_one": "{{count}} richiesta MCP in attesa",
+        "pendingBadge_many": "{{count}} richieste MCP in attesa",
+        "pendingBadge_other": "{{count}} richieste MCP in attesa",
+        "requestsReview": "Esamina la richiesta",
+        "requestsQueue_one": "{{count}} altra è in coda dietro di essa.",
+        "requestsQueue_many": "{{count}} altre sono in coda dietro di essa.",
+        "requestsQueue_other": "{{count}} altre sono in coda dietro di essa.",
+        "requestAcceptAll": "Consenti tutte",
+        "requestsAccepted_one": "Consentita {{count}} richiesta.",
+        "requestsAccepted_many": "Consentite {{count}} richieste.",
+        "requestsAccepted_other": "Consentite {{count}} richieste.",
+        "requestsAcceptAllFailed": "Alcune richieste non sono state consentite. L'elenco è stato aggiornato.",
+        "writeScopeCount": "Scrive in {{count}} cartelle.",
+        "writeWholeVault": "Scrive in ogni cartella che può leggere, compresa la radice della cassaforte e le cartelle create in seguito.",
+        "selectFolders": "Seleziona cartelle",
+        "editConnection": "Modifica connessione",
+        "pickerNote": "{{count}} cartelle scelte. Fatto le applica a questo consenso.",
+        "excludeCount_one": "{{count}} cartella esclusa",
+        "excludeCount_many": "{{count}} cartelle escluse",
+        "excludeCount_other": "{{count}} cartelle escluse",
         "helperOff": "Disattivato. Nessuno strumento AI può raggiungere questa cassaforte tramite `myne-mcp`.",
         "helperOn": "Attivo mentre questa cassaforte è sbloccata. Myne non può vedere cosa fa uno strumento collegato con ciò che legge.",
         "empty": "Ancora nessuna connessione",
@@ -3926,6 +4121,21 @@
         "readSummary_many": "Può leggere {{count}} note in {{folders}} cartelle.",
         "verb": {
           "note_search": "Cerca note",
+          "note_read_many": "Leggi più note",
+          "note_list": "Elenca le note",
+          "attachment_embeds": "Trova le note che incorporano un file",
+          "note_trash": "Sposta una nota nel Cestino",
+          "note_restore": "Ripristina una nota dal Cestino",
+          "note_archive": "Archivia una nota",
+          "note_unarchive": "Riprendi una nota dall'archivio",
+          "note_template": "Segna come modello",
+          "note_untemplate": "Rimuovi il segno di modello",
+          "note_history": "Elenca le revisioni salvate",
+          "note_history_restore": "Ripristina una revisione salvata",
+          "attachment_import": "Importa un file",
+          "attachment_rename": "Rinomina un file",
+          "attachment_move": "Sposta un file",
+          "vault_changes": "Leggi le modifiche recenti",
           "note_read": "Leggi una nota",
           "vault_list": "Elenca le cartelle",
           "vault_state": "Riepilogo della cassaforte",
@@ -3943,7 +4153,7 @@
         "trademarks": "Myne non è affiliata, sostenuta o sponsorizzata da nessuno di questi strumenti. I nomi e i loghi appartengono ai rispettivi proprietari.",
         "wholeVaultLabel": "Leggi e scrivi tutta la cassaforte",
         "excludeNothing": "Nessuna esclusa",
-        "scopeLineAll": "Ogni cartella esistente è leggibile e scrivibile a meno che tu non la escluda qui sotto. Una cartella che crei dopo è leggibile, ma non scrivibile finché non la indichi.",
+        "scopeLineAll": "Ogni cartella che può leggere è scrivibile a meno che tu non la escluda qui sotto, compresa la radice della cassaforte e le cartelle che crei in seguito.",
         "writeRestore": "Una scrittura conserva un punto di ripristino che puoi ritirare.",
         "scopeLine": "Raggiunge {{count}} note in {{folders}} cartelle e può cambiare qualunque cosa al loro interno.",
         "scopeLine_one": "Raggiunge {{count}} nota in {{folders}} cartelle e può cambiare qualunque cosa nelle cartelle che indichi.",
@@ -4072,6 +4282,13 @@
       "pinReplacesBiometric": " Impostare un PIN sostituisce lo sblocco con {{method}}.",
       "useBiometric": "Usa {{method}}",
       "errorBiometricAuthFailed": "Non è stato possibile configurare Touch ID. Assicurati che un'impronta digitale sia registrata in Impostazioni di Sistema, oppure usa un PIN.",
+      "errorBiometricAuthFailedLinux": "Impossibile configurare l'impronta digitale. Assicurati che un'impronta sia registrata per il tuo utente, oppure usa un PIN.",
+      "errorHardwareUnavailableLinux": "Lo sblocco con impronta digitale non è disponibile su questo sistema. Serve un lettore di impronte e il servizio fprintd.",
+      "helperConfiguredFingerprint": "Configurato tramite {{method}}. Dopo il blocco automatico, il rientro salta la password principale per questa sessione; dopo la chiusura di Myne la password principale serve una volta e poi {{method}} funziona di nuovo.",
+      "helperNotConfiguredFingerprint": "Dopo il blocco automatico, rientra con un PIN o un'impronta digitale invece della password principale completa. È una comodità sopra la cassaforte crittografata: con un PIN la password principale serve di nuovo dopo un riavvio; un'impronta digitale funziona fino alla chiusura di Myne, e dopo un riavvio inserisci la password principale una volta e l'impronta funziona di nuovo.",
+      "methodFingerprint": "Impronta digitale",
+      "searchHelper": "Dopo il blocco automatico, rientra con un PIN o un'impronta digitale invece della password principale completa.",
+      "setupHelperLinux": "Lo sblocco con impronta digitale usa il lettore di impronte del sistema tramite fprintd. Funziona per questa sessione: dopo la chiusura di Myne inserisci la password principale una volta e poi l'impronta funziona di nuovo. Il PIN funziona ovunque.",
       "biometricAuthFailed": "Non è stato possibile configurare {{method}}. Assicurati che sia attivo nelle impostazioni del dispositivo, oppure usa un PIN."
     },
     "shell": {
@@ -4229,6 +4446,8 @@
       "resultsLabel": "Risultati della ricerca",
       "keywords": {
         "accountNumber": "numero di account identità persona supporto passaggio copia",
+        "periodicWeekly": "note periodiche periodicamente note settimanali settimana settimane giorno della settimana anno-settimana cartella modello formato",
+        "periodicMonthly": "note periodiche periodicamente note mensili mese mesi cartella modello formato",
         "aiAutoTag": "tag automatici etichette suggerisci suggerimenti ai auto tag suggestions",
         "aiEndpoint": "ollama endpoint indirizzo runtime locale modello server porta loopback address model port api protocol openai compatible chat completions /v1 v1",
         "aiProvider": "provider remoto cloud openrouter ollama chiave api credenziale consenso invia note remote key consent",
@@ -4313,6 +4532,8 @@
     },
     "dateTime": {
       "dateLabel": "Formato data",
+      "zoneDevice": "Questo dispositivo ({{zone}})",
+      "zoneSearchPlaceholder": "Cerca una città o uno scostamento",
       "dateHelper": "Come viene scritta una data, ovunque Myne ne mostri una.",
       "dateSystem": "Segui la lingua",
       "timeLabel": "Formato ora",
@@ -4327,6 +4548,23 @@
     },
     "calendar": {
       "anchorLabel": "Ora del promemoria per tutto il giorno",
+      "registryLabel": "Calendari",
+      "registryHelper": "Colore, visibilità, ordine e fuso orario, per ogni calendario.",
+      "registryEmpty": "Ancora nessun calendario.",
+      "addCalendar": "Aggiungi calendario",
+      "newZoneLabel": "Fuso orario",
+      "invalidName": "Niente barra e nessun punto finale.",
+      "alreadyExists": "Quel nome è già in uso.",
+      "visibilityOf": "Mostra {{name}}",
+      "moveUp": "Sposta su {{name}}",
+      "moveDown": "Sposta giù {{name}}",
+      "zoneOf": "Fuso orario di {{name}}",
+      "defaultCalendarLabel": "Calendario predefinito",
+      "defaultCalendarHelper": "I nuovi eventi partono da qui, a meno che non ne nominino un altro.",
+      "defaultZoneLabel": "Fuso orario predefinito",
+      "defaultZoneHelper": "Fuso che un nuovo calendario eredita.",
+      "colourOf": "Colore per {{name}}",
+      "removeColour": "Rimuovi il colore per {{name}}",
       "anchorHelper": "A che ora del giorno scatta il promemoria di un evento che dura tutto il giorno. Un evento con un orario conta invece a ritroso dal proprio inizio.",
       "coloursLabel": "Colori del calendario",
       "coloursHelper": "Ogni calendario viene disegnato con il colore che scegli. I colori vengono dal tema, quindi cambiare tema ridisegna anche il calendario.",
@@ -4358,6 +4596,13 @@
     },
     "memory": {
       "heading": "Ciò che l'assistente ricorda",
+      "learnedTitle": "Imparato dal tuo lavoro",
+      "learnedCount_one": "{{count}} voce",
+      "learnedCount_many": "{{count}} voci",
+      "learnedCount_other": "{{count}} voci",
+      "clearConfirmAction": "Rimuovi ogni voce",
+      "showAll": "Mostra tutto",
+      "showFewer": "Mostra meno",
       "helper": "Fatti che l'IA ha imparato lavorando con te. Li scrive essa stessa (al massimo uno per esecuzione); li vedi e puoi correggerne ciascuno. Le voci si sincronizzano con i tuoi altri dispositivi e restano crittografate.",
       "empty": "Le voci appaiono qui quando l'assistente impara qualcosa durante un'esecuzione.",
       "deleteLabel": "Elimina",
@@ -4486,6 +4731,9 @@
     },
     "memberPassword": {
       "reminder": "Impostane uno così questo dispositivo può riaprire la cassaforte.",
+      "helperConfiguredBoth": "Questa cassaforte condivisa si apre con una password o {{method}} memorizzato su questo dispositivo.",
+      "setPasswordFirst": "Imposta prima una password. Questo dispositivo si apre ancora con {{method}}, ma la password è necessaria prima di aggiungere o sostituire un metodo rapido.",
+      "turnOffFast": "Disattiva lo sblocco rapido",
       "title": "Sblocco cassaforte condivisa",
       "helperConfigured": "Questa cassaforte condivisa si apre con {{method}} memorizzato su questo dispositivo.",
       "helperNotConfigured": "Imposta una password o un PIN così questo dispositivo può riaprire la cassaforte. Senza uno dei due, per riaprirla qui serve un nuovo invito dal proprietario.",
@@ -4853,6 +5101,8 @@
     },
     "memberRoster": {
       "loading": "Caricamento membri…",
+      "inviteSent": "Invito inviato",
+      "invitationPerson": "Persona invitata",
       "error": "Impossibile leggere l'elenco dei membri della cassaforte.",
       "hint": "Membri di questa cassaforte. Ognuno si unisce con la propria identità e le proprie credenziali. Il numero di dispositivi è una rivendicazione firmata dal membro, non la prova che possieda la macchina.",
       "empty": "Invita qualcuno a condividere questa cassaforte. Si unisce con la propria identità.",
@@ -5023,6 +5273,7 @@
     },
     "section": {
       "later": "Più tardi",
+      "none": "$t(common.nodate)",
       "overdue": "In ritardo",
       "upcoming": "In arrivo"
     },
@@ -5047,6 +5298,10 @@
   "templates": {
     "manager": {
       "deleteRowLabel": "Elimina il modello {{name}} (sposta nel Cestino)",
+      "createLeftBehind": "«{{name}}» è stato creato, ma la sua voce nell'indice della cassaforte non è stata scritta. Il modello esiste ed è aperto ora.",
+      "count_one": "{{count}} modello",
+      "count_many": "{{count}} modelli",
+      "count_other": "{{count}} modelli",
       "editTemplateLabel": "Modifica il modello {{name}}",
       "emptyBody": "Crea un modello per riutilizzare lo scheletro di una nota: una nota di riunione, un registro giornaliero, una nota di lettura. Scegline uno quando crei una nuova nota.",
       "emptyTitle": "Ancora nessun modello",
@@ -5059,6 +5314,7 @@
       "create": "Crea",
       "createFailed": "Impossibile creare il modello. Riprova."
     },
+    "rowActions": "Azioni per {{title}}",
     "emptyBefore": "Ancora nessun modello. Tocca ",
     "newAction": "Nuovo",
     "emptyAfter": " per creare un modello di nota riutilizzabile, poi crea note a partire da esso (e scegline uno come modello per la nota giornaliera in Impostazioni).",
@@ -5092,6 +5348,8 @@
   },
   "unlock": {
     "backToPicker": "Scegli una cassaforte diversa",
+    "subtitleFingerprint": "Conferma con la tua impronta digitale per continuare.",
+    "useFingerprintInstead": "Usa invece l'impronta digitale",
     "decrypting": "Decifratura…",
     "deleteLink": "Hai perso sia la password che la frase di recupero? Elimina la cassaforte e ricomincia",
     "memberRemoveLink": "Rimuovi questa cassaforte da questo dispositivo",
@@ -5106,6 +5364,9 @@
     "passwordPlaceholder": "Password",
     "quickUnlock": {
       "failed": "Sblocco rapido non riuscito. Usa la tua password.",
+      "unlockWithFingerprint": "Sblocca con l'impronta digitale",
+      "waitingForFingerprint": "In attesa dell'impronta digitale…",
+      "waitingForFingerprintHint": "Tocca il sensore di impronte per sbloccare. Se non succede nulla, usa invece la tua password.",
       "pinAriaLabel": "PIN di sblocco rapido",
       "pinPlaceholder": "PIN",
       "unlockWithPin": "Sblocca con il PIN",
@@ -5210,6 +5471,9 @@
         },
         "phrase-backup": {
           "ackLabel": "Ho capito che nient'altro mi riporta dentro questa cassaforte.",
+          "ackLabelNoPhrase": "Ho capito che non c'è una frase di recupero per questa cassaforte.",
+          "statementNoPhrase": "La tua password è l'unico modo per entrare in questa cassaforte.",
+          "whyNoPhrase": "Una cassaforte creata mentre la tua identità è sbloccata si apre con la sola password. La tua frase di identità prova chi sei su un nuovo dispositivo e non apre alcuna cassaforte, quindi la tua password è l'unico modo per rientrare in questa. Conservala in un luogo sicuro.",
           "statement": "Conserva qualunque cosa Myne ti mostri. Nient'altro ti riporta dentro.",
           "why": "Una cassaforte creata mentre la tua identità è sbloccata si apre con la sola password: la tua frase di identità prova chi sei su un nuovo dispositivo, e non apre alcuna cassaforte. Una cassaforte creata su un dispositivo senza identità porta invece una frase di recupero di 24 parole, e in quel caso è quella frase l'unico modo per rientrare. {{lostBothSecrets}} Trascrivi qualunque cosa questo flusso ti mostri e conservala in un luogo sicuro."
         }
@@ -5232,6 +5496,7 @@
     },
     "provisioning": {
       "heading": "Creazione del tuo account",
+      "headingNoPhrase": "Registrazione della tua cassaforte",
       "caption": "Registrazione di questa cassaforte presso il server di sincronizzazione. Poi arriva la tua frase di recupero.",
       "captionNoPhrase": "Registrazione di questa cassaforte sul server di sincronizzazione. Ci vuole un momento.",
       "footerHint": "Richiede un momento. Lascia aperta questa scheda finché non finisce, così può ripulire dopo di sé se qualcosa va storto."
@@ -5278,7 +5543,7 @@
         "title": "Impossibile scrivere nella cartella della cassaforte"
       },
       "personLocked": {
-        "body": "Sblocca la tua identità con le sue 24 parole, poi crea di nuovo la cassaforte. La tua frase di identità è l'unica credenziale di recupero di questa cassaforte, quindi crearla mentre l'identità è bloccata la renderebbe irrecuperabile.",
+        "body": "Sblocca la tua identità con le sue 24 parole, poi crea di nuovo la cassaforte. Firma la prima lista dei membri della cassaforte, che è ciò che la rende tua, e questo dispositivo la tiene sigillata per questa sessione.",
         "title": "Sblocca prima la tua identità"
       },
       "sessionExpired": {
@@ -5313,6 +5578,10 @@
         "okLabel": "Chiudi comunque",
         "title": "Scartare la creazione della cassaforte?"
       },
+      "provisionFailedNoPhrase": {
+        "body": "Non siamo riusciti a raggiungere il server di sincronizzazione, quindi questo browser è rimasto senza nulla da aprire. Ricomincia quando sarai di nuovo online.",
+        "title": "La tua cassaforte non è stata creata"
+      },
       "genericError": {
         "title": "Qualcosa è andato storto"
       },
@@ -5323,6 +5592,8 @@
     },
     "password": {
       "heading": "Scegli una password principale",
+      "helperLeadNoPhrase": "Myne non memorizza la tua password.",
+      "submitNoPhrase": "Crea cassaforte",
       "helperLead": "Myne non memorizza la tua password né la tua frase di recupero.",
       "submit": "Genera frase di recupero"
     },
@@ -5341,6 +5612,7 @@
     },
     "ready": {
       "body": "Le tue note sono crittografate e archiviate su questo dispositivo. Conserva la tua password e il tuo kit di recupero in un luogo sicuro: sono l'unico modo per rientrare.",
+      "bodyNoPhrase": "Le tue note sono crittografate e archiviate su questo dispositivo. Conserva la tua password in un luogo sicuro: è l'unico modo per rientrare.",
       "decrypting": "Decifratura…",
       "done": "Apri cassaforte",
       "heading": "La tua cassaforte è pronta"
@@ -5448,6 +5720,8 @@
   },
   "invites": {
     "title": "Inviti",
+    "rowFallbackTitle": "Invito a una cassaforte",
+    "rowInvitedOn": "Invitato il {{date}}",
     "loading": "Caricamento inviti…",
     "empty": "Nessun invito ancora.",
     "pendingHeading": "In attesa di te",
@@ -5541,6 +5815,7 @@
   },
   "viewEditor": {
     "saveError": "Impossibile salvare questa vista. Riprova.",
+    "deleteConfirm": "Eliminare questa vista? Viene rimosso solo il filtro salvato.",
     "deleteError": "Impossibile eliminare questa vista. Riprova.",
     "editView": "Modifica vista",
     "condition": {
@@ -5740,6 +6015,7 @@
   },
   "identityHome": {
     "createVaultCta": "Crea una cassaforte",
+    "invitesLockedHint": "Sblocca la tua identità per vedere a quale cassaforte corrisponde ogni invito.",
     "createVaultLocked": "Sblocca la tua identità per creare una cassaforte. Firma la prima lista dei membri della cassaforte, che è ciò che la rende tua, e questo dispositivo la tiene sigillata per questa sessione.",
     "invitesError": "Impossibile caricare gli inviti. Controlla la connessione e il server di sincronizzazione.",
     "invitesHeading": "Inviti",
@@ -5883,7 +6159,6 @@
     },
     "forget": {},
     "lead": "Un'identità permette alle persone di invitarti in una cassaforte e consente a una sola identità di possedere molte casseforti. Richiede un server di sincronizzazione per conservare le tue note crittografate e raggiungerti.",
-    "createFailed": "Non è stato possibile creare l'identità. Controlla il server di sincronizzazione e riprova.",
     "held": {
       "title": "Su questo dispositivo è già presente un'identità",
       "lead": "Questo dispositivo contiene già un'identità. Dimenticarla fa perdere a questo dispositivo l'accesso a qualsiasi cassaforte che possiede o a cui si è unita, finché non la recuperi con la sua frase di 24 parole. Se non hai salvato quella frase, non può essere recuperata.",
@@ -5952,10 +6227,7 @@
       "listFailed": "Questo telefono è stato aggiunto, ma le casseforti del tuo account non sono arrivate. Controlla la connessione e riprova.",
       "listRetry": "Recupera di nuovo le casseforti",
       "noVaults": "Questo telefono è stato aggiunto, ma nessuna delle tue casseforti è potuta arrivare qui. Apri questo account su un dispositivo che ne ha già una, poi riprova.",
-      "vaultsNoneOnServer": "Il tuo account non ha ancora casseforti sul server. Una cassaforte compare qui quando il dispositivo che la contiene l'ha pubblicata.",
-      "vaultsNotHere_one": "{{count}} cassaforte di questo account non è potuta arrivare su questo telefono. Apri di nuovo questo account per riprovare.",
-      "vaultsNotHere_many": "{{count}} casseforti di questo account non sono potute arrivare su questo telefono. Apri di nuovo questo account per riprovare.",
-      "vaultsNotHere_other": "{{count}} casseforti di questo account non sono potute arrivare su questo telefono. Apri di nuovo questo account per riprovare."
+      "vaultsNoneOnServer": "Il tuo account non ha ancora casseforti sul server. Una cassaforte compare qui quando il dispositivo che la contiene l'ha pubblicata."
     },
     "unlock": {
       "title": "Sblocca la tua identità",
@@ -6006,6 +6278,10 @@
     "agendaRange": "I prossimi {{days}} giorni",
     "prev": "Precedente",
     "next": "Successivo",
+    "create": "Aggiungi evento",
+    "viewMenu": "Vista",
+    "exportedSkipped": "Scritti {{count}} eventi in {{filename}}. {{skipped}} eventi ricorrenti portano una regola che questo file non può esprimere, quindi compaiono una volta sola.",
+    "axisZones": "{{zone}} · questo dispositivo: {{device}}",
     "today": "Oggi",
     "more": "+{{count}} altri",
     "weekday": {
@@ -6038,7 +6314,14 @@
       "eventTitle": "Titolo dell'evento",
       "starts": "Inizio",
       "startDate": "Data di inizio",
+      "timezoneLabel": "Fuso orario",
+      "timezoneRequired": "Scegli il fuso in cui va l'orologio di questo evento.",
+      "timezoneUnreadable": "Quel fuso non è leggibile su questo dispositivo. Scegline un altro.",
+      "dualPreview": "{{eventTime}} {{eventZone}} = {{displayTime}} {{displayZone}} (questo dispositivo: {{deviceTime}} {{deviceZone}})",
       "startTime": "Ora di inizio, oppure tutto il giorno",
+      "newEvent": "Nuovo evento",
+      "viewTitle": "Evento",
+      "now": "Adesso",
       "ends": "Fine",
       "endDate": "Data di fine, oppure lascia vuoto per un solo giorno",
       "endTime": "Ora di fine",
@@ -6131,6 +6414,8 @@
     "conflict": "si sovrappone a un altro evento",
     "composer": {
       "title": "Nuovo evento",
+      "remindLabel": "Promemoria",
+      "calendarNew": "Nuovo calendario…",
       "titleLabel": "Che cos'è?",
       "start": "Inizio",
       "end": "Fine (facoltativa)",

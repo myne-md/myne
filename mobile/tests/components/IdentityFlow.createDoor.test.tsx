@@ -26,9 +26,11 @@ vi.mock("../../src/lib/personAccount", () => ({
   personJoinDevice: vi.fn(),
   personClaimDevice: vi.fn(),
   personListVaults: vi.fn(),
+  personMaterialiseVaults: vi.fn(),
   personLock: vi.fn(),
 }));
 vi.mock("../../src/lib/sync", () => ({
+  errKind: (e: unknown) => (e as { kind?: string } | null)?.kind ?? "Internal",
   syncSetEndpoint: vi.fn(),
   syncGetEndpoint: vi.fn().mockResolvedValue({ endpoint_url: "", invite_code: "" }),
   listRoster: vi.fn().mockResolvedValue({ members: [], authority: "owner", group_key_epoch: 1 }),

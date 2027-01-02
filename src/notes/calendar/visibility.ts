@@ -19,6 +19,8 @@ import {
   CALENDAR_REGISTRY_PREFIX,
   calendarMeta,
   calendarRegistry,
+  foldCalendarName,
+  type CalendarMeta,
 } from "@myne/dialect/calendarSettings";
 
 /** The legacy prefs key prefix a calendar's visibility lived under. */
@@ -30,9 +32,36 @@ export const CALENDAR_HIDDEN_VALUE = "1";
 /** The calendar an event with no `calendar:` field belongs to. */
 export const DEFAULT_CALENDAR = "";
 
-/** The fold that makes `Work` and `work` one calendar. */
-function fold(name: string): string {
-  return name.normalize("NFC").toLowerCase();
+/** The merged calendar roster: registry entries plus event-only calendars. */
+export function calendarRoster(
+  settings: Readonly<Record<string, string>>,
+  eventNames: Iterable<string | null | undefined>,
+): CalendarMeta[] {
+  const byName = new Map<string, CalendarMeta>();
+  for (const entry of calendarRegistry(settings)) {
+    byName.set(foldCalendarName(entry.name), entry);
+  }
+  for (const name of eventNames) {
+    if (name === null || name === undefined || name === "") continue;
+    const folded = foldCalendarName(name);
+    if (byName.has(folded)) continue;
+    byName.set(folded, {
+      name,
+      colour: null,
+      hidden: false,
+      order: null,
+      timezone: null,
+      defaultReminders: null,
+    });
+  }
+  return [...byName.values()].sort((a, b) => {
+    if (a.order !== null || b.order !== null) {
+      if (a.order === null) return 1;
+      if (b.order === null) return -1;
+      if (a.order !== b.order) return a.order - b.order;
+    }
+    return a.name.localeCompare(b.name);
+  });
 }
 
 /**
@@ -50,12 +79,8 @@ export function knownCalendars(
   _colourPrefix: string,
 ): string[] {
   const names = new Map<string, string>();
-  for (const entry of calendarRegistry(settings)) {
-    if (entry.name !== "") names.set(fold(entry.name), entry.name);
-  }
-  for (const row of rows) {
-    if (row.calendar === null || row.calendar === undefined || row.calendar === "") continue;
-    if (!names.has(fold(row.calendar))) names.set(fold(row.calendar), row.calendar);
+  for (const entry of calendarRoster(settings, rows.map((row) => row.calendar))) {
+    if (entry.name !== "") names.set(foldCalendarName(entry.name), entry.name);
   }
   return [...names.values()].sort((a, b) => a.localeCompare(b));
 }

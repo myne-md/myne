@@ -55,6 +55,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::sync_now,
             commands::sync_published_state,
             commands::sync_person_list_vaults,
+            commands::sync_person_materialise_vaults,
             // The desktop had never registered the decoder: it has no camera, so the
             // only join code it could ever see is the text a user pastes
             // (myne-md/myne#911 task 9).

@@ -80,8 +80,8 @@ pub mod whisper;
 // tracks today's call sites is a list that churns.
 #[allow(unused_imports)]
 pub use myne_core::inference::{
-    cancellable_io, chatml, engine, error, provider_gate, provider_registry, provider_transport,
-    state,
+    cancellable_io, chatml, custom_provider, engine, error, provider_gate, provider_registry,
+    provider_transport, state,
 };
 
 // Sibling-facing API (AI capability features, tasks 3–7): the stable
@@ -117,7 +117,7 @@ const LOCAL_INFERENCE_CAPABILITY: &str = r#"{
   "identifier": "local-inference",
   "description": "On-device AI inference commands (infer) for the main window; no core/fs/dialog/clipboard. This grant confers no network capability, but that is a property of the ACL entry, not of the AI path: since decisions.md 2026-08-09 the path may open a socket to a user-named provider, and since myne-md/myne#805 it may also fetch a model on explicit user action from the compiled-in origin downloads.myne.md (no note content, digest-verified before registration; decisions/ai/0627, threat-model TB14).",
   "windows": ["main"],
-  "permissions": ["local-inference:allow-infer", "local-inference:allow-infer-ambient", "local-inference:allow-infer-batch", "local-inference:allow-chat-stop", "local-inference:allow-transcribe", "local-inference:allow-read-transcript", "local-inference:allow-suggest-tags", "local-inference:allow-set-model-path", "local-inference:allow-get-model-path", "local-inference:allow-ai-capability-report", "local-inference:allow-get-ai-endpoint", "local-inference:allow-set-ai-endpoint", "local-inference:allow-list-provider-models", "local-inference:allow-download-model", "local-inference:allow-cancel-model-download", "local-inference:allow-remove-model", "local-inference:allow-seed-memory-status", "local-inference:allow-seed-memory-payload", "local-inference:allow-seed-memory-generate", "local-inference:allow-seed-memory-cancel"]
+  "permissions": ["local-inference:allow-infer", "local-inference:allow-infer-ambient", "local-inference:allow-infer-batch", "local-inference:allow-chat-stop", "local-inference:allow-transcribe", "local-inference:allow-read-transcript", "local-inference:allow-suggest-tags", "local-inference:allow-set-model-path", "local-inference:allow-get-model-path", "local-inference:allow-ai-capability-report", "local-inference:allow-get-ai-endpoint", "local-inference:allow-set-ai-endpoint", "local-inference:allow-get-custom-provider", "local-inference:allow-set-custom-provider-url", "local-inference:allow-set-custom-provider-key", "local-inference:allow-set-custom-provider-model", "local-inference:allow-set-custom-provider-consent", "local-inference:allow-list-provider-models", "local-inference:allow-download-model", "local-inference:allow-cancel-model-download", "local-inference:allow-remove-model", "local-inference:allow-seed-memory-status", "local-inference:allow-seed-memory-payload", "local-inference:allow-seed-memory-generate", "local-inference:allow-seed-memory-cancel"]
 }"#;
 
 /// Best-effort teardown of the plugin's vault-derived RAM state on lock
@@ -186,6 +186,11 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::ai_capability_report,
             commands::get_ai_endpoint,
             commands::set_ai_endpoint,
+            commands::get_custom_provider,
+            commands::set_custom_provider_url,
+            commands::set_custom_provider_key,
+            commands::set_custom_provider_model,
+            commands::set_custom_provider_consent,
             commands::list_provider_models,
             commands::download_model,
             commands::cancel_model_download,
@@ -449,8 +454,8 @@ fn prefs_reader<R: Runtime>(app: tauri::AppHandle<R>) -> state::PrefsReader {
         Box::pin(async move {
             let vault =
                 app.try_state::<crate::plugins::vault_unlock::state::VaultRuntimeState>()?;
-            let dir =
-                crate::paths::active_vault_root_io(&app, vault.active_vault_id().await).ok()?;
+            let vault_id = vault.active_vault_id().await;
+            let dir = crate::paths::active_vault_root_io(&app, vault_id).ok()?;
             let prefs = myne_core::plugins::prefs::commands::prefs_read_with_dir(
                 &dir,
                 &vault,
@@ -460,9 +465,25 @@ fn prefs_reader<R: Runtime>(app: tauri::AppHandle<R>) -> state::PrefsReader {
             .ok()?;
             // Stamp the vault this was read from (myne-md/myne#437) — the seam
             // refuses to route remote unless it still matches the unlocked one.
+            let custom_provider = match (vault_id, app.path().app_config_dir()) {
+                (Some(vault_id), Ok(dir)) => {
+                    let path = myne_core::inference::custom_provider::custom_provider_path_in(
+                        &dir, &vault_id,
+                    );
+                    myne_core::inference::custom_provider::read_custom_provider(
+                        &myne_core::vault_io::StdVaultIo,
+                        &path,
+                    )
+                    .await
+                    .ok()
+                    .flatten()
+                }
+                _ => None,
+            };
             Some(state::PrefsSnapshot {
                 prefs,
-                vault_id: vault.active_vault_id().await,
+                custom_provider,
+                vault_id,
             })
         })
     })
@@ -784,6 +805,7 @@ mod resolve_engine_tests {
         prefs.ai_provider_model = Some("some/model".into());
         *state.snapshot_cell().write().expect("cell") = Some(PrefsSnapshot {
             prefs,
+            custom_provider: None,
             vault_id: Some(vault),
         });
         assert_eq!(
@@ -851,6 +873,7 @@ mod resolve_engine_tests {
         };
         *state.snapshot_cell().write().expect("cell") = Some(PrefsSnapshot {
             prefs,
+            custom_provider: None,
             vault_id: Some(vault),
         });
         assert_eq!(
@@ -920,6 +943,7 @@ mod resolve_engine_tests {
         };
         *state.snapshot_cell().write().expect("cell") = Some(PrefsSnapshot {
             prefs,
+            custom_provider: None,
             vault_id: Some(vault),
         });
 

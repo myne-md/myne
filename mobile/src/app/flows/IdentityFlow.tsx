@@ -62,12 +62,13 @@ import {
   personJoinDevice,
   personClaimDevice,
   personListVaults,
+  personMaterialiseVaults,
   personLock,
   type PersonAccountState,
   type PersonSetupView,
   type InviteSummary,
 } from "../../lib/personAccount";
-import { syncSetEndpoint, syncGetEndpoint, listRoster } from "../../lib/sync";
+import { errKind, syncSetEndpoint, syncGetEndpoint, listRoster } from "../../lib/sync";
 import { setMyMemberName, memberNameErrorKey } from "../../lib/memberNames";
 import { pickChallenge, phraseTypeBackMatches } from "../../lib/phraseChallenge";
 import { acceptInviteErrorKey } from "@myne/client-core/accept-invite";
@@ -146,8 +147,8 @@ type Step =
   /**
    * The join is admitted and only the account's vault list is outstanding
    * (myne-md/myne#911 review). A step rather than a fire-and-forget call,
-   * because `sync_person_list_vaults` materialises each vault's frame locally
-   * and is the ONLY thing that puts the account's vaults on this device: a
+   * because `sync_person_materialise_vaults` writes each vault's frame locally
+   * and is the explicit act that puts the account's vaults on this device: a
    * failure used to be swallowed and the flow routed onward to a picker with
    * nothing in it, with a comment claiming a later discovery retries, which was
    * not true. Here the failure is visible and retryable.
@@ -656,7 +657,7 @@ export function IdentityFlow({
   // `null` = nothing to report, `"failed"` = the call did not answer, `"empty"` =
   // the account is bound to no vault server-side, and a number = that many
   // bindings came back WITHOUT a local container (`PersonVaultRow.vault_id: null`:
-  // an unreachable frame, or a generation this device cannot hold).
+  // the binding is on the server, not on this phone yet).
   //
   // Its own state rather than the flow's `error`, which is about the identity: a
   // listing that fell short leaves the identity fine and only the vaults short. A
@@ -664,6 +665,11 @@ export function IdentityFlow({
   // step owes is the answer to "my account is right and my vaults are missing",
   // which silence used to give.
   const [vaultIssue, setVaultIssue] = useState<"failed" | "empty" | number | null>(null);
+  // The explicit bring-vaults act from the home banner: its in-flight flag and
+  // its own failure notice, kept apart from `vaultIssue` because the listing
+  // still succeeded while the materialisation did not.
+  const [bringingVaults, setBringingVaults] = useState(false);
+  const [bringVaultsFailed, setBringVaultsFailed] = useState(false);
   // Is this the first-run door (the only caller that passes `onCreateVault`)? Read
   // through a ref by the listing effect below, for the reason given there.
   const createAction = useRef(onCreateVault !== undefined);
@@ -856,13 +862,15 @@ export function IdentityFlow({
         if (cancelled) return;
         setAccountState(s.state);
         setIdentityUnlocked(s.identity_unlocked);
-        // The account's vaults, written locally as frames (myne-md/myne#932).
-        // Listing them HERE as well as after a register is what makes the home
-        // step self-sufficient: a device that reached it by any other road (a
-        // re-opened app, a reclaimed identity, frames cleared by a reinstall)
-        // would otherwise show a picker with only "create a vault" while its
-        // account owned one. Only for an ENROLLED identity: a reserved one has no
-        // account to ask, and the command would refuse.
+        // The account's vaults, READ-ONLY (myne-md/myne#932). Listing them HERE is
+        // what makes the home step self-sufficient: a device that reached it by
+        // any other road (a re-opened app, a reclaimed identity, frames cleared by
+        // a reinstall) would otherwise show a picker with only "create a vault"
+        // while its account owned one. A binding with no local container is
+        // reported through `vaultIssue` and left to the explicit bring action
+        // below, so visiting this screen never materialises frames. Only for an
+        // ENROLLED identity: a reserved one has no account to ask, and the
+        // command would refuse.
         if (s.state !== "enrolled") return;
         void personListVaults()
           .then((rows) => {
@@ -870,9 +878,10 @@ export function IdentityFlow({
             const missing = rows.filter((row) => row.vault_id === null).length;
             // An account bound to nothing is a fact about the SERVER's index, not
             // about this device, and it is the difference between "the vault is not
-            // published yet" (act on the device that holds it) and "the frame did
-            // not arrive" (retry here). Reporting neither is what a phone showed
-            // while its owner looked at a correct account number and no vaults.
+            // published yet" (act on the device that holds it) and "the binding is
+            // not on this phone yet" (bring it here). Reporting neither is what a
+            // phone showed while its owner looked at a correct account number and
+            // no vaults.
             //
             // Except on the first-run door, which passes `onCreateVault`: an account
             // with no vaults is exactly the state that door exists to leave, and its
@@ -950,8 +959,16 @@ export function IdentityFlow({
     try {
       await personLock(true);
       setStep("gate");
-    } catch {
-      setError(t("identityFlow.createFailed"));
+    } catch (e) {
+      // `VaultsPresent` is the backend's one deliberate refusal: this device
+      // still holds a vault container, and forgetting would strand it. The
+      // remedy is to delete that vault first, so the banner says that rather
+      // than reusing the identity-creation sentence.
+      setError(
+        errKind(e) === "VaultsPresent"
+          ? t("identityFlow.forget.vaultsPresent")
+          : t("identityHome.forgetError"),
+      );
     } finally {
       setBusy(false);
     }
@@ -1059,22 +1076,12 @@ export function IdentityFlow({
       setRevealed(false);
       setChallenge([]);
       setAnswers(["", "", "", ""]);
-      // The account's vaults, written locally as frames (myne-md/myne#932).
-      // Nothing else on this path lists them, so a device that registered here
-      // showed a picker with only "create a vault" while its account owned one.
-      // Tolerated rather than fatal: the registration SUCCEEDED, and a listing
-      // failure is a fetch to retry, not a reason to tell the user their phrase
-      // did not work.
-      await personListVaults().catch(() => {
-        // The registration succeeded, so this is not a phrase failure; the vaults
-        // are the part that did not arrive. The home step's own listing retries,
-        // and its banner is what would say so, so nothing is claimed here beyond
-        // leaving the enrolment intact.
-      });
       // Re-probe rather than assume: the lifecycle state is DERIVED from disk
       // (myne-md/myne#911 task 4), and the home step's own effect reads it on
-      // entry. Setting it from this call's answer would be a second opinion about
-      // a fact the probe already owns.
+      // entry, including its read-only vault listing. Materialising frames is
+      // not part of registration, and the home banner offers that explicit act.
+      // Setting lifecycle state from this call's answer would be a second
+      // opinion about a fact the probe already owns.
       setStep("home");
     } catch (e) {
       const kind = (e as { kind?: string } | null)?.kind;
@@ -1182,25 +1189,26 @@ export function IdentityFlow({
   /**
    * The join's last step: materialise the account's vaults locally, then leave.
    *
-   * `personListVaults` is what writes each vault's frame on this device, so it is
-   * the difference between the picker showing the account's vaults and showing
-   * none. Its failure is NOT a join failure (the device is admitted), so the flow
-   * does not treat it as one, and it does not swallow it either: it stays on its
-   * own step and says so, with a Retry that runs the same call again. Nothing
-   * else re-runs it, which is what the deleted comment here claimed: `onAccepted`
-   * closes the overlay and the probe that follows reads only what is already on
-   * disk (myne-md/myne#911 review).
+   * `personMaterialiseVaults` is the explicit act that writes each vault's frame
+   * on this device, so it is the difference between the picker showing the
+   * account's vaults and showing none. Its failure is NOT a join failure (the
+   * device is admitted), so the flow does not treat it as one, and it does not
+   * swallow it either: it stays on its own step and says so, with a Retry that
+   * runs the same call again. Nothing else re-runs it, which is what the deleted
+   * comment here claimed: `onAccepted` closes the overlay and the probe that
+   * follows reads only what is already on disk (myne-md/myne#911 review).
    */
   const finishPersonJoin = useCallback(() => {
     setStep("person-finishing");
     setPersonListError(null);
-    void personListVaults()
+    void personMaterialiseVaults()
       .then((rows) => {
-        // The listing's own answer decides the landing, and until this read it had
-        // none: the rows were dropped and `onAccepted()` was called with nothing,
-        // so the shell re-probed and a joined vault landed on its unlock form with
-        // the §6.3 compare it owed unreachable, and the approving device then
-        // waited on a code this device was never going to show (myne#957 follow-up).
+        // The materialisation's own answer decides the landing, and until this
+        // read it had none: the rows were dropped and `onAccepted()` was called
+        // with nothing, so the shell re-probed and a joined vault landed on its
+        // unlock form with the §6.3 compare it owed unreachable, and the approving
+        // device then waited on a code this device was never going to show
+        // (myne#957 follow-up).
         const here = rows.flatMap((row) => (row.vault_id === null ? [] : [row.vault_id]));
         if (rows.length === 0) {
           // The account is bound to nothing on the server, so there is nothing to
@@ -1221,6 +1229,34 @@ export function IdentityFlow({
       })
       .catch(() => setPersonListError(t("identityFlow.personJoin.listFailed")));
   }, [onAccepted, t]);
+
+  /**
+   * Bring the account's server-bound vaults onto this phone from the home
+   * banner: the explicit materialisation act.
+   *
+   * On success the rows that now carry a `vault_id` are handed to the shell's
+   * landing, which re-probes (approvalWait false) so boot routes to unlock or the
+   * picker. A rejection or an answer with no landed vault stays on the home and
+   * says so beside the banner.
+   */
+  const bringVaults = useCallback(async () => {
+    if (bringingVaults) return;
+    setBringingVaults(true);
+    setBringVaultsFailed(false);
+    try {
+      const rows = await personMaterialiseVaults();
+      const ids = rows.flatMap((row) => (row.vault_id === null ? [] : [row.vault_id]));
+      if (ids.length > 0) {
+        onAccepted({ vaultIds: ids, holding: "locked", approvalWait: false });
+      } else {
+        setBringVaultsFailed(true);
+      }
+    } catch {
+      setBringVaultsFailed(true);
+    } finally {
+      setBringingVaults(false);
+    }
+  }, [bringingVaults, onAccepted]);
 
   /**
    * Type the identity phrase and ask to be admitted.
@@ -2131,10 +2167,10 @@ export function IdentityFlow({
    * The last step of a person join: the device is admitted, and its vault list is
    * being fetched (myne-md/myne#911 review).
    *
-   * It exists so a failed `personListVaults` has somewhere to be visible. The
-   * device is approved either way, so this is not an error screen: it says the
-   * join worked, names the one thing that did not, and offers the retry. Nothing
-   * else would run that call again.
+   * It exists so a failed `personMaterialiseVaults` has somewhere to be visible.
+   * The device is approved either way, so this is not an error screen: it says
+   * the join worked, names the one thing that did not, and offers the retry.
+   * Nothing else would run that call again.
    */
   const renderPersonFinishing = () => (
     <Screen>
@@ -2621,6 +2657,34 @@ export function IdentityFlow({
                   : vaultIssue === "empty"
                     ? t("identityFlow.personJoin.vaultsNoneOnServer")
                     : t("identityFlow.personJoin.vaultsNotHere", { count: vaultIssue })}
+                {typeof vaultIssue === "number" ? (
+                  <div
+                    style={{
+                      marginTop: "var(--space-3)",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "flex-start",
+                      gap: "var(--space-2)",
+                    }}
+                  >
+                    <Button
+                      variant="secondary"
+                      full={false}
+                      onClick={() => void bringVaults()}
+                      disabled={bringingVaults}
+                      data-testid="identity-flow.home-bring-vaults"
+                    >
+                      {bringingVaults
+                        ? t("identityFlow.home.bringVaultsWorking")
+                        : t("identityFlow.home.bringVaults")}
+                    </Button>
+                    {bringVaultsFailed ? (
+                      <span data-testid="identity-flow.home-bring-vaults-error">
+                        {t("identityFlow.home.bringVaultsFailed")}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
               </Banner>
             </div>
           ) : null}

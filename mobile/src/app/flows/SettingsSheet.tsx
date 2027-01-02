@@ -112,7 +112,18 @@ import {
 } from "@myne/editor/host/lib/datetimeFormat";
 import { useDateTimeDisplay } from "@myne/editor/host/lib/useDateTimeDisplay";
 import { deviceZone, zoneChoices, zoneLabel } from "@myne/time-zones";
-import { listProviderModels } from "../../lib/ai";
+import {
+  listProviderModels,
+  loadCustomProvider,
+  saveCustomProviderUrl,
+  saveCustomProviderKey,
+  saveCustomProviderModel,
+  saveCustomProviderConsent,
+  customUrlRejectionOf,
+  customProviderKeyRejected,
+  type CustomProviderView,
+  type CustomUrlRejection,
+} from "../../lib/ai";
 import { consentIsDeviceScoped, providerLabelOf } from "@myne/copy";
 import { formatBarLabelKey, resolveFormatBarOrder } from "../../lib/formatBarItems";
 import type { VaultChangePasswordError } from "../../types/vault-change-password-error";
@@ -1099,6 +1110,19 @@ const PROVIDER_OLLAMA_CLOUD = providerLabelOf("ollama-cloud") ?? "Ollama Cloud";
 // They share a host and differ by path, so the label names the PRODUCT.
 const PROVIDER_OPENCODE_ZEN = providerLabelOf("opencode-zen") ?? "OpenCode Zen";
 const PROVIDER_OPENCODE_GO = providerLabelOf("opencode-go") ?? "OpenCode Go";
+const PROVIDER_CUSTOM = providerLabelOf("custom") ?? "Custom provider";
+
+const CUSTOM_REJECTION_KEY: Record<CustomUrlRejection, string> = {
+  empty: "settings.ai.customProviderRejected.empty",
+  not_https: "settings.ai.customProviderRejected.notHttps",
+  whitespace: "settings.ai.customProviderRejected.whitespace",
+  missing_host: "settings.ai.customProviderRejected.missingHost",
+  user_info: "settings.ai.customProviderRejected.userInfo",
+  query: "settings.ai.customProviderRejected.query",
+  fragment: "settings.ai.customProviderRejected.fragment",
+  invalid_host: "settings.ai.customProviderRejected.invalidHost",
+  invalid_port: "settings.ai.customProviderRejected.invalidPort",
+};
 
 /** The wire names this build knows, and the one place the summary decides.
  *
@@ -1112,6 +1136,7 @@ const KNOWN_PROVIDERS: readonly string[] = [
   "openrouter",
   "opencode-zen",
   "opencode-go",
+  "custom",
 ];
 
 /** What the root row says about AI without opening the panel.
@@ -1158,28 +1183,42 @@ function AiPanel({
   hasKey,
   models,
   modelsState,
+  customView,
   onEnabled,
   onProvider,
   onKey,
   onModel,
   onLoadModels,
   onRevoke,
+  onCustomUrlSave,
+  onCustomKeySave,
+  onCustomKeyRevoke,
+  onCustomConsentOpen,
   onToast,
 }: {
   prefs: PrefsView;
   hasKey: boolean;
   models: string[];
   modelsState: "idle" | "loading" | "failed";
+  customView: CustomProviderView | null;
   onEnabled: (on: boolean) => void;
   onProvider: (wire: string | null) => void;
   onKey: (key: string) => void;
   onModel: (model: string) => void;
   onLoadModels: () => void;
   onRevoke: () => void;
+  onCustomUrlSave: (url: string) => Promise<CustomProviderView>;
+  onCustomKeySave: (key: string) => Promise<CustomProviderView>;
+  onCustomKeyRevoke: () => Promise<CustomProviderView>;
+  onCustomConsentOpen: () => void;
   onToast: (message: string) => void;
 }) {
   const { t } = useTranslation();
   const [keyDraft, setKeyDraft] = useState("");
+  const [customUrlDraft, setCustomUrlDraft] = useState("");
+  const [customUrlRejection, setCustomUrlRejection] = useState<CustomUrlRejection | null>(null);
+  const [customKeyDraft, setCustomKeyDraft] = useState("");
+  const [customKeyRejected, setCustomKeyRejected] = useState(false);
   const provider = prefs.ai_provider;
 
   /**
@@ -1207,7 +1246,22 @@ function AiPanel({
     { wire: "ollama-cloud", label: PROVIDER_OLLAMA_CLOUD, testId: "ollama-cloud" },
     { wire: "opencode-zen", label: PROVIDER_OPENCODE_ZEN, testId: "opencode-zen" },
     { wire: "opencode-go", label: PROVIDER_OPENCODE_GO, testId: "opencode-go" },
+    { wire: "custom", label: PROVIDER_CUSTOM, testId: "custom" },
   ];
+
+  useEffect(() => {
+    if (provider !== "custom") {
+      setCustomUrlDraft("");
+      setCustomUrlRejection(null);
+      setCustomKeyDraft("");
+      setCustomKeyRejected(false);
+      return;
+    }
+    setCustomUrlDraft(customView?.url ?? "");
+    setCustomUrlRejection(null);
+    if ((customView?.url ?? "") === "") setCustomKeyDraft("");
+    setCustomKeyRejected(false);
+  }, [provider, customView?.url]);
 
   /**
    * **The introduction, with its answer pinned to the bottom of the sheet.**
@@ -1265,8 +1319,85 @@ function AiPanel({
   }
 
   const chosenProvider = providerOptions.find((option) => option.wire === provider) ?? providerOptions[0]!;
+  const isCustom = provider === "custom";
+  const displayModel = isCustom ? (customView?.model ?? null) : prefs.ai_provider_model;
   const chosenModel =
-    prefs.ai_provider_model ?? (models.length > 0 ? t("settings.ai.providerModelUnfetched") : t("settings.ai.providerKeyNone"));
+    displayModel ?? (models.length > 0 ? t("settings.ai.providerModelUnfetched") : t("settings.ai.providerKeyNone"));
+
+  const commitCustomUrl = async () => {
+    try {
+      await onCustomUrlSave(customUrlDraft.trim());
+    } catch (err) {
+      const reason = customUrlRejectionOf(err);
+      if (reason !== null) {
+        setCustomUrlRejection(reason);
+      } else {
+        onToast(t("settings.ai.customProviderSaveFailed"));
+      }
+    }
+  };
+
+  const commitCustomKey = async () => {
+    const next = customKeyDraft.trim();
+    if (next.length === 0) return;
+    try {
+      await onCustomKeySave(next);
+      setCustomKeyDraft("");
+      setCustomKeyRejected(false);
+    } catch (err) {
+      if (customProviderKeyRejected(err)) {
+        setCustomKeyRejected(true);
+      } else {
+        onToast(t("settings.ai.customProviderSaveFailed"));
+      }
+    }
+  };
+
+  const revokeCustomKey = async () => {
+    try {
+      await onCustomKeyRevoke();
+      setCustomKeyDraft("");
+      setCustomKeyRejected(false);
+    } catch {
+      onToast(t("settings.ai.customProviderSaveFailed"));
+    }
+  };
+
+  const modelSection = (
+    <>
+      <SectionLabel>{t("settings.ai.providerModelLabel")}</SectionLabel>
+      <Group>
+        {models.length > 0 ? (
+          <Row first onClick={() => setPicker("model")} testId="settings.ai-model">
+            <span style={rowLabel}>{t("settings.ai.providerModelLabel")}</span>
+            <span style={rowValue} data-testid="settings.ai-model-value">
+              {chosenModel}
+            </span>
+            <RowChevron />
+          </Row>
+        ) : modelsState === "loading" ? (
+          <Row first>
+            <span style={rowLabel}>{t("settings.ai.providerModelLoad")}</span>
+            <Spinner size={18} />
+          </Row>
+        ) : (
+          <Row first onClick={onLoadModels} testId="settings.ai-models-load">
+            <span style={rowLabel}>
+              {modelsState === "failed"
+                ? t("settings.ai.providerError.failed")
+                : t("settings.ai.providerModelLoad")}
+            </span>
+            <RowChevron />
+          </Row>
+        )}
+      </Group>
+      <PanelHint>
+        {displayModel === null
+          ? t("settings.ai.providerModelUnfetched")
+          : t("settings.ai.providerModelHelper")}
+      </PanelHint>
+    </>
+  );
 
   return (
     <div style={PANEL_STACK} data-testid="settings.ai-step-setup">
@@ -1303,106 +1434,195 @@ function AiPanel({
           </Group>
           <PanelHint>{t("settings.ai.providerHelper")}</PanelHint>
 
-          {provider !== null && (
-            <>
-              {/* The key: the field, the write and the removal in ONE group, so
-                  "add" and "remove" are not three settings apart. */}
-              <SectionLabel>{t("settings.ai.providerKeyLabel")}</SectionLabel>
-              <Group>
-                <div style={KEY_ROW}>
-                  <SheetInput
-                    type="password"
-                    mono
-                    value={keyDraft}
-                    onChange={setKeyDraft}
-                    placeholder={hasKey ? t("settings.ai.providerKeyReplace") : t("settings.ai.providerKeyAdd")}
-                  />
-                  <div data-testid="settings.ai-key-save" style={{ paddingTop: "var(--space-2)" }}>
-                    <Button
-                      disabled={keyDraft.trim() === ""}
-                      onClick={() => {
-                        onKey(keyDraft.trim());
-                        // Cleared immediately: the draft is the only copy of the
-                        // key in page context, and it has served its purpose the
-                        // moment the write is dispatched.
-                        setKeyDraft("");
+          {provider !== null &&
+            (isCustom ? (
+              <>
+                <SectionLabel>{t("settings.ai.customProviderUrlLabel")}</SectionLabel>
+                <Group>
+                  <div style={KEY_ROW}>
+                    <SheetInput
+                      mono
+                      value={customUrlDraft}
+                      onChange={(v) => {
+                        setCustomUrlDraft(v);
+                        if (customUrlRejection !== null) setCustomUrlRejection(null);
                       }}
-                    >
-                      {hasKey ? t("settings.ai.mobileKeyReplace") : t("settings.ai.mobileKeyAdd")}
-                    </Button>
+                      onBlur={() => void commitCustomUrl()}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void commitCustomUrl();
+                        }
+                      }}
+                      placeholder="https://api.example.com/v1"
+                      ariaLabel={t("settings.ai.customProviderUrlLabel")}
+                      describedBy={
+                        customUrlRejection !== null ? "settings-ai-custom-url-error" : undefined
+                      }
+                      testId="settings.ai-custom-url"
+                    />
                   </div>
-                </div>
-                {hasKey && (
-                  <Row onClick={onRevoke} testId="settings.ai-revoke">
-                    <span style={{ ...rowLabel, color: "var(--danger)" }}>{t("settings.ai.providerKeyRevoke")}</span>
-                    <RowChevron />
-                  </Row>
-                )}
-              </Group>
-              <PanelHint>{hasKey ? t("settings.ai.mobileRevokeHelper") : t("settings.ai.providerKeyNone")}</PanelHint>
+                  {customUrlRejection !== null && (
+                    <div
+                      id="settings-ai-custom-url-error"
+                      role="alert"
+                      data-testid="settings.ai.custom-url-error"
+                      style={{ ...HINT_STYLE, color: "var(--danger)" }}
+                    >
+                      {t(CUSTOM_REJECTION_KEY[customUrlRejection])}
+                    </div>
+                  )}
+                </Group>
+                <PanelHint>{t("settings.ai.customProviderHelper")}</PanelHint>
 
-              <SectionLabel>{t("settings.ai.providerModelLabel")}</SectionLabel>
-              <Group>
-                {models.length > 0 ? (
-                  <Row first onClick={() => setPicker("model")} testId="settings.ai-model">
-                    <span style={rowLabel}>{t("settings.ai.providerModelLabel")}</span>
-                    <span style={rowValue} data-testid="settings.ai-model-value">
-                      {chosenModel}
-                    </span>
-                    <RowChevron />
-                  </Row>
-                ) : modelsState === "loading" ? (
-                  <Row first>
-                    <span style={rowLabel}>{t("settings.ai.providerModelLoad")}</span>
-                    <Spinner size={18} />
-                  </Row>
-                ) : (
-                  <Row first onClick={onLoadModels} testId="settings.ai-models-load">
-                    <span style={rowLabel}>
-                      {modelsState === "failed"
-                        ? t("settings.ai.providerError.failed")
-                        : t("settings.ai.providerModelLoad")}
-                    </span>
-                    <RowChevron />
-                  </Row>
-                )}
-              </Group>
-              {/* Stated whether or not a model is chosen, because "no model
-                  chosen" is a REFUSAL state rather than a neutral one: the host
-                  ships no fallback, so an unchosen model means every request is
-                  turned away. */}
-              <PanelHint>
-                {prefs.ai_provider_model === null
-                  ? t("settings.ai.providerModelUnfetched")
-                  : t("settings.ai.providerModelHelper")}
-              </PanelHint>
-
-              {/* **The approval this device has not given.** Shown when a
-                  provider is selected and the stored consent does not NAME it,
-                  which is the ordinary state of a phone enrolled into a vault
-                  someone configured on a laptop: `ai_provider_consent` is
-                  device-local (myne-md/myne#456) while the provider, the model
-                  and the key all sync.
-
-                  `consentIsDeviceScoped`, not an equality: a legacy bare-name
-                  value is what a device enrolled before the reclassification
-                  holds, and an equality would read it as current and hide this
-                  row, leaving the phone silently sending under an approval
-                  nobody at this device gave. */}
-              {!consentIsDeviceScoped(prefs.ai_provider_consent, provider) && (
-                <>
-                  <SectionLabel>{t("settings.ai.mobileApproveLabel")}</SectionLabel>
-                  <Group>
-                    <Row first onClick={() => onProvider(provider)} testId="settings.ai-approve-here">
-                      <span style={rowLabel}>{t("settings.ai.mobileApproveLabel")}</span>
+                <SectionLabel>{t("settings.ai.providerKeyLabel")}</SectionLabel>
+                <Group>
+                  <div style={KEY_ROW}>
+                    <SheetInput
+                      type="password"
+                      mono
+                      value={customKeyDraft}
+                      onChange={(v) => {
+                        setCustomKeyDraft(v);
+                        if (customKeyRejected) setCustomKeyRejected(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void commitCustomKey();
+                        }
+                      }}
+                      placeholder={
+                        customView?.has_key
+                          ? t("settings.ai.providerKeyReplace")
+                          : t("settings.ai.providerKeyAdd")
+                      }
+                      ariaLabel={t("settings.ai.providerKeyLabel")}
+                      describedBy={
+                        customKeyRejected ? "settings-ai-custom-key-error" : undefined
+                      }
+                      testId="settings.ai-custom-key"
+                    />
+                    <div
+                      data-testid="settings.ai-custom-key-save"
+                      style={{ paddingTop: "var(--space-2)" }}
+                    >
+                      <Button
+                        disabled={customKeyDraft.trim() === ""}
+                        onClick={() => void commitCustomKey()}
+                      >
+                        {customView?.has_key
+                          ? t("settings.ai.mobileKeyReplace")
+                          : t("settings.ai.mobileKeyAdd")}
+                      </Button>
+                    </div>
+                  </div>
+                  {customView?.has_key && (
+                    <Row onClick={() => void revokeCustomKey()} testId="settings.ai-custom-key-revoke">
+                      <span style={{ ...rowLabel, color: "var(--danger)" }}>
+                        {t("settings.ai.providerKeyRevoke")}
+                      </span>
                       <RowChevron />
                     </Row>
-                  </Group>
-                  <PanelHint>{t("settings.ai.mobileApproveHelper")}</PanelHint>
-                </>
-              )}
-            </>
-          )}
+                  )}
+                </Group>
+                {customKeyRejected && (
+                  <div
+                    id="settings-ai-custom-key-error"
+                    role="alert"
+                    data-testid="settings.ai.custom-key-error"
+                    style={{ ...HINT_STYLE, color: "var(--danger)" }}
+                  >
+                    {t("settings.ai.customProviderKeyRejected")}
+                  </div>
+                )}
+                <PanelHint>
+                  {customView?.has_key
+                    ? t("settings.ai.providerKeyStored")
+                    : t("settings.ai.providerKeyNone")}
+                </PanelHint>
+
+                {modelSection}
+
+                {customView?.authority && !customView.consent_current && (
+                  <>
+                    <SectionLabel>{t("settings.ai.mobileApproveLabel")}</SectionLabel>
+                    <Group>
+                      <Row first onClick={onCustomConsentOpen} testId="settings.ai-custom-approve-here">
+                        <span style={rowLabel}>
+                          {t("settings.ai.customProviderConsentReview", {
+                            authority: customView.authority,
+                          })}
+                        </span>
+                        <RowChevron />
+                      </Row>
+                    </Group>
+                    <PanelHint>
+                      {t("settings.ai.customProviderConsentNeeded", {
+                        authority: customView.authority,
+                      })}
+                    </PanelHint>
+                  </>
+                )}
+                {customView?.authority && customView.consent_current && (
+                  <PanelHint>
+                    <span data-testid="settings.ai.custom-consent-current">
+                      {t("settings.ai.customProviderConsentGiven", {
+                        authority: customView.authority,
+                      })}
+                    </span>
+                  </PanelHint>
+                )}
+              </>
+            ) : (
+              <>
+                <SectionLabel>{t("settings.ai.providerKeyLabel")}</SectionLabel>
+                <Group>
+                  <div style={KEY_ROW}>
+                    <SheetInput
+                      type="password"
+                      mono
+                      value={keyDraft}
+                      onChange={setKeyDraft}
+                      placeholder={hasKey ? t("settings.ai.providerKeyReplace") : t("settings.ai.providerKeyAdd")}
+                    />
+                    <div data-testid="settings.ai-key-save" style={{ paddingTop: "var(--space-2)" }}>
+                      <Button
+                        disabled={keyDraft.trim() === ""}
+                        onClick={() => {
+                          onKey(keyDraft.trim());
+                          setKeyDraft("");
+                        }}
+                      >
+                        {hasKey ? t("settings.ai.mobileKeyReplace") : t("settings.ai.mobileKeyAdd")}
+                      </Button>
+                    </div>
+                  </div>
+                  {hasKey && (
+                    <Row onClick={onRevoke} testId="settings.ai-revoke">
+                      <span style={{ ...rowLabel, color: "var(--danger)" }}>{t("settings.ai.providerKeyRevoke")}</span>
+                      <RowChevron />
+                    </Row>
+                  )}
+                </Group>
+                <PanelHint>{hasKey ? t("settings.ai.mobileRevokeHelper") : t("settings.ai.providerKeyNone")}</PanelHint>
+
+                {modelSection}
+
+                {!consentIsDeviceScoped(prefs.ai_provider_consent, provider) && (
+                  <>
+                    <SectionLabel>{t("settings.ai.mobileApproveLabel")}</SectionLabel>
+                    <Group>
+                      <Row first onClick={() => onProvider(provider)} testId="settings.ai-approve-here">
+                        <span style={rowLabel}>{t("settings.ai.mobileApproveLabel")}</span>
+                        <RowChevron />
+                      </Row>
+                    </Group>
+                    <PanelHint>{t("settings.ai.mobileApproveHelper")}</PanelHint>
+                  </>
+                )}
+              </>
+            ))}
 
           {/* Agent memory + personality (myne-md/myne#697), gated on the opt-in
               only: local runs write memory too, so a provider gate would make an
@@ -1455,7 +1675,7 @@ function AiPanel({
             : models.map((m) => (
                 <ActionRow
                   key={m}
-                  icon={m === prefs.ai_provider_model ? "check" : "message-square"}
+                  icon={m === displayModel ? "check" : "message-square"}
                   label={m}
                   testId={`settings.ai-model-${m}`}
                   onClick={() => {
@@ -1995,6 +2215,8 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
   // `ai_provider_consent` is that screen's accept path: so there is no route
   // to a recorded consent that skips the disclosure.
   const [aiConsentFor, setAiConsentFor] = useState<string | null>(null);
+  const [customView, setCustomView] = useState<CustomProviderView | null>(null);
+  const [customConsentOpen, setCustomConsentOpen] = useState(false);
   /** Whether the AI panel's secondary blocks are open; closed on arrival. Nothing
    *  is removed, the exclusion list and the limits stay one press away. */
   const [aiAdvancedOpen, setAiAdvancedOpen] = useState(false);
@@ -2022,6 +2244,59 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
       live = false;
     };
   }, [panel, eff.ai_provider]);
+
+  useEffect(() => {
+    if (panel !== "ai" || eff.ai_provider !== "custom") {
+      setCustomView(null);
+      setCustomConsentOpen(false);
+      return;
+    }
+    if (!HAS_TAURI) return;
+    let live = true;
+    void loadCustomProvider().then((view) => {
+      if (!live) return;
+      setCustomView(view);
+    });
+    return () => {
+      live = false;
+    };
+  }, [panel, eff.ai_provider]);
+
+  async function saveCustomUrl(url: string): Promise<CustomProviderView> {
+    const previousUrl = customView?.url ?? "";
+    const next = await saveCustomProviderUrl(url);
+    setCustomView(next);
+    setCustomConsentOpen(false);
+    if (next.url !== previousUrl) {
+      setAiModels([]);
+      setAiModelsState("idle");
+    }
+    return next;
+  }
+
+  async function saveCustomKey(key: string): Promise<CustomProviderView> {
+    const next = await saveCustomProviderKey(key);
+    setCustomView(next);
+    return next;
+  }
+
+  async function revokeCustomKey(): Promise<CustomProviderView> {
+    const next = await saveCustomProviderKey(null);
+    setCustomView(next);
+    setAiModels([]);
+    setAiModelsState("idle");
+    return next;
+  }
+
+  async function acceptCustomConsent() {
+    setCustomConsentOpen(false);
+    try {
+      const view = await saveCustomProviderConsent();
+      setCustomView(view);
+    } catch {
+      setToast(t("settings.ai.customProviderSaveFailed"));
+    }
+  }
 
   /** Ask the provider what it publishes. Opens a socket, so it is a user act. */
   function loadAiModels() {
@@ -3223,6 +3498,7 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
             hasKey={aiHasKey}
             models={aiModels}
             modelsState={aiModelsState}
+            customView={customView}
             onEnabled={(on) => writeDraftPref("ai_enabled", on, () => setAiEnabled(on))}
             onProvider={(wire) => {
               // **Only when the selection ACTUALLY changes.** The host clears
@@ -3239,8 +3515,17 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                 setAiModelsState("idle");
                 setAiHasKey(false);
               }
+              if (wire !== "custom") {
+                setCustomView(null);
+                setCustomConsentOpen(false);
+              }
               if (wire === null) {
                 writeDraftPref("ai_provider", null, () => setAiProvider(null));
+                return;
+              }
+              if (wire === "custom") {
+                setAiConsentFor(null);
+                writeDraftPref("ai_provider", "custom", () => setAiProvider("custom"));
                 return;
               }
               // **The consent screen, unless THIS DEVICE has already approved
@@ -3272,9 +3557,21 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                 setToast(t("settings.saveSettingError"));
               });
             }}
-            onModel={(m) => writeDraftPref("ai_provider_model", m, () => setAiProviderModel(m))}
+            onModel={(m) => {
+              if (eff.ai_provider === "custom") {
+                void saveCustomProviderModel(m)
+                  .then(setCustomView)
+                  .catch(() => setToast(t("settings.ai.customProviderSaveFailed")));
+                return;
+              }
+              writeDraftPref("ai_provider_model", m, () => setAiProviderModel(m));
+            }}
             onLoadModels={loadAiModels}
             onRevoke={revokeAiProvider}
+            onCustomUrlSave={saveCustomUrl}
+            onCustomKeySave={saveCustomKey}
+            onCustomKeyRevoke={revokeCustomKey}
+            onCustomConsentOpen={() => setCustomConsentOpen(true)}
             onToast={(message) => setToast(message)}
           />
         )}
@@ -3366,6 +3663,15 @@ export function SettingsSheet({ vaultId, onClose, onLock, onDeleteVaultSuccess, 
                 setAiProviderConsent(wire),
               );
             }}
+          />
+        )}
+
+        {panel === "ai" && customConsentOpen && customView?.authority && (
+          <AiConsentScreen
+            provider="custom"
+            recipientLabel={customView.authority}
+            onCancel={() => setCustomConsentOpen(false)}
+            onAccept={() => void acceptCustomConsent()}
           />
         )}
 

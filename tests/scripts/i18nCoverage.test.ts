@@ -327,6 +327,41 @@ describe("check-i18n-coverage: check 2, partial plural groups", () => {
     const r = run(files);
     expect(r.failures.join("\n")).toMatch(/Intl\.PluralRules\("zz"\) did not yield a usable category set/);
   });
+
+  // A key that merely ENDS in a category word is not a plural category.
+  // `settings.ai.externalAccess.verb.note_read_many` is an MCP verb name beside
+  // the distinct `verb.note_read`, and English carries no `other` for that base,
+  // so the pair is not a plural family and no locale owes `_one`/`_other` for it.
+  const withVerbPair = (files: Files, ru: (base: string) => string) => {
+    const add = (f: Files, code: string) => {
+      const path = `${LOCALES_DIR}/${code}/${NAMESPACE}`;
+      const obj = JSON.parse(f[path]);
+      obj.settings = {
+        ai: {
+          externalAccess: {
+            verb: {
+              note_read: code === "en" ? "Read a note" : ru("note_read"),
+              note_read_many: code === "en" ? "Read several notes" : ru("note_read_many"),
+            },
+          },
+        },
+      };
+      return { ...f, [path]: catalog(obj) };
+    };
+    return ["en", "tr", "ru"].reduce(add, files);
+  };
+
+  it("does not read a `_many` verb name as a plural category when English has no `other` for that base", () => {
+    const r = run(withVerbPair(healthy(), (b) => (b === "note_read" ? "Прочитать заметку" : "Прочитать несколько заметок")));
+    expect(r.failures).toEqual([]);
+  });
+
+  it("still fails a real plural family that lacks a category, beside that verb pair", () => {
+    const files = withVerbPair(healthy(), (b) => (b === "note_read" ? "Прочитать заметку" : "Прочитать несколько заметок"));
+    const r = run(patch(files, "ru", "notes.count_few", undefined));
+    expect(r.failures.join("\n")).toMatch(/partial plural group/);
+    expect(r.failures.join("\n")).toMatch(/ru: notes\.count → _few/);
+  });
 });
 
 describe("check-i18n-coverage: check 3, placeholder parity", () => {

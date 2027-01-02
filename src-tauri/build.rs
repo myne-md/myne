@@ -375,6 +375,7 @@ fn main() {
                 "vault_indices_hydrate",
                 // myne-md/myne#81, the metadata read every list surface uses.
                 "vault_indices_notes",
+                "vault_indices_calendar_names",
             ]),
         )
         .plugin(
@@ -816,6 +817,7 @@ fn main() {
                 "sync_person_join_device",
                 "sync_person_claim_device",
                 "sync_person_list_vaults",
+                "sync_person_materialise_vaults",
                 "sync_person_join_qr",
                 "sync_decode_join_qr",
                 "sync_published_state",
@@ -934,6 +936,11 @@ fn main() {
                 "ai_capability_report",
                 "get_ai_endpoint",
                 "set_ai_endpoint",
+                "get_custom_provider",
+                "set_custom_provider_url",
+                "set_custom_provider_key",
+                "set_custom_provider_model",
+                "set_custom_provider_consent",
                 "list_provider_models",
                 "download_model",
                 "cancel_model_download",
