@@ -81,7 +81,8 @@ describe("the filter narrows by title", () => {
     });
     expect(titles()).toEqual(["Another anchored one"]);
     // What the removed pair used to say is still readable per row.
-    expect(screen.getAllByTestId("ai.conversation-anchor")).toHaveLength(1);
+    expect(screen.getByTestId("ai.conversation-target").getAttribute("data-target")).toBe("note");
+    expect(screen.queryAllByTestId("ai.conversation-anchor")).toHaveLength(0);
   });
 
   it("distinguishes filtered-to-nothing from an empty vault", async () => {
@@ -119,10 +120,12 @@ describe("the filter narrows by title", () => {
 });
 
 describe("the anchor is visible, not merely stored", () => {
-  it("chips the anchored rows only", async () => {
+  it("glyphs the anchored rows as notes and the vault row as vault", async () => {
     await renderHub();
-    const chips = screen.getAllByTestId("ai.conversation-anchor");
-    expect(chips).toHaveLength(2);
-    expect(chips.map((c) => c.getAttribute("data-note-id"))).toEqual(["n1", "n2"]);
+    const targets = screen
+      .getAllByTestId("ai.conversation-target")
+      .map((el) => el.getAttribute("data-target"));
+    expect(targets).toEqual(["note", "vault", "note"]);
+    expect(screen.queryAllByTestId("ai.conversation-anchor")).toHaveLength(0);
   });
 });
