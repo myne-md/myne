@@ -171,6 +171,9 @@ const { SETTINGS_PANEL_TOPICS, livePanelTopics } = await import(
 const { SettingsTabs, resetSettingsTopics, setActiveSettingsTopic } = await import(
   "../../src/components/settings/SettingsTabs"
 );
+const { resetSyncEndpointState } = await import(
+  "../../src/components/sync/syncEndpointState"
+);
 
 /** The screen-privacy reads the panel's rows issue on mount. */
 function stubPrivacyIpc() {
@@ -296,9 +299,13 @@ const PANELS: ReadonlyArray<{
 
 beforeEach(() => {
   invokeMock.mockReset();
+  resetSyncEndpointState();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetSyncEndpointState();
+});
 
 describe("every declared topic of the four split panels renders its own body", () => {
   it.each(PANELS)("$panelId: one body at a time, and none of them empty", async ({ panelId, mount }) => {

@@ -19,6 +19,7 @@
 //! without a self-signed-cert dance. Any non-loopback `http`, or any other
 //! scheme, is rejected.
 
+use crate::host::EventPayload;
 use crate::io_failure_kind::{from_io_error_kind, IoFailureKind};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -252,6 +253,7 @@ pub async fn set_endpoint(
     let path = config_path_from_host(host, io).await?;
     let Some(url) = endpoint_url else {
         write_config(io, &path, &SyncEndpointConfig::default()).await?;
+        host.emit("sync://endpoint-changed", EventPayload::Unit);
         return Ok(EndpointPinInfo {
             fingerprint: None,
             pin_source: None,
@@ -285,6 +287,7 @@ pub async fn set_endpoint(
         invite_code,
     };
     write_config(io, &path, &cfg).await?;
+    host.emit("sync://endpoint-changed", EventPayload::Unit);
     Ok(EndpointPinInfo {
         fingerprint: None,
         pin_source: pin_source_for(&url),
@@ -615,6 +618,43 @@ mod tests {
             );
 
             std::fs::remove_dir_all(&dir).ok();
+        });
+    }
+
+    #[test]
+    fn set_endpoint_emits_endpoint_changed_only_after_a_write() {
+        use crate::host::test_host::TestHost;
+        use crate::test_support::{block_on, ScopedTempDir};
+        use crate::vault_io::StdVaultIo;
+
+        let tmp = ScopedTempDir::new("sync-endpoint-event").unwrap();
+        let host = TestHost::with_dirs(tmp.path(), tmp.path().join("config"));
+        let io = StdVaultIo;
+
+        block_on(async {
+            set_endpoint(&host, &io, Some("https://sync.example".into()), None, None)
+                .await
+                .unwrap();
+            assert_eq!(
+                host.events(),
+                vec![("sync://endpoint-changed", EventPayload::Unit)]
+            );
+
+            assert!(
+                set_endpoint(&host, &io, Some("http://sync.example".into()), None, None)
+                    .await
+                    .is_err()
+            );
+            assert_eq!(host.events().len(), 1);
+
+            set_endpoint(&host, &io, None, None, None).await.unwrap();
+            assert_eq!(
+                host.events(),
+                vec![
+                    ("sync://endpoint-changed", EventPayload::Unit),
+                    ("sync://endpoint-changed", EventPayload::Unit),
+                ]
+            );
         });
     }
 }

@@ -36,6 +36,7 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
 }));
 
 import { resetPersonIdentityState } from "../../src/components/sync/personIdentityState";
+import { resetSyncEndpointState } from "../../src/components/sync/syncEndpointState";
 import { resetToasts } from "../../src/components/toast/toastStore";
 import {
   resetSettingsTopics,
@@ -52,12 +53,14 @@ function mount(route: Parameters<typeof syncPanelCommandRouter>[0]): void {
 beforeEach(() => {
   invokeMock.mockReset();
   resetPersonIdentityState();
+  resetSyncEndpointState();
   resetToasts();
   resetSettingsTopics();
 });
 afterEach(() => {
   cleanup();
   resetPersonIdentityState();
+  resetSyncEndpointState();
   resetSettingsTopics();
   vi.clearAllMocks();
 });

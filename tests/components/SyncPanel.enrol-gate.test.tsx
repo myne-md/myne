@@ -61,6 +61,7 @@ import {
   resetSettingsTopics,
   setActiveSettingsTopic,
 } from "../../src/components/settings/SettingsTabs";
+import { resetSyncEndpointState } from "../../src/components/sync/syncEndpointState";
 
 /** Select one of the Sync panel's topics, the way the strip does
  *  (myne-md/myne#885). `connection` is the default. */
@@ -94,9 +95,11 @@ beforeEach(() => {
   // Module scope by design, so a block that selects a topic cannot decide the
   // next one (myne-md/myne#885).
   resetSettingsTopics();
+  resetSyncEndpointState();
 });
 afterEach(() => {
   cleanup();
+  resetSyncEndpointState();
   vi.clearAllMocks();
   absentCaps.clear();
 });
