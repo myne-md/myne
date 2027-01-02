@@ -39,6 +39,7 @@ import { invoke } from "../platform/core";
 import { resetDateTimeDisplayForLock } from "@myne/editor/host/lib/datetimeFormat";
 import { clearAwareness } from "@myne/awareness-store";
 import { resetVaultIndicesLifecycle } from "./vault-indices-lifecycle";
+import { cancelActiveStaleCatchup } from "./stale-catchup";
 
 export type {
   VaultDeleteError,
@@ -139,8 +140,10 @@ export async function deleteVault(vaultId: string): Promise<void> {
   // process. `scripts/check-frontend-lock-teardown.mjs` asserts this call by name.
   clearAwareness();
   // The index caches are the same kind of module-scope state and this is the one
-  // leaving path that does not go through `lockVault`. This also drops the
-  // summaries memo and both whole-vault picker row caches.
+  // leaving path that does not go through `lockVault`. This also cancels the
+  // in-flight stale catch-up and drops the summaries memo and both whole-vault
+  // picker row caches.
+  cancelActiveStaleCatchup();
   resetVaultIndicesLifecycle();
   await invoke<void>("plugin:vault-delete|vault_delete", { vaultId });
 }
